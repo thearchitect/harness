@@ -60,10 +60,15 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     "A stored session's entries without its agent, as harness_snapshot and harness_entries_before give them: the current branch, oldest first. → { entries, cursor?, mtime }",
   ),
   agents_list: Obj({}, "The agents running on the hub with their summaries. → { agents }"),
+  session_new: Obj(
+    { cwd: Str("The session's directory; ~ is the hub user's home") },
+    "A new session's id, at once, before any agent: its tab opens on it and its agent starts on it (agent_start sessionId). → { sessionId, cwd }",
+  ),
   agent_start: Obj(
     {
       cwd: Str("The session's directory; ~ is the hub user's home"),
       sessionFile: Opt(Str("Open this stored session; a new one when absent")),
+      sessionId: Opt(Str("A new session's id (session_new's); with no sessionFile")),
       subagent: Opt(
         Obj(
           {
@@ -111,7 +116,6 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     },
     "A session's draft, the last write winning: the session joins the tabs when it differs from a new one, and leaves them when it does not and has no message on disk. → { revision, tabs }",
   ),
-  workspace_tab_replace: Obj({ sessionId: Str(), next: Any("{ sessionId, sessionFile }") }, "A tab's session started anew in its place (its file was never written). → { revision, tabs }"),
   transcribe: Obj({ base64: Str("The recording"), mime: Str("Its type, e.g. audio/webm") }, "Speech to text on the hub with its user's OpenAI login (gpt-4o-transcribe). → { text }"),
   logs_tail: Obj({ lines: Opt(Type.Integer({ minimum: 1, maximum: 2000 })) }, "The last day's log of every source (the hub, its agents, the clients), merged by time, newest last, as lines. → { lines }"),
   logs_put: Obj(

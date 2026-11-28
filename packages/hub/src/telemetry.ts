@@ -19,6 +19,8 @@ export type TelemetryEvent =
   | { event: "hap"; connection: string; agent: string; req: string; type: string; forwarded?: string }
   | { event: "agent_start"; agent: string; session: string; cwd: string; requested?: string }
   | { event: "agent_exit"; agent: string; code: number | null; error?: string }
+  /** An agent that started a session not its own, or one locked by another agent: stopped. */
+  | { event: "agent_refused"; agent: string; session: string; error: string }
   | { event: "agent_unload"; agent: string }
   | { event: "terminal_started"; session: string; cwd: string; pid: number }
   | { event: "prompt_editor_opened"; session: string; command: string }
@@ -77,7 +79,7 @@ export class Telemetry {
     const error = "error" in fields && typeof fields.error === "string" ? fields.error : undefined;
     // a revision conflict is the protocol's normal answer to two writers: the client applies its change again
     const expected = error?.startsWith("conflict:") === true;
-    const failed = (name === "op" || name === "agent_exit") && error !== undefined;
+    const failed = (name === "op" || name === "agent_exit" || name === "agent_refused") && error !== undefined;
     this.files.log(failed && !expected ? "error" : failed || WARN.has(name) ? "warn" : "info", name, fields);
   }
 

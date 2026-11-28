@@ -10,6 +10,10 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HarnessError, toProtocolError } from "#protocol/errors.ts";
+import { uuidv7 } from "@earendil-works/pi-ai";
+
+/** The library's rule for a session id (assertValidSessionId). */
+const SESSION_ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 import type { AgentInfo, AttachLevel, ClientFrame, HubEvent, HubFrame, HubHost, HubOp, HubOps, HubStatus, NetworkSettings } from "#protocol/hub.ts";
 import { HubAuth } from "./auth.ts";
 import { HubNetwork, pairingLink, qrModules } from "./network.ts";
@@ -367,12 +371,19 @@ export class Hub {
       }
       case "agents_list":
         return { agents: this.agentList() } as HubOps[K]["result"];
+      case "session_new": {
+        const { cwd } = args as HubOps["session_new"]["args"];
+        // the library's own form of a session id: its file is named by it when the agent writes it
+        return { sessionId: uuidv7(), cwd: this.expandHome(cwd) } as HubOps[K]["result"];
+      }
       case "agent_start": {
-        const { cwd, sessionFile, subagent, background } = args as HubOps["agent_start"]["args"];
+        const { cwd, sessionFile, sessionId, subagent, background } = args as HubOps["agent_start"]["args"];
         const parent = connection.agent !== undefined ? this.agents.get(connection.agent) : undefined;
-        if (subagent === undefined) {
+        if (sessionId !== undefined && (sessionFile !== undefined || !SESSION_ID.test(sessionId))) {
+          throw new HarnessError("invalid_record", `a new session's id (letters, digits, '.', '_', '-'), without a session file: got ${JSON.stringify(sessionId)}`);
+        } else if (subagent === undefined) {
           // a client on another machine may not know this hub's paths: "~" is the hub user's home
-          return { agent: await this.startAgent(this.expandHome(cwd), sessionFile) } as HubOps[K]["result"];
+          return { agent: await this.startAgent(this.expandHome(cwd), sessionFile ?? (sessionId !== undefined ? { id: sessionId } : undefined)) } as HubOps[K]["result"];
         } else if (parent === undefined) {
           throw new HarnessError("forbidden", "only an agent starts subagents");
         } else {
@@ -450,10 +461,6 @@ export class Hub {
       case "workspace_draft_set": {
         const { tab, text, keep } = args as HubOps["workspace_draft_set"]["args"];
         return this.workspace.setDraft(tab, text, keep, this.clock.now()) as HubOps[K]["result"];
-      }
-      case "workspace_tab_replace": {
-        const { sessionId, next } = args as HubOps["workspace_tab_replace"]["args"];
-        return this.workspace.replaceSession(sessionId, next) as HubOps[K]["result"];
       }
       case "settings_get":
         return { settings: this.settings.read() } as HubOps[K]["result"];
@@ -670,23 +677,30 @@ export class Hub {
    * The agent of a session: the one serving it, the one starting for it (two clients opening the
    * same session at once get one agent), or a new one.
    */
-  async startAgent(cwd: string, sessionFile?: string, child?: ChildStart): Promise<AgentInfo> {
-    if (sessionFile === undefined) {
-      return this.launchAgent(cwd, sessionFile, child);
+  /**
+   * An agent on a session: a stored one (its file), a new one with the id session_new gave (`{ id }`),
+   * or a new one with the library's own id (none). One start at a time per session.
+   */
+  async startAgent(cwd: string, session?: string | { id: string }, child?: ChildStart): Promise<AgentInfo> {
+    const key = typeof session === "string" ? session : session !== undefined ? `id:${session.id}` : undefined;
+    if (key === undefined) {
+      return this.launchAgent(cwd, session, child);
     } else {
-      const pending = this.starting.get(sessionFile);
+      const pending = this.starting.get(key);
       if (pending !== undefined) {
         return pending;
       } else {
-        const start = this.launchAgent(cwd, sessionFile, child).finally(() => this.starting.delete(sessionFile));
-        this.starting.set(sessionFile, start);
+        const start = this.launchAgent(cwd, session, child).finally(() => this.starting.delete(key));
+        this.starting.set(key, start);
         return start;
       }
     }
   }
 
-  private async launchAgent(cwd: string, sessionFile?: string, child?: ChildStart): Promise<AgentInfo> {
-    const served = sessionFile !== undefined ? [...this.agents.values()].find((entry) => entry.info.sessionFile === sessionFile) : undefined;
+  private async launchAgent(cwd: string, session?: string | { id: string }, child?: ChildStart): Promise<AgentInfo> {
+    const sessionFile = typeof session === "string" ? session : undefined;
+    const newId = typeof session === "object" ? session.id : undefined;
+    const served = [...this.agents.values()].find((entry) => (sessionFile !== undefined && entry.info.sessionFile === sessionFile) || (newId !== undefined && entry.info.sessionId === newId));
     const max = this.config.maxAgents ?? MAX_AGENTS;
     if (served !== undefined) {
       return { ...served.info, summary: served.summary.current };
@@ -700,7 +714,7 @@ export class Hub {
         throw new HarnessError("agent_failed", `${max} agents run on hub ${this.config.name} and none is idle: close a session first`);
       } else {
         await oldest.link.stop();
-        return this.launchAgent(cwd, sessionFile, child);
+        return this.launchAgent(cwd, session, child);
       }
     } else {
       this.counter += 1;
@@ -709,6 +723,7 @@ export class Hub {
         command: this.config.agentCommand ?? defaultAgentCommand(),
         cwd,
         sessionFile,
+        sessionId: newId,
         parentSession: child?.parent.info.sessionFile,
         subagent: child?.launch,
         env: { ...process.env, HARNESS_HOME: this.config.dataDir, HARNESS_LOG_LEVEL: this.telemetry.level(), ...this.config.agentEnv },
@@ -739,10 +754,21 @@ export class Hub {
       });
       const session = hello.session as { sessionId: string; sessionFile?: string; sessionName?: string; cwd: string };
       try {
-        this.locks.acquire(session.sessionId);
+        if (newId !== undefined && session.sessionId !== newId) {
+          throw new HarnessError("agent_failed", `the agent started session ${session.sessionId}, not ${newId}`);
+        } else {
+          this.locks.acquire(session.sessionId);
+        }
       } catch (error) {
+        this.telemetry.log({ event: "agent_refused", agent: id, session: session.sessionId, error: error instanceof Error ? error.message : String(error) });
         await link.stop();
         throw error;
+      }
+      if (newId !== undefined && session.sessionFile !== undefined) {
+        // a tab kept of it names the file it has now (a session that never wrote its first one)
+        this.workspace.sessionFileOf(newId, session.sessionFile);
+      } else {
+        // a stored session's file, or a session no tab names yet
       }
       summary.apply(hello, this.clock.now());
       const entry: AgentEntry = {

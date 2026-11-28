@@ -79,7 +79,7 @@ test("drafts are the hub's: shared by windows, joining and leaving the workspace
   await first.waitForText(() => !shared(first).some((tab) => tab.sessionId === fresh.sessionId));
   assert.ok(second.workbench.tabs().some((tab) => tab.sessionId === fresh.sessionId && tab.draft), "the window that wiped it keeps it as its own");
 
-  // a draft and no message: after a restart a new session in its folder, the draft in it
+  // a draft and no message: after a restart the same session (its own id) starts, the draft in it
   await second.type("kept across restarts");
   await second.workbench.flushDrafts();
   await first.waitForText(() => shared(first).some((tab) => tab.draft?.text === "kept across restarts"));
@@ -89,7 +89,7 @@ test("drafts are the hub's: shared by windows, joining and leaving the workspace
   const third = await start();
   await third.waitForText(() => {
     const tab = shared(third).find((candidate) => candidate.draft?.text === "kept across restarts");
-    return tab !== undefined && tab.sessionId !== fresh.sessionId && third.workbench.tabs().some((candidate) => candidate.sessionId === tab.sessionId && candidate.agent !== undefined);
+    return tab !== undefined && tab.sessionId === fresh.sessionId && third.workbench.tabs().some((candidate) => candidate.sessionId === tab.sessionId && candidate.agent !== undefined);
   });
 
   // a session with a message whose file is gone: the tab goes, the status line says so

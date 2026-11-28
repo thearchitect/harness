@@ -139,16 +139,11 @@ export class NewSession {
     return home !== undefined && (path === home || path.startsWith(`${home}/`)) ? `~${path.slice(home.length)}` : path;
   }
 
-  /**
-   * The folder whose session is starting: the choice stays on screen, saying so, and takes no keys
-   * until the session's tab replaces it (typing meanwhile would go nowhere, or to another session).
-   */
-  starting: string | undefined;
+  /** A folder chosen: its session's tab takes the choice's place in a moment; keys meanwhile change nothing here. */
+  private chosen = false;
 
   title(): string {
-    return this.starting !== undefined
-      ? `Starting a session in ${this.label(this.starting)}…`
-      : this.mode === "recent" || this.path === undefined ? `New session on ${this.hub}` : `New session on ${this.hub} · ${this.label(this.path)}`;
+    return this.mode === "recent" || this.path === undefined ? `New session on ${this.hub}` : `New session on ${this.hub} · ${this.label(this.path)}`;
   }
 
   rows(): NewSessionRow[] {
@@ -239,13 +234,11 @@ export class NewSession {
     } else if (row.kind === "browse") {
       await this.open(index);
     } else {
-      this.starting = row.path;
-      this.deps.changed();
+      this.chosen = true;
       try {
         await this.deps.create(row.path);
       } catch (error) {
-        this.starting = undefined;
-        this.deps.changed();
+        this.chosen = false;
         this.deps.failed(error instanceof Error ? error.message : String(error));
       }
     }
@@ -253,8 +246,8 @@ export class NewSession {
 
   async key(key: NewSessionKey): Promise<void> {
     const rows = this.rows();
-    if (this.starting !== undefined) {
-      return; // its session is starting: the keys wait for its tab
+    if (this.chosen) {
+      return; // its session's tab comes in a moment
     } else if (typeof key === "object") {
       if (this.mode === "recent" && this.filter === "" && (key.char === "~" || key.char === "/")) {
         await this.browse(key.char === "~" ? (this.home ?? "~") : "/");

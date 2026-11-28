@@ -78,10 +78,17 @@ export class Workspace {
     }
   }
 
-  /** A tab's session started anew in its place (its file was never written): the same tab, the new session. */
-  replaceSession(sessionId: string, next: { sessionId: string; sessionFile: string }): WorkspaceData {
+  /**
+   * A tab's session started anew with its own id (its file was never written): its tab names the
+   * file it has now. Nothing changes for a session no tab has, or one that names it already.
+   */
+  sessionFileOf(sessionId: string, sessionFile: string): WorkspaceData | undefined {
     const current = this.read();
-    return this.write(current.tabs.map((tab) => (tab.sessionId === sessionId ? { ...tab, ...next } : tab)));
+    if (current.tabs.some((tab) => tab.sessionId === sessionId && tab.sessionFile !== sessionFile)) {
+      return this.write(current.tabs.map((tab) => (tab.sessionId === sessionId ? { ...tab, sessionFile } : tab)));
+    } else {
+      return undefined; // no such tab, or its file is this one
+    }
   }
 
   onChange(listener: (workspace: WorkspaceData) => void): () => void {

@@ -720,7 +720,7 @@ export class Workbench {
             }
           }),
       sessions: () => this.client.sessions(node),
-      // the choice stays, starting, until the new session's tab takes its place (activate)
+      // the new session's tab takes the choice's place at once (activate); its agent starts in it
       create: async (path) => {
         await this.newTab(node, path);
       },
@@ -2223,8 +2223,9 @@ export class Workbench {
   }
 
   /** The index of a tab in the current set. */
+  /** A tab's place among this window's tabs (the shared ones, then its own drafts). */
   private tabIndex(tab: TabKey): number {
-    return tabRecords(this.client).findIndex((record) => sameTab(record, tab));
+    return this.tabs().findIndex((record) => sameTab(record, tab));
   }
 
   /* ----- drafts: the message being written in each tab, the hub's (shared by every device) ----- */
@@ -2344,33 +2345,31 @@ export class Workbench {
 
   private readonly joining = new Set<string>();
 
-  /** Starts an agent for a new session on the hub and opens it as the last tab. */
   /**
-   * A new session on the hub, in `cwd`: an agent and a tab of this window alone (a draft), which
-   * joins the shared tab set with its first message; closed before that, nothing of it remains.
+   * A new session on the hub, in `cwd`: its id from the hub at once, its tab of this window alone (a
+   * draft) at once, its agent starting meanwhile as any tab's does (`starting…`). The tab joins the
+   * shared tab set with its first message; closed before that, nothing of it remains. Done when its
+   * agent runs.
    */
   async newTab(hub: string, cwd: string): Promise<Tab | undefined> {
-    const { agent } = await this.client.connection(hub).request("agent_start", { cwd });
-    this.client.noteAgent(hub, agent);
-    const record: TabRecord = { hub, sessionId: agent.sessionId, sessionFile: agent.sessionFile, cwd: agent.cwd };
+    const { sessionId, cwd: at } = await this.client.connection(hub).request("session_new", { cwd });
+    const record: TabRecord = { hub, sessionId, cwd: at };
     this.drafts = [...this.drafts, record];
-    this.expectAgent(record, agent.id);
-    await this.activate(this.tabs().findIndex((tab) => sameTab(tab, record)));
-    return this.activeTab();
+    await this.activate(this.tabIndex(record));
+    await this.ensureAgent(this.tabs().find((tab) => sameTab(tab, record)));
+    return this.tabs().find((tab) => sameTab(tab, record));
   }
 
-  /** Opens a stored session: an agent for it (the hub's, if one runs already), then a tab. */
+  /** Opens a stored session: its tab at once, its agent starting meanwhile (the hub's, if one runs already). */
   async openSession(hub: string, session: { id: string; path: string; cwd: string }): Promise<void> {
     const index = this.tabs().findIndex((tab) => tab.hub === hub && tab.sessionId === session.id);
     if (index !== -1) {
       await this.activate(index);
     } else {
-      const { agent } = await this.client.connection(hub).request("agent_start", { cwd: session.cwd, sessionFile: session.path });
-      this.client.noteAgent(hub, agent);
-      const record: TabRecord = { hub, sessionId: agent.sessionId, sessionFile: agent.sessionFile, cwd: agent.cwd };
+      const record: TabRecord = { hub, sessionId: session.id, sessionFile: session.path, cwd: session.cwd };
       await this.updateTabs(hub, (current) => (current.some((candidate) => sameTab(candidate, record)) ? current : [...current, record]));
-      this.expectAgent(record, agent.id);
       await this.activate(this.tabIndex(record));
+      await this.ensureAgent(this.tabs().find((tab) => sameTab(tab, record)));
     }
   }
 
@@ -2416,17 +2415,13 @@ export class Workbench {
     this.client.changed();
     this.client.log.info("tab_start", { hub: tab.hub, session: tab.sessionId, file: tab.sessionFile, cwd: tab.cwd });
     try {
-      const { agent } = await this.client.connection(tab.hub).request("agent_start", { cwd: tab.cwd, sessionFile: tab.sessionFile });
-      this.client.noteAgent(tab.hub, agent);
-      this.client.log.info("tab_started", { hub: tab.hub, session: tab.sessionId, agent: agent.id, opened: agent.sessionId });
-      this.expectAgent(tab, agent.id);
+      // a tab with no file yet is a new session: its agent starts it with the tab's own id
+      await this.startOn(tab, tab.sessionFile !== undefined && tab.sessionFile !== "" ? { cwd: tab.cwd, sessionFile: tab.sessionFile } : { cwd: tab.cwd, sessionId: tab.sessionId });
     } catch (error) {
       this.client.log.warn("tab_start_failed", { hub: tab.hub, session: tab.sessionId, error: error instanceof Error ? error.message : String(error) });
       if (error instanceof RequestError && error.code === "not_found" && this.draftText(tab) !== "") {
-        const { agent } = await this.client.connection(tab.hub).request("agent_start", { cwd: tab.cwd });
-        this.client.noteAgent(tab.hub, agent);
-        this.client.applyWorkspace(tab.hub, await this.client.connection(tab.hub).request("workspace_tab_replace", { sessionId: tab.sessionId, next: { sessionId: agent.sessionId, sessionFile: agent.sessionFile ?? "" } }));
-        this.retarget(tab, { hub: tab.hub, sessionId: agent.sessionId });
+        // its file was never written (a draft, no message): the session starts with its own id
+        await this.startOn(tab, { cwd: tab.cwd, sessionId: tab.sessionId }).catch((again: unknown) => this.notify("error", `tab ${tab.title}: ${again instanceof Error ? again.message : String(again)}`));
       } else if (error instanceof RequestError && error.code === "not_found") {
         await this.updateTabs(tab.hub, (records) => records.filter((record) => record.sessionId !== tab.sessionId));
         this.notify("warning", `tab ${tab.title}: its session file is gone, the tab was removed`);
@@ -2439,22 +2434,21 @@ export class Workbench {
     }
   }
 
-  /** A tab's session was replaced: what this window kept of it (view, active) follows the new one. */
-  private retarget(from: TabKey, to: TabKey): void {
-    const view = this.views.get(`${from.hub}/${from.sessionId}`);
-    if (view !== undefined) {
-      this.views.set(`${to.hub}/${to.sessionId}`, view);
+  /** An agent for a tab's session, on its file or (a new session) its id; the tab must find it. */
+  private async startOn(tab: Tab, start: { cwd: string; sessionFile: string } | { cwd: string; sessionId: string }): Promise<void> {
+    const { agent } = await this.client.connection(tab.hub).request("agent_start", start);
+    this.client.noteAgent(tab.hub, agent);
+    this.client.log.info("tab_started", { hub: tab.hub, session: tab.sessionId, agent: agent.id, opened: agent.sessionId });
+    this.expectAgent(tab, agent.id);
+    if (this.activeKey !== undefined && sameTab(this.activeKey, tab)) {
+      // the active tab's agent: followed, as activating a tab with one does
+      await this.client.follow(tab.hub, agent.id);
+      await this.markSeen(this.tabs().find((candidate) => sameTab(candidate, tab)) ?? tab);
     } else {
-      // nothing kept of it
-    }
-    if (this.activeKey !== undefined && sameTab(this.activeKey, from)) {
-      this.activeKey = to;
-    } else {
-      // another tab is active
+      // a tab in the background: followed when it is activated
     }
   }
 
-  /** Closes a tab (the agent keeps running on its hub). */
   /** Closes a tab: its agent keeps running on its hub; a draft's agent stops (nothing of it remains). */
   async closeTab(index: number): Promise<void> {
     const closed = this.tabs()[index];

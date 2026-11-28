@@ -1,7 +1,9 @@
 // harness-agent: one pi session in its own process, driven over HAP on fd 3 (a socket pair the hub
 // opens; stdout and stderr stay free for diagnostics, so no stray print can corrupt the stream).
 //
-//   harness-agent --cwd <dir> [--session-file <path>] [--parent-session <path>] [--subagent <json>]
+//   harness-agent --cwd <dir> [--session-file <path> | --session-id <id>] [--parent-session <path>] [--subagent <json>]
+//
+// A new session takes the id the hub gave it (--session-id); its tab is there before the agent.
 //
 // Exits on EOF of the stream or SIGTERM, after disposing the runtime.
 
@@ -25,6 +27,7 @@ async function main(): Promise<void> {
     options: {
       cwd: { type: "string" },
       "session-file": { type: "string" },
+      "session-id": { type: "string" },
       "parent-session": { type: "string" },
       subagent: { type: "string" },
       stdio: { type: "boolean" },
@@ -86,6 +89,7 @@ async function main(): Promise<void> {
     agentDir: layout.agent,
     sessionsDir: layout.sessions,
     sessionFile: values["session-file"],
+    sessionId: values["session-id"],
     parentSession: values["parent-session"],
     extensionFactories: [factory],
     extensionPaths: bundle.extensionPaths,

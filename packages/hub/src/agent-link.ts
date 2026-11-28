@@ -16,6 +16,8 @@ export type AgentLaunch = {
   command: string[];
   cwd: string;
   sessionFile?: string;
+  /** A new session's id (with no sessionFile). */
+  sessionId?: string;
   parentSession?: string;
   /** The child's subagent launch (passed as --subagent JSON). */
   subagent?: SubagentLaunch;
@@ -42,6 +44,7 @@ export class AgentLink {
         "--cwd",
         launch.cwd,
         ...(launch.sessionFile !== undefined ? ["--session-file", launch.sessionFile] : []),
+        ...(launch.sessionId !== undefined ? ["--session-id", launch.sessionId] : []),
         ...(launch.parentSession !== undefined ? ["--parent-session", launch.parentSession] : []),
         ...(launch.subagent !== undefined ? ["--subagent", JSON.stringify(launch.subagent)] : []),
       ];

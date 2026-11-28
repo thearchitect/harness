@@ -75,7 +75,10 @@ export type HubOps = {
   session_read: { args: { file: string; cursor?: string; limit?: number }; result: { entries: unknown[]; cursor?: string; mtime: number } };
   agents_list: { args: Record<string, never>; result: { agents: AgentInfo[] } };
   /** `subagent`: started by an agent for its subagent (the hub sets the parent and the depth). */
-  agent_start: { args: { cwd: string; sessionFile?: string; subagent?: SubagentLaunch; background?: boolean }; result: { agent: AgentInfo } };
+  /** A new session's id, at once: its tab opens on it, its agent starts on it (agent_start sessionId). */
+  session_new: { args: { cwd: string }; result: { sessionId: string; cwd: string } };
+  /** `sessionId` without `sessionFile`: a new session with that id (session_new's). */
+  agent_start: { args: { cwd: string; sessionFile?: string; sessionId?: string; subagent?: SubagentLaunch; background?: boolean }; result: { agent: AgentInfo } };
   /** At the full level the answer carries the snapshot; the stream continues after it. */
   agent_attach: { args: { agent: string; level: AttachLevel }; result: { agent: AgentInfo; snapshot?: SnapshotData } };
   agent_detach: { args: { agent: string }; result: Record<string, never> };
@@ -97,7 +100,6 @@ export type HubOps = {
   /** A session's draft (the last write wins); with it the session joins the tabs, or leaves them (see Workspace). */
   workspace_draft_set: { args: { tab: { sessionId: string; sessionFile: string; cwd: string }; text: string; keep: boolean }; result: WorkspaceData };
   /** A tab's session started anew in its place (its file was never written): the tab and its draft go with the new one. */
-  workspace_tab_replace: { args: { sessionId: string; next: { sessionId: string; sessionFile: string } }; result: WorkspaceData };
   /** Speech to text on the hub, with its user's OpenAI login (the app's voice input). */
   transcribe: { args: { base64: string; mime: string }; result: { text: string } };
   /** The hub's event log, newest last. */
@@ -190,6 +192,7 @@ export const HUB_OPS: readonly HubOp[] = [
   "sessions_list",
   "session_read",
   "agents_list",
+  "session_new",
   "agent_start",
   "agent_attach",
   "agent_detach",
@@ -202,7 +205,6 @@ export const HUB_OPS: readonly HubOp[] = [
   "workspace_get",
   "workspace_tabs_set",
   "workspace_draft_set",
-  "workspace_tab_replace",
   "transcribe",
   "logs_tail",
   "settings_get",

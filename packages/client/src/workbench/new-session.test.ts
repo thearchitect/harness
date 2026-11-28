@@ -81,8 +81,7 @@ test("recent folders, newest session first, under folder ⇒; typing filters at 
   assert.equal(made.selected, 1, "the best match is chosen");
   await keys(made, "enter");
   assert.deepEqual(created, ["/home/u/harness"]);
-  // its session is starting: the choice says so and takes no keys until the session's tab replaces it
-  assert.equal(made.title(), "Starting a session in ~/harness…");
+  // chosen: the choice takes no keys until the session's tab replaces it
   await keys(made, "x", "enter", "escape");
   assert.deepEqual(created, ["/home/u/harness"]);
   assert.equal(made.filter, "har");

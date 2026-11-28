@@ -42,8 +42,10 @@ test("tabs are arranged on the revision they were read at; drafts stay; a replac
     ],
   );
   assert.throws(() => workspace.setTabs([], read.revision), /changed meanwhile/);
-  const replaced = workspace.replaceSession("a", { sessionId: "a2", sessionFile: "/x/a2" });
-  assert.deepEqual(replaced.tabs[1], { sessionId: "a2", sessionFile: "/x/a2", cwd: "/p", seen: 9, draft: { text: "draft a", at: 1 } });
+  const renamed = workspace.sessionFileOf("a", "/x/a2");
+  assert.deepEqual(renamed?.tabs[1], { sessionId: "a", sessionFile: "/x/a2", cwd: "/p", seen: 9, draft: { text: "draft a", at: 1 } });
+  assert.equal(workspace.sessionFileOf("a", "/x/a2"), undefined, "named already");
+  assert.equal(workspace.sessionFileOf("zz", "/x/zz"), undefined, "no such tab");
 });
 
 test("attachments: kept by content; the old ones nothing names go", async () => {

@@ -25,6 +25,8 @@ export type RuntimeOptions = {
   sessionsDir: string;
   /** Open this session file; a new session in `cwd` otherwise. */
   sessionFile?: string;
+  /** A new session's id (the hub's; its tab is there before the agent): pi's own otherwise. */
+  sessionId?: string;
   /** Parent session of a new session (a subagent's). */
   parentSession?: string;
   /** In-process extensions: the harness extension and pi's built-in codemode and MCP come first. */
@@ -86,7 +88,10 @@ export async function createHarnessRuntime(options: RuntimeOptions): Promise<Age
     if (options.sessionFile !== undefined) {
       sessionManager = SessionManager.open(options.sessionFile, sessionDir);
     } else {
-      sessionManager = SessionManager.create(options.cwd, sessionDir, options.parentSession === undefined ? undefined : { parentSession: options.parentSession });
+      sessionManager = SessionManager.create(options.cwd, sessionDir, {
+        ...(options.sessionId !== undefined ? { id: options.sessionId } : {}),
+        ...(options.parentSession !== undefined ? { parentSession: options.parentSession } : {}),
+      });
     }
   }
 

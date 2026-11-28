@@ -122,6 +122,14 @@ The agents running on the hub with their summaries. → { agents }
 
 No fields.
 
+### `session_new`
+
+A new session's id, at once, before any agent: its tab opens on it and its agent starts on it (agent_start sessionId). → { sessionId, cwd }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `cwd` | string | yes | The session's directory; ~ is the hub user's home |
+
 ### `agent_start`
 
 Starts an agent (or returns the one serving the session already). → { agent }
@@ -130,6 +138,7 @@ Starts an agent (or returns the one serving the session already). → { agent }
 |---|---|---|---|
 | `cwd` | string | yes | The session's directory; ~ is the hub user's home |
 | `sessionFile` | string |  | Open this stored session; a new one when absent |
+| `sessionId` | string |  | A new session's id (session_new's); with no sessionFile |
 | `subagent` | { profile, role, mode, model, tools, subagents, madness, depth } |  | How the child runs as a subagent; only an agent's own connection may start one |
 | `background` | boolean |  | A subagent that outlives its parent |
 
@@ -234,15 +243,6 @@ A session's draft, the last write winning: the session joins the tabs when it di
 | `tab` | any | yes | { sessionId, sessionFile, cwd } |
 | `text` | string | yes | The message being written |
 | `keep` | boolean | yes | The session differs from a new one besides its draft (a message, a name) |
-
-### `workspace_tab_replace`
-
-A tab's session started anew in its place (its file was never written). → { revision, tabs }
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `sessionId` | string | yes |  |
-| `next` | any | yes | { sessionId, sessionFile } |
 
 ### `transcribe`
 
