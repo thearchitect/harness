@@ -4,7 +4,7 @@
 // profiles, the commands; and what failed to load. Clients show it when a session opens.
 
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { CONFIG_DIR_NAME, getAgentDir, type AgentSession } from "@earendil-works/pi-coding-agent";
 import type { Inventory, InventoryKind, InventorySource } from "#protocol/hap.ts";
 import type { HarnessController } from "#extension/index.ts";
@@ -24,14 +24,36 @@ function fromInfo(info: SourceInfo): InventorySource {
   }
 }
 
-/** An extension as one reads it: its package (under node_modules), `~/…` under the home, harness's own (inline). */
-function extensionName(path: string): string {
+/**
+ * An extension as one reads it: its package (under node_modules); harness's own by its name
+ * (inline: "harness"); the user's and the project's by their path from their directory
+ * (`~/.harness/agent/extensions/`, `.harness/extensions/`), else from the home (`~/…`).
+ */
+function extensionName(path: string, from: InventorySource, cwd: string): string {
   const home = process.env.HOME ?? "";
   const packaged = /.*\/node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(path);
+  const roots = [join(getAgentDir(), "extensions"), join(cwd, CONFIG_DIR_NAME, "extensions")];
+  const root = roots.find((candidate) => path.startsWith(`${candidate}/`));
   if (path.startsWith("inline:") || path.startsWith("<")) {
     return "harness";
   } else if (packaged !== null) {
     return packaged[1] ?? path;
+  } else if (from.kind === "harness") {
+    return basename(path);
+  } else if (root !== undefined) {
+    return path.slice(root.length + 1);
+  } else if (home !== "" && path.startsWith(`${home}/`)) {
+    return `~${path.slice(home.length)}`;
+  } else {
+    return path;
+  }
+}
+
+/** A context file as one reads it: from the project (`AGENTS.md`, `sub/AGENTS.md`), else from the home (`~/…`). */
+function contextName(path: string, cwd: string): string {
+  const home = process.env.HOME ?? "";
+  if (path.startsWith(`${cwd}/`)) {
+    return path.slice(cwd.length + 1);
   } else if (home !== "" && path.startsWith(`${home}/`)) {
     return `~${path.slice(home.length)}`;
   } else {
@@ -65,10 +87,11 @@ export function inventory(session: AgentSession, controller: HarnessController):
     const extensions = loader.getExtensions();
     const seen = new Set<string>();
     for (const extension of extensions.extensions.filter((candidate) => candidate.hidden !== true)) {
-      const name = extensionName(extension.sourceInfo.path !== "" ? extension.sourceInfo.path : extension.path);
+      const from = fromInfo(extension.sourceInfo);
+      const name = extensionName(extension.sourceInfo.path !== "" ? extension.sourceInfo.path : extension.path, from, cwd);
       if (!seen.has(name)) {
         seen.add(name);
-        add("extension", name, fromInfo(extension.sourceInfo));
+        add("extension", name, from);
       } else {
         // harness's inline parts: one row
       }
@@ -105,12 +128,12 @@ export function inventory(session: AgentSession, controller: HarnessController):
     problems.push(...left);
   }
   for (const file of loader.getAgentsFiles().agentsFiles) {
-    add("context", extensionName(file.path), file.path.startsWith(cwd) ? { kind: "project" } : { kind: "user" });
+    add("context", contextName(file.path, cwd), file.path.startsWith(cwd) ? { kind: "project" } : { kind: "user" });
   }
   {
     const system = loader.getSystemPromptSource();
     if (system !== undefined) {
-      add("system", system.path, system.path.startsWith(cwd) ? { kind: "project" } : { kind: "user" });
+      add("system", contextName(system.path, cwd), system.path.startsWith(cwd) ? { kind: "project" } : { kind: "user" });
     } else {
       // harness's own system prompt
     }
@@ -118,7 +141,7 @@ export function inventory(session: AgentSession, controller: HarnessController):
   {
     const projectSettings = join(cwd, CONFIG_DIR_NAME, "settings.json");
     if (existsSync(projectSettings)) {
-      add("settings", projectSettings, { kind: "project" });
+      add("settings", contextName(projectSettings, cwd), { kind: "project" });
     } else {
       // no settings of the project's own
     }
