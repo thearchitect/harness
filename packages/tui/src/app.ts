@@ -8,7 +8,6 @@ import { getMarkdownTheme, type SettingsManager, type Theme } from "@earendil-wo
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
-  CombinedAutocompleteProvider,
   Container,
   Editor,
   Input,
@@ -54,7 +53,7 @@ import { HubDialogView } from "./hub-dialog.ts";
 import { MainScroll, MainSlot } from "./main-area.ts";
 import { TerminalView } from "./terminal-view.ts";
 import { LoginCallback } from "./login-callback.ts";
-import { RemoteAutocompleteProvider } from "./remote-complete.ts";
+import { HubAutocompleteProvider } from "./hub-complete.ts";
 import { ChatEditor } from "./chat-editor.ts";
 import { DialogFrame } from "#extension/presentation/tui/dialog-frame.ts";
 import { SearchDialog, searchCount } from "./search-dialog.ts";
@@ -1313,23 +1312,9 @@ export class App {
     }
   }
 
-  /** Autocomplete of commands and files for the active session. */
+  /** Completion of commands and files for the active session: the clients' one model, files from its hub. */
   async loadCompletions(): Promise<void> {
-    const tab = this.workbench.activeTab();
-    if (tab?.agent !== undefined) {
-      const commands = await this.workbench.commands();
-      const agentId = tab.agent.id;
-      // a session on this machine: pi's provider reads its directory; another machine's: its hub does
-      this.editor.setAutocompleteProvider(
-        tab.hub === this.client.home
-          ? new CombinedAutocompleteProvider(commands, tab.cwd)
-          : new RemoteAutocompleteProvider(commands, async (prefix) =>
-              (await this.client.connection(tab.hub).call<{ items: string[] }>(agentId, { type: "harness_complete", kind: "file", prefix }).catch(() => ({ items: [] }))).items,
-            ),
-      );
-    } else {
-      // no session to complete for
-    }
+    this.editor.setAutocompleteProvider(new HubAutocompleteProvider(this.workbench.completionSource()));
   }
 
   get markdownTheme() {

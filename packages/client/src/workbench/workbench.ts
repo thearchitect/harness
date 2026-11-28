@@ -6,6 +6,7 @@
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import type { BridgedComponent, ComponentMouse, Inventory, LoginProvider, SubagentProfileView } from "#protocol/hap.ts";
 import { introItems } from "./intro.ts";
+import type { CompletionSource } from "../input/completion.ts";
 import { familyRefs } from "#protocol/model-ref.ts";
 import { modeOfText } from "#protocol/modes.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
@@ -971,6 +972,24 @@ export class Workbench {
       const { commands } = await this.client.connection(tab.hub).call<{ commands: { name: string; description?: string }[] }>(tab.agent.id, { type: "get_commands" });
       return [...own, ...commands];
     }
+  }
+
+  /**
+   * Where the chat's completion gets its offers (input/completion.ts): the active session's commands,
+   * and paths from its hub (in the session's directory), whatever machine this client is on.
+   */
+  completionSource(): CompletionSource {
+    return {
+      commands: () => this.commands(),
+      files: async (prefix) => {
+        const tab = this.activeTab();
+        if (tab?.agent === undefined) {
+          return []; // no session to complete in
+        } else {
+          return (await this.client.connection(tab.hub).call<{ items: string[] }>(tab.agent.id, { type: "harness_complete", kind: "file", prefix }).catch(() => ({ items: [] }))).items;
+        }
+      },
+    };
   }
 
   /** Puts text into the editor of every UI drawing this workbench. */
