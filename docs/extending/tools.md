@@ -46,5 +46,11 @@ asks once for its whole plan.
 
 - In the bundle: added to `packages/extension/src/` (harness's own) or as a pi package in
   `nix/npm/package.json` and the manifest's `piExtensions` (`nix/package.nix`).
-- For one user: `~/.harness/extensions/`, picked up by pi's discovery at the next agent start
-  ([extension locations](../../pi/coding-agent/docs/extensions.md#extension-locations)).
+- For one user: `~/.harness/agent/extensions/`; for one project: `<project>/.harness/extensions/`.
+  Both are picked up by the library's discovery when an agent starts or reloads
+  ([extension locations](../../pi/coding-agent/docs/extensions.md#extension-locations), with
+  `.harness` where it says `.pi`).
+- As a pi package (`npm:…`, `git:…` or a path; its `package.json` lists its resources under
+  `"pi"`): `/packages` in a session adds it for the user (`~/.harness/agent/settings.json`) or the
+  project (`<project>/.harness/settings.json`), updates and removes it. Packages install on the
+  hub, where the agents run; the session may reload at once, new sessions take them as they start.

@@ -48,7 +48,8 @@ export async function createHarnessRuntime(options: RuntimeOptions): Promise<Age
       settingsManager,
       modelRuntimeSignal: AbortSignal.timeout(15_000),
       resourceLoaderOptions: {
-        packageCommandOutput: "inherit",
+        // git's and npm's output when packages install: kept from the agent's streams (its protocol)
+        packageCommandOutput: "capture",
         additionalExtensionPaths: options.extensionPaths,
         additionalSkillPaths: options.skillPaths,
         extensionFactories,

@@ -37,6 +37,7 @@ import { registerTaskTools } from "./supervisor/tools.ts";
 import { registerAskSecret } from "./tools/ask_secret.ts";
 import { registerAskUser } from "./tools/ask_user.ts";
 import { registerBuiltins } from "./tools/builtins.ts";
+import { registerPackages } from "./packages/command.ts";
 import { registerDisplayFile } from "./tools/display_file.ts";
 import { registerLsp } from "./tools/lsp/index.ts";
 import { registerProjectTree } from "./tools/project_tree.ts";
@@ -513,6 +514,7 @@ function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, interrupt
 
   registerLsp(pi, "manifest" in bundle ? lspToolchain(bundle.manifest) : { problem: bundle.problem }, authorize, (ctx, path) => isScratchPath(ctx, path));
   registerBuiltins(pi, interrupts, layoutOf(host.dataDir).agent);
+  registerPackages(pi, layoutOf(host.dataDir).agent);
   registerProjectTree(pi);
   registerSendFile(pi);
   registerAskSecret(pi, host.interactions);
