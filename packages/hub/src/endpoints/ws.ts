@@ -140,15 +140,24 @@ function reply(response: ServerResponse, status: number, body: object, headers: 
   response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers }).end(JSON.stringify(body));
 }
 
-function replyError(response: ServerResponse, error: unknown): void {
+function replyError(response: ServerResponse, error: unknown, headers: Record<string, string> = {}): void {
   const known = error instanceof HarnessError;
-  reply(response, known && error.code === "unauthorized" ? 401 : 400, { error: toProtocolError(error) });
+  reply(response, known && error.code === "unauthorized" ? 401 : 400, { error: toProtocolError(error) }, headers);
 }
 
-/** POST /pair { code, name?, cookie? } → { device, token } (a browser: { device } and the cookie). */
+/**
+ * A web client served by another hub pairs with this one from its page: /pair answers any origin
+ * for a token in the answer (the one-time code is the secret; no cookie is read or set for it).
+ */
+const CROSS_ORIGIN = { "access-control-allow-origin": "*", "access-control-allow-methods": "POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" };
+
+/** POST /pair { code, name?, cookie? } → { device, token } (a browser of this hub's own page: { device } and the cookie). */
 async function pair(hub: Hub, auth: HubAuth, proxy: boolean, request: IncomingMessage, response: ServerResponse): Promise<void> {
   const address = addressOf(request, proxy);
-  if (request.method !== "POST") {
+  const own = request.headers.origin === undefined || sameOrigin(request);
+  if (request.method === "OPTIONS") {
+    response.writeHead(204, CROSS_ORIGIN).end();
+  } else if (request.method !== "POST") {
     reply(response, 405, { error: { code: "invalid_record", message: "POST { code, name? }" } });
   } else {
     try {
@@ -156,18 +165,23 @@ async function pair(hub: Hub, auth: HubAuth, proxy: boolean, request: IncomingMe
       if (typeof code !== "string") {
         throw new HarnessError("invalid_record", "POST { code, name? }");
       } else {
+        if (cookie === true && !own) {
+          throw new HarnessError("invalid_record", "a cookie is for this hub's own page; another page takes the token");
+        } else {
+          // its own page (a cookie, or a token), or another (a token)
+        }
         const paired = auth.redeemPairing(code, hub.clock.now(), address, typeof name === "string" ? name : undefined);
         hub.telemetry.log({ event: "paired", pairing: paired.pairing, device: paired.device, address });
         hub.devicesChanged();
         if (cookie === true) {
           reply(response, 200, { device: paired.device }, { "set-cookie": `${DEVICE_COOKIE}=${paired.token}; ${COOKIE_ATTRIBUTES}; Max-Age=${400 * 24 * 3600}` });
         } else {
-          reply(response, 200, { device: paired.device, token: paired.token });
+          reply(response, 200, { device: paired.device, token: paired.token }, own ? {} : CROSS_ORIGIN);
         }
       }
     } catch (error) {
       hub.telemetry.log({ event: "pairing_failed", address, reason: error instanceof Error ? error.message : String(error) });
-      replyError(response, error);
+      replyError(response, error, own ? {} : CROSS_ORIGIN);
     }
   }
 }

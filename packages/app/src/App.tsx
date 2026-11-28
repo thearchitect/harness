@@ -37,6 +37,7 @@ import {
 import { ClientLog } from "#client/model/client-log.ts";
 import { ClientSettings } from "#client/settings/client-settings.ts";
 import { viewStoreOf } from "#client/settings/stores.ts";
+import { addNetworkRemote, networkRemotes, type NetworkRemote } from "#client/settings/remotes.ts";
 import { keymapOf } from "#client/input/policy.ts";
 import { isLogLevel, LOG_RETENTION_DAYS } from "#protocol/log.ts";
 import { appSettings } from "./settings.ts";
@@ -73,11 +74,21 @@ async function connect(endpoint: Endpoint): Promise<Connected> {
   // extensions' components show here as a remote terminal (ComponentView)
   await client.addEndpoint(async () => HubConnection.open(await wsTransport(endpoint.url), "app", endpoint.token, ["component-bridge"]), { home: true });
   await client.ui.load();
+  // the client's other hubs, each with its token there; one that does not answer comes back by itself
+  const openRemote = (remote: NetworkRemote): Promise<string> =>
+    client.addEndpoint(async () => HubConnection.open(await wsTransport(remote.url), "app", remote.token, ["component-bridge"]), { home: false, name: remote.name });
+  for (const remote of await networkRemotes(store)) {
+    void openRemote(remote).catch((error: unknown) => client.log.warn("remote_unreachable", { hub: remote.name, error: error instanceof Error ? error.message : String(error) }));
+  }
   const themeNames: string[] = [];
   // no directory of its own: new sessions ask for one on their hub
   const workbench: Workbench = new Workbench(client, {
     themes: () => themeNames,
     viewStore: viewStoreOf(store),
+    // + add in the strip: another hub's address and its one-time code; its token goes to this client's store
+    addHub: async (url, code) => {
+      await openRemote(await addNetworkRemote(store, url, code, `${Platform.OS} app`));
+    },
     uiSettings: () => appSettings(client, workbench, { supported: NOTIFICATIONS_SUPPORTED, request: requestNotifications }),
     // an exported session comes to this device
     copyText: (text) => void Clipboard.setStringAsync(text),

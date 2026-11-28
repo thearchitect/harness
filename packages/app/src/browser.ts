@@ -14,30 +14,45 @@ import * as Sharing from "expo-sharing";
 import { Alert } from "react-native";
 import type { ClientFile, ClientStore } from "#client/settings/client-settings.ts";
 import type { StateRequest } from "#client/settings/stores.ts";
+import * as SecureStore from "expo-secure-store";
 
-/** The client's store (its settings, its window's view, its other hubs): files of the app's documents, this device's own. */
+/**
+ * The client's store, this device's own: its settings and its window's view as files of the app's
+ * documents, its other hubs (their tokens) in the system's keychain.
+ */
 export function clientStore(_request: StateRequest): ClientStore {
   const fileOf = (file: ClientFile): File => new File(Paths.document, `client-${file}.json`);
   const read = async (file: ClientFile): Promise<unknown> => {
-    const stored = fileOf(file);
-    return stored.exists ? (JSON.parse(await stored.text()) as unknown) : undefined;
+    if (file === "remotes") {
+      const stored = await SecureStore.getItemAsync(REMOTES_KEY);
+      return stored !== null ? (JSON.parse(stored) as unknown) : undefined;
+    } else {
+      const stored = fileOf(file);
+      return stored.exists ? (JSON.parse(await stored.text()) as unknown) : undefined;
+    }
   };
   return {
     read,
-    // one app on a device: nobody else writes the file meanwhile
+    // one app on a device: nobody else writes meanwhile
     update: async (file, change) => {
       const next = change(await read(file));
-      const stored = fileOf(file);
-      if (!stored.exists) {
-        stored.create();
+      if (file === "remotes") {
+        await SecureStore.setItemAsync(REMOTES_KEY, JSON.stringify(next ?? []));
       } else {
-        // written over
+        const stored = fileOf(file);
+        if (!stored.exists) {
+          stored.create();
+        } else {
+          // written over
+        }
+        await stored.write(JSON.stringify(next ?? null));
       }
-      await stored.write(JSON.stringify(next ?? null));
       return next;
     },
   };
 }
+
+const REMOTES_KEY = "harness.remotes";
 
 /** The app's own log (client-log.ts): a file a day among the app's documents, `log/<day>.jsonl`. */
 export function logStore(): LogStore {

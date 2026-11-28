@@ -173,16 +173,33 @@ export class ProductTui {
 
   /** The web app this window's hub serves, on a free loopback port, paired by a one-time link. */
   async web(options: WebDriverOptions = {}): Promise<WebDriver> {
-    const port = await freePort();
-    await this.command(["hub", "network", "on", "--listen", `127.0.0.1:${port}`, "--url", `http://127.0.0.1:${port}`]);
-    const added = await this.command(["hub", "device", "add", "--name", "browser"]);
+    return await WebDriver.open((await this.pairingLink("browser")).link, options);
+  }
+
+  /**
+   * A one-time pairing link of this window's hub for a device of this name (`<url>/#pair=<code>`),
+   * its network access on (a free loopback port) the first time.
+   */
+  async pairingLink(name: string): Promise<{ link: string; url: string; code: string }> {
+    if (this.served === undefined) {
+      const port = await freePort();
+      await this.command(["hub", "network", "on", "--listen", `127.0.0.1:${port}`, "--url", `http://127.0.0.1:${port}`]);
+      this.served = `http://127.0.0.1:${port}`;
+    } else {
+      // on already
+    }
+    const added = await this.command(["hub", "device", "add", "--name", name]);
     const link = /https?:\/\/\S+#pair=\S+/.exec(added)?.[0];
-    if (link === undefined) {
+    const code = link !== undefined ? new URLSearchParams(new URL(link).hash.slice(1)).get("pair") : null;
+    if (link === undefined || code === null) {
       throw new Error(`no pairing link in:\n${added}`);
     } else {
-      return await WebDriver.open(link, options);
+      return { link, url: this.served, code };
     }
   }
+
+  /** Where this window's hub serves, once its network access is on. */
+  private served: string | undefined;
 
   /** Quits as the operator does (Ctrl+Q; confirmed when asked), and waits for the process. */
   async quit(): Promise<number> {

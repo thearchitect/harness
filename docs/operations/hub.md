@@ -119,6 +119,10 @@ The hub keeps only the hash of each device's token (256 bits).
 - **The app** (iOS, Android, web): `Scan the QR code` (the camera), or the link pasted or the code
   typed; the token goes to the system's secure storage.
 - **A TUI**: `harness connect https://hub/#pair=<code>` (or `+ add` in the strip).
+- **Another hub's page, or the app, as a client of several hubs**: `+ add` in the strip takes this
+  hub's address and a one-time code; the page or app exchanges the code at this hub's `/pair`
+  (answered to any origin, for a token: no cookie) and keeps the token in its own store — a web
+  client's at the hub that served it, the app's in the system's keychain.
 
 A device's name is the one the code was made with, else the device's own ("Chrome on macOS", the
 host's name), renamed in `/hub`. Revoking it closes its connections at once; a revoked device is
