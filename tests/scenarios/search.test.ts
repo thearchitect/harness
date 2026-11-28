@@ -114,11 +114,15 @@ export const scenario = defineScenario({
           await web.waitForScreen((screen) => screen.editor === "search");
           await web.page.getByRole("textbox", { name: "Search the session" }).fill("needle");
           await web.waitForText((text) => text.includes("3 of 3") && text.includes("needle three"));
-          const marks = await web.page.evaluate(() => {
-            const highlights = (globalThis as unknown as { CSS: { highlights: Map<string, { size: number }> } }).CSS.highlights;
-            return { hits: highlights.get("harness-search-hit")?.size ?? 0, lines: highlights.get("harness-search-line")?.size ?? 0 };
-          });
-          assert.ok(marks.hits > 0 && marks.lines > 0, JSON.stringify(marks));
+          // the marks are drawn on the frame after the rows: waited for, not read at once
+          await web.page.waitForFunction(
+            () => {
+              const highlights = (globalThis as unknown as { CSS: { highlights: Map<string, { size: number }> } }).CSS.highlights;
+              return (highlights.get("harness-search-hit")?.size ?? 0) > 0 && (highlights.get("harness-search-line")?.size ?? 0) > 0;
+            },
+            undefined,
+            { timeout: 10_000 },
+          );
           await web.page.getByRole("textbox", { name: "Search the session" }).press("ArrowUp");
           await web.waitForText((text) => text.includes("2 of 3") && text.includes("needle two"));
           await web.page.getByRole("textbox", { name: "Search the session" }).press("Escape");
