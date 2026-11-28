@@ -13,7 +13,8 @@ export type NewSessionRow =
   | { kind: "browse" }
   /** `· this folder`: start in the folder being browsed. */
   | { kind: "here"; path: string }
-  | { kind: "dir"; path: string; label: string; age?: string; hasChildren: boolean };
+  /** `denied`: the hub's user may not read it (`⊘ no access`): it neither opens nor starts a session. */
+  | { kind: "dir"; path: string; label: string; age?: string; hasChildren: boolean; denied: boolean };
 
 export type NewSessionKey =
   | { char: string }
@@ -32,7 +33,8 @@ export type NewSessionKey =
 type Listing = HubOps["dirs_list"]["result"];
 
 export type NewSessionDeps = {
-  list(path: string, hidden: boolean): Promise<Listing>;
+  /** A folder's listing, or `denied` when the hub's user may not read it. */
+  list(path: string, hidden: boolean): Promise<Listing | "denied">;
   sessions(): Promise<SessionListItem[]>;
   create(path: string): Promise<void>;
   cancel(): void;
@@ -69,6 +71,8 @@ export class NewSession {
   home: string | undefined;
   private recent: { path: string; created: number }[] = [];
   private readonly listings = new Map<string, Listing>();
+  /** Folders the hub's user may not read, as their listings told. */
+  private readonly denied = new Set<string>();
   private readonly deps: NewSessionDeps;
 
   constructor(node: string, deps: NewSessionDeps) {
@@ -110,9 +114,14 @@ export class NewSession {
     } else {
       try {
         const listing = await this.deps.list(path, hidden);
-        this.listings.set(key, listing);
-        this.listings.set(`${hidden ? "h" : "v"}${listing.path}`, listing);
-        return listing;
+        if (listing === "denied") {
+          this.denied.add(path);
+          return undefined;
+        } else {
+          this.listings.set(key, listing);
+          this.listings.set(`${hidden ? "h" : "v"}${listing.path}`, listing);
+          return listing;
+        }
       } catch (error) {
         this.deps.failed(error instanceof Error ? error.message : String(error));
         return undefined;
@@ -150,6 +159,7 @@ export class NewSession {
         label: this.label(entry.path),
         age: age(this.deps.now() - entry.created),
         hasChildren: (this.known(entry.path)?.dirs.length ?? 0) > 0,
+        denied: this.denied.has(entry.path),
       }));
       return [{ kind: "browse" }, ...fuzzyFilter(dirs, this.filter, (row) => row.label)];
     } else {
@@ -158,7 +168,7 @@ export class NewSession {
       const hidden = this.filter.startsWith(".");
       const dirs = (listing?.dirs ?? [])
         .filter((dir) => hidden || !dir.name.startsWith("."))
-        .map((dir: DirItem): NewSessionRow & { kind: "dir" } => ({ kind: "dir", path: dir.path, label: dir.name, hasChildren: dir.hasChildren }));
+        .map((dir: DirItem): NewSessionRow & { kind: "dir" } => ({ kind: "dir", path: dir.path, label: dir.name, hasChildren: dir.hasChildren, denied: this.denied.has(dir.path) }));
       return [{ kind: "here", path }, ...fuzzyFilter(dirs, this.filter, (row) => row.label)];
     }
   }
@@ -212,6 +222,8 @@ export class NewSession {
     const row = this.rows()[index];
     if (row === undefined || row.kind === "here") {
       return; // the folder itself is open already
+    } else if (row.kind === "dir" && row.denied) {
+      return; // no access: it shows so
     } else if (row.kind === "browse") {
       await this.browse(this.home ?? "~");
     } else {
@@ -222,8 +234,8 @@ export class NewSession {
   /** Enter on a row: start the session there (`folder ⇒` browses instead). */
   async choose(index: number): Promise<void> {
     const row = this.rows()[index];
-    if (row === undefined) {
-      return; // nothing to choose
+    if (row === undefined || (row.kind === "dir" && row.denied)) {
+      return; // nothing to choose, or no access
     } else if (row.kind === "browse") {
       await this.open(index);
     } else {

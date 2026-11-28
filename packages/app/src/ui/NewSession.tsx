@@ -91,9 +91,9 @@ export function NewSessionView({ choice }: { choice: NewSession }) {
                   <T color="muted">›</T>
                 </Pressable>
               ) : null}
-              {row.kind === "dir" && row.age !== undefined ? (
+              {row.kind === "dir" && (row.denied || row.age !== undefined) ? (
                 <T color="dim" style={{ marginLeft: "auto" as never, paddingLeft: 8 }}>
-                  {row.age}
+                  {row.denied ? "⊘ no access" : row.age}
                 </T>
               ) : null}
             </ListRow>

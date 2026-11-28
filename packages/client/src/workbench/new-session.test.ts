@@ -15,19 +15,24 @@ const TREE: Record<string, string[]> = {
   "/home/u/harness": ["packages"],
   "/home/u/harness/packages": [],
   "/home/u/notes": [],
-  "/home/u/projects": ["crea", "site"],
+  "/home/u/projects": ["crea", "secret", "site"],
   "/home/u/projects/crea": [],
   "/home/u/projects/site": [],
   "/tmp": [],
 };
 
+/** Folders the hub's user may not read. */
+const DENIED = new Set(["/home/u/projects/secret"]);
+
 function choice(): { choice: NewSession; created: string[]; cancelled: () => boolean } {
   const created: string[] = [];
   let cancelled = false;
-  const list = async (path: string, hidden: boolean): Promise<HubOps["dirs_list"]["result"]> => {
+  const list = async (path: string, hidden: boolean): Promise<HubOps["dirs_list"]["result"] | "denied"> => {
     const full = path === "~" ? "/home/u" : path;
     const names = TREE[full];
-    if (names === undefined) {
+    if (DENIED.has(full)) {
+      return "denied";
+    } else if (names === undefined) {
       throw new Error(`${full}: no such directory`);
     } else {
       const join = (name: string): string => (full === "/" ? `/${name}` : `${full}/${name}`);
@@ -118,6 +123,21 @@ test("/ opens the best match: har/pa walks down by typing; a dot shows hidden fo
   assert.equal(again.path, "/home/u");
   await keys(again, ".", "c");
   assert.deepEqual(labels(again), ["· this folder", ".config"]);
+});
+
+test("a folder the hub's user may not read: ⊘ no access once the cursor reaches it, no error; → and Enter do nothing", async () => {
+  const { choice: made, created } = choice();
+  await made.start();
+  await keys(made, "home", "right", "down", "down", "right");
+  assert.equal(made.path, "/home/u/projects");
+  await keys(made, "down");
+  const row = made.rows()[made.selected];
+  assert.ok(row?.kind === "dir" && row.label === "secret");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(made.rows()[made.selected]?.kind === "dir" && (made.rows()[made.selected] as { denied: boolean }).denied, true);
+  await keys(made, "right", "enter");
+  assert.equal(made.path, "/home/u/projects", "it does not open");
+  assert.deepEqual(created, [], "no session starts in it");
 });
 
 test("Esc cancels; ← in the recent list does nothing", async () => {

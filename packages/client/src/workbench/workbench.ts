@@ -708,7 +708,17 @@ export class Workbench {
   /** Choosing where a new session starts on a hub, in the chat zone (new-session.ts). */
   openNewSession(node: string): void {
     const choice = new NewSession(node, {
-      list: (path, hidden) => this.client.connection(node).request("dirs_list", { path, hidden }),
+      list: (path, hidden) =>
+        this.client
+          .connection(node)
+          .request("dirs_list", { path, hidden })
+          .catch((error: unknown) => {
+            if (error instanceof RequestError && error.code === "forbidden") {
+              return "denied" as const;
+            } else {
+              throw error;
+            }
+          }),
       sessions: () => this.client.sessions(node),
       // the choice stays, starting, until the new session's tab takes its place (activate)
       create: async (path) => {

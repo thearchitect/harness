@@ -72,7 +72,7 @@ export class NewSessionView implements Component, Focusable {
         return theme.fg("accent", "· this folder");
       case "dir": {
         const arrow = row.hasChildren ? theme.fg("muted", " ›") : "";
-        const age = row.age !== undefined ? theme.fg("dim", row.age) : "";
+        const age = row.denied ? theme.fg("dim", "⊘ no access") : row.age !== undefined ? theme.fg("dim", row.age) : "";
         const room = Math.max(4, width - 4 - visibleWidth(age) - visibleWidth(arrow));
         const label = cut(row.label, room);
         const gap = Math.max(1, width - 2 - visibleWidth(label) - visibleWidth(arrow) - visibleWidth(age));

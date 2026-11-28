@@ -420,7 +420,9 @@ export class Hub {
         try {
           return { ...(await listDirs(full, hidden === true)), home: homedir() } as HubOps[K]["result"];
         } catch (error) {
-          throw new HarnessError("not_found", `${full}: ${error instanceof Error ? error.message : String(error)}`);
+          const code = (error as NodeJS.ErrnoException).code;
+          // a folder the user may not read is `forbidden`: the choice shows it as such, nothing more
+          throw new HarnessError(code === "EACCES" || code === "EPERM" ? "forbidden" : "not_found", `${full}: ${error instanceof Error ? error.message : String(error)}`);
         }
       }
       case "files_get": {
