@@ -13,7 +13,8 @@ import { HubConnection } from "#client/connection.ts";
 import { inProcessTransport } from "#hub/endpoints/transports.ts";
 import { TuiDriver } from "#testkit/drivers/tui.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
-import { tuiViewStore } from "#tui/view-store.ts";
+import { tuiClientStore } from "#tui/client-store.ts";
+import { viewStoreOf } from "#client/settings/stores.ts";
 
 async function closeAgents(stand: Stand): Promise<void> {
   const connection = await stand.connect();
@@ -39,7 +40,7 @@ test("drafts are the hub's: shared by windows, joining and leaving the workspace
   const start = async (): Promise<TuiDriver> => {
     const driver = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui", undefined, ["component-bridge"]), {
       cwd: stand.project,
-      viewStore: tuiViewStore(mkdtempSync(join(tmpdir(), "ws-"))),
+      viewStore: viewStoreOf(tuiClientStore(mkdtempSync(join(tmpdir(), "ws-")))),
     });
     drivers.push(driver);
     return driver;

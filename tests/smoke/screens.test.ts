@@ -8,7 +8,8 @@
 
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { layoutOf } from "#protocol/layout.ts";
 import { join } from "node:path";
 import { GLOBAL_ACTIONS, type GlobalActionId } from "#client/input/actions.ts";
 import { ScreenBook } from "#testkit/capture/screens.ts";
@@ -101,13 +102,17 @@ describe("the product's screens", { skip }, () => {
         // the light theme is for a light terminal: its screens drawn in one
         terminal: theme === "light" ? LIGHT_TERMINAL : DARK_TERMINAL,
       });
+      // the theme is each client's own: this machine's TUI's, and the browser's at the hub that serves it
+      {
+        const layout = layoutOf(home.dataDir);
+        const settings = `${JSON.stringify({ "ui.theme": theme })}\n`;
+        mkdirSync(layout.client, { recursive: true });
+        writeFileSync(layout.clientSettings, settings);
+        mkdirSync(join(layout.clients, "browser"), { recursive: true });
+        writeFileSync(join(layout.clients, "browser", "settings.json"), settings);
+      }
       const tui = await ProductTui.start({ bundle: bundle ?? "", home, columns: 120, rows: 40, shell: plainShell(home) });
       tuis.push(tui);
-      {
-        const hub = await tui.hub();
-        await hub.request("settings_set", { key: "ui.theme", value: theme });
-        hub.close();
-      }
 
       // a session with a message, a tool's run and an answer; the browser opens on it
       home.script([{ toolCalls: [{ name: "bash", args: { command: "printf 'line one\\nline two\\n'" } }] }, { text: "all done here" }]);

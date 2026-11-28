@@ -4,12 +4,12 @@
 // machine's hub; the tests run the very same with a virtual terminal and a stand's hub — only the
 // effects outside the window (terminal, clipboard, browser, where views are kept) are given.
 
-import type { SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { KeybindingsConfig, Terminal } from "@earendil-works/pi-tui";
 import { hostname } from "node:os";
 import type { HubConnection } from "#client/connection.ts";
 import { ClientLog } from "#client/model/client-log.ts";
 import { ClientModel } from "#client/model/client-model.ts";
+import { ClientSettings, type ClientStore } from "#client/settings/client-settings.ts";
 import type { ViewStateStore } from "#client/workbench/view-state.ts";
 import { Workbench, type UpdateHook } from "#client/workbench/workbench.ts";
 import { LogFiles, sweepLogs } from "#hub/log-files.ts";
@@ -49,7 +49,8 @@ export type WindowOptions = {
   start: WindowStart;
   /** `--model`: the started session's model. */
   model?: string;
-  settings: SettingsManager;
+  /** Where the window keeps its interface settings (the TUI's files; none: in memory). */
+  store?: ClientStore;
   keybindings?: KeybindingsConfig;
   /** pi extensions whose renderers the transcript uses. */
   extensions: string[];
@@ -78,7 +79,9 @@ export type HarnessWindow = {
 };
 
 export async function startWindow(options: WindowOptions): Promise<HarnessWindow> {
-  const client = new ClientModel();
+  const ui = new ClientSettings(options.store);
+  await ui.load();
+  const client = new ClientModel(ui);
   const copyText = options.copyText ?? copyToClipboard;
 
   // the log first: everything after it is logged, to the hub (this machine's keeps log/tui)
@@ -91,7 +94,7 @@ export async function startWindow(options: WindowOptions): Promise<HarnessWindow
       ...(options.ownLog ? { local: { store: { append: (records) => files.append(records), sweep: (days) => void sweepLogs(files.root, days) }, mirror: false } } : {}),
       upload: () => (client.connections.has(LOCAL_HUB) ? (records) => client.connection(LOCAL_HUB).request("logs_put", { records }) : undefined),
       level: () => {
-        const level = client.settings["log.level"];
+        const level = client.ui.get("log.level");
         return isLogLevel(level) ? level : "info";
       },
     });
@@ -133,7 +136,6 @@ export async function startWindow(options: WindowOptions): Promise<HarnessWindow
     workbench,
     renderers,
     cwd: options.cwd,
-    settings: options.settings,
     ...(options.keybindings !== undefined ? { keybindings: options.keybindings } : {}),
     onQuit: options.onQuit,
     ...(options.terminal !== undefined ? { terminal: options.terminal } : {}),

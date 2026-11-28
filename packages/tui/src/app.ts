@@ -61,6 +61,7 @@ import { DialogFrame } from "#extension/presentation/tui/dialog-frame.ts";
 import { SearchDialog, searchCount } from "./search-dialog.ts";
 import { SPINNER_MS, spinnerFrame } from "#client/spinner.ts";
 import { cut } from "#extension/presentation/tui/cut.ts";
+import { librarySettings } from "./ui-settings.ts";
 import { setLineFieldScrollOff } from "#extension/presentation/tui/line-field.ts";
 import { interactionTitle } from "#client/workbench/dialogs.ts";
 import { AskUserView } from "./ask-user.ts";
@@ -83,8 +84,6 @@ export type AppOptions = {
   renderers: Renderers;
   /** Where new sessions start. */
   cwd: string;
-  /** pi's settings of this user (~/.harness/agent/settings.json): theme, output pad, images. */
-  settings: SettingsManager;
   /** The user's keybindings (~/.harness/agent/keybindings.json), over harness's and pi's. */
   keybindings?: KeybindingsConfig;
   onQuit(): void;
@@ -219,7 +218,9 @@ export class App {
   private readonly workbench: Workbench;
   private readonly tui: TuiAltScreen;
   private readonly renderers: Renderers;
-  private readonly settings: SettingsManager;
+  /** The interface settings as the library's components read them (ui-settings.ts), made again when they change. */
+  private settings: SettingsManager;
+  private settingsOf: Record<string, unknown> | undefined;
   private readonly theme: ThemeController;
   private readonly cwd: string;
   private readonly onQuit: () => void;
@@ -292,7 +293,8 @@ export class App {
 
   constructor(options: AppOptions) {
     installKeybindings(options.keybindings);
-    this.settings = options.settings;
+    this.settings = librarySettings(options.client.ui.values);
+    this.settingsOf = options.client.ui.values;
     this.client = options.client;
     this.clipboard = options.clipboard ?? systemClipboard;
     this.openUrl = options.openUrl ?? openBrowser;
@@ -1068,8 +1070,15 @@ export class App {
     }
   }
 
-  /** `ui.theme` of the user's settings changed (here or in another client): redraw in it. */
+  /** The interface settings changed (here or in another window of this machine): drawn by them, `ui.theme` applied. */
   private followTheme(): void {
+    if (this.client.ui.values !== this.settingsOf) {
+      this.settingsOf = this.client.ui.values;
+      this.settings = librarySettings(this.client.ui.values);
+      this.transcript.rebuild();
+    } else {
+      // the same settings
+    }
     const name = this.uiTheme();
     if (name !== undefined && name !== this.themeApplied) {
       this.themeApplied = name;
@@ -1081,13 +1090,13 @@ export class App {
     }
   }
 
-  /** `ui.theme` of the user's settings (shared by the user's clients); undefined: pi's own setting. */
+  /** `ui.theme` of this client's settings; undefined: the system's (from the terminal's colors). */
   private uiTheme(): string | undefined {
-    const name = this.client.settings["ui.theme"];
+    const name = this.client.ui.get("ui.theme");
     return typeof name === "string" && name !== "" ? name : undefined;
   }
 
-  /** What pi's interactive mode gives its transcript components, from pi's settings. */
+  /** What pi's interactive mode gives its transcript components, from this client's settings. */
   private transcriptOptions(): TranscriptOptions {
     const settings = (): SettingsManager => this.settings;
     const mermaid = mermaidTransformer(settings);
@@ -1097,7 +1106,7 @@ export class App {
       transformers: () => [mermaid, ...this.renderers.markdownTransformers],
       tools: () => ({ showImages: this.settings.getShowImages(), imageWidthCells: this.settings.getImageWidthCells(), outputPad: this.settings.getOutputPad() }),
       cacheBlocks: () => {
-        const limit = this.client.settings["ui.transcript.cacheBlocks"];
+        const limit = this.client.ui.get("ui.transcript.cacheBlocks");
         return typeof limit === "number" && limit > 0 ? limit : undefined;
       },
     };

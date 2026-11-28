@@ -12,7 +12,7 @@ import { RequestError, type HubConnection } from "../connection.ts";
 import { AgentModel } from "./agent-model.ts";
 import { TerminalModel } from "./terminal-model.ts";
 import { systemClock, type Clock } from "#protocol/clock.ts";
-import { settingRevision } from "#protocol/settings.ts";
+import { ClientSettings } from "../settings/client-settings.ts";
 
 /** How often a change of a setting is made again after another client's change came first. */
 const UPDATE_ATTEMPTS = 8;
@@ -55,10 +55,17 @@ export function storedKey(node: string, file: string): string {
 }
 
 export class ClientModel {
+  constructor(ui: ClientSettings = new ClientSettings()) {
+    this.ui = ui;
+    ui.onChange(() => this.changed());
+  }
+
   /** Every hub this client reaches, by name. */
   readonly connections = new Map<string, HubApi>();
-  /** The hub whose settings this client uses (the local one). */
+  /** The hub this client opens first (this machine's, or the one that served it). */
   home: string | undefined;
+  /** The client's interface settings, its own whatever hubs it opens (client-settings.ts). */
+  readonly ui: ClientSettings;
   /** Each hub's network access and devices, as its last `hub` event told (the /hub dialog). */
   readonly hubStatus = new Map<string, HubStatus>();
   /** Each hub's workspace (its tabs and drafts); kept while a hub is offline, so its tabs show as such. */
@@ -84,7 +91,6 @@ export class ClientModel {
   }
   /** Most recently used first; the head is the active one. */
   private recent: AgentKey[] = [];
-  settings: Record<string, unknown> = {};
   readonly offline = new Map<string, string>();
   private readonly listeners = new Set<() => void>();
   private readonly endpoints = new Set<HubConnection>();
@@ -103,7 +109,7 @@ export class ClientModel {
 
   /**
    * Adds a connection to a hub, by the name the client knows it by (`name`: this machine's `local`,
-   * a remote's own; the hub's own name when absent). The home connection's settings are the client's.
+   * a remote's own; the hub's own name when absent).
    */
   async addConnection(connection: HubConnection, options: { home: boolean; name?: string }): Promise<string> {
     const name = options.name ?? connection.welcome?.hub ?? "hub";
@@ -124,11 +130,6 @@ export class ClientModel {
       this.changed();
     });
     await this.addNode(new HubApi(name, connection));
-    if (options.home) {
-      this.settings = (await connection.request("settings_get", {})).settings;
-    } else {
-      // settings come from the home connection only
-    }
     this.changed();
     return name;
   }
@@ -262,13 +263,6 @@ export class ClientModel {
       case "agent_exited":
         this.known.delete(agentKey(node, event.agent));
         this.full.delete(agentKey(node, event.agent));
-        break;
-      case "settings":
-        if (node === this.home) {
-          this.settings = event.settings;
-        } else {
-          // another hub's settings: not this client's
-        }
         break;
       case "terminal_output":
         this.terminals.get(`${node}\u0000${event.session}`)?.output(event.data);
@@ -484,32 +478,6 @@ export class ClientModel {
 
   async sessions(node: string): Promise<SessionListItem[]> {
     return (await this.connection(node).request("sessions_list", {})).sessions;
-  }
-
-  async setting(key: string, value: unknown): Promise<void> {
-    this.settings = (await this.homeRequest("settings_set", { key, value })).settings;
-    this.changed();
-  }
-
-  /**
-   * Changes a setting from its current value: when another client changed it meanwhile (conflict),
-   * the change applies again to the value the hub has now: no change of another client is lost.
-   */
-  async updateSetting<T>(key: string, change: (current: T | undefined) => T): Promise<void> {
-    for (let attempt = 0; ; attempt += 1) {
-      const base = this.settings[key] as T | undefined;
-      try {
-        this.settings = (await this.homeRequest("settings_set", { key, value: change(base), ifRevision: settingRevision(base) })).settings;
-        this.changed();
-        return;
-      } catch (error) {
-        if (error instanceof RequestError && error.code === "conflict" && attempt < UPDATE_ATTEMPTS) {
-          this.settings = (await this.homeRequest("settings_get", {})).settings;
-        } else {
-          throw error;
-        }
-      }
-    }
   }
 
   /** Arranges a hub's tabs from their current value: another client's change at the same time is kept. */

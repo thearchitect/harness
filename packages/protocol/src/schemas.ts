@@ -93,7 +93,7 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
   ),
   files_get: Obj({ path: Str("A file under the hub user's home") }, "Reads a file. → { path, base64 }"),
   files_put: Obj({ path: Str("A file under the hub user's home"), base64: Str("The content") }, "Writes a file (directories are created). → { path }"),
-  theme_get: Obj({ name: Opt(Str("A theme name; the user's ui.theme, else dark, when absent")) }, "A theme's colors as hex for clients that draw it themselves, with the names of the themes there are. → { name, appearance, colors, names }"),
+  theme_get: Obj({ name: Opt(Str("A theme name; dark when absent or unknown")) }, "A theme's colors as hex for clients that draw it themselves, with the names of the themes there are. → { name, appearance, colors, names }"),
   attachments_put: Obj(
     { session: Str("The session's id"), name: Str("The file's name (its extension is kept)"), base64: Str() },
     "A file the operator hands to a session (pasted, dropped, shared, picked), kept with its attachments by content (~/.harness/hub/attachments/<session>/<sha256>.<ext>). → { path }",
@@ -130,14 +130,26 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     "Writes a session's draft in an editor ($HARNESS_EDITOR on the hub, else the bundle's micro) in a terminal `prompt:<session>` (terminal_input, terminal_resize, terminal_detach and terminal_output as a session's terminal); open already, it shows as it is. When the editor exits the file's text comes as editor_closed. → { screen }",
   ),
   hub_restart: Obj({}, "Stops every agent and its processes and starts the hub again (its own user only): a client holding it restarts it in its process, a service exits for its supervisor to start it. Clients reconnect. → {}"),
-  settings_get: Obj({}, "The user's UI settings (ui.theme, hub.network, …). → { settings }"),
+  settings_get: Obj({}, "The hub's own settings (log.level, log.retentionDays, attachments.retentionDays). → { settings }"),
+  client_state_get: Obj(
+    { file: Type.Union([Type.Literal("settings"), Type.Literal("window"), Type.Literal("remotes")], { description: "A file of the client's store" }) },
+    "A file of the store of the web client on this connection, which the hub serves (one store per paired device; `local` for this machine's web-app window). → { value, revision }",
+  ),
+  client_state_set: Obj(
+    {
+      file: Type.Union([Type.Literal("settings"), Type.Literal("window"), Type.Literal("remotes")], { description: "A file of the client's store" }),
+      value: Any("Its new content"),
+      ifRevision: Opt(Str("The revision of the content this change was made from: another current one answers conflict")),
+    },
+    "Writes a file of the store of the web client on this connection. → { revision }",
+  ),
   settings_set: Obj(
     {
       key: Str("A setting key"),
       value: Any("Its new value; null removes it"),
       ifRevision: Opt(Str("The revision (settings.ts settingRevision) of the value this change was made from: another current one answers conflict")),
     },
-    "Changes one setting; every client of the user receives a settings event. → { settings }",
+    "Changes one of the hub's own settings; another key answers invalid_record. → { settings }",
   ),
   hub_status: Obj({}, "The hub's network access (settings, where they come from, whether it runs and why not) and its paired devices and pairing codes. → HubStatus"),
   hub_network_set: Obj(
@@ -253,7 +265,6 @@ export const HUB_EVENT_SCHEMAS = {
   agents: Obj({ ev: Type.Literal("agents"), agents: Any("AgentInfo[]") }, "The hub's agents changed (one started or exited)."),
   summary: Obj({ ev: Type.Literal("summary"), agent: Str(), summary: Any("AgentSummary: status, mode, title, waiting, tasks, lastOutcome, lastActivity, costUsd") }, "An agent's summary changed; at most 4 per second per agent."),
   agent_exited: Obj({ ev: Type.Literal("agent_exited"), agent: Str(), code: Type.Union([Type.Integer(), Type.Null()]), error: Opt(Str()) }, "An agent's process ended."),
-  settings: Obj({ ev: Type.Literal("settings"), settings: Any("The user's settings") }, "The user's settings changed."),
   terminal_output: Obj({ ev: Type.Literal("terminal_output"), session: Str(), data: Str("Bytes of the shell as text") }, "Output of a session's terminal this client shows."),
   terminal_exit: Obj({ ev: Type.Literal("terminal_exit"), session: Str(), code: Type.Integer() }, "A session's terminal shell exited; terminal_open starts another."),
   editor_closed: Obj({ ev: Type.Literal("editor_closed"), session: Str(), text: Str("The file's text: the draft now") }, "A session's prompt editor exited (to every client of the user)."),

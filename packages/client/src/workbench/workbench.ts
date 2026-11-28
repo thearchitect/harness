@@ -501,7 +501,7 @@ export class Workbench {
       client.onChange(() => {
         const now = this.clock.now();
         const targets = this.prefetchTargets();
-        const signature = JSON.stringify([prefetchMode(client.settings), targets]);
+        const signature = JSON.stringify([prefetchMode(client.ui.values), targets]);
         if (signature !== this.prefetchSignature || now - this.prefetchAt >= PREFETCH_RECHECK_MS) {
           this.prefetchSignature = signature;
           this.prefetchAt = now;
@@ -981,11 +981,11 @@ export class Workbench {
       api !== undefined && agentId !== undefined
         ? await api.call<{ steeringMode: string; followUpMode: string; autoCompactionEnabled: boolean }>(agentId, { type: "get_state" })
         : undefined;
-    const theme = typeof this.client.settings["ui.theme"] === "string" ? String(this.client.settings["ui.theme"]) : "(pi's)";
+    const theme = typeof this.client.ui.get("ui.theme") === "string" ? String(this.client.ui.get("ui.theme")) : "dark";
     const toggle = (mode: string): string => (mode === "all" ? "one-at-a-time" : "all");
     const own = this.uiSettings();
     const items: PickerItem[] = [
-      { value: "theme", label: `theme: ${theme}`, description: "every client of yours" },
+      { value: "theme", label: `theme: ${theme}`, description: "this client" },
       ...own.map((setting) => ({ value: `ui:${setting.value}`, label: setting.label, ...(setting.description !== undefined ? { description: setting.description } : {}) })),
       ...(state !== undefined
         ? [
@@ -1005,7 +1005,7 @@ export class Workbench {
             id: "theme",
             title: "Theme",
             items: this.themes().map((name) => ({ value: name, label: name })),
-            choose: (name) => this.client.setting("ui.theme", name),
+            choose: (name) => this.client.ui.set("ui.theme", name),
           });
         } else if (value.startsWith("ui:")) {
           await own.find((setting) => `ui:${setting.value}` === value)?.choose();
@@ -1504,7 +1504,7 @@ export class Workbench {
    */
   scrollOff(): { vertical: number; horizontal: number } {
     const number = (key: string, fallback: number): number => {
-      const value = this.client.settings[key];
+      const value = this.client.ui.get(key);
       return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : fallback;
     };
     return { vertical: number("ui.scrollOff.vertical", 2), horizontal: number("ui.scrollOff.horizontal", 10) };

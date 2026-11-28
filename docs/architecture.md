@@ -7,7 +7,7 @@
   its hub, its log records too; its stderr goes to `~/.harness/log/agents/<id>.stderr`.
 - **Hub** (`harness hub`, `packages/hub`): one OS user's harness on one machine — it starts the
   user's agents, keeps one agent per session (`~/.harness/run/locks/`), unloads idle ones, keeps the
-  user's settings and paired devices, and serves clients on a unix socket
+  workspace, its own settings, paired devices and the stores of the web clients it serves, and serves clients on a unix socket
   (`~/.harness/run/hub.sock`), in-process, or over the network for paired devices. A
   user has one hub per machine: a service, or held inside the first window. It runs as whoever
   started it; there is no uid switching.

@@ -11,7 +11,6 @@
 // The TUI connects to the user's running hub (~/.harness/run/hub.sock), or runs the hub
 // itself — agents as its children, the same socket for other clients — while it is open.
 
-import { SettingsManager } from "@earendil-works/pi-coding-agent";
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import type { KeybindingsConfig } from "@earendil-works/pi-tui";
@@ -41,7 +40,8 @@ import { canExecUpdate, checkUpdates, detectInstall, execUpdate, updateHint, upd
 import { readRemotes, type Remote } from "./remotes.ts";
 import { logsCommand } from "./logs.ts";
 import { LOCAL_HUB, startWindow, type HarnessWindow, type WindowStart } from "./window.ts";
-import { tuiViewStore } from "#tui/view-store.ts";
+import { viewStoreOf } from "#client/settings/stores.ts";
+import { tuiClientStore } from "#tui/client-store.ts";
 
 const DEFAULT_HUB = "default";
 
@@ -238,7 +238,6 @@ async function runTui(args: string[]): Promise<void> {
   // the library's theme loader finds custom themes under its directory: ~/.harness/agent/themes
   const agentDir = layoutOf(home).agent;
   process.env[AGENT_DIR_ENV] = agentDir;
-  const settings = SettingsManager.create(cwd, agentDir);
   const keybindingsFile = join(agentDir, "keybindings.json");
   const keybindings = existsSync(keybindingsFile) ? (JSON.parse(readFileSync(keybindingsFile, "utf8")) as KeybindingsConfig) : {};
 
@@ -330,7 +329,7 @@ async function runTui(args: string[]): Promise<void> {
     connectRemote: openRemote,
     start,
     ...(values.model !== undefined ? { model: values.model } : {}),
-    settings,
+    store: tuiClientStore(home),
     keybindings,
     extensions: piExtensions(),
     holdsHome: () => local.hub !== undefined,
@@ -340,7 +339,7 @@ async function runTui(args: string[]): Promise<void> {
       canRun: () => updateState.kind === "available" && install.kind === "profile" && canExecUpdate(),
       run: async () => upgrade?.(),
     },
-    viewStore: tuiViewStore(home),
+    viewStore: viewStoreOf(tuiClientStore(home)),
     ownLog: true,
     onQuit: () => void quit(false),
     onProblem: (message) => process.stderr.write(`${message}\n`),

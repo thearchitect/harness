@@ -41,7 +41,7 @@ export class Prefetch {
 
   /** Something changed (a tab, a connection, the active tab): a pass runs, or another after the current one. */
   kick(): void {
-    if (this.stopped || prefetchMode(this.client.settings) === "off") {
+    if (this.stopped || prefetchMode(this.client.ui.values) === "off") {
       return;
     } else if (this.running) {
       this.again = true;
@@ -74,7 +74,7 @@ export class Prefetch {
       await this.loadOne(target);
     }
     const now = this.now();
-    if (prefetchMode(this.client.settings) === "all" && now - this.listedAt >= PREFETCH_RECHECK_MS) {
+    if (prefetchMode(this.client.ui.values) === "all" && now - this.listedAt >= PREFETCH_RECHECK_MS) {
       this.listedAt = now;
       for (const target of await this.listed()) {
         if (this.stopped) {

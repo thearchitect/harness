@@ -3,7 +3,8 @@
 // the same tabs, glyphs and items — compared by meaning, never by pixels.
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { layoutOf } from "#protocol/layout.ts";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -112,8 +113,14 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "the app's settings: a zone's font, the strips' widths; kept in the user's settings",
-      async run({ clients: { web, tui } }) {
+      name: "the app's settings: a zone's font, the strips' widths; kept in this client's store at the hub that served it",
+      async run({ stand, clients: { web } }) {
+        // the web client's store: one per client under the hub's clients/
+        const kept = (): Record<string, unknown> => {
+          const dir = layoutOf(stand.dataDir).clients;
+          const files = existsSync(dir) ? readdirSync(dir).map((client) => join(dir, client, "settings.json")).filter((file) => existsSync(file)) : [];
+          return files.length === 1 ? (JSON.parse(readFileSync(files[0] ?? "", "utf8")) as Record<string, unknown>) : {};
+        };
         const field = web.page.getByRole("textbox", { name: "Message" });
         await field.fill("/settings");
         await web.submit();
@@ -121,7 +128,7 @@ export const scenario = defineScenario({
         await web.page.getByRole("button", { name: "terminus", exact: true }).click();
         await web.page.getByRole("button", { name: "16px", exact: true }).click();
         await web.waitForScreen((screen) => screen.editor === "editor");
-        await tui.client.homeRequest("settings_get", {}).then(({ settings }) => assert.deepEqual(settings["ui.font.chat"], { family: "terminus", size: 16 }));
+        assert.deepEqual(kept()["ui.font.chat"], { family: "terminus", size: 16 });
         // the transcript's text takes the new font at once
         const family = await web.page.getByText("the web answer is seven").evaluate((element) => getComputedStyle(element).fontFamily);
         assert.match(family, /Terminus/);
@@ -134,7 +141,7 @@ export const scenario = defineScenario({
         await web.page.mouse.move(box.x + 82, box.y + 200, { steps: 4 });
         await web.page.mouse.up();
         for (let tries = 0; ; tries += 1) {
-          const panes = (await tui.client.homeRequest("settings_get", {})).settings["ui.web.panes"] as { left?: number } | undefined;
+          const panes = kept()["ui.panes"] as { left?: number } | undefined;
           // 154 by default, 80 more (the drag's earlier steps may be kept first)
           if (panes?.left !== undefined && panes.left >= 214 && panes.left <= 254) {
             break;

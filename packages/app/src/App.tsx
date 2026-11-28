@@ -30,11 +30,13 @@ import {
   requestNotifications,
   saveFile,
   showAttention,
-  viewStore,
+  clientStore,
   logStore,
   VOICE_SUPPORTED,
 } from "./browser";
 import { ClientLog } from "#client/model/client-log.ts";
+import { ClientSettings } from "#client/settings/client-settings.ts";
+import { viewStoreOf } from "#client/settings/stores.ts";
 import { isLogLevel, LOG_RETENTION_DAYS } from "#protocol/log.ts";
 import { appSettings } from "./settings.ts";
 import { loadFonts } from "./theme/fonts";
@@ -50,16 +52,18 @@ import { focusList } from "./ui/web-events";
 type Connected = { client: ClientModel; workbench: Workbench; endpoint: Endpoint; themeNames: string[]; log: ClientLog };
 
 async function connect(endpoint: Endpoint): Promise<Connected> {
-  const client = new ClientModel();
+  // this client's store: a phone's files, or the hub that served this page (once connected)
+  const store = clientStore((op, args) => client.homeRequest(op, args));
+  const client: ClientModel = new ClientModel(new ClientSettings(store));
   // the app's log: kept on this device (IndexedDB, a phone's files) and on its hub
-  const store = logStore();
+  const logs = logStore();
   const log = new ClientLog({
     source: "app",
     base: { client: `app-${Platform.OS}-${Math.random().toString(36).slice(2, 8)}`, platform: Platform.OS },
-    local: { store, mirror: true },
+    local: { store: logs, mirror: true },
     upload: () => (client.home !== undefined && client.connections.has(client.home) ? (records) => client.homeRequest("logs_put", { records }) : undefined),
     level: () => {
-      const level = client.settings["log.level"];
+      const level = client.ui.get("log.level");
       return isLogLevel(level) ? level : "info";
     },
   });
@@ -67,11 +71,12 @@ async function connect(endpoint: Endpoint): Promise<Connected> {
   client.log.info("start", { url: endpoint.url, platform: Platform.OS });
   // extensions' components show here as a remote terminal (ComponentView)
   await client.addEndpoint(async () => HubConnection.open(await wsTransport(endpoint.url), "app", endpoint.token, ["component-bridge"]), { home: true });
+  await client.ui.load();
   const themeNames: string[] = [];
   // no directory of its own: new sessions ask for one on their hub
   const workbench: Workbench = new Workbench(client, {
     themes: () => themeNames,
-    viewStore: viewStore(),
+    viewStore: viewStoreOf(store),
     uiSettings: () => appSettings(client, workbench, { supported: NOTIFICATIONS_SUPPORTED, request: requestNotifications }),
     // an exported session comes to this device
     copyText: (text) => void Clipboard.setStringAsync(text),
@@ -90,8 +95,8 @@ async function connect(endpoint: Endpoint): Promise<Connected> {
     // the window's tabs: the active one shows
   }
   // days of this device's log past the retention go
-  const days = client.settings["log.retentionDays"];
-  void Promise.resolve(store.sweep(typeof days === "number" && days > 0 ? days : LOG_RETENTION_DAYS)).catch(() => undefined);
+  const days = client.ui.get("log.retentionDays");
+  void Promise.resolve(logs.sweep(typeof days === "number" && days > 0 ? days : LOG_RETENTION_DAYS)).catch(() => undefined);
   return { client, workbench, endpoint, themeNames, log };
 }
 
@@ -99,7 +104,7 @@ async function connect(endpoint: Endpoint): Promise<Connected> {
 function useUserTheme(connected: Connected | undefined, version: number): Theme {
   const [colors, setColors] = useState<Colors>(DEFAULT_THEME.colors);
   const [name, setName] = useState(DEFAULT_THEME.name);
-  const settings = connected?.client.settings ?? {};
+  const settings = connected?.client.ui.values ?? {};
   const wanted = typeof settings["ui.theme"] === "string" ? String(settings["ui.theme"]) : undefined;
   useEffect(() => {
     if (connected !== undefined) {
@@ -305,7 +310,7 @@ function WorkbenchApp() {
   // a system notification when one more session starts waiting (if the user turned them on)
   const waited = useRef(0);
   useEffect(() => {
-    if (waiting > waited.current && connected?.client.settings["ui.web.notifications"] === true) {
+    if (waiting > waited.current && connected?.client.ui.get("ui.notifications") === true) {
       const titles = screen?.tabs.filter((tab) => tab.glyph === "◆").map((tab) => tab.title) ?? [];
       notifyOperator("harness: waiting for you", titles.join(", "));
     } else {
@@ -317,7 +322,7 @@ function WorkbenchApp() {
   const finishedTitles = screen?.tabs.filter((tab) => tab.glyph === "✓" || tab.glyph === "✗").map((tab) => `${tab.glyph} ${tab.title}`) ?? [];
   const finished = useRef(0);
   useEffect(() => {
-    if (finishedTitles.length > finished.current && connected?.client.settings["ui.web.notifications"] === true) {
+    if (finishedTitles.length > finished.current && connected?.client.ui.get("ui.notifications") === true) {
       notifyOperator("harness: finished", finishedTitles.join(", "));
     } else {
       // nothing new finished, or notifications are off
@@ -588,7 +593,7 @@ function WorkbenchApp() {
       <T color={error !== undefined ? "error" : "muted"}>{error ?? "connecting…"}</T>
     </View>
   ) : (
-    <Shell screen={screen} workbench={connected.workbench} editorText={editorText} onEditorText={setEditorText} onSubmit={submit} completions={completions} onComplete={complete} onLoadOlder={loadOlder} device={device} panes={connected.client.settings["ui.web.panes"]} onPanes={(panes) => void connected.client.setting("ui.web.panes", panes)} />
+    <Shell screen={screen} workbench={connected.workbench} editorText={editorText} onEditorText={setEditorText} onSubmit={submit} completions={completions} onComplete={complete} onLoadOlder={loadOlder} device={device} panes={connected.client.ui.get("ui.panes")} onPanes={(panes) => void connected.client.ui.set("ui.panes", panes)} />
   );
   // the system's bars and keyboard never cover the screen (native; on web the insets are zero)
   return (

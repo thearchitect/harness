@@ -81,8 +81,8 @@ export async function createHarnessRuntime(options: RuntimeOptions): Promise<Age
 
   let sessionManager: SessionManager;
   {
-    // the user's own sessionDir setting wins; else the hub's sessions, per directory as pi's default
-    const sessionDir = SettingsManager.create(options.cwd, options.agentDir, { projectTrusted: true }).getSessionDir() ?? cwdSessionsDir(options.sessionsDir, options.cwd);
+    // sessions are the hub's: its sessions directory, per working directory (the library's sessionDir setting is not harness's)
+    const sessionDir = cwdSessionsDir(options.sessionsDir, options.cwd);
     if (options.sessionFile !== undefined) {
       sessionManager = SessionManager.open(options.sessionFile, sessionDir);
     } else {

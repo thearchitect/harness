@@ -198,7 +198,7 @@ A theme's colors as hex for clients that draw it themselves, with the names of t
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `name` | string |  | A theme name; the user's ui.theme, else dark, when absent |
+| `name` | string |  | A theme name; dark when absent or unknown |
 
 ### `attachments_put`
 
@@ -327,13 +327,31 @@ No fields.
 
 ### `settings_get`
 
-The user's UI settings (ui.theme, hub.network, …). → { settings }
+The hub's own settings (log.level, log.retentionDays, attachments.retentionDays). → { settings }
 
 No fields.
 
+### `client_state_get`
+
+A file of the store of the web client on this connection, which the hub serves (one store per paired device; `local` for this machine's web-app window). → { value, revision }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `file` | `"settings"` \| `"window"` \| `"remotes"` | yes | A file of the client's store |
+
+### `client_state_set`
+
+Writes a file of the store of the web client on this connection. → { revision }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `file` | `"settings"` \| `"window"` \| `"remotes"` | yes | A file of the client's store |
+| `value` | any | yes | Its new content |
+| `ifRevision` | string |  | The revision of the content this change was made from: another current one answers conflict |
+
 ### `settings_set`
 
-Changes one setting; every client of the user receives a settings event. → { settings }
+Changes one of the hub's own settings; another key answers invalid_record. → { settings }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -414,15 +432,6 @@ An agent's process ended.
 | `agent` | string | yes |  |
 | `code` | integer \| null | yes |  |
 | `error` | string |  |  |
-
-### `settings`
-
-The user's settings changed.
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `ev` | `"settings"` | yes |  |
-| `settings` | any | yes | The user's settings |
 
 ### `terminal_output`
 

@@ -4,7 +4,7 @@
 //   agent/    the agent library's directory (AGENT_DIR_ENV): settings.json, auth.json, models.json,
 //             mcp*.json, themes/, extensions/, skills/, subagents/
 //   hub/      the hub's: settings.json, defaults.json, workspace.json, devices.json, pairings.json,
-//             config.json, sessions/, attachments/, claude/, uploads/
+//             config.json, sessions/, attachments/, claude/, clients/ (the web clients' stores)
 //   client/   this machine's clients': remotes.json, window.json, settings.json
 //   run/      what lives while processes do: hub.sock, hub.lock, locks/
 //   log/      the logs
@@ -22,7 +22,7 @@ export type Layout = {
   /** The agent library's directory (AGENT_DIR_ENV). */
   agent: string;
   hub: string;
-  /** The user's UI settings (themes, fonts, the network access). */
+  /** The hub's own settings (its log, retention, network access). */
   hubSettings: string;
   /** The defaults new sessions take (variant, madness, model), written by agents under a lock. */
   defaults: string;
@@ -32,9 +32,13 @@ export type Layout = {
   sessions: string;
   attachments: string;
   claude: string;
+  /** The stores of the web clients this hub serves, one per client (`<id>/settings.json`, `window.json`, `remotes.json`). */
+  clients: string;
   client: string;
   remotes: string;
   window: string;
+  /** This machine's TUI's interface settings. */
+  clientSettings: string;
   run: string;
   socket: string;
   /** Who holds the hub on this machine (a window's or a service's pid). */
@@ -65,9 +69,11 @@ export function layoutOf(home: string): Layout {
     sessions: at("hub", "sessions"),
     attachments: at("hub", "attachments"),
     claude: at("hub", "claude"),
+    clients: at("hub", "clients"),
     client: at("client"),
     remotes: at("client", "remotes.json"),
     window: at("client", "window.json"),
+    clientSettings: at("client", "settings.json"),
     run: at("run"),
     socket: at("run", "hub.sock"),
     hubLock: at("run", "hub.lock"),

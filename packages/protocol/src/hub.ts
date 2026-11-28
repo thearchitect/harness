@@ -11,6 +11,13 @@ import type { RunMode, SubagentLaunch } from "./state.ts";
 /** How much of an agent a client follows: the whole stream, or its summary only. */
 export type AttachLevel = "full" | "summary";
 
+/** The files of a client's store (its interface settings, its window's view, its other hubs). */
+export type ClientStateFile = "settings" | "window" | "remotes";
+export const CLIENT_STATE_FILES: readonly ClientStateFile[] = ["settings", "window", "remotes"];
+
+/** The settings that are the hub's own (`hub.network` has its own operation); a client's are its own store's. */
+export const HUB_SETTING_KEYS = ["log.level", "log.retentionDays", "attachments.retentionDays"] as const;
+
 /** What the hub computes from an agent's stream for every client that follows it. */
 export type AgentSummary = {
   status: "idle" | "running" | "waiting" | "error";
@@ -95,9 +102,14 @@ export type HubOps = {
   transcribe: { args: { base64: string; mime: string }; result: { text: string } };
   /** The hub's event log, newest last. */
   logs_tail: { args: { lines?: number }; result: { lines: string[] } };
+  /** The hub's own settings (HUB_SETTING_KEYS). */
   settings_get: { args: Record<string, never>; result: { settings: Record<string, unknown> } };
   /** `ifRevision`: the revision (settingRevision) of the value the change was made from; another one is a `conflict`. */
   settings_set: { args: { key: string; value: unknown; ifRevision?: string }; result: { settings: Record<string, unknown> } };
+  /** A file of the store of the web client on this connection (the hub serves it): its value and revision. */
+  client_state_get: { args: { file: ClientStateFile }; result: { value: unknown; revision: string } };
+  /** Writes it; `ifRevision` another than the current one is a `conflict`. */
+  client_state_set: { args: { file: ClientStateFile; value: unknown; ifRevision?: string }; result: { revision: string } };
   /** A theme's colors as hex (pi's tokens plus pageBg and cardBg), for clients that draw it themselves. */
   theme_get: { args: { name?: string }; result: ThemeColors };
   /** Stops every agent and its processes and starts the hub again: in the same process when a client holds it, by its supervisor when it is a service. */
@@ -195,6 +207,8 @@ export const HUB_OPS: readonly HubOp[] = [
   "logs_tail",
   "settings_get",
   "settings_set",
+  "client_state_get",
+  "client_state_set",
   "theme_get",
   "hub_restart",
   "terminal_open",
@@ -214,7 +228,6 @@ export type HubEvent =
   | { ev: "agents"; agents: AgentInfo[] }
   | { ev: "summary"; agent: string; summary: AgentSummary }
   | { ev: "agent_exited"; agent: string; code: number | null; error?: string }
-  | { ev: "settings"; settings: Record<string, unknown> }
   /** Output of a session's terminal this client shows. */
   | { ev: "terminal_output"; session: string; data: string }
   /** Its shell exited; terminal_open starts another. */

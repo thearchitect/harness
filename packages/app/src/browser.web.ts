@@ -3,7 +3,8 @@
 // (`#/<hub>/<session>`) so it can be bookmarked and back/forward move between sessions; files
 // dropped on the editor go to the session's machine and into the message as `@path`.
 
-import { windowState, type ViewStateStore } from "#client/workbench/view-state.ts";
+import type { ClientStore } from "#client/settings/client-settings.ts";
+import { hubClientStore, type StateRequest } from "#client/settings/stores.ts";
 import type { LogStore } from "#client/model/client-log.ts";
 import { maskSecrets } from "#protocol/log.ts";
 
@@ -52,16 +53,12 @@ export function logStore(): LogStore {
   };
 }
 
-/** The window's state (view-state.ts): this browser's localStorage. */
-export function viewStore(): ViewStateStore {
-  const key = "harness.window-state";
-  return {
-    load: async () => {
-      const stored = localStorage.getItem(key);
-      return stored !== null ? windowState(JSON.parse(stored)) : undefined;
-    },
-    save: async (state) => localStorage.setItem(key, JSON.stringify(state)),
-  };
+/**
+ * The client's store (its settings, its window's view, its other hubs): at the hub that served this
+ * page, one per paired device — never the browser's storage.
+ */
+export function clientStore(request: StateRequest): ClientStore {
+  return hubClientStore(request);
 }
 
 /** `◆ 2 · harness` while two sessions wait; the icon carries the same glyph in the theme's color. */

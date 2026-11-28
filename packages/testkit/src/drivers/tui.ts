@@ -12,7 +12,7 @@ import type { ClientModel } from "#client/model/client-model.ts";
 import type { ClientLog } from "#client/model/client-log.ts";
 import type { Screen, Workbench } from "#client/workbench/workbench.ts";
 import type { ViewStateStore } from "#client/workbench/view-state.ts";
-import { SettingsManager } from "@earendil-works/pi-coding-agent";
+import { memoryClientStore } from "#client/settings/client-settings.ts";
 import type { App } from "#tui/app.ts";
 import { LOCAL_HUB, startWindow } from "#cli/window.ts";
 import { gridHtml, screenshot } from "../capture/rasterize.ts";
@@ -64,8 +64,8 @@ export class TuiDriver {
       remotes: [],
       connectRemote: () => Promise.reject(new Error("a test window has no remote hubs")),
       start: { kind: "as-left" },
-      // pi's dark theme: the virtual terminal reports no colors of its own
-      settings: SettingsManager.inMemory({ theme: "dark" }),
+      // the dark theme: the virtual terminal reports no colors of its own
+      store: memoryClientStore({ settings: { "ui.theme": "dark" } }),
       extensions: [],
       holdsHome: () => false,
       ...(options.viewStore !== undefined ? { viewStore: options.viewStore } : {}),

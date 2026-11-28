@@ -133,7 +133,7 @@ export const scenario = defineScenario({
         await tui.workbench.settingsPicker();
         await pick("theme");
         await pick("light");
-        assert.equal(tui.client.settings["ui.theme"], "light");
+        assert.equal(tui.client.ui.get("ui.theme"), "light");
         await tui.workbench.settingsPicker();
         await pick("auto-compaction: on");
         await tui.workbench.settingsPicker();

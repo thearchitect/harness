@@ -12,7 +12,8 @@ import { mergeWindowStates, type WindowState } from "#client/workbench/view-stat
 import { inProcessTransport } from "#hub/endpoints/transports.ts";
 import { TuiDriver } from "#testkit/drivers/tui.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
-import { tuiViewStore } from "#tui/view-store.ts";
+import { tuiClientStore } from "#tui/client-store.ts";
+import { viewStoreOf } from "#client/settings/stores.ts";
 
 const stands: Stand[] = [];
 const drivers: TuiDriver[] = [];
@@ -37,7 +38,7 @@ function transcriptLines(tui: TuiDriver): string[] {
 test("drafts and scroll stay with their tabs; a TUI started again has them, its active tab and hub", async () => {
   const stand = await createStand({ snapshotEntries: 40 });
   stands.push(stand);
-  const store = tuiViewStore(mkdtempSync(join(tmpdir(), "ws-")));
+  const store = viewStoreOf(tuiClientStore(mkdtempSync(join(tmpdir(), "ws-"))));
   const start = async (): Promise<TuiDriver> => {
     const driver = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui", undefined, ["component-bridge"]), { cwd: stand.project, viewStore: store });
     drivers.push(driver);

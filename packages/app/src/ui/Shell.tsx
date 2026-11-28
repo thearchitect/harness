@@ -427,7 +427,7 @@ function Main({ screen, workbench, onLoadOlder, device }: { screen: Screen; work
   }
 }
 
-/** `ui.web.panes`: the strip's width in pixels. */
+/** `ui.panes`: the strip's width in pixels. */
 export type Panes = { left: number };
 
 const DEFAULT_PANES: Panes = { left: 154 };
@@ -484,7 +484,7 @@ export function Shell(props: {
   onComplete: (completion: Completion) => void;
   onLoadOlder: (agent: AgentModel) => void;
   device: DeviceActions;
-  /** `ui.web.panes` of the user's settings: the strips' widths. */
+  /** `ui.panes` of this client's settings: the strips' widths. */
   panes: unknown;
   onPanes: (panes: Panes) => void;
 }) {

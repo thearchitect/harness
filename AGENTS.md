@@ -41,11 +41,14 @@ dependency goes into `nix/npm/package.json` and its regenerated lock.
   cookie); the hub keeps only its hash and never terminates TLS itself. One
   protocol (JSON records) over all three. A client may be connected to several
   hubs.
-- The hub keeps everything of the user: sessions, the workspace (tabs, their
-  order, drafts and attachments), user settings, devices, logs. A client keeps
-  only what depends on its screen (scroll, expanded output, the item shown, the
-  active tab per hub, the chosen hub), its device settings and its list of hubs
-  with their credentials.
+- The hub keeps sessions, agents, the workspace (tabs, their order, drafts and
+  attachments), the defaults of new sessions, its agents' and its own
+  settings, devices, logs. A client keeps everything of the interface — theme,
+  rendering, fonts, keys, its window's view (scroll, expanded output, the item
+  shown, the active tab, the chosen hub) — and its hubs with their
+  credentials, in one store whatever hubs it opens: the TUI in
+  `~/.harness/client/`, the phone app in its own files, the web client at the
+  hub that served it, per device.
 - A session is empty while its state equals its initial state (no entries,
   empty draft, no attachments, no name, initial model and modes); what decides
   is the comparison, not the history of actions. An empty session belongs to
@@ -89,7 +92,8 @@ dependency goes into `nix/npm/package.json` and its regenerated lock.
 - Cost does not grow with a session: transcripts are virtual, drawn by visible
   rows, cached per width; sessions load in the background ahead of use, so
   opening one is instant; memory is spent before time.
-- State is the hub's; a window's view is the client's and survives restarts;
+- Sessions and the workspace are the hub's; the interface (settings, keys, a
+  window's view) is the client's and survives restarts;
   concurrent writers merge by revision or lock — consistency is predictable.
 - Every user-facing behavior has a scenario on the built bundle; prompts and
   tools have golden files.

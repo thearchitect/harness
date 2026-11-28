@@ -15,13 +15,14 @@ import { HubAuth } from "./auth.ts";
 import { HubNetwork, pairingLink, qrModules } from "./network.ts";
 import { Workspace } from "./workspace.ts";
 import { Attachments, ATTACHMENTS_RETENTION_DAYS, readSessionText } from "./attachments.ts";
-import { HUB_OPS } from "#protocol/hub.ts";
+import { HUB_OPS, HUB_SETTING_KEYS } from "#protocol/hub.ts";
 import { settingRevision } from "#protocol/settings.ts";
 import { isLogLevel, LOG_RETENTION_DAYS, type LogRecord } from "#protocol/log.ts";
 import { summarize } from "./telemetry.ts";
 import { listDirs } from "./dirs.ts";
 import { SNAPSHOT_ENTRIES } from "#protocol/hap.ts";
 import { themeColors } from "./themes.ts";
+import { ClientStates, LOCAL_CLIENT } from "./client-states.ts";
 import { transcribe } from "./transcribe.ts";
 import { MAX_SUBAGENT_DEPTH, type SubagentLaunch } from "#protocol/state.ts";
 import { compatibleProtocol, PROTOCOL_VERSION } from "#protocol/version.ts";
@@ -127,6 +128,7 @@ export class Hub {
   readonly network: HubNetwork;
   readonly workspace: Workspace;
   private readonly attachments: Attachments;
+  private readonly clientStates: ClientStates;
   private sweepTimer: unknown;
   private closing = false;
 
@@ -154,10 +156,8 @@ export class Hub {
     this.settings = new SettingsStore(config.dataDir);
     this.auth = new HubAuth(config.dataDir);
     this.network = new HubNetwork(this, this.auth, config.network);
-    this.settings.onChange((settings) => {
-      this.broadcast({ ev: "settings", settings });
-      void this.network.apply();
-    });
+    this.settings.onChange(() => void this.network.apply());
+    this.clientStates = new ClientStates(config.dataDir);
     void this.network.apply();
     this.workspace = new Workspace(config.dataDir);
     this.workspace.onChange((workspace) => this.broadcast({ ev: "workspace", workspace }));
@@ -210,6 +210,7 @@ export class Hub {
   /** Revokes a device: its token is forgotten and its connections close at once. */
   revokeDevice(name: string): void {
     this.auth.revokeDevice(name);
+    this.clientStates.remove(name);
     this.telemetry.log({ event: "device_revoked", device: name });
     for (const { connection } of [...this.connections.values()]) {
       if (connection.device === name) {
@@ -456,7 +457,9 @@ export class Hub {
         return { settings: this.settings.read() } as HubOps[K]["result"];
       case "settings_set": {
         const { key, value, ifRevision } = args as HubOps["settings_set"]["args"];
-        if (ifRevision !== undefined && settingRevision(this.settings.read()[key]) !== ifRevision) {
+        if (!(HUB_SETTING_KEYS as readonly string[]).includes(key)) {
+          throw new HarnessError("invalid_record", `${key} is not a setting of the hub (its own: ${HUB_SETTING_KEYS.join(", ")}); a client's interface settings are its own`);
+        } else if (ifRevision !== undefined && settingRevision(this.settings.read()[key]) !== ifRevision) {
           throw new HarnessError("conflict", `${key} changed meanwhile: apply the change to its current value`);
         } else {
           return { settings: this.settings.set(key, value) } as HubOps[K]["result"];
@@ -477,8 +480,15 @@ export class Hub {
       }
       case "theme_get": {
         const { name } = args as HubOps["theme_get"]["args"];
-        const chosen = name ?? this.settings.read()["ui.theme"];
-        return (await themeColors(this.config.dataDir, typeof chosen === "string" ? chosen : undefined)) as HubOps[K]["result"];
+        return (await themeColors(this.config.dataDir, name)) as HubOps[K]["result"];
+      }
+      case "client_state_get": {
+        const { file } = args as HubOps["client_state_get"]["args"];
+        return this.clientStates.read(connection.device ?? LOCAL_CLIENT, file) as HubOps[K]["result"];
+      }
+      case "client_state_set": {
+        const { file, value, ifRevision } = args as HubOps["client_state_set"]["args"];
+        return this.clientStates.write(connection.device ?? LOCAL_CLIENT, file, value, ifRevision) as HubOps[K]["result"];
       }
       case "hub_restart": {
         const restart = this.config.restart;
@@ -543,6 +553,7 @@ export class Hub {
       case "device_rename": {
         const { name, to } = args as HubOps["device_rename"]["args"];
         this.auth.renameDevice(name, to);
+        this.clientStates.rename(name, to);
         this.telemetry.log({ event: "device_renamed", device: name, to });
         this.devicesChanged();
         return this.status() as HubOps[K]["result"];

@@ -135,7 +135,7 @@ device has it.
   lasts across restarts and devices.
 - Notifications (off by default, `/settings`) when a session starts waiting or finishes and the
   window is not in front.
-- The strip's width changes by dragging its edge (`ui.web.panes`); tabs reorder by dragging
+- The strip's width changes by dragging its edge (`ui.panes`); tabs reorder by dragging
   (for every client of yours), close with the middle button, and have a context menu (right
   click; a long press on touch): close, stop the run, copy the id. Items have one too (stop a
   task, copy the id); hovering a row shows its hub, directory and state.

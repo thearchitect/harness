@@ -1,7 +1,6 @@
-// The UI settings of a user, kept by the hub the user's clients come through: themes, fonts, task
-// defaults, the hub's network access. Stored in ~/.harness/hub/settings.json, apart from pi's
-// settings.json (~/.harness/agent), which agents write themselves. Changes reach every client of the
-// user.
+// The hub's own settings (its log, the retention of its files, its network access), in
+// ~/.harness/hub/settings.json, apart from the agents' (~/.harness/agent/settings.json, which agents
+// write themselves). A client's interface settings are its own store's, never the hub's.
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";

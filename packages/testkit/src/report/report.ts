@@ -213,7 +213,7 @@ function clientState(client: TuiDriver | RawDriver): unknown {
     nodes: [...model.connections.keys()],
     offline: Object.fromEntries(model.offline),
     agents: [...model.agents.values()],
-    settings: model.settings,
+    settings: model.ui.values,
     full: Object.fromEntries([...model.full].map(([key, agent]) => [key, { items: agent.items.length, state: agent.state, interactions: agent.interactions, running: agent.running }])),
   };
   if (client instanceof TuiDriver) {

@@ -1,6 +1,6 @@
 // The app's own rows of /settings (plan 6.1): the fonts of its two zones and, on web, browser
-// notifications. They live in the user's settings on the home hub, like everything else, so every
-// app of the user draws the same.
+// notifications. They are this client's (its store: a phone's files, a web client's at the hub that
+// served it), as every interface setting is.
 
 import type { ClientModel } from "#client/model/client-model.ts";
 import type { UiSetting, Workbench } from "#client/workbench/workbench.ts";
@@ -15,7 +15,7 @@ const ZONES = [
 
 export function appSettings(client: ClientModel, workbench: Workbench, notifications: { supported: boolean; request(): Promise<boolean> }): UiSetting[] {
   const fonts: UiSetting[] = ZONES.map((zone) => {
-    const current = zoneOf(client.settings[zone.key], zone.fallback);
+    const current = zoneOf(client.ui.get(zone.key), zone.fallback);
     return {
       value: zone.key,
       label: `${zone.label}: ${current.family} ${current.size}`,
@@ -30,12 +30,12 @@ export function appSettings(client: ClientModel, workbench: Workbench, notificat
               id: `${zone.key}.size`,
               title: `${zone.label}: ${family}`,
               items: (family === "terminus" ? TERMINUS_SIZES : SIZES).map((size) => ({ value: String(size), label: `${size}px` })),
-              choose: (size) => client.setting(zone.key, { family, size: Number(size) }),
+              choose: (size) => client.ui.set(zone.key, { family, size: Number(size) }),
             }),
         }),
     };
   });
-  const enabled = client.settings["ui.web.notifications"] === true;
+  const enabled = client.ui.get("ui.notifications") === true;
   const notify: UiSetting[] = notifications.supported
     ? [
         {
@@ -44,9 +44,9 @@ export function appSettings(client: ClientModel, workbench: Workbench, notificat
           description: "when a session waits for you and this window is not in front",
           choose: async () => {
             if (enabled) {
-              await client.setting("ui.web.notifications", false);
+              await client.ui.set("ui.notifications", false);
             } else if (await notifications.request()) {
-              await client.setting("ui.web.notifications", true);
+              await client.ui.set("ui.notifications", true);
             } else {
               workbench.notify("warning", "the browser does not allow notifications for this page");
             }

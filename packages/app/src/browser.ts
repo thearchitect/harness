@@ -12,20 +12,29 @@ import * as ImagePicker from "expo-image-picker";
 import * as Linking from "expo-linking";
 import * as Sharing from "expo-sharing";
 import { Alert } from "react-native";
-import { windowState, type ViewStateStore } from "#client/workbench/view-state.ts";
+import type { ClientFile, ClientStore } from "#client/settings/client-settings.ts";
+import type { StateRequest } from "#client/settings/stores.ts";
 
-/** The window's state (view-state.ts): a file of the app's documents, this device's own. */
-export function viewStore(): ViewStateStore {
-  const file = new File(Paths.document, "window-state.json");
+/** The client's store (its settings, its window's view, its other hubs): files of the app's documents, this device's own. */
+export function clientStore(_request: StateRequest): ClientStore {
+  const fileOf = (file: ClientFile): File => new File(Paths.document, `client-${file}.json`);
+  const read = async (file: ClientFile): Promise<unknown> => {
+    const stored = fileOf(file);
+    return stored.exists ? (JSON.parse(await stored.text()) as unknown) : undefined;
+  };
   return {
-    load: async () => (file.exists ? windowState(JSON.parse(await file.text())) : undefined),
-    save: async (state) => {
-      if (!file.exists) {
-        file.create();
+    read,
+    // one app on a device: nobody else writes the file meanwhile
+    update: async (file, change) => {
+      const next = change(await read(file));
+      const stored = fileOf(file);
+      if (!stored.exists) {
+        stored.create();
       } else {
         // written over
       }
-      await file.write(JSON.stringify(state));
+      await stored.write(JSON.stringify(next ?? null));
+      return next;
     },
   };
 }

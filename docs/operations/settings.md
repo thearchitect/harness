@@ -3,14 +3,14 @@
 ```
 ~/.harness/
   .gitignore            # "*"
-  agent/                # what pi reads (PI_CODING_AGENT_DIR)
-    settings.json       #   pi's settings (model, thinking, packages, theme)
+  agent/                # the agent library's (HARNESS_CODING_AGENT_DIR)
+    settings.json       #   the agents' settings (models, retry, compaction, packages; written by agents)
     auth.json           #   provider credentials
     models.json, mcp.json, mcp-auth.json, keybindings.json
     themes/             #   themes (pi's format)
     subagents/          #   the user's subagent profiles
   hub/                  # the hub's
-    settings.json       #   the user's UI settings (below)
+    settings.json       #   the hub's own settings (below)
     defaults.json       #   defaults of new sessions: variant, madness, model
     workspace.json      #   the open tabs of this hub's sessions and their drafts (below)
     devices.json, pairings.json  # paired devices and pairing codes (hashes)
@@ -18,7 +18,9 @@
     sessions/           #   pi sessions
     attachments/<session>/  # files handed to sessions (pasted, dropped, picked), by content
     claude/             #   claude subagents' transcripts
-  client/               # this machine's clients'
+    clients/<client>/   #   the store of each web client this hub serves: settings, window, remotes
+  client/               # this machine's TUI's store
+    settings.json       #   its interface settings (below)
     remotes.json        #   other machines' hubs and this device's tokens (0600)
     window.json         #   the TUI windows' state on this machine (below)
   run/                  # while processes live (0700)
@@ -53,29 +55,53 @@ removed after `attachments.retentionDays`.
 
 What depends on the screen — where each tab's transcript was scrolled, expanded tool output, the
 item shown, the terminal shown — the active tab and the hub chosen in the strip belong to the
-client: the TUI keeps them in `client/window.json` (written under its lock and merged by tab, so two
-windows keep each other's tabs; the active tab and hub are the window's that closed last), the web
-app in the browser's `localStorage`, the phone apps in a file of their own. They are kept at most
-every half second and on quitting.
+client, in its store (below), as one `window` file whatever hubs it opens: written merged by tab,
+so two windows keep each other's tabs; the active tab and hub are the window's that wrote last. They
+are kept at most every half second and on quitting.
 
-## UI settings
+## A client's store
 
-Shared by every client of the user: the hub's `ui-settings.json`. Clients read them with `settings_get` and change them with
-`settings_set`; every client of the user receives the change at once.
+Everything of the interface is the client's, whatever hubs it opens: its settings (below), its
+window's state, its other hubs with their credentials. One store per client:
+
+- the TUI: this machine's `client/` (`settings.json`, `window.json`, `remotes.json`), shared by its
+  windows under each file's lock; one window's change reaches the others at once;
+- a phone app: files of its own documents (its hubs' tokens in the system's keychain);
+- the web client: at the hub that served its page, `hub/clients/<device>/` (`local` for this
+  machine's `harness web-app` window), through `client_state_get`/`client_state_set` — never the
+  browser's storage. Revoking the device removes it, renaming it keeps it.
+
+## Interface settings
+
+A client's own (its store); one set of keys for every client, each drawing those it has.
 
 | Key | Meaning |
 |---|---|
-| `attachments.retentionDays` | Days after which a file handed to a session that no draft and no transcript names is removed (default 7). |
-| `ui.theme` | The theme (pi's built-in name or a file in `themes/`). |
+| `ui.theme` | The theme (a built-in name or a file in `~/.harness/agent/themes/`); without it the system's, from the terminal's colors. |
 | `ui.font.chat`, `ui.font.chrome` | The app's fonts of its two zones: `{ family, size }`, family `jetbrains-mono`, `iosevka-term`, `terminus` or `system` ([app.md](app.md)). |
-| `ui.web.panes` | The app's strip width: `{ left }` in pixels. |
-| `log.level` | What the log writes from: `error`, `warn`, `info` (default), `debug` (also streaming events' types and the TUI's raw key bytes) ([hub.md](hub.md#logs)). |
-| `log.retentionDays` | Days the log is kept, on the hub and on devices (default 3). |
+| `ui.panes` | The app's strip width: `{ left }` in pixels. |
+| `ui.notifications` | The app's notifications when a session waits (default off). |
+| `ui.codeBlockIndent` | The indent of code blocks in the transcript (the library's default). |
+| `ui.outputPad` | 0 or 1: the padding of tool output (default 1). |
+| `ui.images.show`, `ui.images.widthCells` | Images in a terminal, and how wide (the library's defaults). |
+| `ui.mermaid` | Mermaid blocks: `off`, `final`, `streaming` (the library's default). |
 | `ui.scrollOff.vertical`, `ui.scrollOff.horizontal` | How far a field's cursor stays from its edges while the text goes on: lines in the chat's field (2), characters in single-line fields (10); at the text's ends the cursor comes to the edge. |
-| `ui.web.notifications` | The app's notifications when a session waits (default off). |
-| `hub.network` | The hub's network access: `{ enabled, listen, proxy, url }` (default off, `127.0.0.1:8790`); the `/hub` dialog changes it, a service's configuration overrides it ([hub.md](hub.md)). |
-| `ui.prefetch` | What clients load ahead in the background, whole, so a session opens at once: `all` (default: the window's tabs, then every stored session of the nodes' lists, newest first), `tabs` (the window's tabs only), `off`. |
+| `ui.prefetch` | What the client loads ahead in the background, whole, so a session opens at once: `all` (default: the window's tabs, then every stored session of its hubs' lists, newest first), `tabs` (the window's tabs only), `off`. |
 | `ui.transcript.cacheBlocks` | How many transcript blocks (entries) keep their drawn components in the TUI; past it the least recently drawn ones let them go and are made again when seen. Default: no limit. |
+| `log.level` | What the client's log writes from: `error`, `warn`, `info` (default), `debug` (also the TUI's raw key bytes). |
+| `log.retentionDays` | Days the client's own copy of its log is kept (default 3). |
+
+## The hub's settings
+
+The hub's own, in `hub/settings.json`: `settings_get` reads them, `settings_set` changes one (another
+key is refused).
+
+| Key | Meaning |
+|---|---|
+| `log.level` | What the hub's and its agents' log writes from: `error`, `warn`, `info` (default), `debug` (also streaming events' types) ([hub.md](hub.md#logs)). |
+| `log.retentionDays` | Days the hub's log is kept (default 3). |
+| `attachments.retentionDays` | Days after which a file handed to a session that no draft and no transcript names is removed (default 7). |
+| `hub.network` | The hub's network access: `{ enabled, listen, proxy, url }` (default off, `127.0.0.1:8790`); the `/hub` dialog changes it (`hub_network_set`), a service's configuration overrides it ([hub.md](hub.md)). |
 
 ## Defaults of new sessions
 
