@@ -66,10 +66,10 @@ bundle).
 - `harness` opens the TUI in the current directory: tabs of open sessions on the left, the active
   session in the middle, its background tasks and subagents on the right. A message plans; a
   message starting with `!` builds (`/simple`: one mode that decides itself). Ctrl+Enter (or
-  Alt+Enter) sends. Every other key of the workbench works with Ctrl and with Alt alike (where one
+  Alt+Enter) sends; PgUp/PgDn turn the transcript's pages from the field. Every other key of the workbench works with Ctrl and with Alt alike (where one
   does not reach harness — a browser keeps Ctrl+N, a Mac terminal prints Option+N — the other
-  does): N a new session, O an existing one, W closes the tab (its agent keeps running), 1…9 and
-  PgUp/PgDn switch tabs, S the strip, \ the panel (every action is listed there), / a terminal in
+  does): N a new session, O an existing one, D closes the tab (its agent keeps running), 1…9 and
+  PgUp/PgDn switch tabs, S the strip, \ the panel, / a terminal in
   the session's directory on its hub (the shell runs on while hidden), G writes the message in an
   editor in the same frame (`$HARNESS_EDITOR`, else the bundle's micro; its exit puts the text
   back, from any client), F searches the session (in the field's place: ↑ older, ↓ newer, Enter

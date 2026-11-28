@@ -1840,7 +1840,9 @@ export class Workbench {
           case "editor.newline":
           case "clipboard.copy":
           case "clipboard.paste":
-            break; // the UI's own: quitting, its editor, its clipboard
+          case "transcript.pageUp":
+          case "transcript.pageDown":
+            break; // the UI's own: quitting, its editor, its clipboard, its scrolling
           default:
             throw new Error(`unknown action: ${String(named satisfies never)}`);
         }

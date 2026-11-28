@@ -402,7 +402,7 @@ export const scenario = defineScenario({
         await tui.press("\r");
         await tui.waitForText(() => tui.workbench.activeTab()?.draft === true);
         const empty = tui.workbench.activeTab();
-        await tui.press("\x17"); // Ctrl+W
+        await tui.press("\x04"); // Ctrl+D
         await tui.waitForText(() => !tui.workbench.tabs().some((tab) => tab.sessionId === empty?.sessionId));
         assert.ok(!(await tui.client.sessions(tui.client.home ?? "")).some((session) => session.id === empty?.sessionId), "no file of it");
       },
@@ -456,7 +456,7 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "harness's keys: Ctrl+C clears the editor, Delete and Ctrl+Z edit, Ctrl+D is nothing, Ctrl+W closes the tab",
+      name: "harness's keys: Ctrl+C clears the editor, Delete and Ctrl+Z edit, Ctrl+W is nothing, Ctrl+D closes the tab",
       async run({ clients: { tui } }) {
         const tabs = tui.workbench.tabs().length;
         await tui.type("abc");
@@ -469,12 +469,12 @@ export const scenario = defineScenario({
         assert.equal(tui.app.editorText(), "ab");
         await tui.press("\x1a"); // Ctrl+Z: undone
         assert.equal(tui.app.editorText(), "abc");
-        await tui.press("\x04"); // Ctrl+D: no key of harness, nothing deleted, nothing closed
+        await tui.press("\x17"); // Ctrl+W: no key of harness, nothing deleted, nothing closed
         assert.equal(tui.app.editorText(), "abc");
         assert.equal(tui.workbench.tabs().length, tabs);
-        await tui.press("\x17"); // Ctrl+W closes the tab, with a message written too
+        await tui.press("\x04"); // Ctrl+D closes the tab, with a message written too
         await tui.settle();
-        assert.equal(tui.workbench.tabs().length, tabs - 1, "Ctrl+W closes the tab");
+        assert.equal(tui.workbench.tabs().length, tabs - 1, "Ctrl+D closes the tab");
       },
     },
     {

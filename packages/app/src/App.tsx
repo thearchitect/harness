@@ -48,6 +48,7 @@ import { Gallery } from "./ui/Gallery.tsx";
 import { Pairing } from "./ui/Pairing.tsx";
 import { T } from "./ui/primitives.tsx";
 import { Shell, type DeviceActions } from "./ui/Shell.tsx";
+import { transcriptPager } from "./ui/Transcript.tsx";
 import { focusList } from "./ui/web-events";
 
 /** `themeNames`: the themes the home hub has (theme_get), for /settings. */
@@ -512,6 +513,8 @@ function WorkbenchApp() {
         submitRef.current();
       } else if (action === "editor.newline") {
         setEditorText((current) => `${current}\n`);
+      } else if (action === "transcript.pageUp" || action === "transcript.pageDown") {
+        transcriptPager.current?.(action === "transcript.pageUp" ? -1 : 1);
       } else if (action === "clipboard.copy") {
         setEditorText(""); // nothing selected: the message is cleared
       } else if (action === "clipboard.paste") {

@@ -389,6 +389,7 @@ function Main({ screen, workbench, onLoadOlder, device }: { screen: Screen; work
           open={screen.view?.open}
           restore={screen.restore}
           onChooseMatch={(key) => workbench.chooseMatch(key)}
+          primary
         />
       ) : (
         // a session starting (its tab is there, its agent not yet)

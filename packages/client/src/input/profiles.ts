@@ -39,13 +39,14 @@ export const PROFILES: Profile[] = [
   },
   {
     name: "a browser tab",
-    // the browser's own: new window/tab, close, tab switching, and on Linux and Windows Alt+1…9 too
-    lost: (key) => ["ctrl+n", "ctrl+w", "ctrl+t", "ctrl+pageUp", "ctrl+pageDown"].includes(key) || /^(ctrl|alt)\+\d$/.test(key),
+    // the browser's own: new window/tab, tab switching, and on Linux and Windows Alt+1…9 too (its
+    // Ctrl+D, a bookmark, gives way to the page)
+    lost: (key) => ["ctrl+n", "ctrl+t", "ctrl+pageUp", "ctrl+pageDown"].includes(key) || /^(ctrl|alt)\+\d$/.test(key),
     elsewhere: { "tabs.goto.1": "the strip and Ctrl/Alt+PgUp/PgDn's neighbours; the panel's actions" },
   },
   {
     name: "the app's window (harness web-app)",
-    lost: (key) => ["ctrl+n", "ctrl+w", "ctrl+t"].includes(key),
+    lost: (key) => ["ctrl+n", "ctrl+t"].includes(key),
     elsewhere: {},
   },
   {

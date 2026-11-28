@@ -11,7 +11,7 @@ export type GlobalSpec = { key: string; description: string };
 export const GLOBAL_ACTIONS = {
   "tabs.new": { key: "n", description: "New session" },
   "tabs.open": { key: "o", description: "Open a session" },
-  "tabs.close": { key: "w", description: "Close the session's tab" },
+  "tabs.close": { key: "d", description: "Close the session's tab" },
   "tabs.next": { key: "pageDown", description: "Next session tab" },
   "tabs.prev": { key: "pageUp", description: "Previous session tab" },
   "items.next": { key: "down", description: "Next item of the session (tasks, subagents)" },
@@ -35,6 +35,8 @@ export const CHAT_ACTIONS = {
   "editor.newline": { keys: ["enter", "shift+enter"], description: "New line in the message" },
   "run.abort": { keys: ["escape"], description: "Stop the run" },
   "thinking.cycle": { keys: ["shift+tab"], description: "Next thinking level" },
+  "transcript.pageUp": { keys: ["pageUp"], description: "Scroll the transcript up a page" },
+  "transcript.pageDown": { keys: ["pageDown"], description: "Scroll the transcript down a page" },
 } as const;
 
 export type GlobalActionId = keyof typeof GLOBAL_ACTIONS;

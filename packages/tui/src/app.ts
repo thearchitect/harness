@@ -120,6 +120,9 @@ export function installKeybindings(keymap: Keymap = DEFAULT_KEYMAP): void {
       "app.message.dequeue": [],
       "app.message.followUp": [],
       "app.editor.external": [],
+      // PgUp/PgDn are the policy's (the chat's transcript.pageUp/pageDown)
+      "tui.altScreen.pageUp": [],
+      "tui.altScreen.pageDown": [],
     } as never),
   );
 }
@@ -151,6 +154,9 @@ function routedKeysOf(keymap: Keymap): string[] {
     return ordered;
   }
 }
+
+/** Lines of the page before kept in sight when PgUp/PgDn turn it (pi-tui's own overlap). */
+const PAGE_OVERLAP = 4;
 
 function baseLength(key: string): number {
   return key.endsWith("+") ? 1 : (key.split("+").at(-1)?.length ?? 0);
@@ -1212,6 +1218,11 @@ export class App {
       this.editor.setText("");
     } else if (action === "clipboard.paste") {
       await this.paste();
+    } else if (action === "transcript.pageUp" || action === "transcript.pageDown") {
+      // a page, its last lines kept in sight
+      const page = Math.max(1, (this.transcriptScroll.viewportHeight || this.tui.terminal.rows) - PAGE_OVERLAP);
+      this.transcriptScroll.scrollBy(action === "transcript.pageUp" ? -page : page);
+      this.tui.requestRender();
     } else if (action === "strip.tabs") {
       if (this.stripFocused) {
         this.leaveStrip();

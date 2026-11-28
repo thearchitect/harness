@@ -114,7 +114,7 @@ describe("the golden path", { skip }, () => {
     await web.waitForText((text) => text.includes("the browser's session answers"));
     await until(async () => (await sharedTabs(tui)).length === 3, "three sessions among the user's tabs");
 
-    // Ctrl+W closes the TUI's tab: the user's tabs lose it
+    // Ctrl+D closes the TUI's tab: the user's tabs lose it
     await tui.act("tabs.close");
     await until(async () => (await sharedTabs(tui)).length === 2, "the closed tab leaves the user's tabs");
 

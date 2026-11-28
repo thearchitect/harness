@@ -51,13 +51,13 @@ test("captors keep every key; the terminal leaves by its own key; the prompt edi
 });
 
 test("a client's override moves an action to another key, with Ctrl and Alt; a bad one is left out and said", () => {
-  const keymap = new Keymap({ "keys.tabs.new": "t", "keys.nothing.here": "x", "keys.tabs.open": "z", "keys.model.select": "w", "keys.tools.expand": "ctrl+e" });
+  const keymap = new Keymap({ "keys.tabs.new": "t", "keys.nothing.here": "x", "keys.tabs.open": "z", "keys.model.select": "d", "keys.tools.expand": "ctrl+e" });
   assert.deepEqual(keymap.route(CHAT, "ctrl+t"), { kind: "action", action: "tabs.new" });
   assert.deepEqual(keymap.route(CHAT, "alt+t"), { kind: "action", action: "tabs.new" });
   assert.deepEqual(keymap.route(CHAT, "ctrl+n"), { kind: "owner" }, "its old key is free");
   assert.equal(keymap.hint("tabs.new"), "Ctrl/Alt+T");
   assert.equal(keymap.keyOf("tabs.open"), "o", "Ctrl/Alt+Z is undo's");
-  assert.equal(keymap.keyOf("model.select"), "l", "W is closing a tab's");
+  assert.equal(keymap.keyOf("model.select"), "l", "D is closing a tab's");
   assert.equal(keymap.keyOf("tools.expand"), "e", "a key without modifiers");
   assert.equal(keymap.problems.length, 4, keymap.problems.join("\n"));
   assert.ok(keymap.problems.some((line) => line.startsWith("keys.nothing.here: no such action")));

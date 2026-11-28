@@ -22,6 +22,39 @@ export const scenario = defineScenario({
       },
     },
     {
+      name: "PgUp/PgDn turn the transcript's pages from the field, in the TUI and the web; the message stays as typed",
+      async run({ stand, clients: { tui, web } }) {
+        stand.script([{ text: Array.from({ length: 120 }, (_, index) => `line ${index}`).join("\n\n") }]);
+        await tui.type("a long answer");
+        await tui.submit();
+        await tui.waitForText((text) => text.includes("line 119"), 30_000);
+        await tui.type("kept");
+        await tui.press("\x1b[5~");
+        await tui.waitForText((text) => !text.includes("line 119"));
+        assert.equal(tui.app.editorText(), "kept");
+        await tui.press("\x1b[6~");
+        await tui.press("\x1b[6~");
+        await tui.waitForText((text) => text.includes("line 119"));
+        await tui.press("\x03");
+        if (unavailable !== undefined) {
+          return; // no browser outside the bundle
+        } else {
+          // the web opened on a new session's folder before the TUI's session had its message: the tab now
+          await web.waitForScreen((screen) => screen.tabs.length > 0, 30_000);
+          await web.page.getByRole("tablist", { name: "sessions" }).getByRole("button").filter({ hasNotText: "+ new" }).first().click();
+          await web.waitForText((text) => text.includes("line 119"), 30_000);
+          const field = web.page.getByRole("textbox", { name: "Message" });
+          await field.fill("kept");
+          const offset = (): Promise<number> => web.page.getByLabel("transcript").evaluate((element) => element.scrollTop);
+          const before = await offset();
+          await field.press("PageUp");
+          await web.page.waitForFunction((at) => (document.querySelector('[aria-label="transcript"]')?.scrollTop ?? at) < at, before);
+          assert.equal(await field.inputValue(), "kept");
+          await field.fill("");
+        }
+      },
+    },
+    {
       name: "the TUI: Alt+T starts a new session, Alt+N does nothing; the panel lists Ctrl/Alt+T",
       async run({ clients: { tui } }) {
         await tui.client.ui.set("keys.tabs.new", "t");

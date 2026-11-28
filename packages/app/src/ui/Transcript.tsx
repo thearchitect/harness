@@ -14,7 +14,13 @@ import { formatDuration } from "#client/spinner.ts";
 import { MODE_TEXT, isRunMode } from "#protocol/modes.ts";
 import { splitPlanMessage, type Plan } from "#protocol/plan.ts";
 import { argumentsLine, stepLine, type TaskDetails, type TaskStep } from "#protocol/claude-transcript.ts";
-import { useTheme, type Token } from "../theme/theme.tsx";
+import { lineHeight, useTheme, type Token } from "../theme/theme.tsx";
+
+/** Lines of the page before kept in sight when PgUp/PgDn turn it (the TUI's too). */
+const PAGE_OVERLAP = 4;
+
+/** The main transcript's page turner, while one shows (App's PgUp/PgDn). */
+export const transcriptPager: { current: ((direction: -1 | 1) => void) | undefined } = { current: undefined };
 import { Markdown } from "./Markdown.tsx";
 import { Button, T } from "./primitives.tsx";
 
@@ -523,6 +529,7 @@ export function Transcript({
   open,
   restore,
   onChooseMatch,
+  primary,
 }: {
   agent: AgentModel;
   expanded: boolean;
@@ -537,6 +544,8 @@ export function Transcript({
   /** Changes when the workbench puts the view back (`anchor`). */
   restore?: number;
   onChooseMatch?: (key: string) => void;
+  /** The window's main transcript: PgUp/PgDn turn its pages. */
+  primary?: boolean;
 }) {
   const theme = useTheme();
   const list = useRef<FlatList<Row>>(null);
@@ -563,8 +572,30 @@ export function Transcript({
   const onViewable = useRef(({ viewableItems }: { viewableItems: { key: string }[] }) => {
     top.current = viewableItems[0]?.key;
   });
+  // PgUp/PgDn (the chat's transcript.pageUp/pageDown): the window's transcript turns a page
+  const scrolled = useRef({ offset: 0, height: 0 });
+  useEffect(() => {
+    if (primary === true) {
+      const page = (direction: -1 | 1): void => {
+        const overlap = PAGE_OVERLAP * lineHeight(theme.chat);
+        const step = Math.max(lineHeight(theme.chat), scrolled.current.height - overlap);
+        list.current?.scrollToOffset({ offset: Math.max(0, scrolled.current.offset + direction * step), animated: false });
+      };
+      transcriptPager.current = page;
+      return () => {
+        if (transcriptPager.current === page) {
+          transcriptPager.current = undefined;
+        } else {
+          // another transcript took its place
+        }
+      };
+    } else {
+      return undefined; // a subagent's transcript beside the main one
+    }
+  }, [primary, theme.chat]);
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>): void => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    scrolled.current = { offset: contentOffset.y, height: layoutMeasurement.height };
     const atEnd = contentOffset.y + layoutMeasurement.height >= contentSize.height - 24;
     setFollowing(atEnd);
     if (restoring.current === undefined) {
