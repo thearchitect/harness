@@ -12,6 +12,7 @@ import type { TerminalModel } from "#client/model/terminal-model.ts";
 import type { ClientModel } from "#client/model/client-model.ts";
 import { charWidth, fontOf, lineHeight, useTheme } from "../theme/theme.tsx";
 import { listenComponentKeys } from "../keyboard";
+import { keymapOf } from "#client/input/policy.ts";
 import { spanStyle } from "./ComponentView.tsx";
 import { Button, T } from "./primitives.tsx";
 
@@ -38,6 +39,7 @@ export function TerminalView({ terminal, client, onHide }: { terminal: TerminalM
       listenComponentKeys(
         (bytes) => (terminal.state === "exited" && bytes === "\r" ? void terminal.open(terminal.cols, terminal.rows) : terminal.input(bytes)),
         terminal.program.kind === "prompt" ? "prompt" : "terminal",
+        () => keymapOf(client.ui.values),
         () => terminal.bracketedPaste,
         () => terminal.keyModes,
       ),
@@ -67,7 +69,7 @@ export function TerminalView({ terminal, client, onHide }: { terminal: TerminalM
   return (
     <View accessibilityLabel="terminal" style={{ flex: 1, borderWidth: 1, borderColor: theme.colors.borderAccent, backgroundColor: theme.colors.pageBg }}>
       <T color="borderAccent" lines={1}>
-        {terminal.program.kind === "prompt" ? " message · the editor's exit puts it back " : ` terminal · ${terminal.cwd} · ${Platform.OS === "web" ? "Ctrl/Alt+/ hide" : "terminal hides"} `}
+        {terminal.program.kind === "prompt" ? " message · the editor's exit puts it back " : ` terminal · ${terminal.cwd} · ${Platform.OS === "web" ? `${keymapOf(client.ui.values).hint("terminal.toggle")} hide` : "terminal hides"} `}
       </T>
       <View onLayout={onLayout} style={{ flex: 1, paddingHorizontal: 2, overflow: "hidden" }}>
         {view.lines.map((raw, index) => {

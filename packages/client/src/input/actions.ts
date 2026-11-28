@@ -1,7 +1,7 @@
 // The workbench's actions and their keys, one registry for every UI: the TUI and the app turn a key
 // into an action through the policy (policy.ts), test drivers act by id, the panel lists them all.
 //
-// A global action has one key and answers to it with Ctrl and with Alt alike — wherever one of the
+// A global action has one key (the client may set another: policy.ts Keymap) and answers to it with Ctrl and with Alt alike — wherever one of the
 // two does not reach the client (a browser takes Ctrl+N, a Mac terminal prints Option+N), the other
 // does; no other duplicates. The chat's own actions belong to the chat mode alone. Key names follow
 // pi-tui (`ctrl+n`, `alt+pageDown`, `shift+tab`).
@@ -55,11 +55,3 @@ export function hintOf(key: string): string {
   return `Ctrl/Alt+${names[key] ?? key.toUpperCase()}`;
 }
 
-/** Every action with its keys and what it does, as the panel and the documentation list them. */
-export function actionList(): { id: ActionId; keys: string; description: string }[] {
-  return [
-    ...Object.entries(GLOBAL_ACTIONS).map(([id, spec]) => ({ id: id as ActionId, keys: hintOf(spec.key), description: spec.description })),
-    { id: "tabs.goto.1" as ActionId, keys: "Ctrl/Alt+1…9", description: "The tab of that number" },
-    ...Object.entries(CHAT_ACTIONS).map(([id, spec]) => ({ id: id as ActionId, keys: spec.keys.join(", "), description: spec.description })),
-  ];
-}

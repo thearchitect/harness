@@ -14,7 +14,6 @@ import {
   Input,
   isKeyRelease,
   isKittyProtocolActive,
-  type KeybindingsConfig,
   matchesKey,
   ProcessTerminal,
   setKeybindings,
@@ -31,10 +30,10 @@ import {
 import type { ComponentMouse } from "#protocol/hap.ts";
 import type { ClientModel } from "#client/model/client-model.ts";
 import type { AgentModel } from "#client/model/agent-model.ts";
-import { CHAT_ACTIONS, GLOBAL_ACTIONS, globalKeys, hintOf, type ActionId, type GlobalActionId } from "#client/input/actions.ts";
+import { CHAT_ACTIONS, globalKeys, type ActionId, type GlobalActionId } from "#client/input/actions.ts";
 import { EDITING_KEYS } from "#client/input/editing.ts";
 import { modeOf } from "#client/input/modes.ts";
-import { route, routedKeys } from "#client/input/policy.ts";
+import { DEFAULT_KEYMAP, type Keymap } from "#client/input/policy.ts";
 import { LEFT_STRIP_MIN, subagentHeading, type EditorZone, type OverlayKind, type Screen, type StatusLine, type Tab, type TabKey, type Workbench } from "#client/workbench/workbench.ts";
 import type { ScrollAnchor, TabView } from "#client/workbench/view-state.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
@@ -84,8 +83,6 @@ export type AppOptions = {
   renderers: Renderers;
   /** Where new sessions start. */
   cwd: string;
-  /** The user's keybindings (~/.harness/agent/keybindings.json), over harness's and pi's. */
-  keybindings?: KeybindingsConfig;
   onQuit(): void;
   /** The terminal (a virtual one in tests); the process's by default. */
   terminal?: Terminal;
@@ -98,13 +95,13 @@ export type AppOptions = {
 };
 
 /**
- * pi's keybindings from harness's tables (client/input): editing without letter chords
- * (editing.ts), the chat's keys and the global ones (actions.ts), so pi's components act and hint
- * with harness's keys; pi's defaults harness gives other work (Ctrl+T, Ctrl+Z suspending, Ctrl+V
- * pasting an image, Ctrl+G's editor) are unbound.
+ * pi-tui's keybindings from harness's tables alone (client/input): editing without letter chords
+ * (editing.ts), the chat's keys and the client's global ones (its keymap), so the library's
+ * components act and hint with harness's keys; the library's defaults harness gives other work
+ * (Ctrl+T, Ctrl+Z suspending, Ctrl+V pasting an image, Ctrl+G's editor) are unbound.
  */
-export function installKeybindings(user: KeybindingsConfig = {}): void {
-  const global = (action: GlobalActionId): string[] => globalKeys(GLOBAL_ACTIONS[action].key);
+export function installKeybindings(keymap: Keymap = DEFAULT_KEYMAP): void {
+  const global = (action: GlobalActionId): string[] => globalKeys(keymap.keyOf(action));
   setKeybindings(
     piKeybindings({
       ...EDITING_KEYS,
@@ -123,8 +120,6 @@ export function installKeybindings(user: KeybindingsConfig = {}): void {
       "app.message.dequeue": [],
       "app.message.followUp": [],
       "app.editor.external": [],
-      // the user's own (~/.harness/agent/keybindings.json, as pi reads them) win
-      ...(user as Record<string, string[]>),
     } as never),
   );
 }
@@ -134,17 +129,28 @@ export function installKeybindings(user: KeybindingsConfig = {}): void {
  * layout key, so Ctrl+N is Ctrl+N in a Russian layout). Without the kitty protocol Ctrl+/ comes as
  * 0x1f, the byte of Ctrl+- too: harness reads it as Ctrl+/ (Ctrl+- is no key of harness).
  */
-export function keyNameOf(data: string): string | undefined {
+export function keyNameOf(data: string, keymap: Keymap = DEFAULT_KEYMAP): string | undefined {
   if (data === "\x1f") {
     return "ctrl+/";
   } else {
-    return ROUTED_KEYS.find((key) => matchesKey(data, key as never));
+    return routedKeysOf(keymap).find((key) => matchesKey(data, key as never));
   }
 }
 
 // characters before named keys: pi-tui also reads the legacy ESC p and ESC n as Alt+↑ and Alt+↓,
 // while terminals send those as CSI sequences and ESC p as Alt+P
-const ROUTED_KEYS = [...routedKeys()].sort((a, b) => Number(baseLength(a) > 1) - Number(baseLength(b) > 1));
+const routedOrder = new WeakMap<Keymap, string[]>();
+
+function routedKeysOf(keymap: Keymap): string[] {
+  const known = routedOrder.get(keymap);
+  if (known !== undefined) {
+    return known;
+  } else {
+    const ordered = keymap.routedKeys().sort((a, b) => Number(baseLength(a) > 1) - Number(baseLength(b) > 1));
+    routedOrder.set(keymap, ordered);
+    return ordered;
+  }
+}
 
 function baseLength(key: string): number {
   return key.endsWith("+") ? 1 : (key.split("+").at(-1)?.length ?? 0);
@@ -221,6 +227,8 @@ export class App {
   /** The interface settings as the library's components read them (ui-settings.ts), made again when they change. */
   private settings: SettingsManager;
   private settingsOf: Record<string, unknown> | undefined;
+  /** The keymap pi-tui's keybindings were installed from: again when the client's keys change. */
+  private installedKeys: Keymap;
   private readonly theme: ThemeController;
   private readonly cwd: string;
   private readonly onQuit: () => void;
@@ -292,7 +300,8 @@ export class App {
   private programStatus = "";
 
   constructor(options: AppOptions) {
-    installKeybindings(options.keybindings);
+    this.installedKeys = options.workbench.keymap();
+    installKeybindings(this.installedKeys);
     this.settings = librarySettings(options.client.ui.values);
     this.settingsOf = options.client.ui.values;
     this.client = options.client;
@@ -951,7 +960,7 @@ export class App {
     }
     if (model !== undefined && this.terminalOverlay === undefined) {
       const failed = (error: unknown): void => this.workbench.notify("error", `terminal: ${error instanceof Error ? error.message : String(error)}`);
-      const view = new TerminalView(model, getTheme, () => geometry.height, () => hintOf(GLOBAL_ACTIONS["terminal.toggle"].key), failed);
+      const view = new TerminalView(model, getTheme, () => geometry.height, () => this.workbench.keymap().hint("terminal.toggle"), failed);
       const handle = this.tui.showOverlay(view, {
         width: geometry.width,
         col: geometry.col,
@@ -1022,7 +1031,7 @@ export class App {
           edit: (id, text) => (id === "name" ? this.workbench.editSessionName(text) : undefined),
           leave: (id) => (id === "name" ? void this.workbench.commitSessionName() : undefined),
           close: () => this.workbench.closeOverlay("panel"),
-          closeKeys: globalKeys(GLOBAL_ACTIONS["panel.toggle"].key),
+          closeKeys: globalKeys(this.workbench.keymap().keyOf("panel.toggle")),
         });
         const handle = this.tui.showOverlay(panel, { width: PANEL_WIDTH, minWidth: PANEL_MIN_WIDTH, anchor: "top-right" });
         this.tui.setFocus(panel);
@@ -1075,6 +1084,12 @@ export class App {
     if (this.client.ui.values !== this.settingsOf) {
       this.settingsOf = this.client.ui.values;
       this.settings = librarySettings(this.client.ui.values);
+      if (this.workbench.keymap() !== this.installedKeys) {
+        this.installedKeys = this.workbench.keymap();
+        installKeybindings(this.installedKeys);
+      } else {
+        // the same keys
+      }
       this.transcript.rebuild();
     } else {
       // the same settings
@@ -1120,7 +1135,7 @@ export class App {
   private onKey(data: string): { consume: boolean } | undefined {
     if (this.client.log.debugging) {
       // the bytes as the terminal sent them: the next key that misbehaves shows in the log
-      this.client.log.debug("key", { bytes: JSON.stringify(data), name: keyNameOf(data), release: isKeyRelease(data) });
+      this.client.log.debug("key", { bytes: JSON.stringify(data), name: keyNameOf(data, this.workbench.keymap()), release: isKeyRelease(data) });
     } else {
       // keys are logged at debug only
     }
@@ -1140,7 +1155,8 @@ export class App {
       terminal: this.terminalOverlay !== undefined && this.terminalOverlay.view.terminal.program.kind === "shell",
       prompt: this.terminalOverlay !== undefined && this.terminalOverlay.view.terminal.program.kind === "prompt",
     });
-    const routed = route(mode, keyNameOf(data));
+    const keymap = this.workbench.keymap();
+    const routed = keymap.route(mode, keyNameOf(data, keymap));
     if (routed.kind === "owner" || routed.action === "editor.newline") {
       return undefined; // the editor's, the dialog's, the list's, the captor's
     } else {

@@ -19,6 +19,8 @@ export type WebScreen = {
   active: number;
   items: { label: string; glyph: string; kind: string }[];
   editor: string;
+  /** Who has the keyboard (Screen.input): the field, a dialog, a list, the choice of a new session's folder. */
+  input: string;
   overlays: string[];
   status: string[];
 };

@@ -13,7 +13,6 @@
 
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import type { KeybindingsConfig } from "@earendil-works/pi-tui";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createConnection } from "node:net";
@@ -238,8 +237,6 @@ async function runTui(args: string[]): Promise<void> {
   // the library's theme loader finds custom themes under its directory: ~/.harness/agent/themes
   const agentDir = layoutOf(home).agent;
   process.env[AGENT_DIR_ENV] = agentDir;
-  const keybindingsFile = join(agentDir, "keybindings.json");
-  const keybindings = existsSync(keybindingsFile) ? (JSON.parse(readFileSync(keybindingsFile, "utf8")) as KeybindingsConfig) : {};
 
   // the local node: another window's or a service's under the socket, or held in this process
   const local = new LocalHub({ home, name: DEFAULT_HUB, harnessVersion: harnessVersion() });
@@ -330,7 +327,6 @@ async function runTui(args: string[]): Promise<void> {
     start,
     ...(values.model !== undefined ? { model: values.model } : {}),
     store: tuiClientStore(home),
-    keybindings,
     extensions: piExtensions(),
     holdsHome: () => local.hub !== undefined,
     update: {

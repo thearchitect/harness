@@ -11,7 +11,8 @@ import type { InteractionRequest } from "#protocol/interactions.ts";
 import type { AgentSummary, WorkspaceTab } from "#protocol/hub.ts";
 import { RequestError } from "../connection.ts";
 import type { HarnessState, RunMode, SubagentInfo, TaskInfo, Variant } from "#protocol/state.ts";
-import { actionList, type ActionId } from "../input/actions.ts";
+import type { ActionId } from "../input/actions.ts";
+import { keymapOf, type Keymap } from "../input/policy.ts";
 import type { AgentModel, TranscriptItem } from "../model/agent-model.ts";
 import { agentKey, type ClientModel, type HubAgent, type HubApi } from "../model/client-model.ts";
 import { HubDialog } from "./hub-dialog.ts";
@@ -327,9 +328,9 @@ function logLine(line: string): string {
 
 /** The commands every UI runs itself (Workbench.clientCommand). */
 export const CLIENT_COMMANDS: { name: string; description: string }[] = [
-  { name: "new", description: "New session (Ctrl/Alt+N)" },
-  { name: "open", description: "Open a session (Ctrl/Alt+O)" },
-  { name: "model", description: "Choose the model (Ctrl+L)" },
+  { name: "new", description: "New session" },
+  { name: "open", description: "Open a session" },
+  { name: "model", description: "Choose the model" },
   { name: "login", description: "Log in to a provider on this session's hub" },
   { name: "logout", description: "Remove a provider's login on this session's hub" },
   { name: "hub", description: "The hub's network access and devices; add a device (a link and its QR code)" },
@@ -385,7 +386,6 @@ function workspaceTab(record: TabRecord): WorkspaceTab {
 }
 
 /** What an action without a session says. */
-const NO_SESSION = "no session here: Ctrl/Alt+N starts one, Ctrl/Alt+O opens one";
 
 /** How long a draft being typed waits before it goes to its hub (and on leaving its tab at once). */
 const DRAFT_SAVE_MS = 1000;
@@ -1490,7 +1490,8 @@ export class Workbench {
     // every action with its key here: reached from the panel where no key of it arrives
     const actions: PanelSection = {
       title: "actions",
-      items: actionList()
+      items: this.keymap()
+        .actionList()
         .filter((action) => action.id !== "panel.toggle" && action.id !== "editor.newline")
         .map((action) => ({ kind: "action" as const, id: `action:${action.id}` as const, label: action.description.split(" (")[0]?.split(":")[0] ?? action.id, hint: action.keys })),
     };
@@ -1508,6 +1509,32 @@ export class Workbench {
       return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : fallback;
     };
     return { vertical: number("ui.scrollOff.vertical", 2), horizontal: number("ui.scrollOff.horizontal", 10) };
+  }
+
+  private told: Keymap | undefined;
+
+  private noSession(): string {
+    const keymap = this.keymap();
+    return `no session here: ${keymap.hint("tabs.new")} starts one, ${keymap.hint("tabs.open")} opens one`;
+  }
+
+  /**
+   * The client's keys: the global actions' own, with the overrides of its settings (`keys.*`); an
+   * override left out is told once in the status line.
+   */
+  keymap(): Keymap {
+    const keymap = keymapOf(this.client.ui.values);
+    if (keymap !== this.told) {
+      const before = this.told?.problems ?? [];
+      this.told = keymap;
+      for (const problem of keymap.problems.filter((line) => !before.includes(line))) {
+        this.client.log.warn("keys_override", { problem });
+        this.notify("warning", problem);
+      }
+    } else {
+      // told already
+    }
+    return keymap;
   }
 
   /** How the UI acts on an action chosen in the panel (its own act: quitting, sending, the strip, the rest the workbench's). */
@@ -1701,7 +1728,7 @@ export class Workbench {
       if (api !== undefined && agentId !== undefined) {
         await api.call(agentId, record);
       } else {
-        this.notify("warning", NO_SESSION);
+        this.notify("warning", this.noSession());
       }
     };
     try {
@@ -1887,7 +1914,7 @@ export class Workbench {
   async operatorBash(command: string, excludeFromContext: boolean): Promise<void> {
     const tab = await this.servedTab();
     if (tab?.agent === undefined) {
-      this.notify("warning", NO_SESSION);
+      this.notify("warning", this.noSession());
     } else {
       try {
         await this.client.connection(tab.hub).call(tab.agent.id, { type: "bash", command, excludeFromContext });
@@ -2026,7 +2053,7 @@ export class Workbench {
   async prompt(text: string, mode: RunMode): Promise<void> {
     const tab = await this.servedTab();
     if (tab?.agent === undefined) {
-      this.notify("warning", NO_SESSION);
+      this.notify("warning", this.noSession());
     } else {
       const selected = this.selectedItem(tab);
       const agent = this.client.full.get(agentKey(tab.hub, tab.agent.id));

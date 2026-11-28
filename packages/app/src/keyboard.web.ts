@@ -7,7 +7,7 @@
 import type { ActionId } from "#client/input/actions.ts";
 import { domKeyName } from "#client/input/keys.ts";
 import { modeOf, type Capture, type ModeInputs } from "#client/input/modes.ts";
-import { route } from "#client/input/policy.ts";
+import type { Keymap } from "#client/input/policy.ts";
 import { bracketedPaste, LEGACY, terminalKey, type KeyModes } from "#client/terminal-keys.ts";
 
 /** The message field's own keys: sending and new lines are its handlers'. */
@@ -27,10 +27,10 @@ function selecting(): boolean {
 }
 
 /** The workbench's keys in the window's mode (`inputs`: the UI's state but the strip, found here). */
-export function listenKeys(act: (action: ActionId) => void, inputs: () => Omit<ModeInputs, "strip">): () => void {
+export function listenKeys(act: (action: ActionId) => void, inputs: () => Omit<ModeInputs, "strip">, keymap: () => Keymap): () => void {
   const down = (event: KeyboardEvent): void => {
     const mode = modeOf({ ...inputs(), strip: inStrip() });
-    const routed = route(mode, domKeyName(event));
+    const routed = keymap().route(mode, domKeyName(event));
     if (routed.kind === "owner") {
       return; // the field's, the dialog's, the list's, the captor's
     } else if (FIELD_OWN.has(routed.action) || (routed.action === "clipboard.copy" && event.ctrlKey && selecting()) || (routed.action === "clipboard.paste" && event.ctrlKey)) {
@@ -51,10 +51,10 @@ export function listenKeys(act: (action: ActionId) => void, inputs: () => Omit<M
  * protocol), but its way out (listenKeys acts on that); pasted text arrives as bracketed paste where
  * `bracketed` says the program takes it.
  */
-export function listenComponentKeys(send: (bytes: string) => void, owner: Capture, bracketed: () => boolean = () => true, modes: () => KeyModes = () => LEGACY): () => void {
+export function listenComponentKeys(send: (bytes: string) => void, owner: Capture, keymap: () => Keymap, bracketed: () => boolean = () => true, modes: () => KeyModes = () => LEGACY): () => void {
   const onKey = (event: KeyboardEvent): void => {
     const bytes = terminalKey({ key: event.key, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey }, modes());
-    if (route({ kind: "capture", owner }, domKeyName(event)).kind === "action" || bytes === undefined) {
+    if (keymap().route({ kind: "capture", owner }, domKeyName(event)).kind === "action" || bytes === undefined) {
       return; // the way out, or no key a terminal sends
     } else {
       event.preventDefault();

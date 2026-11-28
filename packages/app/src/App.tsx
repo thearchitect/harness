@@ -37,6 +37,7 @@ import {
 import { ClientLog } from "#client/model/client-log.ts";
 import { ClientSettings } from "#client/settings/client-settings.ts";
 import { viewStoreOf } from "#client/settings/stores.ts";
+import { keymapOf } from "#client/input/policy.ts";
 import { isLogLevel, LOG_RETENTION_DAYS } from "#protocol/log.ts";
 import { appSettings } from "./settings.ts";
 import { loadFonts } from "./theme/fonts";
@@ -297,6 +298,7 @@ function WorkbenchApp() {
       active: screen?.active ?? 0,
       items: (screen?.items ?? []).map((item) => ({ label: item.label, glyph: item.glyph, kind: item.kind })),
       editor: screen?.zones.editor.kind ?? "none",
+      input: screen?.input ?? "editor",
       overlays: screen?.zones.overlays ?? [],
       status: (screen?.zones.aboveEditor.status ?? []).map((line) => line.text),
       running: screen?.zones.aboveEditor.running,
@@ -539,8 +541,8 @@ function WorkbenchApp() {
         panel: screenRef.current?.zones.overlays.includes("panel") === true,
         terminal: screenRef.current?.terminal?.program.kind === "shell",
         prompt: screenRef.current?.terminal?.program.kind === "prompt",
-      })),
-    [act],
+      }), () => keymapOf(connected?.client.ui.values ?? {})),
+    [act, connected],
   );
 
   const submit = (): void => {

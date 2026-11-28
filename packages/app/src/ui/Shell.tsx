@@ -534,7 +534,7 @@ export function Shell(props: {
             placeholder={
               Platform.OS === "web"
                 ? screen.tab === undefined
-                  ? "Ctrl/Alt+N starts a session"
+                  ? `${props.workbench.keymap().hint("tabs.new")} starts a session`
                   : "Message (Ctrl+Enter sends; a leading ! asks for BUILD)"
                 : screen.tab === undefined
                   ? "Sessions → + new starts a session"

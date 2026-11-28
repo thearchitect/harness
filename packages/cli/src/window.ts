@@ -4,7 +4,7 @@
 // machine's hub; the tests run the very same with a virtual terminal and a stand's hub — only the
 // effects outside the window (terminal, clipboard, browser, where views are kept) are given.
 
-import type { KeybindingsConfig, Terminal } from "@earendil-works/pi-tui";
+import type { Terminal } from "@earendil-works/pi-tui";
 import { hostname } from "node:os";
 import type { HubConnection } from "#client/connection.ts";
 import { ClientLog } from "#client/model/client-log.ts";
@@ -51,7 +51,6 @@ export type WindowOptions = {
   model?: string;
   /** Where the window keeps its interface settings (the TUI's files; none: in memory). */
   store?: ClientStore;
-  keybindings?: KeybindingsConfig;
   /** pi extensions whose renderers the transcript uses. */
   extensions: string[];
   /** Whether this window holds the hub (it stops with it). */
@@ -136,7 +135,6 @@ export async function startWindow(options: WindowOptions): Promise<HarnessWindow
     workbench,
     renderers,
     cwd: options.cwd,
-    ...(options.keybindings !== undefined ? { keybindings: options.keybindings } : {}),
     onQuit: options.onQuit,
     ...(options.terminal !== undefined ? { terminal: options.terminal } : {}),
     ...(options.clipboard !== undefined ? { clipboard: options.clipboard } : {}),

@@ -78,7 +78,8 @@ bundle).
   is edited by arrows, Home/End, Ctrl/Alt with ←/→, Backspace and Delete (words), Ctrl/Alt+Z undo;
   keys are named by their place, so they work in any keyboard layout. One mode owns the keyboard at
   a time: the chat, a dialog, the panel or the strip, or a terminal (every key is its own but
-  Ctrl/Alt+/).
+  Ctrl/Alt+/). A client may give an action another key (`keys.<action>` in its settings:
+  [docs/operations/settings.md](docs/operations/settings.md#interface-settings)).
 - Sessions live on their hub: closing the TUI leaves a hub started as a service (and its
   agents) running; reopening shows everything again. Every client of a user sees the same tabs.
 - Other machines: `harness connect ssh://user@host` (their hub over SSH) or a pairing link from
