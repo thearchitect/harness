@@ -34,10 +34,10 @@ export const scenario = defineScenario({
       async run({ clients: { tui } }) {
         await tui.act("transcript.search");
         await tui.type("forty");
-        assert.equal(tui.screen().zones.aboveEditor.search?.matches.length, 1);
+        assert.equal(tui.screen().search?.matching.size, 1);
         assert.equal(tui.screen().input, "search");
         await tui.act("run.abort");
-        assert.equal(tui.screen().zones.aboveEditor.search, undefined);
+        assert.equal(tui.screen().search, undefined);
       },
     },
     {

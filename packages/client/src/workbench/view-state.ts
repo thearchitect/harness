@@ -11,6 +11,8 @@ export type TabView = {
   scroll: ScrollAnchor;
   /** Tool output expanded (Ctrl+E). */
   expanded: boolean;
+  /** Blocks opened one by one (by item key): a search's match left with Enter. */
+  open?: string[];
   /** The item the main area shows: the session itself, a task, a subagent. */
   selected: string;
   /** The session's terminal shown over the main area (Ctrl/Alt+/). */

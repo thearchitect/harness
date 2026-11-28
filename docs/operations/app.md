@@ -34,6 +34,24 @@ thinking, context and cost; the extensions' statuses (magic-context's `mc:`, usa
 A tool call shows while the model writes it: its arguments (a command, a file's content, a
 script) grow in its block as they arrive, before the call runs.
 
+## Searching the session
+
+The same in the TUI and the app. `Ctrl/Alt+F` opens the search in the field's place, in the
+dialogs' frame, the last query in its field; the message's draft waits under it. Every key searches
+again, the whole session by what it holds: messages, thinking, a call's name and arguments (by
+their values: a script reads as written), a tool's output (collapsed too), extensions' data. Small
+letters match any case, a capital matches exactly. The frame's line says where it stands (`3 of
+12`, `+ · loading…` while older entries load, `wrapped` after going round, `no match`).
+
+The first match is the nearest at or above where the view was. `↑` (or `Ctrl/Alt+F` again) goes to
+the older match, `↓` to the newer; the current match's block opens (its output and arguments) and
+its first line with the query comes to the middle of the transcript (at the session's ends the
+view stops at the edge). Lines with the query are on the theme's violet background, the query in
+accent; the current block has a bar on its left; a collapsed block with matches says how many. A
+click on `↑ older`/`↓ newer` steps, a click on a matching block makes it current. `Enter` stays at
+the match and keeps its block open; `Esc` closes what the search opened and goes back where the view
+was. (The app's marks are the browser's; the phone builds show the bar and the opened block.)
+
 ## The strips and the panel, by keyboard and pointer
 
 The same in the TUI and the app:

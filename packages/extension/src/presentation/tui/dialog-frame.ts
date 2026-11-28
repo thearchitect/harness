@@ -23,23 +23,26 @@ class FrameLine implements Component {
   }
 }
 
-/** The top line: `── title ───…` (the title cut to the width). */
-export function frameTop(theme: Theme, width: number, title: string): string {
+/** The top line: `── title ───… right ──` (the title cut to the width; `right` is styled already, and drops first). */
+export function frameTop(theme: Theme, width: number, title: string, right = ""): string {
   if (title === "") {
     return theme.fg("border", "─".repeat(width));
   } else {
     const label = truncateToWidth(` ${title} `, Math.max(0, width - 2), "…");
-    return theme.fg("border", "──") + theme.fg("accent", theme.bold(label)) + theme.fg("border", "─".repeat(Math.max(0, width - 2 - visibleWidth(label))));
+    const rest = Math.max(0, width - 2 - visibleWidth(label));
+    const tail = right !== "" && visibleWidth(right) + 4 <= rest ? ` ${right} ` : "";
+    const fill = Math.max(0, rest - visibleWidth(tail) - (tail !== "" ? 2 : 0));
+    return theme.fg("border", "──") + theme.fg("accent", theme.bold(label)) + theme.fg("border", "─".repeat(fill)) + tail + (tail !== "" ? theme.fg("border", "──") : "");
   }
 }
 
 export class DialogFrame extends Container {
   readonly dialog: Component;
 
-  constructor(theme: () => Theme, title: () => string, dialog: Component) {
+  constructor(theme: () => Theme, title: () => string, dialog: Component, right: () => string = () => "") {
     super();
     this.dialog = dialog;
-    this.addChild(new FrameLine((width) => frameTop(theme(), width, title())));
+    this.addChild(new FrameLine((width) => frameTop(theme(), width, title(), right())));
     this.addChild(dialog);
     this.addChild(new FrameLine((width) => theme().fg("border", "─".repeat(width))));
   }

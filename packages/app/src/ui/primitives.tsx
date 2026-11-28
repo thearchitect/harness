@@ -123,7 +123,7 @@ export function Frame(props: { title?: string; tone?: Token; children: ReactNode
  * A line in the theme's `border` color with a name on it (`── title ───…`): the top of a dialog
  * and of the completions' block, as the TUI draws them.
  */
-export function TitledLine({ title }: { title: string }) {
+export function TitledLine({ title, right }: { title: string; right?: ReactNode }) {
   const theme = useTheme();
   const line = { height: 1, backgroundColor: theme.colors.border };
   return (
@@ -135,6 +135,14 @@ export function TitledLine({ title }: { title: string }) {
         </T>
       ) : null}
       <View style={[line, { flex: 1 }]} />
+      {right !== undefined ? (
+        <>
+          <T lines={1}>{" "}</T>
+          {right}
+          <T lines={1}>{" "}</T>
+          <View style={[line, { width: 14 }]} />
+        </>
+      ) : null}
     </View>
   );
 }
@@ -143,11 +151,11 @@ export function TitledLine({ title }: { title: string }) {
  * The one frame of every dialog in the editor's place (the TUI's DialogFrame): a `border` line with
  * the title above, one below, nothing on the sides, so what is in it copies without padding.
  */
-export function Dialog(props: { title: string; children: ReactNode }) {
+export function Dialog(props: { title: string; right?: ReactNode; children: ReactNode }) {
   const theme = useTheme();
   return (
     <View accessibilityRole="none" style={{ gap: 4, borderBottomWidth: 1, borderColor: theme.colors.border, paddingBottom: 2 }}>
-      <TitledLine title={props.title} />
+      <TitledLine title={props.title} {...(props.right !== undefined ? { right: props.right } : {})} />
       <InDialog.Provider value={true}>{props.children}</InDialog.Provider>
     </View>
   );

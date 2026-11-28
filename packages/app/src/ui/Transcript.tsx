@@ -3,11 +3,13 @@
 // summaries; the answer in flight at the end. A virtualized list: older entries load at the top, the
 // view follows new ones until the user scrolls up, then "Jump to latest" brings it back.
 
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import * as Clipboard from "expo-clipboard";
 import { FlatList, Image, Modal, Pressable, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import type { AgentModel, Message, ToolRun, TranscriptItem } from "#client/model/agent-model.ts";
 import type { ScrollAnchor } from "#client/workbench/view-state.ts";
+import type { SearchView } from "#client/workbench/workbench.ts";
+import { centerMatch, paintSearch } from "./search-marks";
 import { MODE_TEXT, isRunMode } from "#protocol/modes.ts";
 import { splitPlanMessage, type Plan } from "#protocol/plan.ts";
 import { argumentsLine, stepLine, type TaskDetails, type TaskStep } from "#protocol/claude-transcript.ts";
@@ -42,7 +44,8 @@ export function argumentSummary(args: unknown): string {
 
 type Row =
   | { kind: "item"; key: string; item: TranscriptItem }
-  | { kind: "tool"; key: string; call: Block; result: Message | undefined; live: ToolRun | undefined }
+  /** `owner`: the message that made the call (the block a search's match names). */
+  | { kind: "tool"; key: string; owner: string; call: Block; result: Message | undefined; live: ToolRun | undefined }
   | { kind: "streaming"; key: string; message: Message };
 
 /** Whether an item has a row of its own (an empty row would still take a gap). */
@@ -91,7 +94,7 @@ function rowsOf(agent: AgentModel, known: Map<string, Row>): Row[] {
     } else if (item.kind === "message" && item.message.role === "assistant") {
       rows.push(same({ kind: "item", key: item.key, item }));
       for (const call of blocksOf(item.message.content).filter((block) => block.type === "toolCall")) {
-        rows.push(same({ kind: "tool", key: `${item.key}:${call.id}`, call, result: results.get(String(call.id)), live: agent.tools.get(String(call.id)) }));
+        rows.push(same({ kind: "tool", key: `${item.key}:${call.id}`, owner: item.key, call, result: results.get(String(call.id)), live: agent.tools.get(String(call.id)) }));
       }
     } else {
       rows.push(same({ kind: "item", key: item.key, item }));
@@ -99,6 +102,30 @@ function rowsOf(agent: AgentModel, known: Map<string, Row>): Row[] {
   }
   return rows;
 }
+
+/** The block a row belongs to (what a search's match names): a tool row's, its message's. */
+function ownerOf(row: Row): string {
+  return row.kind === "tool" ? row.owner : row.key;
+}
+
+/**
+ * A row with the search's bar (the current match, `accent`, on the left) and its block's key for
+ * the page's marks; a click on a matching row makes it the current match.
+ */
+const MarkedRow = memo(function MarkedRow({ row, expanded, current, matching, onChoose, onDownload }: { row: Row; expanded: boolean; current: boolean; matching: boolean; onChoose: (key: string) => void; onDownload: (path: string, name: string) => void }) {
+  const theme = useTheme();
+  const marks = { ...({ dataSet: { searchKey: ownerOf(row) } } as object), style: current ? { borderLeftWidth: 3, borderColor: theme.colors.accent, paddingLeft: 4 } : undefined };
+  // a press only where it means something: the row's own buttons work as ever
+  return matching && !current ? (
+    <Pressable onPress={() => onChoose(ownerOf(row))} {...marks}>
+      <RowView row={row} expanded={expanded} onDownload={onDownload} />
+    </Pressable>
+  ) : (
+    <View {...marks}>
+      <RowView row={row} expanded={expanded} onDownload={onDownload} />
+    </View>
+  );
+});
 
 /** One row's view, drawn again only when its row (or the expansion) changes. */
 const RowView = memo(function RowView({ row, expanded, onDownload }: { row: Row; expanded: boolean; onDownload: (path: string, name: string) => void }) {
@@ -468,6 +495,10 @@ export function Transcript({
   onAnchor,
   onLoadOlder,
   onDownload,
+  search,
+  open,
+  restore,
+  onChooseMatch,
 }: {
   agent: AgentModel;
   expanded: boolean;
@@ -475,8 +506,17 @@ export function Transcript({
   onAnchor?: (anchor: ScrollAnchor) => void;
   onLoadOlder: () => void;
   onDownload: (path: string, name: string) => void;
+  /** The session's search, while it is open: what to mark, which blocks it opens, where to center. */
+  search?: SearchView | undefined;
+  /** Blocks opened one by one (a match left with Enter). */
+  open?: string[] | undefined;
+  /** Changes when the workbench puts the view back (`anchor`). */
+  restore?: number;
+  onChooseMatch?: (key: string) => void;
 }) {
+  const theme = useTheme();
   const list = useRef<FlatList<Row>>(null);
+  const frame = useRef<ComponentRef<typeof View>>(null);
   const [following, setFollowing] = useState(anchor === undefined || anchor === "follow");
   const known = useRef(new Map<string, Row>());
   const settled = useMemo(() => rowsOf(agent, known.current), [agent, agent.items, agent.tools.size, agent.running]);
@@ -489,7 +529,7 @@ export function Transcript({
             { kind: "streaming", key: "streaming", message: agent.streaming },
             ...blocksOf(agent.streaming.content)
               .filter((block) => block.type === "toolCall")
-              .map((call): Row => ({ kind: "tool", key: `streaming:${String(call.id)}`, call, result: undefined, live: agent.tools.get(String(call.id)) })),
+              .map((call): Row => ({ kind: "tool", key: `streaming:${String(call.id)}`, owner: "streaming", call, result: undefined, live: agent.tools.get(String(call.id)) })),
           ]
         : settled,
     [settled, agent.streaming],
@@ -526,18 +566,80 @@ export function Transcript({
       }
     }
   }, [rows]);
+  // the search: its marks on the rows drawn, its current match's line in the middle once per change
+  const opened = useMemo(() => new Set([...(open ?? []), ...(search?.opened ?? [])]), [open, search?.opened]);
+  const colors = { line: theme.colors.customMessageBg, hit: theme.colors.accent };
+  const repaint = (): void => paintSearch(frame.current, search, colors);
+  useEffect(() => {
+    const handle = requestAnimationFrame(repaint);
+    return () => cancelAnimationFrame(handle);
+  }, [rows, search, theme]);
+  const centered = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    const current = search?.current;
+    if (search === undefined || current === undefined || centered.current === search.center) {
+      return; // nothing to show, or shown
+    } else {
+      const index = rows.findIndex((row) => ownerOf(row) === current);
+      if (index >= 0) {
+        centered.current = search.center;
+        setFollowing(false);
+        list.current?.scrollToIndex({ index, animated: false, viewPosition: 0.5 });
+        // the row drawn (opened): its first occurrence in the middle
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          centerMatch((list.current as unknown as { getScrollableNode?: () => unknown } | null)?.getScrollableNode?.(), frame.current, current, search);
+          repaint();
+        }));
+      } else {
+        // not loaded yet: the rows come
+      }
+    }
+  }, [search, rows]);
+  // the view put back (a search left with Esc)
+  const restored = useRef(restore ?? 0);
+  useEffect(() => {
+    if (restore === undefined || restore === restored.current) {
+      return; // nothing put back
+    } else {
+      restored.current = restore;
+      if (anchor === undefined || anchor === "follow") {
+        setFollowing(true);
+        list.current?.scrollToEnd({ animated: false });
+      } else {
+        restoring.current = anchor.key;
+        const index = rows.findIndex((row) => row.key === anchor.key);
+        if (index >= 0) {
+          restoring.current = undefined;
+          list.current?.scrollToIndex({ index, animated: false, viewPosition: 0 });
+        } else {
+          // its entry is loading: the restoring effect takes it
+        }
+      }
+    }
+  }, [restore]);
   return (
-    <View style={{ flex: 1 }}>
+    <View ref={frame} style={{ flex: 1 }}>
       <FlatList
         ref={list}
         accessibilityLabel="transcript"
         data={rows}
         keyExtractor={(row) => row.key}
-        renderItem={({ item: row }) => <RowView row={row} expanded={expanded} onDownload={onDownload} />}
+        extraData={search}
+        renderItem={({ item: row }) => (
+          <MarkedRow
+            row={row}
+            expanded={expanded || opened.has(ownerOf(row))}
+            current={search?.current === ownerOf(row)}
+            matching={search?.matching.has(ownerOf(row)) === true}
+            onChoose={(key) => onChooseMatch?.(key)}
+            onDownload={onDownload}
+          />
+        )}
         contentContainerStyle={{ gap: 8, padding: 8 }}
         onScroll={onScroll}
         scrollEventThrottle={64}
         onViewableItemsChanged={onViewable.current}
+        onMomentumScrollEnd={repaint}
         onScrollToIndexFailed={({ index }) => setTimeout(() => list.current?.scrollToIndex({ index, animated: false, viewPosition: 0 }), 50)}
         onContentSizeChange={() => (following ? list.current?.scrollToEnd({ animated: false }) : undefined)}
         onStartReached={agent.cursor !== undefined ? onLoadOlder : undefined}

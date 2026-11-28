@@ -19,6 +19,8 @@ export function LineField(props: {
   onSubmit?: (value: string) => void;
   onBlur?: () => void;
   onEscape?: () => void;
+  /** ↑ and ↓ in the field (a search steps between its matches); the cursor keeps them otherwise. */
+  onArrow?: (direction: "up" | "down") => void;
   /** Characters kept on either side of the cursor while the text goes on (`ui.scrollOff.horizontal`). */
   scrollOff?: number;
 }) {
@@ -60,7 +62,17 @@ export function LineField(props: {
         props.onChange(text);
       }}
       onSubmitEditing={() => props.onSubmit?.(draft)}
-      onKeyPress={(event) => (event.nativeEvent.key === "Escape" ? props.onEscape?.() : undefined)}
+      onKeyPress={(event) => {
+        const key = event.nativeEvent.key;
+        if (key === "Escape") {
+          props.onEscape?.();
+        } else if ((key === "ArrowUp" || key === "ArrowDown") && props.onArrow !== undefined) {
+          event.preventDefault();
+          props.onArrow(key === "ArrowUp" ? "up" : "down");
+        } else {
+          // the field's own key
+        }
+      }}
       style={[fontOf(theme.chrome), { flex: 1, color: theme.colors.text, padding: 0, margin: 0, borderBottomWidth: 1, borderColor: theme.colors.borderMuted, outlineStyle: "none" as never }]}
     />
   );

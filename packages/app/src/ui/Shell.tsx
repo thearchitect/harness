@@ -385,6 +385,10 @@ function Main({ screen, workbench, onLoadOlder, device }: { screen: Screen; work
           onAnchor={(scroll) => (screen.tab !== undefined ? workbench.updateView(screen.tab, { scroll }) : undefined)}
           onLoadOlder={() => onLoadOlder(agent)}
           onDownload={device.download}
+          search={screen.search}
+          open={screen.view?.open}
+          restore={screen.restore}
+          onChooseMatch={(key) => workbench.chooseMatch(key)}
         />
       ) : (
         // a session starting (its tab is there, its agent not yet)
@@ -513,6 +517,7 @@ export function Shell(props: {
           <EditorZoneView
             scrollOff={workbench.scrollOff().vertical}
             runMode={screen.agent?.state.mode ?? "plan"}
+            search={{ query: (text) => workbench.setSearch(text), step: (direction) => workbench.stepSearch(direction), end: (how) => workbench.endSearch(how) }}
             zone={screen.zones.editor}
             aboveEditor={screen.zones.aboveEditor}
             text={props.editorText}

@@ -18,6 +18,8 @@ import { HubDialog } from "./hub-dialog.ts";
 import type { TerminalModel } from "../model/terminal-model.ts";
 import { Prefetch, PREFETCH_RECHECK_MS, prefetchMode, type PrefetchTarget } from "../model/prefetch.ts";
 import { NewSession } from "./new-session.ts";
+import { findMatches, matcherOf, startingMatch, type Matcher, type Matches } from "./search.ts";
+import type { ScrollAnchor } from "./view-state.ts";
 import { DEFAULT_VIEW, type TabView, type ViewStateStore, type WindowState } from "./view-state.ts";
 
 /** A window's state is kept at most this often. */
@@ -141,17 +143,32 @@ export type EditorZone =
   /** The keys of what the main zone shows in place of the editor (choosing a folder). */
   | { kind: "hint"; hints: KeyHint[] }
   /** An extension's component drawn in the agent (terminal clients only; others say they cannot show it). */
-  | { kind: "component"; component: BridgedComponent };
+  | { kind: "component"; component: BridgedComponent }
+  /** The session's search (Ctrl/Alt+F): its field and where it stands. */
+  | { kind: "search"; search: SearchZone };
+
+/**
+ * The search's dialog: the query, the current match's place among the blocks that match (1-based;
+ * 0: none), whether the session is still loading (more may come), whether the last step went round.
+ */
+export type SearchZone = { query: string; position: number; total: number; loading: boolean; wrapped: boolean };
+
+/**
+ * What the transcript shows of the search: the rule (smart case), the block of the current match,
+ * the blocks that match and their counts, the blocks the search opened, and `center`, which changes
+ * each time the current match does (the UI puts its line in the middle then).
+ */
+export type SearchView = { matcher: Matcher; current: string | undefined; matching: ReadonlySet<string>; counts: ReadonlyMap<string, number>; opened: ReadonlySet<string>; center: number };
 
 /** The zones of the main area (top to bottom) and what lies over the screen — the same in every UI. */
 export type Zones = {
   main: MainZone;
   /**
    * Between the transcript and the field, top to bottom: the queued messages, the run going on
-   * (`planning…`, `building…`, `working…`), the search, the window's own lines (fresh notices,
+   * (`planning…`, `building…`, `working…`), the window's own lines (fresh notices,
    * a session starting or unavailable, sessions waiting), the extensions' widgets next to the field.
    */
-  aboveEditor: { queue: { kind: "steer" | "next"; text: string }[]; running: string | undefined; search: Search | undefined; status: StatusLine[]; widgets: string[] };
+  aboveEditor: { queue: { kind: "steer" | "next"; text: string }[]; running: string | undefined; status: StatusLine[]; widgets: string[] };
   editor: EditorZone;
   /** Under the field: the session's gate line and its place, model and cost (the footer), then the extensions' statuses. */
   footer: { hub: string; agent: AgentModel | undefined };
@@ -164,29 +181,6 @@ export type Zones = {
 /** Where typed text goes now. */
 export type InputTarget = "editor" | "dialog" | "picker" | "component" | "search" | "task" | "subagent" | "newSession";
 
-/** A search of the transcript: the query, the keys of the matching items (oldest first), the current one. */
-export type Search = { query: string; matches: string[]; index: number };
-
-/** The searchable text of a transcript item. */
-export function itemText(item: TranscriptItem): string {
-  switch (item.kind) {
-    case "message": {
-      const content = item.message.content;
-      return typeof content === "string"
-        ? content
-        : Array.isArray(content)
-          ? content.map((block: { type?: string; text?: string; thinking?: string; arguments?: unknown }) => block.text ?? block.thinking ?? (block.arguments !== undefined ? JSON.stringify(block.arguments) : "")).join("\n")
-          : "";
-    }
-    case "custom":
-      return JSON.stringify(item.data ?? "");
-    case "compaction":
-    case "branch":
-      return item.summary;
-    default:
-      throw new Error(`unknown transcript item: ${JSON.stringify(item satisfies never)}`);
-  }
-}
 
 export type Screen = {
   strips: { left: boolean };
@@ -213,6 +207,10 @@ export type Screen = {
   openUrl: { key: string; url: string } | undefined;
   /** The active session's terminal, shown over the main area (Ctrl/Alt+/): the UI opens it at its size. */
   terminal: TerminalModel | undefined;
+  /** The search, while it is open: what the transcript marks. */
+  search: SearchView | undefined;
+  /** Changes when the workbench puts the view back (a search left with Esc): the UI scrolls to `view.scroll` then. */
+  restore: number;
 };
 
 export type PanelId = "madness" | "simple" | "name" | "implementer" | "subagents" | "dependencies" | "hub" | "logs" | "restart" | "update" | `action:${ActionId}`;
@@ -396,6 +394,11 @@ const DRAFT_SAVE_MS = 1000;
 export type TabKey = { hub: string; sessionId: string };
 
 /** Whether a record is a tab's: the same session on the same hub. */
+/** The item a scroll anchor is at; undefined while it follows the end. */
+function anchorKey(anchor: ScrollAnchor): string | undefined {
+  return anchor === "follow" ? undefined : anchor.key;
+}
+
 function sameTab(record: TabKey, tab: TabKey): boolean {
   return record.hub === tab.hub && record.sessionId === tab.sessionId;
 }
@@ -448,7 +451,16 @@ export class Workbench {
   /** The /hub dialog, in the editor's place. */
   hubDialog: HubDialog | undefined;
   overlays: OverlayKind[] = [];
-  private searchState: { query: string; index: number } | undefined;
+  /**
+   * The open search: its tab, query, the block of its current match (undefined: none yet), where
+   * the view was when it opened (Esc returns there), whether the last step went round, and a count
+   * of the current match's changes (the UI centers its line on each).
+   */
+  private searchState: { tab: TabKey; query: string; current: string | undefined; origin: ScrollAnchor; wrapped: boolean; center: number } | undefined;
+  /** The last query's matches, kept while the session's items and the query are the same. */
+  private searchCache: { items: readonly TranscriptItem[]; query: string; matches: Matches } | undefined;
+  /** Counts the views the workbench put back (Screen.restore). */
+  private restored = 0;
   /** The client's own directory (the TUI's); undefined: new sessions ask for one (the app). */
   private readonly cwd: string | undefined;
   private readonly clock: Clock;
@@ -541,7 +553,7 @@ export class Workbench {
   updateView(tab: TabKey, change: Partial<TabView>): void {
     this.views.set(`${tab.hub}/${tab.sessionId}`, { ...this.view(tab), ...change });
     this.scheduleViewSave();
-    if (change.selected !== undefined || change.expanded !== undefined) {
+    if (change.selected !== undefined || change.expanded !== undefined || change.open !== undefined) {
       this.client.changed();
     } else {
       // the UI has it already
@@ -759,9 +771,12 @@ export class Workbench {
     } else {
       // no dialog, or it shows the latest already
     }
+    const searching = this.searchOf(tab, agent);
     const editorZone: EditorZone =
       dialog !== undefined
         ? { kind: "hub", dialog }
+        : searching !== undefined
+        ? { kind: "search", search: searching.zone }
         : this.picker !== undefined
         ? { kind: "picker", picker: this.picker }
         : choice !== undefined
@@ -789,7 +804,6 @@ export class Workbench {
         aboveEditor: {
           queue: [...(queue?.steering ?? []).map((text) => ({ kind: "steer" as const, text })), ...(queue?.followUp ?? []).map((text) => ({ kind: "next" as const, text }))],
           running: agent?.running === true ? runningLabel(agent.state.mode) : undefined,
-          search: this.search(agent),
           status: this.statusLines(this.tabs(), tab, agent),
           widgets: Object.values(agent?.widgets ?? {}).flat(),
         },
@@ -820,6 +834,8 @@ export class Workbench {
       prefill: this.prefillOf(agent),
       openUrl: agent?.openUrl !== undefined ? { key: `${agent.agentId}:${agent.openUrl.seq}`, url: agent.openUrl.url } : undefined,
       terminal: this.shownTerminal(tab),
+      search: searching?.view,
+      restore: this.restored,
     };
   }
 
@@ -1180,36 +1196,147 @@ export class Workbench {
     }
   }
 
-  private search(agent: AgentModel | undefined): Search | undefined {
-    if (this.searchState === undefined) {
+  /* ----- the session's search (search.ts) ----- */
+
+  /** The active session's model, as the screen shows it. */
+  private shownModel(): AgentModel | undefined {
+    const tab = this.activeTab();
+    return tab?.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : tab !== undefined ? this.client.storedModel(tab.hub, tab.sessionFile) : undefined;
+  }
+
+  private matchesOf(items: readonly TranscriptItem[], query: string): Matches {
+    const cached = this.searchCache;
+    if (cached !== undefined && cached.items === items && cached.query === query) {
+      return cached.matches;
+    } else {
+      const matches = findMatches(items, matcherOf(query));
+      this.searchCache = { items, query, matches };
+      return matches;
+    }
+  }
+
+  /** The search's dialog and what the transcript marks; undefined when no search is open on this tab. */
+  private searchOf(tab: Tab | undefined, agent: AgentModel | undefined): { zone: SearchZone; view: SearchView } | undefined {
+    const state = this.searchState;
+    if (state === undefined || tab === undefined || !sameTab(state.tab, tab)) {
       return undefined;
     } else {
-      const query = this.searchState.query.toLowerCase();
-      const matches = query === "" ? [] : (agent?.items ?? []).filter((item) => itemText(item).toLowerCase().includes(query)).map((item) => item.key);
-      const index = matches.length === 0 ? 0 : ((this.searchState.index % matches.length) + matches.length) % matches.length;
-      return { query: this.searchState.query, matches, index };
+      const items = agent?.items ?? [];
+      const matches = this.matchesOf(items, state.query);
+      if (state.current !== undefined && !matches.counts.has(state.current)) {
+        // the session changed under the search (another branch): it starts again where the view was
+        state.current = matches.keys[startingMatch(items, matches.keys, anchorKey(state.origin))];
+        state.center += 1;
+      } else if (state.current === undefined && matches.keys.length > 0) {
+        // the first match appeared (more of the session loaded)
+        state.current = matches.keys[startingMatch(items, matches.keys, anchorKey(state.origin))];
+        state.center += 1;
+      } else {
+        // the current match stands
+      }
+      const position = state.current !== undefined ? matches.keys.indexOf(state.current) + 1 : 0;
+      return {
+        zone: { query: state.query, position, total: matches.keys.length, loading: agent?.cursor !== undefined, wrapped: state.wrapped },
+        view: {
+          matcher: matcherOf(state.query),
+          current: state.current,
+          matching: new Set(matches.keys),
+          counts: matches.counts,
+          opened: new Set(state.current !== undefined ? [state.current] : []),
+          center: state.center,
+        },
+      };
     }
   }
 
-  /** Starts a search, or changes its query (the newest match first). */
-  setSearch(query: string): void {
-    this.searchState = { query, index: -1 };
-    this.client.changed();
+  /**
+   * Opens the search on the active session, the view's place remembered (Esc returns there); the
+   * last query is in its field.
+   */
+  openSearch(): void {
+    const tab = this.activeTab();
+    if (tab === undefined) {
+      return; // no session to search
+    } else {
+      const origin = this.view(tab).scroll;
+      this.searchState = { tab, query: "", current: undefined, origin, wrapped: false, center: 0 };
+      this.setSearch(this.lastQuery);
+    }
   }
 
-  /** Moves to the next older (-1) or newer (+1) match. */
+  /** The query of the last search, in the field when it opens again. */
+  private lastQuery = "";
+
+  /** The query typed: its first match is the nearest at or above where the view was. */
+  setSearch(query: string): void {
+    const state = this.searchState;
+    if (state === undefined) {
+      return; // no search open
+    } else {
+      const items = this.shownModel()?.items ?? [];
+      const matches = this.matchesOf(items, query);
+      const current = matches.keys[startingMatch(items, matches.keys, anchorKey(state.origin))];
+      this.searchState = { ...state, query, current, wrapped: false, center: current !== state.current ? state.center + 1 : state.center };
+      this.lastQuery = query;
+      this.client.changed();
+    }
+  }
+
+  /** To the next older (-1) or newer (+1) match, round at the ends. */
   stepSearch(direction: 1 | -1): void {
-    if (this.searchState !== undefined) {
-      this.searchState = { ...this.searchState, index: this.searchState.index + direction };
+    const state = this.searchState;
+    if (state === undefined) {
+      return; // no search open
+    } else {
+      const keys = this.matchesOf(this.shownModel()?.items ?? [], state.query).keys;
+      if (keys.length === 0) {
+        return; // nothing to step to
+      } else {
+        const at = state.current !== undefined ? keys.indexOf(state.current) : keys.length;
+        const next = at + direction;
+        const wrapped = next < 0 || next >= keys.length;
+        const index = ((next % keys.length) + keys.length) % keys.length;
+        this.searchState = { ...state, current: keys[index], wrapped, center: state.center + 1 };
+        this.client.changed();
+      }
+    }
+  }
+
+  /** Makes a matching block the current match (a click on it). */
+  chooseMatch(key: string): void {
+    const state = this.searchState;
+    if (state === undefined || state.current === key) {
+      return; // no search, or it is the current one
+    } else {
+      this.searchState = { ...state, current: key, wrapped: false, center: state.center + 1 };
+      this.client.changed();
+    }
+  }
+
+  /**
+   * Closes the search. `stay` (Enter): the view stays at the match and its block stays open, as if
+   * opened by hand. `back` (Esc): the blocks it opened close, the view goes back where it was.
+   */
+  endSearch(how: "stay" | "back"): void {
+    const state = this.searchState;
+    this.searchState = undefined;
+    if (state === undefined) {
+      return; // none open
+    } else if (how === "stay") {
+      const open = this.view(state.tab).open ?? [];
+      if (state.current !== undefined && !open.includes(state.current)) {
+        this.updateView(state.tab, { open: [...open, state.current] });
+      } else {
+        // nothing to keep open
+      }
+      this.client.changed();
+    } else if (how === "back") {
+      this.updateView(state.tab, { scroll: state.origin });
+      this.restored += 1;
       this.client.changed();
     } else {
-      // no search open
+      throw new Error(`unknown way out of the search: ${String(how satisfies never)}`);
     }
-  }
-
-  endSearch(): void {
-    this.searchState = undefined;
-    this.client.changed();
   }
 
   notify(level: "info" | "warning" | "error", message: string): void {
@@ -1298,7 +1425,7 @@ export class Workbench {
   /** Esc: the search, the topmost overlay, then the picker, close first. */
   dismiss(): boolean {
     if (this.searchState !== undefined) {
-      this.endSearch();
+      this.endSearch("back");
       return true;
     } else if (this.overlays.length > 0) {
       this.overlays = this.overlays.slice(0, -1);
@@ -1676,7 +1803,7 @@ export class Workbench {
             break;
           case "transcript.search":
             if (this.searchState === undefined) {
-              this.setSearch("");
+              this.openSearch();
             } else {
               this.stepSearch(-1);
             }

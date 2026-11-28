@@ -59,6 +59,7 @@ import { LoginCallback } from "./login-callback.ts";
 import { RemoteAutocompleteProvider } from "./remote-complete.ts";
 import { ChatEditor } from "./chat-editor.ts";
 import { DialogFrame } from "#extension/presentation/tui/dialog-frame.ts";
+import { SearchDialog, searchCount } from "./search-dialog.ts";
 import { setLineFieldScrollOff } from "#extension/presentation/tui/line-field.ts";
 import { interactionTitle } from "#client/workbench/dialogs.ts";
 import { AskUserView } from "./ask-user.ts";
@@ -162,26 +163,6 @@ function statusColor(theme: Theme, line: StatusLine): string {
   }
 }
 
-/** The search box above the editor: every change searches again; Enter steps to older matches. */
-class SearchBox extends Input {
-  private readonly changed: (query: string) => void;
-
-  constructor(changed: (query: string) => void, step: () => void) {
-    super();
-    this.changed = changed;
-    this.onSubmit = () => step();
-  }
-
-  override handleInput(data: string): void {
-    const before = this.getValue();
-    super.handleInput(data);
-    if (this.getValue() !== before) {
-      this.changed(this.getValue());
-    } else {
-      // a cursor move
-    }
-  }
-}
 
 /** A component of an extension drawn in the agent: its latest lines, keys and width go back to it. */
 class BridgedView implements Component {
@@ -260,8 +241,7 @@ export class App {
   private readonly aboveEditor = new Container();
   /** The blank line after the transcript, the queue, the run going on. */
   private readonly aboveLines = new Lines();
-  private readonly searchBox: SearchBox;
-  /** The search's count, the window's own lines, the extensions' widgets next to the field. */
+  /** The window's own lines, the extensions' widgets next to the field. */
   private readonly nearEditor = new Lines();
   private readonly editorZone = new Container();
   private readonly footer: Footer;
@@ -280,7 +260,9 @@ export class App {
   private editorShown = "editor";
   private editorComponent: Component | undefined;
   private readonly overlayHandles = new Map<OverlayKind, OverlayHandle>();
-  private searchShownAt: string | undefined;
+  /** The search's current match centered last (its `center`), and the workbench's last view put back (Screen.restore). */
+  private centered: number | undefined;
+  private restoreSeen = 0;
   private componentOverlay: { id: string; handle: OverlayHandle } | undefined;
   private screen: Screen | undefined;
   private programStatus = "";
@@ -328,10 +310,6 @@ export class App {
     this.transcript = new TranscriptView(this.tui, theme, this.renderers, this.cwd, this.transcriptOptions());
     this.footer = new Footer(theme);
     this.editor = this.newEditor();
-    this.searchBox = new SearchBox(
-      (query) => this.workbench.setSearch(query),
-      () => this.workbench.stepSearch(-1),
-    );
     this.mainArea.show(this.transcript);
     this.aboveEditor.addChild(this.aboveLines);
     this.aboveEditor.addChild(this.nearEditor);
@@ -640,9 +618,18 @@ export class App {
         } else {
           // the same expansion
         }
+        this.transcript.open = screen.view?.open ?? [];
+        this.transcript.search = screen.search;
         this.transcript.show(screen.agent);
+        if (screen.restore !== this.restoreSeen) {
+          // the search left with Esc: the view goes back where it was
+          this.restoreSeen = screen.restore;
+          this.pendingScroll = screen.view?.scroll ?? "follow";
+        } else {
+          // nothing put back
+        }
         this.restoreScroll(screen);
-        this.scrollToMatch(screen);
+        this.centerMatch(screen);
         if (this.pendingScroll === undefined) {
           this.loadOlderAtTop(screen);
         } else {
@@ -749,22 +736,27 @@ export class App {
     }
   }
 
-  /** The current search match scrolled into view, once per match. */
-  private scrollToMatch(screen: Screen): void {
-    const search = screen.zones.aboveEditor.search;
-    const key = search?.matches[search.index];
-    if (key !== undefined && key !== this.searchShownAt) {
-      this.searchShownAt = key;
-      const line = this.transcript.lineOf(key);
-      if (line !== undefined) {
-        this.transcriptScroll.scrollTo(line, { disableFollow: true });
-      } else {
-        // not drawn (older than the snapshot)
-      }
-    } else if (search === undefined) {
-      this.searchShownAt = undefined;
+  /**
+   * The current match's line in the middle of the transcript's area, once per change of the current
+   * match: its block opened, its first line with the query; at the session's ends the view stops at
+   * the edge (no blank lines are added).
+   */
+  private centerMatch(screen: Screen): void {
+    const search = screen.search;
+    if (search === undefined) {
+      this.centered = undefined;
+    } else if (search.current === undefined || search.center === this.centered) {
+      // nothing to show, or shown
     } else {
-      // the same match
+      const line = this.transcript.matchLine(search.current);
+      if (line !== undefined) {
+        this.centered = search.center;
+        const height = this.transcriptScroll.viewportHeight || this.tui.terminal.rows;
+        const top = Math.max(0, Math.min(line - Math.floor(height / 2), this.transcript.height - height));
+        this.scrollToLine(top, 0);
+      } else {
+        // its block is not loaded or drawn yet: the next screen tries again
+      }
     }
   }
 
@@ -778,26 +770,7 @@ export class App {
       ...above.queue.map((entry) => theme.fg("dim", ` ⤷ ${entry.kind === "steer" ? "steer" : "next"}: ${entry.text}`)),
       ...(above.running !== undefined ? [modeColor(mode, theme.getColorMode(), ` ⠿ ${above.running}`)] : []),
     ];
-    this.nearEditor.lines = [
-      ...(above.search !== undefined
-        ? [theme.fg("dim", ` search: ${above.search.matches.length === 0 ? "no match" : `${above.search.index + 1}/${above.search.matches.length}`} · Enter older · Esc close`)]
-        : []),
-      ...above.status.map((line) => statusColor(theme, line)),
-      ...above.widgets,
-    ];
-    const searching = above.search !== undefined;
-    const shown = this.aboveEditor.children.includes(this.searchBox);
-    if (searching && !shown) {
-      this.searchBox.setValue(above.search?.query ?? "");
-      this.aboveEditor.children.splice(1, 0, this.searchBox);
-      this.aboveEditor.invalidate();
-      this.tui.setFocus(this.searchBox);
-    } else if (!searching && shown) {
-      this.aboveEditor.removeChild(this.searchBox);
-      this.tui.setFocus(this.editorComponent ?? this.editor);
-    } else {
-      // no change
-    }
+    this.nearEditor.lines = [...above.status.map((line) => statusColor(theme, line)), ...above.widgets];
   }
 
   /** The editor, or the interaction or picker in its place. */
@@ -813,7 +786,9 @@ export class App {
               ? "hint"
               : zone.kind === "hub"
                 ? `hub:${zone.dialog.hub}`
-                : `picker:${zone.picker.id}:${zone.picker.scope ?? 0}`;
+                : zone.kind === "search"
+                  ? "search"
+                  : `picker:${zone.picker.id}:${zone.picker.scope ?? 0}`;
     if (id === this.editorShown) {
       return;
     } else {
@@ -850,6 +825,12 @@ export class App {
           this.showDialog(new HubDialogView(this.tui, getTheme, dialog), () => dialog.title());
           break;
         }
+        case "search": {
+          const actions = { query: (text: string) => this.workbench.setSearch(text), step: (direction: 1 | -1) => this.workbench.stepSearch(direction), end: (how: "stay" | "back") => this.workbench.endSearch(how) };
+          const count = (): string => (this.screen?.zones.editor.kind === "search" ? searchCount(getTheme(), this.screen.zones.editor.search) : "");
+          this.showDialog(new SearchDialog(getTheme, zone.search, actions), () => "search", count);
+          break;
+        }
         case "hint": {
           // the main zone takes the keyboard (choosing a new session's folder); its keys show here
           const hint = new Text(hintLine(getTheme(), zone.hints), 0, 0);
@@ -869,9 +850,9 @@ export class App {
   }
 
   /** A dialog in the editor's place, in the one frame of dialogs; it takes the keys. */
-  private showDialog(dialog: Component, title: () => string): void {
+  private showDialog(dialog: Component, title: () => string, right: () => string = () => ""): void {
     this.editorComponent = dialog;
-    this.editorZone.addChild(new DialogFrame(getTheme, title, dialog));
+    this.editorZone.addChild(new DialogFrame(getTheme, title, dialog, right));
     this.tui.setFocus(dialog);
   }
 
@@ -1188,6 +1169,11 @@ export class App {
         this.enterStrip();
       }
     } else {
+      if (action === "transcript.search") {
+        this.keepScroll(); // where the view is now: Esc returns there
+      } else {
+        // the workbench's own
+      }
       await this.workbench.act(action);
       if (action === "tabs.new" || action === "tabs.open" || action.startsWith("tabs.")) {
         await this.loadCompletions().catch(() => undefined);

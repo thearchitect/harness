@@ -23,6 +23,9 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Container, Markdown, Spacer, Text, type Component, type MarkdownTheme, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import type { AgentModel, Message, TranscriptItem } from "#client/model/agent-model.ts";
+import { occurrences } from "#client/workbench/search.ts";
+import type { SearchView } from "#client/workbench/workbench.ts";
+import { paintLine, searchColors, visibleText, withLabel } from "./search-paint.ts";
 import { splitPlanMessage, type Plan } from "#protocol/plan.ts";
 import { customEntryComponent } from "./pi-internals.ts";
 import type { Renderers } from "./presentation.ts";
@@ -138,6 +141,120 @@ export class TranscriptView implements Component {
     this.options = options;
   }
 
+  // ── the search ──────────────────────────────────────────────────────────────────
+
+  private searchView: SearchView | undefined;
+  /** Blocks opened one by one (the tab's `open`, a match left with Enter). */
+  private openKeys: ReadonlySet<string> = new Set();
+  /** The blocks drawn opened: the search's and the tab's. */
+  private opened: ReadonlySet<string> = new Set();
+  /** Lines of the frame carrying the search's marks: put back before the next frame changes anything. */
+  private painted: { lines: string[]; at: number; original: string; marked: string }[] = [];
+
+  /** The search open (what it marks, the blocks it opens); undefined when none is. */
+  set search(view: SearchView | undefined) {
+    this.searchView = view;
+    this.applyOpened();
+  }
+
+  /** The tab's blocks opened one by one. */
+  set open(keys: readonly string[]) {
+    this.openKeys = new Set(keys);
+    this.applyOpened();
+  }
+
+  /** Blocks whose opening changed are made again (their tools expanded or not). */
+  private applyOpened(): void {
+    const next = new Set([...this.openKeys, ...(this.searchView?.opened ?? [])]);
+    const changed = [...next].filter((key) => !this.opened.has(key)).concat([...this.opened].filter((key) => !next.has(key)));
+    this.opened = next;
+    const store = this.store;
+    if (changed.length > 0 && store !== undefined) {
+      for (const key of changed) {
+        const block = store.byKey.get(key);
+        if (block !== undefined) {
+          block.components = undefined;
+          block.lines = undefined;
+          this.made.delete(block);
+        } else {
+          // not loaded
+        }
+      }
+      this.tui.requestRender();
+    } else {
+      // nothing changed, or nothing shown
+    }
+  }
+
+  /** The frame's marked lines back as drawn (before the layout or a block changes). */
+  private unpaint(): void {
+    for (const mark of this.painted.reverse()) {
+      if (mark.lines[mark.at] === mark.marked) {
+        mark.lines[mark.at] = mark.original;
+      } else {
+        // replaced since (the block drawn again)
+      }
+    }
+    this.painted = [];
+  }
+
+  /**
+   * The search's marks on the lines in sight: the lines where the query occurs, the occurrences, the
+   * current block's bar; a matching block whose occurrences are not drawn (collapsed) says how many
+   * it has, the current one that its view hides them.
+   */
+  private paint(store: BlockStore, top: number, height: number, width: number): void {
+    const view = this.searchView;
+    if (view === undefined || view.matcher.query === "" || store.blocks.length === 0) {
+      return; // nothing searched
+    } else {
+      const theme = this.theme();
+      const colors = searchColors(theme);
+      const end = Math.min(store.lines.length, top + height);
+      const labelled = new Set<number>();
+      for (let line = Math.max(0, top); line < end; line += 1) {
+        const index = this.blockAt(store, line);
+        const block = store.blocks[index];
+        if (block === undefined || !view.matching.has(block.key)) {
+          continue; // no match in this block
+        } else {
+          const original = store.lines[line] ?? "";
+          const current = block.key === view.current;
+          let marked = paintLine(original, width, view.matcher, colors, current) ?? original;
+          const start = store.starts[index] ?? 0;
+          if (!labelled.has(index) && line === Math.max(start, top)) {
+            labelled.add(index);
+            const shows = (block.lines ?? []).some((candidate) => occurrences(visibleText(candidate), view.matcher).length > 0);
+            const count = view.counts.get(block.key) ?? 0;
+            marked = shows ? marked : withLabel(marked, width, current ? "match hidden by its view" : `· ${count} match${count === 1 ? "" : "es"}`, theme);
+          } else {
+            // labelled on its first line in sight
+          }
+          if (marked !== original) {
+            store.lines[line] = marked;
+            this.painted.push({ lines: store.lines, at: line, original, marked });
+          } else {
+            // nothing to mark on this line
+          }
+        }
+      }
+    }
+  }
+
+  /** The line of a block where the query first occurs (its first line when none is drawn); undefined when not loaded. */
+  matchLine(key: string): number | undefined {
+    const start = this.lineOf(key);
+    const store = this.store;
+    const view = this.searchView;
+    const block = store?.byKey.get(key);
+    if (start === undefined || block === undefined || view === undefined) {
+      return start;
+    } else {
+      const at = (block.lines ?? []).findIndex((line) => occurrences(visibleText(line), view.matcher).length > 0);
+      return start + Math.max(0, at);
+    }
+  }
+
   /** The scroll view around the transcript: where it is seen, and how to keep that place. */
   attach(window: () => Window, shift: (lines: number) => void): void {
     this.window = window;
@@ -221,6 +338,7 @@ export class TranscriptView implements Component {
 
   /** Follows the shown model: new items, older ones loaded, the streaming message, tool runs. */
   sync(): void {
+    this.unpaint();
     const store = this.store;
     if (store === undefined) {
       return;
@@ -365,9 +483,9 @@ export class TranscriptView implements Component {
     return new AssistantMessageComponent(message as never, false, theme, undefined, pad, transformers);
   }
 
-  private toolComponent(store: BlockStore, name: string, id: string, args: unknown): ToolExecutionComponent {
+  private toolComponent(store: BlockStore, name: string, id: string, args: unknown, blockKey?: string): ToolExecutionComponent {
     const component = new ToolExecutionComponent(name, id, args, this.options.tools(), this.renderers.tool(name) as never, this.tui, this.cwd);
-    component.setExpanded(store.expanded);
+    component.setExpanded(store.expanded || (blockKey !== undefined && this.opened.has(blockKey)));
     (component as unknown as { toolCallId: string }).toolCallId = id;
     return component;
   }
@@ -471,7 +589,7 @@ export class TranscriptView implements Component {
         const failed = message.stopReason === "aborted" || message.stopReason === "error";
         for (const call of (message.content as ToolCall[] | undefined) ?? []) {
           if (call.type === "toolCall") {
-            const component = this.toolComponent(store, call.name, call.id, call.arguments);
+            const component = this.toolComponent(store, call.name, call.id, call.arguments, block.key);
             out.push(component);
             const result = store.model.toolResult(call.id);
             if (result !== undefined) {
@@ -569,6 +687,7 @@ export class TranscriptView implements Component {
 
   /** The transcript's lines laid out again at a width: drawn blocks as they are, the others as their height. */
   private layout(store: BlockStore, width: number): void {
+    this.unpaint(); // the marks are of the lines as they were
     store.liveShown = 0;
     const lines: string[] = [];
     const starts: number[] = [];
@@ -612,6 +731,7 @@ export class TranscriptView implements Component {
     if (block === undefined) {
       return 0;
     } else {
+      this.unpaint(); // lines move: the marks are put back first
       const before = block.lines !== undefined && block.width === width ? block.lines.length : block.height;
       const start = store.starts[index] ?? 0;
       const fresh = block.lines !== undefined && block.width === width ? block.lines : this.draw(store, block, index, width);
@@ -633,6 +753,7 @@ export class TranscriptView implements Component {
     if (store === undefined) {
       return [];
     } else {
+      this.unpaint();
       store.drawn += 1;
       this.drawnWidth = width;
       if (store.width !== width || store.starts.length !== store.blocks.length) {
@@ -678,6 +799,7 @@ export class TranscriptView implements Component {
       } else {
         // nothing above moved
       }
+      this.paint(store, window.followingEnd ? Math.max(0, store.lines.length - height) : window.top + shift, height, width);
       return store.lines;
     }
   }

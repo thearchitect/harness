@@ -33,14 +33,19 @@ const WINDOWS = [
 ] as const;
 
 /** A screen state of both clients: how each reaches it, how it shows it is there, how each leaves it. */
-type State = { name: string; action?: GlobalActionId; shows: string; then?: string; leave: "escape" | GlobalActionId | undefined };
+/**
+ * `then`: what is typed once there and what shows after it (`web`: the field the web types it
+ * into; none for the terminal, whose screen is one for both clients, typed in the TUI alone).
+ */
+type State = { name: string; action?: GlobalActionId; shows: string; then?: { type: string; shows: string; web: string | undefined }; leave: "escape" | GlobalActionId | undefined };
 
 const STATES: State[] = [
   { name: "answer", shows: "all done here", leave: undefined },
   { name: "new-session", action: "tabs.new", shows: "folder", leave: "escape" },
   { name: "models", action: "model.select", shows: "scripted", leave: "escape" },
   { name: "panel", action: "panel.toggle", shows: "HARNESS", leave: "panel.toggle" },
-  { name: "terminal", action: "terminal.toggle", shows: "terminal", then: "echo screens-$((40+2))\r", leave: "terminal.toggle" },
+  { name: "terminal", action: "terminal.toggle", shows: "terminal", then: { type: "echo screens-$((40+2))\r", shows: "screens-42", web: undefined }, leave: "terminal.toggle" },
+  { name: "search", action: "transcript.search", shows: "search", then: { type: "line", shows: "2 of 2", web: "Search the session" }, leave: "escape" },
 ];
 
 /**
@@ -121,9 +126,10 @@ describe("the product's screens", { skip }, () => {
           // the session itself
         }
         if (state.then !== undefined) {
+          const then = state.then;
           await tui.waitForText((text) => text.includes(state.shows));
-          await tui.type(state.then);
-          await tui.waitForText((text) => text.includes("screens-42"));
+          await tui.type(then.type);
+          await tui.waitForText((text) => text.includes(then.shows));
         } else {
           await tui.waitForText((text) => text.includes(state.shows));
         }
@@ -147,14 +153,22 @@ describe("the product's screens", { skip }, () => {
           // the session itself
         }
         if (state.then !== undefined) {
+          const then = state.then;
           await web.waitForText((text) => text.toLowerCase().includes(state.shows.toLowerCase()));
-          await web.waitForText((text) => text.includes("screens-42"));
+          if (then.web !== undefined) {
+            // typed into its field once the field has the keyboard
+            await web.page.getByRole("textbox", { name: then.web }).fill(then.type);
+          } else {
+            // typed in the TUI: the same screen
+          }
+          await web.waitForText((text) => text.includes(then.shows));
         } else {
           await web.waitForText((text) => text.toLowerCase().includes(state.shows.toLowerCase()));
         }
         for (const size of WINDOWS) {
           await web.page.setViewportSize({ width: size.width, height: size.height });
-          await web.page.waitForTimeout(300);
+          // the page laid out at its new size: two frames drawn
+          await web.page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
           await book.web(`${state.name}.${size.name}`, web.page);
         }
         await web.page.setViewportSize({ width: 1280, height: 800 });

@@ -4,7 +4,8 @@
 import { useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { keepScrollOff } from "./web-events";
 import { Pressable, Text, TextInput, View, type TextInputKeyPressEvent } from "react-native";
-import { pickerHints, type EditorZone as Zone, type KeyHint, type Picker, type StatusLine, type Zones } from "#client/workbench/workbench.ts";
+import { pickerHints, type EditorZone as Zone, type KeyHint, type Picker, type SearchZone, type StatusLine, type Zones } from "#client/workbench/workbench.ts";
+import { LineField } from "./LineField.tsx";
 import type { RunMode } from "#protocol/state.ts";
 import type { Token } from "../theme/theme.tsx";
 import type { BridgedComponent } from "#protocol/hap.ts";
@@ -190,6 +191,51 @@ function Editor(props: {
 
 const STATUS_TONE: Record<StatusLine["level"], Token> = { info: "muted", warning: "warning", error: "error" };
 
+export type SearchActions = { query(text: string): void; step(direction: 1 | -1): void; end(how: "stay" | "back"): void };
+
+/**
+ * The session's search in the editor's place: the query in the one single-line field (↑ older, ↓
+ * newer, Enter stays at the match, Esc goes back), the keys (`↑ older` and `↓ newer` take a click),
+ * and where it stands on the frame's line.
+ */
+function SearchBlock({ search, actions }: { search: SearchZone; actions: SearchActions }) {
+  const count =
+    search.query === "" ? (
+      <T color="dim" lines={1}>
+        type to search the session
+      </T>
+    ) : search.total === 0 ? (
+      <T color="warning" lines={1}>
+        {search.loading ? "no match yet · loading…" : "no match"}
+      </T>
+    ) : (
+      <T lines={1}>
+        {search.wrapped ? <T color="dim">wrapped </T> : null}
+        <T color="accent">{`${search.position} of ${search.total}${search.loading ? "+ · loading…" : ""}`}</T>
+      </T>
+    );
+  return (
+    <Dialog title="search" right={count}>
+      <LineField label="Search the session" value={search.query} autoFocus onChange={(text) => actions.query(text)} onSubmit={() => actions.end("stay")} onEscape={() => actions.end("back")} onArrow={(direction) => actions.step(direction === "up" ? -1 : 1)} />
+      <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="older match" onPress={() => actions.step(-1)}>
+          <T color="dim">↑ <T color="muted">older</T></T>
+        </Pressable>
+        <T color="dim">{" · "}</T>
+        <Pressable accessibilityRole="button" accessibilityLabel="newer match" onPress={() => actions.step(1)}>
+          <T color="dim">↓ <T color="muted">newer</T></T>
+        </Pressable>
+        <T color="dim">
+          {" · enter "}
+          <T color="muted">stay here</T>
+          {" · esc "}
+          <T color="muted">back</T>
+        </T>
+      </View>
+    </Dialog>
+  );
+}
+
 export function EditorZoneView(props: {
   zone: Zone;
   aboveEditor: Zones["aboveEditor"];
@@ -211,6 +257,8 @@ export function EditorZoneView(props: {
   scrollOff: number;
   /** The mode the session runs in: the color of the run going on. */
   runMode: RunMode;
+  /** The session's search: its query typed, a step between matches, its end. */
+  search: SearchActions;
 }) {
   const zone = props.zone;
   const theme = useTheme();
@@ -273,6 +321,8 @@ export function EditorZoneView(props: {
                 <HubDialogBlock dialog={zone.dialog} />
               </Dialog>
             );
+          case "search":
+            return <SearchBlock search={zone.search} actions={props.search} />;
           default:
             throw new Error(`unknown editor zone: ${JSON.stringify(zone satisfies never)}`);
         }

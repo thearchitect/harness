@@ -72,7 +72,8 @@ bundle).
   PgUp/PgDn switch tabs, S the strip, \ the panel (every action is listed there), / a terminal in
   the session's directory on its hub (the shell runs on while hidden), G writes the message in an
   editor in the same frame (`$HARNESS_EDITOR`, else the bundle's micro; its exit puts the text
-  back, from any client), F searches the transcript,
+  back, from any client), F searches the session (in the field's place: ↑ older, ↓ newer, Enter
+  stays at the match, Esc goes back),
   L chooses the model, E expands tool output, C clears the message, V pastes, Q quits. The message
   is edited by arrows, Home/End, Ctrl/Alt with ←/→, Backspace and Delete (words), Ctrl/Alt+Z undo;
   keys are named by their place, so they work in any keyboard layout. One mode owns the keyboard at
