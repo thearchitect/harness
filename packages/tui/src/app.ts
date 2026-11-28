@@ -19,7 +19,6 @@ import {
   ProcessTerminal,
   setKeybindings,
   Text,
-  truncateToWidth,
   TuiAltScreen,
   VStack,
   type Component,
@@ -60,6 +59,8 @@ import { RemoteAutocompleteProvider } from "./remote-complete.ts";
 import { ChatEditor } from "./chat-editor.ts";
 import { DialogFrame } from "#extension/presentation/tui/dialog-frame.ts";
 import { SearchDialog, searchCount } from "./search-dialog.ts";
+import { SPINNER_MS, spinnerFrame } from "#client/spinner.ts";
+import { cut } from "#extension/presentation/tui/cut.ts";
 import { setLineFieldScrollOff } from "#extension/presentation/tui/line-field.ts";
 import { interactionTitle } from "#client/workbench/dialogs.ts";
 import { AskUserView } from "./ask-user.ts";
@@ -194,7 +195,7 @@ class BridgedView implements Component {
     } else {
       // drawn at this size already
     }
-    return this.lines().map((line) => truncateToWidth(line, width));
+    return this.lines().map((line) => cut(line, width));
   }
 
   handleInput(data: string): void {
@@ -260,6 +261,28 @@ export class App {
   private editorShown = "editor";
   private editorComponent: Component | undefined;
   private readonly overlayHandles = new Map<OverlayKind, OverlayHandle>();
+  /** Turns the run's spinner while a run goes on: each frame draws the line above the field again (and the tools' timers). */
+  private spinner: NodeJS.Timeout | undefined;
+
+  private turnSpinner(running: boolean): void {
+    if (running && this.spinner === undefined) {
+      this.spinner = setInterval(() => {
+        if (this.screen !== undefined) {
+          this.drawAboveEditor(this.screen);
+          this.tui.requestRender();
+        } else {
+          // not drawn yet
+        }
+      }, SPINNER_MS);
+      this.spinner.unref();
+    } else if (!running && this.spinner !== undefined) {
+      clearInterval(this.spinner);
+      this.spinner = undefined;
+    } else {
+      // turning, or still
+    }
+  }
+
   /** The search's current match centered last (its `center`), and the workbench's last view put back (Screen.restore). */
   private centered: number | undefined;
   private restoreSeen = 0;
@@ -359,6 +382,7 @@ export class App {
   }
 
   stop(): void {
+    this.turnSpinner(false);
     this.theme.dispose();
     this.setProgramStatus({ state: "clear" });
     this.tui.stop();
@@ -768,8 +792,9 @@ export class App {
       // a blank line between the transcript and what follows it
       ...(screen.zones.main.kind === "transcript" ? [""] : []),
       ...above.queue.map((entry) => theme.fg("dim", ` ⤷ ${entry.kind === "steer" ? "steer" : "next"}: ${entry.text}`)),
-      ...(above.running !== undefined ? [modeColor(mode, theme.getColorMode(), ` ⠿ ${above.running}`)] : []),
+      ...(above.running !== undefined ? [modeColor(mode, theme.getColorMode(), ` ${spinnerFrame(Date.now())} ${above.running}`)] : []),
     ];
+    this.turnSpinner(above.running !== undefined);
     this.nearEditor.lines = [...above.status.map((line) => statusColor(theme, line)), ...above.widgets];
   }
 

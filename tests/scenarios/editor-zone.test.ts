@@ -1,5 +1,5 @@
 // What lies around the field, the same in the TUI and the web: after the transcript a blank line,
-// the queue, the run going on (planning… / building… / working…, no hint), the window's fresh
+// the queue, the run going on (a turning spinner and PLANNING / BUILDING / WORKING, no hint), the window's fresh
 // notices, the extensions' widgets next to the field; under it the session's gate line, its place
 // and cost, the extensions' statuses. A tool call's arguments show while the model writes them.
 
@@ -25,7 +25,7 @@ export const scenario = defineScenario({
   clients: { tui: { kind: "tui", columns: 140, rows: 40 }, web: { kind: "web" } },
   steps: [
     {
-      name: "the TUI: a call's arguments show while written; planning… under the queue, over the field",
+      name: "the TUI: a call's arguments show while written; PLANNING under the queue, over the field, its spinner turning",
       async run({ stand, clients: { tui } }) {
         // the queued message steers the run: the turn after the call answers it too
         stand.script([{ toolCalls: [{ name: "bash", args: { command: LONG } }] }, { text: "ran it" }]);
@@ -35,17 +35,21 @@ export const scenario = defineScenario({
         await tui.waitForText((screen) => screen.includes("printf '%s\\n' word0"));
         assert.notEqual(tui.screen().agent?.streaming, undefined, "still being written");
         assert.ok(!tui.text().includes("word23"), "its end not written yet");
-        assert.equal(tui.screen().zones.aboveEditor.running, "planning…");
+        assert.equal(tui.screen().zones.aboveEditor.running, "PLANNING");
+        // the spinner turns while the run goes on
+        const frameOf = (text: string): string | undefined => /([⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]) PLANNING/.exec(text)?.[1];
+        const before = frameOf(await tui.waitForText((text) => frameOf(text) !== undefined));
+        await tui.waitForText((text) => frameOf(text) !== undefined && frameOf(text) !== before);
 
         // a message sent meanwhile waits in the queue, over the run going on
         await tui.type("and then this");
         await tui.submit();
         const lines = (await tui.waitForText((screen) => screen.includes("⤷"))).split("\n");
         const queued = row(lines, /⤷/);
-        const running = row(lines, /⠿ planning…/);
+        const running = row(lines, /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] PLANNING$|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] PLANNING /);
         assert.ok(queued !== -1 && running === queued + 1, `the queue right over the run:\n${lines.join("\n")}`);
         assert.ok(!lines.join("\n").includes("Esc to stop"));
-        await tui.waitForText((screen) => screen.includes("ran it") && !screen.includes("⠿"), 30_000);
+        await tui.waitForText((screen) => screen.includes("ran it") && !screen.includes("PLANNING"), 30_000);
       },
     },
     {
@@ -68,7 +72,7 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "the web: building… over the field; a call's arguments while written; the same lines around the field",
+      name: "the web: BUILDING over the field; a call's arguments while written; the same lines around the field",
       async run({ stand, clients: { web } }) {
         if (unavailable !== undefined) {
           return; // no browser outside the bundle
@@ -88,8 +92,8 @@ export const scenario = defineScenario({
           await web.submit();
           await web.waitForText((text) => text.includes("/tmp/item0-item1"));
           assert.ok(!(await web.text()).includes("item23"), "its end not written yet");
-          await web.waitForText((text) => text.includes("⠿ building…"));
-          await web.waitForText((text) => text.includes("built") && !text.includes("⠿"), 30_000);
+          await web.waitForText((text) => /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] BUILDING/.test(text));
+          await web.waitForText((text) => text.includes("built") && !text.includes("BUILDING"), 30_000);
 
           await web.waitForText((text) => text.includes("probe widget one"));
           const text = await web.text();
@@ -99,6 +103,30 @@ export const scenario = defineScenario({
           assert.ok(at("/project · scenario/scripted") > at("✻ you shall not pass ✻ session "), "the place after the gate line");
           assert.ok(at("probe status one") > at("/project · scenario/scripted"), "the statuses last");
         }
+      },
+    },
+    {
+      name: "a tool running counts its time in both clients, Took once done; the session is named by its folder, not by its first question",
+      async run({ stand, clients: { tui, web } }) {
+        assert.deepEqual(
+          tui.workbench.tabs().map((tab) => tab.title),
+          ["project"],
+          "no name from a question",
+        );
+        stand.script([{ toolCalls: [{ name: "bash", args: { command: "sleep 3; echo slept" } }] }, { text: "waited" }]);
+        await tui.type("wait a little");
+        await tui.submit();
+        const seconds = (text: string): number => Number(/Elapsed (\d+\.\d)s/.exec(text)?.[1] ?? "-1");
+        const first = seconds(await tui.waitForText((text) => seconds(text) >= 0, 20_000));
+        await tui.waitForText((text) => seconds(text) >= first + 1, 20_000);
+        if (unavailable === undefined) {
+          const shown = seconds(await web.waitForText((text) => seconds(text) >= 0, 20_000));
+          await web.waitForText((text) => seconds(text) >= shown + 1, 20_000);
+          await web.waitForText((text) => /Took \d+\.\ds/.test(text) && text.includes("waited"), 20_000);
+        } else {
+          // no browser outside the bundle
+        }
+        await tui.waitForText((text) => /Took \d+\.\ds/.test(text) && text.includes("waited"), 20_000);
       },
     },
   ],

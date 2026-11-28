@@ -75,13 +75,4 @@ export class SummaryTracker {
       },
     };
   }
-
-  /** The first user message names an untitled session. */
-  titleFrom(text: string): void {
-    if (this.summary.title === "") {
-      this.summary = { ...this.summary, title: text.split("\n")[0]?.slice(0, 80) ?? "" };
-    } else {
-      // titled already
-    }
-  }
 }

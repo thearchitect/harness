@@ -5,7 +5,8 @@
 // applies a row, the pointer lights it.
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { getKeybindings, hyperlink, matchesKey, truncateToWidth, visibleWidth, type Component, type Focusable, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
+import { cut } from "#extension/presentation/tui/cut.ts";
+import { getKeybindings, hyperlink, matchesKey, visibleWidth, type Component, type Focusable, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import type { HubDialog, HubDialogRow } from "#client/workbench/hub-dialog.ts";
 import { LineField } from "#extension/presentation/tui/line-field.ts";
 
@@ -138,7 +139,7 @@ export class HubDialogView implements Component, Focusable {
       const state = dialog.pairingState();
       if (state?.kind === "open") {
         for (const line of pairing.qr !== undefined ? qrLines(pairing.qr) : []) {
-          add(truncateToWidth(line, width));
+          add(cut(line, width));
         }
         if (pairing.link !== undefined) {
           // the link whole, cut at the width without padding: every piece links to all of it
@@ -186,16 +187,16 @@ export class HubDialogView implements Component, Focusable {
                 : row.kind === "device"
                   ? `${row.connected ? theme.fg("success", "● ") : "  "}${row.name} ${theme.fg("muted", row.detail)}`
                   : row.label;
-        const line = truncateToWidth(`${marker}${text}`, width);
+        const line = cut(`${marker}${text}`, width);
         add(selected ? theme.bg("selectedBg", line + " ".repeat(Math.max(0, width - visibleWidth(line)))) : line, index);
       }
     });
     if (dialog.error !== undefined) {
-      add(theme.fg("error", truncateToWidth(dialog.error, width)));
+      add(theme.fg("error", cut(dialog.error, width)));
     } else {
       // nothing failed
     }
-    add(theme.fg("dim", truncateToWidth(dialog.hint(), width)));
+    add(theme.fg("dim", cut(dialog.hint(), width)));
     this.lineRows = lines.map((entry) => entry.row);
     return lines.map((entry) => entry.line);
   }

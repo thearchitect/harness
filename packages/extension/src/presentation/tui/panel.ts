@@ -11,7 +11,8 @@
  */
 
 import type { ExtensionContext, KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent";
-import { matchesKey, truncateToWidth, visibleWidth, type Component, type TUI } from "@earendil-works/pi-tui";
+import { matchesKey, visibleWidth, type Component, type TUI } from "@earendil-works/pi-tui";
+import { cut } from "./cut.ts";
 
 export type PanelItem =
   | { kind: "toggle"; label: string; tone: "success" | "error"; on: () => boolean; toggle: () => void }
@@ -203,7 +204,7 @@ class SidePanel implements Component {
       }
       const label = selected ? this.theme.fg("accent", item.label) : item.label;
       const gap = contentWidth - visibleWidth(item.label) - visibleWidth(value);
-      const content = gap >= 1 ? `${label}${" ".repeat(gap)}${value}` : truncateToWidth(label, contentWidth);
+      const content = gap >= 1 ? `${label}${" ".repeat(gap)}${value}` : cut(label, contentWidth);
       return this.frame(content, width, selected);
     };
   }
@@ -221,7 +222,7 @@ class SidePanel implements Component {
   private frame(content: string, width: number, selected: boolean): string {
     const border = this.theme.fg("borderAccent", "┃");
     const marker = selected ? this.theme.fg("accent", "▌") : " ";
-    const inner = truncateToWidth(`${marker} ${content}`, Math.max(0, width - 1));
+    const inner = cut(`${marker} ${content}`, Math.max(0, width - 1));
     const padded = inner + " ".repeat(Math.max(0, width - 1 - visibleWidth(inner)));
     return border + (selected ? this.theme.bg("selectedBg", padded) : padded);
   }

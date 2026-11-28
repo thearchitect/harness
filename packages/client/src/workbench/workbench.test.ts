@@ -5,7 +5,7 @@ import { glyphOf, runningLabel } from "./workbench.ts";
 
 describe("the run going on, over the field", () => {
   test("named by the mode it runs in, without a hint", () => {
-    assert.deepEqual([runningLabel("plan"), runningLabel("build"), runningLabel("simple")], ["planning…", "building…", "working…"]);
+    assert.deepEqual([runningLabel("plan"), runningLabel("build"), runningLabel("simple")], ["PLANNING", "BUILDING", "WORKING"]);
   });
 });
 

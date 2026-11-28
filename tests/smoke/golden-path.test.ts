@@ -140,9 +140,19 @@ describe("the golden path", { skip }, () => {
     await again.submit();
     await again.waitForText((text) => text.includes("alive after the restart"));
     // the browser reconnects to the hub of the new window; on that session it sees the answer
+    // (sessions are named by their folders until named: the session is found by what it shows)
     await web.page.reload();
-    await web.page.getByRole("tablist", { name: "sessions" }).getByText("a draft for later and more").click({ timeout: 30_000 });
-    await web.waitForText((text) => text.includes("alive after the restart"), 30_000);
+    const rows = web.page.getByRole("tablist", { name: "sessions" }).getByRole("button").filter({ hasNotText: "+ new" });
+    await rows.first().waitFor({ timeout: 30_000 });
+    let found = false;
+    for (let index = 0; !found && index < (await rows.count()); index += 1) {
+      await rows.nth(index).click();
+      found = await web.waitForText((text) => text.includes("alive after the restart"), 5000).then(
+        () => true,
+        () => false,
+      );
+    }
+    assert.ok(found, "a tab of the browser shows the session answered after the restart");
 
     // the log: one request id from the window through the hub to the agent, and no error anywhere
     await again.quit();

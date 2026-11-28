@@ -5,7 +5,8 @@
 //   The cursor keeps `scrollOff` lines above and below it while the text has them (the field shows
 //   at most 30% of the terminal's rows and scrolls); at the text's ends it comes to the edge.
 
-import { Editor, truncateToWidth, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
+import { Editor, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
+import { cut } from "#extension/presentation/tui/cut.ts";
 
 /** What pi-tui's editor keeps to itself and this one reads: its layout and what it drew last. */
 type EditorInternals = {
@@ -67,7 +68,7 @@ export class ChatEditor extends Editor {
     } else {
       const name = ` ${this.blockName()} `;
       const top = this.chat.border(`──${name}${"─".repeat(Math.max(0, width - 2 - name.length))}`);
-      const hint = this.chat.dim(truncateToWidth("↑↓ choose · Tab/Enter insert · Esc close", width));
+      const hint = this.chat.dim(cut("↑↓ choose · Tab/Enter insert · Esc close", width));
       return [top, ...lines.slice(lines.length - height), hint, ...lines.slice(0, lines.length - height)];
     }
   }

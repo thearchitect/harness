@@ -773,6 +773,14 @@ export class TranscriptView implements Component {
       } else {
         // nothing streams
       }
+      // a tool running draws itself again as it goes (its Elapsed): its block is drawn anew each frame
+      for (const [callId, waiting] of store.tools) {
+        if (store.model.tools.get(callId)?.done === false) {
+          waiting.block.lines = undefined;
+        } else {
+          // not started, or its result is on its way
+        }
+      }
       // the blocks in sight (and a screen around) drawn; those above that change height keep the view in place
       const window = this.window();
       const height = Math.max(1, window.height);

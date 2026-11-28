@@ -6,7 +6,8 @@
 // a click applies a row, the pointer lights it.
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { getKeybindings, hyperlink, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component, type Focusable, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
+import { cut } from "#extension/presentation/tui/cut.ts";
+import { getKeybindings, hyperlink, matchesKey, visibleWidth, wrapTextWithAnsi, type Component, type Focusable, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { loginHints, loginInitialRow, loginRows, type LoginRow } from "#client/workbench/login.ts";
 import { LineField } from "#extension/presentation/tui/line-field.ts";
 import type { LoginAnswer, LoginPayload } from "#protocol/interactions.ts";
@@ -205,12 +206,12 @@ export class LoginView implements Component, Focusable {
       } else {
         const marker = selected ? theme.fg("accent", "▌") : " ";
         const label = row.kind === "option" && row.description !== undefined ? `${row.label} ${theme.fg("muted", row.description)}` : row.label;
-        const line = truncateToWidth(`${marker}${selected ? theme.fg("accent", label) : label}`, width);
+        const line = cut(`${marker}${selected ? theme.fg("accent", label) : label}`, width);
         add([selected ? theme.bg("selectedBg", line + " ".repeat(Math.max(0, width - visibleWidth(line)))) : line], index);
       }
     });
 
-    add([truncateToWidth(hintLine(theme, loginHints(this.rows)).trimStart(), width)]);
+    add([cut(hintLine(theme, loginHints(this.rows)).trimStart(), width)]);
     this.lineRows = lines.map((entry) => entry.row);
     return lines.map((entry) => entry.line);
   }

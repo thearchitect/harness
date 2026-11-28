@@ -24,15 +24,20 @@ builds are not published yet.
 ## Around the field
 
 The same in the TUI and the app. After the transcript a blank line, then, top to bottom: the
-messages queued for the run (`⤤ steer:`, `⤤ next:`); the run going on, in its mode's color —
-`planning…` in PLAN, `building…` in BUILD, `working…` otherwise; the window's own lines (fresh
+messages queued for the run (`⤤ steer:`, `⤤ next:`); the run going on, in its mode's color — a
+turning spinner and `PLANNING` in PLAN, `BUILDING` in BUILD, `WORKING` otherwise; the window's own lines (fresh
 notices, a session starting or unavailable, other sessions waiting for you); the extensions'
 widgets, next to the field. Under the field three lines: the session's gate (`✻ you shall not
 pass` or `✻ this is madness`, `simple`, the implementer) with its id; where it runs, its model,
 thinking, context and cost; the extensions' statuses (magic-context's `mc:`, usage limits).
 
 A tool call shows while the model writes it: its arguments (a command, a file's content, a
-script) grow in its block as they arrive, before the call runs.
+script) grow in its block as they arrive, before the call runs; while it runs it counts its time
+(`Elapsed 4.2s`), once done it says how long it took (`Took 4.2s`). Text cut to its room ends in
+`…`.
+
+A session is named when the operator names it (the panel's `name`, `/name`); until then its tab
+shows its folder.
 
 ## Searching the session
 

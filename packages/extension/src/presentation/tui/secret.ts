@@ -2,7 +2,8 @@
 // checked here (secretValueProblem) before it leaves the client; the agent checks it again.
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth, wrapTextWithAnsi, type Component, type Focusable, type TUI } from "@earendil-works/pi-tui";
+import { wrapTextWithAnsi, type Component, type Focusable, type TUI } from "@earendil-works/pi-tui";
+import { cut } from "./cut.ts";
 import { secretValueProblem, type SecretAnswer, type SecretPayload } from "#protocol/interactions.ts";
 import { LineField } from "./line-field.ts";
 
@@ -58,6 +59,6 @@ export class SecretDialog implements Component, Focusable {
       ...this.input.render(width),
       ...(this.problem !== undefined ? [theme.fg("error", this.problem)] : []),
       theme.fg("dim", "Enter store · Esc cancel"),
-    ].map((line) => truncateToWidth(line, width));
+    ].map((line) => cut(line, width));
   }
 }

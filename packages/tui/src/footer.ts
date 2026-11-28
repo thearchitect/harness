@@ -2,7 +2,8 @@
 // session id first; then where it runs, its model and thinking, how full its context is, what it cost.
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth, visibleWidth, type Component } from "@earendil-works/pi-tui";
+import { visibleWidth, type Component } from "@earendil-works/pi-tui";
+import { cut } from "#extension/presentation/tui/cut.ts";
 import type { AgentModel } from "#client/model/agent-model.ts";
 import { formatCost } from "#extension/presentation/modes.ts";
 
@@ -41,13 +42,13 @@ export class Footer implements Component {
         .filter((part) => part !== undefined)
         .join(" · ");
       const gap = Math.max(1, width - visibleWidth(left) - visibleWidth(right) - 2);
-      const first = theme.fg("dim", truncateToWidth(` ${left}${" ".repeat(gap)}${right} `, width));
+      const first = theme.fg("dim", cut(` ${left}${" ".repeat(gap)}${right} `, width));
 
       const state = model.state;
       const simple = state.variant === "simple" ? `${theme.fg("success", "simple")} ` : "";
       const gate = state.madness ? theme.fg("error", theme.bold("this is madness")) : theme.fg("dim", "you shall not pass");
       const implementer = state.implementer !== "self" ? ` ${theme.fg("dim", "✻")} ${theme.fg("accent", `implementer ${state.implementer}`)}` : "";
-      const second = truncateToWidth(` ${simple}${theme.fg("dim", "✻")} ${gate}${implementer} ${theme.fg("dim", `✻ session ${session.sessionId}`)}`, width);
+      const second = cut(` ${simple}${theme.fg("dim", "✻")} ${gate}${implementer} ${theme.fg("dim", `✻ session ${session.sessionId}`)}`, width);
       return [second, first];
     }
   }

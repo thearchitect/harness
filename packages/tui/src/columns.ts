@@ -14,7 +14,6 @@ import {
   HStack,
   Key,
   matchesKey,
-  truncateToWidth,
   visibleWidth,
   type Component,
   type Focusable,
@@ -22,13 +21,14 @@ import {
   type TuiMouseEvent,
   type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
+import { cut } from "#extension/presentation/tui/cut.ts";
 import type { Item, HubRow, Tab } from "#client/workbench/workbench.ts";
 import type { RunMode } from "#protocol/state.ts";
 import { modeColor } from "#extension/presentation/modes.ts";
 
 function pad(line: string, width: number): string {
   const used = visibleWidth(line);
-  return used >= width ? truncateToWidth(line, width) : line + " ".repeat(width - used);
+  return used >= width ? cut(line, width) : line + " ".repeat(width - used);
 }
 
 function glyphColor(theme: Theme, glyph: string): string {
@@ -193,7 +193,7 @@ export class SideStrip implements Component, Focusable {
         const label = item.kind === "session" ? modeColor(this.content.mode, theme.getColorMode(), "session") : item.label;
         const detail = item.kind !== "session" && item.detail !== "" ? ` ${theme.fg("dim", item.detail)}` : "";
         const labelWidth = Math.max(4, width - 2 - indent.length - visibleWidth(detail));
-        text = `${glyphColor(theme, item.glyph)} ${indent}${truncateToWidth(label, labelWidth)}${detail}`;
+        text = `${glyphColor(theme, item.glyph)} ${indent}${cut(label, labelWidth)}${detail}`;
         break;
       }
       default:
@@ -286,7 +286,7 @@ export class Lines implements Component {
   invalidate(): void {}
 
   render(width: number): string[] {
-    return this.lines.map((line) => truncateToWidth(line, width));
+    return this.lines.map((line) => cut(line, width));
   }
 }
 

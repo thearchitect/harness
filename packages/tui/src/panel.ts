@@ -10,7 +10,8 @@
 // moves with ←/→, Home/End and words; ↑/↓ leave it, which (as closing) applies what was typed.
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { getKeybindings, matchesKey, truncateToWidth, visibleWidth, type Component, type Focusable, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
+import { cut } from "#extension/presentation/tui/cut.ts";
+import { getKeybindings, matchesKey, visibleWidth, type Component, type Focusable, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import type { PanelId, PanelItem, PanelSection } from "#client/workbench/workbench.ts";
 import { LineField } from "#extension/presentation/tui/line-field.ts";
 
@@ -234,7 +235,7 @@ export class HarnessPanel implements Component, Focusable {
     }
     const label = selected ? theme.fg("accent", item.label) : item.label;
     const gap = contentWidth - visibleWidth(item.label) - visibleWidth(value);
-    const content = gap >= 1 ? `${label}${" ".repeat(gap)}${value}` : truncateToWidth(label, contentWidth);
+    const content = gap >= 1 ? `${label}${" ".repeat(gap)}${value}` : cut(label, contentWidth);
     return this.frame(content, width, selected);
   }
 
@@ -246,7 +247,7 @@ export class HarnessPanel implements Component, Focusable {
     const theme = this.options.theme();
     const border = theme.fg("borderAccent", "┃");
     const marker = selected ? theme.fg("accent", "▌") : " ";
-    const inner = truncateToWidth(`${marker} ${content}`, Math.max(0, width - 1));
+    const inner = cut(`${marker} ${content}`, Math.max(0, width - 1));
     const padded = inner + " ".repeat(Math.max(0, width - 1 - visibleWidth(inner)));
     return border + (selected ? theme.bg("selectedBg", padded) : padded);
   }

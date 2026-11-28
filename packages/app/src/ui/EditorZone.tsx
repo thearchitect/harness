@@ -1,11 +1,12 @@
 // The editor's zone (plan A25): the editor, or in its place an interaction or a list to choose from.
 // Above it, on the editor's width: the queue and the completions of `/commands` and `@files`.
 
-import { useRef, useState, type ComponentRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { keepScrollOff } from "./web-events";
 import { Pressable, Text, TextInput, View, type TextInputKeyPressEvent } from "react-native";
 import { pickerHints, type EditorZone as Zone, type KeyHint, type Picker, type SearchZone, type StatusLine, type Zones } from "#client/workbench/workbench.ts";
 import { LineField } from "./LineField.tsx";
+import { SPINNER_MS, spinnerFrame } from "#client/spinner.ts";
 import type { RunMode } from "#protocol/state.ts";
 import type { Token } from "../theme/theme.tsx";
 import type { BridgedComponent } from "#protocol/hap.ts";
@@ -191,6 +192,16 @@ function Editor(props: {
 
 const STATUS_TONE: Record<StatusLine["level"], Token> = { info: "muted", warning: "warning", error: "error" };
 
+/** The run's spinner, turning on its own (only it draws again each frame). */
+function Spinner() {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), SPINNER_MS);
+    return () => clearInterval(timer);
+  }, []);
+  return <>{spinnerFrame(now)}</>;
+}
+
 export type SearchActions = { query(text: string): void; step(direction: 1 | -1): void; end(how: "stay" | "back"): void };
 
 /**
@@ -269,7 +280,8 @@ export function EditorZoneView(props: {
       ))}
       {props.aboveEditor.running !== undefined ? (
         <Text style={[fontOf(theme.chat), { color: MODE_COLOR_HEX[props.runMode] }]} numberOfLines={1}>
-          {`⠿ ${props.aboveEditor.running}`}
+          <Spinner />
+          {` ${props.aboveEditor.running}`}
         </Text>
       ) : null}
       {props.aboveEditor.status.map((line, index) => (

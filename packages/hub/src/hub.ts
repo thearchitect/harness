@@ -824,11 +824,6 @@ export class Hub {
     if (entry === undefined) {
       connection.send({ k: "hap", agent: agentId, rec: { type: "harness_response", id: String(record.id ?? ""), ok: false, error: { code: "not_found", message: `no agent ${agentId}` } } });
     } else {
-      if (record.type === "harness_prompt" || record.type === "prompt") {
-        entry.summary.titleFrom(String(record.text ?? record.message ?? ""));
-      } else {
-        // not a prompt
-      }
       if (forwarded !== undefined && record.id !== undefined) {
         entry.requests.set(forwarded, { connection, id: record.id });
         entry.link.send({ ...record, id: forwarded });

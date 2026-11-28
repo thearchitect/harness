@@ -17,7 +17,8 @@ export type TranscriptItem =
   | { kind: "compaction"; key: string; summary: string; tokensBefore?: number }
   | { kind: "branch"; key: string; summary: string };
 
-export type ToolRun = { toolCallId: string; toolName: string; args: unknown; partialResult?: unknown; result?: unknown; isError?: boolean; done: boolean };
+/** A tool running; `startedAt`: when this client heard it start (undefined: started before it came). */
+export type ToolRun = { toolCallId: string; toolName: string; args: unknown; partialResult?: unknown; result?: unknown; isError?: boolean; done: boolean; startedAt?: number };
 
 export type Notice = { id: number; level: "info" | "warning" | "error"; message: string; at: number };
 
@@ -191,7 +192,7 @@ export class AgentModel {
         break;
       }
       case "tool_execution_start":
-        this.tools.set(String(r.toolCallId), { toolCallId: String(r.toolCallId), toolName: String(r.toolName), args: r.args, done: false });
+        this.tools.set(String(r.toolCallId), { toolCallId: String(r.toolCallId), toolName: String(r.toolName), args: r.args, done: false, startedAt: Date.now() });
         break;
       case "tool_execution_update": {
         const tool = this.tools.get(String(r.toolCallId));

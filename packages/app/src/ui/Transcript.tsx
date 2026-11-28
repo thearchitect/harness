@@ -10,6 +10,7 @@ import type { AgentModel, Message, ToolRun, TranscriptItem } from "#client/model
 import type { ScrollAnchor } from "#client/workbench/view-state.ts";
 import type { SearchView } from "#client/workbench/workbench.ts";
 import { centerMatch, paintSearch } from "./search-marks";
+import { formatDuration } from "#client/spinner.ts";
 import { MODE_TEXT, isRunMode } from "#protocol/modes.ts";
 import { splitPlanMessage, type Plan } from "#protocol/plan.ts";
 import { argumentsLine, stepLine, type TaskDetails, type TaskStep } from "#protocol/claude-transcript.ts";
@@ -222,8 +223,31 @@ export function ToolRow({ call, result, live, expanded, onDownload }: { call: Bl
         .map((block, index) => (
           <ZoomableImage key={index} uri={`data:${block.mimeType};base64,${block.data}`} />
         ))}
+      <ToolTime live={live} result={done ? result : undefined} />
     </View>
   );
+}
+
+/** A tool's time, as pi's rows show it: `Elapsed 4.2s` while it runs (each second), `Took 4.2s` once done. */
+function ToolTime({ live, result }: { live: ToolRun | undefined; result: Message | undefined }) {
+  const running = result === undefined && live?.startedAt !== undefined;
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (running) {
+      const timer = setInterval(() => setNow(Date.now()), 1000);
+      return () => clearInterval(timer);
+    } else {
+      return undefined; // nothing to count
+    }
+  }, [running]);
+  const took = typeof result?.durationMs === "number" ? result.durationMs : undefined;
+  const text = took !== undefined ? `Took ${formatDuration(took)}` : running && live?.startedAt !== undefined ? `Elapsed ${formatDuration(Math.max(now, live.startedAt) - live.startedAt)}` : undefined;
+  // the theme's muted: dim is not readable on a tool's background
+  return text !== undefined ? (
+    <T zone="chat" color="muted">
+      {text}
+    </T>
+  ) : null;
 }
 
 /** The steps of a subagent of Claude's (a Task call of a `claude` subagent), from its result's details. */

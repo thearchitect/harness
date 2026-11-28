@@ -5,7 +5,8 @@
 // move between folders. A click chooses a row (Enter), a click on its `›` opens it (→).
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { getKeybindings, Key, matchesKey, truncateToWidth, visibleWidth, type Component, type Focusable, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
+import { cut } from "#extension/presentation/tui/cut.ts";
+import { getKeybindings, Key, matchesKey, visibleWidth, type Component, type Focusable, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import type { NewSession, NewSessionKey, NewSessionRow } from "#client/workbench/new-session.ts";
 
 /** Lines above the rows: the title, the filter, a blank line. */
@@ -73,7 +74,7 @@ export class NewSessionView implements Component, Focusable {
         const arrow = row.hasChildren ? theme.fg("muted", " ›") : "";
         const age = row.age !== undefined ? theme.fg("dim", row.age) : "";
         const room = Math.max(4, width - 4 - visibleWidth(age) - visibleWidth(arrow));
-        const label = truncateToWidth(row.label, room);
+        const label = cut(row.label, room);
         const gap = Math.max(1, width - 2 - visibleWidth(label) - visibleWidth(arrow) - visibleWidth(age));
         return `${label}${arrow}${" ".repeat(gap)}${age}`;
       }
@@ -103,7 +104,7 @@ export class NewSessionView implements Component, Focusable {
       const selected = this.top + index === choice.selected;
       const line = ` ${this.rowText(row, width - 1)}`;
       const padded = line + " ".repeat(Math.max(0, width - visibleWidth(line)));
-      return selected ? theme.bg("selectedBg", truncateToWidth(padded, width)) : truncateToWidth(padded, width);
+      return selected ? theme.bg("selectedBg", cut(padded, width)) : cut(padded, width);
     });
     return [...head, ...lines, ...(rows.length === 1 && choice.filter !== "" ? [theme.fg("dim", "  no folder matches")] : [])];
   }
@@ -128,7 +129,7 @@ export class NewSessionView implements Component, Focusable {
     } else if (event.type === "click" && event.button === "left") {
       // the `›` at the end of the label opens; elsewhere the row is chosen
       const row = this.choice.rows()[index];
-      const label = row?.kind === "dir" ? visibleWidth(` ${truncateToWidth(row.label, event.width)}`) : -1;
+      const label = row?.kind === "dir" ? visibleWidth(` ${cut(row.label, event.width)}`) : -1;
       const onArrow = row?.kind === "dir" && row.hasChildren && event.x >= label && event.x <= label + 2;
       void (onArrow ? this.choice.open(index) : this.choice.choose(index)).catch(this.failed);
       return { handled: true, render: true };

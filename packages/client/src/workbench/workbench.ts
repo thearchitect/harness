@@ -91,11 +91,11 @@ export type StatusLine = { level: "info" | "warning" | "error"; text: string };
 export function runningLabel(mode: RunMode): string {
   switch (mode) {
     case "plan":
-      return "planning…";
+      return "PLANNING";
     case "build":
-      return "building…";
+      return "BUILDING";
     case "simple":
-      return "working…";
+      return "WORKING";
     default:
       throw new Error(`unknown mode: ${String(mode satisfies never)}`);
   }
@@ -165,7 +165,7 @@ export type Zones = {
   main: MainZone;
   /**
    * Between the transcript and the field, top to bottom: the queued messages, the run going on
-   * (`planning…`, `building…`, `working…`), the window's own lines (fresh notices,
+   * (`PLANNING`, `BUILDING`, `WORKING`, after a spinner the UI turns), the window's own lines (fresh notices,
    * a session starting or unavailable, sessions waiting), the extensions' widgets next to the field.
    */
   aboveEditor: { queue: { kind: "steer" | "next"; text: string }[]; running: string | undefined; status: StatusLine[]; widgets: string[] };
