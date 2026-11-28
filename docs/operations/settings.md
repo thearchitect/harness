@@ -6,7 +6,7 @@
   agent/                # what pi reads (PI_CODING_AGENT_DIR)
     settings.json       #   pi's settings (model, thinking, packages, theme)
     auth.json           #   provider credentials
-    models.json, mcp.json, mcp-auth.json, trust.json, keybindings.json
+    models.json, mcp.json, mcp-auth.json, keybindings.json
     themes/             #   themes (pi's format)
     subagents/          #   the user's subagent profiles
   hub/                  # the hub's

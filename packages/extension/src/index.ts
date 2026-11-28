@@ -242,7 +242,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     });
     subagents = own;
     const loadProfiles = (ctx: ExtensionContext): void => {
-      registry = loadRegistry({ cwd: ctx.cwd, agentDir: layout.agent, projectTrusted: ctx.isProjectTrusted() });
+      registry = loadRegistry({ cwd: ctx.cwd, agentDir: layout.agent });
       for (const problem of registry.problems) {
         ctx.ui.notify(`subagent profile not loaded: ${problem}`, "warning");
       }

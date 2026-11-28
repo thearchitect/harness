@@ -4,7 +4,7 @@
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Clock } from "#protocol/clock.ts";
 import { layoutOf, type Layout } from "#protocol/layout.ts";
@@ -19,7 +19,7 @@ import type { Server } from "node:net";
 const SCENARIO_MODEL_PATH = fileURLToPath(new URL("./scenario-model.ts", import.meta.url));
 const PROBE_EXTENSION_PATH = fileURLToPath(new URL("./probe-extension.ts", import.meta.url));
 const FAKE_CLAUDE_PATH = fileURLToPath(new URL("../fakes/claude.ts", import.meta.url));
-const MCP_PROBE_PATH = fileURLToPath(new URL("../fakes/mcp-server.ts", import.meta.url));
+export const MCP_PROBE_PATH = fileURLToPath(new URL("../fakes/mcp-server.ts", import.meta.url));
 
 /**
  * A stand's home without its hub: a temporary user (its ~/.harness with the scripted model), a
@@ -75,6 +75,8 @@ export type StandOptions = {
   mcpProbe?: boolean;
   /** The scripted model writes this many tokens a second (a turn watched while it is written); at once by default. */
   tokensPerSecond?: number;
+  /** Files of the project, by their path in it (its own skills, extensions, settings), written before any agent starts. */
+  projectFiles?: Record<string, string>;
 };
 
 export async function createStand(options: StandOptions = {}): Promise<Stand> {
@@ -125,7 +127,7 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
 /** How long a stand's root is (`<tmpdir>/hs-…-XXXXXX`) where the temporary directory is short enough. */
 export const STAND_ROOT_WIDTH = 24;
 
-export function createStandHome(options: Pick<StandOptions, "server" | "claudeCommand" | "mcpProbe" | "tokensPerSecond"> = {}): StandHome {
+export function createStandHome(options: Pick<StandOptions, "server" | "claudeCommand" | "mcpProbe" | "tokensPerSecond" | "projectFiles"> = {}): StandHome {
   // short: unix socket paths are limited to about 100 bytes; and of one width wherever the temporary
   // directory is (/tmp, a build's /build): screens show the project's path, and compare between machines
   const root = mkdtempSync(join(tmpdir(), `hs-${"-".repeat(Math.max(0, STAND_ROOT_WIDTH - tmpdir().length - 10))}`));
@@ -136,6 +138,10 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
   const agentDir = layoutOf(dataDir).agent;
   mkdirSync(agentDir, { recursive: true });
   mkdirSync(project, { recursive: true });
+  for (const [path, text] of Object.entries(options.projectFiles ?? {})) {
+    mkdirSync(dirname(join(project, path)), { recursive: true });
+    writeFileSync(join(project, path), text);
+  }
   mkdirSync(agentTmp, { recursive: true });
   const agentHome = join(root, "home");
   mkdirSync(agentHome, { recursive: true });

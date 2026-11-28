@@ -5,8 +5,8 @@ whose description the model sees in `<skills>` and whose text it reads when the 
 
 Where harness takes them from, in this order of precedence:
 
-1. The project: `.pi/skills/` of the session's directory (pi's discovery, trusted projects only).
-2. The user: `~/.harness/skills/`.
+1. The project: `.harness/skills/` of the session's directory (every project is trusted).
+2. The user: `~/.harness/agent/skills/`.
 3. The bundle: `packages/extension/src/skills/` (`web-research`, `testing`) and the skills of
    bundled tools (the manifest's `skills`, e.g. cage's).
 

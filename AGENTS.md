@@ -55,6 +55,8 @@ dependency goes into `nix/npm/package.json` and its regenerated lock.
   new session's folder; nothing in between.
 - No migrations: a new version starts from what it finds in the home; it
   converts nothing of earlier versions.
+- Every project is trusted: harness has no project trust — no question, no
+  store of decisions, no resource of a project skipped.
 - Input follows one policy (`packages/client/src/input/`): exactly one mode
   owns the keyboard — chat, dialog, panel or capture. Global actions are
   Ctrl+key and Alt+key alike, always both, never other duplicates, and act in

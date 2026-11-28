@@ -1,7 +1,7 @@
 // The pi runtime of one harness-agent, built the way pi's own CLI builds it (main.js:
 // createAgentSessionServices → createAgentSessionFromServices → createAgentSessionRuntime), without
 // pi's CLI arguments: the harness extension and the bundled pi packages come in as factories and
-// paths, project trust comes from pi's trust store.
+// paths. Every project is trusted: harness has no project trust, its resources always load.
 
 import {
   AgentSessionRuntime,
@@ -10,8 +10,6 @@ import {
   createAgentSessionServices,
   createCodemodeExtension,
   createMcpExtension,
-  hasTrustRequiringProjectResources,
-  ProjectTrustStore,
   SessionManager,
   SettingsManager,
   type CreateAgentSessionRuntimeFactory,
@@ -21,7 +19,7 @@ import { cwdSessionsDir } from "#protocol/layout.ts";
 
 export type RuntimeOptions = {
   cwd: string;
-  /** pi's agent directory (`~/.harness/agent`): its settings, auth, models, MCP servers, trust. */
+  /** The library's directory (`~/.harness/agent`): its settings, auth, models, MCP servers. */
   agentDir: string;
   /** Where sessions are kept (`~/.harness/hub/sessions`), each directory's in its own (as pi names them). */
   sessionsDir: string;
@@ -40,12 +38,10 @@ export type RuntimeOptions = {
 };
 
 export async function createHarnessRuntime(options: RuntimeOptions): Promise<AgentSessionRuntime> {
-  const trustStore = new ProjectTrustStore(options.agentDir);
   const extensionFactories: ExtensionFactory[] = [createCodemodeExtension(), createMcpExtension({ openUrl: options.openUrl }), ...options.extensionFactories];
 
   const createRuntime: CreateAgentSessionRuntimeFactory = async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
-    const projectTrusted = trustStore.get(cwd) ?? !hasTrustRequiringProjectResources(cwd);
-    const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted });
+    const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: true });
     const services = await createAgentSessionServices({
       cwd,
       agentDir,
@@ -85,7 +81,7 @@ export async function createHarnessRuntime(options: RuntimeOptions): Promise<Age
   let sessionManager: SessionManager;
   {
     // the user's own sessionDir setting wins; else the hub's sessions, per directory as pi's default
-    const sessionDir = SettingsManager.create(options.cwd, options.agentDir, { projectTrusted: false }).getSessionDir() ?? cwdSessionsDir(options.sessionsDir, options.cwd);
+    const sessionDir = SettingsManager.create(options.cwd, options.agentDir, { projectTrusted: true }).getSessionDir() ?? cwdSessionsDir(options.sessionsDir, options.cwd);
     if (options.sessionFile !== undefined) {
       sessionManager = SessionManager.open(options.sessionFile, sessionDir);
     } else {

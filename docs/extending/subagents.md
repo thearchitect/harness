@@ -27,8 +27,8 @@ subagents: []              # profiles it may call itself (two levels at most)
 ---
 ```
 
-Sources, the first one with a name wins: the project's `.harness/subagents/` (trusted projects
-only), `~/.harness/agent/subagents/`, the bundle's (`packages/extension/src/subagents/bundled/`:
+Sources, the first one with a name wins: the project's `.harness/subagents/`,
+`~/.harness/agent/subagents/`, the bundle's (`packages/extension/src/subagents/bundled/`:
 `builder`, `explorer`). A profile with an error is left out and the session says why. Changes
 apply to sessions started after them.
 
