@@ -1,5 +1,5 @@
 // Smoke tests of a built bundle (HARNESS_BUNDLE: its directory; skipped without it): the command
-// runs, pi's account commands pass through, an agent of the bundle loads every bundled package
+// runs, an agent of the bundle loads every bundled package
 // and MCP server and runs a scripted turn, the bundled tools are where the manifest says.
 
 import assert from "node:assert/strict";
@@ -24,11 +24,10 @@ describe("the bundle", { skip }, () => {
     }
   });
 
-  test("harness --help and pi's account commands run", async () => {
+  test("harness --help runs; pi's commands are not harness's", async () => {
     const help = await run(join(root, "bin/harness"), ["--help"]);
     assert.match(help.stdout, /harness hub device/);
-    const list = await run(join(root, "bin/harness"), ["list"], { env: { ...process.env, HARNESS_HOME: join(process.env.TMPDIR ?? "/tmp", "smoke-home") } });
-    assert.equal(typeof list.stdout, "string");
+    assert.doesNotMatch(help.stdout, /harness auth|pi's commands/);
   });
 
   test("an agent of the bundle loads every package and runs a turn with bash", async () => {

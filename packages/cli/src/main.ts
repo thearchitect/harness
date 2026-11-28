@@ -37,7 +37,6 @@ import { listenUnix, socketAlive, socketPath } from "#hub/endpoints/unix.ts";
 import { sshTransport } from "#hub/endpoints/transports.ts";
 import { connect, hubAdmin, remoteAdmin } from "./admin.ts";
 import { claudeBridge } from "./claude-bridge.ts";
-import { piCommand } from "./pi-command.ts";
 import { canExecUpdate, checkUpdates, detectInstall, execUpdate, updateHint, updateLines, type Install, type UpdateState } from "./update.ts";
 import { readRemotes, type Remote } from "./remotes.ts";
 import { logsCommand } from "./logs.ts";
@@ -388,17 +387,6 @@ async function main(): Promise<void> {
     case "claude-bridge":
       await claudeBridge(rest[0]);
       break;
-    case "auth":
-    case "config":
-    case "mcp":
-    case "install":
-    case "remove":
-    case "uninstall":
-    case "list":
-    case "update":
-      await openHome(harnessHome());
-      process.exitCode = piCommand(harnessHome(), [command, ...rest]);
-      break;
     case "--version":
     case "-v":
       process.stdout.write(`${harnessVersion()}\n`);
@@ -417,7 +405,6 @@ async function main(): Promise<void> {
           "harness connect <ssh://user@host | link>    another machine's hub, over SSH or by a pairing link",
           "harness remote list|remove <name>           other machines' hubs this client connects to",
           "harness web-app                             the app in a window, on this user's hub",
-          "harness auth|config|mcp|install|remove|list|update …   pi's commands on ~/.harness",
           "harness claude-bridge mcp|hook              run by Claude Code for harness (subagents)",
           "",
         ].join("\n"),

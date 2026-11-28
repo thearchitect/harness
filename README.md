@@ -85,7 +85,7 @@ bundle).
   `/hub` there (browsers and phones too, behind a TLS proxy): [docs/operations/hub.md](docs/operations/hub.md).
 - Provider accounts: `/login` in any client (the login runs on the session's hub; its steps show in
   the editor's place: open the sign-in link in this machine's browser or copy it, ← goes back a
-  step, Esc cancels), or `harness auth login` (pi's command on `~/.harness`).
+  step, Esc cancels). MCP servers: `/mcp`; settings: `/settings`; pi packages: `/packages`.
 
 ## Code intelligence
 

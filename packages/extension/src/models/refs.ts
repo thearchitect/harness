@@ -50,7 +50,7 @@ export class ModelRefs {
         this.selecting = true;
         try {
           if (changed && !(await this.pi.setModel(model))) {
-            return { ok: false, message: `${ref}: ${id} has no configured credentials (harness auth login)` };
+            return { ok: false, message: `${ref}: ${id} has no configured credentials (/login)` };
           } else {
             // selected, or already the session's model
           }
