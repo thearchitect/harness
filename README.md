@@ -64,7 +64,10 @@ bundle).
 ## Using it
 
 - `harness` opens the TUI in the current directory: tabs of open sessions on the left, the active
-  session in the middle, its background tasks and subagents on the right. A message plans; a
+  session in the middle, its background tasks and subagents on the right. A session opened in a
+  window shows, its window's own, the keys, the commands and what it loaded (extensions, packages,
+  skills, MCP servers, subagents, context files), each with where it comes from: harness, the user,
+  the project or a package. Every project is trusted; this is what to look at. A message plans; a
   message starting with `!` builds (`/simple`: one mode that decides itself). Ctrl+Enter (or
   Alt+Enter) sends; PgUp/PgDn turn the transcript's pages from the field. Every other key of the workbench works with Ctrl and with Alt alike (where one
   does not reach harness — a browser keeps Ctrl+N, a Mac terminal prints Option+N — the other

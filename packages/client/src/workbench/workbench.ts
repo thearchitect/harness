@@ -4,7 +4,8 @@
 // all the user's UIs; which tab is active and which item is selected are this client's own.
 
 import { systemClock, type Clock } from "#protocol/clock.ts";
-import type { BridgedComponent, ComponentMouse, LoginProvider, SubagentProfileView } from "#protocol/hap.ts";
+import type { BridgedComponent, ComponentMouse, Inventory, LoginProvider, SubagentProfileView } from "#protocol/hap.ts";
+import { introItems } from "./intro.ts";
 import { familyRefs } from "#protocol/model-ref.ts";
 import { modeOfText } from "#protocol/modes.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
@@ -214,7 +215,7 @@ export type Screen = {
   restore: number;
 };
 
-export type PanelId = "madness" | "simple" | "name" | "implementer" | "subagents" | "dependencies" | "hub" | "logs" | "restart" | "update" | `action:${ActionId}`;
+export type PanelId = "madness" | "simple" | "name" | "implementer" | "subagents" | "dependencies" | "hub" | "logs" | "restart" | "update";
 
 /**
  * A row of the harness panel (Ctrl+\): a toggle (on/off, its tone when on) keeps the panel open; an
@@ -1497,15 +1498,7 @@ export class Workbench {
         { kind: "action", id: "restart", label: "restart hub", hint: this.panelHub() ?? "" },
       ],
     };
-    // every action with its key here: reached from the panel where no key of it arrives
-    const actions: PanelSection = {
-      title: "actions",
-      items: this.keymap()
-        .actionList()
-        .filter((action) => action.id !== "panel.toggle" && action.id !== "editor.newline")
-        .map((action) => ({ kind: "action" as const, id: `action:${action.id}` as const, label: action.description.split(" (")[0]?.split(":")[0] ?? action.id, hint: action.keys })),
-    };
-    return [...mode, harness, actions];
+    return [...mode, harness];
   }
 
   /**
@@ -1659,10 +1652,7 @@ export class Workbench {
   async choosePanel(value: PanelId): Promise<void> {
     const tab = this.activeTab();
     const agent = tab?.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : undefined;
-    if (value.startsWith("action:")) {
-      const action = value.slice("action:".length) as ActionId;
-      await (this.uiAct !== undefined ? this.uiAct(action) : this.act(action));
-    } else if (value === "update") {
+    if (value === "update") {
       if (this.update?.canRun() === true) {
         await this.update.run();
       } else {
@@ -2200,6 +2190,7 @@ export class Workbench {
       if (tab?.agent !== undefined) {
         await this.client.follow(tab.hub, tab.agent.id);
         await this.markSeen(tab);
+        void this.introduce(tab);
       } else {
         // its agent is not running: it starts, the tab shows from what was loaded meanwhile
         void this.ensureAgent(tab);
@@ -2434,6 +2425,30 @@ export class Workbench {
     }
   }
 
+  /**
+   * A session opened in this window shows, once, what this client's keys do, the commands, and what
+   * it loaded (intro.ts): under its last entry, this window's own.
+   */
+  private async introduce(tab: Tab): Promise<void> {
+    const key = `${tab.hub}/${tab.sessionId}`;
+    const model = tab.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : undefined;
+    if (tab.agent === undefined || model === undefined || this.introduced.has(key)) {
+      return; // no agent yet (it comes with it), or shown already
+    } else {
+      this.introduced.add(key);
+      try {
+        const inventory = await this.client.connection(tab.hub).call<Inventory>(tab.agent.id, { type: "harness_inventory" });
+        model.addLocal(introItems(tab.sessionId, this.keymap(), CLIENT_COMMANDS, inventory));
+      } catch (error) {
+        this.introduced.delete(key);
+        this.client.log.warn("intro_failed", { hub: tab.hub, session: tab.sessionId, error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+  }
+
+  /** Sessions shown their intro in this window (`hub/sessionId`). */
+  private readonly introduced = new Set<string>();
+
   /** An agent for a tab's session, on its file or (a new session) its id; the tab must find it. */
   private async startOn(tab: Tab, start: { cwd: string; sessionFile: string } | { cwd: string; sessionId: string }): Promise<void> {
     const { agent } = await this.client.connection(tab.hub).request("agent_start", start);
@@ -2443,7 +2458,9 @@ export class Workbench {
     if (this.activeKey !== undefined && sameTab(this.activeKey, tab)) {
       // the active tab's agent: followed, as activating a tab with one does
       await this.client.follow(tab.hub, agent.id);
-      await this.markSeen(this.tabs().find((candidate) => sameTab(candidate, tab)) ?? tab);
+      const served = this.tabs().find((candidate) => sameTab(candidate, tab)) ?? tab;
+      await this.markSeen(served);
+      void this.introduce(served);
     } else {
       // a tab in the background: followed when it is activated
     }

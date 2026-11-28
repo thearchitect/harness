@@ -16,6 +16,9 @@ import { splitPlanMessage, type Plan } from "#protocol/plan.ts";
 import { argumentsLine, stepLine, type TaskDetails, type TaskStep } from "#protocol/claude-transcript.ts";
 import { lineHeight, useTheme, type Token } from "../theme/theme.tsx";
 
+/** How long after the content grew the list keeps going to its end while it measures what came. */
+const PIN_MS = 400;
+
 /** Lines of the page before kept in sight when PgUp/PgDn turn it (the TUI's too). */
 const PAGE_OVERLAP = 4;
 
@@ -64,6 +67,7 @@ function drawn(item: TranscriptItem): boolean {
       return item.customType === "harness-finished";
     case "compaction":
     case "branch":
+    case "local":
       return true;
     default:
       throw new Error(`unknown transcript item: ${JSON.stringify(item satisfies never)}`);
@@ -465,6 +469,29 @@ function ItemView({ item }: { item: TranscriptItem }) {
       return <Summary title={`compacted${item.tokensBefore !== undefined ? ` (${item.tokensBefore} tokens before)` : ""}`} text={item.summary} />;
     case "branch":
       return <Summary title="branch summary" text={item.summary} />;
+    case "local":
+      // the client's own, grey: its title and its table, a column per cell
+      return (
+        <View accessibilityLabel={item.title}>
+          <T zone="chat" color="muted" bold>
+            {item.title}
+          </T>
+          {[item.head, ...item.rows].map((cells, index) => (
+            <View key={index} style={{ flexDirection: "row", gap: 12 }}>
+              {cells.map((cell, column) => (
+                <T key={column} zone="chat" color="muted" bold={index === 0} selectable style={{ flexGrow: cells.length > 2 && column === 1 ? 2 : column === 0 ? 1 : cells.length > 2 ? 1 : 3, flexBasis: 0, minWidth: 0 }}>
+                  {cell}
+                </T>
+              ))}
+            </View>
+          ))}
+          {item.errors.map((error, index) => (
+            <T key={`error:${index}`} zone="chat" color="error" selectable>
+              {`✗ ${error}`}
+            </T>
+          ))}
+        </View>
+      );
     default:
       throw new Error(`unknown transcript item: ${JSON.stringify(item satisfies never)}`);
   }
@@ -551,6 +578,8 @@ export function Transcript({
   const list = useRef<FlatList<Row>>(null);
   const frame = useRef<ComponentRef<typeof View>>(null);
   const [following, setFollowing] = useState(anchor === undefined || anchor === "follow");
+  /** Until when a scroll short of the end is the list's own (its rows measured), not the reader's. */
+  const pinned = useRef(0);
   const known = useRef(new Map<string, Row>());
   const settled = useMemo(() => rowsOf(agent, known.current), [agent, agent.items, agent.tools.size, agent.running]);
   // the message being written, and its calls with their arguments so far
@@ -597,7 +626,13 @@ export function Transcript({
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     scrolled.current = { offset: contentOffset.y, height: layoutMeasurement.height };
     const atEnd = contentOffset.y + layoutMeasurement.height >= contentSize.height - 24;
-    setFollowing(atEnd);
+    if (!atEnd && following && Date.now() < pinned.current) {
+      // on the way to the end: tall rows measured while the list went there move it short of it
+      list.current?.scrollToEnd({ animated: false });
+      return;
+    } else {
+      setFollowing(atEnd);
+    }
     if (restoring.current === undefined) {
       onAnchor?.(atEnd || top.current === undefined ? "follow" : { key: top.current, offset: 0 });
     } else {
@@ -696,7 +731,14 @@ export function Transcript({
         onViewableItemsChanged={onViewable.current}
         onMomentumScrollEnd={repaint}
         onScrollToIndexFailed={({ index }) => setTimeout(() => list.current?.scrollToIndex({ index, animated: false, viewPosition: 0 }), 50)}
-        onContentSizeChange={() => (following ? list.current?.scrollToEnd({ animated: false }) : undefined)}
+        onContentSizeChange={() => {
+          if (following) {
+            pinned.current = Date.now() + PIN_MS;
+            list.current?.scrollToEnd({ animated: false });
+          } else {
+            // the reader is elsewhere
+          }
+        }}
         onStartReached={agent.cursor !== undefined ? onLoadOlder : undefined}
         onStartReachedThreshold={2}
         maintainVisibleContentPosition={{ minIndexForVisible: 0 }}

@@ -237,6 +237,15 @@ Removes a provider's stored login on the agent's machine. → {}
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `provider` | string | yes |  |
 
+### `harness_inventory`
+
+What this session loaded (extensions, packages, skills, prompts, themes, MCP servers, subagent profiles, context files, the project's SYSTEM.md and settings), each with where it comes from (harness, user, project, a package), its commands, and what failed to load. → { resources, commands, problems }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `type` | `"harness_inventory"` | yes |  |
+| `id` | string | yes | Chosen by the client; harness_response carries it back |
+
 ### `harness_subagents`
 
 The subagent profiles this session may call, with their resolved models, and the profiles left out. → { profiles, problems }

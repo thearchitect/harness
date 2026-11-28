@@ -90,6 +90,8 @@ export function itemText(item: TranscriptItem): string {
     case "branch":
       out.push(item.summary);
       break;
+    case "local":
+      break; // the client's own, not the session's
     default:
       throw new Error(`unknown transcript item: ${JSON.stringify(item satisfies never)}`);
   }

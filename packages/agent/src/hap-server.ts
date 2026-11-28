@@ -20,6 +20,7 @@ import { getTheme } from "./theme.ts";
 import { branchPage } from "#protocol/entries.ts";
 import type { Logger } from "#protocol/log.ts";
 import { logSessionEvent } from "./agent-log.ts";
+import { inventory } from "./inventory.ts";
 
 /** Entries of a claude subagent's transcript a snapshot or a page carries. */
 const CLAUDE_PAGE = 200;
@@ -382,6 +383,8 @@ export class HapServer {
         return { text: await this.controller.report() };
       case "harness_subagents":
         return this.controller.subagentProfiles();
+      case "harness_inventory":
+        return inventory(this.session, this.controller);
       case "harness_complete":
         return { items: await complete(this.session.sessionManager.getCwd(), request.prefix) };
       case "harness_component_input":

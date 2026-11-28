@@ -39,6 +39,8 @@ export type HapRequest =
   | { type: "harness_report"; id: string }
   /** The subagent profiles this session may call → { profiles, problems }. */
   | { type: "harness_subagents"; id: string }
+  /** What this session loaded and where from, and its commands → Inventory. */
+  | { type: "harness_inventory"; id: string }
   /** Providers one can log in to on the agent's machine → { providers: LoginProvider[] }. */
   | { type: "harness_login_providers"; id: string }
   /** Logs in on the agent's machine; its steps are interactions; answers when done → {}. */
@@ -46,6 +48,18 @@ export type HapRequest =
   | { type: "harness_logout"; id: string; provider: string }
   /** Moves the session to another point of its tree (pi's /tree) → { editorText?, cancelled }. */
   | { type: "harness_navigate"; id: string; entryId: string; summarize?: boolean };
+
+/** Where a resource of a session comes from: harness's bundle, the user's, the project's, a package (its source). */
+export type InventorySource = { kind: "harness" | "user" | "project" } | { kind: "package"; source: string };
+
+export type InventoryKind = "extension" | "package" | "skill" | "prompt" | "theme" | "mcp" | "subagent" | "context" | "system" | "settings";
+
+/** What a session loaded (its resources, each with where it came from), its commands, what failed to load. */
+export type Inventory = {
+  resources: { kind: InventoryKind; name: string; from: InventorySource }[];
+  commands: { name: string; description: string; from: InventorySource }[];
+  problems: string[];
+};
 
 export type LoginProvider = { id: string; name: string; authType: "oauth" | "api_key"; configured: boolean; subscription: boolean };
 
@@ -73,6 +87,7 @@ export const HAP_REQUEST_TYPES: readonly HapRequestType[] = [
   "harness_component_mouse",
   "harness_report",
   "harness_subagents",
+  "harness_inventory",
   "harness_login_providers",
   "harness_login",
   "harness_logout",

@@ -50,6 +50,9 @@ function longSession(stand: Stand, name: string): { id: string; path: string } {
   return { id: session.getSessionId(), path };
 }
 
+/** The session's items of a model (not the client's own intro). */
+const entries = (model: { items: { kind: string }[] } | undefined): number => model?.items.filter((item) => item.kind !== "local").length ?? 0;
+
 test("long sessions: loaded ahead whole, a frame draws what is in sight, the first message is a search away", async () => {
   const stand = await createStand({});
   stands.push(stand);
@@ -62,12 +65,17 @@ test("long sessions: loaded ahead whole, a frame draws what is in sight, the fir
   for (const session of sessions.slice(0, 3)) {
     await tui.workbench.openSession(node, { id: session.id, path: session.path, cwd: stand.project });
   }
-  await tui.waitForText((screen) => screen.includes(`gamma answer ${ENTRIES / 2 - 1}`));
+  // the session's last answer is there (its intro under it is what follows in sight)
+  const holds = (text: string) => (): boolean => {
+    const tab = tui.workbench.activeTab();
+    return tab?.agent !== undefined && JSON.stringify(tui.client.full.get(agentKey(node, tab.agent.id))?.items ?? []).includes(text);
+  };
+  await tui.waitForText(holds(`gamma answer ${ENTRIES / 2 - 1}`));
 
   // loaded ahead whole: the tabs' agents to their first entries, the listed session from its file
   await tui.waitForText(() => {
     const long = tui.workbench.tabs().filter((tab) => sessions.some((session) => session.id === tab.sessionId));
-    const whole = long.length === 3 && long.every((tab) => tab.agent !== undefined && tui.client.full.get(agentKey(node, tab.agent.id))?.cursor === undefined && (tui.client.full.get(agentKey(node, tab.agent.id))?.items.length ?? 0) === ENTRIES);
+    const whole = long.length === 3 && long.every((tab) => tab.agent !== undefined && tui.client.full.get(agentKey(node, tab.agent.id))?.cursor === undefined && entries(tui.client.full.get(agentKey(node, tab.agent.id))) === ENTRIES);
     const listed = tui.client.storedModel(node, sessions[3]?.path);
     return whole && listed !== undefined && listed.cursor === undefined && listed.items.length === ENTRIES;
   }, 60_000);
@@ -95,11 +103,11 @@ test("long sessions: loaded ahead whole, a frame draws what is in sight, the fir
   const read = tui.client.storedModel(node, listed.path);
   const first = read?.items[0];
   await tui.workbench.openSession(node, { id: listed.id, path: listed.path, cwd: stand.project });
-  await tui.waitForText((screen) => screen.includes(`listed answer ${ENTRIES / 2 - 1}`));
+  await tui.waitForText(holds(`listed answer ${ENTRIES / 2 - 1}`));
   const tab = tui.workbench.activeTab();
   assert.ok(tab?.agent !== undefined);
   const model = tui.client.full.get(agentKey(node, tab.agent.id));
   assert.equal(model, read, "the model read from the file is the agent's");
-  assert.equal(model?.items[0], first, "its items stay");
-  assert.equal(model?.items.length, ENTRIES);
+  assert.equal(model?.items.find((item) => item.kind !== "local"), first, "its items stay");
+  assert.equal(entries(model), ENTRIES);
 });

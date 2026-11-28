@@ -242,6 +242,7 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
     "Moves the session to another point of its tree (pi's /tree); clients reload the transcript. → { editorText?, cancelled }",
   ),
   harness_logout: Request("harness_logout", { provider: Str() }, "Removes a provider's stored login on the agent's machine. → {}"),
+  harness_inventory: Request("harness_inventory", {}, "What this session loaded (extensions, packages, skills, prompts, themes, MCP servers, subagent profiles, context files, the project's SYSTEM.md and settings), each with where it comes from (harness, user, project, a package), its commands, and what failed to load. → { resources, commands, problems }"),
   harness_subagents: Request("harness_subagents", {}, "The subagent profiles this session may call, with their resolved models, and the profiles left out. → { profiles, problems }"),
 };
 

@@ -543,6 +543,21 @@ export class TranscriptView implements Component {
           out.push(new Spacer(1), component);
           break;
         }
+        case "local": {
+          // the client's own, grey: its title and its table (as Markdown draws one)
+          const theme = this.theme();
+          const [markdownTheme, pad] = this.md();
+          const dim = (text: string): string => theme.fg("dim", text);
+          const row = (cells: string[]): string => `| ${cells.map((cell) => cell.replaceAll("|", "\\|")).join(" | ")} |`;
+          const table = [row(item.head), row(item.head.map(() => "---")), ...item.rows.map(row)].join("\n");
+          out.push(
+            new Spacer(1),
+            new Text(theme.bold(dim(item.title)), pad, 0),
+            new Markdown(table, pad, 0, markdownTheme, { color: dim }),
+            ...item.errors.map((error) => new Text(theme.fg("error", `✗ ${error}`), pad, 0)),
+          );
+          break;
+        }
         default:
           throw new Error(`unknown transcript item: ${JSON.stringify(item satisfies never)}`);
       }

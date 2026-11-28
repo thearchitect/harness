@@ -66,6 +66,8 @@ export type HarnessController = {
   report(): Promise<string>;
   /** The subagent profiles this session may call, with their models resolved, and those left out. */
   subagentProfiles(): { profiles: SubagentProfileView[]; problems: string[] };
+  /** The MCP servers the bundle registers (by name). */
+  bundledMcpServers(): string[];
   /** A `claude` subagent's transcript (live, or read back from its log). */
   claudeTranscript(session: string): ClaudeTranscript;
   state(): HarnessState;
@@ -190,6 +192,10 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
 
     claudeTranscript(session) {
       return claudeTranscripts.get(session);
+    },
+    bundledMcpServers() {
+      const bundle = readManifest();
+      return "manifest" in bundle ? Object.keys(bundledMcpServers(bundle.manifest.bin)) : [];
     },
     subagentProfiles() {
       const ctx = live?.ctx;

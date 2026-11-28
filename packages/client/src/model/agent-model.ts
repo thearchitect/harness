@@ -15,7 +15,9 @@ export type TranscriptItem =
   | { kind: "message"; key: string; message: Message }
   | { kind: "custom"; key: string; customType: string; data: unknown }
   | { kind: "compaction"; key: string; summary: string; tokensBefore?: number }
-  | { kind: "branch"; key: string; summary: string };
+  | { kind: "branch"; key: string; summary: string }
+  /** This client's own, not the session's: tables shown when a session opens (intro.ts). */
+  | { kind: "local"; key: string; title: string; head: string[]; rows: string[][]; errors: string[] };
 
 /** A tool running; `startedAt`: when this client heard it start (undefined: started before it came). */
 export type ToolRun = { toolCallId: string; toolName: string; args: unknown; partialResult?: unknown; result?: unknown; isError?: boolean; done: boolean; startedAt?: number };
@@ -46,7 +48,12 @@ function itemOfEntry(entry: Entry): TranscriptItem | undefined {
 export class AgentModel {
   /** The agent's id; empty for a stored session read without its agent (adopt names it). */
   agentId: string;
+  /** What the transcript draws: the session's items, and this client's own (`local`) where they were put. */
   items: TranscriptItem[] = [];
+  /** The session's items alone. */
+  private base: TranscriptItem[] = [];
+  /** This client's own items, each after the session's item that was last when it came (none: first). */
+  private readonly local: { after: string | undefined; item: TranscriptItem & { kind: "local" } }[] = [];
   /** Cursor for older entries (harness_entries_before); undefined at the beginning. */
   cursor: string | undefined;
   streaming: Message | undefined;
@@ -86,6 +93,33 @@ export class AgentModel {
     return this.session?.activity === "running";
   }
 
+  private setItems(base: TranscriptItem[]): void {
+    this.base = base;
+    if (this.local.length === 0) {
+      this.items = base;
+    } else {
+      const keys = new Set(base.map((item) => item.key));
+      const placed = this.local.filter((local) => local.after === undefined || !keys.has(local.after)).map((local) => local.item);
+      const items: TranscriptItem[] = [...placed];
+      for (const item of base) {
+        items.push(item, ...this.local.filter((local) => local.after === item.key).map((local) => local.item));
+      }
+      this.items = items;
+    }
+  }
+
+  /** Items of this client's own (not the session's: nobody else sees them, they are not kept), after the last item now. */
+  addLocal(items: (TranscriptItem & { kind: "local" })[]): void {
+    const after = this.base.at(-1)?.key;
+    this.local.push(...items.map((item) => ({ after, item })));
+    this.setItems(this.base);
+    this.changed();
+  }
+
+  hasLocal(): boolean {
+    return this.local.length > 0;
+  }
+
   /** A stored session read before its agent started becomes the agent's model. */
   adopt(agentId: string): void {
     this.agentId = agentId;
@@ -98,10 +132,10 @@ export class AgentModel {
    */
   loadNewest(entries: unknown[], cursor: string | undefined): void {
     const fresh = (entries as Entry[]).map(itemOfEntry).filter((item): item is TranscriptItem => item !== undefined);
-    const known = new Map(this.items.map((item) => [item.key, item]));
+    const known = new Map(this.base.map((item) => [item.key, item]));
     const first = fresh[0]?.key;
-    const at = first !== undefined ? this.items.findIndex((item) => item.key === first) : -1;
-    this.items = [...(at > 0 ? this.items.slice(0, at) : []), ...fresh.map((item) => known.get(item.key) ?? item)];
+    const at = first !== undefined ? this.base.findIndex((item) => item.key === first) : -1;
+    this.setItems([...(at > 0 ? this.base.slice(0, at) : []), ...fresh.map((item) => known.get(item.key) ?? item)]);
     this.cursor = at > 0 ? this.cursor : cursor;
     this.changed();
   }
@@ -129,7 +163,7 @@ export class AgentModel {
 
   /** A `claude` subagent's transcript: its entries (from its snapshot) and the message being streamed. */
   loadEntries(entries: unknown[], cursor: string | undefined, streaming: unknown): void {
-    this.items = (entries as Entry[]).map(itemOfEntry).filter((item): item is TranscriptItem => item !== undefined);
+    this.setItems((entries as Entry[]).map(itemOfEntry).filter((item): item is TranscriptItem => item !== undefined));
     this.cursor = cursor;
     this.streaming = (streaming ?? undefined) as Message | undefined;
     this.changed();
@@ -137,7 +171,7 @@ export class AgentModel {
 
   /** Entries new or updated (by id) of a `claude` subagent's transcript, and the message being streamed now. */
   upsert(entries: unknown[], streaming: unknown): void {
-    let items = this.items;
+    let items = this.base;
     for (const item of (entries as Entry[]).map(itemOfEntry)) {
       if (item === undefined) {
         // not drawn
@@ -146,7 +180,7 @@ export class AgentModel {
         items = at >= 0 ? items.map((candidate, index) => (index === at ? item : candidate)) : [...items, item];
       }
     }
-    this.items = items;
+    this.setItems(items);
     this.streaming = (streaming ?? undefined) as Message | undefined;
     this.changed();
   }
@@ -154,7 +188,7 @@ export class AgentModel {
   /** Older entries, loaded when the transcript scrolls to its top. */
   prepend(entries: unknown[], cursor: string | undefined): void {
     const items = (entries as Entry[]).map(itemOfEntry).filter((item): item is TranscriptItem => item !== undefined);
-    this.items = [...items, ...this.items];
+    this.setItems([...items, ...this.base]);
     this.cursor = cursor;
     this.changed();
   }
@@ -187,7 +221,7 @@ export class AgentModel {
           // hidden context (the mode selector): not drawn
         } else {
           this.liveCounter += 1;
-          this.items = [...this.items, { kind: "message", key: `live-${this.liveCounter}`, message }];
+          this.setItems([...this.base, { kind: "message", key: `live-${this.liveCounter}`, message }]);
         }
         break;
       }
@@ -214,7 +248,7 @@ export class AgentModel {
         } else {
           const item = itemOfEntry(entry);
           if (item !== undefined) {
-            this.items = [...this.items, item];
+            this.setItems([...this.base, item]);
           } else {
             // not drawn
           }
