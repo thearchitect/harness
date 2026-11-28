@@ -53,6 +53,8 @@ dependency goes into `nix/npm/package.json` and its regenerated lock.
   with its draft.
 - A window shows either a session (transcript and editor) or the choice of a
   new session's folder; nothing in between.
+- No migrations: a new version starts from what it finds in the home; it
+  converts nothing of earlier versions.
 - Input follows one policy (`packages/client/src/input/`): exactly one mode
   owns the keyboard — chat, dialog, panel or capture. Global actions are
   Ctrl+key and Alt+key alike, always both, never other duplicates, and act in

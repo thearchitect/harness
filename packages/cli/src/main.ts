@@ -166,20 +166,9 @@ async function openRemote(remote: Remote): Promise<HubConnection> {
   return await HubConnection.open(transport, "tui", "ssh" in remote ? undefined : remote.token, TUI_CAPABILITIES);
 }
 
-/**
- * The home ready for use, moved from the flat layout of earlier versions when it is one: what the
- * move did goes to stderr, and its lines are returned for the window to show.
- */
-async function openHome(home: string): Promise<string[]> {
-  const migration = await ensureHome(home);
-  const lines =
-    migration.moved.length > 0
-      ? [`${home} moved to its new layout (${migration.moved.length} steps); the old one is in ${migration.backup ?? "no backup"}`, ...migration.notes]
-      : migration.notes;
-  for (const line of lines) {
-    process.stderr.write(`harness: ${line}\n`);
-  }
-  return lines;
+/** The home ready for use: its layout's directories made. */
+async function openHome(home: string): Promise<void> {
+  ensureHome(home);
 }
 
 /** A service's exit for hub_restart: a failure, so `Restart=on-failure` starts it again. */
@@ -245,7 +234,7 @@ async function runTui(args: string[]): Promise<void> {
     options: { continue: { type: "boolean", short: "c" }, session: { type: "string" }, model: { type: "string", short: "m" } },
   });
   const home = harnessHome();
-  const moved = await openHome(home);
+  await openHome(home);
   const cwd = sessionDirectory(positionals);
   // pi's theme loader finds custom themes under its agent directory: ~/.harness/agent/themes
   const agentDir = layoutOf(home).agent;
@@ -365,12 +354,6 @@ async function runTui(args: string[]): Promise<void> {
       process.exit(1);
     });
   });
-  // what moving the home to its layout did, where the window shows it
-  if (moved.length > 0) {
-    window.workbench.notify("warning", moved.join(" · "));
-  } else {
-    // the home was in its layout already
-  }
   await window.app.loadCompletions().catch(() => undefined);
   process.on("SIGTERM", () => void quit(true));
 }

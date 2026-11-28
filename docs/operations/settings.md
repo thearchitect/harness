@@ -28,13 +28,7 @@
   log/<source>/<day>.jsonl  # the log: hub, agent, tui, app (hub.md); log/agents/<id>.stderr
 ```
 
-A home of the flat layout of earlier versions is moved to this one when harness first starts on
-it: everything is archived to `~/.harness.backup-<date>.tgz` first, then pi's files go to `agent/`,
-`ui-settings.json` (its tabs into `hub/workspace.json`) and `harness.json` to `hub/`, the window's
-state to `client/window.json` (its drafts into the workspace), `remotes.json` to `client/`; the files
-of the old multi-user hub (`users/`, `hub/users.json`, `hub/nodes.json`) are removed, and the window
-says so. A move stopped halfway goes on at the next start; an older hub still running stops it
-until that hub is closed.
+A new version starts from what it finds in the home: it converts nothing of earlier versions.
 
 ## The workspace
 

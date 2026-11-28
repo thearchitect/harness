@@ -1,5 +1,5 @@
 // Where everything of a user's harness lives under its home (~/.harness, or $HARNESS_HOME): one map,
-// read by the hub, its agents, the clients and the migration from the old flat layout.
+// read by the hub, its agents and the clients.
 //
 //   agent/    what pi reads (PI_CODING_AGENT_DIR): settings.json, auth.json, models.json, mcp*.json,
 //             trust.json, keybindings.json, themes/, extensions/, skills/, subagents/
