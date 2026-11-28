@@ -25,7 +25,24 @@ call's `signal` so an aborted run closes the interaction.
 
 Foreign extensions that call `ctx.ui.custom()` keep working in every client through the component
 bridge: the TUI draws them as they are, the app as a remote terminal; with no such client the
-component waits for one ([pi-mapping.md](../pi-mapping.md#apis)).
+component waits for one ([below](#the-extension-api-in-harness)).
+
+## The extension API in harness
+
+An extension written for pi ([extensions.md](../../pi/coding-agent/docs/extensions.md)) runs in
+harness's agents as it is; what the interface does with its calls is the clients':
+
+| The API | In harness |
+|---|---|
+| `ctx.ui.select/confirm/input/editor` | the same calls; they become `pi-dialog` interactions every client can answer |
+| `ctx.mode` | `"tui"`: harness always has the operator's interface, so extensions draw for a terminal (`/mcp` opens its manager) |
+| `ctx.ui.custom()`, component widgets | run in the agent; the TUI and the app show them through the component bridge — the app as a remote terminal (ANSI lines in a monospace font, keys as terminal bytes, pasted text, clicks at a cell; a key strip on phones). Without such a client the component waits and the status line says so |
+| an MCP server's sign-in link (`openUrl`) | opened by the clients where they run (the TUI's machine, the app's browser), not on the hub; the link is in the status line too |
+| `ctx.ui.setFooter`, `setHeader`, `setEditorComponent`, `onTerminalInput`, working indicators, `setTheme` | no effect: the footer, editor, indicators and themes belong to the client |
+| `ctx.ui.setWidget`, `setStatus` | the widgets next to the field, the statuses on the last line under it |
+| `ctx.isProjectTrusted()` | always true: every project is trusted |
+| Renderers (`registerTool` renderCall/renderResult, `registerEntryRenderer`, `registerMessageRenderer`, `registerToolRenderer`) | the same; they run in the client, so they must draw from their arguments only |
+| `getAgentDir()`, `CONFIG_DIR_NAME` | `~/.harness/agent` and `.harness` (the library is named harness) |
 
 ## Draw from the record only
 

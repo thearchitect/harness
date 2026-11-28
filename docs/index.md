@@ -1,17 +1,18 @@
 # harness documentation
 
-harness is a multi-session coding agent platform on pi: a user's hub runs their agents (pi
-sessions with the harness extension) on its machine and serves their devices; the TUI
-(`harness`) and the app are clients of one protocol. These documents describe what harness adds or changes; for pi's own contracts
-they link to pi's documents of the version in this bundle (`../pi/coding-agent/docs/`), read with
-the translations in [pi-mapping.md](pi-mapping.md).
+harness is a multi-session coding agent platform: a user's hub runs their agents on its machine and
+serves their devices; the TUI (`harness`) and the app are clients of one protocol. Its agents are
+built on pi as a library (its runtime, sessions, models, extension API and TUI components). These
+documents describe harness — its paths, commands and behavior; for the library's API they link to
+pi's documents of the version in this bundle (`../pi/coding-agent/docs/`), the reference of that
+API only: where they speak of pi as a program (its home directory, its project directory, its
+commands), harness's documents say what holds here.
 
 ## Which document for which task
 
 | Task | Read |
 |---|---|
 | Understand the parts, processes and boundaries | [architecture.md](architecture.md) |
-| Read a pi document correctly in harness (paths, commands, replaced APIs) | [pi-mapping.md](pi-mapping.md) |
 | Write a tool or an extension that works with every client | [extending/tools.md](extending/tools.md) |
 | Add a skill | [extending/skills.md](extending/skills.md) |
 | Add a subagent profile, understand the engines | [extending/subagents.md](extending/subagents.md) |

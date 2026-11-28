@@ -15,6 +15,19 @@
   machine's hub (the running one, or one it runs inside itself) and any number of other
   machines' hubs at once.
 
+## pi as the library
+
+What harness takes from pi as it is: an agent's runtime (`AgentSession`, its turns, compaction,
+retries, queues), sessions and their files (`SessionManager`), providers and models (pi-ai),
+logins, the extension API and the loader of extensions, skills, prompts and themes, the built-in
+tools, codemode and MCP, the package manager (`/packages`), and in the TUI pi-tui's components
+and pi's renderers. The library is named harness by its `piConfig` (written by the build): its
+directory is `~/.harness/agent` (`HARNESS_CODING_AGENT_DIR`), a project's is `.harness/`.
+
+What is harness's own: the hub and its protocol, the clients and their interface (keys, settings,
+the window), the workspace, the documents. No pi CLI runs, and there is no project trust: every
+project is trusted.
+
 ## Packages
 
 ```

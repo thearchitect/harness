@@ -1,10 +1,9 @@
 // The documents (plan 13.6): the protocol reference matches its generator; every link and anchor
 // resolves (pi's documents are those of the bundled pi); no paragraph retells pi's documents;
-// pi-mapping.md translates every pi path and command pi's documents use; the prompt's paths exist;
+// harness's own text names no pi path or command as a program's; the prompt's paths exist;
 // shipped text is English.
 
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { test } from "node:test";
@@ -100,18 +99,25 @@ test("no paragraph retells pi's documents (12 words in a row)", () => {
   assert.deepEqual(retold, []);
 });
 
-test("pi-mapping.md translates every pi path and command of pi's documents", () => {
-  const mapping = readFileSync(join(DOCS, "pi-mapping.md"), "utf8");
-  const piText = [join(PI, "README.md"), ...files(join(PI, "docs"), ".md")].map((file) => readFileSync(file, "utf8")).join("\n");
-  const paths = new Set([...piText.matchAll(/~\/\.pi\/agent(?:\/([A-Za-z0-9_.-]+))?/g)].map((match) => (match[1] !== undefined ? `~/.pi/agent/${match[1]}` : "~/.pi/agent")));
-  const help = execFileSync(process.execPath, [join(PI, "dist", "bundle", "cli.js"), "--help"], { encoding: "utf8", env: { ...process.env, PI_CODING_AGENT_DIR: join(ROOT, ".test-reports", "pi-help") } });
-  const subcommands = new Set([...help.matchAll(/^ {2}pi ([a-z]+) /gm)].map((match) => match[1] ?? ""));
-  const code = [...piText.matchAll(/```[^\n]*\n([\s\S]*?)```/g), ...piText.matchAll(/`([^`\n]+)`/g)].map((match) => match[1] ?? "").join("\n");
-  const commands = new Set(
-    [...code.matchAll(/(?:^|[\s;&|(])pi ((?:--?[a-z][a-z-]*)|[a-z][a-z-]*)/gm)].map((match) => match[1] ?? "").filter((token) => token.startsWith("-") || subcommands.has(token)),
-  );
-  const missing = [...[...paths].filter((path) => !mapping.includes(path)), ...[...commands].filter((command) => !mapping.includes(`pi ${command}`)).map((command) => `pi ${command}`)];
-  assert.deepEqual(missing, []);
+test("harness's own text names harness's paths and commands, never pi's as a program", () => {
+  // pi is the library: its directory, its project directory, its CLI and its variable are not harness's
+  const pi = [/~\/\.pi\b/, /(^|[\s`(])\.pi\//, /`pi (?:[a-z]|--?[a-z])/, /PI_CODING_AGENT_DIR/, /harness (?:auth|install|uninstall|config)\b/, /trust\.json|keybindings\.json/];
+  const shipped = files(DOCS, ".md")
+    .filter((path) => !path.includes("/reference/"))
+    .concat([join(ROOT, "README.md"), join(ROOT, "packages", "extension", "src", "core", "prompt.yaml")]);
+  const found: string[] = [];
+  for (const file of shipped) {
+    readFileSync(file, "utf8")
+      .split("\n")
+      .forEach((line, index) => {
+        if (pi.some((pattern) => pattern.test(line))) {
+          found.push(`${relative(ROOT, file)}:${index + 1}: ${line.trim()}`);
+        } else {
+          // harness's own words
+        }
+      });
+  }
+  assert.deepEqual(found, []);
 });
 
 test("the prompt's documentation paths exist", () => {

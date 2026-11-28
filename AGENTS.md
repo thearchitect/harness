@@ -77,8 +77,11 @@ dependency goes into `nix/npm/package.json` and its regenerated lock.
 
 - One model, every client: the Workbench and the agent models decide; the TUI
   and the app only draw them, with the same keys, rows and words.
-- pi first: pi's components and semantics are used as they are; a deviation is
-  written down in the plan's deviations.
+- pi is the library: its runtime, sessions, models, extension API, package
+  manager and TUI components are used where they fit, as they are; harness is
+  not pi — its own names (the library's `piConfig`), directories, settings,
+  keys and documents, no pi CLI, no project trust. A deviation from the
+  library's semantics is written down in the plan's deviations.
 - Every control works by keyboard, click and hover; key releases never act.
 - Keys: ↑↓ move between rows and leave a field, ← goes back outside a field,
   Enter applies, Esc closes or cancels; typing goes to the step's field at once.

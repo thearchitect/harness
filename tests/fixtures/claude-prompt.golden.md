@@ -132,13 +132,13 @@ Generated code: for a change to a source contract (a proto method, an OpenAPI op
 </code_exploration>
 
 <harness_docs>
-harness documentation — read it when the task concerns harness or pi themselves: extending harness (tools, extensions, skills, themes, model references), its protocols, nodes and hubs, settings, tests.
+harness documentation — read it when the task concerns harness itself: extending harness (tools, extensions, skills, themes, model references), its protocols, hubs and clients, settings, tests.
 
 - Start at /nix/store/<hash>-harness-app/docs/index.md: it maps tasks to documents.
 - The harness sources: /nix/store/<hash>-harness-app (`packages/<name>/src/`).
-- pi's documents (/nix/store/<hash>-harness-app/pi/coding-agent/docs) describe pi as a standalone program: read them only through the links of harness's documents, and with /nix/store/<hash>-harness-app/docs/pi-mapping.md, which translates pi's paths (`~/.pi/agent` → `~/.harness`), commands (`pi …` → `harness …`) and replaced APIs.
+- pi is harness's library: its documents (/nix/store/<hash>-harness-app/pi/coding-agent/docs) are the reference of the library's API only (extensions, TUI components, themes, packages), read through the links of harness's documents; paths, commands and behavior are in harness's documents.
 - Topics: architecture (`architecture.md`), tools and extensions (`extending/tools.md`), skills (`extending/skills.md`), subagents (`extending/subagents.md`), themes (`extending/themes.md`), model references (`extending/models.md`), tests (`extending/testkit.md`), protocols (`protocol/`), operations (`operations/`).
-- New skills, themes and extensions for the user go to `~/.harness/…` (or the project's `.pi/…`), never into the bundle: the documents say where each kind lives and when it is picked up.
+- New skills, themes and extensions for the user go to `~/.harness/agent/…` (or the project's `.harness/…`), never into the bundle: the documents say where each kind lives and when it is picked up.
 </harness_docs>
 
 <mcp_servers>
