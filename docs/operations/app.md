@@ -94,6 +94,15 @@ The same in the TUI and the app:
   `/hub`, an extension's component — has one frame: a line in the theme's border color with its
   title above, one below, nothing on the sides. Completion of `/commands` and `@files` shows above
   the field, which keeps the keyboard, under one such line naming it.
+- The message field is the same in the TUI and the app: the mode's color above and below it, no
+  sides; Enter a new line, `Ctrl/Alt+Enter` sends; words by `Ctrl/Alt+←/→` and
+  `Ctrl/Alt+Backspace/Delete`, `Ctrl/Alt+Z` undoes a word, a deletion or a paste; `↑` on the first
+  line (empty, or the cursor at its start) brings back the tab's sent messages, `↓` goes back; a
+  paste over 10 lines or 1000 characters is a `[paste #N +M lines]` marker, deleted whole, sent
+  whole; in a completion `↑↓` choose, `Tab` puts in (alone: a path), `Enter` puts in and sends
+  a command's name, `Esc` closes. The app's field is native (input methods, the system keyboard);
+  where there is no keyboard its line has the attach and send buttons, and the microphone's
+  wherever there is one.
 - The cursor of the message field keeps `ui.scrollOff.vertical` lines (2) above and below it, of a
   single-line field `ui.scrollOff.horizontal` characters (10) on either side, while the text goes
   on; at the text's ends it comes to the edge.

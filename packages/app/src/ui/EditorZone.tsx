@@ -14,10 +14,10 @@ import { MODE_COLOR_HEX } from "#protocol/modes.ts";
 import { fontOf, useTheme } from "../theme/theme.tsx";
 import { InteractionBlock } from "./Interactions.tsx";
 import { HubDialogBlock } from "./HubDialog.tsx";
+import { ChatField } from "./ChatField.tsx";
+import type { CompletionSource } from "#client/input/completion.ts";
 import type { DeviceActions } from "./Shell.tsx";
 import { Button, Dialog, Frame, ListRow, T, TitledLine } from "./primitives.tsx";
-
-export type Completion = { value: string; label: string; description?: string };
 
 /** A key press; on web it carries the modifiers. */
 type KeyEvent = TextInputKeyPressEvent & { nativeEvent: { key: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; shiftKey?: boolean } };
@@ -112,84 +112,6 @@ function PickerBlock({ picker, onClose, onScope }: { picker: Picker; onClose: ()
   );
 }
 
-function Editor(props: {
-  text: string;
-  onText: (text: string) => void;
-  onSubmit: () => void;
-  mode: keyof typeof MODE_COLOR_HEX;
-  completions: Completion[];
-  onComplete: (completion: Completion) => void;
-  placeholder: string;
-  device: DeviceActions;
-  /** Lines kept above and below the cursor while the text goes on (`ui.scrollOff.vertical`). */
-  scrollOff: number;
-}) {
-  const theme = useTheme();
-  const field = useRef<ComponentRef<typeof TextInput>>(null);
-  const onKeyPress = (event: KeyEvent): void => {
-    const key = event.nativeEvent;
-    if (key.key === "Enter" && (key.ctrlKey === true || key.metaKey === true || key.altKey === true)) {
-      event.preventDefault();
-      props.onSubmit();
-    } else if (key.key === "Tab" && props.completions[0] !== undefined) {
-      event.preventDefault();
-      props.onComplete(props.completions[0]);
-    } else {
-      // typing
-    }
-  };
-  return (
-    <View style={{ gap: 2 }}>
-      {props.completions.length > 0 ? (
-        // above the field, which keeps the focus: one top line with the block's name, the list, its keys
-        <View>
-          <TitledLine title={props.text.startsWith("/") ? "commands" : /@\S*$/.test(props.text) ? "files" : "completions"} />
-          <View accessibilityRole="list" accessibilityLabel="completions" style={{ maxHeight: 200, overflow: "scroll" as never }}>
-            {props.completions.slice(0, 50).map((completion, index) => (
-              <ListRow key={completion.value} label={completion.label} selected={index === 0} onPress={() => props.onComplete(completion)}>
-                <T lines={1}>{completion.label}</T>
-                {completion.description !== undefined ? (
-                  <T color="dim" lines={1} style={{ marginLeft: 12, flexShrink: 1 }}>
-                    {completion.description}
-                  </T>
-                ) : null}
-              </ListRow>
-            ))}
-          </View>
-          <HintLine hints={[{ key: "tab", does: "insert" }, { key: "click", does: "choose" }]} />
-        </View>
-      ) : null}
-      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 6, borderWidth: 1, borderRadius: 2, borderColor: MODE_COLOR_HEX[props.mode], paddingVertical: 4 }}>
-        <TextInput
-          ref={field}
-          onSelectionChange={() => keepScrollOff(field.current, { lines: props.scrollOff, columns: 0 })}
-          accessibilityLabel="Message"
-          testID="message"
-          autoFocus
-          multiline
-          value={props.text}
-          onChangeText={props.onText}
-          onKeyPress={onKeyPress}
-          placeholder={props.placeholder}
-          placeholderTextColor={theme.colors.dim}
-          style={[fontOf(theme.chat), { flex: 1, color: theme.colors.text, minHeight: 40, maxHeight: 240, outlineStyle: "none" as never }]}
-        />
-        <Pressable accessibilityRole="button" accessibilityLabel="Attach files" onPress={props.device.attach} style={{ paddingHorizontal: 4 }}>
-          <T color="muted">+</T>
-        </Pressable>
-        {props.device.voice !== undefined ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={props.device.recording ? "Stop recording" : "Record a voice message"} onPress={props.device.voice} style={{ paddingHorizontal: 4 }}>
-            <T color={props.device.recording ? "error" : "muted"}>{props.device.recording ? "■" : "●"}</T>
-          </Pressable>
-        ) : null}
-        <Pressable accessibilityRole="button" accessibilityLabel="Send" onPress={props.onSubmit} style={{ paddingHorizontal: 6 }}>
-          <T color="accent">⏎</T>
-        </Pressable>
-      </View>
-    </View>
-  );
-}
-
 const STATUS_TONE: Record<StatusLine["level"], Token> = { info: "muted", warning: "warning", error: "error" };
 
 /** The run's spinner, turning on its own (only it draws again each frame). */
@@ -250,11 +172,15 @@ function SearchBlock({ search, actions }: { search: SearchZone; actions: SearchA
 export function EditorZoneView(props: {
   zone: Zone;
   aboveEditor: Zones["aboveEditor"];
+  /** The tab whose field shows (`hub/sessionId`). */
+  tab: string;
   text: string;
   onText: (text: string) => void;
-  onSubmit: () => void;
-  completions: Completion[];
-  onComplete: (completion: Completion) => void;
+  /** The message to send, its paste markers taken back. */
+  onSubmit: (text: string) => void;
+  /** Where the field's completion gets its offers (the workbench's). */
+  source: CompletionSource;
+  onCompleting: (open: boolean) => void;
   onAnswer: (interactionId: string, value: unknown) => void;
   /** A short word in the status line (copied, …). */
   onNotify: (message: string) => void;
@@ -262,7 +188,6 @@ export function EditorZoneView(props: {
   onPickerScope: () => void;
   /** An extension's component in the editor's place (ComponentView). */
   component: (component: BridgedComponent) => ReactNode;
-  placeholder: string;
   device: DeviceActions;
   /** Lines kept above and below the message's cursor (`ui.scrollOff.vertical`). */
   scrollOff: number;
@@ -298,14 +223,14 @@ export function EditorZoneView(props: {
         switch (zone.kind) {
           case "editor":
             return (
-              <Editor
+              <ChatField
+                tab={props.tab}
                 text={props.text}
                 onText={props.onText}
                 onSubmit={props.onSubmit}
                 mode={zone.mode}
-                completions={props.completions}
-                onComplete={props.onComplete}
-                placeholder={props.placeholder}
+                source={props.source}
+                onCompleting={props.onCompleting}
                 device={props.device}
                 scrollOff={props.scrollOff}
               />

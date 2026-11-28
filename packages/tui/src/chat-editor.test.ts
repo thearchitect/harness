@@ -13,7 +13,7 @@ function editor(scrollOff: number): ChatEditor {
   const field = new ChatEditor(
     tui,
     { borderColor: plain, selectList: { selectedPrefix: plain, selectedText: plain, description: plain, scrollInfo: plain, noMatch: plain } },
-    { border: plain, dim: plain, scrollOff: () => scrollOff },
+    { border: plain, dim: plain, scrollOff: () => scrollOff, submit: () => undefined },
   );
   field.focused = true;
   return field;

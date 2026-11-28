@@ -14,7 +14,7 @@ import { DEFAULT_KEYMAP, Keymap } from "./policy.ts";
 const route = DEFAULT_KEYMAP.route.bind(DEFAULT_KEYMAP);
 const routedKeys = (): string[] => DEFAULT_KEYMAP.routedKeys();
 
-const CHAT: Mode = { kind: "chat" };
+const CHAT: Mode = { kind: "chat", completing: false };
 const DIALOG: Mode = { kind: "dialog" };
 const PANEL: Mode = { kind: "panel" };
 
@@ -84,9 +84,19 @@ test("in every profile each action has a key that arrives, or a way named", () =
   }
 });
 
+test("an open completion keeps its keys in the chat: Esc closes it, PgUp pages it, Enter puts in; the rest act", () => {
+  const completing: Mode = { kind: "chat", completing: true };
+  for (const key of ["escape", "pageUp", "pageDown", "enter", "tab", "up", "down"]) {
+    assert.deepEqual(route(completing, key), { kind: "owner" }, key);
+  }
+  assert.deepEqual(route(completing, "ctrl+enter"), { kind: "action", action: "editor.submit" });
+  assert.deepEqual(route(completing, "ctrl+n"), { kind: "action", action: "tabs.new" });
+  assert.deepEqual(route(CHAT, "escape"), { kind: "action", action: "run.abort" });
+});
+
 test("modes: one at a time, captors first", () => {
-  const base = { input: "editor" as const, panel: false, strip: false, terminal: false, prompt: false };
-  assert.deepEqual(modeOf(base), { kind: "chat" });
+  const base = { input: "editor" as const, panel: false, strip: false, terminal: false, prompt: false, completing: false };
+  assert.deepEqual(modeOf(base), { kind: "chat", completing: false });
   assert.deepEqual(modeOf({ ...base, input: "picker" }), { kind: "dialog" });
   assert.deepEqual(modeOf({ ...base, input: "newSession" }), { kind: "dialog" });
   assert.deepEqual(modeOf({ ...base, panel: true }), { kind: "panel" });

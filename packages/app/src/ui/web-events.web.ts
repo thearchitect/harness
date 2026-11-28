@@ -109,6 +109,76 @@ export function useDialogEscape(onEscape: () => void): void {
  * characters (a single-line one) from the edges while the text goes on; at the text's ends it comes
  * to the edge. Called when the cursor moves; the field's font is monospace.
  */
+/** A key as the chat field reads it: by its name and its place, with its modifiers. */
+export type FieldKey = { key: string; code: string; ctrl: boolean; alt: boolean; shift: boolean; meta: boolean };
+
+/**
+ * The chat field's own keys and pastes, on its DOM field: `onKey` true takes the key (the browser
+ * does nothing with it), `onPaste` true takes pasted text. Files pasted stay the page's.
+ */
+export function useFieldEvents(ref: RefObject<unknown>, onKey: (key: FieldKey) => boolean, onPaste: (text: string) => boolean): void {
+  useEffect(() => {
+    const node = ref.current as HTMLTextAreaElement | null;
+    if (node === null || typeof node.addEventListener !== "function") {
+      return undefined;
+    } else {
+      const keydown = (event: KeyboardEvent): void => {
+        if (event.isComposing) {
+          return; // an input method composes: its keys are its own
+        } else if (onKey({ key: event.key, code: event.code, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey })) {
+          event.preventDefault();
+          event.stopPropagation();
+        } else {
+          // the native field's
+        }
+      };
+      const paste = (event: ClipboardEvent): void => {
+        const files = event.clipboardData?.files.length ?? 0;
+        const text = event.clipboardData?.getData("text/plain") ?? "";
+        if (files === 0 && text !== "" && onPaste(text)) {
+          event.preventDefault();
+          event.stopPropagation();
+        } else {
+          // files are the page's; nothing as text
+        }
+      };
+      node.addEventListener("keydown", keydown);
+      node.addEventListener("paste", paste);
+      return () => {
+        node.removeEventListener("keydown", keydown);
+        node.removeEventListener("paste", paste);
+      };
+    }
+  }, [ref, onKey, onPaste]);
+}
+
+/** Where a DOM field's cursor is; undefined where there is no DOM field. */
+export function caretOf(node: unknown): number | undefined {
+  const field = node as HTMLTextAreaElement | null;
+  return field !== null && typeof field.selectionStart === "number" ? field.selectionStart : undefined;
+}
+
+/** Whether some of a DOM field's text is selected (its own edits then act on the selection). */
+export function selecting(node: unknown): boolean {
+  const field = node as HTMLTextAreaElement | null;
+  return field !== null && typeof field.selectionStart === "number" && field.selectionStart !== field.selectionEnd;
+}
+
+/** Puts a DOM field's cursor at `at`. */
+export function placeCaret(node: unknown, at: number): void {
+  const field = node as HTMLTextAreaElement | null;
+  if (field !== null && typeof field.setSelectionRange === "function") {
+    field.setSelectionRange(at, at);
+  } else {
+    // no DOM field
+  }
+}
+
+/** A device without a keyboard of its own (a phone's browser): the field's buttons show. */
+export function touchOnly(): boolean {
+  return typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches && !matchMedia("(pointer: fine)").matches;
+}
+
 export function keepScrollOff(node: unknown, off: { lines: number; columns: number }): void {
   const field = node as HTMLInputElement | HTMLTextAreaElement | null;
   if (field === null || typeof field.selectionStart !== "number") {

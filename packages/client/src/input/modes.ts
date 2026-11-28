@@ -1,5 +1,6 @@
 // Who owns the keyboard: exactly one mode at a time.
-//   chat     a session is open: typing and editing in its field, its own keys (actions.ts CHAT_ACTIONS)
+//   chat     a session is open: typing and editing in its field, its own keys (actions.ts CHAT_ACTIONS);
+//            while its completion is open, the completion's keys are the field's (completing)
 //   dialog   something asks in the editor's place (a question, a login, a choice, a list, the folder
 //            of a new session): its keys are its own
 //   panel    the panel, or the keyboard in the strip
@@ -9,7 +10,7 @@
 
 export type Capture = "terminal" | "prompt" | "component";
 
-export type Mode = { kind: "chat" } | { kind: "dialog" } | { kind: "panel" } | { kind: "capture"; owner: Capture };
+export type Mode = { kind: "chat"; completing: boolean } | { kind: "dialog" } | { kind: "panel" } | { kind: "capture"; owner: Capture };
 
 /** What the UI knows of itself; `input` is the workbench's (Screen.input). */
 export type ModeInputs = {
@@ -18,6 +19,8 @@ export type ModeInputs = {
   strip: boolean;
   terminal: boolean;
   prompt: boolean;
+  /** The chat's field shows its completion. */
+  completing: boolean;
 };
 
 export function modeOf(inputs: ModeInputs): Mode {
@@ -32,6 +35,6 @@ export function modeOf(inputs: ModeInputs): Mode {
   } else if (inputs.input === "dialog" || inputs.input === "picker" || inputs.input === "newSession" || inputs.input === "search") {
     return { kind: "dialog" };
   } else {
-    return { kind: "chat" };
+    return { kind: "chat", completing: inputs.completing };
   }
 }

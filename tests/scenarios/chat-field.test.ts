@@ -1,0 +1,145 @@
+// The app's chat field is the TUI's: one table of cases — keys pressed in the field, what it holds
+// after them — run in both clients on the same session, with the same result. Words, undo, the
+// history on ↑/↓, a large paste and its marker, completion of commands (Enter sends one) and of
+// files (Tab), Esc closing a completion.
+
+import assert from "node:assert/strict";
+import type { TuiDriver } from "#testkit/drivers/tui.ts";
+import { WebDriver } from "#testkit/drivers/web.ts";
+import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
+
+const unavailable = WebDriver.available();
+
+/** A step of a case: text typed, a key by name, a paste, or the message sent. */
+type Step = { type: string } | { key: "ctrl+z" | "alt+backspace" | "alt+left" | "alt+right" | "backspace" | "up" | "down" | "enter" | "tab" | "escape" } | { paste: string } | "send";
+
+type Case = { name: string; steps: Step[]; field: string; input?: string };
+
+const ELEVEN = Array.from({ length: 11 }, (_, index) => `line ${index}`).join("\n");
+
+const CASES: Case[] = [
+  { name: "undo: a word a step, a space the next", steps: [{ type: "hello big world" }, { key: "backspace" }, { key: "ctrl+z" }, { key: "ctrl+z" }], field: "hello big" },
+  { name: "words: Alt+\u2190 and Alt+Backspace by pi-tui's words", steps: [{ type: "one two.three" }, { key: "alt+left" }, { key: "alt+backspace" }], field: "one twothree" },
+  { name: "a large paste is a marker, deleted whole", steps: [{ type: "see " }, { paste: ELEVEN }], field: "see [paste #1 +11 lines]" },
+  { name: "the marker goes whole", steps: [{ paste: ELEVEN }, { key: "backspace" }], field: "" },
+  { name: "history: \u2191 the last sent, \u2191 the one before, \u2193 back", steps: [{ type: "first" }, "send", { type: "second" }, "send", { key: "up" }, { key: "up" }, { key: "down" }], field: "second" },
+  { name: "\u2193 past the newest: the field as it was", steps: [{ type: "third" }, "send", { key: "up" }, { key: "down" }], field: "" },
+  { name: "Esc closes the completion, the text stays", steps: [{ type: "/mo" }, { key: "escape" }], field: "/mo", input: "editor" },
+  { name: "Tab puts the one file in", steps: [{ type: "see @no" }, { key: "tab" }, { key: "tab" }], field: "see @notes/plan.md " },
+  { name: "Enter on a command's name sends it", steps: [{ type: "/mode" }, { key: "enter" }], field: "", input: "picker" },
+];
+
+const TUI_KEYS: Record<string, string> = {
+  "ctrl+z": "\x1a",
+  "alt+backspace": "\x1b\x7f",
+  "alt+left": "\x1b[1;3D",
+  "alt+right": "\x1b[1;3C",
+  backspace: "\x7f",
+  up: "\x1b[A",
+  down: "\x1b[B",
+  enter: "\r",
+  tab: "\t",
+  escape: "\x1b",
+};
+
+async function inTui(tui: TuiDriver, steps: Step[]): Promise<void> {
+  for (const step of steps) {
+    if (step === "send") {
+      await tui.submit();
+    } else if ("type" in step) {
+      await tui.type(step.type);
+      // a completion it opens comes from the hub
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await tui.settle();
+    } else if ("paste" in step) {
+      await tui.press(`\x1b[200~${step.paste}\x1b[201~`);
+    } else {
+      await tui.press(TUI_KEYS[step.key] ?? "");
+      // completion answers asynchronously (the hub's files)
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      await tui.settle();
+    }
+  }
+}
+
+async function inWeb(web: WebDriver, steps: Step[]): Promise<void> {
+  const field = web.page.getByRole("textbox", { name: "Message" });
+  await field.click();
+  for (const step of steps) {
+    if (step === "send") {
+      await web.key("ctrl+enter");
+    } else if ("type" in step) {
+      await web.keys(step.type);
+      await web.page.waitForTimeout(200);
+    } else if ("paste" in step) {
+      await field.evaluate((node, text) => {
+        const data = new DataTransfer();
+        data.setData("text/plain", text);
+        node.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      }, step.paste);
+    } else {
+      await web.key(step.key);
+      await web.page.waitForTimeout(150);
+    }
+  }
+}
+
+export const scenario = defineScenario({
+  name: "chat field",
+  stand: { projectFiles: { "notes/plan.md": "the plan\n" } },
+  clients: { tui: { kind: "tui", columns: 140, rows: 40 }, web: { kind: "web" } },
+  steps: [
+    {
+      // a session of each client's own: their fields' drafts are the hub's, a shared tab would share them
+      name: "a session in each client",
+      async run({ stand, clients: { tui, web } }) {
+        stand.script(Array.from({ length: 20 }, () => ({ text: "ok" })));
+        await tui.type("hello");
+        await tui.submit();
+        await tui.waitForText((text) => text.includes("ok"), 30_000);
+        // the web takes this one; the TUI goes on in a session of its own
+        const first = tui.workbench.activeTab();
+        assert.ok(first !== undefined);
+        await tui.workbench.newTab(first.hub, stand.project);
+        await tui.waitForText(() => tui.workbench.activeTab()?.agent !== undefined && tui.workbench.activeTab()?.sessionId !== first.sessionId, 30_000);
+        if (unavailable === undefined) {
+          await web.waitForScreen((screen) => screen.tabs.length > 0, 30_000);
+          await web.page.getByRole("tablist", { name: "sessions" }).getByRole("button").filter({ hasNotText: "+ new" }).first().click();
+          await web.waitForText((text) => text.includes("ok"), 30_000);
+        } else {
+          // no browser outside the bundle
+        }
+      },
+    },
+    ...CASES.map((each) => ({
+      name: each.name,
+      async run({ clients: { tui, web } }: { clients: { tui: TuiDriver; web: WebDriver } }) {
+        await inTui(tui, each.steps);
+        assert.equal(tui.app.editorText(), each.field, "the TUI's field");
+        if (each.input !== undefined) {
+          await tui.waitForText(() => tui.screen().input === each.input);
+        } else {
+          // the field's text says it
+        }
+        await tui.press("\x1b");
+        await tui.press("\x03");
+        if (unavailable !== undefined) {
+          return; // no browser outside the bundle
+        } else {
+          await inWeb(web, each.steps);
+          const field = web.page.getByRole("textbox", { name: "Message" });
+          if (each.input === "picker") {
+            await web.waitForScreen((screen) => screen.input === "picker");
+          } else {
+            assert.equal(await field.inputValue(), each.field, "the web's field");
+          }
+          await web.key("escape");
+          await web.key("escape");
+          await field.fill("");
+        }
+      },
+    })),
+  ],
+});
+
+runScenario(scenario);

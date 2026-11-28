@@ -21,6 +21,29 @@ export function useStepKeys(_ref: RefObject<unknown>, _onBack: () => void): void
 }
 
 /** A phone's field scrolls as the system scrolls it. */
+export type FieldKey = { key: string; code: string; ctrl: boolean; alt: boolean; shift: boolean; meta: boolean };
+
+/** Phones: the system keyboard's keys reach the field as text; no keys of its own to take. */
+export function useFieldEvents(_ref: RefObject<unknown>, _onKey: (key: FieldKey) => boolean, _onPaste: (text: string) => boolean): void {
+  // nothing to listen to
+}
+
+export function caretOf(_node: unknown): number | undefined {
+  return undefined; // the field's selection events tell it
+}
+
+export function selecting(_node: unknown): boolean {
+  return false; // the system's own selection edits
+}
+
+export function placeCaret(_node: unknown, _at: number): void {
+  // the field's selection follows its value
+}
+
+export function touchOnly(): boolean {
+  return true; // a phone
+}
+
 export function keepScrollOff(_node: unknown, _off: { lines: number; columns: number }): void {
   // the system's own
 }

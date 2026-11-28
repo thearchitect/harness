@@ -414,7 +414,7 @@ export class App {
     return new ChatEditor(
       this.tui,
       { borderColor: (text) => modeColor(this.editorMode(), getTheme().getColorMode(), text), selectList: selectListTheme(getTheme()) },
-      { border: (text) => getTheme().fg("border", text), dim: (text) => getTheme().fg("dim", text), scrollOff: () => this.workbench.scrollOff().vertical },
+      { border: (text) => getTheme().fg("border", text), dim: (text) => getTheme().fg("dim", text), scrollOff: () => this.workbench.scrollOff().vertical, submit: () => void this.act("editor.submit") },
     );
   }
 
@@ -1159,6 +1159,7 @@ export class App {
       strip: this.stripFocused && this.strip.focused,
       terminal: this.terminalOverlay !== undefined && this.terminalOverlay.view.terminal.program.kind === "shell",
       prompt: this.terminalOverlay !== undefined && this.terminalOverlay.view.terminal.program.kind === "prompt",
+      completing: this.editor.isShowingAutocomplete(),
     });
     const keymap = this.workbench.keymap();
     const routed = keymap.route(mode, keyNameOf(data, keymap));

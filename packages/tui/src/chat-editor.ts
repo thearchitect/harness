@@ -4,8 +4,11 @@
 //   the field stays where it is and keeps the focus.
 //   The cursor keeps `scrollOff` lines above and below it while the text has them (the field shows
 //   at most 30% of the terminal's rows and scrolls); at the text's ends it comes to the edge.
+//   Enter on a command name's completion puts it in and sends it (pi-tui's own falls through to
+//   Enter, which is a new line here: sending is Ctrl+Enter).
 
-import { Editor, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
+import { Editor, matchesKey, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
+import { inCommandName } from "#client/input/completion.ts";
 import { cut } from "#extension/presentation/tui/cut.ts";
 
 /** What pi-tui's editor keeps to itself and this one reads: its layout and what it drew last. */
@@ -15,6 +18,7 @@ type EditorInternals = {
   renderedVisibleLineCount: number;
   renderedAutocompleteHeight: number;
   autocompleteState: unknown;
+  autocompletePrefix: string;
   layoutText(width: number): { hasCursor: boolean }[];
 };
 
@@ -23,6 +27,8 @@ export type ChatEditorOptions = {
   dim: (text: string) => string;
   /** Lines kept above and below the cursor (`ui.scrollOff.vertical`). */
   scrollOff: () => number;
+  /** Sends the message (the window's "send": Enter on a command name's completion). */
+  submit: () => void;
 };
 
 export class ChatEditor extends Editor {
@@ -37,6 +43,20 @@ export class ChatEditor extends Editor {
 
   private get internals(): EditorInternals {
     return this as unknown as EditorInternals;
+  }
+
+  override handleInput(data: string): void {
+    const cursor = this.getCursor();
+    const field = { lines: this.getLines(), line: cursor.line, col: cursor.col };
+    const sends = this.isShowingAutocomplete() && matchesKey(data, "enter") && this.internals.autocompletePrefix.startsWith("/") && inCommandName(field);
+    super.handleInput(data);
+    if (sends && this.getText().endsWith("\n")) {
+      // the command put in, and Enter's new line after it: it is sent instead
+      this.setText(this.getText().slice(0, -1));
+      this.chat.submit();
+    } else {
+      // the editor's own
+    }
   }
 
   /** The block's name: commands at a leading `/`, files after an `@`. */

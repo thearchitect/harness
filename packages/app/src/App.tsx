@@ -43,7 +43,7 @@ import { isLogLevel, LOG_RETENTION_DAYS } from "#protocol/log.ts";
 import { appSettings } from "./settings.ts";
 import { loadFonts } from "./theme/fonts";
 import { charWidth, DEFAULT_THEME, ThemeContext, zoneOf, type Colors, type Theme } from "./theme/theme.tsx";
-import type { Completion } from "./ui/EditorZone.tsx";
+import { chatFieldSubmit } from "./ui/ChatField.tsx";
 import { Gallery } from "./ui/Gallery.tsx";
 import { Pairing } from "./ui/Pairing.tsx";
 import { T } from "./ui/primitives.tsx";
@@ -167,8 +167,9 @@ function WorkbenchApp() {
   const [error, setError] = useState<string | undefined>(undefined);
   const [version, setVersion] = useState(0);
   const [editorText, setEditorText] = useState("");
-  const [commands, setCommands] = useState<Completion[]>([]);
-  const [files, setFiles] = useState<Completion[]>([]);
+  // the message as it is now, for the window's "send" without a field shown
+  const editorTextRef = useRef(editorText);
+  editorTextRef.current = editorText;
   const { width } = useWindowDimensions();
   const theme = useUserTheme(connected, version);
   const prefillSeen = useRef<string | undefined>(undefined);
@@ -465,52 +466,20 @@ function WorkbenchApp() {
     }
   }, [screen?.prefill?.key]);
 
-  // the commands of the active session, for completions
-  const activeAgent = screen?.tab?.agent?.id;
-  useEffect(() => {
-    if (connected !== undefined) {
-      void connected.workbench
-        .commands()
-        .then((list) => setCommands(list.map((command) => ({ value: `/${command.name} `, label: `/${command.name}`, description: command.description }))))
-        .catch(() => undefined);
-    } else {
-      // not connected
-    }
-  }, [connected, activeAgent]);
-
-  // @file completions from the session's machine
-  const fileQuery = /(?:^|\s)@(\S*)$/.exec(editorText)?.[1];
-  useEffect(() => {
-    const tab = connected?.workbench.activeTab();
-    if (connected !== undefined && tab?.agent !== undefined && fileQuery !== undefined) {
-      void connected.client
-        .connection(tab.hub)
-        .call<{ items: string[] }>(tab.agent.id, { type: "harness_complete", kind: "file", prefix: fileQuery })
-        .then(({ items }) => setFiles(items.map((path) => ({ value: path, label: path }))))
-        .catch(() => setFiles([]));
-    } else {
-      setFiles([]);
-    }
-  }, [connected, fileQuery]);
-
-  const completions: Completion[] =
-    /^\/\S*$/.test(editorText) ? commands.filter((command) => command.label.startsWith(editorText)) : fileQuery !== undefined ? files : [];
-
-  const complete = (completion: Completion): void => {
-    if (editorText.startsWith("/")) {
-      setEditorText(completion.value);
-    } else {
-      // a directory stays open for its entries; a file ends the mention
-      setEditorText(editorText.replace(/@(\S*)$/, `@${completion.value}${completion.value.endsWith("/") ? "" : " "}`));
-    }
-  };
+  // the chat field's completion open: its keys are its own (the window's keys leave them)
+  const completing = useRef(false);
+  const onCompleting = useCallback((open: boolean) => void (completing.current = open), []);
 
   const act = useCallback(
     (action: ActionId): void => {
       if (connected === undefined) {
         return;
       } else if (action === "editor.submit") {
-        submitRef.current();
+        if (chatFieldSubmit.current !== undefined) {
+          chatFieldSubmit.current();
+        } else {
+          submitRef.current(editorTextRef.current);
+        }
       } else if (action === "editor.newline") {
         setEditorText((current) => `${current}\n`);
       } else if (action === "transcript.pageUp" || action === "transcript.pageDown") {
@@ -555,12 +524,12 @@ function WorkbenchApp() {
         panel: screenRef.current?.zones.overlays.includes("panel") === true,
         terminal: screenRef.current?.terminal?.program.kind === "shell",
         prompt: screenRef.current?.terminal?.program.kind === "prompt",
+        completing: completing.current,
       }), () => keymapOf(connected?.client.ui.values ?? {})),
     [act, connected],
   );
 
-  const submit = (): void => {
-    const text = editorText;
+  const submit = (text: string): void => {
     if (connected === undefined || text.trim() === "") {
       return;
     } else {
@@ -609,7 +578,7 @@ function WorkbenchApp() {
       <T color={error !== undefined ? "error" : "muted"}>{error ?? "connecting…"}</T>
     </View>
   ) : (
-    <Shell screen={screen} workbench={connected.workbench} editorText={editorText} onEditorText={setEditorText} onSubmit={submit} completions={completions} onComplete={complete} onLoadOlder={loadOlder} device={device} panes={connected.client.ui.get("ui.panes")} onPanes={(panes) => void connected.client.ui.set("ui.panes", panes)} />
+    <Shell screen={screen} workbench={connected.workbench} editorText={editorText} onEditorText={setEditorText} onSubmit={submit} onCompleting={onCompleting} onLoadOlder={loadOlder} device={device} panes={connected.client.ui.get("ui.panes")} onPanes={(panes) => void connected.client.ui.set("ui.panes", panes)} />
   );
   // the system's bars and keyboard never cover the screen (native; on web the insets are zero)
   return (

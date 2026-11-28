@@ -10,7 +10,7 @@ import type { AgentModel } from "#client/model/agent-model.ts";
 import { subagentHeading, type Item, type HubRow, type PanelId, type PanelItem, type Screen, type StatusLine, type Tab, type Workbench } from "#client/workbench/workbench.ts";
 import { MODE_COLOR_HEX } from "#protocol/modes.ts";
 import { fontOf, lineHeight, useTheme, type Token } from "../theme/theme.tsx";
-import { EditorZoneView, type Completion } from "./EditorZone.tsx";
+import { EditorZoneView } from "./EditorZone.tsx";
 import { NewSessionView } from "./NewSession.tsx";
 import { ComponentView } from "./ComponentView.tsx";
 import { TerminalView } from "./TerminalView.tsx";
@@ -480,9 +480,10 @@ export function Shell(props: {
   workbench: Workbench;
   editorText: string;
   onEditorText: (text: string) => void;
-  onSubmit: () => void;
-  completions: Completion[];
-  onComplete: (completion: Completion) => void;
+  /** The message to send, its paste markers taken back. */
+  onSubmit: (text: string) => void;
+  /** Whether the field's completion is open (the window's keys leave its keys to it). */
+  onCompleting: (open: boolean) => void;
   onLoadOlder: (agent: AgentModel) => void;
   device: DeviceActions;
   /** `ui.panes` of this client's settings: the strips' widths. */
@@ -524,23 +525,15 @@ export function Shell(props: {
             text={props.editorText}
             onText={props.onEditorText}
             onSubmit={props.onSubmit}
-            completions={props.completions}
-            onComplete={props.onComplete}
+            tab={screen.tab !== undefined ? `${screen.tab.hub}/${screen.tab.sessionId}` : ""}
+            source={workbench.completionSource()}
+            onCompleting={props.onCompleting}
             onAnswer={(id, value) => void workbench.answer(id, value)}
             onNotify={(message) => workbench.notify("info", message)}
             onClosePicker={() => workbench.closePicker()}
             onPickerScope={() => workbench.nextPickerScope()}
             component={(component) => <ComponentView component={component} workbench={workbench} rows={20} />}
             device={props.device}
-            placeholder={
-              Platform.OS === "web"
-                ? screen.tab === undefined
-                  ? `${props.workbench.keymap().hint("tabs.new")} starts a session`
-                  : "Message (Ctrl+Enter sends; a leading ! asks for BUILD)"
-                : screen.tab === undefined
-                  ? "Sessions → + new starts a session"
-                  : "Message (⏎ sends; a leading ! asks for BUILD)"
-            }
           />
           {Platform.OS !== "web" && screen.tab !== undefined ? (
             // a phone has no Ctrl/Alt+/: the session's terminal by touch

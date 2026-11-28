@@ -18,6 +18,9 @@ const CHAT_KEYS: ReadonlyMap<string, ActionId> = new Map(Object.entries(CHAT_ACT
 /** The actions that mean something in the chat alone. */
 const CHAT_ONLY = new Set<ActionId>(["clipboard.copy", "clipboard.paste"]);
 
+/** The keys of the chat field's open completion (pi-tui's editor's): ↑↓ choose, PgUp/PgDn page, Tab and Enter put in, Esc closes. */
+const COMPLETION_KEYS = new Set(["up", "down", "pageUp", "pageDown", "tab", "enter", "escape"]);
+
 /** The prefix of an override in the client's settings. */
 export const KEY_SETTING = "keys.";
 
@@ -88,7 +91,11 @@ export class Keymap {
         // (taken, and nothing happens: only the editor's exit closes it)
         return (mode.owner === "terminal" && global === "terminal.toggle") || (mode.owner === "prompt" && global === "prompt.edit") ? { kind: "action", action: global } : { kind: "owner" };
       case "chat":
-        return global !== undefined ? { kind: "action", action: global } : chat !== undefined ? { kind: "action", action: chat } : { kind: "owner" };
+        if (mode.completing && key !== undefined && COMPLETION_KEYS.has(key)) {
+          return { kind: "owner" }; // the open completion's: choose, page, put in, close
+        } else {
+          return global !== undefined ? { kind: "action", action: global } : chat !== undefined ? { kind: "action", action: chat } : { kind: "owner" };
+        }
       case "dialog":
       case "panel":
         return global !== undefined && !CHAT_ONLY.has(global) ? { kind: "action", action: global } : { kind: "owner" };

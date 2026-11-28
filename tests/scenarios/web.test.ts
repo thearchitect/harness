@@ -162,8 +162,9 @@ export const scenario = defineScenario({
         const completions = web.page.getByRole("list", { name: "completions" });
         await completions.getByRole("button", { name: "notes/" }).click();
         assert.equal(await field.inputValue(), "see @notes/");
-        await completions.getByRole("button", { name: "notes/plan.md" }).click();
-        assert.equal(await field.inputValue(), "see @notes/plan.md ");
+        // Tab asks again in the directory, as the TUI's editor does: its one file goes in at once
+        await field.press("Tab");
+        await web.page.waitForFunction(() => (document.querySelector('textarea[aria-label="Message"]') as HTMLTextAreaElement | null)?.value === "see @notes/plan.md ");
         await field.fill("");
       },
     },
