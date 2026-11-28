@@ -1,8 +1,8 @@
 // Where everything of a user's harness lives under its home (~/.harness, or $HARNESS_HOME): one map,
 // read by the hub, its agents and the clients.
 //
-//   agent/    what pi reads (PI_CODING_AGENT_DIR): settings.json, auth.json, models.json, mcp*.json,
-//             trust.json, keybindings.json, themes/, extensions/, skills/, subagents/
+//   agent/    the agent library's directory (AGENT_DIR_ENV): settings.json, auth.json, models.json,
+//             mcp*.json, themes/, extensions/, skills/, subagents/
 //   hub/      the hub's: settings.json, defaults.json, workspace.json, devices.json, pairings.json,
 //             config.json, sessions/, attachments/, claude/, uploads/
 //   client/   this machine's clients': remotes.json, window.json, settings.json
@@ -11,9 +11,15 @@
 //
 // Paths are joined with "/" (the hub and its clients that read them run on Unix-like systems).
 
+/**
+ * Where the agent library (pi, named harness by its `piConfig`) finds its directory: the variable it
+ * derives from its name.
+ */
+export const AGENT_DIR_ENV = "HARNESS_CODING_AGENT_DIR";
+
 export type Layout = {
   home: string;
-  /** pi's agent directory (PI_CODING_AGENT_DIR). */
+  /** The agent library's directory (AGENT_DIR_ENV). */
   agent: string;
   hub: string;
   /** The user's UI settings (themes, fonts, the network access). */

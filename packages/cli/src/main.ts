@@ -27,7 +27,7 @@ import { sessionDirectory } from "./args.ts";
 import { HubConnection } from "#client/connection.ts";
 import { wsTransport } from "#client/ws-transport.ts";
 import { readHubConfig } from "#hub/config.ts";
-import { layoutOf } from "#protocol/layout.ts";
+import { AGENT_DIR_ENV, layoutOf } from "#protocol/layout.ts";
 import { errorFields } from "#protocol/log.ts";
 import { harnessHome, ensureHome } from "#hub/home.ts";
 import { LocalHub, quitQuestion, versionProblem } from "#hub/local.ts";
@@ -188,7 +188,7 @@ function refuse(problem: string): never {
 async function runWebApp(): Promise<void> {
   const home = harnessHome();
   await openHome(home);
-  process.env.PI_CODING_AGENT_DIR = layoutOf(home).agent;
+  process.env[AGENT_DIR_ENV] = layoutOf(home).agent;
   const staticDir = appWebDir();
   const browser = process.env.HARNESS_BROWSER ?? manifestBin("browser");
   if (staticDir === undefined) {
@@ -236,9 +236,9 @@ async function runTui(args: string[]): Promise<void> {
   const home = harnessHome();
   await openHome(home);
   const cwd = sessionDirectory(positionals);
-  // pi's theme loader finds custom themes under its agent directory: ~/.harness/agent/themes
+  // the library's theme loader finds custom themes under its directory: ~/.harness/agent/themes
   const agentDir = layoutOf(home).agent;
-  process.env.PI_CODING_AGENT_DIR = agentDir;
+  process.env[AGENT_DIR_ENV] = agentDir;
   const settings = SettingsManager.create(cwd, agentDir);
   const keybindingsFile = join(agentDir, "keybindings.json");
   const keybindings = existsSync(keybindingsFile) ? (JSON.parse(readFileSync(keybindingsFile, "utf8")) as KeybindingsConfig) : {};

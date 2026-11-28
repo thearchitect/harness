@@ -125,6 +125,17 @@ let
       # out of the runtime closure.
       postInstall = ''
         rm -f $out/package.json $out/package-lock.json $out/node_modules/.package-lock.json
+        # pi's way to rename a fork (its docs/cli-integration.md, "Fork and rebrand Pi"): the
+        # library names itself harness, keeps its agent directory in ~/.harness/agent
+        # (HARNESS_CODING_AGENT_DIR) and a project's resources in <project>/.harness/
+        find $out/node_modules -path '*/@earendil-works/pi-coding-agent/package.json' | while read -r manifest; do
+          ${nodejs}/bin/node -e '
+            const fs = require("node:fs");
+            const manifest = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            manifest.piConfig = { name: "harness", configDir: ".harness" };
+            fs.writeFileSync(process.argv[1], JSON.stringify(manifest, null, 2) + "\n");
+          ' "$manifest"
+        done
       ''
       + (
         if stdenv.hostPlatform.isLinux then

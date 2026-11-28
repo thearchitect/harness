@@ -6,6 +6,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
 import { parse } from "yaml";
 import { isNotifyPolicy, type NotifyPolicy, type RunMode, type SubagentEngine } from "#protocol/state.ts";
 
@@ -181,7 +182,7 @@ export function loadRegistry(options: { cwd: string; agentDir: string; projectTr
   const profiles = new Map<string, SubagentProfile>();
   const problems: string[] = [];
   if (options.projectTrusted) {
-    readSource(join(options.cwd, ".harness", "subagents"), "project", profiles, problems);
+    readSource(join(options.cwd, CONFIG_DIR_NAME, "subagents"), "project", profiles, problems);
   } else {
     // an untrusted project's profiles are not read
   }

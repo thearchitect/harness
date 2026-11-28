@@ -9,7 +9,7 @@ import { Socket } from "node:net";
 import { parseArgs } from "node:util";
 import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
 import type { HapEvent } from "#protocol/hap.ts";
-import { layoutOf } from "#protocol/layout.ts";
+import { AGENT_DIR_ENV, layoutOf } from "#protocol/layout.ts";
 import { errorFields } from "#protocol/log.ts";
 import { agentLogger } from "./agent-log.ts";
 import type { HarnessState, SubagentLaunch } from "#protocol/state.ts";
@@ -33,8 +33,8 @@ async function main(): Promise<void> {
   const cwd = values.cwd ?? process.cwd();
   const home = dataDir();
   const layout = layoutOf(home);
-  // pi reads its agent directory (settings, auth, models, MCP servers) from here, extensions included.
-  process.env.PI_CODING_AGENT_DIR = layout.agent;
+  // the library reads its directory (settings, auth, models, MCP servers) from here, extensions included
+  process.env[AGENT_DIR_ENV] = layout.agent;
   process.env.PI_SKIP_VERSION_CHECK = "1";
   process.env.PI_CACHE_RETENTION ??= "long";
   process.chdir(cwd);
