@@ -311,9 +311,41 @@ function Panel({ workbench }: { workbench: Workbench }) {
   );
 }
 
-const STATUS_TONE: Record<StatusLine["level"], Token> = { info: "muted", warning: "warning", error: "error", working: "accent" };
-
+/** Under the field: the session's gate line (madness, simple, the implementer, its id), then where it runs and what it costs. */
 function Footer({ screen }: { screen: Screen }) {
+  const agent = screen.zones.footer.agent;
+  const session = agent?.session;
+  if (agent === undefined || session === undefined) {
+    return null; // a new session's folder, or a session starting: nothing of a session to tell
+  } else {
+    const state = agent.state;
+    return (
+      <View>
+        <T color="dim" lines={1} style={{ paddingHorizontal: 6 }}>
+          {state.variant === "simple" ? <T color="success">simple </T> : null}
+          {"✻ "}
+          {state.madness ? (
+            <T color="error" bold>
+              this is madness
+            </T>
+          ) : (
+            "you shall not pass"
+          )}
+          {state.implementer !== "self" ? (
+            <>
+              {" ✻ "}
+              <T color="accent">{`implementer ${state.implementer}`}</T>
+            </>
+          ) : null}
+          {` ✻ session ${session.sessionId}`}
+        </T>
+        <Place screen={screen} />
+      </View>
+    );
+  }
+}
+
+function Place({ screen }: { screen: Screen }) {
   const session = screen.zones.footer.agent?.session;
   const parts = [
     screen.zones.footer.hub,
@@ -473,9 +505,14 @@ export function Shell(props: {
           </View>
         ) : null}
         <Main screen={screen} workbench={workbench} onLoadOlder={props.onLoadOlder} device={props.device} />
+        {screen.zones.main.kind === "transcript" ? (
+          // a blank line between the transcript and what follows it
+          <View style={{ height: lineHeight(theme.chat) }} />
+        ) : null}
         <View style={{ paddingHorizontal: 8, paddingBottom: 4, gap: 2 }}>
           <EditorZoneView
             scrollOff={workbench.scrollOff().vertical}
+            runMode={screen.agent?.state.mode ?? "plan"}
             zone={screen.zones.editor}
             aboveEditor={screen.zones.aboveEditor}
             text={props.editorText}
@@ -499,11 +536,6 @@ export function Shell(props: {
                   : "Message (⏎ sends; a leading ! asks for BUILD)"
             }
           />
-          {screen.zones.status.map((line, index) => (
-            <T key={index} color={STATUS_TONE[line.level]} lines={1}>
-              {line.text}
-            </T>
-          ))}
           {Platform.OS !== "web" && screen.tab !== undefined ? (
             // a phone has no Ctrl/Alt+/: the session's terminal by touch
             <View style={{ flexDirection: "row" }}>
@@ -511,6 +543,11 @@ export function Shell(props: {
             </View>
           ) : null}
           <Footer screen={screen} />
+          {screen.zones.extensionStatus !== undefined ? (
+            <T color="dim" lines={1} style={{ paddingHorizontal: 6 }}>
+              {screen.zones.extensionStatus}
+            </T>
+          ) : null}
         </View>
         {screen.terminal !== undefined ? (
           // over the main area: 86% of its width, centered, 2 lines from the top, above the footer

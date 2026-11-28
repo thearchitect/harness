@@ -149,7 +149,7 @@ function baseLength(key: string): number {
   return key.endsWith("+") ? 1 : (key.split("+").at(-1)?.length ?? 0);
 }
 
-function statusColor(theme: Theme, line: StatusLine, mode: Screen["zones"]["editor"]): string {
+function statusColor(theme: Theme, line: StatusLine): string {
   switch (line.level) {
     case "error":
       return theme.fg("error", ` ${line.text}`);
@@ -157,8 +157,6 @@ function statusColor(theme: Theme, line: StatusLine, mode: Screen["zones"]["edit
       return theme.fg("warning", ` ${line.text}`);
     case "info":
       return theme.fg("dim", ` ${line.text}`);
-    case "working":
-      return modeColor(mode.kind === "editor" ? mode.mode : "plan", theme.getColorMode(), ` ⠿ ${line.text}`);
     default:
       throw new Error(`unknown status level: ${String(line.level satisfies never)}`);
   }
@@ -260,11 +258,15 @@ export class App {
   private readonly subagentHeading = new Lines();
   private readonly mainArea = new MainSlot();
   private readonly aboveEditor = new Container();
+  /** The blank line after the transcript, the queue, the run going on. */
   private readonly aboveLines = new Lines();
   private readonly searchBox: SearchBox;
+  /** The search's count, the window's own lines, the extensions' widgets next to the field. */
+  private readonly nearEditor = new Lines();
   private readonly editorZone = new Container();
-  private readonly status = new Lines();
   private readonly footer: Footer;
+  /** The extensions' statuses, last under the footer. */
+  private readonly extensionStatus = new Lines();
   /** The active tab's editor: each tab has its own (its cursor, undo, history, pasted blocks). */
   private editor: Editor;
   private readonly editors = new Map<string, Editor>();
@@ -332,6 +334,7 @@ export class App {
     );
     this.mainArea.show(this.transcript);
     this.aboveEditor.addChild(this.aboveLines);
+    this.aboveEditor.addChild(this.nearEditor);
     this.editorZone.addChild(this.editor);
 
     this.transcriptScroll = new MainScroll(this.mainArea, () => {
@@ -349,8 +352,8 @@ export class App {
       { component: this.transcriptScroll, basis: 0, grow: 1, minSize: 3 },
       { component: this.aboveEditor, basis: "auto" },
       { component: this.editorZone, basis: "auto", shrink: 1, minSize: 3 },
-      { component: this.status, basis: "auto" },
       { component: this.footer, basis: "auto" },
+      { component: this.extensionStatus, basis: "auto" },
     ]);
     const left = (viewport: { width: number }): boolean => viewport.width >= LEFT_STRIP_MIN;
     this.tui.setLayoutRoot(
@@ -594,7 +597,7 @@ export class App {
     this.drawMain(screen);
     this.drawAboveEditor(screen);
     this.drawEditorZone(screen.zones.editor);
-    this.status.lines = screen.zones.status.map((line) => statusColor(theme, line, screen.zones.editor));
+    this.extensionStatus.lines = screen.zones.extensionStatus !== undefined ? [theme.fg("dim", ` ${screen.zones.extensionStatus}`)] : [];
     this.drawOverlays(screen);
     this.updateProgramStatus(screen);
     this.tui.requestRender();
@@ -768,18 +771,26 @@ export class App {
   private drawAboveEditor(screen: Screen): void {
     const theme = getTheme();
     const above = screen.zones.aboveEditor;
+    const mode = screen.agent?.state.mode ?? "plan";
     this.aboveLines.lines = [
+      // a blank line between the transcript and what follows it
+      ...(screen.zones.main.kind === "transcript" ? [""] : []),
       ...above.queue.map((entry) => theme.fg("dim", ` ⤷ ${entry.kind === "steer" ? "steer" : "next"}: ${entry.text}`)),
-      ...above.widgets,
+      ...(above.running !== undefined ? [modeColor(mode, theme.getColorMode(), ` ⠿ ${above.running}`)] : []),
+    ];
+    this.nearEditor.lines = [
       ...(above.search !== undefined
         ? [theme.fg("dim", ` search: ${above.search.matches.length === 0 ? "no match" : `${above.search.index + 1}/${above.search.matches.length}`} · Enter older · Esc close`)]
         : []),
+      ...above.status.map((line) => statusColor(theme, line)),
+      ...above.widgets,
     ];
     const searching = above.search !== undefined;
     const shown = this.aboveEditor.children.includes(this.searchBox);
     if (searching && !shown) {
       this.searchBox.setValue(above.search?.query ?? "");
-      this.aboveEditor.addChild(this.searchBox);
+      this.aboveEditor.children.splice(1, 0, this.searchBox);
+      this.aboveEditor.invalidate();
       this.tui.setFocus(this.searchBox);
     } else if (!searching && shown) {
       this.aboveEditor.removeChild(this.searchBox);
@@ -915,7 +926,7 @@ export class App {
     const left = columns >= LEFT_STRIP_MIN ? LEFT_WIDTH + 1 : 0;
     const main = columns - left;
     const width = Math.max(10, Math.floor(main * 0.86));
-    const below = this.footer.render(columns).length;
+    const below = this.footer.render(columns).length + this.extensionStatus.render(columns).length;
     return { col: left + Math.floor((main - width) / 2), row: 2, width, height: Math.max(4, this.tui.terminal.rows - 2 - below) };
   }
 

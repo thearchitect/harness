@@ -6,6 +6,7 @@
 import type { BridgedComponent, HapRecord, SessionView, SnapshotData } from "#protocol/hap.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import { initialHarnessState, type HarnessState } from "#protocol/state.ts";
+import { parse as parsePartialJson } from "partial-json";
 
 /** A pi message as the stream carries it (pi-ai's message shapes). */
 export type Message = { role: string; [key: string]: unknown };
@@ -327,6 +328,16 @@ export class AgentModel {
 
 type Delta = { type: string; contentIndex?: number; delta?: string; id?: string; toolName?: string };
 
+/** A tool call's arguments from the JSON written so far; the last ones that parsed while it cannot be read yet. */
+function partialArguments(partialJson: string, before: unknown): unknown {
+  try {
+    const parsed: unknown = parsePartialJson(partialJson);
+    return parsed !== null && typeof parsed === "object" ? parsed : (before ?? {});
+  } catch {
+    return before ?? {}; // not readable yet (a key half written): the arguments as they were
+  }
+}
+
 /** Applies one streaming delta (pi's JSON form) to a copy of the streamed assistant message. */
 function applyDelta(message: Message, delta: Delta | undefined): Message {
   if (delta === undefined || delta.contentIndex === undefined) {
@@ -351,9 +362,12 @@ function applyDelta(message: Message, delta: Delta | undefined): Message {
       case "toolcall_start":
         content[index] = { type: "toolCall", id: delta.id, name: delta.toolName, arguments: {}, partialJson: "" };
         break;
-      case "toolcall_delta":
-        content[index] = { ...(block ?? { type: "toolCall" }), partialJson: `${String(block?.partialJson ?? "")}${delta.delta ?? ""}` };
+      case "toolcall_delta": {
+        // the arguments so far, as the model writes them (pi-ai reads partial JSON the same way): a call shows them while it is written
+        const partialJson = `${String(block?.partialJson ?? "")}${delta.delta ?? ""}`;
+        content[index] = { ...(block ?? { type: "toolCall" }), partialJson, arguments: partialArguments(partialJson, block?.arguments) };
         break;
+      }
       default:
         break; // ends of blocks: the message_end carries the final form
     }

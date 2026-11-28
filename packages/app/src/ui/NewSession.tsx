@@ -4,7 +4,7 @@
 // Enter starts the session, Esc cancels. A tap or click chooses a row; a tap on `›` opens it; the
 // ← button goes up. On a phone the filter is a visible field (the system keyboard opens on a tap).
 
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 import { Platform, Pressable, ScrollView, TextInput, View } from "react-native";
 import type { NewSession, NewSessionKey } from "#client/workbench/new-session.ts";
 import { fontOf, useTheme } from "../theme/theme.tsx";
@@ -24,9 +24,12 @@ const KEYS: Record<string, NewSessionKey> = {
   Backspace: "backspace",
 };
 
-/** The browser's keys go to the choice while it is shown (no field to focus). */
+/**
+ * The browser's keys go to the choice while it is shown (no field to focus): taken from before the
+ * choice is painted, so a key typed the moment it shows is not lost.
+ */
 function useKeys(choice: NewSession): void {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (Platform.OS !== "web") {
       return undefined; // a phone types into the filter field
     } else {

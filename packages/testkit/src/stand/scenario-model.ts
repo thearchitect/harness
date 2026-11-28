@@ -72,7 +72,13 @@ export default function scenarioModel(pi: ExtensionAPI): void {
 
   const modelsPath = process.env.HARNESS_TEST_MODELS;
   const extra = modelsPath !== undefined && modelsPath !== "" && existsSync(modelsPath) ? (JSON.parse(readFileSync(modelsPath, "utf8")) as string[]) : [];
-  const faux = fauxProvider({ provider: SCENARIO_PROVIDER, models: [{ id: SCENARIO_MODEL }, ...extra.map((id) => ({ id, reasoning: true }))] });
+  // a stand's model writes as fast as asked: at once by default, slowly for a test that watches a turn being written
+  const tokensPerSecond = Number(process.env.HARNESS_TEST_TOKENS_PER_SECOND ?? "");
+  const faux = fauxProvider({
+    provider: SCENARIO_PROVIDER,
+    models: [{ id: SCENARIO_MODEL }, ...extra.map((id) => ({ id, reasoning: true }))],
+    ...(Number.isFinite(tokensPerSecond) && tokensPerSecond > 0 ? { tokensPerSecond, tokenSize: { min: 1, max: 2 } } : {}),
+  });
   faux.setResponses(
     Array.from({ length: 1000 }, () => async (context: unknown) => {
       if (requestsPath !== undefined && requestsPath !== "") {

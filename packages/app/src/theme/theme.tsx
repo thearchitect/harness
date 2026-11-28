@@ -43,7 +43,16 @@ export function lineHeight(zone: FontZone): number {
 
 /** A zone's text style. */
 export function fontOf(zone: FontZone): { fontFamily: string; fontSize: number; lineHeight: number } {
-  return { fontFamily: FONT_FAMILIES[zone.family], fontSize: zone.size, lineHeight: lineHeight(zone) };
+  return { fontFamily: Platform.OS === "web" ? withFallback(zone.family) : FONT_FAMILIES[zone.family], fontSize: zone.size, lineHeight: lineHeight(zone) };
+}
+
+/**
+ * A page's font stack: the family chosen, then the other bundled ones for the glyphs it lacks
+ * (JetBrains Mono has no ✻, Iosevka Term has), then the system's.
+ */
+function withFallback(family: FontFamily): string {
+  const bundled = (["jetbrains-mono", "iosevka-term", "terminus"] as const).filter((other) => other !== family).map((other) => `"${FONT_FAMILIES[other]}"`);
+  return family === "system" ? FONT_FAMILIES.system : [`"${FONT_FAMILIES[family]}"`, ...bundled, FONT_FAMILIES.system].join(", ");
 }
 
 /** The width of a character of a zone's font (the app turns the workbench's columns into pixels with it). */

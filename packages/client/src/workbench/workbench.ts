@@ -83,7 +83,21 @@ export type OverlayKind = "panel" | "tabs";
  */
 export type HubRow = { name: string; label: string; glyph: "⊘" | "◆" | "●" | "" };
 
-export type StatusLine = { level: "info" | "warning" | "error" | "working"; text: string };
+export type StatusLine = { level: "info" | "warning" | "error"; text: string };
+
+/** The run going on, by the mode it runs in. */
+export function runningLabel(mode: RunMode): string {
+  switch (mode) {
+    case "plan":
+      return "planning…";
+    case "build":
+      return "building…";
+    case "simple":
+      return "working…";
+    default:
+      throw new Error(`unknown mode: ${String(mode satisfies never)}`);
+  }
+}
 
 /** The line above a subagent's transcript: its profile, state, engine, model, cost. */
 export function subagentHeading(main: Extract<MainZone, { kind: "subagent" }>): string {
@@ -132,10 +146,16 @@ export type EditorZone =
 /** The zones of the main area (top to bottom) and what lies over the screen — the same in every UI. */
 export type Zones = {
   main: MainZone;
-  aboveEditor: { queue: { kind: "steer" | "next"; text: string }[]; widgets: string[]; search: Search | undefined };
+  /**
+   * Between the transcript and the field, top to bottom: the queued messages, the run going on
+   * (`planning…`, `building…`, `working…`), the search, the window's own lines (fresh notices,
+   * a session starting or unavailable, sessions waiting), the extensions' widgets next to the field.
+   */
+  aboveEditor: { queue: { kind: "steer" | "next"; text: string }[]; running: string | undefined; search: Search | undefined; status: StatusLine[]; widgets: string[] };
   editor: EditorZone;
-  status: StatusLine[];
+  /** Under the field: the session's gate line and its place, model and cost (the footer), then the extensions' statuses. */
   footer: { hub: string; agent: AgentModel | undefined };
+  extensionStatus: string | undefined;
   overlays: OverlayKind[];
   /** An extension's overlay component drawn in the agent, over the screen. */
   componentOverlay: BridgedComponent | undefined;
@@ -768,12 +788,14 @@ export class Workbench {
         main,
         aboveEditor: {
           queue: [...(queue?.steering ?? []).map((text) => ({ kind: "steer" as const, text })), ...(queue?.followUp ?? []).map((text) => ({ kind: "next" as const, text }))],
-          widgets: Object.values(agent?.widgets ?? {}).flat(),
+          running: agent?.running === true ? runningLabel(agent.state.mode) : undefined,
           search: this.search(agent),
+          status: this.statusLines(this.tabs(), tab, agent),
+          widgets: Object.values(agent?.widgets ?? {}).flat(),
         },
         editor: editorZone,
-        status: this.statusLines(this.tabs(), tab, agent),
         footer: { hub: tab?.hub ?? "", agent },
+        extensionStatus: Object.values(agent?.status ?? {}).length > 0 ? Object.values(agent?.status ?? {}).join(" · ") : undefined,
         overlays: this.overlays.filter((overlay) => (overlay === "tabs" ? width < LEFT_STRIP_MIN : true)),
         componentOverlay,
       },
@@ -1097,17 +1119,6 @@ export class Workbench {
       lines.push({ level: notice.level, text: notice.message.split("\n")[0] ?? "" });
     } else {
       // no recent notice
-    }
-    const statuses = Object.values(agent?.status ?? {});
-    if (statuses.length > 0) {
-      lines.push({ level: "info", text: statuses.join(" · ") });
-    } else {
-      // no extension statuses
-    }
-    if (agent?.running === true) {
-      lines.push({ level: "working", text: "working… (Esc to stop)" });
-    } else {
-      // idle
     }
     if (tab?.unavailable !== undefined) {
       lines.push({ level: "warning", text: `⊘ ${tab.unavailable}` });

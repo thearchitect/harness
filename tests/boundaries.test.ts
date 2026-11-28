@@ -23,7 +23,7 @@ const ALLOWED: Record<Package, readonly Package[]> = {
 };
 
 /** npm packages the isomorphic packages may use (pure JS: the app bundles them too). */
-const ISOMORPHIC_NPM = ["typebox", "@xterm/headless"];
+const ISOMORPHIC_NPM = ["typebox", "@xterm/headless", "partial-json"];
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true, recursive: true })

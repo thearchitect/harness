@@ -1,5 +1,5 @@
-// The footer of the active session: where it runs, its model and thinking, how full its context is,
-// what it cost; then the gate line (madness, simple) and the session id.
+// The footer of the active session: the gate line (madness, simple, the implementer) with the
+// session id first; then where it runs, its model and thinking, how full its context is, what it cost.
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, type Component } from "@earendil-works/pi-tui";
@@ -48,7 +48,7 @@ export class Footer implements Component {
       const gate = state.madness ? theme.fg("error", theme.bold("this is madness")) : theme.fg("dim", "you shall not pass");
       const implementer = state.implementer !== "self" ? ` ${theme.fg("dim", "✻")} ${theme.fg("accent", `implementer ${state.implementer}`)}` : "";
       const second = truncateToWidth(` ${simple}${theme.fg("dim", "✻")} ${gate}${implementer} ${theme.fg("dim", `✻ session ${session.sessionId}`)}`, width);
-      return [first, second];
+      return [second, first];
     }
   }
 }

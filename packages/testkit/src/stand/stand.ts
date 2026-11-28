@@ -73,6 +73,8 @@ export type StandOptions = {
   claudeCommand?: string;
   /** The agents' mcp.json configures the test MCP server `probe` (fakes/mcp-server.ts). */
   mcpProbe?: boolean;
+  /** The scripted model writes this many tokens a second (a turn watched while it is written); at once by default. */
+  tokensPerSecond?: number;
 };
 
 export async function createStand(options: StandOptions = {}): Promise<Stand> {
@@ -123,7 +125,7 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
 /** How long a stand's root is (`<tmpdir>/hs-…-XXXXXX`) where the temporary directory is short enough. */
 export const STAND_ROOT_WIDTH = 24;
 
-export function createStandHome(options: Pick<StandOptions, "server" | "claudeCommand" | "mcpProbe"> = {}): StandHome {
+export function createStandHome(options: Pick<StandOptions, "server" | "claudeCommand" | "mcpProbe" | "tokensPerSecond"> = {}): StandHome {
   // short: unix socket paths are limited to about 100 bytes; and of one width wherever the temporary
   // directory is (/tmp, a build's /build): screens show the project's path, and compare between machines
   const root = mkdtempSync(join(tmpdir(), `hs-${"-".repeat(Math.max(0, STAND_ROOT_WIDTH - tmpdir().length - 10))}`));
@@ -176,6 +178,7 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
       HARNESS_TEST_SCENARIO: scenarioPath,
       HARNESS_TEST_REQUESTS: requestsPath,
       HARNESS_TEST_MODELS: modelsPath,
+      ...(options.tokensPerSecond !== undefined ? { HARNESS_TEST_TOKENS_PER_SECOND: String(options.tokensPerSecond) } : {}),
       HARNESS_CLAUDE: options.claudeCommand ?? claudeCommand,
       HARNESS_FAKE_CLAUDE_SCRIPT: claudeScript,
       HARNESS_FAKE_CLAUDE_LOG: claudeLog,

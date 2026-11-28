@@ -293,7 +293,9 @@ function WorkbenchApp() {
       items: (screen?.items ?? []).map((item) => ({ label: item.label, glyph: item.glyph, kind: item.kind })),
       editor: screen?.zones.editor.kind ?? "none",
       overlays: screen?.zones.overlays ?? [],
-      status: (screen?.zones.status ?? []).map((line) => line.text),
+      status: (screen?.zones.aboveEditor.status ?? []).map((line) => line.text),
+      running: screen?.zones.aboveEditor.running,
+      extensionStatus: screen?.zones.extensionStatus,
     });
   }, [screen]);
 

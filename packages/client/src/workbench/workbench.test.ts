@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { AgentSummary } from "#protocol/hub.ts";
-import { glyphOf } from "./workbench.ts";
+import { glyphOf, runningLabel } from "./workbench.ts";
+
+describe("the run going on, over the field", () => {
+  test("named by the mode it runs in, without a hint", () => {
+    assert.deepEqual([runningLabel("plan"), runningLabel("build"), runningLabel("simple")], ["planning…", "building…", "working…"]);
+  });
+});
 
 const base: AgentSummary = { status: "idle", mode: "plan", title: "t", waiting: 0, tasks: { running: 0, failed: 0 }, lastActivity: 100, costUsd: 0 };
 

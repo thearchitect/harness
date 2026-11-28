@@ -46,6 +46,24 @@ describe("the agent model", () => {
     assert.equal(model.items.length, 1);
   });
 
+  test("a tool call's arguments grow while the model writes them, a half-written key keeping the ones before", () => {
+    const model = new AgentModel("a1");
+    model.loadSnapshot(snapshot([]));
+    model.apply({ type: "message_start", message: { role: "assistant", content: [] } });
+    model.apply({ type: "message_update", assistantMessageEvent: { type: "toolcall_start", contentIndex: 0, id: "c1", toolName: "bash" } });
+    const args = (): unknown => (model.streaming?.content as { arguments?: unknown }[] | undefined)?.[0]?.arguments;
+    assert.deepEqual(args(), {});
+    for (const [delta, expected] of [
+      ['{"comm', {}],
+      ['and":"ls -l', { command: "ls -l" }],
+      [' /tmp","tim', { command: "ls -l /tmp" }],
+      ['eout":30}', { command: "ls -l /tmp", timeout: 30 }],
+    ] as const) {
+      model.apply({ type: "message_update", assistantMessageEvent: { type: "toolcall_delta", contentIndex: 0, delta } });
+      assert.deepEqual(args(), expected, delta);
+    }
+  });
+
   test("interactions open and close; statuses and notices follow harness_ui", () => {
     const model = new AgentModel("a1");
     model.loadSnapshot(snapshot([]));

@@ -3,8 +3,10 @@
 
 import { useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { keepScrollOff } from "./web-events";
-import { Pressable, TextInput, View, type TextInputKeyPressEvent } from "react-native";
-import { pickerHints, type EditorZone as Zone, type KeyHint, type Picker, type Zones } from "#client/workbench/workbench.ts";
+import { Pressable, Text, TextInput, View, type TextInputKeyPressEvent } from "react-native";
+import { pickerHints, type EditorZone as Zone, type KeyHint, type Picker, type StatusLine, type Zones } from "#client/workbench/workbench.ts";
+import type { RunMode } from "#protocol/state.ts";
+import type { Token } from "../theme/theme.tsx";
 import type { BridgedComponent } from "#protocol/hap.ts";
 import { MODE_COLOR_HEX } from "#protocol/modes.ts";
 import { fontOf, useTheme } from "../theme/theme.tsx";
@@ -186,6 +188,8 @@ function Editor(props: {
   );
 }
 
+const STATUS_TONE: Record<StatusLine["level"], Token> = { info: "muted", warning: "warning", error: "error" };
+
 export function EditorZoneView(props: {
   zone: Zone;
   aboveEditor: Zones["aboveEditor"];
@@ -205,12 +209,25 @@ export function EditorZoneView(props: {
   device: DeviceActions;
   /** Lines kept above and below the message's cursor (`ui.scrollOff.vertical`). */
   scrollOff: number;
+  /** The mode the session runs in: the color of the run going on. */
+  runMode: RunMode;
 }) {
   const zone = props.zone;
+  const theme = useTheme();
   return (
     <View style={{ gap: 4 }}>
       {props.aboveEditor.queue.map((queued, index) => (
         <T key={index} color="dim" lines={1}>{`${queued.kind === "steer" ? "steer" : "next"} › ${queued.text}`}</T>
+      ))}
+      {props.aboveEditor.running !== undefined ? (
+        <Text style={[fontOf(theme.chat), { color: MODE_COLOR_HEX[props.runMode] }]} numberOfLines={1}>
+          {`⠿ ${props.aboveEditor.running}`}
+        </Text>
+      ) : null}
+      {props.aboveEditor.status.map((line, index) => (
+        <T key={`s${index}`} color={STATUS_TONE[line.level]} lines={1}>
+          {line.text}
+        </T>
       ))}
       {props.aboveEditor.widgets.map((line, index) => (
         <T key={`w${index}`} color="muted" lines={1}>

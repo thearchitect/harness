@@ -480,7 +480,20 @@ export function Transcript({
   const [following, setFollowing] = useState(anchor === undefined || anchor === "follow");
   const known = useRef(new Map<string, Row>());
   const settled = useMemo(() => rowsOf(agent, known.current), [agent, agent.items, agent.tools.size, agent.running]);
-  const rows = useMemo<Row[]>(() => (agent.streaming !== undefined ? [...settled, { kind: "streaming", key: "streaming", message: agent.streaming }] : settled), [settled, agent.streaming]);
+  // the message being written, and its calls with their arguments so far
+  const rows = useMemo<Row[]>(
+    () =>
+      agent.streaming !== undefined
+        ? [
+            ...settled,
+            { kind: "streaming", key: "streaming", message: agent.streaming },
+            ...blocksOf(agent.streaming.content)
+              .filter((block) => block.type === "toolCall")
+              .map((call): Row => ({ kind: "tool", key: `streaming:${String(call.id)}`, call, result: undefined, live: agent.tools.get(String(call.id)) })),
+          ]
+        : settled,
+    [settled, agent.streaming],
+  );
   const top = useRef<string | undefined>(undefined);
   const restoring = useRef(anchor !== undefined && anchor !== "follow" ? anchor.key : undefined);
   const onViewable = useRef(({ viewableItems }: { viewableItems: { key: string }[] }) => {

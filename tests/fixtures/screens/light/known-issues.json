@@ -20,7 +20,6 @@
   "new-session.desktop.web: contrast: 4.32 < 4.5 for \"+ add\" (rgb(103, 113, 118) on rgb(239, 238, 238))",
   "new-session.desktop.web: contrast: 4.38 < 4.5 for \"› new session\" (rgb(116, 89, 180) on rgb(223, 231, 236))",
   "new-session.phone.web: contrast: 2.81 < 4.5 for \"type to filter\" (rgb(135, 144, 149) on rgb(239, 238, 238))",
-  "new-session.phone.web: contrast: 4.32 < 4.5 for \"mc: 00.0x (00%) · idle\" (rgb(103, 113, 118) on rgb(239, 238, 238))",
   "new-session.phone.web: contrast: 4.38 < 4.5 for \"folder ⇒\" (rgb(116, 89, 180) on rgb(223, 231, 236))",
   "new-session.tablet.web: contrast: 2.01 < 4.5 for \"run a command and answer\" (rgb(255, 139, 61) on rgb(239, 238, 238))",
   "new-session.tablet.web: contrast: 2.81 < 4.5 for \"type to filter\" (rgb(135, 144, 149) on rgb(239, 238, 238))",

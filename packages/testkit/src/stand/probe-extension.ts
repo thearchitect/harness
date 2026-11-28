@@ -38,6 +38,13 @@ export default function probeExtension(pi: ExtensionAPI): void {
       },
     },
   });
+  pi.registerCommand("probe-widget", {
+    description: "Sets a widget over the editor and a status (testkit)",
+    handler: async (args, ctx) => {
+      ctx.ui.setWidget("probe", [`probe widget ${args.trim()}`]);
+      ctx.ui.setStatus("probe", `probe status ${args.trim()}`);
+    },
+  });
   pi.registerCommand("probe-component", {
     description: "Opens a test component (testkit)",
     handler: async (args, ctx) => {
