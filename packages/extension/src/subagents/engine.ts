@@ -56,4 +56,6 @@ export interface SubagentSession {
 
 export interface SubagentEngine {
   start(start: SubagentStart): Promise<SubagentSession>;
+  /** Ends the engine's processes that would outlive the agent (the agent's session ends). */
+  closeAll(): Promise<void>;
 }

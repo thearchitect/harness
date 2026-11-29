@@ -44,12 +44,24 @@ an invitation.
   editor steers it.
 - **claude**: the user's own Claude Code (`claude` on PATH, logged in with a Claude subscription,
   at least the version in `engines/claude/launch.ts`), run headless. Its file changes pass
-  harness's authorization; harness's tools reach it over MCP as `mcp__harness__<name>` (all the
+  harness's authorization: a PreToolUse hook on `Edit|Write|MultiEdit|NotebookEdit` through the
+  bridge, whose failure blocks the change (`onFailure: "block"`); its other tools run as Claude's
+  permission rules say, an `ask` rule answered by harness's permission tool. `AskUserQuestion` and
+  `EnterPlanMode` are not Claude's (`--disallowedTools`): the mode is harness's, and questions to the
+  operator go through the calling model. Harness's tools reach it over MCP as `mcp__harness__<name>` (all the
   profile allows that tools may call — not `codemode`, `lsp_refactor` or `ask_user`, which only
   harness's own models call — except `read`, `edit` and `write`, which Claude has natively; the tools
   of harness's MCP servers as `mcp__harness__mcp__<server>__<tool>`); a wait for its limit asks the operator (wait, stop and continue
   in harness, stop the run); its background commands are tasks of the session. No API key or secret
   of the session reaches it.
+
+  A Claude session has one process: a call that continues it while the process still waits for
+  its background commands is taken by that process (in the same mode; another mode ends it and
+  starts Claude anew with `--resume`). A message the operator sends it while it works is taken
+  within its turn. No Claude outlives its session: when the session ends, every Claude of it ends
+  (stdin closed, SIGTERM to its process group, SIGKILL after 5 s), background ones too — they are
+  reported stopped when the session opens again — and one left by an agent that exits however it
+  exits is killed with it.
 
   Its system prompt is appended to Claude Code's own and assembled from the same parts as harness's
   (`claudeSystemPrompt` in `core/prompt.ts`, the `claude` block of `core/prompt.yaml`): the role,
@@ -78,5 +90,6 @@ most 256 KB). The first message of a session carries the plan whole after the in
 changes as a diff (`<plan-update>`) when it changed. The call's row shows the plan's path and, expanded,
 the plan; the handover block and the subagent's row name it. `continue` resumes the profile's last
 session, `session` a named one. A background call returns at once; its handover block arrives as a
-message by the profile's `notify`, and it outlives the caller's agent: when the session opens
-again, a finished one reports, a running one is followed again. `/-` stops a running call.
+message by the profile's `notify`; a background `harness` subagent outlives the caller's agent:
+when the session opens again, a finished one reports, a running one is followed again. `/-` stops
+a running call.

@@ -8,7 +8,8 @@ import type { ClaudeHookInput } from "#protocol/claude.ts";
 import type { Authorize } from "../../../core/authorize.ts";
 import type { Decision } from "./bridge.ts";
 
-const FILE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+/** Claude's tools that change files: the hook's matcher, the gate's. */
+export const FILE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 const DETAIL_LINES = 40;
 
 /** What the operator sees of a change: the path and a diff of the strings Claude replaces or writes. */

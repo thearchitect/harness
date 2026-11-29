@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +7,7 @@ import { Bridge } from "./bridge.ts";
 import { test } from "node:test";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { ChangeAuthorization, ChangeRequest } from "../../../core/authorize.ts";
-import { BILLING_VARIABLES, claudeArgs, claudeEnv, compareVersions, modelFlags } from "./launch.ts";
+import { BILLING_VARIABLES, claudeArgs, claudeEnv, compareVersions, modelFlags, preflight } from "./launch.ts";
 import { changeLines, decide } from "./policy.ts";
 import { ClaudeStream } from "./stream.ts";
 
@@ -92,13 +92,49 @@ test("the command line: stream-json both ways, harness's hook and MCP bridge onl
   assert.equal(flag("--permission-prompt-tool"), "mcp__harness__permission");
   assert.ok(args.includes("--strict-mcp-config"));
   assert.equal(flag("--session-id"), "11111111-1111-1111-1111-111111111111");
-  const settings = JSON.parse(flag("--settings") ?? "{}") as { hooks: { PreToolUse: { hooks: { command: string; timeout: number }[] }[] } };
+  assert.equal(flag("--disallowedTools"), "AskUserQuestion,EnterPlanMode", "the mode and the questions are harness's");
+  const settings = JSON.parse(flag("--settings") ?? "{}") as {
+    hooks: { PreToolUse: { matcher: string; hooks: { command: string; timeout: number; onFailure: string }[] }[] };
+    pluginConfigs: Record<string, { options: { instructionFiles: string } }>;
+    autoMemoryEnabled: boolean;
+  };
+  assert.equal(settings.pluginConfigs["cc-plugin-agents-md@builtin"]?.options.instructionFiles, "managed-only", "no instruction files of Claude's own");
+  assert.equal(settings.autoMemoryEnabled, false, "no memory of Claude's own");
+  assert.equal(settings.hooks.PreToolUse.length, 1);
+  assert.equal(settings.hooks.PreToolUse[0]?.matcher, "Edit|Write|MultiEdit|NotebookEdit", "the hook runs for the file tools only");
   assert.equal(settings.hooks.PreToolUse[0]?.hooks[0]?.command, "/bin/node '/x/claude bridge.ts' hook");
   assert.equal(settings.hooks.PreToolUse[0]?.hooks[0]?.timeout, 2_592_000);
+  assert.equal(settings.hooks.PreToolUse[0]?.hooks[0]?.onFailure, "block", "a failed hook blocks the change");
   const mcp = JSON.parse(flag("--mcp-config") ?? "{}") as { mcpServers: Record<string, { command: string; args: string[] }> };
   assert.deepEqual(Object.keys(mcp.mcpServers), ["harness"]);
   assert.deepEqual(mcp.mcpServers.harness?.args, ["/x/claude bridge.ts", "mcp"]);
   assert.ok(claudeArgs({ sessionId: "s", resume: true, model: undefined, bridge: ["b"], workspace: "/w", systemPrompt: "" }).includes("--resume"));
+});
+
+test("the checks before a start: kept for the same executable, asked again after an update; a failure is asked again", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "preflight-"));
+  const claude = join(dir, "claude");
+  const calls = join(dir, "calls");
+  const script = (auth: string): void => {
+    writeFileSync(claude, `#!/bin/sh\necho "$@" >> ${calls}\nif [ "$1" = --version ]; then echo '2.1.303 (Claude Code)'; else echo '${auth}'; fi\n`);
+    chmodSync(claude, 0o755);
+  };
+  const count = (): number => readFileSync(calls, "utf8").split("\n").filter((line) => line !== "").length;
+  const env = { PATH: `${dir}:/usr/bin:/bin` };
+
+  script(JSON.stringify({ loggedIn: false }));
+  assert.equal((await preflight("claude", env)).ok, false);
+  script(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty" }));
+  utimesSync(claude, new Date(1_000_000), new Date(1_000_000));
+  assert.deepEqual(await preflight("claude", env), { ok: true, version: "2.1.303 (Claude Code)" });
+  const checked = count();
+  assert.equal(checked, 4, "the failure was asked again");
+  assert.equal((await preflight("claude", env)).ok, true);
+  assert.equal(count(), checked, "kept: no process");
+  utimesSync(claude, new Date(2_000_000), new Date(2_000_000));
+  assert.equal((await preflight("claude", env)).ok, true);
+  assert.equal(count(), checked + 2, "another executable: asked again");
+  assert.match((await preflight("no-such-claude", env)).ok ? "" : "not installed", /not installed/);
 });
 
 test("Claude's environment: no API billing variables, the bridge's address, the retry watchdog", () => {
@@ -135,7 +171,7 @@ test("the bridge: a private socket, its token only; the hook's decision; MCP wit
   const bridge = await Bridge.open(mkdtempSync(join(tmpdir(), "bridge-")), {
     decide: async (input) => (input.tool_name === "Write" ? { behavior: "deny", reason: "not now" } : { behavior: "allow" }),
     tools: () => [{ name: "bash", description: "run", inputSchema: { type: "object" } }],
-    callTool: async (name) => ({ text: `ran ${name}`, isError: false }),
+    callTool: async (name) => ({ content: [{ type: "text", text: `ran ${name}` }], isError: false }),
   });
   try {
     assert.equal(statSync(join(bridge.socket, "..")).mode & 0o777, 0o700);

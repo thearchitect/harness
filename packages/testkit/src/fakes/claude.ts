@@ -1,24 +1,30 @@
 // A fake `claude` for tests of the claude engine: the same command line, stream-json in and out,
 // the PreToolUse hook and the MCP server from its flags, control requests (interrupt, stop_task).
 // Its behavior is a script (HARNESS_FAKE_CLAUDE_SCRIPT: a JSON array of runs, one per message it
-// receives; each run an array of steps). Every start is logged to HARNESS_FAKE_CLAUDE_LOG (argv and
-// environment) for invariants, every message it receives to `${log}.inputs`.
+// receives; each run an array of steps). Every start is logged to HARNESS_FAKE_CLAUDE_LOG (argv,
+// environment, pid) for invariants, every message it receives to `${log}.inputs`, its end by a
+// signal to `${log}.exits`. As the real one (checked against Claude Code 2.1.303): a message that
+// comes while a run plays is taken within that run (its final text answers it, one result); the
+// PreToolUse hook runs for the tools its matcher names, and its failure blocks the tool with
+// `onFailure: "block"`.
 //
 // Steps: { text } · { edit: { file_path, old_string?, new_string?, content? } } (asks the hook,
 // writes when allowed) · { mcp: { name, arguments } } (calls harness's MCP tool) · { limit: true }
-// (waits for its limit until interrupted) · { task: { id, command } } (a background task until
-// stopped) · { sleep: ms } · { raw: [lines] } (stream-json lines as they are: thinking, partial
-// messages, a Task with its subagent's steps; session_id is filled in).
+// (waits for its limit until interrupted; `{ until: path }`: or until that file exists, then goes
+// on) · { task: { id, command } } (a background task until stopped) · { awaitInput: true } (waits
+// for a message within the run) · { sleep: ms } · { raw: [lines] } (stream-json lines as they are:
+// thinking, partial messages, a Task with its subagent's steps; session_id is filled in).
 
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 
 type Step =
   | { text: string }
   | { edit: { file_path: string; old_string?: string; new_string?: string; content?: string } }
   | { mcp: { name: string; arguments: Record<string, unknown> } }
-  | { limit: true }
+  | { limit: true | { until: string } }
   | { task: { id: string; command: string } }
+  | { awaitInput: true }
   | { raw: Record<string, unknown>[] }
   | { sleep: number };
 
@@ -33,7 +39,7 @@ function out(message: object): void {
 }
 
 /** How this Claude Code presents itself: `${script}.state` (JSON) changes it between tests. */
-type FakeState = { version?: string; auth?: "ok" | "out"; keySource?: string };
+type FakeState = { version?: string; auth?: "ok" | "out"; keySource?: string; /** "ignore": no answer to an interrupt (only signals end it). */ interrupt?: "ignore" };
 const state = ((): FakeState => {
   try {
     return JSON.parse(readFileSync(`${process.env.HARNESS_FAKE_CLAUDE_SCRIPT}.state`, "utf8")) as FakeState;
@@ -57,30 +63,60 @@ if (argv[0] === "--version") {
 
 const log = process.env.HARNESS_FAKE_CLAUDE_LOG;
 if (log !== undefined) {
-  appendFileSync(log, `${JSON.stringify({ argv, env: process.env })}\n`);
+  appendFileSync(log, `${JSON.stringify({ argv, env: process.env, pid: process.pid })}\n`);
 } else {
   // not logged
 }
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
+  process.on(signal, () => {
+    if (log !== undefined) {
+      appendFileSync(`${log}.exits`, `${JSON.stringify({ pid: process.pid, signal })}\n`);
+    } else {
+      // not logged
+    }
+    mcp?.kill();
+    process.exit(128 + (signal === "SIGTERM" ? 15 : signal === "SIGINT" ? 2 : 1));
+  });
+}
 
 const session = flag("--session-id") ?? flag("--resume") ?? "fake-session";
-const settings = JSON.parse(flag("--settings") ?? "{}") as { hooks?: { PreToolUse?: { hooks: { command: string }[] }[] } };
-const hookCommand = settings.hooks?.PreToolUse?.[0]?.hooks[0]?.command;
+const settings = JSON.parse(flag("--settings") ?? "{}") as { hooks?: { PreToolUse?: { matcher?: string; hooks: { command: string; onFailure?: "continue" | "block" }[] }[] } };
+const preToolUse = settings.hooks?.PreToolUse?.[0];
+const hookCommand = preToolUse?.hooks[0]?.command;
 const mcpServer = (JSON.parse(flag("--mcp-config") ?? "{}") as { mcpServers?: Record<string, { command: string; args: string[] }> }).mcpServers?.harness;
 const runs = JSON.parse(readFileSync(process.env.HARNESS_FAKE_CLAUDE_SCRIPT ?? "/dev/null", "utf8") || "[]") as Step[][];
 let runIndex = 0;
 let initialized = false;
 let interrupted = false;
+/** A run plays: messages that come now are taken within it. */
+let playing = false;
+const steered: string[] = [];
+let inputCame: (() => void) | undefined;
 let wake: (() => void) | undefined;
 const tasks = new Set<string>();
 let toolCounter = 0;
 
 function hook(toolName: string, input: Record<string, unknown>): { decision: "allow" | "deny"; reason: string } {
-  if (hookCommand === undefined) {
+  const matcher = preToolUse?.matcher ?? "*";
+  if (hookCommand === undefined || (matcher !== "*" && !new RegExp(`^(?:${matcher})$`).test(toolName))) {
     return { decision: "allow", reason: "no hook" };
   } else {
     const result = spawnSync("sh", ["-c", hookCommand], { input: JSON.stringify({ hook_event_name: "PreToolUse", session_id: session, tool_name: toolName, tool_input: input, tool_use_id: `u${toolCounter}` }), encoding: "utf8", env: process.env });
-    const answer = JSON.parse(result.stdout || "{}") as { hookSpecificOutput?: { permissionDecision: "allow" | "deny"; permissionDecisionReason: string } };
-    return { decision: answer.hookSpecificOutput?.permissionDecision ?? "deny", reason: answer.hookSpecificOutput?.permissionDecisionReason ?? "no answer" };
+    const answer = ((): { hookSpecificOutput?: { permissionDecision: "allow" | "deny"; permissionDecisionReason: string } } | undefined => {
+      try {
+        return JSON.parse(result.stdout) as { hookSpecificOutput?: { permissionDecision: "allow" | "deny"; permissionDecisionReason: string } };
+      } catch {
+        return undefined;
+      }
+    })();
+    if (result.status === 2) {
+      return { decision: "deny", reason: result.stderr.trim() };
+    } else if (result.status !== 0 || answer?.hookSpecificOutput === undefined) {
+      // the hook failed: the tool goes ahead unless its failure blocks
+      return preToolUse?.hooks[0]?.onFailure === "block" ? { decision: "deny", reason: "hook failed" } : { decision: "allow", reason: "hook failed" };
+    } else {
+      return { decision: answer.hookSpecificOutput.permissionDecision, reason: answer.hookSpecificOutput.permissionDecisionReason };
+    }
   }
 }
 
@@ -124,6 +160,7 @@ const sleep = (ms: number): Promise<void> =>
 
 async function play(steps: Step[]): Promise<void> {
   interrupted = false;
+  playing = true;
   let lastText = "";
   const denials: { tool_name: string; tool_use_id: string }[] = [];
   for (const step of steps) {
@@ -158,8 +195,19 @@ async function play(steps: Step[]): Promise<void> {
     } else if ("limit" in step) {
       out({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: Math.floor(Date.now() / 1000) + 3600, rateLimitType: "five_hour" } });
       out({ type: "system", subtype: "api_retry", attempt: 1, max_retries: 300, retry_delay_ms: 3_600_000, error: "rate_limit", session_id: session });
-      while (!interrupted) {
-        await sleep(60_000);
+      const until = step.limit === true ? undefined : step.limit.until;
+      // the limit resets when the test says so (its file), or never
+      while (!interrupted && (until === undefined || !existsSync(until))) {
+        await sleep(until === undefined ? 60_000 : 20);
+      }
+    } else if ("awaitInput" in step) {
+      if (steered.length === 0) {
+        await new Promise<void>((resolve) => {
+          inputCame = resolve;
+          wake = resolve;
+        });
+      } else {
+        // it came already
       }
     } else if ("raw" in step) {
       for (const line of step.raw) {
@@ -174,6 +222,14 @@ async function play(steps: Step[]): Promise<void> {
       await sleep(step.sleep);
     }
   }
+  if (steered.length > 0 && !interrupted) {
+    // the messages taken within the run: its final text answers them
+    lastText = `${lastText}\n\nsteered: ${steered.splice(0).join("; ")}`;
+    out({ type: "assistant", parent_tool_use_id: null, session_id: session, message: { content: [{ type: "text", text: lastText }] } });
+  } else {
+    // nothing came during the run
+  }
+  playing = false;
   out(
     interrupted
       ? { type: "result", subtype: "error_during_execution", is_error: true, num_turns: 1, session_id: session, permission_denials: denials }
@@ -212,11 +268,20 @@ process.stdin.on("data", (chunk: Buffer) => {
       } else {
         // initialized at the first message
       }
-      const steps = runs[runIndex] ?? [{ text: "(no scripted run)" }];
-      runIndex += 1;
-      void play(steps);
+      if (playing) {
+        steered.push(inputText(message.message?.content));
+        inputCame?.();
+        inputCame = undefined;
+      } else {
+        const steps = runs[runIndex] ?? [{ text: "(no scripted run)" }];
+        runIndex += 1;
+        void play(steps);
+      }
+    } else if (message.type === "control_request" && message.request?.subtype === "interrupt" && state.interrupt === "ignore") {
+      // no answer: only a signal ends it
     } else if (message.type === "control_request" && message.request?.subtype === "interrupt") {
       interrupted = true;
+      steered.length = 0;
       wake?.();
       out({ type: "control_response", response: { subtype: "success", request_id: message.request_id } });
     } else if (message.type === "control_request" && message.request?.subtype === "stop_task" && message.request.task_id !== undefined) {

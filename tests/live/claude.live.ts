@@ -1,7 +1,8 @@
 // The live check of the claude engine (plan G5) against the real Claude Code of this machine, with
 // its user's login: a builder subagent runs under harness's runtime — its Write asks the operator
 // (the PreToolUse hook through `--settings`), harness's bash reaches it through the stdio MCP bridge,
-// the change lands once allowed; a second run is interrupted from harness. Not part of
+// the change lands once allowed; a second run is interrupted from harness; the operator's message
+// in the middle of a third run is taken within it (one result answers both). Not part of
 // `nix flake check` (it needs the subscription and the network):
 //
 //   HARNESS_LIVE_CLAUDE=$(command -v claude) node --test tests/live/claude.live.ts
@@ -85,6 +86,21 @@ async function run(stand: Stand, follow: (model: AgentModel) => void): Promise<v
   await call({ type: "abort" });
   await until(model, () => !model.state.subagents.some((subagent) => subagent.state === "running"), "the stop", 60_000);
   assert.ok(Date.now() - started < 60_000, "the interrupt stopped Claude well before its sleep ended");
+
+  // 3: the operator steers Claude in the middle of its turn: one result answers both messages
+  const results = subagentResults(model).length;
+  stand.script([{ toolCalls: [{ name: "subagent", args: { agent: "builder", instruction: "Run `sleep 15` with your Bash tool, then reply with the single word: first." } }] }, { text: "reviewed" }]);
+  await call({ type: "harness_prompt", text: "delegate a steerable wait", mode: "build" });
+  await until(model, () => model.state.subagents.some((subagent) => subagent.state === "running" && subagent.model !== undefined), "the running subagent", 120_000);
+  const session = model.state.subagents.find((subagent) => subagent.state === "running")?.session ?? "";
+  const transcript = raw.client.claudeTranscript(raw.hub, agent.id, session);
+  assert.ok(transcript !== undefined);
+  await until(transcript, () => JSON.stringify(transcript.items).includes("sleep 15"), "Claude's Bash call", 120_000);
+  await call({ type: "harness_subagent_send", session, text: "At the very end of your reply, also add the word: steered." });
+  await until(model, () => subagentResults(model).length === results + 1, "the steered report");
+  const steered = subagentResults(model).at(-1) ?? "";
+  assert.match(steered, /Operator → builder: At the very end/);
+  assert.match(steered, /steered/i, "the one result answers the message taken within the turn");
 }
 
 const stands: Stand[] = [];

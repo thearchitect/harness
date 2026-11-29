@@ -184,5 +184,9 @@ export function harnessEngine(children: ChildAgents): SubagentEngine {
       });
       return new HarnessSubagent(child, start.mode);
     },
+
+    async closeAll(): Promise<void> {
+      // nothing: its child agents are the hub's, and background ones outlive this agent's session
+    },
   };
 }

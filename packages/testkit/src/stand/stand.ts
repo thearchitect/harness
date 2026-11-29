@@ -2,7 +2,7 @@
 // answer from a scripted model, and clients connected to it. Everything lives under one temporary
 // directory removed by `down()` unless the test keeps it for its report.
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,9 +39,11 @@ export type StandHome = {
   /** Models of the scenario provider besides `scripted`, for agents started from now on. */
   models(ids: string[]): void;
   /** The fake Claude Code's runs (one per message it gets) and how it presents itself (testkit/fakes/claude.ts). */
-  claude(runs: unknown[][], state?: { version?: string; auth?: "ok" | "out"; keySource?: string }): void;
-  /** Each start of the fake Claude Code: its argv and environment. */
-  claudeStarts(): { argv: string[]; env: Record<string, string> }[];
+  claude(runs: unknown[][], state?: { version?: string; auth?: "ok" | "out"; keySource?: string; interrupt?: "ignore" }): void;
+  /** Each start of the fake Claude Code: its argv, environment and process. */
+  claudeStarts(): { argv: string[]; env: Record<string, string>; pid: number }[];
+  /** The fake Claude Code's ends by a signal: its process and the signal. */
+  claudeExits(): { pid: number; signal: string }[];
   /** The MCP tools harness offered the fake Claude Code (its last tools/list). */
   claudeTools(): string[];
   /** The messages the fake Claude Code received, in order (their text). */
@@ -164,6 +166,7 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
   const claudeLog = join(root, "claude.log");
   const claudeCommand = join(root, "claude");
   writeFileSync(claudeScript, "[]");
+  let claudeInstalls = 0;
   writeFileSync(claudeCommand, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE_CLAUDE_PATH)} "$@"\n`, { mode: 0o755 });
 
   const env: Record<string, string> = {
@@ -205,14 +208,32 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
     },
     claude(runs, state = {}) {
       writeFileSync(claudeScript, JSON.stringify(runs));
-      writeFileSync(`${claudeScript}.state`, JSON.stringify(state));
+      const statePath = `${claudeScript}.state`;
+      const before = existsSync(statePath) ? readFileSync(statePath, "utf8") : "{}";
+      writeFileSync(statePath, JSON.stringify(state));
+      if (JSON.stringify(state) !== before) {
+        // another Claude Code (version, login): as an update or a reinstall, its executable changes
+        claudeInstalls += 1;
+        const at = new Date(Date.now() + claudeInstalls * 1000);
+        utimesSync(claudeCommand, at, at);
+      } else {
+        // the same Claude Code
+      }
     },
     claudeStarts() {
       return existsSync(claudeLog)
         ? readFileSync(claudeLog, "utf8")
             .split("\n")
             .filter((line) => line !== "")
-            .map((line) => JSON.parse(line) as { argv: string[]; env: Record<string, string> })
+            .map((line) => JSON.parse(line) as { argv: string[]; env: Record<string, string>; pid: number })
+        : [];
+    },
+    claudeExits() {
+      return existsSync(`${claudeLog}.exits`)
+        ? readFileSync(`${claudeLog}.exits`, "utf8")
+            .split("\n")
+            .filter((line) => line !== "")
+            .map((line) => JSON.parse(line) as { pid: number; signal: string })
         : [];
     },
     claudeTools() {

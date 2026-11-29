@@ -316,9 +316,9 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       store.reset(launch !== undefined ? restoreChildState(store.current, launch) : restoreState(pi, ctx, defaultsPath, store.current));
     });
 
-    pi.on("session_shutdown", (event) => {
+    pi.on("session_shutdown", async (event) => {
       live = undefined;
-      void own.stopAll();
+      await own.stopAll();
       // background tasks outlive a /reload (the supervisor is the host's); another session does not inherit them
       if (event.reason === "new" || event.reason === "resume" || event.reason === "fork") {
         void supervisor.stopAll(`the session changed (${event.reason})`);

@@ -4,25 +4,38 @@
 // Claude subscription).
 
 import { execFile } from "node:child_process";
+import { accessSync, constants, statSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
+import { FILE_TOOLS } from "./policy.ts";
 
 const run = promisify(execFile);
 
 /**
  * The oldest Claude Code with what harness uses: --permission-prompts (2.1.259), background task
- * messages (2.1.203), the instruction files setting under cc-plugin-agents-md@builtin (2.1.285).
+ * messages (2.1.203), the instruction files setting under cc-plugin-agents-md@builtin (2.1.285), a
+ * hook whose failure blocks the action (`onFailure`, 2.1.295).
  */
-export const MIN_CLAUDE_VERSION = "2.1.285";
+export const MIN_CLAUDE_VERSION = "2.1.295";
 
 /**
- * Claude's settings for a harness run: the PreToolUse hook through the bridge; no instruction files
- * of its own (`managed-only`: no CLAUDE.md, AGENTS.md or rules of the user and project; the prompt
- * carries the project context harness loaded) and no auto memory of its own.
- * https://code.claude.com/docs/en/memory
+ * Claude's tools that would step around harness's rules: the mode is harness's (EnterPlanMode would
+ * make Claude's own plan mode, where the hook's allow does not reach changes), and questions to the
+ * operator go through the calling model (AskUserQuestion's answers cannot come back through the
+ * permission tool).
+ */
+export const DISALLOWED_TOOLS = ["AskUserQuestion", "EnterPlanMode"];
+
+/**
+ * Claude's settings for a harness run: the PreToolUse hook through the bridge on the file tools only
+ * (the gate's), its failure blocking the change; no instruction files of its own (`managed-only`: no
+ * CLAUDE.md, AGENTS.md or rules of the user and project; the prompt carries the project context
+ * harness loaded) and no auto memory of its own.
+ * https://code.claude.com/docs/en/hooks, https://code.claude.com/docs/en/memory
  */
 export function claudeSettings(hookCommand: string): object {
   return {
-    hooks: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: hookCommand, timeout: 2_592_000 }] }] },
+    hooks: { PreToolUse: [{ matcher: [...FILE_TOOLS].join("|"), hooks: [{ type: "command", command: hookCommand, timeout: 2_592_000, onFailure: "block" }] }] },
     pluginConfigs: { "cc-plugin-agents-md@builtin": { options: { instructionFiles: "managed-only" } } },
     autoMemoryEnabled: false,
   };
@@ -106,6 +119,8 @@ export function claudeArgs(options: LaunchOptions): string[] {
     "--strict-mcp-config",
     "--permission-prompt-tool",
     "mcp__harness__permission",
+    "--disallowedTools",
+    DISALLOWED_TOOLS.join(","),
     "--add-dir",
     options.workspace,
     "--append-system-prompt",
@@ -134,17 +149,56 @@ function withoutBilling(base: Record<string, string | undefined>): Record<string
 
 export type Preflight = { ok: true; version: string } | { ok: false; message: string };
 
+/** The executable a command runs: itself with a slash, else the first executable of that name on PATH. */
+export function resolveCommand(command: string, path: string | undefined): string | undefined {
+  const candidates = command.includes("/") ? [command] : (path ?? "").split(delimiter).filter((dir) => dir !== "").map((dir) => join(dir, command));
+  return candidates.find((candidate) => {
+    try {
+      accessSync(candidate, constants.X_OK);
+      return statSync(candidate).isFile();
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** Successful checks by executable and its modification time: an update or reinstall checks again. */
+const passed = new Map<string, Preflight & { ok: true }>();
+
 /**
  * Claude Code installed, new enough, and logged in with a Claude subscription — asked in the
  * environment Claude will run in (an API key variable would make it report key authentication).
+ * A success is kept for the same executable (a logout later shows in the run's own error); a
+ * failure is asked again next time.
  */
 export async function preflight(command: string, base: Record<string, string | undefined> = process.env): Promise<Preflight> {
+  const executable = resolveCommand(command, base.PATH);
+  const key = executable !== undefined ? `${executable}\0${statSync(executable).mtimeMs}` : undefined;
+  const known = key !== undefined ? passed.get(key) : undefined;
+  if (executable === undefined) {
+    return { ok: false, message: notInstalled };
+  } else if (known !== undefined) {
+    return known;
+  } else {
+    const checked = await check(executable, base);
+    if (checked.ok && key !== undefined) {
+      passed.set(key, checked);
+    } else {
+      // asked again next time
+    }
+    return checked;
+  }
+}
+
+const notInstalled = "Claude Code is not installed (no `claude` on PATH): install it as Anthropic documents (https://code.claude.com/docs/en/setup), then log in with `claude auth login`.";
+
+async function check(command: string, base: Record<string, string | undefined>): Promise<Preflight> {
   const env = withoutBilling(base);
   let version: string;
   try {
     version = (await run(command, ["--version"], { timeout: 20_000, env })).stdout.trim();
   } catch {
-    return { ok: false, message: "Claude Code is not installed (no `claude` on PATH): install it as Anthropic documents (https://code.claude.com/docs/en/setup), then log in with `claude auth login`." };
+    return { ok: false, message: notInstalled };
   }
   if (compareVersions(version, MIN_CLAUDE_VERSION) < 0) {
     return { ok: false, message: `Claude Code ${version} is older than ${MIN_CLAUDE_VERSION}: update Claude Code (\`claude update\`).` };

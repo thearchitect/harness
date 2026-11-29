@@ -15,10 +15,15 @@ export type Decision = { behavior: "allow" } | { behavior: "deny"; reason: strin
 
 export type McpTool = { name: string; description: string; inputSchema: unknown };
 
+/** A block of an MCP tool's result. */
+export type McpContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+
+export type ToolOutcome = { content: McpContent[]; isError: boolean };
+
 export type BridgeHandlers = {
   decide(input: ClaudeHookInput): Promise<Decision>;
   tools(): McpTool[];
-  callTool(name: string, args: unknown): Promise<{ text: string; isError: boolean }>;
+  callTool(name: string, args: unknown): Promise<ToolOutcome>;
 };
 
 type JsonRpc = { jsonrpc: "2.0"; id?: string | number; method?: string; params?: Record<string, unknown> };
@@ -132,7 +137,7 @@ export class Bridge {
             return reply({ content: [{ type: "text", text }] });
           } else {
             const outcome = await this.handlers.callTool(name, args);
-            return reply({ content: [{ type: "text", text: outcome.text }], isError: outcome.isError });
+            return reply({ content: outcome.content, isError: outcome.isError });
           }
         }
         default:

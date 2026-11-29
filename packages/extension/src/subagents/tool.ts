@@ -87,6 +87,7 @@ class Run {
   ended = false;
   /** The plan the subagent last got. */
   plan: Plan | undefined;
+  private readonly off: () => void;
 
   constructor(session: SubagentSession, profile: SubagentProfile, background: boolean, toolCallId: string) {
     this.session = session;
@@ -108,7 +109,7 @@ class Run {
       overage: false,
       text: "",
     };
-    session.onEvent((event) => this.apply(event));
+    this.off = session.onEvent((event) => this.apply(event));
   }
 
   apply(event: SubagentEvent): void {
@@ -156,6 +157,8 @@ class Run {
         } else {
           // no error
         }
+        // its session's next run (a continued claude process) is another Run's
+        this.off();
         for (const listener of this.finishedListeners) {
           listener(this.handover);
         }
@@ -199,6 +202,8 @@ export class Subagents {
   private readonly deps: SubagentToolDeps;
   /** Live runs by session id. */
   private readonly runs = new Map<string, Run>();
+  /** The session ends: runs stopped now report to nobody. */
+  private closing = false;
 
   constructor(pi: ExtensionAPI, deps: SubagentToolDeps) {
     this.pi = pi;
@@ -259,9 +264,27 @@ export class Subagents {
     }
   }
 
-  /** Stops every live run (the session ends, or "/-" on a call). */
+  /**
+   * The session ends: its claude subagents end with it (their bridge and context go with the agent;
+   * restore() reports them stopped), its harness subagents in the foreground stop, background
+   * harness subagents go on (the hub's). Resolves when no claude process is left.
+   */
   async stopAll(): Promise<void> {
-    await Promise.all([...this.runs.values()].filter((run) => !run.ended && !run.background).map((run) => run.session.interrupt().catch(() => undefined)));
+    this.closing = true;
+    const live = [...this.runs.values()].filter((run) => !run.ended);
+    await Promise.all(
+      live.map((run) => {
+        switch (run.profile.engine) {
+          case "claude":
+            return run.session.close().catch(() => undefined);
+          case "harness":
+            return run.background ? Promise.resolve() : run.session.interrupt().catch(() => undefined);
+          default:
+            throw new Error(`unknown engine: ${String(run.profile.engine satisfies never)}`);
+        }
+      }),
+    );
+    await Promise.all(Object.values(this.deps.engines).map((engine) => engine.closeAll()));
   }
 
   register(): void {
@@ -381,10 +404,10 @@ export class Subagents {
       this.record(run);
       this.runs.delete(session.info.session);
       void session.detach().catch(() => undefined);
-      if (background) {
+      if (background && !this.closing) {
         this.notify(profile, handover);
       } else {
-        // the tool call returns the handover
+        // the tool call returns the handover, or the session ends (its row says stopped)
       }
     });
     return run;
@@ -396,6 +419,7 @@ export class Subagents {
    * finished meanwhile.
    */
   async restore(ctx: ExtensionContext): Promise<void> {
+    this.closing = false;
     const rows = recordedRows(ctx);
     this.deps.publish(rows.map(({ sessionFile: _file, background: _background, toolCallId: _call, ...row }) => row));
     for (const row of rows.filter((candidate) => candidate.state === "running" || candidate.state === "waiting")) {
