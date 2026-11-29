@@ -56,6 +56,15 @@ function harnessVersion(): string {
   }
 }
 
+/**
+ * The account the hub tells its clients: the system's, or HARNESS_ACCOUNT's `user@host` (tests of
+ * the product: their screens are the same on every machine).
+ */
+function hubAccount(): { account?: { user: string; hostname: string } } {
+  const given = /^([^@\s]+)@(\S+)$/.exec(process.env.HARNESS_ACCOUNT ?? "");
+  return given !== null ? { account: { user: given[1] ?? "", hostname: given[2] ?? "" } } : {};
+}
+
 /** A tool of the bundle (its manifest's `bin`). */
 function manifestBin(name: string): string | undefined {
   const path = process.env.HARNESS_MANIFEST;
@@ -86,6 +95,7 @@ async function runHub(args: string[]): Promise<void> {
     name,
     dataDir: home,
     harnessVersion: harnessVersion(),
+    ...hubAccount(),
     ...(config.server === true ? { agentEnv: { HARNESS_SERVER: "1" } } : {}),
     // the configuration's network access wins over the user's setting (the /hub dialog shows it read-only)
     ...(config.network !== undefined ? { network: networkOf({ enabled: true, ...config.network }) } : {}),
@@ -196,7 +206,7 @@ async function runWebApp(): Promise<void> {
     process.stderr.write("harness web-app: no browser (the bundle's, or HARNESS_BROWSER)\n");
     process.exit(1);
   } else {
-    const local = new LocalHub({ home, name: DEFAULT_HUB, harnessVersion: harnessVersion() });
+    const local = new LocalHub({ home, name: DEFAULT_HUB, harnessVersion: harnessVersion(), hub: hubAccount() });
     // the hub this window would use: another version's is refused before the window opens
     const probe = await HubConnection.open(await local.transport(), "web-app", undefined, []);
     const problem = probe.welcome !== undefined ? versionProblem(harnessVersion(), probe.welcome) : undefined;
@@ -239,7 +249,7 @@ async function runTui(args: string[]): Promise<void> {
   process.env[AGENT_DIR_ENV] = agentDir;
 
   // the local node: another window's or a service's under the socket, or held in this process
-  const local = new LocalHub({ home, name: DEFAULT_HUB, harnessVersion: harnessVersion() });
+  const local = new LocalHub({ home, name: DEFAULT_HUB, harnessVersion: harnessVersion(), hub: hubAccount() });
   let window: HarnessWindow | undefined;
   let last: { host: string; pid: number } | undefined;
   let interrupted = 0;

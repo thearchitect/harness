@@ -28,6 +28,7 @@ import type { SearchView } from "#client/workbench/workbench.ts";
 import { paintLine, searchColors, visibleText, withLabel } from "./search-paint.ts";
 import { splitPlanMessage, type Plan } from "#protocol/plan.ts";
 import { customEntryComponent } from "./pi-internals.ts";
+import { IntroTable } from "./intro-table.ts";
 import type { Renderers } from "./presentation.ts";
 
 type ToolCall = { type: "toolCall"; id: string; name: string; arguments: unknown };
@@ -544,16 +545,13 @@ export class TranscriptView implements Component {
           break;
         }
         case "local": {
-          // the client's own, grey: its title and its table (as Markdown draws one)
+          // the client's own, grey: its table (its head says what it is), no frame
           const theme = this.theme();
-          const [markdownTheme, pad] = this.md();
+          const [, pad] = this.md();
           const dim = (text: string): string => theme.fg("dim", text);
-          const row = (cells: string[]): string => `| ${cells.map((cell) => cell.replaceAll("|", "\\|")).join(" | ")} |`;
-          const table = [row(item.head), row(item.head.map(() => "---")), ...item.rows.map(row)].join("\n");
           out.push(
             new Spacer(1),
-            new Text(theme.bold(dim(item.title)), pad, 0),
-            new Markdown(table, pad, 0, markdownTheme, { color: dim }),
+            new IntroTable(item, pad, { cell: dim, head: (text) => theme.bold(dim(text)) }),
             ...item.errors.map((error) => new Text(theme.fg("error", `✗ ${error}`), pad, 0)),
           );
           break;

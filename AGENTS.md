@@ -18,6 +18,9 @@ nix develop --command nix flake check -L
 
 It builds the bundle and runs every test on it, the smoke tests of the built
 bundle and the virtual machines (the NixOS module, the remote image).
+Before a push, the full `nix flake check -L` — except for a small, safe change
+(no protocol, storage, packaging or Nix change), when the operator agrees:
+then the pre-commit minimum plus `golden-path` and `screens`.
 `master` is what users install and update to, and CI checks it only after the
 push. The sources run as TypeScript on node (types stripped, no build step):
 a new package directory or source file needs no Nix change; a new npm

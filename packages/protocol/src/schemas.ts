@@ -257,6 +257,8 @@ export const HUB_FRAME_SCHEMAS = {
       hub: Str("The hub's name"),
       host: Type.Union([Type.Literal("client"), Type.Literal("service")], { description: "Who runs the hub: a client window holding it, or a service (harness hub)" }),
       pid: Type.Integer({ description: "The hub's process" }),
+      user: Str("The user the hub (and its agents) run as"),
+      hostname: Str("The hub's machine"),
     },
     "The answer to hello.",
   ),

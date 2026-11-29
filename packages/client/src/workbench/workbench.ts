@@ -174,7 +174,8 @@ export type Zones = {
   aboveEditor: { queue: { kind: "steer" | "next"; text: string }[]; running: string | undefined; status: StatusLine[]; widgets: string[] };
   editor: EditorZone;
   /** Under the field: the session's gate line and its place, model and cost (the footer), then the extensions' statuses. */
-  footer: { hub: string; agent: AgentModel | undefined };
+  /** `account`: `user@host` the session's hub (and its agents) run as. */
+  footer: { hub: string; account: string | undefined; agent: AgentModel | undefined };
   extensionStatus: string | undefined;
   overlays: OverlayKind[];
   /** An extension's overlay component drawn in the agent, over the screen. */
@@ -820,7 +821,7 @@ export class Workbench {
           widgets: Object.values(agent?.widgets ?? {}).flat(),
         },
         editor: editorZone,
-        footer: { hub: tab?.hub ?? "", agent },
+        footer: { hub: tab?.hub ?? "", account: tab !== undefined ? this.client.account(tab.hub) : undefined, agent },
         extensionStatus: Object.values(agent?.status ?? {}).length > 0 ? Object.values(agent?.status ?? {}).join(" · ") : undefined,
         overlays: this.overlays.filter((overlay) => (overlay === "tabs" ? width < LEFT_STRIP_MIN : true)),
         componentOverlay,

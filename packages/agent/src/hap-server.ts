@@ -6,6 +6,7 @@
 import { resolveModelScopeWithDiagnostics, type AgentSession, type AgentSessionEvent, type AgentSessionRuntime, type RpcCommand } from "@earendil-works/pi-coding-agent";
 import { readdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { byCodePoint } from "#protocol/order.ts";
 import type { EntriesBeforeData, HapEvent, HapRequest, SessionView, SnapshotData } from "#protocol/hap.ts";
 import { isHapRequest } from "#protocol/hap.ts";
 import { checkHapRequest } from "#protocol/schemas.ts";
@@ -633,8 +634,8 @@ function toJsonEvent(event: AgentSessionEvent): object {
   }
 }
 
-/** Completion of paths on the agent's machine: entries of the prefix's directory that start with its last segment. */
-async function complete(cwd: string, prefix: string): Promise<string[]> {
+/** Completion of paths on the agent's machine: entries of the prefix's directory that start with its last segment, by code point. */
+export async function complete(cwd: string, prefix: string): Promise<string[]> {
   const typedDir = prefix.endsWith("/") ? prefix : dirname(prefix) === "." && !prefix.startsWith("./") ? "" : `${dirname(prefix)}/`;
   const stem = prefix.endsWith("/") ? "" : prefix.slice(typedDir.length);
   const dir = resolve(cwd, typedDir === "" ? "." : typedDir);
@@ -642,7 +643,7 @@ async function complete(cwd: string, prefix: string): Promise<string[]> {
     const entries = await readdir(dir, { withFileTypes: true });
     return entries
       .filter((entry) => entry.name.startsWith(stem) && (stem.startsWith(".") || !entry.name.startsWith(".")))
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .sort((a, b) => byCodePoint(a.name, b.name))
       .slice(0, 100)
       .map((entry) => join(typedDir, entry.name) + (entry.isDirectory() ? "/" : ""));
   } catch {

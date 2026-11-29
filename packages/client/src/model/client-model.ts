@@ -218,6 +218,12 @@ export class ClientModel {
     }
   }
 
+  /** `user@host` a hub (and its agents) run as, as its welcome told; undefined while it is not connected. */
+  account(hub: string): string | undefined {
+    const welcome = this.connections.get(hub)?.connection.welcome;
+    return welcome !== undefined ? `${welcome.user}@${welcome.hostname}` : undefined;
+  }
+
   connection(node: string): HubApi {
     const connection = this.connections.get(node);
     if (connection === undefined) {

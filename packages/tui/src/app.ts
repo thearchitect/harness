@@ -610,6 +610,7 @@ export class App {
     };
     this.footer.model = screen.zones.footer.agent;
     this.footer.hub = screen.zones.footer.hub;
+    this.footer.account = screen.zones.footer.account;
     setLineFieldScrollOff(this.workbench.scrollOff().horizontal);
 
     this.drawMain(screen);

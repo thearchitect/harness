@@ -7,7 +7,7 @@ in-process; fields are in the [reference](reference/hub.md).
 
 The client's first frame is `hello` (protocol version, what the client is, a device token on the
 network endpoint, capabilities). The hub answers `welcome` (its protocol and harness versions,
-its name, who holds it) or `refused` with the reason (`version_mismatch`, `unauthorized`,
+its name, who holds it, the user and machine it runs as) or `refused` with the reason (`version_mismatch`, `unauthorized`,
 `invalid_record`) and closes. A unix socket trusts its owner: the socket's directory is the
 user's (0700). The hub is its user's alone: every connection it accepts is that user.
 

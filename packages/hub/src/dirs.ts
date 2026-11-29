@@ -5,6 +5,7 @@
 import { opendir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { DirItem } from "#protocol/hub.ts";
+import { byCodePoint } from "#protocol/order.ts";
 
 async function isDirectory(path: string, entry: { isDirectory(): boolean; isSymbolicLink(): boolean }): Promise<boolean> {
   if (entry.isDirectory()) {
@@ -47,7 +48,7 @@ export async function listDirs(path: string, hidden: boolean): Promise<{ path: s
       // a file, or hidden
     }
   }
-  names.sort((a, b) => a.localeCompare(b));
+  names.sort(byCodePoint);
   const dirs = await Promise.all(names.map(async (name) => ({ name, path: join(path, name), hasChildren: await hasDirectory(join(path, name), hidden) })));
   return { path, parent: path === "/" ? undefined : dirname(path), dirs };
 }

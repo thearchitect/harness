@@ -3,6 +3,7 @@
 // part comes from. Every project is trusted; this is what the engineer sees instead.
 
 import type { Inventory, InventoryKind, InventorySource } from "#protocol/hap.ts";
+import { byCodePoint } from "#protocol/order.ts";
 import type { TranscriptItem } from "../model/agent-model.ts";
 import type { Keymap } from "../input/policy.ts";
 
@@ -26,11 +27,22 @@ const EDITING: [string, string][] = [
   ["Ctrl/Alt+Z", "Undo"],
 ];
 
-/** A description in one short line: its first sentence, cut at 60 characters. */
+/** A description by its first sentence (it wraps in its column). */
 function short(text: string): string {
-  const sentence = (text.split(/(?<=\.)\s|\n/)[0] ?? "").replace(/\.$/, "");
-  return sentence.length > 60 ? `${sentence.slice(0, 59)}…` : sentence;
+  return (text.split(/(?<=\.)\s|\n/)[0] ?? "").replace(/\.$/, "");
 }
+
+/**
+ * The widths of the tables' columns, shared so their columns start alike: each column's longest
+ * value among the tables (the flexing column takes what is left of the table's width).
+ */
+function sharedWidths(tables: { head: string[]; rows: string[][] }[]): number[] {
+  const columns = Math.max(...tables.map((table) => table.head.length));
+  return Array.from({ length: columns }, (_, column) => Math.max(0, ...tables.flatMap((table) => [table.head, ...table.rows].map((row) => (row[column] ?? "").length))));
+}
+
+/** The column of every intro table that takes what its width leaves: the action, the description, the name. */
+const FLEX = 1;
 
 function fromLabel(from: InventorySource): string {
   switch (from.kind) {
@@ -39,16 +51,18 @@ function fromLabel(from: InventorySource): string {
     case "project":
       return from.kind;
     case "package":
-      return from.source;
+      return from.name;
     default:
       throw new Error(`unknown source: ${JSON.stringify(from satisfies never)}`);
   }
 }
 
+const FROM_ORDER: InventorySource["kind"][] = ["harness", "user", "project", "package"];
+
 const KIND_ORDER: InventoryKind[] = ["extension", "package", "skill", "prompt", "theme", "mcp", "subagent", "context", "system", "settings"];
 
 export function introItems(session: string, keymap: Keymap, clientCommands: { name: string; description: string }[], inventory: Inventory): LocalItem[] {
-  const keys: LocalItem = {
+  const keys: Omit<LocalItem, "widths" | "flex"> = {
     kind: "local",
     key: `intro:${session}:keys`,
     title: "keys",
@@ -58,22 +72,53 @@ export function introItems(session: string, keymap: Keymap, clientCommands: { na
       ...EDITING,
     ],
     errors: [],
+    wrap: undefined,
   };
-  const commands: LocalItem = {
+  const commands: Omit<LocalItem, "widths" | "flex"> = {
     kind: "local",
     key: `intro:${session}:commands`,
     title: "commands",
     head: ["command", "what", "from"],
     rows: [...clientCommands.map((command) => [`/${command.name}`, short(command.description), "harness"]), ...inventory.commands.map((command) => [`/${command.name}`, short(command.description), fromLabel(command.from)])],
     errors: [],
+    // a command's description: whole, in its column
+    wrap: 1,
   };
-  const loaded: LocalItem = {
+  const loaded: Omit<LocalItem, "widths" | "flex"> = {
     kind: "local",
     key: `intro:${session}:loaded`,
     title: "loaded",
     head: ["what", "name", "from"],
-    rows: [...inventory.resources].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind)).map((resource) => [resource.kind, resource.name, fromLabel(resource.from)]),
+    // by where they come from (harness, the user, the project, then each package), then by kind
+    rows: [...inventory.resources]
+      .sort((a, b) => FROM_ORDER.indexOf(a.from.kind) - FROM_ORDER.indexOf(b.from.kind) || byCodePoint(fromLabel(a.from), fromLabel(b.from)) || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind))
+      .map((resource) => [resource.kind, resource.name, fromLabel(resource.from)]),
     errors: inventory.problems,
+    wrap: undefined,
   };
-  return [keys, commands, loaded];
+  const widths = sharedWidths([keys, commands, loaded]);
+  return [keys, commands, loaded].map((table) => ({ ...table, widths, flex: FLEX }));
+}
+
+/**
+ * A table's width on a line `line` characters wide: all of a narrow line (up to `TABLE_NARROW`),
+ * `TABLE_SHARE` of a wide one, never less than `TABLE_NARROW` between them (no jump at the edge).
+ */
+export const TABLE_NARROW = 100;
+export const TABLE_SHARE = 0.7;
+
+export function tableWidth(line: number): number {
+  return Math.max(Math.min(line, TABLE_NARROW), Math.floor(line * TABLE_SHARE));
+}
+
+/**
+ * The widths of a table's columns on a line `line` characters wide (`gap` between columns): the
+ * table `tableWidth` of it; its columns their shared widths, each at most 40% of the table, the
+ * flexing one what is left.
+ */
+export function columnWidths(table: { head: string[]; widths: number[]; flex: number }, line: number, gap: number): number[] {
+  const width = tableWidth(line);
+  const fixed = table.head.map((_, column) => (column === table.flex ? 0 : Math.min(table.widths[column] ?? 0, Math.floor(width * 0.4))));
+  const rest = Math.max(1, width - fixed.reduce((sum, columnWidth) => sum + columnWidth, 0) - gap * (table.head.length - 1));
+  return fixed.map((columnWidth, column) => (column === table.flex ? rest : columnWidth));
 }

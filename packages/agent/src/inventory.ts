@@ -4,60 +4,25 @@
 // profiles, the commands; and what failed to load. Clients show it when a session opens.
 
 import { existsSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
+import { homedir } from "node:os";
 import { CONFIG_DIR_NAME, getAgentDir, type AgentSession } from "@earendil-works/pi-coding-agent";
 import type { Inventory, InventoryKind, InventorySource } from "#protocol/hap.ts";
 import type { HarnessController } from "#extension/index.ts";
+import { extensionName, pathName, sourceName, type NameRoots } from "./names.ts";
 
 type SourceInfo = { scope: string; origin: string; source: string } | undefined;
 
-/** The library's source of a resource as harness names it: a package, the user's, the project's, else the bundle's. */
-function fromInfo(info: SourceInfo): InventorySource {
+/** The library's source of a resource as harness names it: a package (its source, and its name to read), the user's, the project's, else the bundle's. */
+function fromInfo(info: SourceInfo, roots: NameRoots): InventorySource {
   if (info?.origin === "package") {
-    return { kind: "package", source: info.source };
+    return { kind: "package", source: info.source, name: sourceName(info.source, roots) };
   } else if (info?.scope === "user") {
     return { kind: "user" };
   } else if (info?.scope === "project") {
     return { kind: "project" };
   } else {
     return { kind: "harness" }; // the bundle's paths and inline extensions
-  }
-}
-
-/**
- * An extension as one reads it: its package (under node_modules); harness's own by its name
- * (inline: "harness"); the user's and the project's by their path from their directory
- * (`~/.harness/agent/extensions/`, `.harness/extensions/`), else from the home (`~/…`).
- */
-function extensionName(path: string, from: InventorySource, cwd: string): string {
-  const home = process.env.HOME ?? "";
-  const packaged = /.*\/node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(path);
-  const roots = [join(getAgentDir(), "extensions"), join(cwd, CONFIG_DIR_NAME, "extensions")];
-  const root = roots.find((candidate) => path.startsWith(`${candidate}/`));
-  if (path.startsWith("inline:") || path.startsWith("<")) {
-    return "harness";
-  } else if (packaged !== null) {
-    return packaged[1] ?? path;
-  } else if (from.kind === "harness") {
-    return basename(path);
-  } else if (root !== undefined) {
-    return path.slice(root.length + 1);
-  } else if (home !== "" && path.startsWith(`${home}/`)) {
-    return `~${path.slice(home.length)}`;
-  } else {
-    return path;
-  }
-}
-
-/** A context file as one reads it: from the project (`AGENTS.md`, `sub/AGENTS.md`), else from the home (`~/…`). */
-function contextName(path: string, cwd: string): string {
-  const home = process.env.HOME ?? "";
-  if (path.startsWith(`${cwd}/`)) {
-    return path.slice(cwd.length + 1);
-  } else if (home !== "" && path.startsWith(`${home}/`)) {
-    return `~${path.slice(home.length)}`;
-  } else {
-    return path;
   }
 }
 
@@ -79,6 +44,8 @@ function mcpServersOf(path: string, problems: string[]): string[] {
 export function inventory(session: AgentSession, controller: HarnessController): Inventory {
   const loader = session.resourceLoader;
   const cwd = session.sessionManager.getCwd();
+  const roots: NameRoots = { home: homedir(), cwd, extensions: [join(getAgentDir(), "extensions"), join(cwd, CONFIG_DIR_NAME, "extensions")] };
+  const from = (info: SourceInfo): InventorySource => fromInfo(info, roots);
   const problems: string[] = [];
   const resources: Inventory["resources"] = [];
   const add = (kind: InventoryKind, name: string, from: InventorySource): void => void resources.push({ kind, name, from });
@@ -87,11 +54,11 @@ export function inventory(session: AgentSession, controller: HarnessController):
     const extensions = loader.getExtensions();
     const seen = new Set<string>();
     for (const extension of extensions.extensions.filter((candidate) => candidate.hidden !== true)) {
-      const from = fromInfo(extension.sourceInfo);
-      const name = extensionName(extension.sourceInfo.path !== "" ? extension.sourceInfo.path : extension.path, from, cwd);
+      const source = from(extension.sourceInfo);
+      const name = extensionName(extension.sourceInfo.path !== "" ? extension.sourceInfo.path : extension.path, source.kind === "harness", roots);
       if (!seen.has(name)) {
         seen.add(name);
-        add("extension", name, from);
+        add("extension", name, source);
       } else {
         // harness's inline parts: one row
       }
@@ -101,15 +68,15 @@ export function inventory(session: AgentSession, controller: HarnessController):
   {
     const skills = loader.getSkills();
     for (const skill of skills.skills) {
-      add("skill", skill.name, fromInfo(skill.sourceInfo));
+      add("skill", skill.name, from(skill.sourceInfo));
     }
     problems.push(...skills.diagnostics.filter((diagnostic) => diagnostic.type === "error").map((diagnostic) => `${diagnostic.path ?? "skill"}: ${diagnostic.message}`));
   }
   for (const prompt of loader.getPrompts().prompts) {
-    add("prompt", prompt.name, fromInfo(prompt.sourceInfo));
+    add("prompt", prompt.name, from(prompt.sourceInfo));
   }
   for (const theme of loader.getThemes().themes) {
-    add("theme", theme.name ?? "theme", fromInfo(theme.sourceInfo));
+    add("theme", theme.name ?? "theme", from(theme.sourceInfo));
   }
   for (const name of controller.bundledMcpServers()) {
     add("mcp", name, { kind: "harness" });
@@ -128,12 +95,12 @@ export function inventory(session: AgentSession, controller: HarnessController):
     problems.push(...left);
   }
   for (const file of loader.getAgentsFiles().agentsFiles) {
-    add("context", contextName(file.path, cwd), file.path.startsWith(cwd) ? { kind: "project" } : { kind: "user" });
+    add("context", pathName(file.path, roots), file.path.startsWith(cwd) ? { kind: "project" } : { kind: "user" });
   }
   {
     const system = loader.getSystemPromptSource();
     if (system !== undefined) {
-      add("system", contextName(system.path, cwd), system.path.startsWith(cwd) ? { kind: "project" } : { kind: "user" });
+      add("system", pathName(system.path, roots), system.path.startsWith(cwd) ? { kind: "project" } : { kind: "user" });
     } else {
       // harness's own system prompt
     }
@@ -141,7 +108,7 @@ export function inventory(session: AgentSession, controller: HarnessController):
   {
     const projectSettings = join(cwd, CONFIG_DIR_NAME, "settings.json");
     if (existsSync(projectSettings)) {
-      add("settings", contextName(projectSettings, cwd), { kind: "project" });
+      add("settings", pathName(projectSettings, roots), { kind: "project" });
     } else {
       // no settings of the project's own
     }
@@ -149,13 +116,13 @@ export function inventory(session: AgentSession, controller: HarnessController):
 
   // the packages: those whose resources loaded, once each
   for (const source of new Set(resources.flatMap((resource) => (resource.from.kind === "package" ? [resource.from.source] : [])))) {
-    add("package", source, { kind: "package", source });
+    add("package", sourceName(source, roots), { kind: "package", source, name: sourceName(source, roots) });
   }
 
   const commands: Inventory["commands"] = [
-    ...session.extensionRunner.getRegisteredCommands().map((command) => ({ name: command.invocationName, description: command.description ?? "", from: fromInfo(command.sourceInfo) })),
-    ...session.promptTemplates.map((template) => ({ name: template.name, description: template.description, from: fromInfo(template.sourceInfo) })),
-    ...loader.getSkills().skills.map((skill) => ({ name: `skill:${skill.name}`, description: skill.description, from: fromInfo(skill.sourceInfo) })),
+    ...session.extensionRunner.getRegisteredCommands().map((command) => ({ name: command.invocationName, description: command.description ?? "", from: from(command.sourceInfo) })),
+    ...session.promptTemplates.map((template) => ({ name: template.name, description: template.description, from: from(template.sourceInfo) })),
+    ...loader.getSkills().skills.map((skill) => ({ name: `skill:${skill.name}`, description: skill.description, from: from(skill.sourceInfo) })),
   ];
   return { resources, commands, problems };
 }

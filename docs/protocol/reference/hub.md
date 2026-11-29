@@ -55,6 +55,8 @@ The answer to hello.
 | `hub` | string | yes | The hub's name |
 | `host` | `"client"` \| `"service"` | yes | Who runs the hub: a client window holding it, or a service (harness hub) |
 | `pid` | integer | yes | The hub's process |
+| `user` | string | yes | The user the hub (and its agents) run as |
+| `hostname` | string | yes | The hub's machine |
 
 ### `refused`
 

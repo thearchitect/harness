@@ -337,6 +337,7 @@ function Footer({ screen }: { screen: Screen }) {
               <T color="accent">{`implementer ${state.implementer}`}</T>
             </>
           ) : null}
+          {screen.zones.footer.account !== undefined ? ` ✻ ${screen.zones.footer.account}` : ""}
           {` ✻ session ${session.sessionId}`}
         </T>
         <Place screen={screen} />

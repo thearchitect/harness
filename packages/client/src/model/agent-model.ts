@@ -17,7 +17,20 @@ export type TranscriptItem =
   | { kind: "compaction"; key: string; summary: string; tokensBefore?: number }
   | { kind: "branch"; key: string; summary: string }
   /** This client's own, not the session's: tables shown when a session opens (intro.ts). */
-  | { kind: "local"; key: string; title: string; head: string[]; rows: string[][]; errors: string[] };
+  | {
+      kind: "local";
+      key: string;
+      title: string;
+      head: string[];
+      rows: string[][];
+      errors: string[];
+      /** Its columns' widths in characters, shared by the tables shown together: their columns start alike. */
+      widths: number[];
+      /** The column that takes what the table's width leaves (the others keep `widths`). */
+      flex: number;
+      /** The column whose values wrap within its width (the others are cut with `…`). */
+      wrap: number | undefined;
+    };
 
 /** A tool running; `startedAt`: when this client heard it start (undefined: started before it came). */
 export type ToolRun = { toolCallId: string; toolName: string; args: unknown; partialResult?: unknown; result?: unknown; isError?: boolean; done: boolean; startedAt?: number };

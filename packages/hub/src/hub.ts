@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { homedir, hostname, tmpdir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HarnessError, toProtocolError } from "#protocol/errors.ts";
@@ -75,6 +75,8 @@ export type HubConfig = {
   snapshotEntries?: number;
   /** Who runs the hub (welcome's `host`): a client window holding it, or a service (default). */
   host?: HubHost;
+  /** The user and the machine the hub runs as, told to clients (default: the system's; a test stand's are fixed). */
+  account?: { user: string; hostname: string };
   /** hub_restart: stops the agents and starts the hub again (a holder in its process, a service by exiting). */
   restart?: () => Promise<void>;
   /** The network access the service's configuration sets (the user's `hub.network` setting otherwise). */
@@ -295,7 +297,8 @@ export class Hub {
         state.welcomed = true;
         state.capabilities = new Set(frame.capabilities ?? []);
         this.telemetry.log({ event: "connect", connection: connection.id, client: frame.client, ...(connection.device !== undefined ? { device: connection.device } : {}) });
-        connection.send({ k: "welcome", protocol: PROTOCOL_VERSION, harness: this.config.harnessVersion, hub: this.config.name, host: this.config.host ?? "service", pid: process.pid });
+        const account = this.config.account ?? { user: userInfo().username, hostname: hostname() };
+        connection.send({ k: "welcome", protocol: PROTOCOL_VERSION, harness: this.config.harnessVersion, hub: this.config.name, host: this.config.host ?? "service", pid: process.pid, ...account });
       }
     } else {
       switch (frame.k) {

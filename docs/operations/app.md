@@ -28,7 +28,8 @@ messages queued for the run (`⤤ steer:`, `⤤ next:`); the run going on, in it
 turning spinner and `PLANNING` in PLAN, `BUILDING` in BUILD, `WORKING` otherwise; the window's own lines (fresh
 notices, a session starting or unavailable, other sessions waiting for you); the extensions'
 widgets, next to the field. Under the field three lines: the session's gate (`✻ you shall not
-pass` or `✻ this is madness`, `simple`, the implementer) with its id; where it runs, its model,
+pass` or `✻ this is madness`, `simple`, the implementer), the `user@host` its hub and agents run
+as, and its id; where it runs, its model,
 thinking, context and cost; the extensions' statuses (magic-context's `mc:`, usage limits).
 
 A tool call shows while the model writes it: its arguments (a command, a file's content, a

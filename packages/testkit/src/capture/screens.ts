@@ -26,7 +26,7 @@ const VOLATILE: [RegExp, (match: string) => string][] = [
   // (its padding of dashes known, its random end may be cut short by a narrow screen)
   [/\/[\w./-]*?\/hs-(?:-+[A-Za-z0-9]{0,6}|[A-Za-z0-9]{6})/g, (root) => "~".repeat(root.length)],
   // session ids, whole or cut short by a narrow screen
-  [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f-]*/g, (id) => id.replace(/[0-9a-f]/g, "x")],
+  [/\b[0-9a-f]{8}-[0-9a-f]{1,4}(?:-[0-9a-f-]*)?/g, (id) => id.replace(/[0-9a-f]/g, "x")],
   [/\ba\d+-[0-9a-f]{4}\b/g, (id) => id.replace(/-[0-9a-f]{4}$/, "-xxxx")],
   [/\b\d{4}-\d{2}-\d{2}\b/g, () => "2000-01-01"],
   // times, whole or cut short by a narrow screen

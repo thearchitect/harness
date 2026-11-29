@@ -50,7 +50,7 @@ export type HapRequest =
   | { type: "harness_navigate"; id: string; entryId: string; summarize?: boolean };
 
 /** Where a resource of a session comes from: harness's bundle, the user's, the project's, a package (its source). */
-export type InventorySource = { kind: "harness" | "user" | "project" } | { kind: "package"; source: string };
+export type InventorySource = { kind: "harness" | "user" | "project" } | { kind: "package"; source: string; name: string };
 
 export type InventoryKind = "extension" | "package" | "skill" | "prompt" | "theme" | "mcp" | "subagent" | "context" | "system" | "settings";
 

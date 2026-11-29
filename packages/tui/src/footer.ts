@@ -10,6 +10,8 @@ import { formatCost } from "#extension/presentation/modes.ts";
 export class Footer implements Component {
   model: AgentModel | undefined;
   hub = "";
+  /** `user@host` the session's hub runs as. */
+  account: string | undefined;
   private readonly theme: () => Theme;
 
   constructor(theme: () => Theme) {
@@ -48,7 +50,8 @@ export class Footer implements Component {
       const simple = state.variant === "simple" ? `${theme.fg("success", "simple")} ` : "";
       const gate = state.madness ? theme.fg("error", theme.bold("this is madness")) : theme.fg("dim", "you shall not pass");
       const implementer = state.implementer !== "self" ? ` ${theme.fg("dim", "✻")} ${theme.fg("accent", `implementer ${state.implementer}`)}` : "";
-      const second = cut(` ${simple}${theme.fg("dim", "✻")} ${gate}${implementer} ${theme.fg("dim", `✻ session ${session.sessionId}`)}`, width);
+      const account = this.account !== undefined ? `✻ ${this.account} ` : "";
+      const second = cut(` ${simple}${theme.fg("dim", "✻")} ${gate}${implementer} ${theme.fg("dim", `${account}✻ session ${session.sessionId}`)}`, width);
       return [second, first];
     }
   }

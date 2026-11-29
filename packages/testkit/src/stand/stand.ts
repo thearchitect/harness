@@ -85,6 +85,8 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
     name: options.name ?? "test",
     dataDir: home.dataDir,
     harnessVersion: "test",
+    // the same on every machine: screens compare between them
+    account: { user: "alice", hostname: "harness" },
     agentCommand: options.bundle !== undefined ? [process.execPath, join(options.bundle, "share/harness/src/packages/agent/src/main.ts")] : undefined,
     agentEnv: {
       ...home.env,

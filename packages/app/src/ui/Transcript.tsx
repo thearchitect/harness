@@ -5,16 +5,17 @@
 
 import { memo, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import * as Clipboard from "expo-clipboard";
-import { FlatList, Image, Modal, Pressable, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { FlatList, Image, Modal, Platform, Pressable, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import type { AgentModel, Message, ToolRun, TranscriptItem } from "#client/model/agent-model.ts";
 import type { ScrollAnchor } from "#client/workbench/view-state.ts";
 import type { SearchView } from "#client/workbench/workbench.ts";
+import { columnWidths, TABLE_NARROW, TABLE_SHARE } from "#client/workbench/intro.ts";
 import { centerMatch, paintSearch } from "./search-marks";
 import { formatDuration } from "#client/spinner.ts";
 import { MODE_TEXT, isRunMode } from "#protocol/modes.ts";
 import { splitPlanMessage, type Plan } from "#protocol/plan.ts";
 import { argumentsLine, stepLine, type TaskDetails, type TaskStep } from "#protocol/claude-transcript.ts";
-import { lineHeight, useTheme, type Token } from "../theme/theme.tsx";
+import { charWidth, lineHeight, useTheme, type Token } from "../theme/theme.tsx";
 
 /** How long after the content grew the list keeps going to its end while it measures what came. */
 const PIN_MS = 400;
@@ -72,6 +73,54 @@ function drawn(item: TranscriptItem): boolean {
     default:
       throw new Error(`unknown transcript item: ${JSON.stringify(item satisfies never)}`);
   }
+}
+
+/** Columns two characters apart, as in the TUI. */
+const INTRO_GAP = 2;
+
+/**
+ * A table of the session's intro (the client's own, grey), as the TUI draws it: `tableWidth` of
+ * the width, its columns as `columnWidths` says (shared by its tables, so they start alike); a
+ * value on one line cut with `…`, but the wrapping column's (a command's description), which goes
+ * on within its column. In a browser the page lays it out itself (CSS in `ch`: the same frame as a
+ * resize); a phone measures its width first.
+ */
+function IntroBlock({ item }: { item: TranscriptItem & { kind: "local" } }) {
+  const theme = useTheme();
+  const [width, setWidth] = useState(0);
+  const char = charWidth(theme.chat);
+  const all = [item.head, ...item.rows];
+  const web = Platform.OS === "web";
+  const measured = columnWidths(item, Math.floor(width / char), INTRO_GAP).map((columns) => columns * char);
+  const cellStyle = (column: number) =>
+    !web
+      ? { width: measured[column] }
+      : column === item.flex
+        ? { flex: 1, minWidth: 0 }
+        : { width: `${item.widths[column] ?? 0}ch` as never, maxWidth: "40%" as never, flexShrink: 0 };
+  return (
+    // its head says what it is: its title names it to the reader of the page alone
+    <View
+      accessibilityLabel={item.title}
+      onLayout={web ? undefined : (event) => setWidth(event.nativeEvent.layout.width)}
+      style={web ? { width: `max(${TABLE_SHARE * 100}%, min(100%, ${TABLE_NARROW}ch))` as never } : undefined}
+    >
+      {all.map((cells, index) => (
+        <View key={index} style={{ flexDirection: "row", gap: INTRO_GAP * char }}>
+          {cells.map((cell, column) => (
+            <T key={column} zone="chat" color="muted" bold={index === 0} selectable lines={index > 0 && column === item.wrap ? undefined : 1} style={cellStyle(column)}>
+              {cell}
+            </T>
+          ))}
+        </View>
+      ))}
+      {item.errors.map((error, index) => (
+        <T key={`error:${index}`} zone="chat" color="error" selectable>
+          {`✗ ${error}`}
+        </T>
+      ))}
+    </View>
+  );
 }
 
 /**
@@ -470,28 +519,7 @@ function ItemView({ item }: { item: TranscriptItem }) {
     case "branch":
       return <Summary title="branch summary" text={item.summary} />;
     case "local":
-      // the client's own, grey: its title and its table, a column per cell
-      return (
-        <View accessibilityLabel={item.title}>
-          <T zone="chat" color="muted" bold>
-            {item.title}
-          </T>
-          {[item.head, ...item.rows].map((cells, index) => (
-            <View key={index} style={{ flexDirection: "row", gap: 12 }}>
-              {cells.map((cell, column) => (
-                <T key={column} zone="chat" color="muted" bold={index === 0} selectable style={{ flexGrow: cells.length > 2 && column === 1 ? 2 : column === 0 ? 1 : cells.length > 2 ? 1 : 3, flexBasis: 0, minWidth: 0 }}>
-                  {cell}
-                </T>
-              ))}
-            </View>
-          ))}
-          {item.errors.map((error, index) => (
-            <T key={`error:${index}`} zone="chat" color="error" selectable>
-              {`✗ ${error}`}
-            </T>
-          ))}
-        </View>
-      );
+      return <IntroBlock item={item} />;
     default:
       throw new Error(`unknown transcript item: ${JSON.stringify(item satisfies never)}`);
   }
@@ -608,6 +636,8 @@ export function Transcript({
       const page = (direction: -1 | 1): void => {
         const overlap = PAGE_OVERLAP * lineHeight(theme.chat);
         const step = Math.max(lineHeight(theme.chat), scrolled.current.height - overlap);
+        // the reader's own scroll: the list stops going to its end
+        pinned.current = 0;
         list.current?.scrollToOffset({ offset: Math.max(0, scrolled.current.offset + direction * step), animated: false });
       };
       transcriptPager.current = page;

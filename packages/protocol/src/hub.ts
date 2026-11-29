@@ -258,7 +258,7 @@ export interface Transport {
 }
 
 export type HubFrame =
-  | { k: "welcome"; protocol: number; harness: string; hub: string; host: HubHost; pid: number }
+  | { k: "welcome"; protocol: number; harness: string; hub: string; host: HubHost; pid: number; user: string; hostname: string }
   | { k: "refused"; error: ProtocolError }
   | { k: "res"; id: string; ok: true; data: unknown }
   | { k: "res"; id: string; ok: false; error: ProtocolError }
