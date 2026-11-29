@@ -13,6 +13,7 @@
 
 import type { ClaudeOutput } from "./claude.ts";
 import { applyDelta, type Delta } from "./delta.ts";
+import type { Lane } from "./state.ts";
 
 /** A pi message as transcripts carry it. */
 export type TranscriptMessage = { role: string; [key: string]: unknown };
@@ -50,8 +51,47 @@ export function stepLine(step: TaskStep): string {
   }
 }
 
+/** A Claude session's log in the directory of transcripts (~/.harness/hub/claude). */
+export function claudeLogPath(dir: string, session: string): string {
+  return `${dir}/${session.replace(/[^\w-]/g, "_")}.jsonl`;
+}
+
 /** A line harness writes into a Claude session's log next to Claude's own: what it sent Claude. */
 export type ClaudeInputLine = { type: "harness_input"; from: "caller" | "operator"; text: string };
+
+/**
+ * A line harness writes when an entry of a foreground run appears: the entry belongs to its
+ * caller's transcript too, after the caller's entry that was last then (`after`; null: none was).
+ */
+export type ClaudeLaneLine = { type: "harness_lane"; entry: string; after: string | null; lane: Lane };
+
+/** An entry of a subagent's transcript as an entry of its caller's: an id of its own there, its lane. */
+export type LaneEntry = TranscriptEntry & { lane: Lane };
+
+/** One function for the agent and its clients: the same id wherever the entry shows. */
+export function laneEntry(entry: TranscriptEntry, lane: Lane): LaneEntry {
+  return { ...entry, id: `lane:${lane.session}:${entry.id}`, lane };
+}
+
+/** A lane's entry with the caller's entry it comes after. */
+export type Anchored = { after: string | null; entry: LaneEntry };
+
+/**
+ * The caller's entries with its lanes' entries after the entries they came after, each lane's in
+ * the order they came; entries anchored to none of `parent` (another branch) are left out, those
+ * anchored to none at all go first.
+ */
+export function interleave<E extends { id: string }>(parent: readonly E[], lanes: readonly Anchored[]): (E | LaneEntry)[] {
+  if (lanes.length === 0) {
+    return [...parent];
+  } else {
+    const after = new Map<string | null, LaneEntry[]>();
+    for (const { after: anchor, entry } of lanes) {
+      after.set(anchor, [...(after.get(anchor) ?? []), entry]);
+    }
+    return [...(after.get(null) ?? []), ...parent.flatMap((entry) => [entry, ...(after.get(entry.id) ?? [])])];
+  }
+}
 
 /** The tools whose calls start a Claude subagent. */
 export const CLAUDE_TASK_TOOLS = new Set(["Task", "Agent"]);
@@ -125,6 +165,8 @@ export class ClaudeTranscript {
   private readonly tasks = new Map<string, TaskStep[]>();
   /** The top-level Task call a nested Task belongs to: its steps show inside that call. */
   private readonly roots = new Map<string, string>();
+  /** The entries of foreground runs, in the order they came: where each goes in the caller's transcript. */
+  private readonly anchors = new Map<string, { after: string | null; lane: Lane }>();
   private inputs = 0;
   private results = 0;
 
@@ -148,8 +190,34 @@ export class ClaudeTranscript {
     return at !== undefined ? this.entries[at] : undefined;
   }
 
+  /** The lane of an entry of a foreground run. */
+  laneOf(id: string): Lane | undefined {
+    return this.anchors.get(id)?.lane;
+  }
+
+  /** The entries of its foreground runs as their callers' entries, in the order they came, each with the entry it comes after. */
+  laneEntries(): Anchored[] {
+    return [...this.anchors].flatMap(([id, { after, lane }]) => {
+      const entry = this.entry(id);
+      return entry !== undefined ? [{ after, entry: laneEntry(entry, lane) }] : [];
+    });
+  }
+
+  /** A transcript read back from its log's text (a torn last line: the rest stands). */
+  static fromLog(text: string): ClaudeTranscript {
+    const transcript = new ClaudeTranscript();
+    for (const line of text.split("\n")) {
+      try {
+        transcript.push(JSON.parse(line) as { type: string });
+      } catch {
+        // a torn or empty line
+      }
+    }
+    return transcript;
+  }
+
   /** One line of the log (Claude's stream-json, or what harness sent it): what it changed. */
-  push(line: ClaudeOutput | ClaudeInputLine | StreamEvent | { type: string }): TranscriptChange {
+  push(line: ClaudeOutput | ClaudeInputLine | ClaudeLaneLine | StreamEvent | { type: string }): TranscriptChange {
     const changed = new Set<string>();
     this.created = new Set();
     const streamingBefore = this.streaming;
@@ -176,6 +244,15 @@ export class ClaudeTranscript {
       case "stream_event":
         stream = this.stream(line as StreamEvent);
         break;
+      case "harness_lane": {
+        const lane = line as ClaudeLaneLine;
+        if (!this.anchors.has(lane.entry)) {
+          this.anchors.set(lane.entry, { after: lane.after, lane: lane.lane });
+        } else {
+          // anchored once: an update keeps its place
+        }
+        break;
+      }
       case "assistant":
         this.assistant(line as Extract<ClaudeOutput, { type: "assistant" }>, changed);
         break;

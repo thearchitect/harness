@@ -18,7 +18,7 @@ import { LineDecoder } from "#protocol/framing.ts";
 import type { RunMode, TaskInfo } from "#protocol/state.ts";
 import { createAuthorizer, scratchWorkspaceRoot, type Authorize } from "../../../core/authorize.ts";
 import { CLAUDE_NATIVE_TOOLS, claudeSystemPrompt, HARNESS_SRC } from "../../../core/prompt.ts";
-import type { ClaudeTranscripts } from "./transcripts.ts";
+import type { ClaudeTranscripts, LaneBinding } from "./transcripts.ts";
 import type { Interactions } from "../../../host.ts";
 import type { MirroredSource } from "../../../supervisor/supervisor.ts";
 import type { SubagentEngine, SubagentEvent, SubagentSession, SubagentStart } from "../../engine.ts";
@@ -114,6 +114,8 @@ class ClaudeSubagent implements SubagentSession {
   private stderr = "";
   private limitDialog: AbortController | undefined;
   private requestCounter = 0;
+  /** The foreground run in flight: its entries go into its caller's transcript until its result. */
+  private lane: LaneBinding | undefined;
 
   constructor(process: ChildProcess, bridge: Bridge, session: string, deps: ClaudeEngineDeps, binding: Binding) {
     this.binding = binding;
@@ -141,6 +143,7 @@ class ClaudeSubagent implements SubagentSession {
         this.exited = true;
         this.info.running = false;
         groups.delete(process);
+        this.lane = undefined;
         this.bridge.close();
         this.limitDialog?.abort();
         // its background tasks ended with it
@@ -177,7 +180,7 @@ class ClaudeSubagent implements SubagentSession {
   /** A line of Claude's stream into the subagent's transcript (malformed lines are left out). */
   private transcribe(line: string): void {
     try {
-      this.deps.transcripts.record(this.info.session, JSON.parse(line) as { type: string }, line);
+      this.deps.transcripts.record(this.info.session, JSON.parse(line) as { type: string }, line, this.lane);
     } catch {
       // not a JSON line: Claude's stream has nothing else, the stream reader ignores it too
     }
@@ -214,6 +217,7 @@ class ClaudeSubagent implements SubagentSession {
       case "result":
         this.resultPending = false;
         this.stopping = false;
+        this.lane = undefined; // its result line was its lane's last
         break;
       default:
         break; // passed on as is
@@ -307,14 +311,15 @@ class ClaudeSubagent implements SubagentSession {
     return () => this.listeners.delete(listener);
   }
 
-  async send(text: string, from: "caller" | "operator"): Promise<void> {
+  async send(text: string, from: "caller" | "operator", lane?: LaneBinding): Promise<void> {
     if (from === "caller") {
       this.resultPending = true;
+      this.lane = lane;
     } else {
       this.emit({ kind: "operator", text }); // Claude takes it within its turn
     }
     this.write({ type: "user", message: { role: "user", content: [{ type: "text", text }] }, parent_tool_use_id: null, session_id: this.info.session });
-    this.deps.transcripts.record(this.info.session, { type: "harness_input", from, text });
+    this.deps.transcripts.record(this.info.session, { type: "harness_input", from, text }, undefined, this.lane);
   }
 
   async interrupt(): Promise<void> {

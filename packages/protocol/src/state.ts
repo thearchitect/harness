@@ -83,13 +83,31 @@ export type SubagentInfo = {
   costUsd?: number;
   /** The path of the plan the subagent works by (its `plan`). */
   plan?: string;
+  /** Its transcript is drawn in the session's own (a foreground run of the implementer). */
+  foreground?: true;
 };
+
+/** The theme's colors a subagent's lane may take (pi's theme tokens: they follow a theme change). */
+export const LANE_COLORS = ["accent", "warning", "success", "error", "mdHeading", "mdLink"] as const;
+
+export type LaneColor = (typeof LANE_COLORS)[number];
+
+export function isLaneColor(value: unknown): value is LaneColor {
+  return (LANE_COLORS as readonly unknown[]).includes(value);
+}
+
+/** A subagent whose transcript is drawn in its caller's: whose it is and its mark's color. */
+export type Lane = { session: string; profile: string; color: LaneColor };
 
 export type HarnessState = {
   variant: Variant;
   madness: boolean;
   /** `self` or the name of a subagent profile that implements approved plans. */
   implementer: string;
+  /** The implementer's engine (none for `self` or a profile not loaded). */
+  implementerEngine?: SubagentEngine;
+  /** The implementer's runs in the foreground draw their transcript in the session's own. */
+  foreground: boolean;
   /** The mode of the current or last run. */
   mode: RunMode;
   model?: ModelRef;
@@ -98,5 +116,5 @@ export type HarnessState = {
 };
 
 export function initialHarnessState(): HarnessState {
-  return { variant: "advanced", madness: false, implementer: "self", mode: "build", tasks: [], subagents: [] };
+  return { variant: "advanced", madness: false, implementer: "self", foreground: true, mode: "build", tasks: [], subagents: [] };
 }

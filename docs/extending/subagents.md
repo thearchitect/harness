@@ -23,6 +23,7 @@ mode: plan                 # plan | build | simple | inherit (the caller's mode)
 tools: { allow: [read, "lsp_*"], deny: [lsp_refactor] }   # names and masks; ctx_* never
 background: false          # the default of a call
 notify: wake               # what a background run's end does: wake | queue | none
+color: accent              # its mark in its caller's transcript (foreground): accent | warning | success | error | mdHeading | mdLink
 subagents: []              # profiles it may call itself (two levels at most)
 ---
 ```
@@ -97,3 +98,20 @@ session, `session` a named one. A background call returns at once; its handover 
 message by the profile's `notify`; a background `harness` subagent outlives the caller's agent:
 when the session opens again, a finished one reports, a running one is followed again. `/-` stops
 a running call.
+
+## Foreground
+
+When the session's implementer is a `claude` profile, the panel's SESSION has a `foreground`
+switch under it (on by default; the session's, kept in its entries, and the default of new
+sessions, as madness and simple are). A call of the implementer that runs synchronously and starts
+its run while the switch is on runs in the foreground: its transcript is drawn in the session's own,
+every line of its blocks marked `▌` in the profile's `color`. Each of its entries comes after the
+session's entry that was last when it came (a `harness_lane` line in its log), so the session reads
+the same live and when it opens again. The caller's instruction stays in the call's row, which shows
+only the call (the handover expanded, an error always); the operator's steering is in the lane. While
+it runs, the session's editor steers it. Its row in the list opens its transcript alone, as any
+subagent's.
+
+A background run is always in its own window, and so is a run with the switch off; the switch
+changes the runs started after it. One run at a time is in the foreground: the calls of one message
+run one after the other.

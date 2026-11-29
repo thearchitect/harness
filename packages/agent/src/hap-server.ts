@@ -19,6 +19,7 @@ import { ensureTheme, createUiContext } from "./ui-context.ts";
 import { ComponentBridge } from "./component-bridge.ts";
 import { getTheme } from "./theme.ts";
 import { branchPage } from "#protocol/entries.ts";
+import { withLanes } from "#protocol/lanes.ts";
 import type { Logger } from "#protocol/log.ts";
 import { logSessionEvent } from "./agent-log.ts";
 import { inventory } from "./inventory.ts";
@@ -326,7 +327,7 @@ export class HapServer {
         return turn;
       }
       case "harness_set":
-        this.controller.set({ variant: request.variant, madness: request.madness, implementer: request.implementer });
+        this.controller.set({ variant: request.variant, madness: request.madness, implementer: request.implementer, foreground: request.foreground });
         if (request.model !== undefined) {
           await this.controller.setModelRef(request.model);
         } else {
@@ -407,10 +408,17 @@ export class HapServer {
     }
   }
 
+  /** A page of the branch with its foreground subagents' entries after the entries they came after. */
+  private withLanes<E extends { id: string; type: string }>(branch: readonly E[], entries: readonly E[], cursor: string | undefined): unknown[] {
+    return withLanes(branch, { entries, first: cursor === undefined }, (session) => this.controller.claudeTranscript(session));
+  }
+
   private snapshot(limit: number): SnapshotData {
-    const page = branchPage(this.session.sessionManager.getBranch(), undefined, limit) ?? { entries: [] };
+    const branch = this.session.sessionManager.getBranch();
+    const page = branchPage(branch, undefined, limit) ?? { entries: [] };
+    const lane = this.controller.laneLive();
     return {
-      entries: page.entries,
+      entries: this.withLanes(branch, page.entries, page.cursor),
       cursor: page.cursor,
       partial: this.partialMessage !== undefined || this.tools.size > 0 ? { message: this.partialMessage, tools: [...this.tools.values()] } : undefined,
       session: this.view(),
@@ -418,15 +426,17 @@ export class HapServer {
       interactions: this.hub.open(),
       status: { ...this.status },
       components: this.bridge.snapshot(),
+      ...(lane !== undefined ? { lane } : {}),
     };
   }
 
   private entriesBefore(cursor: string, limit: number): EntriesBeforeData {
-    const page = branchPage(this.session.sessionManager.getBranch(), cursor, limit);
+    const branch = this.session.sessionManager.getBranch();
+    const page = branchPage(branch, cursor, limit);
     if (page === undefined) {
       throw new HarnessError("not_found", `entry ${cursor} is not on the current branch`);
     } else {
-      return page;
+      return { entries: this.withLanes(branch, page.entries, page.cursor), ...(page.cursor !== undefined ? { cursor: page.cursor } : {}) };
     }
   }
 

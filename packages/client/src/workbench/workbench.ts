@@ -217,7 +217,7 @@ export type Screen = {
   restore: number;
 };
 
-export type PanelId = "madness" | "simple" | "name" | "implementer" | "subagents" | "dependencies" | "hub" | "logs" | "restart" | "update" | "mc.historian" | "mc.memory" | "mc.dreamer";
+export type PanelId = "madness" | "simple" | "name" | "implementer" | "foreground" | "subagents" | "dependencies" | "hub" | "logs" | "restart" | "update" | "mc.historian" | "mc.memory" | "mc.dreamer";
 
 /**
  * A row of the harness panel (Ctrl+\): a toggle (on/off, its tone when on) keeps the panel open; an
@@ -1500,6 +1500,8 @@ export class Workbench {
               items: [
                 { kind: "text", id: "name", label: "name", value: name, placeholder: tab?.title ?? "" },
                 { kind: "value", id: "implementer", label: "implementer", value: state.implementer },
+                // a claude implementer's runs: in the session's transcript, or in their own window
+                ...(state.implementerEngine === "claude" ? [{ kind: "toggle" as const, id: "foreground" as const, label: "foreground", tone: "success" as const, on: state.foreground }] : []),
               ],
             },
           ]
@@ -1789,6 +1791,9 @@ export class Workbench {
           break;
         case "simple":
           await this.client.connection(tab.hub).call(tab.agent.id, { type: "harness_set", variant });
+          break;
+        case "foreground":
+          await this.client.connection(tab.hub).call(tab.agent.id, { type: "harness_set", foreground: !state.foreground });
           break;
         case "implementer": {
           // in turn: self, then the profiles this session may call
@@ -2152,7 +2157,9 @@ export class Workbench {
     } else {
       const selected = this.selectedItem(tab);
       const agent = this.client.full.get(agentKey(tab.hub, tab.agent.id));
-      const subagent = agent?.state.subagents.find((candidate) => candidate.session === selected);
+      // the subagent chosen in the list, or the one running in the foreground: the session's text steers it
+      const foreground = agent?.state.subagents.find((candidate) => candidate.foreground === true && (candidate.state === "running" || candidate.state === "waiting"));
+      const subagent = agent?.state.subagents.find((candidate) => candidate.session === selected) ?? (selected === "session" ? foreground : undefined);
       const task = agent?.state.tasks.find((candidate) => candidate.id === selected);
       const nested = selected.startsWith("agent:") ? this.client.agents.get(agentKey(tab.hub, selected.slice("agent:".length))) : undefined;
       const api = this.client.connection(tab.hub);

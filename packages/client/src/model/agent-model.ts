@@ -5,17 +5,19 @@
 
 import type { BridgedComponent, HapRecord, SessionView, SnapshotData } from "#protocol/hap.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
+import { laneEntry, type TranscriptEntry } from "#protocol/claude-transcript.ts";
 import { applyDelta, type Delta } from "#protocol/delta.ts";
-import { initialHarnessState, type HarnessState } from "#protocol/state.ts";
+import { initialHarnessState, type HarnessState, type Lane } from "#protocol/state.ts";
 
 /** A pi message as the stream carries it (pi-ai's message shapes). */
 export type Message = { role: string; [key: string]: unknown };
 
+/** The session's items; `lane`: an item of a foreground subagent's transcript, drawn with its mark. */
 export type TranscriptItem =
-  | { kind: "message"; key: string; message: Message }
-  | { kind: "custom"; key: string; customType: string; data: unknown }
-  | { kind: "compaction"; key: string; summary: string; tokensBefore?: number }
-  | { kind: "branch"; key: string; summary: string }
+  | { kind: "message"; key: string; message: Message; lane?: Lane }
+  | { kind: "custom"; key: string; customType: string; data: unknown; lane?: Lane }
+  | { kind: "compaction"; key: string; summary: string; tokensBefore?: number; lane?: Lane }
+  | { kind: "branch"; key: string; summary: string; lane?: Lane }
   /** This client's own, not the session's: tables shown when a session opens (intro.ts). */
   | {
       kind: "local";
@@ -40,11 +42,12 @@ export type Notice = { id: number; level: "info" | "warning" | "error"; message:
 type Entry = { type: string; id: string; [key: string]: unknown };
 
 function itemOfEntry(entry: Entry): TranscriptItem | undefined {
+  const lane: { lane?: Lane } = entry.lane !== undefined ? { lane: entry.lane as Lane } : {};
   switch (entry.type) {
     case "message":
-      return { kind: "message", key: entry.id, message: entry.message as Message };
+      return { kind: "message", key: entry.id, message: entry.message as Message, ...lane };
     case "custom":
-      return { kind: "custom", key: entry.id, customType: String(entry.customType), data: entry.data };
+      return { kind: "custom", key: entry.id, customType: String(entry.customType), data: entry.data, ...lane };
     case "custom_message":
       return entry.display === false
         ? undefined
@@ -75,6 +78,8 @@ export class AgentModel {
   /** Cursor for older entries (harness_entries_before); undefined at the beginning. */
   cursor: string | undefined;
   streaming: Message | undefined;
+  /** The message the foreground subagent is writing now, in its lane (its caller waits in the call meanwhile). */
+  laneStreaming: { lane: Lane; message: Message } | undefined;
   readonly tools = new Map<string, ToolRun>();
   session: SessionView | undefined;
   state: HarnessState = initialHarnessState();
@@ -206,6 +211,7 @@ export class AgentModel {
     this.status = snapshot.status;
     this.components = snapshot.components ?? [];
     this.streaming = snapshot.partial?.message as Message | undefined;
+    this.laneStreaming = snapshot.lane !== undefined && snapshot.lane.streaming !== null ? { lane: snapshot.lane.lane, message: snapshot.lane.streaming as Message } : undefined;
     this.tools.clear();
     for (const tool of snapshot.partial?.tools ?? []) {
       this.tools.set(tool.toolCallId, { ...tool, done: false });
@@ -321,6 +327,20 @@ export class AgentModel {
         break;
       case "harness_subagent_entries": {
         const transcript = this.claude.get(String(r.session));
+        const lane = r.lane as Lane | undefined;
+        if (lane !== undefined) {
+          // a foreground run's: its caller's transcript too
+          this.upsertItems((r.entries as TranscriptEntry[]).map((entry) => itemOfEntry(laneEntry(entry, lane) as unknown as Entry)).filter((item): item is TranscriptItem => item !== undefined));
+          if (r.streaming !== undefined) {
+            this.laneStreaming = r.streaming !== null ? { lane, message: r.streaming as Message } : undefined;
+          } else if (r.delta !== undefined && this.laneStreaming !== undefined) {
+            this.laneStreaming = { lane, message: applyDelta(this.laneStreaming.message, r.delta as Delta) };
+          } else {
+            // its streamed message as it was
+          }
+        } else {
+          // a run in its own window
+        }
         if (transcript !== undefined) {
           transcript.upsert(r.entries as unknown[], { streaming: r.streaming, delta: r.delta as Delta | undefined });
           const subagent = this.state.subagents.find((candidate) => candidate.session === r.session);

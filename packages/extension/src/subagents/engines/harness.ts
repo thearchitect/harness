@@ -127,8 +127,10 @@ class HarnessSubagent implements SubagentSession {
     return () => this.listeners.delete(listener);
   }
 
-  async send(text: string, from: "caller" | "operator"): Promise<void> {
-    if (from === "caller") {
+  async send(text: string, from: "caller" | "operator", lane?: unknown): Promise<void> {
+    if (lane !== undefined) {
+      throw new Error("a harness subagent has no lane: foreground runs are the claude implementer's");
+    } else if (from === "caller") {
       this.ownMessages.push(text);
     } else {
       // the operator's steering shows as an operator event when the child takes it

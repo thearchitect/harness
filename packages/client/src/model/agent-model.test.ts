@@ -106,6 +106,28 @@ describe("the agent model", () => {
     assert.equal(model.toolResult("t1")?.toolCallId, "t1", "results found by their call");
   });
 
+  test("a foreground subagent's lane: its entries join the session's transcript in its place, its streamed message is the lane's; a snapshot brings both", () => {
+    const model = new AgentModel("a1");
+    const lane = { session: "s2", profile: "builder", color: "warning" as const };
+    model.loadSnapshot(snapshot([{ type: "message", id: "p1", message: { role: "assistant", content: [] } }]));
+    model.apply({ type: "harness_subagent_entries", session: "s2", entries: [{ type: "message", id: "a-1", message: { role: "assistant", content: [{ type: "text", text: "x" }] } }], streaming: { role: "assistant", content: [] }, lane });
+    model.apply({ type: "harness_subagent_entries", session: "s2", entries: [], delta: { type: "text_start", contentIndex: 0 }, lane });
+    model.apply({ type: "harness_subagent_entries", session: "s2", entries: [], delta: { type: "text_delta", contentIndex: 0, delta: "y" }, lane });
+    assert.deepEqual(model.laneStreaming, { lane, message: { role: "assistant", content: [{ type: "text", text: "y" }] } });
+    assert.equal(model.streaming, undefined, "the session's own message is not the lane's");
+    model.apply({ type: "harness_subagent_entries", session: "s2", entries: [{ type: "message", id: "a-1", message: { role: "assistant", content: [{ type: "text", text: "xy" }] } }], streaming: null, lane });
+    assert.deepEqual(model.items.map((item) => item.key), ["p1", "lane:s2:a-1"]);
+    const item = model.items[1] as { lane?: unknown } | undefined;
+    assert.deepEqual(item?.lane, lane);
+    assert.equal(model.laneStreaming, undefined);
+    model.apply({ type: "harness_subagent_entries", session: "s3", entries: [{ type: "message", id: "a-1", message: { role: "assistant", content: [] } }] });
+    assert.equal(model.items.length, 2, "a run in its own window stays there");
+
+    model.loadSnapshot({ ...snapshot([{ type: "message", id: "p1", message: { role: "assistant", content: [] } }, { type: "message", id: "lane:s2:a-1", lane, message: { role: "assistant", content: [] } }]), lane: { lane, streaming: { role: "assistant", content: [] } } });
+    assert.deepEqual(model.items.map((item) => item.key), ["p1", "lane:s2:a-1"]);
+    assert.deepEqual((model.laneStreaming as AgentModel["laneStreaming"])?.lane, lane);
+  });
+
   test("the client's own items stay where they came while items are appended, replaced in place or reloaded", () => {
     const model = new AgentModel("");
     const local = (key: string) => ({ kind: "local" as const, key, title: key, head: [], rows: [], errors: [], widths: [], flex: 0, wrap: undefined });

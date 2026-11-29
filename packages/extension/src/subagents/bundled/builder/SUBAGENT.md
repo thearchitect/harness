@@ -6,6 +6,7 @@ model: anthropic/opus:medium
 mode: inherit
 background: false
 notify: wake
+color: warning
 subagents: []
 ---
 

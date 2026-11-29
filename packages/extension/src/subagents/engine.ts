@@ -4,6 +4,7 @@
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { RunMode, TaskState } from "#protocol/state.ts";
+import type { LaneBinding } from "./engines/claude/transcripts.ts";
 import type { SubagentProfile } from "./registry.ts";
 
 export type SubagentEvent =
@@ -43,8 +44,12 @@ export interface SubagentSession {
   /** The subagent's last answer (a background subagent that finished while nobody followed it). */
   lastText(): Promise<string>;
   onEvent(listener: (event: SubagentEvent) => void): () => void;
-  /** The instruction (with its plan), a follow-up, or the operator's steering: the next message of the subagent. */
-  send(text: string, from: "caller" | "operator"): Promise<void>;
+  /**
+   * The instruction (with its plan), a follow-up, or the operator's steering: the next message of the
+   * subagent. `lane`: the caller's run is a foreground one (its transcript goes into the caller's);
+   * only the claude engine draws lanes.
+   */
+  send(text: string, from: "caller" | "operator", lane?: LaneBinding): Promise<void>;
   /** Stops the run in flight (its result comes as a `stopped` result). */
   interrupt(): Promise<void>;
   stopTask(id: string): Promise<void>;

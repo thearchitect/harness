@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ClaudeTranscript, piToolCall, type TaskDetails, type TranscriptEntry } from "./claude-transcript.ts";
+import { ClaudeTranscript, interleave, laneEntry, piToolCall, type TaskDetails, type TranscriptEntry } from "./claude-transcript.ts";
 
 const TESTDATA = join(import.meta.dirname, "..", "..", "extension", "src", "subagents", "engines", "claude", "testdata");
 
@@ -151,4 +151,44 @@ test("the recorded runs of the real Claude Code read without loss", () => {
       assert.ok(transcript.entries.length > 0, `${name}: something to show`);
     }
   }
+});
+
+const lane = { session: "s", profile: "builder", color: "warning" } as const;
+const said = (id: string, text: string) => ({ type: "assistant", parent_tool_use_id: null, session_id: "s", message: { id, content: [{ type: "text", text }] } }) as never;
+
+test("a foreground run's entries: anchored once, in the order they came, an update keeping its place; as the caller's entries", () => {
+  const transcript = new ClaudeTranscript();
+  transcript.push(said("m1", "a"));
+  transcript.push({ type: "harness_lane", entry: "a-m1", after: "p1", lane });
+  transcript.push(said("m2", "b"));
+  transcript.push({ type: "harness_lane", entry: "a-m2", after: "p2", lane });
+  transcript.push(said("m1", "a, more"));
+  transcript.push({ type: "harness_lane", entry: "a-m1", after: "p9", lane });
+  const anchored = transcript.laneEntries();
+  assert.deepEqual(
+    anchored.map(({ after, entry }) => [after, entry.id]),
+    [
+      ["p1", "lane:s:a-m1"],
+      ["p2", "lane:s:a-m2"],
+    ],
+  );
+  assert.deepEqual(anchored[0]?.entry.lane, lane);
+  assert.equal(transcript.laneOf("a-m1"), lane);
+  assert.equal(laneEntry({ type: "message", id: "x", message: { role: "user" } }, lane).id, "lane:s:x", "one id wherever it shows");
+});
+
+test("interleave: lane entries after the entries they came after, in their order; none of another branch; unanchored first", () => {
+  const parent = [{ id: "p1" }, { id: "p2" }, { id: "p3" }];
+  const entry = (id: string) => laneEntry({ type: "message", id, message: { role: "assistant" } }, lane);
+  const merged = interleave(parent, [
+    { after: "p1", entry: entry("a") },
+    { after: "p1", entry: entry("b") },
+    { after: "p3", entry: entry("c") },
+    { after: "elsewhere", entry: entry("d") },
+    { after: null, entry: entry("e") },
+  ]);
+  assert.deepEqual(
+    merged.map((one) => one.id),
+    ["lane:s:e", "p1", "lane:s:a", "lane:s:b", "p2", "p3", "lane:s:c"],
+  );
 });

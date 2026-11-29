@@ -5,7 +5,7 @@
 // harness keeps them as opaque objects here and types them in the client.
 
 import type { InteractionCloseReason, InteractionRequest } from "./interactions.ts";
-import type { HarnessState, RunMode, Variant } from "./state.ts";
+import type { HarnessState, Lane, RunMode, Variant } from "./state.ts";
 import type { ProtocolError } from "./errors.ts";
 import type { LogRecord } from "./log.ts";
 import type { Delta } from "./delta.ts";
@@ -14,7 +14,13 @@ import type { Delta } from "./delta.ts";
  * How a `claude` subagent's transcript changed: entries new or updated (by id); `streaming` a new
  * streamed message (null: none any more), `delta` the next piece of it; neither: as it was.
  */
-export type SubagentEntriesChange = { entries: unknown[]; streaming?: unknown; delta?: Delta };
+export type SubagentEntriesChange = {
+  entries: unknown[];
+  streaming?: unknown;
+  delta?: Delta;
+  /** A foreground run's: the entries are its caller's transcript's too (laneEntry), and so is its streamed message. */
+  lane?: Lane;
+};
 
 /** A pi RPC command, response, session event or extension_ui record. */
 export type PiRecord = { type: string; id?: string; [field: string]: unknown };
@@ -27,7 +33,7 @@ export type HapRequest =
   | { type: "harness_entries_before"; id: string; cursor: string; limit: number }
   | { type: "harness_prompt"; id: string; text: string; mode?: RunMode; images?: ImageAttachment[] }
   /** `model`: a model reference (model-ref.ts) the session selects and follows. */
-  | { type: "harness_set"; id: string; variant?: Variant; madness?: boolean; implementer?: string; model?: string }
+  | { type: "harness_set"; id: string; variant?: Variant; madness?: boolean; implementer?: string; foreground?: boolean; model?: string }
   | { type: "harness_interrupt"; id: string; reason: string }
   | { type: "harness_interaction_response"; id: string; interactionId: string; answer: unknown }
   | { type: "harness_task_stop"; id: string; taskId: string }
@@ -171,6 +177,8 @@ export type SnapshotData = {
   status: Record<string, string>;
   /** Open bridged components, for clients that can draw them. */
   components?: BridgedComponent[];
+  /** The foreground subagent's run in flight: its lane and the message it is writing. */
+  lane?: { lane: Lane; streaming: unknown };
 };
 
 export type EntriesBeforeData = { entries: unknown[]; cursor?: string };

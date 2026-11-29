@@ -10,7 +10,7 @@ Protocol version: 1.
 
 ### `harness_snapshot`
 
-The agent's state for a client that attaches: entries, the run in flight, the session view, HarnessState, open interactions and components.
+The agent's state for a client that attaches: entries (with the entries of its foreground subagents' lanes after the entries they came after), the run in flight (a foreground subagent's: lane), the session view, HarnessState, open interactions and components.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -52,6 +52,7 @@ Changes the session's harness state; answered with the new HarnessState.
 | `variant` | string |  | advanced (PLAN/BUILD) or simple |
 | `madness` | boolean |  | Changes without gates |
 | `implementer` | string |  | self or a subagent profile |
+| `foreground` | boolean |  | The implementer's runs in the foreground draw their transcript in the session's own (a claude implementer) |
 | `model` | string |  | A model reference (provider/family[:thinking]) to select and follow |
 
 ### `harness_interrupt`
@@ -306,7 +307,7 @@ The whole HarnessState after a change.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"harness_state"` | yes |  |
-| `state` | any | yes | HarnessState: variant, madness, implementer, mode, model, tasks, subagents |
+| `state` | any | yes | HarnessState: variant, madness, implementer, implementerEngine, foreground, mode, model, tasks, subagents |
 
 ### `harness_session`
 
@@ -396,3 +397,4 @@ A claude subagent's transcript changed: entries new or updated by id, and its st
 | `entries` | any[] | yes |  |
 | `streaming` | any |  | A new message being streamed (an empty assistant message), or null: none any more; absent: as it was |
 | `delta` | any |  | The next piece of the message being streamed (pi's delta: text_start, text_delta, thinking_start, thinking_delta, toolcall_start) |
+| `lane` | any |  | Lane { session, profile, color }: a foreground run's, whose entries and streamed message are its caller's transcript's too |

@@ -6,22 +6,26 @@
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { SUBAGENT_ENTRY } from "#protocol/lanes.ts";
 import type { Plan } from "#protocol/plan.ts";
-import { type RunMode, type SubagentInfo, type SubagentState } from "#protocol/state.ts";
+import { type Lane, type RunMode, type SubagentInfo, type SubagentState } from "#protocol/state.ts";
 import { interruptedError, type Interrupts } from "../core/interrupts.ts";
 import { subagentRenderers } from "../presentation/subagent.ts";
 import type { SubagentEngine, SubagentEvent, SubagentSession } from "./engine.ts";
 import { planMessage, readPlan } from "./plan.ts";
 import type { Registry, SubagentProfile } from "./registry.ts";
 
-export const SUBAGENT_ENTRY = "harness-subagent";
+export { SUBAGENT_ENTRY };
 export const SUBAGENT_MESSAGE_TYPE = "harness-subagent";
 
 /** What a `harness-subagent` entry records: every change of a subagent's row. */
 export type SubagentEntryData = SubagentInfo & { sessionFile?: string; background: boolean; toolCallId: string };
 
-/** The details of a `subagent` call's result: the handover, and the plan the subagent got with this call. */
-export type SubagentDetails = { handover: Handover; state: SubagentState; background?: boolean; plan?: Plan };
+/**
+ * The details of a `subagent` call's result: the handover, and the plan the subagent got with this
+ * call; `foreground`: its transcript is drawn in the caller's (the call's row shows only its head).
+ */
+export type SubagentDetails = { handover: Handover; state: SubagentState; background?: boolean; foreground?: true; plan?: Plan };
 
 /** What a run of a subagent gathered: the handover block is built from it. */
 export type Handover = {
@@ -55,6 +59,9 @@ export type SubagentToolDeps = {
   publish: (rows: SubagentInfo[]) => void;
   /** Profiles this agent may call (a subagent: its own list); undefined: every loaded profile. */
   callable?: string[];
+  /** The session's implementer, and whether its runs go in the foreground (HarnessState). */
+  implementer: () => string;
+  foreground: () => boolean;
 };
 
 export function handoverText(handover: Handover): string {
@@ -79,6 +86,8 @@ class Run {
   readonly profile: SubagentProfile;
   readonly background: boolean;
   readonly toolCallId: string;
+  /** Its lane: its transcript is drawn in the caller's (a foreground run of the implementer). */
+  readonly lane: Lane | undefined;
   readonly startedAt = Date.now();
   readonly handover: Handover;
   private readonly finishedListeners = new Set<(handover: Handover) => void>();
@@ -89,11 +98,12 @@ class Run {
   plan: Plan | undefined;
   private readonly off: () => void;
 
-  constructor(session: SubagentSession, profile: SubagentProfile, background: boolean, toolCallId: string) {
+  constructor(session: SubagentSession, profile: SubagentProfile, background: boolean, toolCallId: string, foreground: boolean) {
     this.session = session;
     this.profile = profile;
     this.background = background;
     this.toolCallId = toolCallId;
+    this.lane = foreground ? { session: session.info.session, profile: profile.name, color: profile.color } : undefined;
     this.handover = {
       profile: profile.name,
       engine: profile.engine,
@@ -222,7 +232,13 @@ export class Subagents {
       ...(run.ended ? { endedAt: run.startedAt + run.handover.durationMs } : {}),
       costUsd: run.handover.costUsd,
       ...(run.plan !== undefined ? { plan: run.plan.path } : {}),
+      ...(run.lane !== undefined ? { foreground: true as const } : {}),
     };
+  }
+
+  /** The foreground run in flight: the one subagent whose transcript goes into the session's now. */
+  foregroundLane(): Lane | undefined {
+    return [...this.runs.values()].find((run) => !run.ended && run.lane !== undefined)?.lane;
   }
 
   private publish(run: Run): void {
@@ -335,11 +351,20 @@ export class Subagents {
             const plan = params.plan !== undefined ? await readPlan(ctx, params.plan) : undefined;
             const background = params.background ?? profile.background;
             const live = recorded !== undefined ? this.runs.get(recorded.session) : undefined;
-            const run = live !== undefined && !live.ended ? live : await this.start(profile, ctx, toolCallId, background, recorded);
+            // a run this call starts of the implementer (claude), when the session wants it in the foreground
+            const foreground = !background && (live === undefined || live.ended) && profile.engine === "claude" && profile.name === this.deps.implementer() && this.deps.foreground();
+            const running = this.foregroundLane();
+            if (foreground && running !== undefined) {
+              throw new Error(`subagent ${running.profile} (session ${running.session}) runs in the foreground: one at a time`);
+            } else {
+              // no other foreground run
+            }
+            const run = live !== undefined && !live.ended ? live : await this.start(profile, ctx, toolCallId, background, recorded, foreground);
+            const shown: Pick<SubagentDetails, "foreground"> = run.lane !== undefined ? { foreground: true } : {};
             const previous = run.plan ?? this.recordedPlan(ctx, run.session.info.session);
             const planned: Pick<SubagentDetails, "plan"> = plan !== undefined ? { plan } : {};
             const update = (): void =>
-              onUpdate?.({ content: [{ type: "text", text: `${profile.name}: ${run.handover.steps.length} steps` }], details: { handover: { ...run.handover }, state: run.state, ...planned } satisfies SubagentDetails });
+              onUpdate?.({ content: [{ type: "text", text: `${profile.name}: ${run.handover.steps.length} steps` }], details: { handover: { ...run.handover }, state: run.state, ...shown, ...planned } satisfies SubagentDetails });
             run.plan = plan ?? previous;
             if (run.plan !== undefined) {
               run.handover.plan = run.plan.path;
@@ -347,7 +372,9 @@ export class Subagents {
               // no plan: the instruction is the whole task
             }
             this.publish(run);
-            await run.session.send(planMessage(params.instruction, plan, previous), "caller");
+            // a foreground run's entries go after the caller's entry that is last when they come
+            const lane = run.lane !== undefined ? { ...run.lane, after: () => ctx.sessionManager.getLeafId() } : undefined;
+            await run.session.send(planMessage(params.instruction, plan, previous), "caller", lane);
             if (background) {
               return {
                 content: [{ type: "text", text: `Started subagent ${profile.name} in the background, session ${run.session.info.session}. Its result arrives as a notification.` }],
@@ -369,7 +396,7 @@ export class Subagents {
                 if (reason !== undefined) {
                   throw interruptedError(new Error(`${text}\n\nSubagent stopped.`), reason);
                 } else {
-                  return { content: [{ type: "text", text }], details: { handover, state: run.state, ...planned } satisfies SubagentDetails };
+                  return { content: [{ type: "text", text }], details: { handover, state: run.state, ...shown, ...planned } satisfies SubagentDetails };
                 }
               } finally {
                 offUpdate();
@@ -383,7 +410,7 @@ export class Subagents {
     });
   }
 
-  private async start(profile: SubagentProfile, ctx: ExtensionContext, toolCallId: string, background: boolean, recorded: SubagentEntryData | undefined): Promise<Run> {
+  private async start(profile: SubagentProfile, ctx: ExtensionContext, toolCallId: string, background: boolean, recorded: SubagentEntryData | undefined, foreground = false): Promise<Run> {
     const mode = profile.mode === "inherit" ? this.deps.mode() : profile.mode;
     const session = await this.deps.engines[profile.engine].start({
       profile,
@@ -395,7 +422,7 @@ export class Subagents {
       ctx,
       toolCallId,
     });
-    const run = new Run(session, profile, background, toolCallId);
+    const run = new Run(session, profile, background, toolCallId, foreground);
     this.runs.set(session.info.session, run);
     this.publish(run);
     this.record(run);

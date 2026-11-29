@@ -44,6 +44,7 @@ test("a broken profile is left out with its reason", () => {
   profile(paths.user, "badeffort", "description: x\nengine: claude\nmodel: anthropic/opus:turbo");
   profile(paths.user, "noskill", "description: x\nengine: harness", "Role.", false);
   profile(paths.user, "norole", "description: x\nengine: harness", "");
+  profile(paths.user, "badcolor", "description: x\nengine: claude\ncolor: orange");
   profile(paths.user, "good", "description: fine\nengine: claude\nmodel: anthropic/opus:xhigh");
   const registry = loadRegistry({ cwd: paths.cwd, agentDir: paths.agentDir, bundledDir: paths.bundle });
   assert.deepEqual([...registry.profiles.keys()], ["good"]);
@@ -53,6 +54,8 @@ test("a broken profile is left out with its reason", () => {
   assert.match(problem("badeffort"), /thinking levels low, medium, high, xhigh, max/);
   assert.match(problem("noskill"), /SKILL\.md/);
   assert.match(problem("norole"), /role/);
+  assert.match(problem("badcolor"), /color must be one of accent, warning, success, error, mdHeading, mdLink/);
+  assert.equal(registry.profiles.get("good")?.color, "accent", "the lane's color by default");
 });
 
 test("subagents naming unknown profiles or forming a cycle are left out", () => {
@@ -73,6 +76,7 @@ test("the bundled profiles load: builder (claude) and explorer (harness, PLAN); 
   assert.deepEqual(registry.problems, []);
   assert.equal(registry.profiles.get("builder")?.engine, "claude");
   assert.equal(registry.profiles.get("builder")?.model, "anthropic/opus:medium");
+  assert.equal(registry.profiles.get("builder")?.color, "warning");
   assert.equal(registry.profiles.get("explorer")?.mode, "plan");
   assert.equal(registry.profiles.get("explorer")?.model, "openai-codex/sol:medium");
 });

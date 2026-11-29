@@ -31,6 +31,13 @@ Live records follow only after the snapshot, and the agent's stream is ordered, 
 and the records after it neither lose nor repeat anything. After a compaction the client takes a
 new snapshot.
 
+The entries of a foreground subagent's lane ([subagents.md](../extending/subagents.md)) are the
+session's transcript too: the snapshot and the pages (and the hub's `session_read`) put each after
+the session's entry it came after, with an id of its own (`lane:<session>:<id>`) and its `lane`
+(`{ session, profile, color }`); live, `harness_subagent_entries` with `lane` carries them and the
+message the subagent writes, which the snapshot gives as `lane`. A client appends them as they come:
+the same order.
+
 ## Interactions
 
 `harness_interaction_request` opens an interaction for the operator; any client may answer with

@@ -11,7 +11,7 @@
     subagents/          #   the user's subagent profiles
   hub/                  # the hub's
     settings.json       #   the hub's own settings (below)
-    defaults.json       #   defaults of new sessions: variant, madness, model
+    defaults.json       #   defaults of new sessions: variant, madness, foreground, model
     workspace.json      #   the open tabs of this hub's sessions and their drafts (below)
     devices.json, pairings.json  # paired devices and pairing codes (hashes)
     config.json         #   a service's configuration when --config names none
@@ -106,7 +106,8 @@ key is refused).
 
 ## Defaults of new sessions
 
-`harness.json` keeps the last choice of the simple mode, madness and the model reference (written
-under `harness.json.lock`: every agent of the user may write it); a new session starts with them and
-records its own values in its entries. The implementer is the session's alone: a new session starts
+`~/.harness/hub/defaults.json` keeps the last choice of the simple mode, madness, the foreground
+switch of a claude implementer and the model reference (written under `defaults.json.lock`: every
+agent of the user may write it); a new session starts with them and records its own values in its
+entries. The implementer is the session's alone: a new session starts
 with `self`.

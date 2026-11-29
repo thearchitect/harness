@@ -14,6 +14,7 @@ import { centerMatch, paintSearch } from "./search-marks";
 import { formatDuration } from "#client/spinner.ts";
 import { MODE_TEXT, isRunMode } from "#protocol/modes.ts";
 import { splitPlanMessage, type Plan } from "#protocol/plan.ts";
+import type { Lane } from "#protocol/state.ts";
 import { argumentsLine, stepLine, type TaskDetails, type TaskStep } from "#protocol/claude-transcript.ts";
 import { charWidth, lineHeight, useTheme, type Token } from "../theme/theme.tsx";
 
@@ -56,8 +57,13 @@ export function argumentSummary(args: unknown): string {
 type Row =
   | { kind: "item"; key: string; item: TranscriptItem }
   /** `owner`: the message that made the call (the block a search's match names). */
-  | { kind: "tool"; key: string; owner: string; call: Block; result: Message | undefined; live: ToolRun | undefined }
-  | { kind: "streaming"; key: string; message: Message };
+  | { kind: "tool"; key: string; owner: string; call: Block; result: Message | undefined; live: ToolRun | undefined; lane?: Lane }
+  | { kind: "streaming"; key: string; message: Message; lane?: Lane };
+
+/** A foreground subagent's row: drawn with its mark on the left. */
+function laneOf(row: Row): Lane | undefined {
+  return row.kind === "item" ? (row.item.kind !== "local" ? row.item.lane : undefined) : row.lane;
+}
 
 /** Whether an item has a row of its own (an empty row would still take a gap). */
 function drawn(item: TranscriptItem): boolean {
@@ -154,7 +160,7 @@ function rowsOf(agent: AgentModel, known: Map<string, Row>): Row[] {
     } else if (item.kind === "message" && item.message.role === "assistant") {
       rows.push(same({ kind: "item", key: item.key, item }));
       for (const call of blocksOf(item.message.content).filter((block) => block.type === "toolCall")) {
-        rows.push(same({ kind: "tool", key: `${item.key}:${call.id}`, owner: item.key, call, result: results.get(String(call.id)), live: agent.tools.get(String(call.id)) }));
+        rows.push(same({ kind: "tool", key: `${item.key}:${call.id}`, owner: item.key, call, result: results.get(String(call.id)), live: agent.tools.get(String(call.id)), ...(item.lane !== undefined ? { lane: item.lane } : {}) }));
       }
     } else {
       rows.push(same({ kind: "item", key: item.key, item }));
@@ -174,7 +180,14 @@ function ownerOf(row: Row): string {
  */
 const MarkedRow = memo(function MarkedRow({ row, expanded, current, matching, onChoose, onDownload }: { row: Row; expanded: boolean; current: boolean; matching: boolean; onChoose: (key: string) => void; onDownload: (path: string, name: string) => void }) {
   const theme = useTheme();
-  const marks = { ...({ dataSet: { searchKey: ownerOf(row) } } as object), style: current ? { borderLeftWidth: 3, borderColor: theme.colors.accent, paddingLeft: 4 } : undefined };
+  const lane = laneOf(row);
+  // the current match's bar wins over a lane's mark; a lane's mark spans the gaps between its rows
+  const style = current
+    ? { borderLeftWidth: 3, borderColor: theme.colors.accent, paddingLeft: 4 }
+    : lane !== undefined
+      ? { borderLeftWidth: 3, borderColor: theme.colors[lane.color], paddingLeft: 4, marginVertical: -4, paddingVertical: 4 }
+      : undefined;
+  const marks = { ...({ dataSet: { searchKey: ownerOf(row) } } as object), style };
   // a press only where it means something: the row's own buttons work as ever
   return matching && !current ? (
     <Pressable onPress={() => onChoose(ownerOf(row))} {...marks}>
@@ -245,6 +258,9 @@ export function ToolRow({ call, result, live, expanded, onDownload }: { call: Bl
     .join("\n");
   const lines = text.split("\n");
   const preview = shown ? text : lines.slice(-6).join("\n");
+  // a foreground subagent's transcript is drawn below its call: its handover only opened (or its error)
+  const details = ((done ? result : live?.partialResult) as { details?: { foreground?: boolean } } | undefined)?.details;
+  const quiet = call.name === "subagent" && details?.foreground === true && !failed && !shown;
   return (
     <View style={{ backgroundColor: theme.colors[background], paddingHorizontal: 8, paddingVertical: 3 }}>
       <Pressable accessibilityRole="button" accessibilityLabel={`${call.name ?? "tool"} ${argumentSummary(call.arguments)}`} accessibilityState={{ expanded: shown }} onPress={() => setOpen(!shown)}>
@@ -265,7 +281,7 @@ export function ToolRow({ call, result, live, expanded, onDownload }: { call: Bl
       {task !== undefined ? (
         // a subagent of Claude's: its steps, then its result
         <TaskSteps details={task} expanded={shown} result={text} />
-      ) : text !== "" ? (
+      ) : text !== "" && !quiet ? (
         <T zone="chat" color="toolOutput" selectable>
           {!shown && lines.length > 6 ? `… ${lines.length - 6} more lines\n` : ""}
           {preview}
@@ -611,18 +627,20 @@ export function Transcript({
   const known = useRef(new Map<string, Row>());
   const settled = useMemo(() => rowsOf(agent, known.current), [agent, agent.items, agent.tools.size, agent.running]);
   // the message being written, and its calls with their arguments so far
+  // the foreground subagent's while its caller waits in the call, in its lane
+  const live = agent.streaming !== undefined ? { message: agent.streaming, lane: undefined } : agent.laneStreaming;
   const rows = useMemo<Row[]>(
     () =>
-      agent.streaming !== undefined
+      live !== undefined
         ? [
             ...settled,
-            { kind: "streaming", key: "streaming", message: agent.streaming },
-            ...blocksOf(agent.streaming.content)
+            { kind: "streaming", key: "streaming", message: live.message, ...(live.lane !== undefined ? { lane: live.lane } : {}) },
+            ...blocksOf(live.message.content)
               .filter((block) => block.type === "toolCall")
-              .map((call): Row => ({ kind: "tool", key: `streaming:${String(call.id)}`, owner: "streaming", call, result: undefined, live: agent.tools.get(String(call.id)) })),
+              .map((call): Row => ({ kind: "tool", key: `streaming:${String(call.id)}`, owner: "streaming", call, result: undefined, live: agent.tools.get(String(call.id)), ...(live.lane !== undefined ? { lane: live.lane } : {}) })),
           ]
         : settled,
-    [settled, agent.streaming],
+    [settled, agent.streaming, agent.laneStreaming],
   );
   const top = useRef<string | undefined>(undefined);
   const restoring = useRef(anchor !== undefined && anchor !== "follow" ? anchor.key : undefined);

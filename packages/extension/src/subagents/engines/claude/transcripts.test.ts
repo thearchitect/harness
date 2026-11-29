@@ -40,3 +40,34 @@ test("partials go to the clients as deltas, not into the log; the log reads back
   assert.deepEqual(read.entries, live.entries);
   assert.equal(read.streaming, undefined);
 });
+
+test("a foreground run: its new entries are anchored after the caller's last entry, not the caller's instruction; they go out with its lane", () => {
+  const dir = mkdtempSync(join(tmpdir(), "claude-lanes-"));
+  const published: SubagentEntriesChange[] = [];
+  const transcripts = new ClaudeTranscripts(dir, (_session, change) => published.push(change));
+  let leaf = "p1";
+  const lane = { session: "s2", profile: "builder", color: "warning" as const, after: () => leaf };
+  transcripts.record("s2", { type: "harness_input", from: "caller", text: "do it" } as never, undefined, lane);
+  transcripts.record("s2", { type: "assistant", parent_tool_use_id: null, session_id: "s2", message: { id: "m1", content: [{ type: "text", text: "on it" }] } } as never, undefined, lane);
+  leaf = "p2"; // the operator ran a command meanwhile
+  transcripts.record("s2", { type: "harness_input", from: "operator", text: "also tests" } as never, undefined, lane);
+  transcripts.record("s2", { type: "assistant", parent_tool_use_id: null, session_id: "s2", message: { id: "m1", content: [{ type: "text", text: "and tests" }] } } as never, undefined, lane);
+
+  const anchored = transcripts.get("s2").laneEntries();
+  assert.deepEqual(
+    anchored.map(({ after, entry }) => [after, entry.id]),
+    [
+      ["p1", "lane:s2:a-m1"],
+      ["p2", "lane:s2:in-2"],
+    ],
+    "the instruction is the caller's call's; an update keeps its place",
+  );
+  assert.deepEqual(published[0], { entries: [{ type: "message", id: "in-1", message: { role: "user", content: "do it" } }] }, "the instruction: the subagent's alone");
+  assert.deepEqual(published[1]?.lane, { session: "s2", profile: "builder", color: "warning" });
+  assert.deepEqual(new ClaudeTranscripts(dir, () => undefined).get("s2").laneEntries(), anchored, "read back the same");
+
+  // a later run in its own window: its entries are no lane's
+  transcripts.record("s2", { type: "assistant", parent_tool_use_id: null, session_id: "s2", message: { id: "m3", content: [{ type: "text", text: "alone" }] } } as never);
+  assert.equal(published.at(-1)?.lane, undefined);
+  assert.equal(transcripts.get("s2").laneEntries().length, 2);
+});

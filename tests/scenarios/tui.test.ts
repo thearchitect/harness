@@ -270,6 +270,15 @@ export const scenario = defineScenario({
         await tui.press("\x1b[B"); // implementer
         await tui.press(" ");
         await tui.waitForText(() => tui.screen().agent?.state.implementer !== "self");
+        // a claude implementer has its foreground switch under it: the session's, and the default of new sessions
+        assert.equal(tui.screen().agent?.state.implementer, "builder");
+        await tui.waitForText((screen) => /foreground/.test(screen));
+        await tui.press("\x1b[B"); // foreground
+        await tui.press(" ");
+        await tui.waitForText(() => tui.screen().agent?.state.foreground === false);
+        assert.equal((JSON.parse(readFileSync(stand.layout.defaults, "utf8")) as Record<string, unknown>).foreground, false);
+        await tui.press(" ");
+        await tui.waitForText(() => tui.screen().agent?.state.foreground === true);
         await tui.press("\x1b");
         assert.deepEqual(tui.screen().zones.overlays, []);
         const defaults = JSON.parse(readFileSync(stand.layout.defaults, "utf8")) as Record<string, unknown>;
@@ -286,6 +295,7 @@ export const scenario = defineScenario({
           await tui.press(" ");
           await tui.waitForText(() => tui.screen().agent?.state.implementer !== before);
         }
+        assert.ok(!tui.workbench.panel().some((section) => section.items.some((item) => item.id === "foreground")), "no switch without a claude implementer");
         await tui.press("\x1b");
       },
     },

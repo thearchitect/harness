@@ -38,7 +38,15 @@ const WINDOWS = [
  * `then`: what is typed once there and what shows after it (`web`: the field the web types it
  * into; none for the terminal, whose screen is one for both clients, typed in the TUI alone).
  */
-type State = { name: string; action?: GlobalActionId; shows: string; then?: { type: string; shows: string; web: string | undefined }; leave: "escape" | GlobalActionId | undefined };
+type State = {
+  name: string;
+  /** What makes the session's state once, before both clients show it (typed in the TUI). */
+  setup?: (tui: ProductTui, home: StandHome) => Promise<void>;
+  action?: GlobalActionId;
+  shows: string;
+  then?: { type: string; shows: string; web: string | undefined };
+  leave: "escape" | GlobalActionId | undefined;
+};
 
 const STATES: State[] = [
   { name: "answer", shows: "all done here", leave: undefined },
@@ -47,6 +55,26 @@ const STATES: State[] = [
   { name: "panel", action: "panel.toggle", shows: "HARNESS", leave: "panel.toggle" },
   { name: "terminal", action: "terminal.toggle", shows: "terminal", then: { type: "echo screens-$((40+2))\r", shows: "screens-42", web: undefined }, leave: "terminal.toggle" },
   { name: "search", action: "transcript.search", shows: "search", then: { type: "line", shows: "2 of 2", web: "Search the session" }, leave: "escape" },
+  // the claude implementer in the foreground: its transcript in the session's, marked in its color
+  {
+    name: "foreground",
+    async setup(tui, home) {
+      await tui.act("panel.toggle");
+      await tui.waitForText((text) => text.includes("implementer"));
+      for (const _row of ["simple", "name", "implementer"]) {
+        await tui.key("down");
+      }
+      await tui.type(" ");
+      await tui.waitForText((text) => text.includes("foreground"));
+      await tui.act("panel.toggle");
+      home.claude([[{ text: "Reading the plan: two files to change." }, { mcp: { name: "bash", arguments: { command: "echo checks pass" } } }, { text: "Implemented both parts; the checks pass." }]]);
+      home.script([{ toolCalls: [{ name: "subagent", args: { agent: "builder", instruction: "implement the plan" } }] }, { text: "reviewed the builder's work" }]);
+      await tui.type("delegate the plan");
+      await tui.submit();
+    },
+    shows: "reviewed the builder's work",
+    leave: undefined,
+  },
 ];
 
 /**
@@ -124,6 +152,7 @@ describe("the product's screens", { skip }, () => {
       await web.waitForText((text) => text.includes("all done here"));
 
       for (const state of STATES) {
+        await state.setup?.(tui, home);
         // the TUI: there, at each size
         if (state.action !== undefined) {
           await tui.act(state.action);

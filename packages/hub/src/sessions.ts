@@ -5,6 +5,8 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { branchPage } from "#protocol/entries.ts";
+import { ClaudeTranscript, claudeLogPath } from "#protocol/claude-transcript.ts";
+import { withLanes } from "#protocol/lanes.ts";
 import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { HarnessError } from "#protocol/errors.ts";
@@ -80,8 +82,19 @@ export function readSession(dataDir: string, file: string, cursor: string | unde
     if (page === undefined) {
       throw new HarnessError("not_found", `entry ${cursor} is not on the current branch of ${file}`);
     } else {
-      return { ...page, mtime };
+      // its foreground subagents' entries, as its agent gives them
+      const entries = withLanes(branch as { id: string; type: string }[], { entries: page.entries as { id: string; type: string }[], first: page.cursor === undefined }, (session) => claudeTranscript(dataDir, session));
+      return { entries, ...(page.cursor !== undefined ? { cursor: page.cursor } : {}), mtime };
     }
+  }
+}
+
+/** A claude subagent's transcript from its log (~/.harness/hub/claude, as its agent keeps it). */
+function claudeTranscript(dataDir: string, session: string): ClaudeTranscript | undefined {
+  try {
+    return ClaudeTranscript.fromLog(readFileSync(claudeLogPath(layoutOf(dataDir).claude, session), "utf8"));
+  } catch {
+    return undefined; // no log kept
   }
 }
 

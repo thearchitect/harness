@@ -1,5 +1,5 @@
 /**
- * harness - the defaults of new sessions: the last chosen variant, madness and model reference,
+ * harness - the defaults of new sessions: the last chosen variant, madness, foreground and model reference,
  * kept in ~/.harness/hub/defaults.json. A session records its own values in session entries (state/);
  * this file only seeds new ones. The implementer is a session's alone: new sessions start with
  * `self`, and a key left in the file by an earlier harness is not read and goes at the next write.
@@ -10,10 +10,10 @@ import type { Variant } from "#protocol/state.ts";
 import { withFileLock } from "./file-lock.ts";
 
 /** `model`: a model reference (plan 6.2) new sessions resolve and select; pi's own default when absent. */
-export type Defaults = { variant: Variant; madness: boolean; model?: string };
+export type Defaults = { variant: Variant; madness: boolean; foreground: boolean; model?: string };
 
 /** What a new session starts with when nothing has been chosen yet. */
-export const BUILTIN_DEFAULTS: Defaults = { variant: "advanced", madness: false };
+export const BUILTIN_DEFAULTS: Defaults = { variant: "advanced", madness: false, foreground: true };
 
 export const DEFAULTS_FILE = "defaults.json";
 
@@ -46,16 +46,19 @@ export function loadDefaults(path: string): { defaults: Defaults; problem?: stri
     const {
       variant = BUILTIN_DEFAULTS.variant,
       madness = BUILTIN_DEFAULTS.madness,
+      foreground = BUILTIN_DEFAULTS.foreground,
       model,
     } = data as Record<string, unknown>;
     if (variant !== "advanced" && variant !== "simple") {
       return { defaults: BUILTIN_DEFAULTS, problem: `${path}: variant must be "advanced" or "simple"` };
     } else if (typeof madness !== "boolean") {
       return { defaults: BUILTIN_DEFAULTS, problem: `${path}: madness must be true or false` };
+    } else if (typeof foreground !== "boolean") {
+      return { defaults: BUILTIN_DEFAULTS, problem: `${path}: foreground must be true or false` };
     } else if (model !== undefined && (typeof model !== "string" || !model.includes("/"))) {
       return { defaults: BUILTIN_DEFAULTS, problem: `${path}: model must be a model reference like "anthropic/opus:medium"` };
     } else {
-      return { defaults: { variant, madness, ...(model !== undefined ? { model } : {}) } };
+      return { defaults: { variant, madness, foreground, ...(model !== undefined ? { model } : {}) } };
     }
   }
 }

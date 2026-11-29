@@ -21,8 +21,9 @@ import {
   type Theme,
   type ToolExecutionOptions,
 } from "@earendil-works/pi-coding-agent";
-import { Container, Markdown, Spacer, Text, type Component, type MarkdownTheme, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
+import { Container, Markdown, sliceByColumn, Spacer, Text, type Component, type MarkdownTheme, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import type { AgentModel, Message, TranscriptItem } from "#client/model/agent-model.ts";
+import type { Lane } from "#protocol/state.ts";
 import { occurrences } from "#client/workbench/search.ts";
 import type { SearchView } from "#client/workbench/workbench.ts";
 import { paintLine, searchColors, visibleText, withLabel } from "./search-paint.ts";
@@ -88,6 +89,8 @@ type Block = {
   width: number;
   /** Its lines' count, or an estimate while not drawn. */
   height: number;
+  /** A foreground subagent's: every line marked in its color. */
+  lane?: Lane;
 };
 
 /** An agent's blocks and the transcript's lines made of them. */
@@ -421,7 +424,7 @@ export class TranscriptView implements Component {
     } else {
       // an item of its own
     }
-    const block: Block = { key: item.key, item, components: undefined, lines: undefined, width: 0, height: estimatedHeight(item) };
+    const block: Block = { key: item.key, item, components: undefined, lines: undefined, width: 0, height: estimatedHeight(item), ...(item.kind !== "local" && item.lane !== undefined ? { lane: item.lane } : {}) };
     const appending = at === store.blocks.length;
     store.blocks.splice(at, 0, block);
     store.byKey.set(item.key, block);
@@ -486,13 +489,18 @@ export class TranscriptView implements Component {
     }
   }
 
-  /** The streaming message and its calls: a block after the items, drawn at every frame. */
+  /**
+   * The streaming message and its calls: a block after the items, drawn at every frame; the
+   * foreground subagent's while its caller waits in the call, in its lane.
+   */
   private syncLive(store: BlockStore): void {
-    const message = store.model.streaming;
+    const lane = store.model.streaming === undefined ? store.model.laneStreaming : undefined;
+    const message = store.model.streaming ?? lane?.message;
     if (message === undefined) {
       store.live = undefined;
     } else {
-      const live = store.live ?? { key: "live", item: undefined, components: undefined, lines: undefined, width: 0, height: 0 };
+      const kept = store.live !== undefined && store.live.lane?.session === lane?.lane.session ? store.live : undefined;
+      const live: Block = kept ?? { key: "live", item: undefined, components: undefined, lines: undefined, width: 0, height: 0, ...(lane !== undefined ? { lane: lane.lane } : {}) };
       const components = live.components ?? [];
       const head = components[0];
       if (head instanceof AssistantMessageComponent) {
@@ -725,9 +733,12 @@ export class TranscriptView implements Component {
       // made already
     }
     const lines: string[] = [];
+    const lane = block.lane;
+    // a lane's lines: its mark in the column the transcript keeps at the left
+    const mark = lane !== undefined ? this.theme().fg(lane.color, "▌") : undefined;
     for (const component of block.components) {
       for (const line of component.render(width)) {
-        lines.push(line);
+        lines.push(mark !== undefined ? `${mark}${sliceByColumn(line, 1, width - 1)}` : line);
       }
     }
     block.lines = lines;

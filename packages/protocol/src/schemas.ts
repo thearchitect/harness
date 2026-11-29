@@ -175,7 +175,11 @@ const Request = <P extends Record<string, TSchema>>(type: HapRequestType, proper
   Type.Object({ type: Type.Literal(type), id: Str("Chosen by the client; harness_response carries it back"), ...properties }, { description });
 
 export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
-  harness_snapshot: Request("harness_snapshot", { limit: Int("The newest entries to include") }, "The agent's state for a client that attaches: entries, the run in flight, the session view, HarnessState, open interactions and components."),
+  harness_snapshot: Request(
+    "harness_snapshot",
+    { limit: Int("The newest entries to include") },
+    "The agent's state for a client that attaches: entries (with the entries of its foreground subagents' lanes after the entries they came after), the run in flight (a foreground subagent's: lane), the session view, HarnessState, open interactions and components.",
+  ),
   harness_entries_before: Request("harness_entries_before", { cursor: Str("From a snapshot or an earlier answer"), limit: Int() }, "Older entries of the current branch, for scrolling up."),
   harness_prompt: Request(
     "harness_prompt",
@@ -188,6 +192,7 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
       variant: Opt(Str("advanced (PLAN/BUILD) or simple")),
       madness: Opt(Type.Boolean({ description: "Changes without gates" })),
       implementer: Opt(Str("self or a subagent profile")),
+      foreground: Opt(Type.Boolean({ description: "The implementer's runs in the foreground draw their transcript in the session's own (a claude implementer)" })),
       model: Opt(Str("A model reference (provider/family[:thinking]) to select and follow")),
     },
     "Changes the session's harness state; answered with the new HarnessState.",
@@ -288,7 +293,7 @@ export const HUB_EVENT_SCHEMAS = {
 export const HAP_EVENT_SCHEMAS = {
   harness_hello: Obj({ type: Type.Literal("harness_hello"), protocol: Type.Integer(), harness: Str(), session: Any("SessionView") }, "The agent is ready (hub only)."),
   harness_response: Obj({ type: Type.Literal("harness_response"), id: Str(), ok: Type.Boolean(), data: Opt(Any("The result")), error: Opt(Any("{ code, message }")) }, "The answer to a harness request."),
-  harness_state: Obj({ type: Type.Literal("harness_state"), state: Any("HarnessState: variant, madness, implementer, mode, model, tasks, subagents") }, "The whole HarnessState after a change."),
+  harness_state: Obj({ type: Type.Literal("harness_state"), state: Any("HarnessState: variant, madness, implementer, implementerEngine, foreground, mode, model, tasks, subagents") }, "The whole HarnessState after a change."),
   harness_session: Obj({ type: Type.Literal("harness_session"), session: Any("SessionView: id, file, name, cwd, model, thinking, activity, queue, usage") }, "pi's view of the session changed."),
   harness_interaction_request: Obj({ type: Type.Literal("harness_interaction_request"), request: Any("InteractionRequest: id, kind, payload, toolCallId?, openedAt") }, "An interaction opens for the operator."),
   harness_interaction_closed: Obj({ type: Type.Literal("harness_interaction_closed"), interactionId: Str(), reason: Str("answered, cancelled, expired or ended") }, "An interaction closed."),
@@ -304,6 +309,7 @@ export const HAP_EVENT_SCHEMAS = {
       entries: Type.Array(Any("A pi entry")),
       streaming: Opt(Any("A new message being streamed (an empty assistant message), or null: none any more; absent: as it was")),
       delta: Opt(Any("The next piece of the message being streamed (pi's delta: text_start, text_delta, thinking_start, thinking_delta, toolcall_start)")),
+      lane: Opt(Any("Lane { session, profile, color }: a foreground run's, whose entries and streamed message are its caller's transcript's too")),
     },
     "A claude subagent's transcript changed: entries new or updated by id, and its streamed message.",
   ),

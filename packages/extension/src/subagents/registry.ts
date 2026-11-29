@@ -8,7 +8,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
 import { parse } from "yaml";
-import { isNotifyPolicy, type NotifyPolicy, type RunMode, type SubagentEngine } from "#protocol/state.ts";
+import { isLaneColor, isNotifyPolicy, LANE_COLORS, type LaneColor, type NotifyPolicy, type RunMode, type SubagentEngine } from "#protocol/state.ts";
 
 export type ProfileMode = RunMode | "inherit";
 
@@ -22,6 +22,8 @@ export type SubagentProfile = {
   tools: { allow?: string[]; deny?: string[] };
   background: boolean;
   notify: NotifyPolicy;
+  /** Its lane's mark in its caller's transcript (a foreground run): a color of the theme. */
+  color: LaneColor;
   subagents: string[];
   role: string;
   /** The briefing skill (SKILL.md), registered as a pi skill. */
@@ -67,7 +69,7 @@ function strings(value: unknown, what: string): string[] {
 export function readProfile(dir: string, source: SubagentProfile["source"]): SubagentProfile {
   const { data, body } = frontmatter(readFileSync(join(dir, "SUBAGENT.md"), "utf8"));
   const skillPath = join(dir, "SKILL.md");
-  const { name, description, engine, model, mode = "inherit", tools = {}, background = false, notify = "wake", subagents } = data;
+  const { name, description, engine, model, mode = "inherit", tools = {}, background = false, notify = "wake", color = "accent", subagents } = data;
   if (typeof name !== "string" || !NAME.test(name)) {
     throw new Error("name must be lowercase letters, digits and dashes");
   } else if (typeof description !== "string" || description.trim() === "") {
@@ -86,6 +88,8 @@ export function readProfile(dir: string, source: SubagentProfile["source"]): Sub
     throw new Error("background must be true or false");
   } else if (!isNotifyPolicy(notify)) {
     throw new Error("notify must be wake, queue or none");
+  } else if (!isLaneColor(color)) {
+    throw new Error(`color must be one of ${LANE_COLORS.join(", ")}`);
   } else if (body === "") {
     throw new Error("the role (the body after the frontmatter) is empty");
   } else if (!existsSync(skillPath)) {
@@ -101,6 +105,7 @@ export function readProfile(dir: string, source: SubagentProfile["source"]): Sub
       tools: { ...(allow !== undefined ? { allow: strings(allow, "tools.allow") } : {}), ...(deny !== undefined ? { deny: strings(deny, "tools.deny") } : {}) },
       background,
       notify,
+      color,
       subagents: strings(subagents, "subagents"),
       role: body,
       skillPath,

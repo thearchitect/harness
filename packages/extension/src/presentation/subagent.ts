@@ -1,5 +1,7 @@
 // The `subagent` tool's rows: the call shows the profile, the instruction and the plan's path; the
-// result shows the handover block, and expanded (Ctrl+E) the plan the subagent got.
+// result shows the handover block, and expanded (Ctrl+E) the plan the subagent got. A foreground
+// run's transcript is drawn below its call, ending with its last message and result: collapsed, its
+// row shows only the call (an error always), expanded the handover.
 
 import { getMarkdownTheme, type Theme, type ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { Container, Markdown, Spacer, Text, type Component } from "@earendil-works/pi-tui";
@@ -24,9 +26,14 @@ export const subagentRenderers = {
 
   renderResult(result: ResultLike, options: ToolRenderResultOptions, theme: Theme, context: { isError: boolean }): Component {
     const text = result.content.map((block) => (block.type === "text" ? (block.text ?? "") : "")).join("\n");
-    const plan = (result.details as { plan?: Plan } | undefined)?.plan;
+    const details = result.details as { plan?: Plan; foreground?: boolean } | undefined;
+    const plan = details?.plan;
     const container = new Container();
-    container.addChild(new Text(theme.fg(context.isError ? "error" : "toolOutput", text), 0, 0));
+    if (details?.foreground === true && !context.isError && !options.expanded) {
+      return container; // its transcript, drawn in the lane below, says it
+    } else {
+      container.addChild(new Text(theme.fg(context.isError ? "error" : "toolOutput", text), 0, 0));
+    }
     if (plan !== undefined && options.expanded) {
       container.addChild(new Spacer(1));
       container.addChild(new Text(theme.fg("muted", `plan ${plan.path}:`), 0, 0));

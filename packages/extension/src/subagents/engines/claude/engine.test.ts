@@ -80,7 +80,7 @@ afterEach(() => {
   }
 });
 
-const profile = { name: "builder", description: "", engine: "claude", mode: "inherit", tools: {}, background: false, notify: "wake", subagents: [], role: "build", skillPath: "", source: "bundle", dir: "" } satisfies SubagentProfile;
+const profile = { name: "builder", description: "", engine: "claude", mode: "inherit", tools: {}, background: false, notify: "wake", color: "warning", subagents: [], role: "build", skillPath: "", source: "bundle", dir: "" } satisfies SubagentProfile;
 
 function stand(exitOn: string[] = ["SIGTERM", "SIGKILL"]) {
   const clock = new ManualClock(1_000);
