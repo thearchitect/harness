@@ -326,6 +326,8 @@ export class ClientModel {
 
   /** Who hears that a session's prompt editor closed with the draft's text (the workbench). */
   onEditorClosed: ((hub: string, session: string, text: string) => void) | undefined;
+  /** Who hears that an agent followed in full reloaded what its session loaded (the workbench). */
+  onResourcesReloaded: ((hub: string, agentId: string) => void) | undefined;
 
   private onHap(node: string, agent: string, record: HapRecord): void {
     const model = this.full.get(agentKey(node, agent));
@@ -334,6 +336,8 @@ export class ClientModel {
       const type = (record as { type?: string }).type;
       if (type === "compaction_end" || type === "harness_reload") {
         void this.resync(node, agent);
+      } else if (type === "harness_resources_reloaded") {
+        this.onResourcesReloaded?.(node, agent);
       } else {
         // the stream keeps the model current
       }

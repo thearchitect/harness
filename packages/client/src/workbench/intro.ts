@@ -1,7 +1,8 @@
-// What a client shows in a session without a message opened in its window, first in its transcript,
-// its own (not the session's, not kept): the keys as they act in this client, the commands, and what
-// the session loaded with where each part comes from. Every project is trusted; this is what the
-// engineer sees instead.
+// What a client shows in a session opened in its window, its own (not the session's, not kept): the
+// keys as they act in this client, the commands, and what the session loaded with where each part
+// comes from — in a session without a message, and when what it shows changed since this client last
+// showed it to the session (a restart, `/reload`). Every project is trusted; this is what the engineer
+// sees instead.
 
 import type { Inventory, InventoryKind, InventorySource } from "#protocol/hap.ts";
 import { byCodePoint } from "#protocol/order.ts";
@@ -62,10 +63,11 @@ const FROM_ORDER: InventorySource["kind"][] = ["harness", "user", "project", "pa
 
 const KIND_ORDER: InventoryKind[] = ["extension", "package", "skill", "prompt", "theme", "mcp", "subagent", "context", "system", "settings"];
 
-export function introItems(session: string, keymap: Keymap, clientCommands: { name: string; description: string }[], inventory: Inventory): LocalItem[] {
+/** The intro's tables; `id` tells their keys from those of the session's other intros. */
+export function introItems(id: string, keymap: Keymap, clientCommands: { name: string; description: string }[], inventory: Inventory): LocalItem[] {
   const keys: Omit<LocalItem, "widths" | "flex"> = {
     kind: "local",
-    key: `intro:${session}:keys`,
+    key: `intro:${id}:keys`,
     title: "keys",
     head: ["key", "action"],
     rows: [
@@ -77,7 +79,7 @@ export function introItems(session: string, keymap: Keymap, clientCommands: { na
   };
   const commands: Omit<LocalItem, "widths" | "flex"> = {
     kind: "local",
-    key: `intro:${session}:commands`,
+    key: `intro:${id}:commands`,
     title: "commands",
     head: ["command", "what", "from"],
     rows: [...clientCommands.map((command) => [`/${command.name}`, short(command.description), "harness"]), ...inventory.commands.map((command) => [`/${command.name}`, short(command.description), fromLabel(command.from)])],
@@ -87,7 +89,7 @@ export function introItems(session: string, keymap: Keymap, clientCommands: { na
   };
   const loaded: Omit<LocalItem, "widths" | "flex"> = {
     kind: "local",
-    key: `intro:${session}:loaded`,
+    key: `intro:${id}:loaded`,
     title: "loaded",
     head: ["what", "name", "from"],
     // by where they come from (harness, the user, the project, then each package), then by kind
@@ -99,6 +101,28 @@ export function introItems(session: string, keymap: Keymap, clientCommands: { na
   };
   const widths = sharedWidths([keys, commands, loaded]);
   return [keys, commands, loaded].map((table) => ({ ...table, widths, flex: FLEX }));
+}
+
+/**
+ * What the intro's tables show, as one value: each table's rows by what they name, in any order (a
+ * key and its action, a command and where it comes from — not its description —, a resource), and
+ * the problems. Two sets alike give the same value.
+ */
+export function introFingerprint(items: LocalItem[]): string {
+  const named = items.map((item) => {
+    const rows = item.rows.map((row) => (item.title === "commands" ? [row[0], row[2]] : row).join("\t")).sort(byCodePoint);
+    return [item.title, ...rows, ...item.errors].join("\n");
+  });
+  return fnv1a(named.join("\n\n"));
+}
+
+/** FNV-1a (32 bits) of a text, as hex. */
+function fnv1a(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index += 1) {
+    hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
 /**

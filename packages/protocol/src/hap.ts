@@ -205,7 +205,9 @@ export type HapEvent =
   | { type: "harness_component_render"; componentId: string; lines: string[] }
   | { type: "harness_component_close"; componentId: string }
   /** The transcript changed other than by appending (another branch, another session): take a new snapshot. */
-  | { type: "harness_reload" };
+  | { type: "harness_reload" }
+  /** What the session loaded was loaded again (`/reload`): clients ask harness_inventory again. */
+  | { type: "harness_resources_reloaded" };
 
 /**
  * Hub → agent: the clients attached in full; and the hub's frames for the agent's own connection

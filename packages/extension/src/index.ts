@@ -513,6 +513,16 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       },
     });
 
+    pi.registerCommand("reload", {
+      description: "Reload this session's extensions, skills, prompts, context files and settings",
+      handler: async (_args, ctx) => {
+        // after the run: a session reloads only when idle
+        await ctx.waitForIdle();
+        // the end of this handler: what follows runs on the new extensions (the host tells the outcome)
+        await ctx.reload();
+      },
+    });
+
     pi.registerCommand("-", {
       description: "Stop the running bash call (or task wait, or subagent) and steer the message",
       handler: async (args, ctx) => {

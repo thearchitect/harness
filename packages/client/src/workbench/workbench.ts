@@ -5,7 +5,7 @@
 
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import type { BridgedComponent, ComponentMouse, Inventory, LoginProvider, MagicContextSetting, MagicContextSource, MagicContextView, SubagentProfileView } from "#protocol/hap.ts";
-import { introItems } from "./intro.ts";
+import { introFingerprint, introItems } from "./intro.ts";
 import type { CompletionSource } from "../input/completion.ts";
 import { familyRefs } from "#protocol/model-ref.ts";
 import { modeOfText } from "#protocol/modes.ts";
@@ -23,7 +23,7 @@ import { Prefetch, PREFETCH_RECHECK_MS, prefetchMode, type PrefetchTarget } from
 import { NewSession } from "./new-session.ts";
 import { findMatches, matcherOf, startingMatch, type Matcher, type Matches } from "./search.ts";
 import type { ScrollAnchor } from "./view-state.ts";
-import { DEFAULT_VIEW, type TabView, type ViewStateStore, type WindowState } from "./view-state.ts";
+import { DEFAULT_VIEW, latestIntros, type TabView, type ViewStateStore, type WindowState } from "./view-state.ts";
 
 /** A window's state is kept at most this often. */
 export const VIEW_SAVE_MS = 500;
@@ -526,6 +526,7 @@ export class Workbench {
     // a window's own session joins the workspace once its transcript has a message
     client.onChange(() => this.joinTalked());
     client.onEditorClosed = (hub, session, text) => this.editorClosed(hub, session, text);
+    client.onResourcesReloaded = (hub, agentId) => this.resourcesReloaded(hub, agentId);
   }
 
   private readonly prefetch: Prefetch | undefined;
@@ -580,6 +581,7 @@ export class Workbench {
       tabs: Object.fromEntries(tabs.filter((tab) => !tab.draft).flatMap((tab) => (this.views.has(`${tab.hub}/${tab.sessionId}`) ? [[`${tab.hub}/${tab.sessionId}`, this.view(tab)]] : []))),
       ...(active !== undefined && !active.draft ? { active: { hub: active.hub, sessionId: active.sessionId } } : {}),
       ...(hub !== undefined ? { hub } : {}),
+      intro: latestIntros(Object.fromEntries(this.introSeen)),
     };
   }
 
@@ -617,6 +619,9 @@ export class Workbench {
     } else {
       for (const [key, view] of Object.entries(state.tabs)) {
         this.views.set(key, { ...DEFAULT_VIEW, ...view });
+      }
+      for (const [key, fingerprint] of Object.entries(state.intro ?? {})) {
+        this.introSeen.set(key, fingerprint);
       }
       const tabs = this.tabs();
       const active = state.active;
@@ -2530,30 +2535,53 @@ export class Workbench {
   }
 
   /**
-   * A session without a message, opened in this window, shows once what this client's keys do, the
-   * commands, and what it loaded (intro.ts): first in its transcript, this window's own.
+   * What this client's keys do, the commands, and what the session loaded (intro.ts), this window's
+   * own: in a session without a message, and in one whose set changed since this client last showed
+   * it there. Where the operator looks: at the start of a session without a message, else after its
+   * last item.
    */
   private async introduce(tab: Tab): Promise<void> {
     const key = `${tab.hub}/${tab.sessionId}`;
     const model = tab.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : undefined;
-    if (tab.agent === undefined || model === undefined || this.introduced.has(key)) {
-      return; // no agent yet (it comes with it), or shown already
-    } else if (talked(model)) {
-      return; // a conversation already: the session was opened, not begun
+    if (tab.agent === undefined || model === undefined) {
+      return; // no agent yet (it comes with it)
     } else {
-      this.introduced.add(key);
       try {
         const inventory = await this.client.connection(tab.hub).call<Inventory>(tab.agent.id, { type: "harness_inventory" });
-        model.addLocal(introItems(tab.sessionId, this.keymap(), CLIENT_COMMANDS, inventory));
+        const after = talked(model) ? model.lastKey : undefined;
+        const items = introItems(`${tab.sessionId}:${after ?? "start"}`, this.keymap(), CLIENT_COMMANDS, inventory);
+        const fingerprint = introFingerprint(items);
+        if (this.introShown.get(key) === fingerprint) {
+          // this window shows it already
+        } else if (after === undefined || this.introSeen.get(key) !== fingerprint) {
+          model.setLocal(after, items);
+          this.introShown.set(key, fingerprint);
+          this.introSeen.delete(key);
+          this.introSeen.set(key, fingerprint);
+          this.scheduleViewSave();
+        } else {
+          // a conversation, and this client showed it this set before
+        }
       } catch (error) {
-        this.introduced.delete(key);
         this.client.log.warn("intro_failed", { hub: tab.hub, session: tab.sessionId, error: error instanceof Error ? error.message : String(error) });
       }
     }
   }
 
-  /** Sessions shown their intro in this window (`hub/sessionId`). */
-  private readonly introduced = new Set<string>();
+  /** What the intro shows in this window, by session (`hub/sessionId`: its fingerprint). */
+  private readonly introShown = new Map<string, string>();
+  /** What this client's intro showed last in each session, kept with the window's state (the latest last). */
+  private readonly introSeen = new Map<string, string>();
+
+  /** A session's agent reloaded what it loaded (`/reload`): its tab in this window shows the set if it changed. */
+  private resourcesReloaded(hub: string, agentId: string): void {
+    const tab = this.tabs().find((candidate) => candidate.hub === hub && candidate.agent?.id === agentId);
+    if (tab !== undefined) {
+      void this.introduce(tab);
+    } else {
+      // not a tab of this window
+    }
+  }
 
   /** An agent for a tab's session, on its file or (a new session) its id; the tab must find it. */
   private async startOn(tab: Tab, start: { cwd: string; sessionFile: string } | { cwd: string; sessionId: string }): Promise<void> {

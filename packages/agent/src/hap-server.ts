@@ -138,8 +138,19 @@ export class HapServer {
           ).cancelled,
         }),
         switchSession: async (sessionPath, options) => this.runtime.switchSession(sessionPath, options),
+        // `/reload`, `/packages`: what the session loaded, loaded again; the clients show what changed
         reload: async () => {
-          await session.reload();
+          try {
+            await session.reload();
+            this.log.info("resources_reloaded", {});
+            this.emit({ type: "harness_session", session: this.view() });
+            this.emit({ type: "harness_resources_reloaded" });
+            this.emit({ type: "harness_ui", method: "notify", message: "reloaded", level: "info" });
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            this.log.warn("resources_reload_failed", { error: message });
+            this.emit({ type: "harness_ui", method: "notify", message: `not reloaded: ${message}`, level: "error" });
+          }
         },
       },
       onError: (error) => {

@@ -1,7 +1,8 @@
 // A session without a message, opened in a window, shows first in its transcript the keys of this
 // client, the commands and what the session loaded with where it comes from (the project's own skill
-// among them): the client's own — not written to the session, not sent to the model. A session with
-// messages shows none of it. The panel lists no keys.
+// among them): the client's own — not written to the session, not sent to the model. Another client
+// shows it too, the first time it opens the session (its own store). The panel lists no keys.
+// (Again after a restart and after `/reload`: reload.test.ts.)
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -54,16 +55,17 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "the web: the session with a message opens without the intro",
+      name: "the web: its own intro the first time it opens the session, after its last entry",
       async run({ clients: { web } }) {
         if (unavailable !== undefined) {
           return; // no browser outside the bundle
         } else {
           await web.waitForScreen((screen) => screen.tabs.length > 0, 30_000);
           await web.page.getByRole("tablist", { name: "sessions" }).getByRole("button").filter({ hasNotText: "+ new" }).first().click();
-          await web.waitForText((text) => text.includes("answered"), 30_000);
-          assert.equal(await web.page.getByLabel("keys").count(), 0);
-          assert.equal(await web.page.getByLabel("loaded").count(), 0);
+          await web.page.getByLabel("loaded").getByText("project-skill").waitFor({ timeout: 30_000 });
+          await web.page.getByLabel("keys").getByText("Ctrl/Alt+N").waitFor();
+          const text = await web.text();
+          assert.ok(text.indexOf("answered") < text.indexOf("Ctrl/Alt+N"), "under the session's last entry");
         }
       },
     },

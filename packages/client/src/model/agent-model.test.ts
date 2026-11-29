@@ -128,16 +128,18 @@ describe("the agent model", () => {
     assert.deepEqual((model.laneStreaming as AgentModel["laneStreaming"])?.lane, lane);
   });
 
-  test("the client's own items go first and stay there while items are appended, replaced in place or reloaded", () => {
+  test("the client's own items stay where they were put while items are appended, replaced in place or reloaded; put again, they replace those there", () => {
     const model = new AgentModel("");
     const local = (key: string) => ({ kind: "local" as const, key, title: key, head: [], rows: [], errors: [], widths: [], flex: 0, wrap: undefined });
     model.loadEntries([{ type: "message", id: "1", message: { role: "user", content: "a" } }], undefined, null);
-    model.addLocal([local("intro")]);
+    model.setLocal(undefined, [local("first")]);
+    model.setLocal(undefined, [local("start")]);
+    model.setLocal(model.lastKey, [local("after")]);
     model.upsert([{ type: "message", id: "2", message: { role: "assistant", content: [] } }], {});
     model.upsert([{ type: "message", id: "1", message: { role: "user", content: "a, again" } }], {});
     model.upsert([{ type: "message", id: "3", message: { role: "user", content: "c" } }], {});
     const incremental = model.items.map((item) => item.key);
-    assert.deepEqual(incremental, ["intro", "1", "2", "3"]);
+    assert.deepEqual(incremental, ["start", "1", "after", "2", "3"]);
     model.loadEntries(
       model.items.filter((item) => item.kind === "message").map((item) => ({ type: "message", id: item.key, message: item.kind === "message" ? item.message : undefined })),
       undefined,
