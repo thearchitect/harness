@@ -208,7 +208,7 @@ export const scenario = defineScenario({
       async run({ clients: { tui } }) {
         await tui.workbench.choosePanel("subagents");
         const subagents = tui.screen().zones.editor;
-        assert.ok(subagents.kind === "picker" && subagents.picker.items.some((item) => item.label.startsWith("builder · claude")) && subagents.picker.items.some((item) => item.label.startsWith("explorer · harness · plan")));
+        assert.ok(subagents.kind === "picker" && subagents.picker.items.some((item) => item.label.startsWith("builder · inherit · claude-code/opus:medium")) && subagents.picker.items.some((item) => item.label.startsWith("explorer · plan")));
         await tui.act("run.abort");
         await tui.workbench.choosePanel("dependencies");
         const report = tui.screen().zones.editor;
@@ -270,7 +270,7 @@ export const scenario = defineScenario({
         await tui.press("\x1b[B"); // implementer
         await tui.press(" ");
         await tui.waitForText(() => tui.screen().agent?.state.implementer !== "self");
-        // a claude implementer has its foreground switch under it: the session's, and the default of new sessions
+        // an implementer has its foreground switch under it: the session's, and the default of new sessions
         assert.equal(tui.screen().agent?.state.implementer, "builder");
         await tui.waitForText((screen) => /foreground/.test(screen));
         await tui.press("\x1b[B"); // foreground
@@ -295,7 +295,7 @@ export const scenario = defineScenario({
           await tui.press(" ");
           await tui.waitForText(() => tui.screen().agent?.state.implementer !== before);
         }
-        assert.ok(!tui.workbench.panel().some((section) => section.items.some((item) => item.id === "foreground")), "no switch without a claude implementer");
+        assert.ok(!tui.workbench.panel().some((section) => section.items.some((item) => item.id === "foreground")), "no switch without an implementer");
         await tui.press("\x1b");
       },
     },

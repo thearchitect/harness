@@ -4,7 +4,7 @@
 //   agent/    the agent library's directory (AGENT_DIR_ENV): settings.json, auth.json, models.json,
 //             mcp*.json, themes/, extensions/, skills/, subagents/
 //   hub/      the hub's: settings.json, defaults.json, workspace.json, devices.json, pairings.json,
-//             config.json, sessions/, attachments/, claude/, clients/ (the web clients' stores)
+//             config.json, sessions/, attachments/, clients/ (the web clients' stores)
 //   client/   this machine's clients': remotes.json, window.json, settings.json
 //   run/      what lives while processes do: hub.sock, hub.lock, locks/
 //   log/      the logs
@@ -31,7 +31,6 @@ export type Layout = {
   hubConfig: string;
   sessions: string;
   attachments: string;
-  claude: string;
   /** The stores of the web clients this hub serves, one per client (`<id>/settings.json`, `window.json`, `remotes.json`). */
   clients: string;
   client: string;
@@ -68,7 +67,6 @@ export function layoutOf(home: string): Layout {
     hubConfig: at("hub", "config.json"),
     sessions: at("hub", "sessions"),
     attachments: at("hub", "attachments"),
-    claude: at("hub", "claude"),
     clients: at("hub", "clients"),
     client: at("client"),
     remotes: at("client", "remotes.json"),

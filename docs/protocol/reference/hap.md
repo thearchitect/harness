@@ -52,7 +52,7 @@ Changes the session's harness state; answered with the new HarnessState.
 | `variant` | string |  | advanced (PLAN/BUILD) or simple |
 | `madness` | boolean |  | Changes without gates |
 | `implementer` | string |  | self or a subagent profile |
-| `foreground` | boolean |  | The implementer's runs in the foreground draw their transcript in the session's own (a claude implementer) |
+| `foreground` | boolean |  | The implementer's runs in the foreground draw their transcript in the session's own |
 | `model` | string |  | A model reference (provider/family[:thinking]) to select and follow |
 
 ### `harness_interrupt`
@@ -119,29 +119,6 @@ Operator steering of a live subagent.
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `session` | string | yes | A live subagent session |
 | `text` | string | yes |  |
-
-### `harness_subagent_snapshot`
-
-A claude subagent's transcript as pi entries (claude-transcript.ts). → { entries, cursor?, streaming?, model?, costUsd }
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `type` | `"harness_subagent_snapshot"` | yes |  |
-| `id` | string | yes | Chosen by the client; harness_response carries it back |
-| `session` | string | yes | A claude subagent's session |
-| `limit` | integer |  |  |
-
-### `harness_subagent_entries_before`
-
-Older entries of a claude subagent's transcript. → { entries, cursor? }
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `type` | `"harness_subagent_entries_before"` | yes |  |
-| `id` | string | yes | Chosen by the client; harness_response carries it back |
-| `session` | string | yes |  |
-| `cursor` | string | yes | From harness_subagent_snapshot or an earlier page |
-| `limit` | integer |  |  |
 
 ### `harness_complete`
 
@@ -307,7 +284,7 @@ The whole HarnessState after a change.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"harness_state"` | yes |  |
-| `state` | any | yes | HarnessState: variant, madness, implementer, implementerEngine, foreground, mode, model, tasks, subagents |
+| `state` | any | yes | HarnessState: variant, madness, implementer, foreground, mode, model, tasks, subagents |
 
 ### `harness_session`
 
@@ -386,15 +363,13 @@ A bridged component closed.
 | `type` | `"harness_component_close"` | yes |  |
 | `componentId` | string | yes |  |
 
-### `harness_subagent_entries`
+### `harness_lane`
 
-A claude subagent's transcript changed: entries new or updated by id, and its streamed message.
+A record of the foreground subagent's run: its transcript drawn in this session's.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `type` | `"harness_subagent_entries"` | yes |  |
-| `session` | string | yes |  |
-| `entries` | any[] | yes |  |
-| `streaming` | any |  | A new message being streamed (an empty assistant message), or null: none any more; absent: as it was |
-| `delta` | any |  | The next piece of the message being streamed (pi's delta: text_start, text_delta, thinking_start, thinking_delta, toolcall_start) |
-| `lane` | any |  | Lane { session, profile, color }: a foreground run's, whose entries and streamed message are its caller's transcript's too |
+| `type` | `"harness_lane"` | yes |  |
+| `lane` | any | yes | Lane { session, profile, color }: the foreground subagent's |
+| `record` | any | yes | Its child's record: message_start, message_update, message_end, tool_execution_* |
+| `key` | string |  | An ended message's item in this session's transcript (lane:<session>:<n>) |

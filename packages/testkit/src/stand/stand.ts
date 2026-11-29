@@ -45,7 +45,9 @@ export type StandHome = {
   /** The fake Claude Code's ends by a signal: its process and the signal. */
   claudeExits(): { pid: number; signal: string }[];
   /** The MCP tools harness offered the fake Claude Code (its last tools/list). */
-  claudeTools(): string[];
+  claudeTools(): { name: string; meta: Record<string, unknown> }[];
+  /** The results of the tools Claude called, as it got them through MCP. */
+  claudeResults(): { id: string; name: string; result: { content: { type: string; text?: string }[]; isError?: boolean } | undefined }[];
   /** The messages the fake Claude Code received, in order (their text). */
   claudeInputs(): string[];
   /** The requests the model received, in order: { agent: "main" | <profile>, context }. */
@@ -161,7 +163,7 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
   const requestsPath = join(root, "requests.jsonl");
   const modelsPath = join(root, "models.json");
   writeFileSync(scenarioPath, "[]");
-  // a fake Claude Code for the claude engine: its runs are scripted with stand.claude()
+  // a fake Claude Code for the claude-code provider: its runs are scripted with stand.claude()
   const claudeScript = join(root, "claude.json");
   const claudeLog = join(root, "claude.log");
   const claudeCommand = join(root, "claude");
@@ -208,6 +210,8 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
     },
     claude(runs, state = {}) {
       writeFileSync(claudeScript, JSON.stringify(runs));
+      // a new script plays from its first run
+      rmSync(`${claudeLog}.played`, { force: true });
       const statePath = `${claudeScript}.state`;
       const before = existsSync(statePath) ? readFileSync(statePath, "utf8") : "{}";
       writeFileSync(statePath, JSON.stringify(state));
@@ -237,7 +241,15 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
         : [];
     },
     claudeTools() {
-      return existsSync(`${claudeLog}.tools`) ? (JSON.parse(readFileSync(`${claudeLog}.tools`, "utf8")) as string[]) : [];
+      return existsSync(`${claudeLog}.tools`) ? (JSON.parse(readFileSync(`${claudeLog}.tools`, "utf8")) as { name: string; meta: Record<string, unknown> }[]) : [];
+    },
+    claudeResults() {
+      return existsSync(`${claudeLog}.results`)
+        ? readFileSync(`${claudeLog}.results`, "utf8")
+            .split("\n")
+            .filter((line) => line !== "")
+            .map((line) => JSON.parse(line) as ReturnType<StandHome["claudeResults"]>[number])
+        : [];
     },
     claudeInputs() {
       return existsSync(`${claudeLog}.inputs`)

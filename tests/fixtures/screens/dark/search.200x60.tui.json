@@ -2,8 +2,8 @@
  "columns": 200,
  "rows": [
   "  inprocess       │ /skill:subagent-builder    Only on the operator's explicit request, or when the active-mode selector names the        harness",
-  "+ add             │                            builder as implementer — how to hand an agreed plan to the builder subagent (Claude Code)",
-  "──────────────────│                            and review its work",
+  "+ add             │                            builder as implementer — how to hand an agreed plan to the builder subagent and review",
+  "──────────────────│                            its work",
   "  project         │ /skill:subagent-explorer   Only on the operator's explicit request — how to brief the explorer subagent, which        harness",
   "+ new             │                            surveys a codebase and reports its structure, contracts and conventions without changing",
   "                  │                            anything",
@@ -64,8 +64,8 @@
  ],
  "styles": [
   "-/#213b49/////*18 #768186/-/////*1 -/-/////*1 #7e888e/-/////*23 -/-/////*4 #7e888e/-/////*83 -/-/////*8 #7e888e/-/////*7 -/-/////*55",
-  "#7e888e/-/////*5 -/-/////*13 #768186/-/////*1 -/-/////*28 #7e888e/-/////*89 -/-/////*64",
-  "#768186/-/////*19 -/-/////*28 #7e888e/-/////*19 -/-/////*134",
+  "#7e888e/-/////*5 -/-/////*13 #768186/-/////*1 -/-/////*28 #7e888e/-/////*86 -/-/////*67",
+  "#768186/-/////*19 -/-/////*28 #7e888e/-/////*8 -/-/////*145",
   "-/#213b49/////*2 #ff8b3d/#213b49/////*7 -/#213b49/////*9 #768186/-/////*1 -/-/////*1 #7e888e/-/////*24 -/-/////*3 #7e888e/-/////*83 -/-/////*8 #7e888e/-/////*7 -/-/////*55",
   "#7e888e/-/////*5 -/-/////*13 #768186/-/////*1 -/-/////*28 #7e888e/-/////*88 -/-/////*65",
   "-/-/////*18 #768186/-/////*1 -/-/////*28 #7e888e/-/////*8 -/-/////*145",

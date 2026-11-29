@@ -10,14 +10,11 @@ export type RunMode = "plan" | "build" | "simple";
 
 export type ModelRef = { ref: string; resolved: string };
 
-export type TaskSourceKind = "own" | "claude";
-
 export type TaskState = "running" | "exited" | "failed" | "stopped";
 
 export type TaskInfo = {
   id: string;
-  source: TaskSourceKind;
-  /** The command line as started, or the description of a Claude background task. */
+  /** The command line as started (with its name, when given). */
   command: string;
   cwd: string;
   state: TaskState;
@@ -27,10 +24,6 @@ export type TaskInfo = {
   /** Byte length of the captured output so far. */
   outputBytes: number;
   notify: NotifyPolicy;
-  /** The subagent session that owns the task (Claude background tasks). */
-  owner?: string;
-  /** A subagent of Claude's: the Task call that started it in its owner's transcript. */
-  toolUseId?: string;
 };
 
 export type NotifyPolicy = "wake" | "queue" | "none";
@@ -38,8 +31,6 @@ export type NotifyPolicy = "wake" | "queue" | "none";
 export function isNotifyPolicy(value: unknown): value is NotifyPolicy {
   return value === "wake" || value === "queue" || value === "none";
 }
-
-export type SubagentEngine = "harness" | "claude";
 
 export type SubagentState = "running" | "waiting" | "done" | "stopped" | "failed";
 
@@ -68,14 +59,13 @@ export type SubagentLaunch = {
 export const MAX_SUBAGENT_DEPTH = 2;
 
 export type SubagentInfo = {
-  /** Session id of the subagent: a pi session (harness) or a Claude Code session. */
+  /** Session id of the subagent: its pi session. */
   session: string;
   profile: string;
-  engine: SubagentEngine;
   state: SubagentState;
   /** The subagent's parent session in the subagent tree (undefined: the session itself). */
   parent?: string;
-  /** Node agent id of a running `harness` subagent (to attach to it). */
+  /** Node agent id of a running subagent (to attach to it). */
   agentId?: string;
   model?: string;
   startedAt: number;
@@ -104,8 +94,6 @@ export type HarnessState = {
   madness: boolean;
   /** `self` or the name of a subagent profile that implements approved plans. */
   implementer: string;
-  /** The implementer's engine (none for `self` or a profile not loaded). */
-  implementerEngine?: SubagentEngine;
   /** The implementer's runs in the foreground draw their transcript in the session's own. */
   foreground: boolean;
   /** The mode of the current or last run. */

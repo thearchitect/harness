@@ -2,13 +2,16 @@
 // handed over whole, plan.ts) and returns its handover block; or, in the background, returns at once and reports by the profile's notify.
 // Only the model calls it, and only on the operator's request (prompt rule S5). Every subagent is a
 // row of the session's HarnessState and a `harness-subagent` entry; the operator's steering of a
-// live subagent (harness_subagent_send) reaches it here.
+// live subagent (harness_subagent_send) reaches it here. A foreground run of the implementer draws
+// its transcript in the caller's (lanes.ts).
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { SUBAGENT_ENTRY } from "#protocol/lanes.ts";
+import type { ChildRecord } from "../host.ts";
+import { ForegroundLane, type LanePublish } from "./lanes.ts";
 import type { Plan } from "#protocol/plan.ts";
-import { type Lane, type RunMode, type SubagentInfo, type SubagentState } from "#protocol/state.ts";
+import { type RunMode, type SubagentInfo, type SubagentState } from "#protocol/state.ts";
 import { interruptedError, type Interrupts } from "../core/interrupts.ts";
 import { subagentRenderers } from "../presentation/subagent.ts";
 import type { SubagentEngine, SubagentEvent, SubagentSession } from "./engine.ts";
@@ -30,7 +33,6 @@ export type SubagentDetails = { handover: Handover; state: SubagentState; backgr
 /** What a run of a subagent gathered: the handover block is built from it. */
 export type Handover = {
   profile: string;
-  engine: SubagentProfile["engine"];
   session: string;
   model?: string;
   outcome: "done" | "stopped" | "failed";
@@ -38,10 +40,8 @@ export type Handover = {
   steps: string[];
   files: string[];
   operator: string[];
-  denials: string[];
   costUsd: number;
   durationMs: number;
-  overage: boolean;
   text: string;
   error?: string;
   /** The path of the plan the subagent works by. */
@@ -50,7 +50,7 @@ export type Handover = {
 
 export type SubagentToolDeps = {
   registry: () => Registry;
-  engines: Record<SubagentProfile["engine"], SubagentEngine>;
+  engine: SubagentEngine;
   interrupts: Interrupts;
   mode: () => RunMode;
   madness: () => boolean;
@@ -62,17 +62,18 @@ export type SubagentToolDeps = {
   /** The session's implementer, and whether its runs go in the foreground (HarnessState). */
   implementer: () => string;
   foreground: () => boolean;
+  /** A foreground run's records to the session's clients. */
+  publishLane: LanePublish;
 };
 
 export function handoverText(handover: Handover): string {
   const seconds = Math.round(handover.durationMs / 1000);
   return [
-    `Subagent ${handover.profile} (${handover.engine}) — session ${handover.session}${handover.model !== undefined ? `, model ${handover.model}` : ""}`,
+    `Subagent ${handover.profile} — session ${handover.session}${handover.model !== undefined ? `, model ${handover.model}` : ""}`,
     ...(handover.plan !== undefined ? [`Plan: ${handover.plan}`] : []),
-    `State: ${handover.outcome}; ${handover.turns} turns, ${handover.steps.length} steps, ${seconds}s, $${handover.costUsd.toFixed(4)}${handover.overage ? ", usage credits used" : ""}`,
+    `State: ${handover.outcome}; ${handover.turns} turns, ${handover.steps.length} steps, ${seconds}s, $${handover.costUsd.toFixed(4)}`,
     ...(handover.files.length > 0 ? [`Files changed: ${[...new Set(handover.files)].join(", ")}`] : []),
     ...handover.operator.map((text) => `Operator → ${handover.profile}: ${text}`),
-    ...(handover.denials.length > 0 ? [`Refused: ${handover.denials.join("; ")}`] : []),
     ...(handover.error !== undefined ? [`Error: ${handover.error}`] : []),
     "",
     "Report:",
@@ -86,8 +87,8 @@ class Run {
   readonly profile: SubagentProfile;
   readonly background: boolean;
   readonly toolCallId: string;
-  /** Its lane: its transcript is drawn in the caller's (a foreground run of the implementer). */
-  readonly lane: Lane | undefined;
+  /** Its lane: its transcript is drawn in the caller's (a foreground run of the implementer), while it runs. */
+  readonly lane: ForegroundLane | undefined;
   readonly startedAt = Date.now();
   readonly handover: Handover;
   private readonly finishedListeners = new Set<(handover: Handover) => void>();
@@ -98,28 +99,30 @@ class Run {
   plan: Plan | undefined;
   private readonly off: () => void;
 
-  constructor(session: SubagentSession, profile: SubagentProfile, background: boolean, toolCallId: string, foreground: boolean) {
+  constructor(session: SubagentSession, profile: SubagentProfile, background: boolean, toolCallId: string, lane: ForegroundLane | undefined) {
     this.session = session;
     this.profile = profile;
     this.background = background;
     this.toolCallId = toolCallId;
-    this.lane = foreground ? { session: session.info.session, profile: profile.name, color: profile.color } : undefined;
+    this.lane = lane;
     this.handover = {
       profile: profile.name,
-      engine: profile.engine,
       session: session.info.session,
       outcome: "done",
       turns: 0,
       steps: [],
       files: [],
       operator: [],
-      denials: [],
       costUsd: 0,
       durationMs: 0,
-      overage: false,
       text: "",
     };
-    this.off = session.onEvent((event) => this.apply(event));
+    const offEvents = session.onEvent((event) => this.apply(event));
+    const offRecords = lane !== undefined ? session.onRecord((record: ChildRecord) => lane.record(record)) : () => undefined;
+    this.off = () => {
+      offEvents();
+      offRecords();
+    };
   }
 
   apply(event: SubagentEvent): void {
@@ -142,18 +145,8 @@ class Run {
       case "operator":
         this.handover.operator.push(event.text);
         break;
-      case "denial":
-        this.handover.denials.push(`${event.tool}: ${event.reason}`);
-        break;
       case "usage":
         this.handover.costUsd += event.costUsd;
-        break;
-      case "rate_limit_wait":
-      case "rate_limit_over":
-      case "task":
-        break; // the claude engine shows these through its own interactions and tasks
-      case "overage":
-        this.handover.overage = true;
         break;
       case "result":
         this.ended = true;
@@ -167,8 +160,9 @@ class Run {
         } else {
           // no error
         }
-        // its session's next run (a continued claude process) is another Run's
+        // its lane ends with its run; the session's next run is another Run's
         this.off();
+        this.lane?.end();
         for (const listener of this.finishedListeners) {
           listener(this.handover);
         }
@@ -224,7 +218,6 @@ export class Subagents {
     return {
       session: run.session.info.session,
       profile: run.profile.name,
-      engine: run.profile.engine,
       state: run.state,
       ...(run.session.info.agentId !== undefined ? { agentId: run.session.info.agentId } : {}),
       ...(run.handover.model !== undefined ? { model: run.handover.model } : {}),
@@ -237,7 +230,7 @@ export class Subagents {
   }
 
   /** The foreground run in flight: the one subagent whose transcript goes into the session's now. */
-  foregroundLane(): Lane | undefined {
+  foregroundLane(): ForegroundLane | undefined {
     return [...this.runs.values()].find((run) => !run.ended && run.lane !== undefined)?.lane;
   }
 
@@ -280,27 +273,11 @@ export class Subagents {
     }
   }
 
-  /**
-   * The session ends: its claude subagents end with it (their bridge and context go with the agent;
-   * restore() reports them stopped), its harness subagents in the foreground stop, background
-   * harness subagents go on (the hub's). Resolves when no claude process is left.
-   */
+  /** The session ends: its subagents in the foreground stop, background ones go on (the hub's). */
   async stopAll(): Promise<void> {
     this.closing = true;
-    const live = [...this.runs.values()].filter((run) => !run.ended);
-    await Promise.all(
-      live.map((run) => {
-        switch (run.profile.engine) {
-          case "claude":
-            return run.session.close().catch(() => undefined);
-          case "harness":
-            return run.background ? Promise.resolve() : run.session.interrupt().catch(() => undefined);
-          default:
-            throw new Error(`unknown engine: ${String(run.profile.engine satisfies never)}`);
-        }
-      }),
-    );
-    await Promise.all(Object.values(this.deps.engines).map((engine) => engine.closeAll()));
+    const live = [...this.runs.values()].filter((run) => !run.ended && !run.background);
+    await Promise.all(live.map((run) => run.session.interrupt().catch(() => undefined)));
   }
 
   register(): void {
@@ -351,11 +328,11 @@ export class Subagents {
             const plan = params.plan !== undefined ? await readPlan(ctx, params.plan) : undefined;
             const background = params.background ?? profile.background;
             const live = recorded !== undefined ? this.runs.get(recorded.session) : undefined;
-            // a run this call starts of the implementer (claude), when the session wants it in the foreground
-            const foreground = !background && (live === undefined || live.ended) && profile.engine === "claude" && profile.name === this.deps.implementer() && this.deps.foreground();
+            // a run this call starts of the implementer, when the session wants it in the foreground
+            const foreground = !background && (live === undefined || live.ended) && profile.name === this.deps.implementer() && this.deps.foreground();
             const running = this.foregroundLane();
             if (foreground && running !== undefined) {
-              throw new Error(`subagent ${running.profile} (session ${running.session}) runs in the foreground: one at a time`);
+              throw new Error(`subagent ${running.lane.profile} (session ${running.lane.session}) runs in the foreground: one at a time`);
             } else {
               // no other foreground run
             }
@@ -372,9 +349,7 @@ export class Subagents {
               // no plan: the instruction is the whole task
             }
             this.publish(run);
-            // a foreground run's entries go after the caller's entry that is last when they come
-            const lane = run.lane !== undefined ? { ...run.lane, after: () => ctx.sessionManager.getLeafId() } : undefined;
-            await run.session.send(planMessage(params.instruction, plan, previous), "caller", lane);
+            await run.session.send(planMessage(params.instruction, plan, previous), "caller");
             if (background) {
               return {
                 content: [{ type: "text", text: `Started subagent ${profile.name} in the background, session ${run.session.info.session}. Its result arrives as a notification.` }],
@@ -412,7 +387,7 @@ export class Subagents {
 
   private async start(profile: SubagentProfile, ctx: ExtensionContext, toolCallId: string, background: boolean, recorded: SubagentEntryData | undefined, foreground = false): Promise<Run> {
     const mode = profile.mode === "inherit" ? this.deps.mode() : profile.mode;
-    const session = await this.deps.engines[profile.engine].start({
+    const session = await this.deps.engine.start({
       profile,
       cwd: ctx.cwd,
       mode,
@@ -422,7 +397,10 @@ export class Subagents {
       ctx,
       toolCallId,
     });
-    const run = new Run(session, profile, background, toolCallId, foreground);
+    const lane = foreground
+      ? new ForegroundLane({ session: session.info.session, profile: profile.name, color: profile.color }, session.info.sessionFile, { pi: this.pi, ctx, publish: this.deps.publishLane })
+      : undefined;
+    const run = new Run(session, profile, background, toolCallId, lane);
     this.runs.set(session.info.session, run);
     this.publish(run);
     this.record(run);
@@ -442,8 +420,8 @@ export class Subagents {
 
   /**
    * The session opens again: subagents recorded as live were stopped with the old agent, except
-   * background `harness` ones, which outlive it — followed again if still running, reported if they
-   * finished meanwhile.
+   * background ones, which outlive it — followed again if still running, reported if they finished
+   * meanwhile.
    */
   async restore(ctx: ExtensionContext): Promise<void> {
     this.closing = false;
@@ -451,7 +429,7 @@ export class Subagents {
     this.deps.publish(rows.map(({ sessionFile: _file, background: _background, toolCallId: _call, ...row }) => row));
     for (const row of rows.filter((candidate) => candidate.state === "running" || candidate.state === "waiting")) {
       const profile = this.deps.registry().profiles.get(row.profile);
-      if (!row.background || row.engine !== "harness" || profile === undefined || this.runs.has(row.session)) {
+      if (!row.background || profile === undefined || this.runs.has(row.session)) {
         this.pi.appendEntry<SubagentEntryData>(SUBAGENT_ENTRY, { ...row, state: "stopped", endedAt: Date.now() });
         this.deps.publish(this.deps.rows().map((candidate) => (candidate.session === row.session ? { ...candidate, state: "stopped" } : candidate)));
       } else {

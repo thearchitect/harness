@@ -8,15 +8,14 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
 import { parse } from "yaml";
-import { isLaneColor, isNotifyPolicy, LANE_COLORS, type LaneColor, type NotifyPolicy, type RunMode, type SubagentEngine } from "#protocol/state.ts";
+import { isLaneColor, isNotifyPolicy, LANE_COLORS, type LaneColor, type NotifyPolicy, type RunMode } from "#protocol/state.ts";
 
 export type ProfileMode = RunMode | "inherit";
 
 export type SubagentProfile = {
   name: string;
   description: string;
-  engine: SubagentEngine;
-  /** A model reference (`provider/family[:thinking]`); the engine's default when absent. */
+  /** A model reference (`provider/family[:thinking]`); the session's default model when absent. */
   model?: string;
   mode: ProfileMode;
   tools: { allow?: string[]; deny?: string[] };
@@ -35,9 +34,6 @@ export type SubagentProfile = {
 export type Registry = { profiles: Map<string, SubagentProfile>; problems: string[] };
 
 export const BUNDLED_DIR = join(import.meta.dirname, "bundled");
-
-/** Thinking levels the `claude` engine maps to `--effort`. */
-export const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 const NAME = /^[a-z][a-z0-9-]*$/;
 
@@ -74,12 +70,10 @@ export function readProfile(dir: string, source: SubagentProfile["source"]): Sub
     throw new Error("name must be lowercase letters, digits and dashes");
   } else if (typeof description !== "string" || description.trim() === "") {
     throw new Error("description is required");
-  } else if (engine !== "harness" && engine !== "claude") {
-    throw new Error("engine must be harness or claude");
+  } else if (engine !== undefined) {
+    throw new Error("engine is gone: every subagent is a harness agent; its model (claude-code/… for Claude Code) is the model field");
   } else if (model !== undefined && (typeof model !== "string" || !model.includes("/"))) {
-    throw new Error('model must be a model reference like "anthropic/opus:medium"');
-  } else if (engine === "claude" && typeof model === "string" && model.includes(":") && !(CLAUDE_EFFORTS as readonly string[]).includes(model.split(":")[1] ?? "")) {
-    throw new Error(`the claude engine takes the thinking levels ${CLAUDE_EFFORTS.join(", ")}`);
+    throw new Error('model must be a model reference like "claude-code/opus:medium"');
   } else if (mode !== "plan" && mode !== "build" && mode !== "simple" && mode !== "inherit") {
     throw new Error("mode must be plan, build, simple or inherit");
   } else if (typeof tools !== "object" || tools === null || Array.isArray(tools)) {
@@ -99,7 +93,6 @@ export function readProfile(dir: string, source: SubagentProfile["source"]): Sub
     return {
       name,
       description,
-      engine,
       ...(typeof model === "string" ? { model } : {}),
       mode,
       tools: { ...(allow !== undefined ? { allow: strings(allow, "tools.allow") } : {}), ...(deny !== undefined ? { deny: strings(deny, "tools.deny") } : {}) },

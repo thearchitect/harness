@@ -88,63 +88,41 @@ describe("the agent model", () => {
     assert.equal(model.openUrl?.seq, 2, "the same link asked again opens again");
   });
 
-  test("a claude transcript: entries upserted by id in place, its streamed message begun, grown by deltas, ended", () => {
-    const model = new AgentModel("");
-    model.loadEntries([{ type: "message", id: "in-1", message: { role: "user", content: "go" } }], undefined, null);
-    model.upsert([{ type: "message", id: "a-1", message: { role: "assistant", content: [{ type: "text", text: "a" }] } }], { streaming: { role: "assistant", content: [] } });
-    model.upsert([], { delta: { type: "text_start", contentIndex: 0 } });
-    model.upsert([], { delta: { type: "text_delta", contentIndex: 0, delta: "wor" } });
-    model.upsert([], { delta: { type: "text_delta", contentIndex: 0, delta: "king" } });
-    assert.deepEqual(model.streaming, { role: "assistant", content: [{ type: "text", text: "working" }] });
-    const first = model.items[1];
-    model.upsert([{ type: "message", id: "a-1", message: { role: "assistant", content: [{ type: "text", text: "b" }] } }], { streaming: null });
-    assert.deepEqual(model.items.map((item) => item.key), ["in-1", "a-1"]);
-    assert.notEqual(model.items[1], first, "the changed item is a new object in its place");
-    assert.equal(model.items[0]?.key, "in-1");
-    assert.equal(model.streaming, undefined);
-    model.upsert([{ type: "message", id: "r-1", message: { role: "toolResult", toolCallId: "t1", content: [] } }], {});
-    assert.equal(model.toolResult("t1")?.toolCallId, "t1", "results found by their call");
-  });
-
-  test("a foreground subagent's lane: its entries join the session's transcript in its place, its streamed message is the lane's; a snapshot brings both", () => {
+  test("a foreground subagent's lane: its messages join the session's transcript by their key, its streamed message is the lane's, its tools run as the session's; a snapshot brings both", () => {
     const model = new AgentModel("a1");
     const lane = { session: "s2", profile: "builder", color: "warning" as const };
+    const record = (inner: Record<string, unknown>, key?: string) => ({ type: "harness_lane", lane, record: inner, ...(key !== undefined ? { key } : {}) });
     model.loadSnapshot(snapshot([{ type: "message", id: "p1", message: { role: "assistant", content: [] } }]));
-    model.apply({ type: "harness_subagent_entries", session: "s2", entries: [{ type: "message", id: "a-1", message: { role: "assistant", content: [{ type: "text", text: "x" }] } }], streaming: { role: "assistant", content: [] }, lane });
-    model.apply({ type: "harness_subagent_entries", session: "s2", entries: [], delta: { type: "text_start", contentIndex: 0 }, lane });
-    model.apply({ type: "harness_subagent_entries", session: "s2", entries: [], delta: { type: "text_delta", contentIndex: 0, delta: "y" }, lane });
+    model.apply(record({ type: "message_start", message: { role: "assistant", content: [] } }));
+    model.apply(record({ type: "message_update", assistantMessageEvent: { type: "text_start", contentIndex: 0 } }));
+    model.apply(record({ type: "message_update", assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "y" } }));
     assert.deepEqual(model.laneStreaming, { lane, message: { role: "assistant", content: [{ type: "text", text: "y" }] } });
     assert.equal(model.streaming, undefined, "the session's own message is not the lane's");
-    model.apply({ type: "harness_subagent_entries", session: "s2", entries: [{ type: "message", id: "a-1", message: { role: "assistant", content: [{ type: "text", text: "xy" }] } }], streaming: null, lane });
-    assert.deepEqual(model.items.map((item) => item.key), ["p1", "lane:s2:a-1"]);
-    const item = model.items[1] as { lane?: unknown } | undefined;
-    assert.deepEqual(item?.lane, lane);
+    model.apply(record({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "xy" }] } }, "lane:s2:3"));
+    model.apply(record({ type: "message_end", message: { role: "custom", customType: "harness-mode", content: "", display: false } }, "lane:s2:4"));
+    assert.deepEqual(model.items.map((item) => item.key), ["p1", "lane:s2:3"], "hidden messages are not drawn");
+    assert.deepEqual((model.items[1] as { lane?: unknown } | undefined)?.lane, lane);
     assert.equal(model.laneStreaming, undefined);
-    model.apply({ type: "harness_subagent_entries", session: "s3", entries: [{ type: "message", id: "a-1", message: { role: "assistant", content: [] } }] });
-    assert.equal(model.items.length, 2, "a run in its own window stays there");
+    model.apply(record({ type: "tool_execution_start", toolCallId: "c1", toolName: "bash", args: {} }));
+    assert.ok(model.tools.has("c1"), "its tool runs as the session's");
 
-    model.loadSnapshot({ ...snapshot([{ type: "message", id: "p1", message: { role: "assistant", content: [] } }, { type: "message", id: "lane:s2:a-1", lane, message: { role: "assistant", content: [] } }]), lane: { lane, streaming: { role: "assistant", content: [] } } });
-    assert.deepEqual(model.items.map((item) => item.key), ["p1", "lane:s2:a-1"]);
+    model.loadSnapshot({ ...snapshot([{ type: "message", id: "p1", message: { role: "assistant", content: [] } }, { type: "message", id: "lane:s2:3", lane, message: { role: "assistant", content: [] } }]), lane: { lane, streaming: { role: "assistant", content: [] } } });
+    assert.deepEqual(model.items.map((item) => item.key), ["p1", "lane:s2:3"]);
     assert.deepEqual((model.laneStreaming as AgentModel["laneStreaming"])?.lane, lane);
   });
 
   test("the client's own items stay where they were put while items are appended, replaced in place or reloaded; put again, they replace those there", () => {
     const model = new AgentModel("");
     const local = (key: string) => ({ kind: "local" as const, key, title: key, head: [], rows: [], errors: [], widths: [], flex: 0, wrap: undefined });
-    model.loadEntries([{ type: "message", id: "1", message: { role: "user", content: "a" } }], undefined, null);
+    model.loadSnapshot(snapshot([{ type: "message", id: "1", message: { role: "user", content: "a" } }]));
     model.setLocal(undefined, [local("first")]);
     model.setLocal(undefined, [local("start")]);
     model.setLocal(model.lastKey, [local("after")]);
-    model.upsert([{ type: "message", id: "2", message: { role: "assistant", content: [] } }], {});
-    model.upsert([{ type: "message", id: "1", message: { role: "user", content: "a, again" } }], {});
-    model.upsert([{ type: "message", id: "3", message: { role: "user", content: "c" } }], {});
+    model.apply({ type: "message_end", message: { role: "assistant", content: [] } });
+    model.apply({ type: "message_end", message: { role: "user", content: "c" } });
     const incremental = model.items.map((item) => item.key);
-    assert.deepEqual(incremental, ["start", "1", "after", "2", "3"]);
-    model.loadEntries(
-      model.items.filter((item) => item.kind === "message").map((item) => ({ type: "message", id: item.key, message: item.kind === "message" ? item.message : undefined })),
-      undefined,
-      null,
-    );
+    assert.deepEqual(incremental, ["start", "1", "after", "live-1", "live-2"]);
+    model.loadSnapshot(snapshot(model.items.filter((item) => item.kind === "message").map((item) => ({ type: "message", id: item.key, message: item.kind === "message" ? item.message : undefined }))));
     assert.deepEqual(model.items.map((item) => item.key), incremental, "made anew, the same transcript");
   });
 });

@@ -5,7 +5,6 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { branchPage } from "#protocol/entries.ts";
-import { ClaudeTranscript, claudeLogPath } from "#protocol/claude-transcript.ts";
 import { withLanes } from "#protocol/lanes.ts";
 import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -71,31 +70,34 @@ export function readSession(dataDir: string, file: string, cursor: string | unde
     } catch {
       throw new HarnessError("not_found", `no session file ${file}`);
     }
-    const known = READ.get(path);
-    const branch = known !== undefined && known.mtime === mtime ? known.branch : SessionManager.open(path).getBranch();
-    READ.delete(path);
-    READ.set(path, { mtime, branch });
-    for (const old of [...READ.keys()].slice(0, Math.max(0, READ.size - READ_KEPT))) {
-      READ.delete(old);
-    }
+    const branch = readBranch(path, mtime);
     const page = branchPage(branch, cursor, limit);
     if (page === undefined) {
       throw new HarnessError("not_found", `entry ${cursor} is not on the current branch of ${file}`);
     } else {
       // its foreground subagents' entries, as its agent gives them
-      const entries = withLanes(branch as { id: string; type: string }[], { entries: page.entries as { id: string; type: string }[], first: page.cursor === undefined }, (session) => claudeTranscript(dataDir, session));
+      const entries = withLanes(branch as { id: string; type: string }[], { entries: page.entries as { id: string; type: string }[], first: page.cursor === undefined }, (child) => {
+        try {
+          return readBranch(child, statSync(child).mtimeMs) as { id: string; type: string }[];
+        } catch {
+          return undefined; // the subagent's session file is gone
+        }
+      });
       return { entries, ...(page.cursor !== undefined ? { cursor: page.cursor } : {}), mtime };
     }
   }
 }
 
-/** A claude subagent's transcript from its log (~/.harness/hub/claude, as its agent keeps it). */
-function claudeTranscript(dataDir: string, session: string): ClaudeTranscript | undefined {
-  try {
-    return ClaudeTranscript.fromLog(readFileSync(claudeLogPath(layoutOf(dataDir).claude, session), "utf8"));
-  } catch {
-    return undefined; // no log kept
+/** A session file's current branch, kept while its file is unchanged. */
+function readBranch(path: string, mtime: number): { id: string }[] {
+  const known = READ.get(path);
+  const branch = known !== undefined && known.mtime === mtime ? known.branch : SessionManager.open(path).getBranch();
+  READ.delete(path);
+  READ.set(path, { mtime, branch });
+  for (const old of [...READ.keys()].slice(0, Math.max(0, READ.size - READ_KEPT))) {
+    READ.delete(old);
   }
+  return branch;
 }
 
 function alive(pid: number): boolean {

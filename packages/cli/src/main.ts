@@ -410,7 +410,7 @@ async function main(): Promise<void> {
           "harness connect <ssh://user@host | link>    another machine's hub, over SSH or by a pairing link",
           "harness remote list|remove <name>           other machines' hubs this client connects to",
           "harness web-app                             the app in a window, on this user's hub",
-          "harness claude-bridge mcp|hook              run by Claude Code for harness (subagents)",
+          "harness claude-bridge mcp                   run by Claude Code for harness (claude-code models)",
           "",
         ].join("\n"),
       );

@@ -1,7 +1,6 @@
 ---
 name: explorer
 description: Surveys a codebase and reports its structure, contracts and conventions; changes nothing
-engine: harness
 model: openai-codex/sol:medium
 mode: plan
 tools:

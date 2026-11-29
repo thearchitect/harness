@@ -104,15 +104,14 @@ export function runningLabel(mode: RunMode): string {
   }
 }
 
-/** The line above a subagent's transcript: its profile, state, engine, model, cost. */
+/** The line above a subagent's transcript: its profile, state, model, cost. */
 export function subagentHeading(main: Extract<MainZone, { kind: "subagent" }>): string {
   const subagent = main.subagent;
-  const model = main.agent?.claudeInfo?.model ?? subagent?.model;
-  const cost = main.agent?.claudeInfo?.costUsd ?? subagent?.costUsd ?? 0;
+  const model = subagent?.model;
+  const cost = subagent?.costUsd ?? 0;
   return [
     `${subagent?.profile ?? "subagent"} ${main.id.slice(0, 8)}`,
     subagent?.state ?? "gone",
-    subagent?.engine ?? "",
     ...(model !== undefined ? [model] : []),
     ...(cost > 0 ? [`$${cost.toFixed(2)}`] : []),
     "the editor steers it while it runs",
@@ -121,7 +120,7 @@ export function subagentHeading(main: Extract<MainZone, { kind: "subagent" }>): 
     .join(" · ");
 }
 
-/** A subagent: its row in the session's state and its transcript (a `harness` subagent's agent, a `claude` one's stream). */
+/** A subagent: its row in the session's state and its transcript (its agent's). */
 export type MainZone =
   | { kind: "transcript" }
   /** Choosing where a new session starts (Ctrl/Alt+N, + new). */
@@ -132,8 +131,6 @@ export type MainZone =
       id: string;
       subagent: SubagentInfo | undefined;
       agent: AgentModel | undefined;
-      /** A call to show in its transcript, expanded: the Task of a subagent of Claude's whose row was chosen. */
-      focus?: string;
     };
 
 export type EditorZone =
@@ -1120,17 +1117,8 @@ export class Workbench {
         } else {
           // followed already, or its agent is gone
         }
-        const transcript =
-          child !== undefined
-            ? this.client.full.get(agentKey(tab.hub, child.id))
-            : subagent?.engine === "claude" && tab.agent !== undefined
-              ? this.client.claudeTranscript(tab.hub, tab.agent.id, subagent.session)
-              : undefined;
+        const transcript = child !== undefined ? this.client.full.get(agentKey(tab.hub, child.id)) : undefined;
         return { kind: "subagent", id: selected, subagent, agent: transcript };
-      } else if (task?.toolUseId !== undefined && task.owner !== undefined && tab.agent !== undefined) {
-        // a subagent of Claude's: its Task call in Claude's transcript
-        const owner = agent.state.subagents.find((candidate) => candidate.session === task.owner);
-        return { kind: "subagent", id: task.owner, subagent: owner, agent: this.client.claudeTranscript(tab.hub, tab.agent.id, task.owner), focus: task.toolUseId };
       } else {
         return { kind: "task", taskId: selected, task, output: this.taskOutputs.get(selected) ?? "" };
       }
@@ -1510,8 +1498,8 @@ export class Workbench {
               items: [
                 { kind: "text", id: "name", label: "name", value: name, placeholder: tab?.title ?? "" },
                 { kind: "value", id: "implementer", label: "implementer", value: state.implementer },
-                // a claude implementer's runs: in the session's transcript, or in their own window
-                ...(state.implementerEngine === "claude" ? [{ kind: "toggle" as const, id: "foreground" as const, label: "foreground", tone: "success" as const, on: state.foreground }] : []),
+                // the implementer's runs: in the session's transcript, or in their own window
+                ...(state.implementer !== "self" ? [{ kind: "toggle" as const, id: "foreground" as const, label: "foreground", tone: "success" as const, on: state.foreground }] : []),
               ],
             },
           ]
@@ -1787,7 +1775,7 @@ export class Workbench {
       const { profiles, problems } = await this.client.connection(tab.hub).call<{ profiles: SubagentProfileView[]; problems: string[] }>(tab.agent.id, { type: "harness_subagents" });
       this.showList("subagents", "Subagents", [
         ...profiles.map((profile) => ({
-          label: `${profile.name} · ${profile.engine} · ${profile.mode}${profile.model !== undefined ? ` · ${profile.model}${profile.resolved !== undefined ? ` → ${profile.resolved}` : ""}` : ""}`,
+          label: `${profile.name} · ${profile.mode}${profile.model !== undefined ? ` · ${profile.model}${profile.resolved !== undefined ? ` → ${profile.resolved}` : ""}` : ""}`,
           description: `${profile.description} (${profile.source}: ${profile.dir})`,
         })),
         ...problems.map((problem) => ({ label: `✗ ${problem}` })),
@@ -2002,7 +1990,7 @@ export class Workbench {
     }
   }
 
-  /** Stops a background task of the active session (an own one, or a Claude Code session's). */
+  /** Stops a background task of the active session. */
   async stopTask(taskId: string): Promise<void> {
     const tab = this.activeTab();
     if (tab?.agent === undefined) {
@@ -2266,10 +2254,7 @@ export class Workbench {
   }
 
   select(tab: Tab, itemId: string): void {
-    // a subagent of Claude's opens its Task call expanded
-    const agent = tab.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : undefined;
-    const claudeAgent = agent?.state.tasks.some((task) => task.id === itemId && task.toolUseId !== undefined) === true;
-    this.updateView(tab, claudeAgent ? { selected: itemId, expanded: true } : { selected: itemId });
+    this.updateView(tab, { selected: itemId });
     if (itemId !== "session") {
       this.tasksSeen.set(tab.sessionId, this.clock.now());
     } else {

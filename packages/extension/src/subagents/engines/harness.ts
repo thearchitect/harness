@@ -25,7 +25,6 @@ function stepSummary(tool: string, args: unknown): string {
 }
 
 class HarnessSubagent implements SubagentSession {
-  readonly engine = "harness" as const;
   private readonly child: ChildAgent;
   private readonly mode: SubagentStart["mode"];
   private readonly listeners = new Set<(event: SubagentEvent) => void>();
@@ -127,10 +126,12 @@ class HarnessSubagent implements SubagentSession {
     return () => this.listeners.delete(listener);
   }
 
-  async send(text: string, from: "caller" | "operator", lane?: unknown): Promise<void> {
-    if (lane !== undefined) {
-      throw new Error("a harness subagent has no lane: foreground runs are the claude implementer's");
-    } else if (from === "caller") {
+  onRecord(listener: (record: ChildRecord) => void): () => void {
+    return this.child.onRecord(listener);
+  }
+
+  async send(text: string, from: "caller" | "operator"): Promise<void> {
+    if (from === "caller") {
       this.ownMessages.push(text);
     } else {
       // the operator's steering shows as an operator event when the child takes it
@@ -141,10 +142,6 @@ class HarnessSubagent implements SubagentSession {
   async interrupt(): Promise<void> {
     this.stopping = true;
     await this.child.call({ type: "abort" });
-  }
-
-  async stopTask(id: string): Promise<void> {
-    await this.child.call({ type: "harness_task_stop", taskId: id });
   }
 
   async detach(): Promise<void> {
@@ -185,10 +182,6 @@ export function harnessEngine(children: ChildAgents): SubagentEngine {
         },
       });
       return new HarnessSubagent(child, start.mode);
-    },
-
-    async closeAll(): Promise<void> {
-      // nothing: its child agents are the hub's, and background ones outlive this agent's session
     },
   };
 }

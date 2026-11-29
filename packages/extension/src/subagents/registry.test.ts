@@ -26,10 +26,10 @@ function sources(): { cwd: string; agentDir: string; project: string; user: stri
 
 test("sources: the project beats the user, the user beats the bundle", () => {
   const paths = sources();
-  profile(paths.bundle, "alpha", "description: from the bundle\nengine: harness");
-  profile(paths.user, "alpha", "description: from the user\nengine: harness");
-  profile(paths.project, "alpha", "description: from the project\nengine: harness");
-  profile(paths.bundle, "beta", "description: only bundled\nengine: claude");
+  profile(paths.bundle, "alpha", "description: from the bundle");
+  profile(paths.user, "alpha", "description: from the user");
+  profile(paths.project, "alpha", "description: from the project");
+  profile(paths.bundle, "beta", "description: only bundled");
 
   const registry = loadRegistry({ cwd: paths.cwd, agentDir: paths.agentDir, bundledDir: paths.bundle });
   assert.equal(registry.profiles.get("alpha")?.source, "project");
@@ -39,19 +39,19 @@ test("sources: the project beats the user, the user beats the bundle", () => {
 
 test("a broken profile is left out with its reason", () => {
   const paths = sources();
-  profile(paths.user, "noengine", "description: x");
-  profile(paths.user, "badmode", "description: x\nengine: harness\nmode: wild");
-  profile(paths.user, "badeffort", "description: x\nengine: claude\nmodel: anthropic/opus:turbo");
-  profile(paths.user, "noskill", "description: x\nengine: harness", "Role.", false);
-  profile(paths.user, "norole", "description: x\nengine: harness", "");
-  profile(paths.user, "badcolor", "description: x\nengine: claude\ncolor: orange");
-  profile(paths.user, "good", "description: fine\nengine: claude\nmodel: anthropic/opus:xhigh");
+  profile(paths.user, "withengine", "description: x\nengine: claude");
+  profile(paths.user, "badmode", "description: x\nmode: wild");
+  profile(paths.user, "badmodel", "description: x\nmodel: opus");
+  profile(paths.user, "noskill", "description: x", "Role.", false);
+  profile(paths.user, "norole", "description: x", "");
+  profile(paths.user, "badcolor", "description: x\ncolor: orange");
+  profile(paths.user, "good", "description: fine\nmodel: claude-code/opus:xhigh");
   const registry = loadRegistry({ cwd: paths.cwd, agentDir: paths.agentDir, bundledDir: paths.bundle });
   assert.deepEqual([...registry.profiles.keys()], ["good"]);
   const problem = (name: string): string => registry.problems.find((line) => line.includes(`/${name}:`)) ?? "";
-  assert.match(problem("noengine"), /engine must be harness or claude/);
+  assert.match(problem("withengine"), /engine is gone/);
   assert.match(problem("badmode"), /mode must be/);
-  assert.match(problem("badeffort"), /thinking levels low, medium, high, xhigh, max/);
+  assert.match(problem("badmodel"), /model must be a model reference/);
   assert.match(problem("noskill"), /SKILL\.md/);
   assert.match(problem("norole"), /role/);
   assert.match(problem("badcolor"), /color must be one of accent, warning, success, error, mdHeading, mdLink/);
@@ -60,22 +60,21 @@ test("a broken profile is left out with its reason", () => {
 
 test("subagents naming unknown profiles or forming a cycle are left out", () => {
   const paths = sources();
-  profile(paths.user, "lead", "description: x\nengine: harness\nsubagents: [helper]");
-  profile(paths.user, "helper", "description: x\nengine: harness");
-  profile(paths.user, "orphan", "description: x\nengine: harness\nsubagents: [ghost]");
-  profile(paths.user, "ping", "description: x\nengine: harness\nsubagents: [pong]");
-  profile(paths.user, "pong", "description: x\nengine: harness\nsubagents: [ping]");
+  profile(paths.user, "lead", "description: x\nsubagents: [helper]");
+  profile(paths.user, "helper", "description: x");
+  profile(paths.user, "orphan", "description: x\nsubagents: [ghost]");
+  profile(paths.user, "ping", "description: x\nsubagents: [pong]");
+  profile(paths.user, "pong", "description: x\nsubagents: [ping]");
   const registry = loadRegistry({ cwd: paths.cwd, agentDir: paths.agentDir, bundledDir: paths.bundle });
   assert.deepEqual([...registry.profiles.keys()].sort(), ["helper", "lead"]);
   assert.ok(registry.problems.some((line) => /orphan.*unknown profiles: ghost/.test(line)));
   assert.ok(registry.problems.some((line) => /cycle/.test(line)));
 });
 
-test("the bundled profiles load: builder (claude) and explorer (harness, PLAN); their briefings say when", () => {
+test("the bundled profiles load: builder (Claude through Claude Code) and explorer (PLAN); their briefings say when", () => {
   const registry = loadRegistry({ cwd: "/nonexistent", agentDir: "/nonexistent", bundledDir: BUNDLED_DIR });
   assert.deepEqual(registry.problems, []);
-  assert.equal(registry.profiles.get("builder")?.engine, "claude");
-  assert.equal(registry.profiles.get("builder")?.model, "anthropic/opus:medium");
+  assert.equal(registry.profiles.get("builder")?.model, "claude-code/opus:medium");
   assert.equal(registry.profiles.get("builder")?.color, "warning");
   assert.equal(registry.profiles.get("explorer")?.mode, "plan");
   assert.equal(registry.profiles.get("explorer")?.model, "openai-codex/sol:medium");

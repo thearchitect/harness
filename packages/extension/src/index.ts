@@ -17,19 +17,20 @@ import type { ExtensionHost } from "./host.ts";
 import { createAuthorizer, isScratchPath, scratchWorkspaceRoot, type Authorize } from "./core/authorize.ts";
 import { Interrupts } from "./core/interrupts.ts";
 import { effectiveMode, isRunMode, modeOfText, modeSelector } from "#protocol/modes.ts";
-import { assembleSystemPrompt, systemPromptProblem } from "./core/prompt.ts";
+import { assembleSystemPrompt, HARNESS_SRC, systemPromptProblem } from "./core/prompt.ts";
 import { loadDefaults, saveDefault, type Defaults } from "./core/settings.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { bundledMcpServers, depsReport, lspToolchain, readManifest } from "./deps.ts";
-import { preflight } from "./subagents/engines/claude/launch.ts";
+import { claudeCommand, preflight } from "./claude/launch.ts";
+import { registerClaudeCode } from "./providers/claude-code/provider.ts";
 import { resolveModelRef } from "#protocol/model-ref.ts";
 import type { SubagentProfileView } from "#protocol/hap.ts";
 import { entryRenderers, type FinishedEntryData, type ModeEntryData, type SystemPromptEntryData } from "./presentation/modes.ts";
 import { lastModelRef, MODEL_REF_ENTRY, ModelRefs } from "./models/refs.ts";
 import { ENTRY, StateStore } from "./state/store.ts";
 import { declareTools, isToolAllowed, roleSection } from "./subagents/child.ts";
-import { claudeEngine } from "./subagents/engines/claude/engine.ts";
 import { harnessEngine } from "./subagents/engines/harness.ts";
+import { laneBranch } from "./subagents/lanes.ts";
 import { loadRegistry, type Registry } from "./subagents/registry.ts";
 import { Subagents } from "./subagents/tool.ts";
 import { Supervisor } from "./supervisor/supervisor.ts";
@@ -42,9 +43,6 @@ import { registerDisplayFile } from "./tools/display_file.ts";
 import { registerLsp } from "./tools/lsp/index.ts";
 import { registerProjectTree } from "./tools/project_tree.ts";
 import { registerSendFile } from "./tools/send_file.ts";
-import { ClaudeTranscripts } from "./subagents/engines/claude/transcripts.ts";
-import { CLAUDE_NOTICE_ENTRY, CLAUDE_RESULT_ENTRY, CLAUDE_TASK_TOOLS, type ClaudeTranscript } from "#protocol/claude-transcript.ts";
-import { claudeTaskRenderers } from "./presentation/claude-task.ts";
 import { subagentRenderers } from "./presentation/subagent.ts";
 
 const EXTENSION_DIR = dirname(fileURLToPath(import.meta.url));
@@ -69,8 +67,8 @@ export type HarnessController = {
   subagentProfiles(): { profiles: SubagentProfileView[]; problems: string[] };
   /** The MCP servers the bundle registers (by name). */
   bundledMcpServers(): string[];
-  /** A `claude` subagent's transcript (live, or read back from its log). */
-  claudeTranscript(session: string): ClaudeTranscript;
+  /** A subagent session's branch from its file (a foreground run's messages in this session's transcript). */
+  laneBranch(file: string): readonly { id: string; type: string }[] | undefined;
   /** The foreground subagent's run in flight: its lane and the message it is writing. */
   laneLive(): { lane: Lane; streaming: unknown } | undefined;
   state(): HarnessState;
@@ -84,20 +82,14 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   const interrupts = new Interrupts();
   const supervisor = new Supervisor({ publish: (tasks) => store.update({ tasks }) });
   const layout = layoutOf(host.dataDir);
-  const claudeTranscripts = new ClaudeTranscripts(layout.claude, (session, change) => host.publishClaude(session, change));
   const defaultsPath = layout.defaults;
   let live: Live | undefined;
   let nextMode: RunMode | undefined;
   let modelRefs: ModelRefs | undefined;
   let subagents: Subagents | undefined;
   let registry: Registry = { profiles: new Map(), problems: [] };
-  /** The system prompt options of the current run, as every extension's before_agent_start leaves them. */
-  let promptRun: NormalizedBuildSystemPromptOptions | undefined;
   const launch = host.subagent;
-  const engines = {
-    harness: harnessEngine(host.children),
-    claude: claudeEngine({ interactions: host.interactions, runDir: layout.run, mirror: (task, source) => supervisor.mirror(task, source), promptRun: () => promptRun, transcripts: claudeTranscripts }),
-  };
+  const engine = harnessEngine(host.children);
 
   function rememberModel(ref: string): void {
     try {
@@ -109,18 +101,6 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
 
   function steer(text: string): void {
     live?.pi.sendUserMessage(text, { deliverAs: "steer", expandPromptTemplates: false });
-  }
-
-  /** The implementer's engine, as the loaded profiles say. */
-  function implementerEngine(implementer: string): Pick<HarnessState, "implementerEngine"> {
-    const engine = registry.profiles.get(implementer)?.engine;
-    return engine !== undefined ? { implementerEngine: engine } : {};
-  }
-
-  /** The state with the implementer's engine as the loaded profiles say. */
-  function withEngine(state: HarnessState): HarnessState {
-    const { implementerEngine: _old, ...rest } = state;
-    return { ...rest, ...implementerEngine(state.implementer) };
   }
 
   function rememberDefault<K extends keyof Defaults>(key: K, value: Defaults[K]): void {
@@ -167,7 +147,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       } else {
         // foreground unchanged
       }
-      store.reset(withEngine({ ...current, ...next }));
+      store.update(next);
     },
 
     async setModelRef(ref) {
@@ -200,24 +180,24 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
 
     async report() {
       const bundle = readManifest();
-      const claude = await preflight(process.env.HARNESS_CLAUDE ?? "claude");
+      const claude = await preflight(claudeCommand());
       const { profiles, problems } = controller.subagentProfiles();
       return [
         "manifest" in bundle ? `harness ${bundle.manifest.harness}` : `harness (no bundle manifest: ${bundle.problem})`,
         `Claude Code: ${claude.ok ? `${claude.version}, logged in with a Claude subscription` : claude.message}`,
         "Subagents:",
-        ...profiles.map((profile) => `  ${profile.name} (${profile.engine}, ${profile.source})${profile.model !== undefined ? ` ${profile.model}${profile.resolved !== undefined ? ` → ${profile.resolved}` : ""}` : ""}`),
+        ...profiles.map((profile) => `  ${profile.name} (${profile.source})${profile.model !== undefined ? ` ${profile.model}${profile.resolved !== undefined ? ` → ${profile.resolved}` : ""}` : ""}`),
         ...problems.map((problem) => `  ✗ ${problem}`),
         ...("manifest" in bundle ? depsReport(bundle.manifest, []).split("\n").slice(1) : []),
       ].join("\n");
     },
 
-    claudeTranscript(session) {
-      return claudeTranscripts.get(session);
+    laneBranch(file) {
+      return laneBranch(file);
     },
     laneLive() {
-      const lane = subagents?.foregroundLane();
-      return lane !== undefined ? { lane, streaming: claudeTranscripts.get(lane.session).streaming ?? null } : undefined;
+      const foreground = subagents?.foregroundLane();
+      return foreground !== undefined ? { lane: foreground.lane, streaming: foreground.streaming ?? null } : undefined;
     },
     bundledMcpServers() {
       const bundle = readManifest();
@@ -228,11 +208,10 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       const catalog = ctx !== undefined ? ctx.modelRegistry.getAll().map((model) => ({ provider: model.provider, id: model.id })) : [];
       return {
         profiles: [...registry.profiles.values()].map((profile) => {
-          const resolved = profile.model !== undefined && profile.engine === "harness" ? resolveModelRef(profile.model, catalog) : undefined;
+          const resolved = profile.model !== undefined ? resolveModelRef(profile.model, catalog) : undefined;
           return {
             name: profile.name,
             description: profile.description,
-            engine: profile.engine,
             source: profile.source,
             mode: profile.mode,
             dir: profile.dir,
@@ -265,7 +244,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     });
     const own = new Subagents(pi, {
       registry: () => registry,
-      engines,
+      engine,
       interrupts,
       mode: () => store.current.mode,
       madness: () => store.current.madness,
@@ -273,6 +252,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       publish: (rows) => store.update({ subagents: rows }),
       implementer: () => store.current.implementer,
       foreground: () => store.current.foreground,
+      publishLane: ({ lane, record, key }) => host.publishLane(lane, record, key),
       ...(launch !== undefined ? { callable: launch.depth < MAX_SUBAGENT_DEPTH ? launch.subagents : [] } : {}),
     });
     subagents = own;
@@ -280,11 +260,6 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       registry = loadRegistry({ cwd: ctx.cwd, agentDir: layout.agent });
       for (const problem of registry.problems) {
         ctx.ui.notify(`subagent profile not loaded: ${problem}`, "warning");
-      }
-      if (store.current.implementerEngine !== registry.profiles.get(store.current.implementer)?.engine) {
-        store.reset(withEngine(store.current));
-      } else {
-        // the implementer's engine is known already
       }
     };
     // briefing skills of the profiles this agent may call
@@ -306,6 +281,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     };
 
     registerExtensionParts(pi, host, interrupts, supervisor, authorizeWithComment);
+    // Claude Code on the user's subscription as models of pi (a session's, or a subagent's)
+    registerClaudeCode(pi, { runDir: layout.run, bridge: claudeBridgeCommand(), interactions: host.interactions });
 
     let cycleStart: number | undefined;
     let baselineCost = 0;
@@ -322,7 +299,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       gateComments.clear();
       interrupts.clear();
       loadProfiles(ctx);
-      store.reset(withEngine(launch !== undefined ? restoreChildState(store.current, launch) : restoreState(pi, ctx, defaultsPath, store.current)));
+      store.reset(launch !== undefined ? restoreChildState(store.current, launch) : restoreState(pi, ctx, defaultsPath, store.current));
       own.register();
       void own.restore(ctx);
       // the session's model reference resolves again; a new session takes the default reference (a subagent: its profile's)
@@ -346,7 +323,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     });
 
     pi.on("session_tree", (_event, ctx) => {
-      store.reset(withEngine(launch !== undefined ? restoreChildState(store.current, launch) : restoreState(pi, ctx, defaultsPath, store.current)));
+      store.reset(launch !== undefined ? restoreChildState(store.current, launch) : restoreState(pi, ctx, defaultsPath, store.current));
     });
 
     pi.on("session_shutdown", async (event) => {
@@ -390,7 +367,6 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
         // a session's own agent declares every tool
       }
       const { foreignCustomPrompt } = assembleSystemPrompt(event.systemPromptOptions, { activeTools: pi.getActiveTools(), workspaceRoot });
-      promptRun = event.systemPromptOptions;
       if (launch !== undefined) {
         event.systemPromptOptions.sections.subagent_role = roleSection(launch);
       } else {
@@ -541,15 +517,16 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     pi.registerEntryRenderer<SystemPromptEntryData>(ENTRY.systemPrompt, entryRenderers.systemPrompt);
     pi.registerEntryRenderer(MODEL_REF_ENTRY, entryRenderers.modelRef as never);
 
-    // a `claude` subagent's transcript: its run's end, its notices, the calls of Claude's own subagents
-    pi.registerEntryRenderer(CLAUDE_RESULT_ENTRY, entryRenderers.claudeResult as never);
-    pi.registerEntryRenderer(CLAUDE_NOTICE_ENTRY, entryRenderers.claudeNotice as never);
-    pi.registerToolRenderer((toolName, next) => (CLAUDE_TASK_TOOLS.has(toolName) ? (claudeTaskRenderers as never) : next()));
     // the subagent tool comes with a session's profiles: a client draws its rows without them
     pi.registerToolRenderer((toolName, next) => (toolName === "subagent" ? (subagentRenderers as never) : next()));
   };
 
   return { factory, controller };
+}
+
+/** How Claude Code runs the bridge to this agent: this process's node on the CLI's claude-bridge.ts. */
+function claudeBridgeCommand(): string[] {
+  return [process.execPath, join(HARNESS_SRC, "packages", "cli", "src", "claude-bridge.ts")];
 }
 
 /** The tools, servers, skills and commands of the bundle. */

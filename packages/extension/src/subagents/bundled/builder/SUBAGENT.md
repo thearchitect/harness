@@ -1,8 +1,7 @@
 ---
 name: builder
-description: Implements an agreed plan with Claude Code under harness's rules
-engine: claude
-model: anthropic/opus:medium
+description: Implements an agreed plan, on Claude through your Claude Code subscription
+model: claude-code/opus:medium
 mode: inherit
 background: false
 notify: wake

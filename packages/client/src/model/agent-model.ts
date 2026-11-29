@@ -5,8 +5,8 @@
 
 import type { BridgedComponent, HapRecord, SessionView, SnapshotData } from "#protocol/hap.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
-import { laneEntry, type TranscriptEntry } from "#protocol/claude-transcript.ts";
 import { applyDelta, type Delta } from "#protocol/delta.ts";
+import { LANE_ENTRY } from "#protocol/lanes.ts";
 import { initialHarnessState, type HarnessState, type Lane } from "#protocol/state.ts";
 
 /** A pi message as the stream carries it (pi-ai's message shapes). */
@@ -47,11 +47,12 @@ function itemOfEntry(entry: Entry): TranscriptItem | undefined {
     case "message":
       return { kind: "message", key: entry.id, message: entry.message as Message, ...lane };
     case "custom":
-      return { kind: "custom", key: entry.id, customType: String(entry.customType), data: entry.data, ...lane };
+      // a lane's anchor says where the lane's messages go (protocol/lanes.ts): it is not drawn
+      return entry.customType === LANE_ENTRY ? undefined : { kind: "custom", key: entry.id, customType: String(entry.customType), data: entry.data, ...lane };
     case "custom_message":
       return entry.display === false
         ? undefined
-        : { kind: "message", key: entry.id, message: { role: "custom", customType: entry.customType, content: entry.content, display: true, details: entry.details } };
+        : { kind: "message", key: entry.id, message: { role: "custom", customType: entry.customType, content: entry.content, display: true, details: entry.details }, ...lane };
     case "compaction":
       return { kind: "compaction", key: entry.id, summary: String(entry.summary ?? ""), tokensBefore: entry.tokensBefore as number | undefined };
     case "branch_summary":
@@ -223,33 +224,40 @@ export class AgentModel {
     this.changed();
   }
 
-  /** The transcripts of this session's `claude` subagents a client opened, by their sessions (the stream keeps them current). */
-  readonly claude = new Map<string, AgentModel>();
-  /** A `claude` subagent's model and cost (its transcript's model only). */
-  claudeInfo: { model?: string; costUsd: number } | undefined;
-
-  /** A `claude` subagent's transcript: its entries (from its snapshot) and the message being streamed. */
-  loadEntries(entries: unknown[], cursor: string | undefined, streaming: unknown): void {
-    this.setItems((entries as Entry[]).map(itemOfEntry).filter((item): item is TranscriptItem => item !== undefined));
-    this.cursor = cursor;
-    this.streaming = (streaming ?? undefined) as Message | undefined;
-    this.changed();
-  }
-
-  /**
-   * Entries new or updated (by id) of a `claude` subagent's transcript, and its streamed message:
-   * `streaming` a new one (null: none any more), `delta` the next piece of it; neither: as it was.
-   */
-  upsert(entries: unknown[], stream: { streaming?: unknown; delta?: Delta }): void {
-    this.upsertItems((entries as Entry[]).map(itemOfEntry).filter((item): item is TranscriptItem => item !== undefined));
-    if (stream.streaming !== undefined) {
-      this.streaming = (stream.streaming ?? undefined) as Message | undefined;
-    } else if (stream.delta !== undefined && this.streaming !== undefined) {
-      this.streaming = applyDelta(this.streaming, stream.delta);
-    } else {
-      // the streamed message as it was
+  /** A record of the foreground subagent's run: its messages join the transcript in its lane, its tools run as the session's. */
+  private applyLane(lane: Lane, record: { type: string; [key: string]: unknown }, key: string | undefined): void {
+    const message = record.message as Message | undefined;
+    switch (record.type) {
+      case "message_start":
+        this.laneStreaming = message?.role === "assistant" ? { lane, message } : this.laneStreaming;
+        break;
+      case "message_update":
+        if (this.laneStreaming !== undefined) {
+          this.laneStreaming = { lane, message: applyDelta(this.laneStreaming.message, record.assistantMessageEvent as Delta | undefined) };
+        } else {
+          // its start was not seen: the message comes whole at its end
+        }
+        break;
+      case "message_end":
+        if (message?.role === "assistant") {
+          this.laneStreaming = undefined;
+        } else {
+          // a user, tool or custom message
+        }
+        if (message === undefined || key === undefined || (message.role === "custom" && message.display === false)) {
+          // hidden context (the mode selector), or not the lane's
+        } else {
+          this.upsertItems([{ kind: "message", key, message, lane }]);
+        }
+        break;
+      case "tool_execution_start":
+      case "tool_execution_update":
+      case "tool_execution_end":
+        this.apply(record as HapRecord);
+        break;
+      default:
+        break; // the child's other records are its own
     }
-    this.changed();
   }
 
   /** Older entries, loaded when the transcript scrolls to its top. */
@@ -329,31 +337,9 @@ export class AgentModel {
       case "harness_state":
         this.state = r.state as HarnessState;
         break;
-      case "harness_subagent_entries": {
-        const transcript = this.claude.get(String(r.session));
-        const lane = r.lane as Lane | undefined;
-        if (lane !== undefined) {
-          // a foreground run's: its caller's transcript too
-          this.upsertItems((r.entries as TranscriptEntry[]).map((entry) => itemOfEntry(laneEntry(entry, lane) as unknown as Entry)).filter((item): item is TranscriptItem => item !== undefined));
-          if (r.streaming !== undefined) {
-            this.laneStreaming = r.streaming !== null ? { lane, message: r.streaming as Message } : undefined;
-          } else if (r.delta !== undefined && this.laneStreaming !== undefined) {
-            this.laneStreaming = { lane, message: applyDelta(this.laneStreaming.message, r.delta as Delta) };
-          } else {
-            // its streamed message as it was
-          }
-        } else {
-          // a run in its own window
-        }
-        if (transcript !== undefined) {
-          transcript.upsert(r.entries as unknown[], { streaming: r.streaming, delta: r.delta as Delta | undefined });
-          const subagent = this.state.subagents.find((candidate) => candidate.session === r.session);
-          transcript.claudeInfo = { ...(subagent?.model !== undefined ? { model: subagent.model } : {}), costUsd: subagent?.costUsd ?? 0 };
-        } else {
-          // a transcript this client has not opened
-        }
+      case "harness_lane":
+        this.applyLane(r.lane as Lane, r.record as { type: string; [key: string]: unknown }, r.key as string | undefined);
         break;
-      }
       case "harness_interaction_request":
         this.interactions = [...this.interactions, r.request as InteractionRequest];
         break;

@@ -351,7 +351,7 @@ export class TranscriptView implements Component {
     } else {
       const items = store.model.items;
       const known = store.items;
-      // by key: an item replaced in place (a claude transcript's entry updated) keeps its place
+      // by key: an item replaced in place keeps its place
       const appended = known.length <= items.length && known.every((item, index) => items[index]?.key === item.key);
       const prepended = !appended && known.length <= items.length && known.every((item, index) => items[items.length - known.length + index]?.key === item.key);
       const offset = appended ? 0 : items.length - known.length;

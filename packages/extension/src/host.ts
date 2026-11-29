@@ -5,7 +5,7 @@
 
 import type { InteractionKind, InteractionMap } from "#protocol/interactions.ts";
 import type { HarnessState, SubagentLaunch } from "#protocol/state.ts";
-import type { SubagentEntriesChange } from "#protocol/hap.ts";
+import type { Lane } from "#protocol/state.ts";
 
 export type AskOptions = {
   /** Closes the interaction (reason "cancelled") when aborted; the ask then resolves undefined. */
@@ -59,11 +59,11 @@ export interface ExtensionHost {
   readonly interactions: Interactions;
   /** The whole state after every change; the host forwards it to clients. */
   publishState(state: HarnessState): void;
-  /** A `claude` subagent's transcript changed. */
-  publishClaude(session: string, change: SubagentEntriesChange): void;
+  /** A record of the foreground subagent's run, for the clients (`harness_lane`). */
+  publishLane(lane: Lane, record: ChildRecord, key: string | undefined): void;
   /** The user's data directory (`~/.harness`). */
   readonly dataDir: string;
-  /** Agents of subagents (engine `harness`), started through the hub. */
+  /** Agents of subagents, started through the hub. */
   readonly children: ChildAgents;
   /** This agent's own launch when it runs as a subagent. */
   readonly subagent: SubagentLaunch | undefined;

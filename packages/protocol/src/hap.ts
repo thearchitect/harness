@@ -8,19 +8,6 @@ import type { InteractionCloseReason, InteractionRequest } from "./interactions.
 import type { HarnessState, Lane, RunMode, Variant } from "./state.ts";
 import type { ProtocolError } from "./errors.ts";
 import type { LogRecord } from "./log.ts";
-import type { Delta } from "./delta.ts";
-
-/**
- * How a `claude` subagent's transcript changed: entries new or updated (by id); `streaming` a new
- * streamed message (null: none any more), `delta` the next piece of it; neither: as it was.
- */
-export type SubagentEntriesChange = {
-  entries: unknown[];
-  streaming?: unknown;
-  delta?: Delta;
-  /** A foreground run's: the entries are its caller's transcript's too (laneEntry), and so is its streamed message. */
-  lane?: Lane;
-};
 
 /** A pi RPC command, response, session event or extension_ui record. */
 export type PiRecord = { type: string; id?: string; [field: string]: unknown };
@@ -40,9 +27,6 @@ export type HapRequest =
   | { type: "harness_task_input"; id: string; taskId: string; data: string }
   | { type: "harness_task_output"; id: string; taskId: string; offset: number; limit: number }
   | { type: "harness_subagent_send"; id: string; session: string; text: string }
-  /** A `claude` subagent's transcript: its latest entries (and a cursor for older ones), its model and cost. */
-  | { type: "harness_subagent_snapshot"; id: string; session: string; limit?: number }
-  | { type: "harness_subagent_entries_before"; id: string; session: string; cursor: string; limit?: number }
   | { type: "harness_complete"; id: string; kind: "path" | "file"; prefix: string }
   /** Keys for a bridged component (as the terminal sends them), and the width it is drawn at. */
   | { type: "harness_component_input"; id: string; componentId: string; data: string }
@@ -93,7 +77,7 @@ export type Inventory = {
 export type LoginProvider = { id: string; name: string; authType: "oauth" | "api_key"; configured: boolean; subscription: boolean };
 
 /** A subagent profile as clients list it. */
-export type SubagentProfileView = { name: string; description: string; engine: "harness" | "claude"; source: string; model?: string; resolved?: string; mode: string; dir: string };
+export type SubagentProfileView = { name: string; description: string; source: string; model?: string; resolved?: string; mode: string; dir: string };
 
 export type HapRequestType = HapRequest["type"];
 
@@ -108,8 +92,6 @@ export const HAP_REQUEST_TYPES: readonly HapRequestType[] = [
   "harness_task_input",
   "harness_task_output",
   "harness_subagent_send",
-  "harness_subagent_snapshot",
-  "harness_subagent_entries_before",
   "harness_complete",
   "harness_component_input",
   "harness_component_resize",
@@ -188,8 +170,11 @@ export type HapEvent =
   | { type: "harness_hello"; protocol: number; harness: string; session: SessionView }
   | HapResponse
   | { type: "harness_state"; state: HarnessState }
-  /** A `claude` subagent's transcript changed. */
-  | ({ type: "harness_subagent_entries"; session: string } & SubagentEntriesChange)
+  /**
+   * A record of the foreground subagent's run (its child's message_start, message_update,
+   * message_end with `key`, tool_execution_*): its transcript drawn in this session's.
+   */
+  | { type: "harness_lane"; lane: Lane; record: PiRecord; key?: string }
   | { type: "harness_session"; session: SessionView }
   | { type: "harness_interaction_request"; request: InteractionRequest }
   | { type: "harness_interaction_closed"; interactionId: string; reason: InteractionCloseReason }

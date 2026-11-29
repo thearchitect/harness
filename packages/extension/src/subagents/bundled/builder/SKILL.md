@@ -1,6 +1,6 @@
 ---
 name: subagent-builder
-description: Only on the operator's explicit request, or when the active-mode selector names the builder as implementer — how to hand an agreed plan to the builder subagent (Claude Code) and review its work.
+description: Only on the operator's explicit request, or when the active-mode selector names the builder as implementer — how to hand an agreed plan to the builder subagent and review its work.
 ---
 
 # Handing work to the builder
@@ -33,11 +33,12 @@ Do not retell the plan's decisions, files or checks in the instruction: they are
 
 ## After it returns
 
-The result is a handover block: the session, its plan, its state, the files it changed, the checks
-it ran, its report, any refused changes. Review it yourself: read `git diff`, run the plan's checks.
+The result is a handover block: the session, its plan, its state, the files it changed, its
+report (the checks it ran and their results). Review it yourself: read `git diff`, run the plan's checks.
 For corrections, continue the same session — `subagent { agent: "builder", continue: true,
 instruction, plan }` — naming the plan's sections and what you found that differs from them. If the
 plan changed meanwhile, pass it again: the builder gets the diff.
 
-If the builder is unavailable (Claude Code missing, not logged in, out of its limit), stop and
-tell the operator; do not implement the plan yourself unless the operator says so.
+If the builder is unavailable (its model's provider missing or not logged in — Claude Code for
+`claude-code` models —, or out of its limit), stop and tell the operator; do not implement the
+plan yourself unless the operator says so.

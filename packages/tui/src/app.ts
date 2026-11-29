@@ -269,8 +269,6 @@ export class App {
   private shownTab: TabKey | undefined;
   /** The scroll of a tab that came back, applied once its transcript is drawn. */
   private pendingScroll: ScrollAnchor | undefined;
-  /** The call last scrolled to (agent:call), so a screen does not scroll to it again. */
-  private focused: string | undefined;
   /** What the editor zone shows now: the editor, an interaction or a picker (by id). */
   private editorShown = "editor";
   private editorComponent: Component | undefined;
@@ -504,23 +502,6 @@ export class App {
     }
   }
 
-  /** The call a chosen row names (a Task of Claude's subagent): scrolled to once its message is drawn. */
-  private focusCall(agent: AgentModel, focus: string | undefined): void {
-    const key = focus !== undefined ? `${agent.agentId}:${focus}` : undefined;
-    if (focus === undefined || key === this.focused) {
-      return; // nothing to show, or shown
-    } else {
-      const item = agent.items.find((candidate) => candidate.kind === "message" && JSON.stringify(candidate.message.content ?? "").includes(`"id":${JSON.stringify(focus)}`));
-      const line = item !== undefined ? this.transcript.lineOf(item.key) : undefined;
-      if (line !== undefined) {
-        this.focused = key;
-        this.scrollToLine(line, 0);
-      } else {
-        // its transcript is still loading: the next screen tries again
-      }
-    }
-  }
-
   /**
    * Scrolls the transcript to a line once the scroll view knows the transcript's height: it learns
    * it when it draws, so a line past the height it knew is tried again after the next frames.
@@ -691,12 +672,11 @@ export class App {
         break;
       }
       case "subagent": {
-        // its transcript (a harness subagent's session, a claude subagent's stream), steered from the editor
+        // its transcript (its agent's session), steered from the editor
         this.subagentHeading.lines = [getTheme().fg("dim", ` ${subagentHeading(main)} · Ctrl/Alt+↑ back`)];
         if (main.agent !== undefined) {
           this.swapMain(this.transcript);
           this.transcript.show(main.agent);
-          this.focusCall(main.agent, main.focus);
         } else {
           // its agent is gone: the heading alone
           this.swapMain(this.taskOutput);

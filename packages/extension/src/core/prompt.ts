@@ -46,15 +46,10 @@ type SectionName = (typeof SECTION_NAMES)[number];
 
 type PromptConfig = {
   preamble: string;
-  /** code_exploration's batching rule ({{BATCHING}}): harness's models have codemode. */
-  batching: string;
   sections: Record<SectionName, string>;
   /** Per tool name: the rule that replaces the tool's own promptGuidelines. */
   toolGuidelines: Record<string, string>;
   guidelines: string[];
-  /** Guidelines by name (the `claude` block names the ones it takes). */
-  namedGuidelines: Record<string, string>;
-  claude: { preamble: string; batching: string; sections: SectionName[]; guidelines: string[] };
 };
 
 /**
@@ -124,119 +119,18 @@ function loadPromptConfig(): PromptConfig {
     const top = raw as Record<string, unknown>;
     const sections = textMap(top.sections, "sections");
     const guidelines = textMap(top.guidelines, "guidelines");
-    const claude = (typeof top.claude === "object" && top.claude !== null ? top.claude : fail("claude must be a mapping")) as Record<string, unknown>;
-    const names = (value: unknown, key: string, known: readonly string[]): string[] =>
-      Array.isArray(value) && value.every((name) => typeof name === "string" && known.includes(name)) ? (value as string[]) : fail(`${key} must list names of ${known.join(", ")}`);
     return {
       preamble: text(top.preamble, "preamble"),
-      batching: text(top.batching, "batching"),
       sections: Object.fromEntries(
         SECTION_NAMES.map((name) => [name, text(sections[name], `sections.${name}`)]),
       ) as Record<SectionName, string>,
       toolGuidelines: textMap(top.tool_guidelines, "tool_guidelines"),
       guidelines: Object.values(guidelines),
-      namedGuidelines: guidelines,
-      claude: {
-        preamble: text(claude.preamble, "claude.preamble"),
-        batching: text(claude.batching, "claude.batching"),
-        sections: names(claude.sections, "claude.sections", SECTION_NAMES) as SectionName[],
-        guidelines: names(claude.guidelines, "claude.guidelines", Object.keys(guidelines)),
-      },
     };
   }
 }
 
 const PROMPT = loadPromptConfig();
-
-/** pi's tools that Claude has natively: the bridge leaves them out, the rules name Claude's own. */
-export const CLAUDE_NATIVE_TOOLS: Record<string, string> = { read: "Read", edit: "Edit", write: "Write" };
-
-/** The name Claude calls a harness tool by: its own for the native ones, the bridge's otherwise. */
-export function claudeToolName(name: string): string {
-  return CLAUDE_NATIVE_TOOLS[name] ?? `mcp__harness__${name}`;
-}
-
-/**
- * A text of harness's prompt as Claude reads it: every tool name in backticks (`edit`, `lsp_*`), and
- * the given tools' names with an underscore written bare (send_file), become the names Claude calls
- * them by. Bare plain words (bash, read) stay: in prose they are not names.
- */
-export function forClaude(text: string, tools: readonly string[]): string {
-  const bare = tools.filter((name) => name.includes("_")).sort((a, b) => b.length - a.length);
-  const unquoted =
-    bare.length > 0 ? text.replace(new RegExp(`(?<![\\w\`.])(${bare.join("|")})(?![\\w\`])`, "g"), (name: string) => claudeToolName(name)) : text;
-  return unquoted.replace(/`([a-z][a-z0-9_]*)(\*?)`/g, (whole, name: string, star: string) => {
-    if (star === "*" && tools.some((tool) => tool.startsWith(name))) {
-      return `\`mcp__harness__${name}*\``;
-    } else if (star === "" && (tools.includes(name) || name in CLAUDE_NATIVE_TOOLS)) {
-      return `\`${claudeToolName(name)}\``;
-    } else {
-      return whole;
-    }
-  });
-}
-
-/** The policy of one mode, as prompt.yaml's mode_policies gives it to harness's own models. */
-function modePolicy(mode: RunMode, placeholders: Record<string, string>): string {
-  const policy = new RegExp(`<mode-prompt mode="${mode}">([\\s\\S]*?)</mode-prompt>`).exec(PROMPT.sections.mode_policies)?.[1];
-  if (policy === undefined) {
-    throw new Error(`harness: prompt.yaml: mode_policies has no mode-prompt for ${mode}`);
-  } else {
-    const body = policy
-      .split("\n")
-      .map((line) => line.replace(/^ {8}/, ""))
-      .join("\n")
-      .trim();
-    return fillPlaceholders(body, placeholders);
-  }
-}
-
-export type ClaudePromptInput = {
-  workspaceRoot: string;
-  role: string;
-  mode: RunMode;
-  /** The calling agent's own run options: its project context, skills and other extensions' sections. */
-  run: NormalizedBuildSystemPromptOptions;
-  /** The harness tools Claude gets through the bridge, with their own guidelines. */
-  tools: { name: string; guidelines: string[] }[];
-};
-
-/**
- * The prompt appended to Claude Code's own (engine `claude`), assembled from the same parts as
- * harness's: the preamble for Claude, the profile's role, the calling agent's project context and
- * skills (Claude loads none of its own: see launch.ts), the rules of the `claude` block and of every
- * harness tool Claude gets, the current mode's policy, the `claude` block's sections and the MCP
- * servers it reaches through codemode. Tool names are the ones Claude calls.
- */
-export function claudeSystemPrompt(input: ClaudePromptInput): string {
-  const toolNames = input.tools.map((tool) => tool.name);
-  const placeholders = promptPlaceholders(input.workspaceRoot, PROMPT.claude.batching);
-  const claudeText = (text: string): string => forClaude(fillPlaceholders(text, placeholders), toolNames);
-  const block = (name: string, text: string): string => `<${name}>\n${text}\n</${name}>`;
-
-  const toolRules = input.tools.flatMap((tool) => {
-    const replacement = PROMPT.toolGuidelines[tool.name];
-    return replacement !== undefined ? [replacement] : tool.guidelines;
-  });
-  const rules = [...new Set([...PROMPT.claude.guidelines.map((name) => PROMPT.namedGuidelines[name] ?? ""), ...toolRules].map((rule) => rule.trim()))].filter((rule) => rule !== "");
-  const skills = input.run.skills.filter((skill) => !skill.name.startsWith("subagent-"));
-  const mcpServers = input.run.sections.mcp_servers;
-
-  return [
-    claudeText(PROMPT.claude.preamble),
-    block("role", input.role),
-    ...(input.run.contextFiles.length > 0
-      ? [block("project_context", ["Project-specific instructions and guidelines:", ...input.run.contextFiles.map(({ path, content }) => `<project_instructions path="${path}">\n${content}\n</project_instructions>`)].join("\n\n"))]
-      : []),
-    ...(skills.length > 0 ? [block("skills", formatSkillsForPrompt(skills, "indirect").trim())] : []),
-    block("rules", rules.map((rule) => `- ${claudeText(rule)}`).join("\n")),
-    block("mode_policy", `harness runs you in ${input.mode.toUpperCase()} mode for this whole run; the caller's instruction works within it, and harness's checks of your changes follow it.\n\n${claudeText(modePolicy(input.mode, placeholders))}`),
-    ...PROMPT.claude.sections.map((name) => block(name, claudeText(PROMPT.sections[name]))),
-    ...(mcpServers !== undefined && mcpServers.trim() !== ""
-      ? [block("mcp_servers", `${mcpServers.trim()}\n\nThese are harness's MCP servers; whatever the list says about codemode, their tools reach you directly through harness's bridge as \`mcp__harness__mcp__<server>__<tool>\`.`)]
-      : []),
-  ].join("\n\n");
-}
 
 /** pi's <tools> format: one `- name: snippet` line per declared tool that has a snippet. */
 function renderTools(declaredTools: string[], toolSnippets: Record<string, string>): string {
@@ -285,11 +179,10 @@ function renderRules(
   return [...rules].map((rule) => `- ${rule}`).join("\n");
 }
 
-/** The prompt's placeholders: paths, and the batching rule of the model it is for (harness's or Claude's). */
-function promptPlaceholders(workspaceRoot: string, batching: string): Record<string, string> {
+/** The prompt's placeholders: paths. */
+function promptPlaceholders(workspaceRoot: string): Record<string, string> {
   const paths = documentationPaths();
   return {
-    "{{BATCHING}}": batching,
     "{{WORKSPACE_TMP}}": workspaceRoot,
     "{{HARNESS_DOCS}}": paths.docs,
     "{{HARNESS_SRC}}": paths.src,
@@ -313,7 +206,7 @@ export function assembleSystemPrompt(
   const foreignCustomPrompt = options.customPrompt?.trim() ?? "";
   // pi lists and rules only the declared tools; hidden ones reach the model through codemode.
   const declaredTools = run.activeTools.filter((name) => !options.hiddenTools.includes(name));
-  const placeholders = promptPlaceholders(run.workspaceRoot, PROMPT.batching);
+  const placeholders = promptPlaceholders(run.workspaceRoot);
 
   if (foreignCustomPrompt !== "") {
     options.customPrompt = `${PROMPT.preamble}\n\n${foreignCustomPrompt}`;

@@ -17,7 +17,6 @@
     config.json         #   a service's configuration when --config names none
     sessions/           #   pi sessions
     attachments/<session>/  # files handed to sessions (pasted, dropped, picked), by content
-    claude/             #   claude subagents' transcripts
     clients/<client>/   #   the store of each web client this hub serves: settings, window, remotes
   client/               # this machine's TUI's store
     settings.json       #   its interface settings (below)
@@ -107,7 +106,7 @@ key is refused).
 ## Defaults of new sessions
 
 `~/.harness/hub/defaults.json` keeps the last choice of the simple mode, madness, the foreground
-switch of a claude implementer and the model reference (written under `defaults.json.lock`: every
+switch of the implementer and the model reference (written under `defaults.json.lock`: every
 agent of the user may write it); a new session starts with them and records its own values in its
 entries. The implementer is the session's alone: a new session starts
 with `self`.

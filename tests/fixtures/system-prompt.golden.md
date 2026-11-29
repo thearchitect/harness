@@ -17,7 +17,7 @@ Resolve relative paths against the skill's directory (parent of SKILL.md). Use a
 <available_skills>
   <skill>
     <name>subagent-builder</name>
-    <description>Only on the operator&apos;s explicit request, or when the active-mode selector names the builder as implementer — how to hand an agreed plan to the builder subagent (Claude Code) and review its work.</description>
+    <description>Only on the operator&apos;s explicit request, or when the active-mode selector names the builder as implementer — how to hand an agreed plan to the builder subagent and review its work.</description>
     <location>/nix/store/<hash>-harness-app/packages/extension/src/subagents/bundled/builder/SKILL.md</location>
   </skill>
   <skill>

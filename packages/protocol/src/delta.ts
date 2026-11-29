@@ -1,6 +1,6 @@
 // A piece of a message being streamed (pi's JSON form of an assistant message event: the delta
 // without the accumulated partial message), and how a copy of the message takes it. The agent's
-// stream and a `claude` subagent's transcript send the same pieces; every client applies them here.
+// stream and a foreground subagent's lane send the same pieces; every client applies them here.
 
 import { parse as parsePartialJson } from "partial-json";
 

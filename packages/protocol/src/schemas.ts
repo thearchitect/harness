@@ -192,7 +192,7 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
       variant: Opt(Str("advanced (PLAN/BUILD) or simple")),
       madness: Opt(Type.Boolean({ description: "Changes without gates" })),
       implementer: Opt(Str("self or a subagent profile")),
-      foreground: Opt(Type.Boolean({ description: "The implementer's runs in the foreground draw their transcript in the session's own (a claude implementer)" })),
+      foreground: Opt(Type.Boolean({ description: "The implementer's runs in the foreground draw their transcript in the session's own" })),
       model: Opt(Str("A model reference (provider/family[:thinking]) to select and follow")),
     },
     "Changes the session's harness state; answered with the new HarnessState.",
@@ -203,16 +203,6 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
   harness_task_input: Request("harness_task_input", { taskId: Str(), data: Str("Written to the task's stdin") }, "Input for a background task."),
   harness_task_output: Request("harness_task_output", { taskId: Str(), offset: Int("Byte offset in the task's output"), limit: Int("Bytes at most") }, "A background task's output."),
   harness_subagent_send: Request("harness_subagent_send", { session: Str("A live subagent session"), text: Str() }, "Operator steering of a live subagent."),
-  harness_subagent_snapshot: Request(
-    "harness_subagent_snapshot",
-    { session: Str("A claude subagent's session"), limit: Opt(Type.Integer({ minimum: 1 })) },
-    "A claude subagent's transcript as pi entries (claude-transcript.ts). → { entries, cursor?, streaming?, model?, costUsd }",
-  ),
-  harness_subagent_entries_before: Request(
-    "harness_subagent_entries_before",
-    { session: Str(), cursor: Str("From harness_subagent_snapshot or an earlier page"), limit: Opt(Type.Integer({ minimum: 1 })) },
-    "Older entries of a claude subagent's transcript. → { entries, cursor? }",
-  ),
   harness_complete: Request("harness_complete", { kind: Type.Union([Type.Literal("path"), Type.Literal("file")]), prefix: Str() }, "Completions of paths on the agent's machine."),
   harness_component_input: Request("harness_component_input", { componentId: Str(), data: Str("Keys as the terminal sends them") }, "Keys for a bridged component."),
   harness_component_resize: Request(
@@ -293,7 +283,7 @@ export const HUB_EVENT_SCHEMAS = {
 export const HAP_EVENT_SCHEMAS = {
   harness_hello: Obj({ type: Type.Literal("harness_hello"), protocol: Type.Integer(), harness: Str(), session: Any("SessionView") }, "The agent is ready (hub only)."),
   harness_response: Obj({ type: Type.Literal("harness_response"), id: Str(), ok: Type.Boolean(), data: Opt(Any("The result")), error: Opt(Any("{ code, message }")) }, "The answer to a harness request."),
-  harness_state: Obj({ type: Type.Literal("harness_state"), state: Any("HarnessState: variant, madness, implementer, implementerEngine, foreground, mode, model, tasks, subagents") }, "The whole HarnessState after a change."),
+  harness_state: Obj({ type: Type.Literal("harness_state"), state: Any("HarnessState: variant, madness, implementer, foreground, mode, model, tasks, subagents") }, "The whole HarnessState after a change."),
   harness_session: Obj({ type: Type.Literal("harness_session"), session: Any("SessionView: id, file, name, cwd, model, thinking, activity, queue, usage") }, "pi's view of the session changed."),
   harness_interaction_request: Obj({ type: Type.Literal("harness_interaction_request"), request: Any("InteractionRequest: id, kind, payload, toolCallId?, openedAt") }, "An interaction opens for the operator."),
   harness_interaction_closed: Obj({ type: Type.Literal("harness_interaction_closed"), interactionId: Str(), reason: Str("answered, cancelled, expired or ended") }, "An interaction closed."),
@@ -302,16 +292,14 @@ export const HAP_EVENT_SCHEMAS = {
   harness_component_open: Obj({ type: Type.Literal("harness_component_open"), componentId: Str(), overlay: Type.Boolean() }, "A bridged component opens (terminal clients)."),
   harness_component_render: Obj({ type: Type.Literal("harness_component_render"), componentId: Str(), lines: Type.Array(Str(), { description: "ANSI lines" }) }, "A bridged component's new lines."),
   harness_component_close: Obj({ type: Type.Literal("harness_component_close"), componentId: Str() }, "A bridged component closed."),
-  harness_subagent_entries: Obj(
+  harness_lane: Obj(
     {
-      type: Type.Literal("harness_subagent_entries"),
-      session: Str(),
-      entries: Type.Array(Any("A pi entry")),
-      streaming: Opt(Any("A new message being streamed (an empty assistant message), or null: none any more; absent: as it was")),
-      delta: Opt(Any("The next piece of the message being streamed (pi's delta: text_start, text_delta, thinking_start, thinking_delta, toolcall_start)")),
-      lane: Opt(Any("Lane { session, profile, color }: a foreground run's, whose entries and streamed message are its caller's transcript's too")),
+      type: Type.Literal("harness_lane"),
+      lane: Any("Lane { session, profile, color }: the foreground subagent's"),
+      record: Any("Its child's record: message_start, message_update, message_end, tool_execution_*"),
+      key: Opt(Str("An ended message's item in this session's transcript (lane:<session>:<n>)")),
     },
-    "A claude subagent's transcript changed: entries new or updated by id, and its streamed message.",
+    "A record of the foreground subagent's run: its transcript drawn in this session's.",
   ),
 } as const;
 

@@ -23,3 +23,43 @@ A session records the reference (`harness-model-ref` entries). When it opens aga
 resolves again: if the catalog has a newer model of the family, or the old one is gone, the
 session moves to the new one and the transcript says so (`opus: claude-opus-5-5 →
 claude-opus-5-6`). Choosing an exact model ends following the reference.
+
+## Claude Code
+
+The provider `claude-code` (`packages/extension/src/providers/claude-code/`) is the user's own
+Claude Code on their Claude subscription as a model of pi: Anthropic's models of the catalog under
+that provider, with their context windows, thinking levels and prices (the footer's cost is the API
+equivalent), offered when `claude` is on PATH (`HARNESS_CLAUDE` names another). A session or a
+subagent on `claude-code/opus:medium` runs as any: pi's loop, harness's tools, gates, modes, madness,
+magic-context and compaction. Claude only writes the messages.
+
+- **The process.** One Claude Code per session, alive while the session is open (stdin closed,
+  SIGTERM to its group, SIGKILL after 5 s when it closes; killed with an agent that exits however it
+  exits). It runs headless with none of its own tools (`--tools ""`), harness's tools over MCP
+  (`harness claude-bridge mcp`, a unix socket in `~/.harness/run` with a one-time token), harness's
+  system prompt in place of its own (`--system-prompt`, with one line saying the tools are
+  `mcp__harness__<name>`), no compaction of its own (`DISABLE_COMPACT=1`), no instruction files or
+  auto memory of its own, and no API key, API billing or model variables in its environment. Claude
+  Code still adds a few lines of its own (its environment and account): a deviation from pi's "the
+  prompt is the extension's".
+- **A request.** Each request of pi's loop is one message of Claude. Claude's tool calls end it
+  (`toolUse`); their MCP calls wait, matched by the tool use id Claude Code puts in their `_meta`,
+  until pi has run the tools and its next request brings the results. The new user messages (the
+  prompt, the mode's selector, steering) go to Claude's input as one message, images as images; a
+  change of the tools reaches it as `list_changed`. A change of model, thinking level (Claude's
+  `--effort`) or system prompt starts the process again on the same Claude session (`--resume`).
+- **Continuity.** The provider knows the messages Claude has (their fingerprints). A context that
+  continues them goes on; any other (pi's compaction, magic-context's changes, another branch, a
+  fork, another model in between) starts a new Claude session with the context as text (the
+  history in a `<conversation_history>` block, then the new user messages): a deviation from pi's
+  stateless providers, paid with Claude's prompt cache. At the end of each run the branch records
+  where Claude stands (`harness-claude-code` entries: its session, the messages it has, their
+  digest); an agent that opens the session again resumes it forked (`--resume <id> --fork-session`)
+  when the branch still matches.
+- **Stops and limits.** An abort interrupts Claude's turn (SIGTERM when it does not answer in 5 s).
+  A wait for the subscription's limit of a minute or more asks the operator (wait, or stop the run
+  and choose another model). Before the first request Claude Code is checked: installed, at least
+  `MIN_CLAUDE_VERSION` (`packages/extension/src/claude/launch.ts`), logged in with a Claude
+  subscription; a failure stops the run with the reason.
+- **Another caller.** A request that comes while the session's turn runs (an extension calling the
+  session's model meanwhile) gets a Claude session of its own, closed after it.

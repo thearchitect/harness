@@ -55,7 +55,7 @@ const STATES: State[] = [
   { name: "panel", action: "panel.toggle", shows: "HARNESS", leave: "panel.toggle" },
   { name: "terminal", action: "terminal.toggle", shows: "terminal", then: { type: "echo screens-$((40+2))\r", shows: "screens-42", web: undefined }, leave: "terminal.toggle" },
   { name: "search", action: "transcript.search", shows: "search", then: { type: "line", shows: "2 of 2", web: "Search the session" }, leave: "escape" },
-  // the claude implementer in the foreground: its transcript in the session's, marked in its color
+  // the implementer (the builder, on Claude Code) in the foreground: its transcript in the session's, marked in its color
   {
     name: "foreground",
     async setup(tui, home) {
@@ -67,7 +67,7 @@ const STATES: State[] = [
       await tui.type(" ");
       await tui.waitForText((text) => text.includes("foreground"));
       await tui.act("panel.toggle");
-      home.claude([[{ text: "Reading the plan: two files to change." }, { mcp: { name: "bash", arguments: { command: "echo checks pass" } } }, { text: "Implemented both parts; the checks pass." }]]);
+      home.claude([[{ text: "Reading the plan: two files to change.", tools: [{ name: "bash", arguments: { command: "echo checks pass" } }] }, { text: "Implemented both parts; the checks pass." }]]);
       home.script([{ toolCalls: [{ name: "subagent", args: { agent: "builder", instruction: "implement the plan" } }] }, { text: "reviewed the builder's work" }]);
       await tui.type("delegate the plan");
       await tui.submit();

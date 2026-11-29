@@ -1,45 +1,44 @@
-// How harness runs the user's own, unmodified Claude Code (plan 12.5): the command line, the
-// environment (no API billing variables, no session secrets), the model and effort from the
-// profile's reference, and the checks before a start (installed, new enough, logged in with a
-// Claude subscription).
+// How harness runs the user's own, unmodified Claude Code as a model (the claude-code provider):
+// headless stream-json, none of its own tools (harness's come over MCP and pi runs them), harness's
+// system prompt in place of its own, no compaction of its own (pi's and magic-context's), the
+// environment without API billing variables, and the checks before a start (installed, new enough,
+// logged in with a Claude subscription).
+// https://code.claude.com/docs/en/cli-reference, https://code.claude.com/docs/en/env-vars
 
 import { execFile } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
-import { FILE_TOOLS } from "./policy.ts";
 
 const run = promisify(execFile);
 
 /**
- * The oldest Claude Code with what harness uses: --permission-prompts (2.1.259), background task
- * messages (2.1.203), the instruction files setting under cc-plugin-agents-md@builtin (2.1.285), a
- * hook whose failure blocks the action (`onFailure`, 2.1.295).
+ * The oldest Claude Code with what harness uses, as verified against 2.1.303: the tool use id of an
+ * MCP call in its `_meta` (`claudecode/toolUseId`), `--system-prompt-snapshot` (2.1.257), the
+ * instruction files setting under cc-plugin-agents-md@builtin (2.1.285).
  */
-export const MIN_CLAUDE_VERSION = "2.1.295";
+export const MIN_CLAUDE_VERSION = "2.1.303";
+
+/** The MCP server harness's tools come from: Claude names them `mcp__harness__<tool>`. */
+export const MCP_SERVER = "harness";
+export const MCP_PREFIX = `mcp__${MCP_SERVER}__`;
 
 /**
- * Claude's tools that would step around harness's rules: the mode is harness's (EnterPlanMode would
- * make Claude's own plan mode, where the hook's allow does not reach changes), and questions to the
- * operator go through the calling model (AskUserQuestion's answers cannot come back through the
- * permission tool).
+ * Claude's tools that stay even with `--tools ""` while MCP tools are there (EndConversation), and
+ * its tool search (harness's tools load upfront).
  */
-export const DISALLOWED_TOOLS = ["AskUserQuestion", "EnterPlanMode"];
+export const DISALLOWED_TOOLS = ["EndConversation", "ToolSearch"];
 
 /**
- * Claude's settings for a harness run: the PreToolUse hook through the bridge on the file tools only
- * (the gate's), its failure blocking the change; no instruction files of its own (`managed-only`: no
+ * Claude's settings for a harness run: no instruction files of its own (`managed-only`: no
  * CLAUDE.md, AGENTS.md or rules of the user and project; the prompt carries the project context
  * harness loaded) and no auto memory of its own.
- * https://code.claude.com/docs/en/hooks, https://code.claude.com/docs/en/memory
+ * https://code.claude.com/docs/en/memory
  */
-export function claudeSettings(hookCommand: string): object {
-  return {
-    hooks: { PreToolUse: [{ matcher: [...FILE_TOOLS].join("|"), hooks: [{ type: "command", command: hookCommand, timeout: 2_592_000, onFailure: "block" }] }] },
-    pluginConfigs: { "cc-plugin-agents-md@builtin": { options: { instructionFiles: "managed-only" } } },
-    autoMemoryEnabled: false,
-  };
-}
+export const CLAUDE_SETTINGS = {
+  pluginConfigs: { "cc-plugin-agents-md@builtin": { options: { instructionFiles: "managed-only" } } },
+  autoMemoryEnabled: false,
+};
 
 /** Variables that would bill an API account or reroute Claude: never passed to it. */
 export const BILLING_VARIABLES = [
@@ -51,6 +50,9 @@ export const BILLING_VARIABLES = [
   "CLAUDE_CODE_USE_FOUNDRY",
   "CLAUDE_CODE_USE_ANTHROPIC_AWS",
 ];
+
+/** Variables that would override what harness chooses (the model, its effort, thinking, compaction): never passed either. */
+export const OWNED_VARIABLES = ["ANTHROPIC_MODEL", "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_DISABLE_THINKING", "DISABLE_COMPACT", "DISABLE_AUTO_COMPACT", "CLAUDE_CODE_AUTO_COMPACT_WINDOW"];
 
 export function compareVersions(a: string, b: string): number {
   const parts = (version: string): number[] => (version.match(/\d+(\.\d+)*/)?.[0] ?? "0").split(".").map(Number);
@@ -66,38 +68,20 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-/**
- * A model reference → Claude's flags: a family (`anthropic/opus`) is Claude Code's alias (`--model
- * opus`, the newest of the family the account has), an exact id passes as is; `:thinking` is the
- * effort.
- */
-export function modelFlags(ref: string | undefined): string[] {
-  if (ref === undefined) {
-    return [];
-  } else {
-    const [model, effort] = ref.slice(ref.indexOf("/") + 1).split(":") as [string, string | undefined];
-    return [...(model !== "" ? ["--model", model] : []), ...(effort !== undefined ? ["--effort", effort] : [])];
-  }
-}
-
 export type LaunchOptions = {
-  sessionId: string;
-  resume: boolean;
-  model: string | undefined;
+  /** A new session's id, or the session resumed. */
+  session: { id: string; resume: false } | { id: string; resume: true; fork: boolean };
+  model: string;
+  /** Claude's effort; undefined: its default. */
+  effort: string | undefined;
   /** The bridge's command (`harness claude-bridge` or its equivalent), as argv. */
   bridge: string[];
-  workspace: string;
   systemPrompt: string;
 };
 
-function shellQuote(argument: string): string {
-  return /^[\w@%+=:,./-]+$/.test(argument) ? argument : `'${argument.replace(/'/g, "'\\''")}'`;
-}
-
 export function claudeArgs(options: LaunchOptions): string[] {
-  const bridge = options.bridge.map(shellQuote).join(" ");
-  const settings = claudeSettings(`${bridge} hook`);
-  const mcp = { mcpServers: { harness: { type: "stdio", command: options.bridge[0], args: [...options.bridge.slice(1), "mcp"] } } };
+  const mcp = { mcpServers: { [MCP_SERVER]: { type: "stdio", command: options.bridge[0], args: [...options.bridge.slice(1), "mcp"] } } };
+  const session = options.session;
   return [
     "-p",
     "--input-format",
@@ -105,40 +89,48 @@ export function claudeArgs(options: LaunchOptions): string[] {
     "--output-format",
     "stream-json",
     "--verbose",
-    // text and thinking as they come: clients draw the message being written
+    // text and thinking as they come: the message being written
     "--include-partial-messages",
-    ...modelFlags(options.model),
-    "--permission-mode",
-    "manual",
-    "--permission-prompts",
-    "host",
+    "--model",
+    options.model,
+    ...(options.effort !== undefined ? ["--effort", options.effort] : []),
+    "--tools",
+    "",
+    "--disallowedTools",
+    DISALLOWED_TOOLS.join(","),
+    // harness's gates decide on its tools: pi runs them
+    "--allowedTools",
+    `mcp__${MCP_SERVER}`,
     "--settings",
-    JSON.stringify(settings),
+    JSON.stringify(CLAUDE_SETTINGS),
     "--mcp-config",
     JSON.stringify(mcp),
     "--strict-mcp-config",
-    "--permission-prompt-tool",
-    "mcp__harness__permission",
-    "--disallowedTools",
-    DISALLOWED_TOOLS.join(","),
-    "--add-dir",
-    options.workspace,
-    "--append-system-prompt",
+    "--system-prompt",
     options.systemPrompt,
-    ...(options.resume ? ["--resume", options.sessionId] : ["--session-id", options.sessionId]),
+    // a resumed session takes the prompt given now, not the one it started with
+    "--system-prompt-snapshot",
+    "off",
+    ...(session.resume ? ["--resume", session.id, ...(session.fork ? ["--fork-session"] : [])] : ["--session-id", session.id]),
   ];
 }
 
-/** The process environment for Claude: without billing variables and harness's secrets, with the bridge's address. */
-export function claudeEnv(base: Record<string, string | undefined>, bridge: { socket: string; token: string }): Record<string, string | undefined> {
-  return { ...withoutBilling(base), CLAUDE_CODE_RETRY_WATCHDOG: "1", HARNESS_BRIDGE_SOCKET: bridge.socket, HARNESS_BRIDGE_TOKEN: bridge.token };
+/** The process environment for Claude: without billing and harness-owned variables, without thinking when off, without compaction, with the bridge's address. */
+export function claudeEnv(base: Record<string, string | undefined>, options: { socket: string; token: string; thinking: boolean }): Record<string, string | undefined> {
+  return {
+    ...without(base, OWNED_VARIABLES),
+    DISABLE_COMPACT: "1",
+    ...(options.thinking ? {} : { CLAUDE_CODE_DISABLE_THINKING: "1" }),
+    HARNESS_BRIDGE_SOCKET: options.socket,
+    HARNESS_BRIDGE_TOKEN: options.token,
+  };
 }
 
-/** An environment without the variables that would bill Claude Code by API key instead of the subscription. */
-function withoutBilling(base: Record<string, string | undefined>): Record<string, string | undefined> {
+/** An environment without the variables that would bill Claude Code by API key, and without `more`. */
+function without(base: Record<string, string | undefined>, more: string[] = []): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = {};
   for (const [name, value] of Object.entries(base)) {
-    if (!BILLING_VARIABLES.includes(name)) {
+    if (!BILLING_VARIABLES.includes(name) && !more.includes(name)) {
       env[name] = value;
     } else {
       // never passed
@@ -160,6 +152,11 @@ export function resolveCommand(command: string, path: string | undefined): strin
       return false;
     }
   });
+}
+
+/** The claude command harness runs (HARNESS_CLAUDE overrides it). */
+export function claudeCommand(env: Record<string, string | undefined> = process.env): string {
+  return env.HARNESS_CLAUDE ?? "claude";
 }
 
 /** Successful checks by executable and its modification time: an update or reinstall checks again. */
@@ -193,7 +190,7 @@ export async function preflight(command: string, base: Record<string, string | u
 const notInstalled = "Claude Code is not installed (no `claude` on PATH): install it as Anthropic documents (https://code.claude.com/docs/en/setup), then log in with `claude auth login`.";
 
 async function check(command: string, base: Record<string, string | undefined>): Promise<Preflight> {
-  const env = withoutBilling(base);
+  const env = without(base);
   let version: string;
   try {
     version = (await run(command, ["--version"], { timeout: 20_000, env })).stdout.trim();

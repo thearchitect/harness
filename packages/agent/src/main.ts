@@ -78,7 +78,7 @@ async function main(): Promise<void> {
   const { factory, controller } = createHarnessExtension({
     interactions: hub,
     publishState: (state: HarnessState) => emit({ type: "harness_state", state }),
-    publishClaude: (session, change) => emit({ type: "harness_subagent_entries", session, ...change }),
+    publishLane: (lane, record, key) => emit({ type: "harness_lane", lane, record, ...(key !== undefined ? { key } : {}) }),
     dataDir: home,
     children,
     subagent: values.subagent !== undefined ? (JSON.parse(values.subagent) as SubagentLaunch) : undefined,

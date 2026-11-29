@@ -1,4 +1,4 @@
-// Subagents on the harness engine (plan 12.3, 12.10): the report reaches the caller as a handover
+// Subagents (plan 12.3, 12.10): the report reaches the caller as a handover
 // block; a PLAN profile cannot change the project; a BUILD profile's change asks the operator,
 // signed with the subagent's name; the operator steers a live subagent; a background subagent
 // outlives its caller and reports when the session opens again.
@@ -34,7 +34,7 @@ function subagentResult(model: AgentModel): string | undefined {
 function profile(agentDir: string, name: string, frontmatter: string): void {
   const dir = join(agentDir, "subagents", name);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "SUBAGENT.md"), `---\nname: ${name}\ndescription: a test subagent\nengine: harness\n${frontmatter}\n---\nDo what the brief says.\n`);
+  writeFileSync(join(dir, "SUBAGENT.md"), `---\nname: ${name}\ndescription: a test subagent\n${frontmatter}\n---\nDo what the brief says.\n`);
   writeFileSync(join(dir, "SKILL.md"), `---\nname: subagent-${name}\ndescription: Only on the operator's explicit request — the ${name} test subagent\n---\nBrief it.\n`);
 }
 
@@ -77,7 +77,7 @@ export const scenario = defineScenario({
         await raw.api.call(main.id, { type: "harness_prompt", text: "delegate to probe", mode: "build" });
         await until(main.model, () => subagentResult(main.model) !== undefined);
         const result = subagentResult(main.model) ?? "";
-        assert.match(result, /Subagent probe \(harness\)/);
+        assert.match(result, /Subagent probe — session /);
         assert.match(result, /State: done/);
         assert.match(result, /probe report: sunny/);
         await until(main.model, () => main.model.state.subagents.some((row) => row.profile === "probe" && row.state === "done"));

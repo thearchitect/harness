@@ -1145,7 +1145,7 @@
   },
   {
     "name": "subagent",
-    "description": "Delegate a task to a subagent: it works in its own context on your instruction and, when given, the agreed markdown plan, and returns a handover block (its report, changed files, cost). Profiles: builder — Implements an agreed plan with Claude Code under harness's rules; explorer — Surveys a codebase and reports its structure, contracts and conventions; changes nothing.\n\nCodemode: `tools.subagent(args)` resolves to a string.",
+    "description": "Delegate a task to a subagent: it works in its own context on your instruction and, when given, the agreed markdown plan, and returns a handover block (its report, changed files, cost). Profiles: builder — Implements an agreed plan, on Claude through your Claude Code subscription; explorer — Surveys a codebase and reports its structure, contracts and conventions; changes nothing.\n\nCodemode: `tools.subagent(args)` resolves to a string.",
     "parameters": {
       "type": "object",
       "required": [

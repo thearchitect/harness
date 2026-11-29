@@ -25,9 +25,6 @@ import { logSessionEvent } from "./agent-log.ts";
 import { inventory } from "./inventory.ts";
 import { mcPaths, mcSet, mcView } from "#extension/magic-context/config.ts";
 
-/** Entries of a claude subagent's transcript a snapshot or a page carries. */
-const CLAUDE_PAGE = 200;
-
 type Output = (record: object) => void;
 
 type ToolInFlight = { toolCallId: string; toolName: string; args: unknown; partialResult?: unknown };
@@ -363,23 +360,6 @@ export class HapServer {
         } catch (error) {
           throw new HarnessError("not_found", error instanceof Error ? error.message : String(error));
         }
-      case "harness_subagent_snapshot": {
-        const transcript = this.controller.claudeTranscript(request.session);
-        const start = Math.max(0, transcript.entries.length - (request.limit ?? CLAUDE_PAGE));
-        return {
-          entries: transcript.entries.slice(start),
-          ...(start > 0 ? { cursor: String(start) } : {}),
-          streaming: transcript.streaming ?? null,
-          ...(transcript.model !== undefined ? { model: transcript.model } : {}),
-          costUsd: transcript.costUsd,
-        };
-      }
-      case "harness_subagent_entries_before": {
-        const transcript = this.controller.claudeTranscript(request.session);
-        const end = Math.max(0, Math.min(transcript.entries.length, Number.parseInt(request.cursor, 10) || 0));
-        const start = Math.max(0, end - (request.limit ?? CLAUDE_PAGE));
-        return { entries: transcript.entries.slice(start, end), ...(start > 0 ? { cursor: String(start) } : {}) };
-      }
       case "harness_navigate": {
         const result = await this.session.navigateTree(request.entryId, { summarize: request.summarize === true });
         this.emit({ type: "harness_reload" });
@@ -421,7 +401,7 @@ export class HapServer {
 
   /** A page of the branch with its foreground subagents' entries after the entries they came after. */
   private withLanes<E extends { id: string; type: string }>(branch: readonly E[], entries: readonly E[], cursor: string | undefined): unknown[] {
-    return withLanes(branch, { entries, first: cursor === undefined }, (session) => this.controller.claudeTranscript(session));
+    return withLanes(branch, { entries, first: cursor === undefined }, (file) => this.controller.laneBranch(file));
   }
 
   private snapshot(limit: number): SnapshotData {

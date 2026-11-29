@@ -1,32 +1,24 @@
-// A fake `claude` for tests of the claude engine: the same command line, stream-json in and out,
-// the PreToolUse hook and the MCP server from its flags, control requests (interrupt, stop_task).
-// Its behavior is a script (HARNESS_FAKE_CLAUDE_SCRIPT: a JSON array of runs, one per message it
-// receives; each run an array of steps). Every start is logged to HARNESS_FAKE_CLAUDE_LOG (argv,
-// environment, pid) for invariants, every message it receives to `${log}.inputs`, its end by a
-// signal to `${log}.exits`. As the real one (checked against Claude Code 2.1.303): a message that
-// comes while a run plays is taken within that run (its final text answers it, one result); the
-// PreToolUse hook runs for the tools its matcher names, and its failure blocks the tool with
-// `onFailure: "block"`.
+// A fake `claude` for tests of the claude-code provider: the same command line, stream-json in and
+// out with partial messages, harness's MCP server from its flags (tools/list at its start and again
+// on list_changed; tools/call with the tool use id in `_meta`, as Claude Code 2.1.303 sends it), the
+// interrupt control request. Its behavior is a script (HARNESS_FAKE_CLAUDE_SCRIPT: a JSON array of
+// runs, one per message it receives while idle; each run an array of steps). Every start is logged
+// to HARNESS_FAKE_CLAUDE_LOG (argv, environment, pid), every message it receives to
+// `${log}.inputs`, the tools it was given to `${log}.tools`, each tool result to `${log}.results`,
+// its end by a signal to `${log}.exits`. As the real one: a message that comes while a run plays is
+// taken within that run (its final text answers it, one result).
 //
-// Steps: { text } · { edit: { file_path, old_string?, new_string?, content? } } (asks the hook,
-// writes when allowed) · { mcp: { name, arguments } } (calls harness's MCP tool) · { limit: true }
-// (waits for its limit until interrupted; `{ until: path }`: or until that file exists, then goes
-// on) · { task: { id, command } } (a background task until stopped) · { awaitInput: true } (waits
-// for a message within the run) · { sleep: ms } · { raw: [lines] } (stream-json lines as they are:
-// thinking, partial messages, a Task with its subagent's steps; session_id is filled in).
+// Steps: { text?, thinking?, tools?: [{ name, arguments }] } (one message of the model: with tools,
+// it waits for their results through MCP, then the run goes on) · { limit: true | { until: path } }
+// (waits for its limit until interrupted, or until that file exists) · { awaitInput: true } (waits
+// for a message within the run) · { error: text } (the run fails with that API error) · { sleep: ms }.
 
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 
-type Step =
-  | { text: string }
-  | { edit: { file_path: string; old_string?: string; new_string?: string; content?: string } }
-  | { mcp: { name: string; arguments: Record<string, unknown> } }
-  | { limit: true | { until: string } }
-  | { task: { id: string; command: string } }
-  | { awaitInput: true }
-  | { raw: Record<string, unknown>[] }
-  | { sleep: number };
+type Message = { text?: string; thinking?: string; tools?: { name: string; arguments: Record<string, unknown> }[] };
+type Step = Message | { limit: true | { until: string } } | { awaitInput: true } | { error: string } | { sleep: number };
 
 const argv = process.argv.slice(2);
 const flag = (name: string): string | undefined => {
@@ -61,86 +53,68 @@ if (argv[0] === "--version") {
   // the headless run below
 }
 
-const log = process.env.HARNESS_FAKE_CLAUDE_LOG;
-if (log !== undefined) {
-  appendFileSync(log, `${JSON.stringify({ argv, env: process.env, pid: process.pid })}\n`);
-} else {
-  // not logged
-}
+const log = process.env.HARNESS_FAKE_CLAUDE_LOG ?? "/dev/null";
+appendFileSync(log, `${JSON.stringify({ argv, env: process.env, pid: process.pid })}\n`);
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
   process.on(signal, () => {
-    if (log !== undefined) {
-      appendFileSync(`${log}.exits`, `${JSON.stringify({ pid: process.pid, signal })}\n`);
-    } else {
-      // not logged
-    }
+    appendFileSync(`${log}.exits`, `${JSON.stringify({ pid: process.pid, signal })}\n`);
     mcp?.kill();
     process.exit(128 + (signal === "SIGTERM" ? 15 : signal === "SIGINT" ? 2 : 1));
   });
 }
 
-const session = flag("--session-id") ?? flag("--resume") ?? "fake-session";
-const settings = JSON.parse(flag("--settings") ?? "{}") as { hooks?: { PreToolUse?: { matcher?: string; hooks: { command: string; onFailure?: "continue" | "block" }[] }[] } };
-const preToolUse = settings.hooks?.PreToolUse?.[0];
-const hookCommand = preToolUse?.hooks[0]?.command;
+const resumed = flag("--resume");
+const session = resumed !== undefined && argv.includes("--fork-session") ? randomUUID() : (flag("--session-id") ?? resumed ?? "fake-session");
+const model = flag("--model") ?? "claude-opus-5-5";
 const mcpServer = (JSON.parse(flag("--mcp-config") ?? "{}") as { mcpServers?: Record<string, { command: string; args: string[] }> }).mcpServers?.harness;
 const runs = JSON.parse(readFileSync(process.env.HARNESS_FAKE_CLAUDE_SCRIPT ?? "/dev/null", "utf8") || "[]") as Step[][];
-let runIndex = 0;
+/** The runs it played: a resumed or forked session goes on from where the script stands (`${log}.played`). */
+let runIndex = ((): number => {
+  try {
+    return Number(readFileSync(`${log}.played`, "utf8")) || 0;
+  } catch {
+    return 0;
+  }
+})();
 let initialized = false;
 let interrupted = false;
-/** A run plays: messages that come now are taken within it. */
 let playing = false;
 const steered: string[] = [];
 let inputCame: (() => void) | undefined;
 let wake: (() => void) | undefined;
-const tasks = new Set<string>();
 let toolCounter = 0;
-
-function hook(toolName: string, input: Record<string, unknown>): { decision: "allow" | "deny"; reason: string } {
-  const matcher = preToolUse?.matcher ?? "*";
-  if (hookCommand === undefined || (matcher !== "*" && !new RegExp(`^(?:${matcher})$`).test(toolName))) {
-    return { decision: "allow", reason: "no hook" };
-  } else {
-    const result = spawnSync("sh", ["-c", hookCommand], { input: JSON.stringify({ hook_event_name: "PreToolUse", session_id: session, tool_name: toolName, tool_input: input, tool_use_id: `u${toolCounter}` }), encoding: "utf8", env: process.env });
-    const answer = ((): { hookSpecificOutput?: { permissionDecision: "allow" | "deny"; permissionDecisionReason: string } } | undefined => {
-      try {
-        return JSON.parse(result.stdout) as { hookSpecificOutput?: { permissionDecision: "allow" | "deny"; permissionDecisionReason: string } };
-      } catch {
-        return undefined;
-      }
-    })();
-    if (result.status === 2) {
-      return { decision: "deny", reason: result.stderr.trim() };
-    } else if (result.status !== 0 || answer?.hookSpecificOutput === undefined) {
-      // the hook failed: the tool goes ahead unless its failure blocks
-      return preToolUse?.hooks[0]?.onFailure === "block" ? { decision: "deny", reason: "hook failed" } : { decision: "allow", reason: "hook failed" };
-    } else {
-      return { decision: answer.hookSpecificOutput.permissionDecision, reason: answer.hookSpecificOutput.permissionDecisionReason };
-    }
-  }
-}
+let messageCounter = 0;
 
 let mcp: ChildProcess | undefined;
 let mcpBuffer = "";
 const mcpWaiters = new Map<number, (message: { result?: unknown; error?: unknown }) => void>();
 let mcpCounter = 0;
 
-function mcpCall(method: string, params: unknown): Promise<{ result?: unknown; error?: unknown }> {
-  if (mcp === undefined && mcpServer !== undefined) {
+function startMcp(): void {
+  if (mcpServer !== undefined) {
     mcp = spawn(mcpServer.command, mcpServer.args, { stdio: ["pipe", "pipe", "inherit"], env: process.env });
     mcp.stdout?.on("data", (chunk: Buffer) => {
       mcpBuffer += String(chunk);
       let newline = mcpBuffer.indexOf("\n");
       while (newline >= 0) {
-        const message = JSON.parse(mcpBuffer.slice(0, newline)) as { id: number; result?: unknown; error?: unknown };
+        const message = JSON.parse(mcpBuffer.slice(0, newline)) as { id?: number; method?: string; result?: unknown; error?: unknown };
         mcpBuffer = mcpBuffer.slice(newline + 1);
-        mcpWaiters.get(message.id)?.(message);
+        if (message.id !== undefined) {
+          mcpWaiters.get(message.id)?.(message);
+        } else if (message.method === "notifications/tools/list_changed") {
+          void listTools();
+        } else {
+          // another notification
+        }
         newline = mcpBuffer.indexOf("\n");
       }
     });
   } else {
-    // running already
+    // no MCP server given
   }
+}
+
+function mcpCall(method: string, params: unknown): Promise<{ result?: unknown; error?: unknown }> {
   mcpCounter += 1;
   const id = mcpCounter;
   return new Promise((resolve) => {
@@ -148,6 +122,18 @@ function mcpCall(method: string, params: unknown): Promise<{ result?: unknown; e
     mcp?.stdin?.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
   });
 }
+
+async function listTools(): Promise<void> {
+  const list = (await mcpCall("tools/list", {})).result as { tools: { name: string; _meta?: Record<string, unknown> }[] };
+  writeFileSync(`${log}.tools`, JSON.stringify(list.tools.map((tool) => ({ name: tool.name, meta: tool._meta ?? {} }))));
+}
+
+const ready = ((): Promise<void> => {
+  startMcp();
+  return mcp !== undefined
+    ? mcpCall("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake-claude", version: "1" } }).then(() => listTools())
+    : Promise.resolve();
+})();
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => {
@@ -158,42 +144,77 @@ const sleep = (ms: number): Promise<void> =>
     };
   });
 
+function stream(event: object): void {
+  out({ type: "stream_event", event, parent_tool_use_id: null, session_id: session });
+}
+
+/** One message of the model, streamed in pieces; with tools, their results through MCP. */
+async function message(step: Message, last: boolean): Promise<string> {
+  messageCounter += 1;
+  const tail = last && steered.length > 0 ? `\n\nsteered: ${steered.splice(0).join("; ")}` : "";
+  const text = step.text !== undefined || tail !== "" ? `${step.text ?? ""}${tail}` : undefined;
+  const tools = (step.tools ?? []).map((tool) => {
+    toolCounter += 1;
+    return { ...tool, id: `toolu_${toolCounter}` };
+  });
+  stream({ type: "message_start", message: { id: `msg_${messageCounter}`, model, usage: { input_tokens: 100, cache_read_input_tokens: 50, cache_creation_input_tokens: 10, output_tokens: 1 } } });
+  let index = 0;
+  if (step.thinking !== undefined) {
+    stream({ type: "content_block_start", index, content_block: { type: "thinking", thinking: "" } });
+    stream({ type: "content_block_delta", index, delta: { type: "thinking_delta", thinking: step.thinking } });
+    stream({ type: "content_block_stop", index });
+    index += 1;
+  } else {
+    // no thinking
+  }
+  if (text !== undefined) {
+    const half = Math.floor(text.length / 2);
+    stream({ type: "content_block_start", index, content_block: { type: "text", text: "" } });
+    stream({ type: "content_block_delta", index, delta: { type: "text_delta", text: text.slice(0, half) } });
+    stream({ type: "content_block_delta", index, delta: { type: "text_delta", text: text.slice(half) } });
+    stream({ type: "content_block_stop", index });
+    out({ type: "assistant", parent_tool_use_id: null, session_id: session, message: { id: `msg_${messageCounter}`, content: [{ type: "text", text }] } });
+    index += 1;
+  } else {
+    // tool calls only
+  }
+  for (const tool of tools) {
+    const json = JSON.stringify(tool.arguments);
+    const half = Math.floor(json.length / 2);
+    stream({ type: "content_block_start", index, content_block: { type: "tool_use", id: tool.id, name: `mcp__harness__${tool.name}`, input: {} } });
+    stream({ type: "content_block_delta", index, delta: { type: "input_json_delta", partial_json: json.slice(0, half) } });
+    stream({ type: "content_block_delta", index, delta: { type: "input_json_delta", partial_json: json.slice(half) } });
+    stream({ type: "content_block_stop", index });
+    index += 1;
+  }
+  stream({ type: "message_delta", delta: { stop_reason: tools.length > 0 ? "tool_use" : "end_turn" }, usage: { output_tokens: 20 } });
+  stream({ type: "message_stop" });
+  for (const tool of tools) {
+    if (interrupted) {
+      break;
+    } else {
+      const called = await Promise.race([
+        mcpCall("tools/call", { name: tool.name, arguments: tool.arguments, _meta: { "claudecode/toolUseId": tool.id } }),
+        new Promise<undefined>((resolve) => (wake = () => resolve(undefined))),
+      ]);
+      const result = called?.result as { content: { type: string; text?: string }[]; isError?: boolean } | undefined;
+      appendFileSync(`${log}.results`, `${JSON.stringify({ id: tool.id, name: tool.name, result })}\n`);
+      out({ type: "user", parent_tool_use_id: null, session_id: session, message: { content: [{ type: "tool_result", tool_use_id: tool.id, content: result?.content ?? [], is_error: result?.isError === true }] } });
+    }
+  }
+  return text ?? "";
+}
+
 async function play(steps: Step[]): Promise<void> {
   interrupted = false;
   playing = true;
   let lastText = "";
-  const denials: { tool_name: string; tool_use_id: string }[] = [];
-  for (const step of steps) {
-    if (interrupted) {
+  let failed: string | undefined;
+  await ready;
+  for (const [index, step] of steps.entries()) {
+    if (interrupted || failed !== undefined) {
       break;
-    } else if ("text" in step) {
-      lastText = step.text;
-      out({ type: "assistant", parent_tool_use_id: null, session_id: session, message: { content: [{ type: "text", text: step.text }] } });
-    } else if ("edit" in step) {
-      toolCounter += 1;
-      const name = step.edit.content !== undefined ? "Write" : "Edit";
-      out({ type: "assistant", parent_tool_use_id: null, session_id: session, message: { content: [{ type: "tool_use", id: `u${toolCounter}`, name, input: step.edit }] } });
-      const { decision, reason } = hook(name, step.edit);
-      if (decision === "allow") {
-        writeFileSync(step.edit.file_path, step.edit.content ?? step.edit.new_string ?? "");
-        out({ type: "user", parent_tool_use_id: null, session_id: session, message: { content: [{ type: "tool_result", tool_use_id: `u${toolCounter}`, content: "ok" }] } });
-      } else {
-        denials.push({ tool_name: name, tool_use_id: `u${toolCounter}` });
-        lastText = `denied: ${reason}`;
-        out({ type: "user", parent_tool_use_id: null, session_id: session, message: { content: [{ type: "tool_result", tool_use_id: `u${toolCounter}`, content: reason, is_error: true }] } });
-        out({ type: "assistant", parent_tool_use_id: null, session_id: session, message: { content: [{ type: "text", text: lastText }] } });
-      }
-    } else if ("mcp" in step) {
-      toolCounter += 1;
-      out({ type: "assistant", parent_tool_use_id: null, session_id: session, message: { content: [{ type: "tool_use", id: `u${toolCounter}`, name: `mcp__harness__${step.mcp.name}`, input: step.mcp.arguments }] } });
-      await mcpCall("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake-claude", version: "1" } });
-      const list = (await mcpCall("tools/list", {})).result as { tools: { name: string }[] };
-      writeFileSync(`${process.env.HARNESS_FAKE_CLAUDE_LOG ?? "/dev/null"}.tools`, JSON.stringify(list.tools.map((tool) => tool.name)));
-      const called = (await mcpCall("tools/call", { name: step.mcp.name, arguments: step.mcp.arguments })).result as { content: { text: string }[] };
-      lastText = `mcp: ${called.content.map((block) => block.text).join("")}`;
-      out({ type: "assistant", parent_tool_use_id: null, session_id: session, message: { content: [{ type: "text", text: lastText }] } });
     } else if ("limit" in step) {
-      out({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: Math.floor(Date.now() / 1000) + 3600, rateLimitType: "five_hour" } });
       out({ type: "system", subtype: "api_retry", attempt: 1, max_retries: 300, retry_delay_ms: 3_600_000, error: "rate_limit", session_id: session });
       const until = step.limit === true ? undefined : step.limit.until;
       // the limit resets when the test says so (its file), or never
@@ -209,40 +230,30 @@ async function play(steps: Step[]): Promise<void> {
       } else {
         // it came already
       }
-    } else if ("raw" in step) {
-      for (const line of step.raw) {
-        out({ ...line, session_id: session });
-      }
-    } else if ("task" in step) {
-      toolCounter += 1;
-      out({ type: "assistant", parent_tool_use_id: null, session_id: session, message: { content: [{ type: "tool_use", id: `u${toolCounter}`, name: "Bash", input: { command: step.task.command, run_in_background: true } }] } });
-      out({ type: "system", subtype: "task_started", task_id: step.task.id, tool_use_id: `u${toolCounter}`, task_type: "local_bash", session_id: session });
-      tasks.add(step.task.id);
-    } else {
+    } else if ("error" in step) {
+      failed = step.error;
+    } else if ("sleep" in step) {
       await sleep(step.sleep);
+    } else {
+      lastText = await message(step, !steps.slice(index + 1).some((later) => "text" in later || "tools" in later || "thinking" in later));
     }
-  }
-  if (steered.length > 0 && !interrupted) {
-    // the messages taken within the run: its final text answers them
-    lastText = `${lastText}\n\nsteered: ${steered.splice(0).join("; ")}`;
-    out({ type: "assistant", parent_tool_use_id: null, session_id: session, message: { content: [{ type: "text", text: lastText }] } });
-  } else {
-    // nothing came during the run
   }
   playing = false;
   out(
     interrupted
-      ? { type: "result", subtype: "error_during_execution", is_error: true, num_turns: 1, session_id: session, permission_denials: denials }
-      : { type: "result", subtype: "success", is_error: false, result: lastText, num_turns: steps.length, total_cost_usd: 0.01, session_id: session, permission_denials: denials },
+      ? { type: "result", subtype: "error_during_execution", is_error: true, num_turns: 1, session_id: session }
+      : failed !== undefined
+        ? { type: "result", subtype: "error_during_execution", is_error: true, api_error: failed, num_turns: 1, session_id: session }
+        : { type: "result", subtype: "success", is_error: false, result: lastText, num_turns: steps.length, total_cost_usd: 0.01, session_id: session },
   );
 }
 
-/** The text of a user message Claude received (a string, or text blocks). */
+/** The text of a user message Claude received (text blocks; images as their type). */
 function inputText(content: unknown): string {
   if (typeof content === "string") {
     return content;
   } else if (Array.isArray(content)) {
-    return (content as { type?: string; text?: string }[]).map((block) => (block.type === "text" ? (block.text ?? "") : "")).join("");
+    return (content as { type?: string; text?: string }[]).map((block) => (block.type === "text" ? (block.text ?? "") : `[${block.type ?? "?"}]`)).join("\n");
   } else {
     return "";
   }
@@ -253,41 +264,34 @@ process.stdin.on("data", (chunk: Buffer) => {
   buffer += String(chunk);
   let newline = buffer.indexOf("\n");
   while (newline >= 0) {
-    const message = JSON.parse(buffer.slice(0, newline)) as { type: string; message?: { content?: unknown }; request?: { subtype: string; task_id?: string }; request_id?: string };
+    const input = JSON.parse(buffer.slice(0, newline)) as { type: string; message?: { content?: unknown }; request?: { subtype: string }; request_id?: string };
     buffer = buffer.slice(newline + 1);
     newline = buffer.indexOf("\n");
-    if (message.type === "user") {
-      if (log !== undefined) {
-        appendFileSync(`${log}.inputs`, `${JSON.stringify(inputText(message.message?.content))}\n`);
-      } else {
-        // not logged
-      }
+    if (input.type === "user") {
+      appendFileSync(`${log}.inputs`, `${JSON.stringify(inputText(input.message?.content))}\n`);
       if (!initialized) {
         initialized = true;
-        out({ type: "system", subtype: "init", session_id: session, model: "claude-opus-5-5", apiKeySource: state.keySource ?? "none", capabilities: ["interrupt_receipt_v1"], claude_code_version: "2.1.303" });
+        out({ type: "system", subtype: "init", session_id: session, model, apiKeySource: state.keySource ?? "none", capabilities: ["interrupt_receipt_v1"], claude_code_version: "2.1.303", tools: [] });
       } else {
         // initialized at the first message
       }
       if (playing) {
-        steered.push(inputText(message.message?.content));
+        steered.push(inputText(input.message?.content));
         inputCame?.();
         inputCame = undefined;
       } else {
         const steps = runs[runIndex] ?? [{ text: "(no scripted run)" }];
         runIndex += 1;
+        writeFileSync(`${log}.played`, String(runIndex));
         void play(steps);
       }
-    } else if (message.type === "control_request" && message.request?.subtype === "interrupt" && state.interrupt === "ignore") {
+    } else if (input.type === "control_request" && input.request?.subtype === "interrupt" && state.interrupt === "ignore") {
       // no answer: only a signal ends it
-    } else if (message.type === "control_request" && message.request?.subtype === "interrupt") {
+    } else if (input.type === "control_request" && input.request?.subtype === "interrupt") {
       interrupted = true;
       steered.length = 0;
       wake?.();
-      out({ type: "control_response", response: { subtype: "success", request_id: message.request_id } });
-    } else if (message.type === "control_request" && message.request?.subtype === "stop_task" && message.request.task_id !== undefined) {
-      tasks.delete(message.request.task_id);
-      out({ type: "system", subtype: "task_notification", task_id: message.request.task_id, status: "killed", session_id: session });
-      out({ type: "control_response", response: { subtype: "success", request_id: message.request_id } });
+      out({ type: "control_response", response: { subtype: "success", request_id: input.request_id } });
     } else {
       // ignored
     }

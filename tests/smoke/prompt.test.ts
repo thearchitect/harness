@@ -1,6 +1,7 @@
 // What a built bundle sends to models (HARNESS_BUNDLE: its directory; skipped without it): the
-// system prompt and the tools of a session's agent, and the prompt appended to Claude Code for the
-// builder, against golden files (tests/fixtures/), and the invariants behind them. A change of the
+// system prompt and the tools of a session's agent against golden files (tests/fixtures/), the
+// invariants behind them, and the same prompt and tools reaching Claude Code for the builder (a
+// claude-code model). A change of the
 // prompt or of a tool's schema fails here until the golden files are written again on purpose:
 //
 //   HARNESS_BUNDLE=$(readlink -f result) HARNESS_UPDATE_GOLDEN=1 nix/check.sh tests/smoke/prompt.test.ts
@@ -65,7 +66,7 @@ describe("what the bundle sends to models", { skip }, () => {
     }
   });
 
-  test("the session's system prompt and tools; the MCP server reached through codemode; the builder's prompt", async () => {
+  test("the session's system prompt and tools; the MCP server reached through codemode; the builder's prompt and tools in Claude Code", async () => {
     const stand = await createStand({ bundle: bundle ?? "", mcpProbe: true });
     stands.push(stand);
     writeFileSync(join(stand.project, "AGENTS.md"), "Project rule: run the local checks.\n");
@@ -74,7 +75,7 @@ describe("what the bundle sends to models", { skip }, () => {
       { toolCalls: [{ name: "subagent", args: { agent: "builder", instruction: "Do it." } }] },
       { text: "done" },
     ]);
-    stand.claude([[{ mcp: { name: "mcp__probe__echo", arguments: { text: "from claude" } } }, { text: "built" }]]);
+    stand.claude([[{ tools: [{ name: "bash", arguments: { command: "echo from claude" } }] }, { text: "built" }]]);
     const client = await stand.connect();
     const { agent } = await client.request("agent_start", { cwd: stand.project });
     await client.request("agent_attach", { agent: agent.id, level: "full" });
@@ -115,19 +116,22 @@ describe("what the bundle sends to models", { skip }, () => {
     golden("system-prompt.golden.md", normalized(prompt, stand));
     golden("tools.golden.json", `${normalized(JSON.stringify(tools.map(({ name, description, parameters }) => ({ name, description, parameters })).sort((a, b) => a.name.localeCompare(b.name)), null, 2), stand)}\n`);
 
-    // the builder's prompt: Claude's names, the session's project context, the mode's policy
+    // the builder on Claude Code: harness's prompt in place of Claude's (with the note on its tools'
+    // names), its declared tools through the bridge, loaded upfront; its bash call run by pi
     const start = stand.claudeStarts().at(-1);
     assert.ok(start !== undefined, "Claude started");
-    const claudePrompt = start.argv[start.argv.indexOf("--append-system-prompt") + 1] ?? "";
+    const claudePrompt = start.argv[start.argv.indexOf("--system-prompt") + 1] ?? "";
+    assert.ok(!start.argv.includes("--append-system-prompt"));
     assert.match(claudePrompt, /Project rule: run the local checks\./);
-    assert.match(claudePrompt, /harness runs you in BUILD mode/);
-    assert.match(section(claudePrompt, "mcp_servers"), /probe/);
-    assert.doesNotMatch(claudePrompt, /`(read|edit|write)`|subagent-builder|Call `subagent` only/);
-    // harness's tools as the bridge offers them (declared and codemode-only ones), never pi's read/edit/write, ctx_* or subagent
-    assert.ok(!stand.claudeTools().some((name) => name.startsWith("ctx_") || ["subagent", "read", "edit", "write"].includes(name)), stand.claudeTools().join(", "));
-    for (const tool of ["bash", "task_start", "ask_secret", "lsp_references", "mcp__probe__echo"]) {
-      assert.ok(stand.claudeTools().includes(tool), `Claude gets ${tool}: ${stand.claudeTools().join(", ")}`);
+    assert.match(claudePrompt, /<subagent_role>/);
+    assert.match(claudePrompt, /<mode_policies>[\s\S]*<engineering_principles>[\s\S]*<code_exploration>/);
+    assert.match(claudePrompt, /are yours as `mcp__harness__<name>`/);
+    const offered = stand.claudeTools();
+    assert.ok(!offered.some((tool) => tool.name.startsWith("ctx_") || tool.name === "subagent"), offered.map((tool) => tool.name).join(", "));
+    for (const name of ["read", "bash", "edit", "write"]) {
+      const tool = offered.find((candidate) => candidate.name === name);
+      assert.equal(tool?.meta["anthropic/alwaysLoad"], true, `Claude gets ${name}, loaded upfront: ${offered.map((candidate) => candidate.name).join(", ")}`);
     }
-    golden("claude-prompt.golden.md", normalized(claudePrompt, stand));
+    assert.match(JSON.stringify(stand.claudeResults().find((result) => result.name === "bash")?.result), /from claude/, "pi ran Claude's call");
   });
 });

@@ -15,7 +15,6 @@ import { formatDuration } from "#client/spinner.ts";
 import { MODE_TEXT, isRunMode } from "#protocol/modes.ts";
 import { splitPlanMessage, type Plan } from "#protocol/plan.ts";
 import type { Lane } from "#protocol/state.ts";
-import { argumentsLine, stepLine, type TaskDetails, type TaskStep } from "#protocol/claude-transcript.ts";
 import { charWidth, lineHeight, useTheme, type Token } from "../theme/theme.tsx";
 
 /** How long after the content grew the list keeps going to its end while it measures what came. */
@@ -247,8 +246,7 @@ export function ToolRow({ call, result, live, expanded, onDownload }: { call: Bl
   }
   const [open, setOpen] = useState<boolean | undefined>(undefined);
   const shown = open ?? expanded;
-  const task = taskOf(result);
-  const done = result !== undefined && task?.running !== true;
+  const done = result !== undefined;
   const failed = result?.isError === true;
   const background: Token = !done ? "toolPendingBg" : failed ? "toolErrorBg" : "toolSuccessBg";
   const output = done ? blocksOf(result.content) : blocksOf((live?.partialResult as { content?: unknown } | undefined)?.content);
@@ -273,15 +271,12 @@ export function ToolRow({ call, result, live, expanded, onDownload }: { call: Bl
       </Pressable>
       {editsOf(call) !== undefined ? (
         <DiffView edits={editsOf(call) ?? []} />
-      ) : shown && task === undefined ? (
+      ) : shown ? (
         <T zone="chat" color="dim" selectable>
           {JSON.stringify(call.arguments, null, 2)}
         </T>
       ) : null}
-      {task !== undefined ? (
-        // a subagent of Claude's: its steps, then its result
-        <TaskSteps details={task} expanded={shown} result={text} />
-      ) : text !== "" && !quiet ? (
+      {text !== "" && !quiet ? (
         <T zone="chat" color="toolOutput" selectable>
           {!shown && lines.length > 6 ? `… ${lines.length - 6} more lines\n` : ""}
           {preview}
@@ -323,62 +318,6 @@ function ToolTime({ live, result }: { live: ToolRun | undefined; result: Message
       {text}
     </T>
   ) : null;
-}
-
-/** The steps of a subagent of Claude's (a Task call of a `claude` subagent), from its result's details. */
-function taskOf(result: Message | undefined): TaskDetails | undefined {
-  const details = result?.details as Partial<TaskDetails> | undefined;
-  return Array.isArray(details?.steps) ? (details as TaskDetails) : undefined;
-}
-
-/** Collapsed: the count and the latest step; expanded: every step, a nested Task's under it. */
-function TaskSteps({ details, expanded, result }: { details: TaskDetails; expanded: boolean; result: string }) {
-  const latest = details.steps.at(-1);
-  const said = expanded && latest?.kind === "text" && latest.text.trim() === result.trim();
-  return (
-    <View>
-      <T zone="chat" color="muted" lines={1}>
-        {`${details.steps.length} steps${details.running ? " · working" : ""}${latest !== undefined && !expanded ? ` · ${stepLine(latest)}` : ""}`}
-      </T>
-      {expanded ? <StepList steps={details.steps} depth={0} /> : null}
-      {result !== "" && !said ? <Markdown source={expanded ? result : result.split("\n").slice(0, 3).join("\n")} /> : null}
-    </View>
-  );
-}
-
-function StepList({ steps, depth }: { steps: TaskStep[]; depth: number }) {
-  return (
-    <View style={{ paddingLeft: 12 + depth * 12, gap: 2 }}>
-      {steps.map((step, index) => {
-        switch (step.kind) {
-          case "text":
-            return <Markdown key={index} source={step.text} />;
-          case "thinking":
-            return (
-              <T key={index} zone="chat" color="thinkingText" italic selectable>
-                {step.text}
-              </T>
-            );
-          case "tool":
-            return (
-              <View key={index}>
-                <T zone="chat" color={step.result === undefined ? "muted" : step.isError === true ? "error" : "toolTitle"} lines={1}>
-                  {`${step.result === undefined ? "…" : step.isError === true ? "✗" : "✓"} ${step.name} ${argumentsLine(step.args)}`}
-                </T>
-                {step.steps !== undefined ? <StepList steps={step.steps} depth={depth + 1} /> : null}
-                {step.result !== undefined && step.result !== "" ? (
-                  <T zone="chat" color="toolOutput" lines={8} selectable>
-                    {step.result}
-                  </T>
-                ) : null}
-              </View>
-            );
-          default:
-            throw new Error(`unknown step: ${JSON.stringify(step satisfies never)}`);
-        }
-      })}
-    </View>
-  );
 }
 
 /** An image of a result: small in the row; a press shows it as large as the window. */

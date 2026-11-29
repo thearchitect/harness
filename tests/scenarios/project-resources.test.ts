@@ -23,7 +23,7 @@ export const scenario = defineScenario({
         "",
       ].join("\n"),
       ".harness/mcp.json": JSON.stringify({ mcpServers: { projectprobe: { description: "The project's MCP server", command: process.execPath, args: [MCP_PROBE_PATH] } } }),
-      ".harness/subagents/project-helper/SUBAGENT.md": "---\nname: project-helper\ndescription: The project's own helper\nengine: harness\n---\n\nHelp with the project.\n",
+      ".harness/subagents/project-helper/SUBAGENT.md": "---\nname: project-helper\ndescription: The project's own helper\n---\n\nHelp with the project.\n",
       ".harness/subagents/project-helper/SKILL.md": skill("subagent-project-helper", "How to brief the project's helper"),
     },
   },

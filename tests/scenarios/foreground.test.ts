@@ -1,11 +1,14 @@
-// A claude implementer in the foreground (plan: claude subagent, part D): its transcript is drawn in
-// the session's own, each entry after the session's entry that was last when it came — live and
-// after a client attaches again alike; the caller's instruction stays in the call, the operator's
-// steering is in the lane; with the switch off, or a background run, the transcript stays in its
-// own window; two calls of one message run one after the other, their lanes apart. The switch is
-// the session's and the default of new sessions.
+// The implementer in the foreground: the builder (a subagent on Claude Code, through the fake) has
+// its transcript drawn in the session's own, each message after the session's entry that was last
+// when it came — live, after a client attaches again and in the hub's read of the stored session
+// alike; the caller's instruction stays in the call, the operator's steering is in the lane; with
+// the switch off, or a background run, the transcript stays in the subagent's own window; two calls
+// of one message run one after the other, their lanes apart. The switch shows with an implementer;
+// it is the session's and the default of new sessions.
 
 import assert from "node:assert/strict";
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { AgentModel, type TranscriptItem } from "#client/model/agent-model.ts";
 import type { SnapshotData } from "#protocol/hap.ts";
 import type { RawDriver } from "#testkit/drivers/raw.ts";
@@ -60,21 +63,25 @@ async function attachedAgain(raw: RawDriver, agent: string): Promise<AgentModel>
   return model;
 }
 
+/** A bash command that ends once the file exists (the test lets it go). */
+function waitFor(file: string): string {
+  return `while [ ! -e ${file} ]; do sleep 0.05; done; echo let go`;
+}
+
 export const scenario = defineScenario({
   name: "foreground subagent",
   clients: { raw: { kind: "raw" }, tui: { kind: "tui" }, web: { kind: "web" } },
   steps: [
     {
-      name: "the switch shows the implementer's engine; it is the session's and the default of new sessions",
+      name: "the switch is the session's and the default of new sessions",
       async run({ stand, clients: { raw }, memo }) {
         const { agent } = await raw.api.request("agent_start", { cwd: stand.project });
         const model = await raw.client.follow(raw.hub, agent.id);
         memo.agent = agent.id;
         memo.model = model;
         assert.equal(model.state.foreground, true, "in the foreground by default");
-        assert.equal(model.state.implementerEngine, undefined, "self has no engine");
         await raw.api.call(agent.id, { type: "harness_set", implementer: "builder" });
-        await until(model, () => model.state.implementerEngine === "claude");
+        await until(model, () => model.state.implementer === "builder");
 
         await raw.api.call(agent.id, { type: "harness_set", foreground: false });
         await until(model, () => !model.state.foreground);
@@ -89,7 +96,7 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "a foreground run: its entries between the call and its result, the same after attaching again; the instruction stays in the call, the steering is in the lane",
+      name: "a foreground run: its messages between the call and its result, the same after attaching again and in the stored session; the instruction stays in the call, the steering is in the lane",
       async run({ stand, clients: { raw, tui, web }, memo }) {
         const agent = memo.agent as string;
         const model = memo.model as AgentModel;
@@ -97,19 +104,24 @@ export const scenario = defineScenario({
         const session = model.session;
         assert.ok(session?.sessionFile !== undefined);
         await tui.workbench.openSession(tui.client.home ?? "", { id: session.sessionId, path: session.sessionFile, cwd: stand.project });
-        stand.claude([[{ text: "working on it" }, { awaitInput: true }, { text: "finished" }]]);
+        const go = join(stand.root, "go");
+        stand.claude([[{ text: "working on it", tools: [{ name: "bash", arguments: { command: waitFor(go) } }] }, { awaitInput: true }, { text: "finished" }]]);
         stand.script([{ toolCalls: [{ name: "subagent", args: { agent: "builder", instruction: "build the thing" } }] }, { text: "reviewed" }]);
         await raw.api.call(agent, { type: "harness_prompt", text: "delegate in the foreground", mode: "build" });
         await until(model, () => laned(model).some((item) => text(item).includes("working on it")));
         const row = model.state.subagents.find((candidate) => candidate.foreground === true && candidate.state === "running");
-        assert.ok(row !== undefined, "its row says it runs in the foreground");
+        assert.ok(row !== undefined && row.agentId !== undefined, "its row says it runs in the foreground");
         assert.equal(row.profile, "builder");
+        assert.match(row.model ?? "", /^claude-code\//, "the builder runs on Claude Code");
 
         // the window draws the lane's lines with its mark
         await tui.waitForText((screen) => screen.split("\n").some((line) => line.includes("▌") && line.includes("working on it")));
         // the session gets an entry of its own meanwhile, then the operator's text in the session steers the subagent
         await raw.api.call(agent, { type: "harness_set", madness: true });
+        const child = await raw.client.follow(raw.hub, row.agentId);
         await tui.workbench.prompt("also add tests", "build");
+        await until(child, () => child.session?.queue.steering.some((queued) => queued.includes("also add tests")) === true);
+        writeFileSync(go, "");
         await until(model, () => results(model) > before && model.items.some((item) => item.kind === "custom" && item.customType === "harness-finished" && model.items.indexOf(item) > model.items.length - 3));
 
         const lane = laned(model);
@@ -117,6 +129,7 @@ export const scenario = defineScenario({
         assert.ok(!lane.some((item) => text(item).includes("build the thing")), "the instruction is the call's");
         assert.ok(lane.some((item) => item.kind === "message" && item.message.role === "user" && text(item).includes("also add tests")), "the steering is the lane's");
         assert.ok(lane.some((item) => text(item).includes("steered: also add tests")));
+        assert.ok(lane.some((item) => item.kind === "message" && item.message.role === "toolResult" && text(item).includes("let go")), "its tool's result");
 
         const signatures = model.items.map(signature);
         const call = signatures.findIndex((one) => one.startsWith("assistant:") && one.includes('"name":"subagent"'));
@@ -131,21 +144,22 @@ export const scenario = defineScenario({
         const again = await attachedAgain(raw, agent);
         assert.deepEqual(again.items.map(signature), signatures, "the same transcript for a client that attaches again");
 
+        // the hub's read of the stored session gives the same lane
+        const read = await raw.api.request("session_read", { file: session.sessionFile });
+        const readIds = (read.entries as { id: string; display?: boolean }[]).filter((entry) => entry.id.startsWith("lane:") && entry.display !== false).map((entry) => entry.id);
+        assert.deepEqual(readIds, again.items.filter((item) => item.key.startsWith("lane:")).map((item) => item.key));
         // the web draws the lane in the session's transcript, the call without its handover
         await web.waitForScreen((screen) => screen.tabs.length > 0);
         await web.key("escape"); // its own new session's folder: the session's tab
-        // the hub's read of the stored session gives the same transcript
-        const read = await raw.api.request("session_read", { file: session.sessionFile });
-        const readIds = (read.entries as { id: string }[]).map((entry) => entry.id).filter((id) => id.startsWith("lane:"));
-        assert.deepEqual(readIds, again.items.filter((item) => item.key.startsWith("lane:")).map((item) => item.key));
         const page = await web.waitForText((shown) => shown.includes("reviewed"));
         assert.ok(page.includes("working on it") && page.includes("also add tests"), page);
         assert.ok(!page.includes("Report:"), "the handover only opened");
         await raw.api.call(agent, { type: "harness_set", madness: false });
+        assert.ok(existsSync(go));
       },
     },
     {
-      name: "with the switch off, or a background run: the transcript stays in its own window",
+      name: "with the switch off, or a background run: the transcript stays in the subagent's own window",
       async run({ stand, clients: { raw }, memo }) {
         const agent = memo.agent as string;
         const model = memo.model as AgentModel;
@@ -160,8 +174,8 @@ export const scenario = defineScenario({
         const quiet = model.state.subagents.at(-1);
         assert.equal(quiet?.foreground, undefined);
         assert.equal(laned(model).length, lanes);
-        const transcript = raw.client.claudeTranscript(raw.hub, agent, quiet?.session ?? "");
-        assert.ok(transcript !== undefined);
+        assert.ok(quiet?.agentId !== undefined);
+        const transcript = await raw.client.follow(raw.hub, quiet.agentId);
         await until(transcript, () => transcript.items.some((item) => text(item).includes("in its own window")));
         await raw.api.call(agent, { type: "harness_set", foreground: true });
 
@@ -180,7 +194,7 @@ export const scenario = defineScenario({
         const model = memo.model as AgentModel;
         const lanes = laned(model).length;
         const before = results(model);
-        stand.claude([[{ text: "one part" }]]);
+        stand.claude([[{ text: "one part" }], [{ text: "the other part" }]]);
         stand.script([
           {
             toolCalls: [
