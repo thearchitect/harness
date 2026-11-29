@@ -64,12 +64,12 @@ function itemOfEntry(entry: Entry): TranscriptItem | undefined {
 export class AgentModel {
   /** The agent's id; empty for a stored session read without its agent (adopt names it). */
   agentId: string;
-  /** What the transcript draws: the session's items, and this client's own (`local`) where they were put. */
+  /** What the transcript draws: this client's own items (`local`) first, then the session's. */
   items: TranscriptItem[] = [];
   /** The session's items alone. */
   private base: TranscriptItem[] = [];
-  /** This client's own items, by the session's item that was last when they came (undefined: none was). */
-  private readonly local = new Map<string | undefined, (TranscriptItem & { kind: "local" })[]>();
+  /** This client's own items, ahead of the session's. */
+  private local: (TranscriptItem & { kind: "local" })[] = [];
   /** Where each of the session's items is, in `base` and in `items`, by key. */
   private readonly basePlace = new Map<string, number>();
   private readonly itemPlace = new Map<string, number>();
@@ -123,12 +123,11 @@ export class AgentModel {
     this.itemPlace.clear();
     this.results.clear();
     base.forEach((item, index) => this.basePlace.set(item.key, index));
-    const unplaced = [...this.local].filter(([after]) => after === undefined || !this.basePlace.has(after)).flatMap(([, items]) => items);
-    const items: TranscriptItem[] = [...unplaced];
+    const items: TranscriptItem[] = [...this.local];
     for (const item of base) {
       this.itemPlace.set(item.key, items.length);
       this.noteResult(item);
-      items.push(item, ...(this.local.get(item.key) ?? []));
+      items.push(item);
     }
     this.items = items;
   }
@@ -170,16 +169,11 @@ export class AgentModel {
     }
   }
 
-  /** Items of this client's own (not the session's: nobody else sees them, they are not kept), after the last item now. */
+  /** Items of this client's own (not the session's: nobody else sees them, they are not kept), at the transcript's start, ahead of the session's items. */
   addLocal(items: (TranscriptItem & { kind: "local" })[]): void {
-    const after = this.base.at(-1)?.key;
-    this.local.set(after, [...(this.local.get(after) ?? []), ...items]);
+    this.local = [...this.local, ...items];
     this.setItems(this.base);
     this.changed();
-  }
-
-  hasLocal(): boolean {
-    return this.local.size > 0;
   }
 
   /** A stored session read before its agent started becomes the agent's model. */

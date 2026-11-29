@@ -1,9 +1,11 @@
-// A session opened in a window shows, under its last entry, the keys of this client, the commands
-// and what the session loaded with where it comes from (the project's own skill among them): the
-// client's own — not written to the session, not sent to the model. The panel lists no keys.
+// A session without a message, opened in a window, shows first in its transcript the keys of this
+// client, the commands and what the session loaded with where it comes from (the project's own skill
+// among them): the client's own — not written to the session, not sent to the model. A session with
+// messages shows none of it. The panel lists no keys.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import { WebDriver } from "#testkit/drivers/web.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
 
@@ -17,20 +19,24 @@ export const scenario = defineScenario({
   clients: { tui: { kind: "tui", columns: 160, rows: 60 }, web: { kind: "web" } },
   steps: [
     {
-      name: "the TUI: keys, commands, loaded under the session's start; the project's skill from the project",
+      name: "the TUI: keys, commands, loaded first in a new session; the project's skill from the project",
       async run({ clients: { tui } }) {
-        const local = (): { title: string; rows: string[][] }[] => {
+        const items = (): { kind: string; title?: string; rows?: string[][] }[] => {
           const tab = tui.workbench.activeTab();
-          const items = tab?.agent !== undefined ? (tui.client.full.get(`${tab.hub}/${tab.agent.id}`)?.items ?? []) : [];
-          return items.flatMap((item) => (item.kind === "local" ? [{ title: item.title, rows: item.rows }] : []));
+          return tab?.agent !== undefined ? (tui.client.full.get(`${tab.hub}/${tab.agent.id}`)?.items ?? []) : [];
         };
+        const local = (): { title: string; rows: string[][] }[] => items().flatMap((item) => (item.kind === "local" ? [{ title: item.title ?? "", rows: item.rows ?? [] }] : []));
         await tui.waitForText(() => local().length === 3, 30_000);
         const [keys, commands, loaded] = local();
         assert.deepEqual([keys?.title, commands?.title, loaded?.title], ["keys", "commands", "loaded"]);
         assert.ok(keys?.rows.some((row) => row[0] === "Ctrl/Alt+N" && row[1] === "New session"));
         assert.ok(commands?.rows.some((row) => row[0] === "/packages"));
         assert.ok(loaded?.rows.some((row) => row.join(" ") === "skill project-skill project"));
-        // the screen ends with the loaded table
+        // first: every item of the session comes after them
+        assert.deepEqual(
+          items().slice(0, 3).map((item) => item.kind),
+          ["local", "local", "local"],
+        );
         await tui.waitForText((text) => text.includes("project-skill"));
       },
     },
@@ -48,13 +54,28 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "the web: its own intro when it opens the session",
+      name: "the web: the session with a message opens without the intro",
       async run({ clients: { web } }) {
         if (unavailable !== undefined) {
           return; // no browser outside the bundle
         } else {
           await web.waitForScreen((screen) => screen.tabs.length > 0, 30_000);
           await web.page.getByRole("tablist", { name: "sessions" }).getByRole("button").filter({ hasNotText: "+ new" }).first().click();
+          await web.waitForText((text) => text.includes("answered"), 30_000);
+          assert.equal(await web.page.getByLabel("keys").count(), 0);
+          assert.equal(await web.page.getByLabel("loaded").count(), 0);
+        }
+      },
+    },
+    {
+      name: "the web: its own intro in a new session",
+      async run({ stand, clients: { web } }) {
+        if (unavailable !== undefined) {
+          return; // no browser outside the bundle
+        } else {
+          await web.key("alt+n");
+          await web.waitForScreen((screen) => screen.input === "newSession");
+          await web.page.getByRole("list", { name: "new session folder" }).getByText(basename(stand.project)).first().click({ timeout: 30_000 });
           await web.page.getByLabel("loaded").getByText("project-skill").waitFor({ timeout: 30_000 });
           await web.page.getByLabel("keys").getByText("Ctrl/Alt+N").waitFor();
         }

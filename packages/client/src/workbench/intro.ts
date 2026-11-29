@@ -1,6 +1,7 @@
-// What a client shows when a session opens in its window, its own (not the session's, not kept):
-// the keys as they act in this client, the commands, and what the session loaded with where each
-// part comes from. Every project is trusted; this is what the engineer sees instead.
+// What a client shows in a session without a message opened in its window, first in its transcript,
+// its own (not the session's, not kept): the keys as they act in this client, the commands, and what
+// the session loaded with where each part comes from. Every project is trusted; this is what the
+// engineer sees instead.
 
 import type { Inventory, InventoryKind, InventorySource } from "#protocol/hap.ts";
 import { byCodePoint } from "#protocol/order.ts";

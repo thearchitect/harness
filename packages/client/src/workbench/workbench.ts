@@ -408,6 +408,11 @@ function sameTab(record: TabKey, tab: TabKey): boolean {
   return record.hub === tab.hub && record.sessionId === tab.sessionId;
 }
 
+/** Whether a session's transcript has a message of its conversation (the user's or the assistant's). */
+function talked(model: AgentModel | undefined): boolean {
+  return model?.items.some((item) => item.kind === "message" && (item.message.role === "user" || item.message.role === "assistant")) ?? false;
+}
+
 export type WorkbenchOptions = {
   /** Where new sessions start (the client's working directory). */
   cwd?: string;
@@ -2396,8 +2401,7 @@ export class Workbench {
   private differs(tab: TabKey & { agent: HubAgent | undefined }): boolean {
     const model = tab.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : undefined;
     const named = (model?.session?.sessionName ?? tab.agent?.name ?? "") !== "";
-    const talked = model?.items.some((item) => item.kind === "message" && (item.message.role === "user" || item.message.role === "assistant")) ?? false;
-    return named || talked;
+    return named || talked(model);
   }
 
   /** A draft to its hub: the session joins the workspace when it differs from a new one, and leaves it when wiped back to one. */
@@ -2526,14 +2530,16 @@ export class Workbench {
   }
 
   /**
-   * A session opened in this window shows, once, what this client's keys do, the commands, and what
-   * it loaded (intro.ts): under its last entry, this window's own.
+   * A session without a message, opened in this window, shows once what this client's keys do, the
+   * commands, and what it loaded (intro.ts): first in its transcript, this window's own.
    */
   private async introduce(tab: Tab): Promise<void> {
     const key = `${tab.hub}/${tab.sessionId}`;
     const model = tab.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : undefined;
     if (tab.agent === undefined || model === undefined || this.introduced.has(key)) {
       return; // no agent yet (it comes with it), or shown already
+    } else if (talked(model)) {
+      return; // a conversation already: the session was opened, not begun
     } else {
       this.introduced.add(key);
       try {

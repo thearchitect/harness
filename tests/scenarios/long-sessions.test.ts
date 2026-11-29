@@ -65,7 +65,7 @@ test("long sessions: loaded ahead whole, a frame draws what is in sight, the fir
   for (const session of sessions.slice(0, 3)) {
     await tui.workbench.openSession(node, { id: session.id, path: session.path, cwd: stand.project });
   }
-  // the session's last answer is there (its intro under it is what follows in sight)
+  // the session's last answer is there (a session with messages shows no intro)
   const holds = (text: string) => (): boolean => {
     const tab = tui.workbench.activeTab();
     return tab?.agent !== undefined && JSON.stringify(tui.client.full.get(agentKey(node, tab.agent.id))?.items ?? []).includes(text);
