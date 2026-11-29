@@ -4,6 +4,7 @@ import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Bridge } from "./bridge.ts";
+import { mcpTool } from "./engine.ts";
 import { test } from "node:test";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { ChangeAuthorization, ChangeRequest } from "../../../core/authorize.ts";
@@ -170,8 +171,11 @@ function ask(socket: string, request: object): Promise<Record<string, unknown>> 
 test("the bridge: a private socket, its token only; the hook's decision; MCP with harness's tools and the permission tool", async () => {
   const bridge = await Bridge.open(mkdtempSync(join(tmpdir(), "bridge-")), {
     decide: async (input) => (input.tool_name === "Write" ? { behavior: "deny", reason: "not now" } : { behavior: "allow" }),
-    tools: () => [{ name: "bash", description: "run", inputSchema: { type: "object" } }],
-    callTool: async (name) => ({ content: [{ type: "text", text: `ran ${name}` }], isError: false }),
+    tools: () => [mcpTool({ name: "bash", description: "run", parameters: { type: "object" } }), mcpTool({ name: "mcp__probe__echo", description: "echo", parameters: { type: "object" } })],
+    callTool: async (name) =>
+      name === "shot"
+        ? { content: [{ type: "text", text: "the page" }, { type: "image", data: "iVBORw0", mimeType: "image/png" }], isError: false }
+        : { content: [{ type: "text", text: `ran ${name}` }], isError: false },
   });
   try {
     assert.equal(statSync(join(bridge.socket, "..")).mode & 0o777, 0o700);
@@ -179,11 +183,16 @@ test("the bridge: a private socket, its token only; the hook's decision; MCP wit
     const denied = await ask(bridge.socket, { token: bridge.token, kind: "hook", input: { hook_event_name: "PreToolUse", session_id: "s", tool_name: "Write", tool_input: {} } });
     assert.deepEqual(denied, { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "not now" } });
     const list = await ask(bridge.socket, { token: bridge.token, kind: "mcp", message: { jsonrpc: "2.0", id: 1, method: "tools/list" } });
-    assert.deepEqual((list.result as { tools: { name: string }[] }).tools.map((tool) => tool.name), ["bash", "permission"]);
+    assert.deepEqual((list.result as { tools: { name: string }[] }).tools.map((tool) => tool.name), ["bash", "mcp__probe__echo", "permission"]);
     const permission = await ask(bridge.socket, { token: bridge.token, kind: "mcp", message: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "permission", arguments: { tool_name: "Write", input: { file_path: "/x" } } } } });
     assert.deepEqual(permission.result, { content: [{ type: "text", text: JSON.stringify({ behavior: "deny", message: "not now" }) }] });
     const called = await ask(bridge.socket, { token: bridge.token, kind: "mcp", message: { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "bash", arguments: {} } } });
     assert.deepEqual(called.result, { content: [{ type: "text", text: "ran bash" }], isError: false });
+    const shot = await ask(bridge.socket, { token: bridge.token, kind: "mcp", message: { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "shot", arguments: {} } } });
+    assert.deepEqual(shot.result, { content: [{ type: "text", text: "the page" }, { type: "image", data: "iVBORw0", mimeType: "image/png" }], isError: false }, "an image reaches Claude as an image");
+    const tools = (list.result as { tools: { name: string; _meta?: Record<string, unknown> }[] }).tools;
+    assert.deepEqual(tools.find((tool) => tool.name === "bash")?._meta, { "anthropic/alwaysLoad": true }, "harness's tools load upfront");
+    assert.equal(tools.find((tool) => tool.name === "mcp__probe__echo")?._meta, undefined, "an MCP server's tools stay behind Claude's tool search");
   } finally {
     bridge.close();
   }

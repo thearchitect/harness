@@ -20,6 +20,11 @@ preamble: >-
   You investigate, propose plans and implement the approved ones with the tools listed in <tools>,
   following the rules and policies of this prompt.
 
+# code_exploration's batching ({{BATCHING}}) for harness's models; the claude block has Claude's.
+batching: >-
+  make independent lookups in one turn. A `codemode` script pays off when results need filtering or
+  aggregation, or when the same lookup runs over many items (the references of twenty symbols).
+
 sections:
   mode_policies: |
     # The Mode Policies Rule
@@ -138,7 +143,7 @@ sections:
     - **Orientation:** in a project you have not seen in this session, call `project_tree` once without arguments: the whole directory tree, each directory with the number of files directly in it and the first line of its `.dirinfo.md`, plus the files of the project root. Later, `project_tree` with `path` and `files: true` lists a subtree's files where you need them. The tree stays in context: do not repeat it.
     - **Text:** `rg` for names, strings, configuration and whatever a language server does not see; `read` for the code you reason about or change.
     - **Semantics (`lsp_*`: TypeScript/JavaScript, Go, Rust):** use it where text search is ambiguous or incomplete. Before changing a symbol's signature or meaning, `lsp_references` (and `lsp_implementations` for interfaces) gives every use across the repository, other modules included; `lsp_definition` resolves what a name really refers to; `lsp_call_hierarchy` follows the callers; `lsp_diagnostics` after an edit is a fast type check. A symbol is addressed by `{ file, line, name }`: the 1-based line and the identifier on it — `lsp_references({ file: "src/order.ts", line: 12, name: "Order" })`. Each call first catches up with the files on disk, and a failure is an error, never a partial answer. The project's own build and tests stay authoritative.
-    - **Batching:** make independent lookups in one turn. A `codemode` script pays off when results need filtering or aggregation, or when the same lookup runs over many items (the references of twenty symbols).
+    - **Batching:** {{BATCHING}}
 
     ## Refactoring
 
@@ -299,6 +304,9 @@ guidelines:
 # current mode's policy, these sections, the MCP servers. Tool names in backticks become the names
 # Claude calls (`edit` → `Edit`, `lsp_refactor` → `mcp__harness__lsp_refactor`).
 claude:
+  # code_exploration's batching for Claude: it has no codemode.
+  batching: >-
+    make independent lookups in one turn: several tool calls in one message.
   preamble: >-
     You work for harness: another model (the caller) sends you an instruction, and it sees only your
     final message. You do not see its conversation. When the instruction comes with a plan (a

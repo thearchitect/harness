@@ -46,13 +46,15 @@ type SectionName = (typeof SECTION_NAMES)[number];
 
 type PromptConfig = {
   preamble: string;
+  /** code_exploration's batching rule ({{BATCHING}}): harness's models have codemode. */
+  batching: string;
   sections: Record<SectionName, string>;
   /** Per tool name: the rule that replaces the tool's own promptGuidelines. */
   toolGuidelines: Record<string, string>;
   guidelines: string[];
   /** Guidelines by name (the `claude` block names the ones it takes). */
   namedGuidelines: Record<string, string>;
-  claude: { preamble: string; sections: SectionName[]; guidelines: string[] };
+  claude: { preamble: string; batching: string; sections: SectionName[]; guidelines: string[] };
 };
 
 /**
@@ -127,6 +129,7 @@ function loadPromptConfig(): PromptConfig {
       Array.isArray(value) && value.every((name) => typeof name === "string" && known.includes(name)) ? (value as string[]) : fail(`${key} must list names of ${known.join(", ")}`);
     return {
       preamble: text(top.preamble, "preamble"),
+      batching: text(top.batching, "batching"),
       sections: Object.fromEntries(
         SECTION_NAMES.map((name) => [name, text(sections[name], `sections.${name}`)]),
       ) as Record<SectionName, string>,
@@ -135,6 +138,7 @@ function loadPromptConfig(): PromptConfig {
       namedGuidelines: guidelines,
       claude: {
         preamble: text(claude.preamble, "claude.preamble"),
+        batching: text(claude.batching, "claude.batching"),
         sections: names(claude.sections, "claude.sections", SECTION_NAMES) as SectionName[],
         guidelines: names(claude.guidelines, "claude.guidelines", Object.keys(guidelines)),
       },
@@ -206,7 +210,7 @@ export type ClaudePromptInput = {
  */
 export function claudeSystemPrompt(input: ClaudePromptInput): string {
   const toolNames = input.tools.map((tool) => tool.name);
-  const placeholders = promptPlaceholders(input.workspaceRoot);
+  const placeholders = promptPlaceholders(input.workspaceRoot, PROMPT.claude.batching);
   const claudeText = (text: string): string => forClaude(fillPlaceholders(text, placeholders), toolNames);
   const block = (name: string, text: string): string => `<${name}>\n${text}\n</${name}>`;
 
@@ -281,9 +285,11 @@ function renderRules(
   return [...rules].map((rule) => `- ${rule}`).join("\n");
 }
 
-function promptPlaceholders(workspaceRoot: string): Record<string, string> {
+/** The prompt's placeholders: paths, and the batching rule of the model it is for (harness's or Claude's). */
+function promptPlaceholders(workspaceRoot: string, batching: string): Record<string, string> {
   const paths = documentationPaths();
   return {
+    "{{BATCHING}}": batching,
     "{{WORKSPACE_TMP}}": workspaceRoot,
     "{{HARNESS_DOCS}}": paths.docs,
     "{{HARNESS_SRC}}": paths.src,
@@ -307,7 +313,7 @@ export function assembleSystemPrompt(
   const foreignCustomPrompt = options.customPrompt?.trim() ?? "";
   // pi lists and rules only the declared tools; hidden ones reach the model through codemode.
   const declaredTools = run.activeTools.filter((name) => !options.hiddenTools.includes(name));
-  const placeholders = promptPlaceholders(run.workspaceRoot);
+  const placeholders = promptPlaceholders(run.workspaceRoot, PROMPT.batching);
 
   if (foreignCustomPrompt !== "") {
     options.customPrompt = `${PROMPT.preamble}\n\n${foreignCustomPrompt}`;

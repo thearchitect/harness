@@ -13,7 +13,8 @@ import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
 
 export type Decision = { behavior: "allow" } | { behavior: "deny"; reason: string };
 
-export type McpTool = { name: string; description: string; inputSchema: unknown };
+/** A tool in tools/list; `_meta["anthropic/alwaysLoad"]`: Claude loads it upfront instead of behind its tool search. */
+export type McpTool = { name: string; description: string; inputSchema: unknown; _meta?: Record<string, unknown> };
 
 /** A block of an MCP tool's result. */
 export type McpContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };

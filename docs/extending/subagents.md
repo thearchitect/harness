@@ -51,7 +51,9 @@ an invitation.
   operator go through the calling model. Harness's tools reach it over MCP as `mcp__harness__<name>` (all the
   profile allows that tools may call — not `codemode`, `lsp_refactor` or `ask_user`, which only
   harness's own models call — except `read`, `edit` and `write`, which Claude has natively; the tools
-  of harness's MCP servers as `mcp__harness__mcp__<server>__<tool>`); a wait for its limit asks the operator (wait, stop and continue
+  of harness's MCP servers as `mcp__harness__mcp__<server>__<tool>`). Harness's own tools load
+  upfront (`_meta["anthropic/alwaysLoad"]`: the prompt's rules name them), its MCP servers' tools
+  stay behind Claude's tool search; a tool's images reach Claude as images. A wait for its limit asks the operator (wait, stop and continue
   in harness, stop the run); its background commands are tasks of the session. No API key or secret
   of the session reaches it.
 

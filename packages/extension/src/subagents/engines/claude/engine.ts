@@ -379,6 +379,15 @@ class ClaudeSubagent implements SubagentSession {
   }
 }
 
+/**
+ * A harness tool as Claude's MCP tool: harness's own tools load upfront (the prompt's rules name
+ * them, a search for them would cost Claude a step); the tools of harness's MCP servers
+ * (`mcp__<server>__<tool>`) stay behind Claude's tool search.
+ */
+export function mcpTool(tool: { name: string; description: string; parameters: unknown }): McpTool {
+  return { name: tool.name, description: tool.description, inputSchema: tool.parameters, ...(tool.name.startsWith("mcp__") ? {} : { _meta: { "anthropic/alwaysLoad": true } }) };
+}
+
 export type ClaudeEngine = SubagentEngine & {
   /** Live Claude processes by session (tests: how many there are). */
   readonly alive: ReadonlyMap<string, SubagentSession>;
@@ -416,14 +425,14 @@ export function claudeEngine(deps: ClaudeEngineDeps): ClaudeEngine {
           comment: (text) => void session?.send(`The operator approved your change with a comment: ${text}`, "operator"),
         });
       },
-      tools: (): McpTool[] => current().allowed.map((tool) => ({ name: tool.name, description: tool.description, inputSchema: tool.parameters })),
+      tools: (): McpTool[] => current().allowed.map(mcpTool),
       callTool: async (name, args): Promise<ToolOutcome> => {
         const bound = current();
         if (!bound.allowed.some((tool) => tool.name === name)) {
           return { content: [{ type: "text", text: `${name} is not available to ${bound.start.profile.name}` }], isError: true };
         } else {
           const outcome = await bound.ctx.executeTool(name, args);
-          return { content: outcome.result.content.map((block) => (block.type === "text" ? { type: "text", text: block.text } : { type: "text", text: `[${block.type}]` })), isError: outcome.isError };
+          return { content: outcome.result.content.map((block) => (block.type === "text" ? { type: "text", text: block.text } : { type: "image", data: block.data, mimeType: block.mimeType })), isError: outcome.isError };
         }
       },
     });
