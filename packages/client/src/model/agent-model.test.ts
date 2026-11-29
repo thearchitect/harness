@@ -87,4 +87,40 @@ describe("the agent model", () => {
     model.apply({ type: "harness_ui", method: "open_url", url: "https://auth.example/a" });
     assert.equal(model.openUrl?.seq, 2, "the same link asked again opens again");
   });
+
+  test("a claude transcript: entries upserted by id in place, its streamed message begun, grown by deltas, ended", () => {
+    const model = new AgentModel("");
+    model.loadEntries([{ type: "message", id: "in-1", message: { role: "user", content: "go" } }], undefined, null);
+    model.upsert([{ type: "message", id: "a-1", message: { role: "assistant", content: [{ type: "text", text: "a" }] } }], { streaming: { role: "assistant", content: [] } });
+    model.upsert([], { delta: { type: "text_start", contentIndex: 0 } });
+    model.upsert([], { delta: { type: "text_delta", contentIndex: 0, delta: "wor" } });
+    model.upsert([], { delta: { type: "text_delta", contentIndex: 0, delta: "king" } });
+    assert.deepEqual(model.streaming, { role: "assistant", content: [{ type: "text", text: "working" }] });
+    const first = model.items[1];
+    model.upsert([{ type: "message", id: "a-1", message: { role: "assistant", content: [{ type: "text", text: "b" }] } }], { streaming: null });
+    assert.deepEqual(model.items.map((item) => item.key), ["in-1", "a-1"]);
+    assert.notEqual(model.items[1], first, "the changed item is a new object in its place");
+    assert.equal(model.items[0]?.key, "in-1");
+    assert.equal(model.streaming, undefined);
+    model.upsert([{ type: "message", id: "r-1", message: { role: "toolResult", toolCallId: "t1", content: [] } }], {});
+    assert.equal(model.toolResult("t1")?.toolCallId, "t1", "results found by their call");
+  });
+
+  test("the client's own items stay where they came while items are appended, replaced in place or reloaded", () => {
+    const model = new AgentModel("");
+    const local = (key: string) => ({ kind: "local" as const, key, title: key, head: [], rows: [], errors: [], widths: [], flex: 0, wrap: undefined });
+    model.loadEntries([{ type: "message", id: "1", message: { role: "user", content: "a" } }], undefined, null);
+    model.addLocal([local("intro")]);
+    model.upsert([{ type: "message", id: "2", message: { role: "assistant", content: [] } }], {});
+    model.upsert([{ type: "message", id: "1", message: { role: "user", content: "a, again" } }], {});
+    model.upsert([{ type: "message", id: "3", message: { role: "user", content: "c" } }], {});
+    const incremental = model.items.map((item) => item.key);
+    assert.deepEqual(incremental, ["1", "intro", "2", "3"]);
+    model.loadEntries(
+      model.items.filter((item) => item.kind === "message").map((item) => ({ type: "message", id: item.key, message: item.kind === "message" ? item.message : undefined })),
+      undefined,
+      null,
+    );
+    assert.deepEqual(model.items.map((item) => item.key), incremental, "made anew, the same transcript");
+  });
 });

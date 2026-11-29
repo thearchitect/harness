@@ -81,7 +81,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   const interrupts = new Interrupts();
   const supervisor = new Supervisor({ publish: (tasks) => store.update({ tasks }) });
   const layout = layoutOf(host.dataDir);
-  const claudeTranscripts = new ClaudeTranscripts(layout.claude, (session, entries, streaming) => host.publishClaude(session, entries, streaming));
+  const claudeTranscripts = new ClaudeTranscripts(layout.claude, (session, change) => host.publishClaude(session, change));
   const defaultsPath = layout.defaults;
   let live: Live | undefined;
   let nextMode: RunMode | undefined;

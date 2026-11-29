@@ -82,12 +82,19 @@ test("a transcript: the messages sent, Claude's messages with thinking and tools
   assert.deepEqual(banner?.type === "custom" ? banner.data : undefined, { outcome: "done", turns: 4, costUsd: 0.12, durationMs: 42000, error: undefined, denials: [] });
 });
 
-test("partials: the message being streamed grows, then the whole message replaces it; a Task's steps come as updates in order", () => {
+test("partials: the message being streamed grows by pi's deltas, then the whole message replaces it; a Task's steps come as updates in order", () => {
   const transcript = new ClaudeTranscript();
   const all = lines("transcript.jsonl");
   const seen: string[] = [];
+  const streams: unknown[] = [];
   for (const [index, line] of all.entries()) {
-    const changed = transcript.push(line);
+    const { changed, created, stream } = transcript.push(line);
+    if (index < 8) {
+      streams.push(stream ?? null);
+    } else {
+      // past the streamed message
+    }
+    assert.ok(created.every((id) => changed.includes(id)), "what a line made, it changed");
     if (index === 6) {
       assert.deepEqual(transcript.streaming, { role: "assistant", content: [{ type: "thinking", thinking: "Look at a.ts" }, { type: "text", text: "I will **fix** it" }] });
     } else if (index === 7) {
@@ -104,6 +111,24 @@ test("partials: the message being streamed grows, then the whole message replace
     }
   }
   assert.deepEqual(seen, ["0+", "2+", "2+", "3+", "3+", "3+", "3+", "3"]);
+  assert.deepEqual(streams, [
+    null,
+    null,
+    { kind: "start" },
+    { kind: "delta", delta: { type: "thinking_start", contentIndex: 0 } },
+    { kind: "delta", delta: { type: "thinking_delta", contentIndex: 0, delta: "Look at a.ts" } },
+    { kind: "delta", delta: { type: "text_start", contentIndex: 1 } },
+    { kind: "delta", delta: { type: "text_delta", contentIndex: 1, delta: "I will **fix** it" } },
+    { kind: "end" },
+  ]);
+});
+
+test("an entry updated in place is changed, not created; a new one is both", () => {
+  const transcript = new ClaudeTranscript();
+  const first = transcript.push({ type: "assistant", parent_tool_use_id: null, session_id: "s", message: { id: "m", content: [{ type: "text", text: "a" }] } } as never);
+  assert.deepEqual(first, { changed: ["a-m"], created: ["a-m"] });
+  const second = transcript.push({ type: "assistant", parent_tool_use_id: null, session_id: "s", message: { id: "m", content: [{ type: "text", text: "b" }] } } as never);
+  assert.deepEqual(second, { changed: ["a-m"], created: [] });
 });
 
 test("the recorded runs of the real Claude Code read without loss", () => {

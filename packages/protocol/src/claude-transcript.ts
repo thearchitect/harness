@@ -6,11 +6,13 @@
 // their names and get pi's generic view. Events of Claude's own subagents (parent_tool_use_id) do not
 // reach the top level: they become the steps of the Task call that started them, in its result's
 // details, updated while it runs. Partial messages (--include-partial-messages) make the message
-// being streamed.
+// being streamed, its pieces pi's deltas.
 //
-// Entries keep ids across updates: `push` says which ones changed, so a client upserts them.
+// Entries keep ids across updates: `push` says which ones changed and which are new, so a client
+// upserts them, and how the streamed message changed.
 
 import type { ClaudeOutput } from "./claude.ts";
+import { applyDelta, type Delta } from "./delta.ts";
 
 /** A pi message as transcripts carry it. */
 export type TranscriptMessage = { role: string; [key: string]: unknown };
@@ -103,6 +105,12 @@ type StreamEvent = {
 
 type Block = { type: string; [key: string]: unknown };
 
+/** How a line changed the streamed message: one began, a piece of it came, or it ended (whole now, or the run ended). */
+export type StreamChange = { kind: "start" } | { kind: "delta"; delta: Delta } | { kind: "end" };
+
+/** What a line changed: entries changed (`created`: those of them that are new) and the streamed message. */
+export type TranscriptChange = { changed: string[]; created: string[]; stream?: StreamChange };
+
 export class ClaudeTranscript {
   readonly entries: TranscriptEntry[] = [];
   /** The message being streamed (partial messages), at the top level. */
@@ -120,6 +128,9 @@ export class ClaudeTranscript {
   private inputs = 0;
   private results = 0;
 
+  /** The entries the line being pushed made. */
+  private created = new Set<string>();
+
   private upsert(entry: TranscriptEntry, changed: Set<string>): void {
     const at = this.index.get(entry.id);
     if (at !== undefined) {
@@ -127,6 +138,7 @@ export class ClaudeTranscript {
     } else {
       this.index.set(entry.id, this.entries.length);
       this.entries.push(entry);
+      this.created.add(entry.id);
     }
     changed.add(entry.id);
   }
@@ -136,9 +148,12 @@ export class ClaudeTranscript {
     return at !== undefined ? this.entries[at] : undefined;
   }
 
-  /** One line of the log (Claude's stream-json, or what harness sent it); the ids of the entries it changed. */
-  push(line: ClaudeOutput | ClaudeInputLine | StreamEvent | { type: string }): string[] {
+  /** One line of the log (Claude's stream-json, or what harness sent it): what it changed. */
+  push(line: ClaudeOutput | ClaudeInputLine | StreamEvent | { type: string }): TranscriptChange {
     const changed = new Set<string>();
+    this.created = new Set();
+    const streamingBefore = this.streaming;
+    let stream: StreamChange | undefined;
     const record = line as { type: string; [key: string]: unknown };
     switch (record.type) {
       case "harness_input": {
@@ -159,7 +174,7 @@ export class ClaudeTranscript {
         break;
       }
       case "stream_event":
-        this.stream(line as StreamEvent);
+        stream = this.stream(line as StreamEvent);
         break;
       case "assistant":
         this.assistant(line as Extract<ClaudeOutput, { type: "assistant" }>, changed);
@@ -187,7 +202,8 @@ export class ClaudeTranscript {
       default:
         break; // rate limits, control answers, newer types: no entry
     }
-    return [...changed];
+    const ended = streamingBefore !== undefined && this.streaming === undefined;
+    return { changed: [...changed], created: [...this.created], ...(ended ? { stream: { kind: "end" } } : stream !== undefined ? { stream } : {}) };
   }
 
   private notice(text: string, changed: Set<string>): void {
@@ -312,35 +328,45 @@ export class ClaudeTranscript {
     }
   }
 
-  private stream(line: StreamEvent): void {
+  /** A partial of the top-level message: the streamed message as pi's deltas build it. */
+  private stream(line: StreamEvent): StreamChange | undefined {
     const event = line.event;
     if (line.parent_tool_use_id !== null && line.parent_tool_use_id !== undefined) {
-      return; // a subagent's partials: its steps come whole
+      return undefined; // a subagent's partials: its steps come whole
     } else if (event.type === "message_start") {
       this.streaming = { role: "assistant", content: [] };
+      return { kind: "start" };
     } else if (this.streaming === undefined) {
-      return; // a partial of a message whose start this log lost
-    } else if (event.type === "content_block_start" && event.index !== undefined) {
-      const content = [...(this.streaming.content as Block[])];
-      const block = event.content_block;
-      content[event.index] =
-        block?.type === "thinking" ? { type: "thinking", thinking: "" } : block?.type === "tool_use" ? { type: "toolCall", id: block.id, name: piToolCall(String(block.name), {}).name, arguments: {} } : { type: "text", text: "" };
-      this.streaming = { ...this.streaming, content };
-    } else if (event.type === "content_block_delta" && event.index !== undefined) {
-      const content = [...(this.streaming.content as Block[])];
-      const block = content[event.index] ?? { type: "text", text: "" };
-      const delta = event.delta;
-      content[event.index] =
-        delta?.type === "thinking_delta"
-          ? { ...block, thinking: `${String(block.thinking ?? "")}${delta.thinking ?? ""}` }
-          : delta?.type === "text_delta"
-            ? { ...block, text: `${String(block.text ?? "")}${delta.text ?? ""}` }
-            : block;
-      this.streaming = { ...this.streaming, content };
-    } else if (event.type === "message_stop") {
-      // the assistant message comes whole next
+      return undefined; // a partial of a message whose start this log lost
     } else {
-      // block ends, usage: nothing to draw
+      const delta = streamDelta(event);
+      if (delta !== undefined) {
+        this.streaming = applyDelta(this.streaming, delta);
+        return { kind: "delta", delta };
+      } else {
+        return undefined; // block ends, the message's stop, usage: nothing to draw (the message comes whole next)
+      }
     }
+  }
+}
+
+/** Claude's partial as pi's delta: a block's start, a piece of text or thinking; tool input streams no arguments (they come whole). */
+function streamDelta(event: StreamEvent["event"]): Delta | undefined {
+  const contentIndex = event.index;
+  if (contentIndex === undefined) {
+    return undefined;
+  } else if (event.type === "content_block_start") {
+    const block = event.content_block;
+    return block?.type === "thinking"
+      ? { type: "thinking_start", contentIndex }
+      : block?.type === "tool_use"
+        ? { type: "toolcall_start", contentIndex, id: block.id, toolName: piToolCall(String(block.name), {}).name }
+        : { type: "text_start", contentIndex };
+  } else if (event.type === "content_block_delta" && event.delta?.type === "thinking_delta") {
+    return { type: "thinking_delta", contentIndex, delta: event.delta.thinking ?? "" };
+  } else if (event.type === "content_block_delta" && event.delta?.type === "text_delta") {
+    return { type: "text_delta", contentIndex, delta: event.delta.text ?? "" };
+  } else {
+    return undefined;
   }
 }

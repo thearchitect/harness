@@ -8,6 +8,13 @@ import type { InteractionCloseReason, InteractionRequest } from "./interactions.
 import type { HarnessState, RunMode, Variant } from "./state.ts";
 import type { ProtocolError } from "./errors.ts";
 import type { LogRecord } from "./log.ts";
+import type { Delta } from "./delta.ts";
+
+/**
+ * How a `claude` subagent's transcript changed: entries new or updated (by id); `streaming` a new
+ * streamed message (null: none any more), `delta` the next piece of it; neither: as it was.
+ */
+export type SubagentEntriesChange = { entries: unknown[]; streaming?: unknown; delta?: Delta };
 
 /** A pi RPC command, response, session event or extension_ui record. */
 export type PiRecord = { type: string; id?: string; [field: string]: unknown };
@@ -155,8 +162,8 @@ export type HapEvent =
   | { type: "harness_hello"; protocol: number; harness: string; session: SessionView }
   | HapResponse
   | { type: "harness_state"; state: HarnessState }
-  /** A `claude` subagent's transcript changed: entries new or updated (by id), the message being streamed (null: none). */
-  | { type: "harness_subagent_entries"; session: string; entries: unknown[]; streaming: unknown }
+  /** A `claude` subagent's transcript changed. */
+  | ({ type: "harness_subagent_entries"; session: string } & SubagentEntriesChange)
   | { type: "harness_session"; session: SessionView }
   | { type: "harness_interaction_request"; request: InteractionRequest }
   | { type: "harness_interaction_closed"; interactionId: string; reason: InteractionCloseReason }

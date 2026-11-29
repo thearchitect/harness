@@ -292,8 +292,14 @@ export const HAP_EVENT_SCHEMAS = {
   harness_component_render: Obj({ type: Type.Literal("harness_component_render"), componentId: Str(), lines: Type.Array(Str(), { description: "ANSI lines" }) }, "A bridged component's new lines."),
   harness_component_close: Obj({ type: Type.Literal("harness_component_close"), componentId: Str() }, "A bridged component closed."),
   harness_subagent_entries: Obj(
-    { type: Type.Literal("harness_subagent_entries"), session: Str(), entries: Type.Array(Any("A pi entry")), streaming: Any("The message being streamed, or null") },
-    "A claude subagent's transcript changed: entries new or updated by id.",
+    {
+      type: Type.Literal("harness_subagent_entries"),
+      session: Str(),
+      entries: Type.Array(Any("A pi entry")),
+      streaming: Opt(Any("A new message being streamed (an empty assistant message), or null: none any more; absent: as it was")),
+      delta: Opt(Any("The next piece of the message being streamed (pi's delta: text_start, text_delta, thinking_start, thinking_delta, toolcall_start)")),
+    },
+    "A claude subagent's transcript changed: entries new or updated by id, and its streamed message.",
   ),
 } as const;
 

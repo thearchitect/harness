@@ -99,6 +99,8 @@ class BlockStore {
   items: TranscriptItem[] = [];
   /** Tool rows waiting for their results, by call id. */
   readonly tools = new Map<string, { block: Block; component: ToolExecutionComponent }>();
+  /** The block of each tool call, by call id: a result replaced in place draws its call again. */
+  readonly calls = new Map<string, Block>();
   /** The message streaming now and its tool calls, drawn after the items. */
   live: Block | undefined;
   /** The transcript's lines at `width` (the live block's last), and where each block starts in them. */
@@ -346,8 +348,15 @@ export class TranscriptView implements Component {
     } else {
       const items = store.model.items;
       const known = store.items;
-      const appended = known.length <= items.length && known.every((item, index) => items[index] === item);
-      const prepended = !appended && known.length <= items.length && known.every((item, index) => items[items.length - known.length + index] === item);
+      // by key: an item replaced in place (a claude transcript's entry updated) keeps its place
+      const appended = known.length <= items.length && known.every((item, index) => items[index]?.key === item.key);
+      const prepended = !appended && known.length <= items.length && known.every((item, index) => items[items.length - known.length + index]?.key === item.key);
+      const offset = appended ? 0 : items.length - known.length;
+      if (appended || prepended) {
+        known.forEach((item, index) => (items[offset + index] !== item ? this.replaceBlock(store, offset + index, items[offset + index] as TranscriptItem) : undefined));
+      } else {
+        // another set of items: below
+      }
       if (appended) {
         // the new blocks go at the end, before the live block's lines; nothing else moves
         const laidOut = store.width !== 0 && store.starts.length === store.blocks.length;
@@ -378,11 +387,13 @@ export class TranscriptView implements Component {
         store.blocks = [];
         store.byKey.clear();
         store.tools.clear();
+        store.calls.clear();
         for (const item of items) {
           const block = kept.get(item);
           if (block !== undefined) {
             store.blocks.push(block);
             store.byKey.set(item.key, block);
+            this.noteCalls(store, block);
           } else {
             this.addBlock(store, item, store.blocks.length);
           }
@@ -414,10 +425,64 @@ export class TranscriptView implements Component {
     const appending = at === store.blocks.length;
     store.blocks.splice(at, 0, block);
     store.byKey.set(item.key, block);
+    this.noteCalls(store, block);
     if (!appending) {
       store.width = 0; // inserted before others: laid out again at the next draw
     } else {
       // the caller places an appended block
+    }
+  }
+
+  /** The calls of an assistant message's block, so their results find it. */
+  private noteCalls(store: BlockStore, block: Block): void {
+    const item = block.item;
+    if (item?.kind === "message" && item.message.role === "assistant") {
+      for (const call of (item.message.content as ToolCall[] | undefined) ?? []) {
+        if (call.type === "toolCall") {
+          store.calls.set(call.id, block);
+        } else {
+          // text and thinking
+        }
+      }
+    } else {
+      // no calls
+    }
+  }
+
+  /**
+   * An item replaced in place (same key, another object): its block is made again where it is, its
+   * height kept until it is drawn; a tool result's call is drawn again with it.
+   */
+  private replaceBlock(store: BlockStore, at: number, item: TranscriptItem): void {
+    const block = store.blocks[at];
+    if (block === undefined) {
+      throw new Error(`no block at ${at} for ${item.key}`);
+    } else {
+      const redraw = (target: Block): void => {
+        for (const [callId, waiting] of store.tools) {
+          if (waiting.block === target) {
+            store.tools.delete(callId); // its component goes: made again with the block
+          } else {
+            // another block's call
+          }
+        }
+        target.components = undefined;
+        target.lines = undefined;
+        this.made.delete(target);
+      };
+      block.item = item;
+      this.noteCalls(store, block);
+      redraw(block);
+      if (item.kind === "message" && item.message.role === "toolResult") {
+        const call = store.calls.get(String(item.message.toolCallId));
+        if (call !== undefined) {
+          redraw(call);
+        } else {
+          // its call is not loaded
+        }
+      } else {
+        // an item of its own
+      }
     }
   }
 

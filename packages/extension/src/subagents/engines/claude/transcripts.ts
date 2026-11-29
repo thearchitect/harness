@@ -1,14 +1,16 @@
 // The transcripts of the session's `claude` subagents: every line Claude writes and every message
 // harness sends it, as they come, into ~/.harness/hub/claude/<session>.jsonl (Claude's documented
-// stream-json, not its internal files) and into the session's live ClaudeTranscript, whose changed
-// entries go to the clients. A transcript not live (a client opened it after a restart) is read
-// back from its log.
+// stream-json, not its internal files; its partial messages are not kept: they are whole in the
+// next line) and into the session's live ClaudeTranscript, whose changed entries and streamed
+// message's pieces go to the clients. A transcript not live (a client opened it after a restart) is
+// read back from its log.
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ClaudeTranscript, type ClaudeInputLine, type TranscriptEntry, type TranscriptMessage } from "#protocol/claude-transcript.ts";
+import { ClaudeTranscript, type ClaudeInputLine, type TranscriptEntry } from "#protocol/claude-transcript.ts";
+import type { SubagentEntriesChange } from "#protocol/hap.ts";
 
-export type TranscriptPublisher = (session: string, entries: TranscriptEntry[], streaming: TranscriptMessage | null) => void;
+export type TranscriptPublisher = (session: string, change: SubagentEntriesChange) => void;
 
 export class ClaudeTranscripts {
   private readonly dir: string;
@@ -53,13 +55,30 @@ export class ClaudeTranscripts {
   record(session: string, line: { type: string } | ClaudeInputLine, raw?: string): void {
     // what the log has so far first (a continued subagent's earlier runs), then this line
     const transcript = this.get(session);
-    mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    appendFileSync(this.log(session), `${raw ?? JSON.stringify(line)}\n`, { mode: 0o600 });
-    const streamingBefore = transcript.streaming;
-    const changed = transcript.push(line);
-    const entries = changed.map((id) => transcript.entry(id)).filter((entry): entry is TranscriptEntry => entry !== undefined);
-    if (entries.length > 0 || transcript.streaming !== streamingBefore) {
-      this.publish(session, entries, transcript.streaming ?? null);
+    if (line.type !== "stream_event") {
+      mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+      appendFileSync(this.log(session), `${raw ?? JSON.stringify(line)}\n`, { mode: 0o600 });
+    } else {
+      // a piece of a message that comes whole next: shown, not kept
+    }
+    const change = transcript.push(line);
+    const entries = change.changed.map((id) => transcript.entry(id)).filter((entry): entry is TranscriptEntry => entry !== undefined);
+    const stream = ((): Pick<SubagentEntriesChange, "streaming" | "delta"> => {
+      switch (change.stream?.kind) {
+        case undefined:
+          return {};
+        case "start":
+          return { streaming: transcript.streaming ?? null };
+        case "delta":
+          return { delta: change.stream.delta };
+        case "end":
+          return { streaming: null };
+        default:
+          throw new Error(`unknown stream change: ${JSON.stringify(change.stream satisfies never)}`);
+      }
+    })();
+    if (entries.length > 0 || change.stream !== undefined) {
+      this.publish(session, { entries, ...stream });
     } else {
       // nothing a client draws changed
     }

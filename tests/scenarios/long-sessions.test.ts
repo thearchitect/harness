@@ -95,6 +95,19 @@ test("long sessions: loaded ahead whole, a frame draws what is in sight, the fir
   await tui.press("\x06");
   await tui.type("gamma question 0");
   await tui.waitForText((screen) => screen.includes("gamma question 0") && screen.includes("gamma answer 0:"));
+
+  // an item in sight changed in place (a claude transcript's entry) draws its own block, not the session
+  {
+    const tab = tui.workbench.activeTab();
+    const model = tab?.agent !== undefined ? tui.client.full.get(agentKey(node, tab.agent.id)) : undefined;
+    const answer = model?.items.find((item) => item.kind === "message" && JSON.stringify(item.message.content).includes("gamma answer 0:"));
+    assert.ok(model !== undefined && answer?.kind === "message");
+    await tui.settle();
+    const before = tui.app.blockDraws;
+    model.upsert([{ type: "message", id: answer.key, message: { ...answer.message, content: [{ type: "text", text: "changed in place" }] } }], {});
+    await tui.waitForText((screen) => screen.includes("changed in place") && screen.includes("gamma question 0"));
+    assert.ok(tui.app.blockDraws - before <= 1, `a change in place drew ${tui.app.blockDraws - before} blocks`);
+  }
   await tui.press("\x1b");
 
   // the listed session opens at once from what was read; its agent carries on with the same items

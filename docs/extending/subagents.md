@@ -79,7 +79,9 @@ an invitation.
   (Ctrl+E) every step; its row among the session's tasks opens that call. The stream and the
   messages harness sent are kept in `~/.harness/hub/claude/<session>.jsonl`, so the transcript is there
   after a restart; the HAP requests `harness_subagent_snapshot` and `harness_subagent_entries_before`
-  read it, `harness_subagent_entries` carries its changes to the clients attached to the session.
+  read it, `harness_subagent_entries` carries its changes to the clients attached to the session:
+  the entries new or changed, and the message being written as pi's deltas (its partials are not
+  kept in the log: the whole message is its next line).
 
 ## Calls
 

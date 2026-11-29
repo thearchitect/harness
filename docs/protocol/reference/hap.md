@@ -368,11 +368,12 @@ A bridged component closed.
 
 ### `harness_subagent_entries`
 
-A claude subagent's transcript changed: entries new or updated by id.
+A claude subagent's transcript changed: entries new or updated by id, and its streamed message.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"harness_subagent_entries"` | yes |  |
 | `session` | string | yes |  |
 | `entries` | any[] | yes |  |
-| `streaming` | any | yes | The message being streamed, or null |
+| `streaming` | any |  | A new message being streamed (an empty assistant message), or null: none any more; absent: as it was |
+| `delta` | any |  | The next piece of the message being streamed (pi's delta: text_start, text_delta, thinking_start, thinking_delta, toolcall_start) |

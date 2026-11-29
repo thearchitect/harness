@@ -5,8 +5,8 @@
 
 import type { BridgedComponent, HapRecord, SessionView, SnapshotData } from "#protocol/hap.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
+import { applyDelta, type Delta } from "#protocol/delta.ts";
 import { initialHarnessState, type HarnessState } from "#protocol/state.ts";
-import { parse as parsePartialJson } from "partial-json";
 
 /** A pi message as the stream carries it (pi-ai's message shapes). */
 export type Message = { role: string; [key: string]: unknown };
@@ -65,8 +65,13 @@ export class AgentModel {
   items: TranscriptItem[] = [];
   /** The session's items alone. */
   private base: TranscriptItem[] = [];
-  /** This client's own items, each after the session's item that was last when it came (none: first). */
-  private readonly local: { after: string | undefined; item: TranscriptItem & { kind: "local" } }[] = [];
+  /** This client's own items, by the session's item that was last when they came (undefined: none was). */
+  private readonly local = new Map<string | undefined, (TranscriptItem & { kind: "local" })[]>();
+  /** Where each of the session's items is, in `base` and in `items`, by key. */
+  private readonly basePlace = new Map<string, number>();
+  private readonly itemPlace = new Map<string, number>();
+  /** The transcript's tool results by their call. */
+  private readonly results = new Map<string, Message>();
   /** Cursor for older entries (harness_entries_before); undefined at the beginning. */
   cursor: string | undefined;
   streaming: Message | undefined;
@@ -106,31 +111,70 @@ export class AgentModel {
     return this.session?.activity === "running";
   }
 
+  /** The transcript made anew from the session's items (a snapshot, a page, a reload) and this client's own. */
   private setItems(base: TranscriptItem[]): void {
     this.base = base;
-    if (this.local.length === 0) {
-      this.items = base;
-    } else {
-      const keys = new Set(base.map((item) => item.key));
-      const placed = this.local.filter((local) => local.after === undefined || !keys.has(local.after)).map((local) => local.item);
-      const items: TranscriptItem[] = [...placed];
-      for (const item of base) {
-        items.push(item, ...this.local.filter((local) => local.after === item.key).map((local) => local.item));
+    this.basePlace.clear();
+    this.itemPlace.clear();
+    this.results.clear();
+    base.forEach((item, index) => this.basePlace.set(item.key, index));
+    const unplaced = [...this.local].filter(([after]) => after === undefined || !this.basePlace.has(after)).flatMap(([, items]) => items);
+    const items: TranscriptItem[] = [...unplaced];
+    for (const item of base) {
+      this.itemPlace.set(item.key, items.length);
+      this.noteResult(item);
+      items.push(item, ...(this.local.get(item.key) ?? []));
+    }
+    this.items = items;
+  }
+
+  /**
+   * Session items new (at the end) or changed (in their place, by key): one copy of the transcript
+   * for all of them; this client's own items stay where they are.
+   */
+  private upsertItems(changed: TranscriptItem[]): void {
+    if (changed.length > 0) {
+      const base = [...this.base];
+      const items = [...this.items];
+      for (const item of changed) {
+        const at = this.basePlace.get(item.key);
+        const shownAt = this.itemPlace.get(item.key);
+        if (at !== undefined && shownAt !== undefined) {
+          base[at] = item;
+          items[shownAt] = item;
+        } else {
+          this.basePlace.set(item.key, base.length);
+          this.itemPlace.set(item.key, items.length);
+          base.push(item);
+          items.push(item);
+        }
+        this.noteResult(item);
       }
+      this.base = base;
       this.items = items;
+    } else {
+      // nothing changed
+    }
+  }
+
+  private noteResult(item: TranscriptItem): void {
+    if (item.kind === "message" && item.message.role === "toolResult") {
+      this.results.set(String(item.message.toolCallId), item.message);
+    } else {
+      // not a tool result
     }
   }
 
   /** Items of this client's own (not the session's: nobody else sees them, they are not kept), after the last item now. */
   addLocal(items: (TranscriptItem & { kind: "local" })[]): void {
     const after = this.base.at(-1)?.key;
-    this.local.push(...items.map((item) => ({ after, item })));
+    this.local.set(after, [...(this.local.get(after) ?? []), ...items]);
     this.setItems(this.base);
     this.changed();
   }
 
   hasLocal(): boolean {
-    return this.local.length > 0;
+    return this.local.size > 0;
   }
 
   /** A stored session read before its agent started becomes the agent's model. */
@@ -182,19 +226,19 @@ export class AgentModel {
     this.changed();
   }
 
-  /** Entries new or updated (by id) of a `claude` subagent's transcript, and the message being streamed now. */
-  upsert(entries: unknown[], streaming: unknown): void {
-    let items = this.base;
-    for (const item of (entries as Entry[]).map(itemOfEntry)) {
-      if (item === undefined) {
-        // not drawn
-      } else {
-        const at = items.findIndex((candidate) => candidate.key === item.key);
-        items = at >= 0 ? items.map((candidate, index) => (index === at ? item : candidate)) : [...items, item];
-      }
+  /**
+   * Entries new or updated (by id) of a `claude` subagent's transcript, and its streamed message:
+   * `streaming` a new one (null: none any more), `delta` the next piece of it; neither: as it was.
+   */
+  upsert(entries: unknown[], stream: { streaming?: unknown; delta?: Delta }): void {
+    this.upsertItems((entries as Entry[]).map(itemOfEntry).filter((item): item is TranscriptItem => item !== undefined));
+    if (stream.streaming !== undefined) {
+      this.streaming = (stream.streaming ?? undefined) as Message | undefined;
+    } else if (stream.delta !== undefined && this.streaming !== undefined) {
+      this.streaming = applyDelta(this.streaming, stream.delta);
+    } else {
+      // the streamed message as it was
     }
-    this.setItems(items);
-    this.streaming = (streaming ?? undefined) as Message | undefined;
     this.changed();
   }
 
@@ -234,7 +278,7 @@ export class AgentModel {
           // hidden context (the mode selector): not drawn
         } else {
           this.liveCounter += 1;
-          this.setItems([...this.base, { kind: "message", key: `live-${this.liveCounter}`, message }]);
+          this.upsertItems([{ kind: "message", key: `live-${this.liveCounter}`, message }]);
         }
         break;
       }
@@ -261,7 +305,7 @@ export class AgentModel {
         } else {
           const item = itemOfEntry(entry);
           if (item !== undefined) {
-            this.setItems([...this.base, item]);
+            this.upsertItems([item]);
           } else {
             // not drawn
           }
@@ -278,7 +322,7 @@ export class AgentModel {
       case "harness_subagent_entries": {
         const transcript = this.claude.get(String(r.session));
         if (transcript !== undefined) {
-          transcript.upsert(r.entries as unknown[], r.streaming);
+          transcript.upsert(r.entries as unknown[], { streaming: r.streaming, delta: r.delta as Delta | undefined });
           const subagent = this.state.subagents.find((candidate) => candidate.session === r.session);
           transcript.claudeInfo = { ...(subagent?.model !== undefined ? { model: subagent.model } : {}), costUsd: subagent?.costUsd ?? 0 };
         } else {
@@ -362,63 +406,6 @@ export class AgentModel {
 
   /** The tool call's result message in the transcript, if it has one. */
   toolResult(toolCallId: string): Message | undefined {
-    for (let index = this.items.length - 1; index >= 0; index--) {
-      const item = this.items[index];
-      if (item?.kind === "message" && item.message.role === "toolResult" && item.message.toolCallId === toolCallId) {
-        return item.message;
-      } else {
-        // keep looking
-      }
-    }
-    return undefined;
-  }
-}
-
-type Delta = { type: string; contentIndex?: number; delta?: string; id?: string; toolName?: string };
-
-/** A tool call's arguments from the JSON written so far; the last ones that parsed while it cannot be read yet. */
-function partialArguments(partialJson: string, before: unknown): unknown {
-  try {
-    const parsed: unknown = parsePartialJson(partialJson);
-    return parsed !== null && typeof parsed === "object" ? parsed : (before ?? {});
-  } catch {
-    return before ?? {}; // not readable yet (a key half written): the arguments as they were
-  }
-}
-
-/** Applies one streaming delta (pi's JSON form) to a copy of the streamed assistant message. */
-function applyDelta(message: Message, delta: Delta | undefined): Message {
-  if (delta === undefined || delta.contentIndex === undefined) {
-    return message;
-  } else {
-    const content = [...((message.content as { type: string; [key: string]: unknown }[] | undefined) ?? [])];
-    const index = delta.contentIndex;
-    const block = content[index];
-    switch (delta.type) {
-      case "text_start":
-        content[index] = { type: "text", text: "" };
-        break;
-      case "text_delta":
-        content[index] = { ...(block ?? { type: "text" }), text: `${String(block?.text ?? "")}${delta.delta ?? ""}` };
-        break;
-      case "thinking_start":
-        content[index] = { type: "thinking", thinking: "" };
-        break;
-      case "thinking_delta":
-        content[index] = { ...(block ?? { type: "thinking" }), thinking: `${String(block?.thinking ?? "")}${delta.delta ?? ""}` };
-        break;
-      case "toolcall_start":
-        content[index] = { type: "toolCall", id: delta.id, name: delta.toolName, arguments: {}, partialJson: "" };
-        break;
-      case "toolcall_delta": {
-        // the arguments so far, as the model writes them (pi-ai reads partial JSON the same way): a call shows them while it is written
-        const partialJson = `${String(block?.partialJson ?? "")}${delta.delta ?? ""}`;
-        content[index] = { ...(block ?? { type: "toolCall" }), partialJson, arguments: partialArguments(partialJson, block?.arguments) };
-        break;
-      }
-      default:
-        break; // ends of blocks: the message_end carries the final form
-    }
-    return { ...message, content };
+    return this.results.get(toolCallId);
   }
 }
