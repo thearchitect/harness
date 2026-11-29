@@ -21,6 +21,7 @@ import { HapServer } from "./hap-server.ts";
 import { InteractionHub } from "./interactions.ts";
 import { bundleLayout, dataDir } from "./paths.ts";
 import { createHarnessRuntime } from "./runtime.ts";
+import { mcDefaults, mcPaths } from "#extension/magic-context/config.ts";
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
@@ -82,6 +83,13 @@ async function main(): Promise<void> {
     children,
     subagent: values.subagent !== undefined ? (JSON.parse(values.subagent) as SubagentLaunch) : undefined,
   });
+
+  // magic-context reads its configuration as the runtime loads it: harness's defaults are there before
+  try {
+    mcDefaults(mcPaths(cwd));
+  } catch (error) {
+    log.warn("magic_context_defaults", errorFields(error));
+  }
 
   const bundle = bundleLayout();
   const runtime = await createHarnessRuntime({

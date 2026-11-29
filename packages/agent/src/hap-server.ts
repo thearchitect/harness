@@ -22,6 +22,7 @@ import { branchPage } from "#protocol/entries.ts";
 import type { Logger } from "#protocol/log.ts";
 import { logSessionEvent } from "./agent-log.ts";
 import { inventory } from "./inventory.ts";
+import { mcPaths, mcSet, mcView } from "#extension/magic-context/config.ts";
 
 /** Entries of a claude subagent's transcript a snapshot or a page carries. */
 const CLAUDE_PAGE = 200;
@@ -386,6 +387,10 @@ export class HapServer {
         return this.controller.subagentProfiles();
       case "harness_inventory":
         return inventory(this.session, this.controller);
+      case "harness_mc_get":
+        return mcView(mcPaths(this.session.sessionManager.getCwd()));
+      case "harness_mc_set":
+        return mcSet(mcPaths(this.session.sessionManager.getCwd()), request.setting);
       case "harness_complete":
         return { items: await complete(this.session.sessionManager.getCwd(), request.prefix) };
       case "harness_component_input":

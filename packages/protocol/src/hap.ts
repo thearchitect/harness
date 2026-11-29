@@ -48,6 +48,10 @@ export type HapRequest =
   | { type: "harness_subagents"; id: string }
   /** What this session loaded and where from, and its commands → Inventory. */
   | { type: "harness_inventory"; id: string }
+  /** magic-context's settings of the panel, each with whose it is → MagicContextView. */
+  | { type: "harness_mc_get"; id: string }
+  /** One of them into the user's magic-context.jsonc → MagicContextView. */
+  | { type: "harness_mc_set"; id: string; setting: MagicContextSetting }
   /** Providers one can log in to on the agent's machine → { providers: LoginProvider[] }. */
   | { type: "harness_login_providers"; id: string }
   /** Logs in on the agent's machine; its steps are interactions; answers when done → {}. */
@@ -60,6 +64,18 @@ export type HapRequest =
 export type InventorySource = { kind: "harness" | "user" | "project" } | { kind: "package"; source: string; name: string };
 
 export type InventoryKind = "extension" | "package" | "skill" | "prompt" | "theme" | "mcp" | "subagent" | "context" | "system" | "settings";
+
+/** Whose a magic-context setting is: the user's file, the project's (it wins), or magic-context's own default. */
+export type MagicContextSource = "user" | "project" | "default";
+
+/** magic-context's settings the panel shows: the historian's model, memory (with its dreamer), the dreamer's model. */
+export type MagicContextView = {
+  historian: { model: string | undefined; source: MagicContextSource };
+  memory: { on: boolean; source: MagicContextSource };
+  dreamer: { model: string | undefined; source: MagicContextSource };
+};
+
+export type MagicContextSetting = { key: "historian"; model: string } | { key: "memory"; on: boolean } | { key: "dreamer"; model: string };
 
 /** What a session loaded (its resources, each with where it came from), its commands, what failed to load. */
 export type Inventory = {
@@ -95,6 +111,8 @@ export const HAP_REQUEST_TYPES: readonly HapRequestType[] = [
   "harness_report",
   "harness_subagents",
   "harness_inventory",
+  "harness_mc_get",
+  "harness_mc_set",
   "harness_login_providers",
   "harness_login",
   "harness_logout",

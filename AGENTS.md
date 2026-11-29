@@ -83,7 +83,10 @@ dependency goes into `nix/npm/package.json` and its regenerated lock.
 - pi is the library: its runtime, sessions, models, extension API, package
   manager and TUI components are used where they fit, as they are; harness is
   not pi — its own names (the library's `piConfig`), directories, settings,
-  keys and documents, no pi CLI, no project trust. A deviation from the
+  keys and documents, no project trust; no pi CLI for the user (no passthrough
+  commands, no `pi` on PATH) — the library's own CLI script runs only as a
+  child of its extensions (magic-context's historian, dreamer, recomp), found
+  through the library's package, never through PATH. A deviation from the
   library's semantics is written down in the plan's deviations.
 - Every control works by keyboard, click and hover; key releases never act.
 - Keys: ↑↓ move between rows and leave a field, ← goes back outside a field,

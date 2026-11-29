@@ -242,6 +242,12 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
     "Moves the session to another point of its tree (pi's /tree); clients reload the transcript. → { editorText?, cancelled }",
   ),
   harness_logout: Request("harness_logout", { provider: Str() }, "Removes a provider's stored login on the agent's machine. → {}"),
+  harness_mc_get: Request("harness_mc_get", {}, "magic-context's settings of the panel: the historian's model, memory (with its dreamer), the dreamer's model, each with whose it is (user, project, default). → { historian, memory, dreamer }"),
+  harness_mc_set: Request(
+    "harness_mc_set",
+    { setting: Any("{ key: historian, model } | { key: memory, on } | { key: dreamer, model }") },
+    "One of them into the user's magic-context.jsonc, its comments kept; memory turns its dreamer and its search with it. A setting the project's file has, or the dreamer's with memory off, is refused. → { historian, memory, dreamer }",
+  ),
   harness_inventory: Request("harness_inventory", {}, "What this session loaded (extensions, packages, skills, prompts, themes, MCP servers, subagent profiles, context files, the project's SYSTEM.md and settings), each with where it comes from (harness, user, project, a package), its commands, and what failed to load. → { resources, commands, problems }"),
   harness_subagents: Request("harness_subagents", {}, "The subagent profiles this session may call, with their resolved models, and the profiles left out. → { profiles, problems }"),
 };

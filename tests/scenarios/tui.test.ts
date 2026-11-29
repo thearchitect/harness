@@ -236,6 +236,12 @@ export const scenario = defineScenario({
         assert.equal(tui.screen().agent?.state.madness, true);
         await tui.press(" ");
         await tui.waitForText((screen) => !screen.includes("●━━  on"));
+        // MAGIC CONTEXT: every row there; the dreamer's waits for memory, dim, and Enter on it does nothing
+        await tui.waitForText((screen) => screen.includes("MAGIC CONTEXT") && screen.includes("historian") && screen.includes("memory") && screen.includes("dreamer"));
+        const dreamer = tui.workbench.panel().flatMap((section) => section.items).find((item) => item.id === "mc.dreamer");
+        assert.ok(dreamer?.kind === "value" && dreamer.disabled === true);
+        assert.equal(await tui.workbench.applyPanel("mc.dreamer"), true);
+        assert.deepEqual(tui.screen().zones.overlays, ["panel"]);
         await tui.press("\x1b");
         assert.deepEqual(tui.screen().zones.overlays, []);
       },

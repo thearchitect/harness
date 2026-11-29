@@ -266,6 +266,16 @@ export const scenario = defineScenario({
         await panel.getByText("MODE", { exact: true }).waitFor();
         await panel.getByText("HARNESS", { exact: true }).waitFor();
         await panel.getByText("━━○ off").first().waitFor();
+        // MAGIC CONTEXT: every row there; a click on the dreamer's (it waits for memory) does nothing
+        await panel.getByText("MAGIC CONTEXT", { exact: true }).waitFor();
+        await panel.getByRole("button", { name: "historian" }).waitFor();
+        await panel.getByRole("button", { name: "dreamer" }).click();
+        assert.notEqual((await web.screen()).input, "picker");
+        await panel.waitFor();
+        await web.page.keyboard.press("Escape");
+        await panel.waitFor({ state: "detached" });
+        await web.page.keyboard.press("Control+Backslash");
+        await panel.getByText("MODE", { exact: true }).waitFor();
         // the first row (madness) has the focus
         await web.page.keyboard.press("Space");
         await panel.getByText("●━━  on").waitFor();

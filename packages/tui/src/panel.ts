@@ -206,13 +206,18 @@ export class HarnessPanel implements Component, Focusable {
   private itemLine(item: PanelItem, selected: boolean, width: number): string {
     const theme = this.options.theme();
     const contentWidth = Math.max(0, width - ROW_INDENT - 1);
+    // a row that cannot change now is dim, all of it, and says whose it is where that is why
+    const disabled = (item.kind === "toggle" || item.kind === "value") && item.disabled === true;
+    const note = (item.kind === "toggle" || item.kind === "value") && item.note !== undefined ? ` ${item.note}` : "";
     let value: string;
     switch (item.kind) {
-      case "toggle":
-        value = item.on ? theme.fg(item.tone, "●━━  on") : theme.fg("dim", "━━○ off");
+      case "toggle": {
+        const shown = item.on ? "●━━  on" : "━━○ off";
+        value = disabled ? theme.fg("dim", `${shown}${note}`) : `${item.on ? theme.fg(item.tone, shown) : theme.fg("dim", shown)}${theme.fg("dim", note)}`;
         break;
+      }
       case "value":
-        value = theme.fg("muted", item.value);
+        value = disabled ? theme.fg("dim", `${item.value}${note}`) : `${theme.fg("muted", item.value)}${theme.fg("dim", note)}`;
         break;
       case "text": {
         // the field: the rest of the row after the label; the terminal's cursor in it while selected
@@ -233,7 +238,7 @@ export class HarnessPanel implements Component, Focusable {
       default:
         throw new Error(`unknown panel item: ${JSON.stringify(item satisfies never)}`);
     }
-    const label = selected ? theme.fg("accent", item.label) : item.label;
+    const label = selected ? theme.fg(disabled ? "muted" : "accent", item.label) : disabled ? theme.fg("dim", item.label) : item.label;
     const gap = contentWidth - visibleWidth(item.label) - visibleWidth(value);
     const content = gap >= 1 ? `${label}${" ".repeat(gap)}${value}` : cut(label, contentWidth);
     return this.frame(content, width, selected);

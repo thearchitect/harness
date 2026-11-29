@@ -218,10 +218,29 @@ export function ItemsStrip({ items, selected, onSelect, onMenu }: { items: Item[
 /** A panel row's value on the right: a toggle's switch, a value, an action's hint. */
 function PanelValue({ item }: { item: PanelItem }) {
   switch (item.kind) {
-    case "toggle":
-      return item.on ? <T color={item.tone}>●━━  on</T> : <T color="dim">━━○ off</T>;
-    case "value":
-      return <T color="muted">{item.value}</T>;
+    case "toggle": {
+      const note = item.note !== undefined ? ` ${item.note}` : "";
+      const shown = item.on ? "●━━  on" : "━━○ off";
+      return item.disabled === true ? (
+        <T color="dim">{`${shown}${note}`}</T>
+      ) : (
+        <T color={item.on ? item.tone : "dim"}>
+          {shown}
+          <T color="dim">{note}</T>
+        </T>
+      );
+    }
+    case "value": {
+      const note = item.note !== undefined ? ` ${item.note}` : "";
+      return item.disabled === true ? (
+        <T color="dim">{`${item.value}${note}`}</T>
+      ) : (
+        <T color="muted">
+          {item.value}
+          <T color="dim">{note}</T>
+        </T>
+      );
+    }
     case "text":
       return <T color="muted">{item.value !== "" ? item.value : item.placeholder}</T>;
     case "action":
@@ -289,7 +308,7 @@ function Panel({ workbench }: { workbench: Workbench }) {
                 <PanelField key={item.id} item={item} workbench={workbench} />
               ) : (
                 <ListRow key={item.id} label={item.label} onPress={() => apply(item.id)}>
-                  <T lines={1} style={{ flexShrink: 1 }}>
+                  <T lines={1} color={(item.kind === "toggle" || item.kind === "value") && item.disabled === true ? "dim" : undefined} style={{ flexShrink: 1 }}>
                     {item.label}
                   </T>
                   <View style={{ marginLeft: "auto" as never, paddingLeft: 8 }}>

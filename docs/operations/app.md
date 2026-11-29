@@ -83,9 +83,17 @@ The same in the TUI and the app:
 - `Ctrl+\` opens the harness panel on the right: MODE (madness, simple — switches that keep the
   panel open; new sessions start with the last choice), SESSION (its name — a field that takes
   typing as soon as it is selected and names the session as you type, no Enter; the implementer —
-  `self` or a subagent profile in turn, for this session only) and HARNESS (update, dependencies,
-  subagents, logs, restart hub — actions that close it). `↑`/`↓`, `Space`/`Enter` apply, `Esc` or
-  `Ctrl+\` close (a name being typed applies); a click applies a row.
+  `self` or a subagent profile in turn, for this session only), MAGIC CONTEXT and HARNESS (update,
+  dependencies, subagents, logs, restart hub — actions that close it). `↑`/`↓`, `Space`/`Enter`
+  apply, `Esc` or `Ctrl+\` close (a name being typed applies); a click applies a row. A row that
+  cannot change now is never hidden: it is dim and its keys and clicks do nothing.
+- MAGIC CONTEXT sets magic-context in `~/.config/cortexkit/magic-context.jsonc` on the session's
+  hub (its own file, shared with pi and OpenCode on that machine; its comments are kept):
+  `historian` — the model that summarizes old history (from the models' list, at once); `memory` —
+  the project memory together with the dreamer that keeps it, off unless turned on, for sessions
+  started or restarted after; `dreamer` — its model (the historian's when memory is turned on
+  without one), only with memory on. A setting the project's `.cortexkit/magic-context.jsonc` has
+  is the project's: marked `project` and dim. A project's file with memory on gets its dreamer on.
 - Lists in the editor's place (`Ctrl/Alt+L` models, sessions, `/tree`, `/settings`) name each key in
   their hint line; the model list has Favorites (pi's `enabledModels`) and All, `Tab` switches.
 - A window shows a session (its transcript and the message field) or the choice of a new session's

@@ -4,7 +4,7 @@
 // all the user's UIs; which tab is active and which item is selected are this client's own.
 
 import { systemClock, type Clock } from "#protocol/clock.ts";
-import type { BridgedComponent, ComponentMouse, Inventory, LoginProvider, SubagentProfileView } from "#protocol/hap.ts";
+import type { BridgedComponent, ComponentMouse, Inventory, LoginProvider, MagicContextSetting, MagicContextSource, MagicContextView, SubagentProfileView } from "#protocol/hap.ts";
 import { introItems } from "./intro.ts";
 import type { CompletionSource } from "../input/completion.ts";
 import { familyRefs } from "#protocol/model-ref.ts";
@@ -217,16 +217,18 @@ export type Screen = {
   restore: number;
 };
 
-export type PanelId = "madness" | "simple" | "name" | "implementer" | "subagents" | "dependencies" | "hub" | "logs" | "restart" | "update";
+export type PanelId = "madness" | "simple" | "name" | "implementer" | "subagents" | "dependencies" | "hub" | "logs" | "restart" | "update" | "mc.historian" | "mc.memory" | "mc.dreamer";
 
 /**
  * A row of the harness panel (Ctrl+\): a toggle (on/off, its tone when on) keeps the panel open; an
  * action (with a hint on the right) closes it, so what it shows is not under the panel; a text field
- * takes typing as soon as it is selected and applies it as it is typed (editSessionName).
+ * takes typing as soon as it is selected and applies it as it is typed (editSessionName). A row is
+ * never hidden: one that cannot change now is `disabled` (drawn dim, its keys do nothing), its
+ * `note` saying whose it is where that is why (`project`).
  */
 export type PanelItem =
-  | { kind: "toggle"; id: PanelId; label: string; tone: "success" | "error"; on: boolean }
-  | { kind: "value"; id: PanelId; label: string; value: string }
+  | { kind: "toggle"; id: PanelId; label: string; tone: "success" | "error"; on: boolean; disabled?: boolean; note?: string }
+  | { kind: "value"; id: PanelId; label: string; value: string; disabled?: boolean; note?: string }
   | { kind: "text"; id: PanelId; label: string; value: string; placeholder: string }
   | { kind: "action"; id: PanelId; label: string; hint: string };
 
@@ -1518,7 +1520,58 @@ export class Workbench {
         { kind: "action", id: "restart", label: "restart hub", hint: this.panelHub() ?? "" },
       ],
     };
-    return [...mode, harness];
+    return [...mode, ...(state !== undefined && tab !== undefined ? [this.magicContextSection(tab)] : []), harness];
+  }
+
+  /** magic-context's settings, as the session's agent last told them (`harness_mc_get`), by tab. */
+  private readonly magicContext = new Map<string, MagicContextView | "loading">();
+
+  /**
+   * MAGIC CONTEXT: the historian's model (live), memory with its dreamer (new and restarted sessions),
+   * the dreamer's model (live; disabled while memory is off). A setting the project's file has is
+   * the project's: disabled, noted `project`. Until the agent tells them, the rows wait disabled.
+   */
+  private magicContextSection(tab: Tab): PanelSection {
+    const key = `${tab.hub}/${tab.sessionId}`;
+    const view = this.magicContext.get(key);
+    if (view === undefined) {
+      this.magicContext.set(key, "loading");
+      void this.loadMagicContext(tab);
+    } else {
+      // told, or being asked
+    }
+    const known = view !== undefined && view !== "loading" ? view : undefined;
+    const project = (source: MagicContextSource | undefined): { note?: string } => (source === "project" ? { note: "project" } : {});
+    return {
+      title: "magic context",
+      items: [
+        { kind: "value", id: "mc.historian", label: "historian", value: known?.historian.model ?? "", disabled: known === undefined || known.historian.source === "project", ...project(known?.historian.source) },
+        { kind: "toggle", id: "mc.memory", label: "memory", tone: "success", on: known?.memory.on ?? false, disabled: known === undefined || known.memory.source === "project", ...project(known?.memory.source) },
+        { kind: "value", id: "mc.dreamer", label: "dreamer", value: known?.dreamer.model ?? "", disabled: known === undefined || !known.memory.on || known.dreamer.source === "project", ...project(known?.dreamer.source) },
+      ],
+    };
+  }
+
+  private async loadMagicContext(tab: Tab): Promise<void> {
+    const key = `${tab.hub}/${tab.sessionId}`;
+    if (tab.agent === undefined) {
+      this.magicContext.delete(key); // asked again once the agent runs
+    } else {
+      try {
+        this.magicContext.set(key, await this.client.connection(tab.hub).call<MagicContextView>(tab.agent.id, { type: "harness_mc_get" }));
+      } catch (error) {
+        this.magicContext.delete(key);
+        this.client.log.warn("magic_context_get_failed", { hub: tab.hub, session: tab.sessionId, error: error instanceof Error ? error.message : String(error) });
+      }
+      this.client.changed();
+    }
+  }
+
+  /** A magic-context setting through the session's agent; the panel shows what the file says now. */
+  private async setMagicContext(tab: Tab & { agent: NonNullable<Tab["agent"]> }, setting: MagicContextSetting): Promise<void> {
+    const view = await this.client.connection(tab.hub).call<MagicContextView>(tab.agent.id, { type: "harness_mc_set", setting });
+    this.magicContext.set(`${tab.hub}/${tab.sessionId}`, view);
+    this.client.changed();
   }
 
   /**
@@ -1625,7 +1678,10 @@ export class Workbench {
     if (item === undefined) {
       this.notify("warning", `${id}: not here now`);
       return true;
-    } else if (item.kind === "action") {
+    } else if ((item.kind === "toggle" || item.kind === "value") && item.disabled === true) {
+      return true; // it cannot change now: its look says so
+    } else if (item.kind === "action" || id === "mc.historian" || id === "mc.dreamer") {
+      // an action, or a model's list: what opens is not under the panel
       await this.commitSessionName();
       this.closeOverlay("panel");
       await this.choosePanel(id);
@@ -1699,6 +1755,19 @@ export class Workbench {
       }
     } else if (tab?.agent === undefined || agent === undefined) {
       this.notify("warning", "no session");
+    } else if (value === "mc.historian" || value === "mc.dreamer" || value === "mc.memory") {
+      const live = { ...tab, agent: tab.agent };
+      const view = this.magicContext.get(`${tab.hub}/${tab.sessionId}`);
+      try {
+        if (value === "mc.memory") {
+          await this.setMagicContext(live, { key: "memory", on: !(view !== undefined && view !== "loading" && view.memory.on) });
+        } else {
+          const key = value === "mc.historian" ? "historian" : "dreamer";
+          await this.pickModel(tab, key === "historian" ? "Historian model" : "Dreamer model", false, async (model) => this.setMagicContext(live, { key, model }));
+        }
+      } catch (error) {
+        this.notify("error", `magic context: ${error instanceof Error ? error.message : String(error)}`);
+      }
     } else if (value === "dependencies") {
       const { text } = await this.client.connection(tab.hub).call<{ text: string }>(tab.agent.id, { type: "harness_report" });
       this.showList("dependencies", `Dependencies (hub ${tab.hub})`, [...text.split("\n"), ...(this.update?.lines() ?? [])].map((label) => ({ label })));
@@ -1987,30 +2056,34 @@ export class Workbench {
     } else {
       const api = this.client.connection(tab.hub);
       const agentId = tab.agent.id;
+      await this.pickModel(tab, "Model", true, async (value) => {
+        if (value.startsWith("ref:")) {
+          await api.call(agentId, { type: "harness_set", model: value.slice("ref:".length) });
+        } else {
+          const slash = value.indexOf("/");
+          await api.call(agentId, { type: "set_model", provider: value.slice(0, slash), modelId: value.slice(slash + 1) });
+        }
+      });
+    }
+  }
+
+  /**
+   * A model of the session's agent chosen from a list (Favorites, pi's enabledModels, first; `refs`:
+   * the family references too, which follow its newest model): `choose` gets `provider/id` or `ref:…`.
+   */
+  private async pickModel(tab: Tab, title: string, refs: boolean, choose: (value: string) => Promise<void>): Promise<void> {
+    if (tab.agent === undefined) {
+      this.notify("warning", "no session");
+    } else {
       type Listed = { provider: string; id: string; name?: string };
-      const { models, favorites } = await api.call<{ models: Listed[]; favorites?: { provider: string; id: string }[] }>(agentId, { type: "get_available_models" });
+      const { models, favorites } = await this.client.connection(tab.hub).call<{ models: Listed[]; favorites?: { provider: string; id: string }[] }>(tab.agent.id, { type: "get_available_models" });
       const item = (model: Listed): PickerItem => ({ value: `${model.provider}/${model.id}`, label: `${model.provider}/${model.id}`, ...(model.name !== undefined ? { description: model.name } : {}) });
       // references first: they follow the newest model of their family (plan 6.2)
-      const refs = familyRefs(models).map(({ ref, model }) => ({ value: `ref:${ref}`, label: `${ref} → ${model.id}`, description: "the newest of the family, now and later" }));
-      const all = [...refs, ...models.map(item)];
-      // the favorites (pi's enabledModels) first, when there are any
+      const families = refs ? familyRefs(models).map(({ ref, model }) => ({ value: `ref:${ref}`, label: `${ref} → ${model.id}`, description: "the newest of the family, now and later" })) : [];
+      const all = [...families, ...models.map(item)];
       const favorite = (favorites ?? []).map((wanted) => models.find((model) => model.provider === wanted.provider && model.id === wanted.id) ?? wanted).map(item);
       const scopes = favorite.length > 0 ? [{ title: "Favorites", items: favorite }, { title: "All", items: all }] : [{ title: "All", items: all }];
-      this.openPicker({
-        id: "model",
-        title: "Model",
-        items: scopes[0]?.items ?? [],
-        scopes,
-        scope: 0,
-        choose: async (value) => {
-          if (value.startsWith("ref:")) {
-            await api.call(agentId, { type: "harness_set", model: value.slice("ref:".length) });
-          } else {
-            const slash = value.indexOf("/");
-            await api.call(agentId, { type: "set_model", provider: value.slice(0, slash), modelId: value.slice(slash + 1) });
-          }
-        },
-      });
+      this.openPicker({ id: "model", title, items: scopes[0]?.items ?? [], scopes, scope: 0, choose });
     }
   }
 

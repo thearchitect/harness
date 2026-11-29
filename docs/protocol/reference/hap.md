@@ -237,6 +237,25 @@ Removes a provider's stored login on the agent's machine. → {}
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `provider` | string | yes |  |
 
+### `harness_mc_get`
+
+magic-context's settings of the panel: the historian's model, memory (with its dreamer), the dreamer's model, each with whose it is (user, project, default). → { historian, memory, dreamer }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `type` | `"harness_mc_get"` | yes |  |
+| `id` | string | yes | Chosen by the client; harness_response carries it back |
+
+### `harness_mc_set`
+
+One of them into the user's magic-context.jsonc, its comments kept; memory turns its dreamer and its search with it. A setting the project's file has, or the dreamer's with memory off, is refused. → { historian, memory, dreamer }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `type` | `"harness_mc_set"` | yes |  |
+| `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `setting` | any | yes | { key: historian, model } \| { key: memory, on } \| { key: dreamer, model } |
+
 ### `harness_inventory`
 
 What this session loaded (extensions, packages, skills, prompts, themes, MCP servers, subagent profiles, context files, the project's SYSTEM.md and settings), each with where it comes from (harness, user, project, a package), its commands, and what failed to load. → { resources, commands, problems }
