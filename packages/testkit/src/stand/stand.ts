@@ -2,7 +2,7 @@
 // answer from a scripted model, and clients connected to it. Everything lives under one temporary
 // directory removed by `down()` unless the test keeps it for its report.
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -130,13 +130,24 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
   };
 }
 
-/** How long a stand's root is (`<tmpdir>/hs-…-XXXXXX`) where the temporary directory is short enough. */
+/** How long a stand's root is (`<tmpdir>/hs-…-XXXXXX`) on every machine. */
 export const STAND_ROOT_WIDTH = 24;
+
+// A process with stands has a temporary directory short enough for STAND_ROOT_WIDTH: /tmp, a
+// build's /build as they are; macOS's /var/folders/…/T is too long, so /tmp's real path (real, as
+// the product and the terminal's `pwd` show it). The whole process, not only the stands' roots: a
+// hub in it takes the user's files from the temporary directory (a file an agent sends), and the
+// stands' are there.
+if (tmpdir().length > STAND_ROOT_WIDTH - 10) {
+  process.env.TMPDIR = realpathSync("/tmp");
+} else {
+  // short enough
+}
 
 export function createStandHome(options: Pick<StandOptions, "server" | "claudeCommand" | "mcpProbe" | "tokensPerSecond" | "projectFiles"> = {}): StandHome {
   // short: unix socket paths are limited to about 100 bytes; and of one width wherever the temporary
-  // directory is (/tmp, a build's /build): screens show the project's path, and compare between machines
-  const root = mkdtempSync(join(tmpdir(), `hs-${"-".repeat(Math.max(0, STAND_ROOT_WIDTH - tmpdir().length - 10))}`));
+  // directory is: screens show the project's path, and compare between machines
+  const root = mkdtempSync(join(tmpdir(), `hs-${"-".repeat(STAND_ROOT_WIDTH - tmpdir().length - 10)}`));
   const dataDir = join(root, "h");
   const project = join(root, "project");
   // the agents' temp directory is scratch space in every mode: a sibling of the project, so the project is not inside it
