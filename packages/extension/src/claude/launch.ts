@@ -6,18 +6,18 @@
 // https://code.claude.com/docs/en/cli-reference, https://code.claude.com/docs/en/env-vars
 
 import { execFile } from "node:child_process";
-import { accessSync, constants, statSync } from "node:fs";
+import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
 
 /**
- * The oldest Claude Code with what harness uses, as verified against 2.1.303: the tool use id of an
- * MCP call in its `_meta` (`claudecode/toolUseId`), `--system-prompt-snapshot` (2.1.257), the
- * instruction files setting under cc-plugin-agents-md@builtin (2.1.285).
+ * The oldest Claude Code with everything harness uses: the tool use id of an MCP call in its `_meta`
+ * (`claudecode/toolUseId`, already in 2.1.223), `--system-prompt-snapshot` (2.1.267) and, the latest
+ * of them, the instruction files setting under cc-plugin-agents-md@builtin (2.1.285; not in 2.1.284).
  */
-export const MIN_CLAUDE_VERSION = "2.1.303";
+export const MIN_CLAUDE_VERSION = "2.1.285";
 
 /** The MCP server harness's tools come from: Claude names them `mcp__harness__<tool>`. */
 export const MCP_SERVER = "harness";
@@ -177,7 +177,7 @@ export async function preflight(command: string, base: Record<string, string | u
   } else if (known !== undefined) {
     return known;
   } else {
-    const checked = await check(executable, base);
+    const checked = await check(executable, realpathSync(executable), base);
     if (checked.ok && key !== undefined) {
       passed.set(key, checked);
     } else {
@@ -189,7 +189,16 @@ export async function preflight(command: string, base: Record<string, string | u
 
 const notInstalled = "Claude Code is not installed (no `claude` on PATH): install it as Anthropic documents (https://code.claude.com/docs/en/setup), then log in with `claude auth login`.";
 
-async function check(command: string, base: Record<string, string | undefined>): Promise<Preflight> {
+/** How to update the Claude Code at this real path: Nix installs it read-only, `claude update` cannot change it. */
+export function updateAdvice(realPath: string): string {
+  if (realPath.startsWith("/nix/store/")) {
+    return `Claude Code comes from Nix (${realPath}): update the package in your Nix configuration (\`claude update\` cannot change the Nix store).`;
+  } else {
+    return "update Claude Code (`claude update`).";
+  }
+}
+
+async function check(command: string, realPath: string, base: Record<string, string | undefined>): Promise<Preflight> {
   const env = without(base);
   let version: string;
   try {
@@ -198,7 +207,7 @@ async function check(command: string, base: Record<string, string | undefined>):
     return { ok: false, message: notInstalled };
   }
   if (compareVersions(version, MIN_CLAUDE_VERSION) < 0) {
-    return { ok: false, message: `Claude Code ${version} is older than ${MIN_CLAUDE_VERSION}: update Claude Code (\`claude update\`).` };
+    return { ok: false, message: `Claude Code ${version} is older than ${MIN_CLAUDE_VERSION}: ${updateAdvice(realPath)}` };
   } else {
     try {
       const status = JSON.parse((await run(command, ["auth", "status"], { timeout: 20_000, env })).stdout) as { loggedIn?: boolean; authMethod?: string; apiProvider?: string };

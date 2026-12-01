@@ -3,8 +3,8 @@
 // results back through the bridge; nothing billable reaches Claude; the next prompt goes on in the
 // same process and session; "abort" stops Claude's turn and the session goes on; closing the
 // session ends its Claude; the session opened again resumes Claude's session forked; another model
-// in between makes Claude start anew with the history as text; Claude logged out stops the run
-// with the reason. The builder's prompt and tools in Claude Code: tests/smoke/prompt.test.ts.
+// in between makes Claude start anew with the history as text; Claude logged out, or older than
+// harness needs, stops the run with the reason. The builder's prompt and tools in Claude Code: tests/smoke/prompt.test.ts.
 
 import assert from "node:assert/strict";
 import type { AgentModel } from "#client/model/agent-model.ts";
@@ -175,6 +175,17 @@ export const scenario = defineScenario({
         await until(agent.model, () => agent.model.session?.model?.provider === "claude-code");
         await raw.api.call(agent.id, { type: "harness_prompt", text: "hi", mode: "build" });
         await until(agent.model, () => agent.model.items.some((item) => item.kind === "message" && item.message.role === "assistant" && /not logged in with a Claude subscription/.test(String((item.message as { errorMessage?: string }).errorMessage))));
+      },
+    },
+    {
+      name: "Claude too old: the run stops with the reason and how to update",
+      async run({ stand, clients: { raw } }) {
+        stand.claude([[{ text: "unreachable" }]], { version: "2.1.284" });
+        const agent = await open(raw, stand.project);
+        await raw.api.call(agent.id, { type: "harness_set", model: "claude-code/opus:medium" });
+        await until(agent.model, () => agent.model.session?.model?.provider === "claude-code");
+        await raw.api.call(agent.id, { type: "harness_prompt", text: "hi", mode: "build" });
+        await until(agent.model, () => agent.model.items.some((item) => item.kind === "message" && item.message.role === "assistant" && /older than 2\.1\.285: update Claude Code \(`claude update`\)/.test(String((item.message as { errorMessage?: string }).errorMessage))));
       },
     },
   ],
