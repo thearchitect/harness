@@ -96,6 +96,11 @@ export type HarnessState = {
   implementer: string;
   /** The implementer's runs in the foreground draw their transcript in the session's own. */
   foreground: boolean;
+  /**
+   * The model the implementer's runs take (a reference with its thinking level): the session's
+   * choice (`chosen`), else its profile's; none for `self` or a profile without a model.
+   */
+  implementerModel?: { model: string; chosen: boolean };
   /** The mode of the current or last run. */
   mode: RunMode;
   model?: ModelRef;

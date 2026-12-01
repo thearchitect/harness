@@ -552,6 +552,8 @@ export function Shell(props: {
             onNotify={(message) => workbench.notify("info", message)}
             onClosePicker={() => workbench.closePicker()}
             onPickerScope={() => workbench.nextPickerScope()}
+            onPickerThinking={(value, delta) => workbench.pickerThinking(value, delta)}
+            onPickerFavorite={(value) => void workbench.pickerFavorite(value)}
             component={(component) => <ComponentView component={component} workbench={workbench} rows={20} />}
             device={props.device}
           />

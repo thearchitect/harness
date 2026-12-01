@@ -9,15 +9,17 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from "
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { parse, stringify } from "comment-json";
-import type { MagicContextSetting, MagicContextSource, MagicContextView } from "#protocol/hap.ts";
+import type { MagicContextModel, MagicContextSetting, MagicContextSource, MagicContextView, ModelChoice } from "#protocol/hap.ts";
+import { withFileLock } from "../core/file-lock.ts";
 
-export type McPaths = { user: string; project: string };
+/** magic-context's files (the user's and the project's) and harness's record of the references behind its models. */
+export type McPaths = { user: string; project: string; refs: string };
 
-/** magic-context's own paths (its cortexKitUserConfigBasePath and the project's). */
-export function mcPaths(cwd: string, env: NodeJS.ProcessEnv = process.env, home: string = homedir()): McPaths {
+/** magic-context's own paths (its cortexKitUserConfigBasePath and the project's); `refs`: ~/.harness/hub/model-refs.json. */
+export function mcPaths(cwd: string, refs: string, env: NodeJS.ProcessEnv = process.env, home: string = homedir()): McPaths {
   const xdg = env.XDG_CONFIG_HOME;
   const config = xdg !== undefined && isAbsolute(xdg) ? xdg : join(home, ".config");
-  return { user: join(config, "cortexkit", "magic-context.jsonc"), project: join(cwd, ".cortexkit", "magic-context.jsonc") };
+  return { user: join(config, "cortexkit", "magic-context.jsonc"), project: join(cwd, ".cortexkit", "magic-context.jsonc"), refs };
 }
 
 type McSource = MagicContextSource;
@@ -78,14 +80,84 @@ function modelOf(entry: unknown): string | undefined {
   }
 }
 
-/** A model entry with its name changed (an object keeps its thinking level). */
-function withModel(entry: unknown, model: string): unknown {
-  return typeof entry === "object" && entry !== null && !Array.isArray(entry) ? Object.assign(entry, { model }) : model;
+function isObject(value: unknown): value is Json {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The thinking level magic-context takes for a block: its model entry's own, else the block's. */
+function thinkingOf(block: unknown): string | undefined {
+  const entry = isObject(block) ? block.model : undefined;
+  const own = isObject(entry) && typeof entry.thinking_level === "string" ? entry.thinking_level : undefined;
+  const blockLevel = isObject(block) && typeof block.thinking_level === "string" ? block.thinking_level : undefined;
+  return own ?? blockLevel;
+}
+
+/**
+ * A model and its thinking level into a block, in magic-context's own format as the file has it:
+ * a string entry stays a string (the level is the block's `thinking_level`), an object entry keeps
+ * its shape (its `model` and its `thinking_level`); a block without an entry gets a string.
+ */
+function setModel(block: Json, model: string, thinking: string | undefined): void {
+  const entry = block.model;
+  if (isObject(entry)) {
+    entry.model = model;
+    if (thinking !== undefined) {
+      entry.thinking_level = thinking;
+    } else {
+      // a model without thinking levels: the entry keeps what it says
+    }
+  } else {
+    block.model = model;
+    if (thinking !== undefined) {
+      block.thinking_level = thinking;
+    } else {
+      delete block.thinking_level;
+    }
+  }
 }
 
 const HISTORIAN = ["historian", "pi", "model"];
 const DREAMER = ["dreamer", "pi", "model"];
 const MEMORY = ["memory", "enabled"];
+
+type ModelKey = "historian" | "dreamer";
+
+/**
+ * The references harness derived magic-context's models from (~/.harness/hub/model-refs.json): the
+ * file holds the exact model alone, in magic-context's format; the reference is harness's, resolved
+ * again when an agent starts. Dropped when the file no longer holds what it was resolved to.
+ */
+type RefRecord = { ref: string; resolved: string; thinking?: string };
+type RefRecords = Partial<Record<ModelKey, RefRecord>>;
+
+function readRefs(path: string): RefRecords {
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
+    return isObject(parsed) ? (parsed as RefRecords) : {};
+  } catch {
+    return {}; // none recorded yet
+  }
+}
+
+function writeRefs(path: string, records: RefRecords): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const temporary = `${path}.${process.pid}.tmp`;
+  writeFileSync(temporary, `${JSON.stringify(records, null, 2)}\n`);
+  renameSync(temporary, path);
+}
+
+/** Every agent of the user may change them: the read and the write are one step under its lock. */
+function updateRefs(path: string, change: (records: RefRecords) => void): void {
+  mkdirSync(dirname(path), { recursive: true });
+  withFileLock(`${path}.lock`, () => {
+    const records = readRefs(path);
+    change(records);
+    writeRefs(path, records);
+  });
+}
+
+/** Resolves a reference to an exact model (`provider/id`) with the catalog of the agent. */
+export type ResolveRef = (ref: string) => { ok: true; model: string } | { ok: false; message: string };
 
 export function mcView(paths: McPaths): McView {
   const user = read(paths.user);
@@ -96,11 +168,54 @@ export function mcView(paths: McPaths): McView {
     return inProject !== undefined ? { value: inProject, source: "project" } : inUser !== undefined ? { value: inUser, source: "user" } : { value: fallback, source: "default" };
   };
   const boolean = (value: unknown): boolean | undefined => (typeof value === "boolean" ? value : undefined);
-  const historian = pick<string | undefined>(HISTORIAN, modelOf, undefined);
+  const records = readRefs(paths.refs);
+  const model = (key: ModelKey, path: string[]): MagicContextModel => {
+    const picked = pick<string | undefined>(path, modelOf, undefined);
+    const block = at(picked.source === "project" ? project : user, path.slice(0, -1));
+    const thinking = picked.source === "default" ? undefined : thinkingOf(block);
+    const record = records[key];
+    // the reference holds while the file holds what it was resolved to
+    const followed = record !== undefined && picked.source === "user" && record.resolved === picked.value && record.thinking === thinking;
+    return { model: picked.value, ...(thinking !== undefined ? { thinking } : {}), ...(followed ? { ref: record.ref } : {}), source: picked.source };
+  };
   // magic-context's own default is on: harness writes off where it is not set (mcDefaults)
   const memory = pick(MEMORY, boolean, true);
-  const dreamer = pick<string | undefined>(DREAMER, modelOf, undefined);
-  return { historian: { model: historian.value, source: historian.source }, memory: { on: memory.value, source: memory.source }, dreamer: { model: dreamer.value, source: dreamer.source } };
+  return { historian: model("historian", HISTORIAN), memory: { on: memory.value, source: memory.source }, dreamer: model("dreamer", DREAMER) };
+}
+
+/**
+ * An agent starts: each model harness derived from a reference is derived again (the newest of its
+ * family now), written in the file's own format; a reference whose model the file no longer holds
+ * (chosen elsewhere) is dropped. Returns what changed, for the session's notices.
+ */
+export function mcRefresh(paths: McPaths, resolve: ResolveRef): string[] {
+  const notices: string[] = [];
+  updateRefs(paths.refs, (records) => {
+    const view = mcView(paths);
+    for (const key of ["historian", "dreamer"] as const) {
+      const record = records[key];
+      const shown = view[key];
+      if (record === undefined || shown.source === "project") {
+        continue; // nothing derived, or the project's model wins over it
+      } else if (shown.ref === undefined) {
+        delete records[key]; // the file says otherwise now: chosen exactly elsewhere
+      } else {
+        const resolved = resolve(record.ref);
+        if (!resolved.ok) {
+          notices.push(`${key} ${record.ref}: ${resolved.message}; magic-context keeps ${record.resolved}`);
+        } else if (resolved.model !== record.resolved) {
+          const user = read(paths.user);
+          setModel(objectAt(user, [key, "pi"]), resolved.model, record.thinking);
+          write(paths.user, user);
+          notices.push(`${key} ${record.ref}: ${record.resolved} → ${resolved.model}`);
+          records[key] = { ...record, resolved: resolved.model };
+        } else {
+          // the same model as before
+        }
+      }
+    }
+  });
+  return notices;
 }
 
 /**
@@ -126,17 +241,44 @@ export function mcDefaults(paths: McPaths): void {
   }
 }
 
+/**
+ * A model chosen for the historian or the dreamer: the file gets the exact model in its own format;
+ * a reference is recorded as harness's, an exact choice drops it. Returns the record's change, made
+ * once the file is written.
+ */
+function chooseModel(user: Json, key: ModelKey, choice: ModelChoice, resolve: ResolveRef): (records: RefRecords) => void {
+  let model: string;
+  if ("ref" in choice) {
+    const resolved = resolve(choice.ref);
+    if (!resolved.ok) {
+      throw new Error(`${choice.ref}: ${resolved.message}`);
+    } else {
+      model = resolved.model;
+    }
+  } else {
+    model = `${choice.provider}/${choice.id}`;
+  }
+  setModel(objectAt(user, [key, "pi"]), model, choice.thinking);
+  return (records) => {
+    if ("ref" in choice) {
+      records[key] = { ref: choice.ref, resolved: model, ...(choice.thinking !== undefined ? { thinking: choice.thinking } : {}) };
+    } else {
+      delete records[key];
+    }
+  };
+}
+
 /** A setting of the panel into the user's file; one the project's file sets, or the dreamer's without memory, is refused. */
-export function mcSet(paths: McPaths, setting: McSetting): McView {
+export function mcSet(paths: McPaths, setting: McSetting, resolve: ResolveRef): McView {
   const view = mcView(paths);
   const user = read(paths.user);
+  let record: ((records: RefRecords) => void) | undefined;
   switch (setting.key) {
     case "historian":
       if (view.historian.source === "project") {
         throw new Error("the historian's model is the project's (.cortexkit/magic-context.jsonc)");
       } else {
-        const block = objectAt(user, ["historian", "pi"]);
-        block.model = withModel(block.model, setting.model);
+        record = chooseModel(user, "historian", setting.choice, resolve);
       }
       break;
     case "memory":
@@ -148,7 +290,7 @@ export function mcSet(paths: McPaths, setting: McSetting): McView {
         objectAt(user, ["dreamer"]).disable = !setting.on;
         if (setting.on && view.dreamer.model === undefined && view.historian.model !== undefined) {
           // a dreamer without a model would not run: the historian's until another is chosen
-          objectAt(user, ["dreamer", "pi"]).model = view.historian.model;
+          setModel(objectAt(user, ["dreamer", "pi"]), view.historian.model, view.historian.thinking);
         } else {
           // its model is there, or memory goes off
         }
@@ -158,13 +300,17 @@ export function mcSet(paths: McPaths, setting: McSetting): McView {
       if (view.dreamer.source === "project" || !view.memory.on) {
         throw new Error(!view.memory.on ? "the dreamer works with memory on" : "the dreamer's model is the project's (.cortexkit/magic-context.jsonc)");
       } else {
-        const block = objectAt(user, ["dreamer", "pi"]);
-        block.model = withModel(block.model, setting.model);
+        record = chooseModel(user, "dreamer", setting.choice, resolve);
       }
       break;
     default:
       throw new Error(`unknown magic-context setting: ${JSON.stringify(setting satisfies never)}`);
   }
   write(paths.user, user);
+  if (record !== undefined) {
+    updateRefs(paths.refs, record);
+  } else {
+    // memory: no model chosen
+  }
   return mcView(paths);
 }

@@ -235,7 +235,7 @@ export const scenario = defineScenario({
         assert.deepEqual(tui.screen().zones.overlays, ["panel"]);
         assert.equal(tui.screen().agent?.state.madness, true);
         await tui.press(" ");
-        await tui.waitForText((screen) => !screen.includes("●━━  on"));
+        await tui.waitForText(() => tui.screen().agent?.state.madness === false);
         // MAGIC CONTEXT: every row there; the dreamer's waits for memory, dim, and Enter on it does nothing
         await tui.waitForText((screen) => screen.includes("MAGIC CONTEXT") && screen.includes("historian") && screen.includes("memory") && screen.includes("dreamer"));
         const dreamer = tui.workbench.panel().flatMap((section) => section.items).find((item) => item.id === "mc.dreamer");
@@ -270,9 +270,11 @@ export const scenario = defineScenario({
         await tui.press("\x1b[B"); // implementer
         await tui.press(" ");
         await tui.waitForText(() => tui.screen().agent?.state.implementer !== "self");
-        // an implementer has its foreground switch under it: the session's, and the default of new sessions
+        // an implementer has its model (its profile's until the session chooses) and its foreground switch under it
         assert.equal(tui.screen().agent?.state.implementer, "builder");
-        await tui.waitForText((screen) => /foreground/.test(screen));
+        await tui.waitForText((screen) => /model\s+claude-code\/opus/.test(screen) && /foreground/.test(screen));
+        assert.deepEqual(tui.screen().agent?.state.implementerModel, { model: "claude-code/opus:medium", chosen: false });
+        await tui.press("\x1b[B"); // model
         await tui.press("\x1b[B"); // foreground
         await tui.press(" ");
         await tui.waitForText(() => tui.screen().agent?.state.foreground === false);
@@ -295,7 +297,12 @@ export const scenario = defineScenario({
           await tui.press(" ");
           await tui.waitForText(() => tui.screen().agent?.state.implementer !== before);
         }
-        assert.ok(!tui.workbench.panel().some((section) => section.items.some((item) => item.id === "foreground")), "no switch without an implementer");
+        // without an implementer its rows stay, dim, and take nothing
+        const rowsOf = tui.workbench.panel().flatMap((section) => section.items);
+        for (const id of ["implementer.model", "foreground"]) {
+          const item = rowsOf.find((candidate) => candidate.id === id);
+          assert.ok(item !== undefined && (item.kind === "toggle" || item.kind === "value") && item.disabled === true, `${id} is there, disabled`);
+        }
         await tui.press("\x1b");
       },
     },

@@ -20,7 +20,7 @@ export type HapRequest =
   | { type: "harness_entries_before"; id: string; cursor: string; limit: number }
   | { type: "harness_prompt"; id: string; text: string; mode?: RunMode; images?: ImageAttachment[] }
   /** `model`: a model reference (model-ref.ts) the session selects and follows. */
-  | { type: "harness_set"; id: string; variant?: Variant; madness?: boolean; implementer?: string; foreground?: boolean; model?: string }
+  | { type: "harness_set"; id: string; variant?: Variant; madness?: boolean; implementer?: string; foreground?: boolean; model?: string; implementerModel?: string | null }
   | { type: "harness_interrupt"; id: string; reason: string }
   | { type: "harness_interaction_response"; id: string; interactionId: string; answer: unknown }
   | { type: "harness_task_stop"; id: string; taskId: string }
@@ -42,6 +42,10 @@ export type HapRequest =
   | { type: "harness_mc_get"; id: string }
   /** One of them into the user's magic-context.jsonc → MagicContextView. */
   | { type: "harness_mc_set"; id: string; setting: MagicContextSetting }
+  /** The session's model: a reference it follows, or an exact model → { resolved }. */
+  | { type: "harness_model_select"; id: string; choice: ModelChoice }
+  /** A model into or out of the user's favorites (pi's enabledModels) → ModelListing. */
+  | { type: "harness_favorite"; id: string; choice: ModelChoice; on: boolean }
   /** Providers one can log in to on the agent's machine → { providers: LoginProvider[] }. */
   | { type: "harness_login_providers"; id: string }
   /** Logs in on the agent's machine; its steps are interactions; answers when done → {}. */
@@ -58,14 +62,35 @@ export type InventoryKind = "extension" | "package" | "skill" | "prompt" | "them
 /** Whose a magic-context setting is: the user's file, the project's (it wins), or magic-context's own default. */
 export type MagicContextSource = "user" | "project" | "default";
 
+/**
+ * A model of magic-context's: the exact model and thinking level its file holds, and the reference
+ * harness derived them from (none: chosen exactly, here or elsewhere).
+ */
+export type MagicContextModel = { model: string | undefined; thinking?: string; ref?: string; source: MagicContextSource };
+
 /** magic-context's settings the panel shows: the historian's model, memory (with its dreamer), the dreamer's model. */
 export type MagicContextView = {
-  historian: { model: string | undefined; source: MagicContextSource };
+  historian: MagicContextModel;
   memory: { on: boolean; source: MagicContextSource };
-  dreamer: { model: string | undefined; source: MagicContextSource };
+  dreamer: MagicContextModel;
 };
 
-export type MagicContextSetting = { key: "historian"; model: string } | { key: "memory"; on: boolean } | { key: "dreamer"; model: string };
+export type MagicContextSetting = { key: "historian" | "dreamer"; choice: ModelChoice } | { key: "memory"; on: boolean };
+
+/**
+ * A model chosen in a model list: a reference to follow (`provider/family`, or an exact id written
+ * as one) or an exact model, and the thinking level chosen with it (none: the model has none).
+ */
+export type ModelChoice = { ref: string; thinking?: string } | { provider: string; id: string; thinking?: string };
+
+/** A model of the list: its thinking levels (pi-ai's getSupportedThinkingLevels; one: it has none to choose). */
+export type ListedModel = { provider: string; id: string; name?: string; thinkingLevels: string[] };
+
+/** A favorite as its pattern names it: a reference (resolved now) or an exact model, and its pinned level. */
+export type Favorite = { pattern: string; ref?: string; provider: string; id: string; thinking?: string; thinkingLevels: string[] };
+
+/** The models a list offers: every available one, the favorites, and why they cannot change (the project's). */
+export type ModelListing = { models: ListedModel[]; favorites: Favorite[]; favoritesLocked?: string };
 
 /** What a session loaded (its resources, each with where it came from), its commands, what failed to load. */
 export type Inventory = {
@@ -101,6 +126,8 @@ export const HAP_REQUEST_TYPES: readonly HapRequestType[] = [
   "harness_inventory",
   "harness_mc_get",
   "harness_mc_set",
+  "harness_model_select",
+  "harness_favorite",
   "harness_login_providers",
   "harness_login",
   "harness_logout",

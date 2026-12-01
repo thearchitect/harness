@@ -13,16 +13,43 @@ How a family resolves (`packages/protocol/src/model-ref.ts`, the same in agents 
    (variants like `claude-opus-fast` stay out). Two such groups make the reference ambiguous.
 4. In the group the highest version wins, compared as numbers: `[5,5] > [5] > [4,8]`.
 
-Where references are taken:
+A reference is what is kept, wherever a model is chosen; the exact model is derived from it each
+time it is used, and an exact choice ends following it alike everywhere:
 
-- the model list of the TUI (Ctrl+L) offers the catalog's references first (`anthropic/opus →
-  claude-opus-5-5`); choosing one makes the session follow it;
-- `model` in `~/.harness/hub/defaults.json`: the reference new sessions start with (the last one chosen).
+- **the session:** it records the reference (`harness-model-ref` entries). When it opens again the
+  reference resolves again: if the catalog has a newer model of the family, or the old one is gone,
+  the session moves to the new one and the transcript says so (`opus: claude-opus-5-5 →
+  claude-opus-5-6`). A change of the thinking level (Shift+Tab) goes into the reference
+  (`anthropic/opus:high`), so the session opens again with it;
+- **new sessions:** `model` in `~/.harness/hub/defaults.json`, the last reference chosen, with its level;
+- **favorites** (pi's `enabledModels`): a reference is written as such (`anthropic/opus:high`) and
+  resolved by these rules, not pi's fuzzy match; Ctrl+P cycles through the favorites with the
+  session following a reference where the favorite is one;
+- **a subagent:** its profile's `model`, or the session's choice for its implementer
+  ([subagents.md](subagents.md#the-implementers-model)), taken at each of its runs;
+- **magic-context's historian and dreamer:** their file holds exact models only (its own format,
+  shared with pi and OpenCode); the reference is harness's (`~/.harness/hub/model-refs.json`),
+  derived again when an agent starts, and dropped when the file holds another model (chosen there).
 
-A session records the reference (`harness-model-ref` entries). When it opens again the reference
-resolves again: if the catalog has a newer model of the family, or the old one is gone, the
-session moves to the new one and the transcript says so (`opus: claude-opus-5-5 →
-claude-opus-5-6`). Choosing an exact model ends following the reference.
+## The model list
+
+Ctrl+L (`/model`), and the panel's model rows (the implementer's, the historian's, the dreamer's),
+open one list in both clients: Favorites and All (Tab), the catalog's references first in All
+(`anthropic/opus → claude-opus-5-5`). Every row has a star and a thinking level:
+
+- **←/→** change the selected row's level, within the levels its model has (pi-ai's
+  `getSupportedThinkingLevels`; `—` for a model without levels). A favorite starts at its pinned
+  level, any other row at the current level (the session's, magic-context's, the implementer's) as
+  the model takes it. Enter chooses the model with the level shown.
+- **Space** (or a click on the star) adds the row to the favorites with its level pinned, or takes
+  it out; a row taken out of Favorites keeps its place until the list changes. pi's glob patterns
+  are written out as the models they name when the favorites change, as pi's `/scoped-models`
+  saves them. Favorites the project's settings set are the project's: no Space.
+- **A click** on `‹` or `›` steps the level; on the row, chooses it.
+- In this list ←/→ and Space never reach the filter (a model's id has no spaces); typing still filters.
+
+Deviations from pi: harness resolves `enabledModels` and cycles them itself (pi's fuzzy match would
+name another model of a family than the reference does).
 
 ## Claude Code
 

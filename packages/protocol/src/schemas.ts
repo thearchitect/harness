@@ -194,6 +194,7 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
       implementer: Opt(Str("self or a subagent profile")),
       foreground: Opt(Type.Boolean({ description: "The implementer's runs in the foreground draw their transcript in the session's own" })),
       model: Opt(Str("A model reference (provider/family[:thinking]) to select and follow")),
+      implementerModel: Opt(Type.Union([Str(), Type.Null()], { description: "The implementer's model reference (provider/family[:thinking]); null: its profile's" })),
     },
     "Changes the session's harness state; answered with the new HarnessState.",
   ),
@@ -240,8 +241,18 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
   harness_mc_get: Request("harness_mc_get", {}, "magic-context's settings of the panel: the historian's model, memory (with its dreamer), the dreamer's model, each with whose it is (user, project, default). → { historian, memory, dreamer }"),
   harness_mc_set: Request(
     "harness_mc_set",
-    { setting: Any("{ key: historian, model } | { key: memory, on } | { key: dreamer, model }") },
+    { setting: Any("{ key: historian | dreamer, choice: ModelChoice } | { key: memory, on }") },
     "One of them into the user's magic-context.jsonc, its comments kept; memory turns its dreamer and its search with it. A setting the project's file has, or the dreamer's with memory off, is refused. → { historian, memory, dreamer }",
+  ),
+  harness_model_select: Request(
+    "harness_model_select",
+    { choice: Any("ModelChoice: { ref, thinking? } (followed) | { provider, id, thinking? } (exact)") },
+    "Selects the session's model with its thinking level: a reference the session follows (resolved again when it opens), or an exact model (the session follows no reference). → { resolved }",
+  ),
+  harness_favorite: Request(
+    "harness_favorite",
+    { choice: Any("ModelChoice: the reference or exact model, with the thinking level pinned with it"), on: Type.Boolean() },
+    "Adds a model to the user's favorites (pi's enabledModels, as `provider/family[:thinking]` or `provider/id[:thinking]`) or removes it; refused when the project's settings set them. → ModelListing",
   ),
   harness_inventory: Request("harness_inventory", {}, "What this session loaded (extensions, packages, skills, prompts, themes, MCP servers, subagent profiles, context files, the project's SYSTEM.md and settings), each with where it comes from (harness, user, project, a package), its commands, and what failed to load. → { resources, commands, problems }"),
   harness_subagents: Request("harness_subagents", {}, "The subagent profiles this session may call, with their resolved models, and the profiles left out. → { profiles, problems }"),

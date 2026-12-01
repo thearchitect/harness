@@ -4,10 +4,10 @@
 // all the user's UIs; which tab is active and which item is selected are this client's own.
 
 import { systemClock, type Clock } from "#protocol/clock.ts";
-import type { BridgedComponent, ComponentMouse, Inventory, LoginProvider, MagicContextSetting, MagicContextSource, MagicContextView, SubagentProfileView } from "#protocol/hap.ts";
+import type { BridgedComponent, ComponentMouse, Favorite, Inventory, LoginProvider, MagicContextModel, MagicContextSetting, MagicContextSource, MagicContextView, ModelChoice, ModelListing, SubagentProfileView } from "#protocol/hap.ts";
 import { introFingerprint, introItems } from "./intro.ts";
 import type { CompletionSource } from "../input/completion.ts";
-import { familyRefs } from "#protocol/model-ref.ts";
+import { clampLevel, familyRefs, joinThinking, splitThinking } from "#protocol/model-ref.ts";
 import { modeOfText } from "#protocol/modes.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import type { AgentSummary, WorkspaceTab } from "#protocol/hub.ts";
@@ -50,9 +50,40 @@ export type Picker = {
   custom?: string;
   scopes?: { title: string; items: PickerItem[] }[];
   scope?: number;
+  /** The scopes as they are now, made again when the list switches to another (a model list's favorites). */
+  rescope?: () => { title: string; items: PickerItem[] }[];
+  /** A model list: each row's star and thinking level (←→ change the level, Space the star). */
+  models?: ModelRows;
   /** The item selected when the list opens (the one the operator came back from). */
   initial?: string;
 };
+
+/** The items a list's filter keeps: those whose label and description hold every word typed. */
+export function filterPickerItems(items: readonly PickerItem[], filter: string): PickerItem[] {
+  const words = filter.toLowerCase().split(/\s+/).filter((word) => word !== "");
+  return items.filter((item) => words.every((word) => `${item.label} ${item.description ?? ""}`.toLowerCase().includes(word)));
+}
+
+/** A row of a model list while it is open: whether it is a favorite, its thinking levels, the one chosen (none: it has none). */
+export type ModelRow = { favorite: boolean; levels: string[]; level: string | undefined };
+
+/** What a model list adds to its picker: the rows' state, a level step, a star's toggle. */
+export type ModelRows = {
+  row(value: string): ModelRow | undefined;
+  /** The row's next (1) or previous (-1) level, stopping at its ends. */
+  step(value: string, delta: 1 | -1): void;
+  /** The row into the favorites (its level pinned) or out of them. */
+  toggle(value: string): Promise<void>;
+  /** Why the favorites cannot change (they are the project's). */
+  locked?: string;
+};
+
+/**
+ * How a model list opens: `refs` the family references too; `current` the level rows start at (the
+ * session's, magic-context's, the implementer's); `initial` the row selected; `extra` rows of the
+ * caller's own (the implementer's "as in the profile"), without a star or a level.
+ */
+type ModelPickOptions = { refs: boolean; current: string | undefined; initial?: string; extra?: PickerItem[] };
 
 /** A key and what it does, for a list's hint line: drawn as pi draws key hints (`tab favorites/all`). */
 export type KeyHint = { key: string; does: string };
@@ -71,6 +102,7 @@ export const NEW_SESSION_HINTS: KeyHint[] = [
 export function pickerHints(picker: Picker): KeyHint[] {
   return [
     { key: "↑↓", does: "select" },
+    ...(picker.models !== undefined ? [{ key: "←→", does: "thinking" }, ...(picker.models.locked === undefined ? [{ key: "space", does: "favorite" }] : [])] : []),
     ...(picker.scopes !== undefined && picker.scopes.length > 1 ? [{ key: "tab", does: picker.scopes.map((scope) => scope.title.toLowerCase()).join("/") }] : []),
     { key: "type", does: picker.custom !== undefined ? `filter or ${picker.custom}` : "filter" },
     { key: "enter", does: "choose" },
@@ -214,7 +246,7 @@ export type Screen = {
   restore: number;
 };
 
-export type PanelId = "madness" | "simple" | "name" | "implementer" | "foreground" | "subagents" | "dependencies" | "hub" | "logs" | "restart" | "update" | "mc.historian" | "mc.memory" | "mc.dreamer";
+export type PanelId = "madness" | "simple" | "name" | "implementer" | "implementer.model" | "foreground" | "subagents" | "dependencies" | "hub" | "logs" | "restart" | "update" | "mc.historian" | "mc.memory" | "mc.dreamer";
 
 /**
  * A row of the harness panel (Ctrl+\): a toggle (on/off, its tone when on) keeps the panel open; an
@@ -325,6 +357,17 @@ function logLine(line: string): string {
     return [at?.slice(11, 19) ?? "", event ?? "?", ...fields].join(" ");
   } catch {
     return line;
+  }
+}
+
+/** A model of magic-context's as the panel shows it: the reference it follows with what it names now, or the model. */
+function modelValue(model: MagicContextModel | undefined): string {
+  if (model?.model === undefined) {
+    return "";
+  } else if (model.ref !== undefined) {
+    return `${joinThinking(model.ref, model.thinking)} → ${model.model.slice(model.model.indexOf("/") + 1)}`;
+  } else {
+    return joinThinking(model.model, model.thinking);
   }
 }
 
@@ -1382,11 +1425,38 @@ export class Workbench {
   nextPickerScope(): void {
     const picker = this.picker;
     if (picker?.scopes !== undefined && picker.scopes.length > 1) {
-      const scope = ((picker.scope ?? 0) + 1) % picker.scopes.length;
-      this.picker = { ...picker, scope, items: picker.scopes[scope]?.items ?? [] };
+      // the lists as they are now: favorites starred meanwhile are there, unstarred ones gone
+      const scopes = picker.rescope?.() ?? picker.scopes;
+      const scope = Math.min(scopes.length - 1, ((picker.scope ?? 0) + 1) % picker.scopes.length);
+      this.picker = { ...picker, scopes, scope, items: scopes[scope]?.items ?? [] };
       this.client.changed();
     } else {
       // one list only
+    }
+  }
+
+  /** ←/→ on a model list's row: its thinking level one step down or up. */
+  pickerThinking(value: string, delta: 1 | -1): void {
+    if (this.picker?.models !== undefined) {
+      this.picker.models.step(value, delta);
+      this.client.changed();
+    } else {
+      // not a model list
+    }
+  }
+
+  /** Space on a model list's row: into the favorites with its level, or out of them. */
+  async pickerFavorite(value: string): Promise<void> {
+    const models = this.picker?.models;
+    if (models !== undefined) {
+      try {
+        await models.toggle(value);
+      } catch (error) {
+        this.notify("error", `favorites: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      this.client.changed();
+    } else {
+      // not a model list
     }
   }
 
@@ -1498,8 +1568,16 @@ export class Workbench {
               items: [
                 { kind: "text", id: "name", label: "name", value: name, placeholder: tab?.title ?? "" },
                 { kind: "value", id: "implementer", label: "implementer", value: state.implementer },
-                // the implementer's runs: in the session's transcript, or in their own window
-                ...(state.implementer !== "self" ? [{ kind: "toggle" as const, id: "foreground" as const, label: "foreground", tone: "success" as const, on: state.foreground }] : []),
+                // the implementer's model (the session's choice, else its profile's) and where its runs are drawn; dim with `self`
+                {
+                  kind: "value",
+                  id: "implementer.model",
+                  label: "model",
+                  value: state.implementerModel?.model ?? "",
+                  disabled: state.implementer === "self",
+                  ...(state.implementerModel !== undefined && !state.implementerModel.chosen ? { note: "profile" } : {}),
+                },
+                { kind: "toggle", id: "foreground", label: "foreground", tone: "success", on: state.foreground, disabled: state.implementer === "self" },
               ],
             },
           ]
@@ -1545,9 +1623,9 @@ export class Workbench {
     return {
       title: "magic context",
       items: [
-        { kind: "value", id: "mc.historian", label: "historian", value: known?.historian.model ?? "", disabled: known === undefined || known.historian.source === "project", ...project(known?.historian.source) },
+        { kind: "value", id: "mc.historian", label: "historian", value: modelValue(known?.historian), disabled: known === undefined || known.historian.source === "project", ...project(known?.historian.source) },
         { kind: "toggle", id: "mc.memory", label: "memory", tone: "success", on: known?.memory.on ?? false, disabled: known === undefined || known.memory.source === "project", ...project(known?.memory.source) },
-        { kind: "value", id: "mc.dreamer", label: "dreamer", value: known?.dreamer.model ?? "", disabled: known === undefined || !known.memory.on || known.dreamer.source === "project", ...project(known?.dreamer.source) },
+        { kind: "value", id: "mc.dreamer", label: "dreamer", value: modelValue(known?.dreamer), disabled: known === undefined || !known.memory.on || known.dreamer.source === "project", ...project(known?.dreamer.source) },
       ],
     };
   }
@@ -1680,7 +1758,7 @@ export class Workbench {
       return true;
     } else if ((item.kind === "toggle" || item.kind === "value") && item.disabled === true) {
       return true; // it cannot change now: its look says so
-    } else if (item.kind === "action" || id === "mc.historian" || id === "mc.dreamer") {
+    } else if (item.kind === "action" || id === "mc.historian" || id === "mc.dreamer" || id === "implementer.model") {
       // an action, or a model's list: what opens is not under the panel
       await this.commitSessionName();
       this.closeOverlay("panel");
@@ -1763,7 +1841,11 @@ export class Workbench {
           await this.setMagicContext(live, { key: "memory", on: !(view !== undefined && view !== "loading" && view.memory.on) });
         } else {
           const key = value === "mc.historian" ? "historian" : "dreamer";
-          await this.pickModel(tab, key === "historian" ? "Historian model" : "Dreamer model", false, async (model) => this.setMagicContext(live, { key, model }));
+          const shown = view !== undefined && view !== "loading" ? view[key] : undefined;
+          const initial = shown?.ref !== undefined ? `ref:${shown.ref}` : shown?.model;
+          await this.pickModel(tab, key === "historian" ? "Historian model" : "Dreamer model", { refs: true, current: shown?.thinking, ...(initial !== undefined ? { initial } : {}) }, async (choice) =>
+            choice !== undefined ? this.setMagicContext(live, { key, choice }) : undefined,
+          );
         }
       } catch (error) {
         this.notify("error", `magic context: ${error instanceof Error ? error.message : String(error)}`);
@@ -1793,6 +1875,30 @@ export class Workbench {
         case "foreground":
           await this.client.connection(tab.hub).call(tab.agent.id, { type: "harness_set", foreground: !state.foreground });
           break;
+        case "implementer.model": {
+          const api = this.client.connection(tab.hub);
+          const agentId = tab.agent.id;
+          const current = state.implementerModel;
+          const { profiles } = await api.call<{ profiles: SubagentProfileView[] }>(agentId, { type: "harness_subagents" });
+          const own = profiles.find((profile) => profile.name === state.implementer)?.model;
+          const shown = current !== undefined ? splitThinking(current.model) : undefined;
+          const initial = current === undefined || !current.chosen ? "profile" : shown?.base;
+          await this.pickModel(
+            tab,
+            `Model of ${state.implementer}`,
+            {
+              refs: true,
+              current: shown?.thinking,
+              ...(initial !== undefined ? { initial } : {}),
+              extra: [{ value: "profile", label: "as in the profile", description: own ?? "the session's model" }],
+            },
+            async (choice) => {
+              const model = choice === undefined ? null : joinThinking("ref" in choice ? choice.ref : `${choice.provider}/${choice.id}`, choice.thinking);
+              await api.call(agentId, { type: "harness_set", implementerModel: model });
+            },
+          );
+          break;
+        }
         case "implementer": {
           // in turn: self, then the profiles this session may call
           const { profiles } = await this.client.connection(tab.hub).call<{ profiles: SubagentProfileView[] }>(tab.agent.id, { type: "harness_subagents" });
@@ -2059,12 +2165,15 @@ export class Workbench {
     } else {
       const api = this.client.connection(tab.hub);
       const agentId = tab.agent.id;
-      await this.pickModel(tab, "Model", true, async (value) => {
-        if (value.startsWith("ref:")) {
-          await api.call(agentId, { type: "harness_set", model: value.slice("ref:".length) });
+      const agent = this.client.full.get(agentKey(tab.hub, agentId));
+      const followed = agent?.state.model?.ref;
+      const model = agent?.session?.model;
+      const initial = followed !== undefined ? `ref:${splitThinking(followed).base}` : model !== undefined ? `${model.provider}/${model.id}` : undefined;
+      await this.pickModel(tab, "Model", { refs: true, current: agent?.session?.thinkingLevel, ...(initial !== undefined ? { initial } : {}) }, async (choice) => {
+        if (choice !== undefined) {
+          await api.call(agentId, { type: "harness_model_select", choice });
         } else {
-          const slash = value.indexOf("/");
-          await api.call(agentId, { type: "set_model", provider: value.slice(0, slash), modelId: value.slice(slash + 1) });
+          // every row of this list is a model
         }
       });
     }
@@ -2074,19 +2183,109 @@ export class Workbench {
    * A model of the session's agent chosen from a list (Favorites, pi's enabledModels, first; `refs`:
    * the family references too, which follow its newest model): `choose` gets `provider/id` or `ref:…`.
    */
-  private async pickModel(tab: Tab, title: string, refs: boolean, choose: (value: string) => Promise<void>): Promise<void> {
+  private async pickModel(tab: Tab, title: string, options: ModelPickOptions, choose: (choice: ModelChoice | undefined, value: string) => Promise<void>): Promise<void> {
     if (tab.agent === undefined) {
       this.notify("warning", "no session");
     } else {
-      type Listed = { provider: string; id: string; name?: string };
-      const { models, favorites } = await this.client.connection(tab.hub).call<{ models: Listed[]; favorites?: { provider: string; id: string }[] }>(tab.agent.id, { type: "get_available_models" });
-      const item = (model: Listed): PickerItem => ({ value: `${model.provider}/${model.id}`, label: `${model.provider}/${model.id}`, ...(model.name !== undefined ? { description: model.name } : {}) });
+      const api = this.client.connection(tab.hub);
+      const agentId = tab.agent.id;
+      let listing = await api.call<ModelListing>(agentId, { type: "get_available_models" });
+      const levels = new Map<string, string[]>([...listing.models, ...listing.favorites].map((model) => [`${model.provider}/${model.id}`, model.thinkingLevels]));
+      const families = options.refs ? familyRefs(listing.models) : [];
+      const extra = options.extra ?? [];
+
+      // each row's star and level while the list is open; a favorite starts at its pinned level, any other at the current one
+      const rows = new Map<string, ModelRow>();
+      const valueOf = (favorite: Favorite): string => (favorite.ref !== undefined ? `ref:${favorite.ref}` : `${favorite.provider}/${favorite.id}`);
+      const rowOf = (value: string, model: string, pinned: string | undefined): void => {
+        if (!rows.has(value)) {
+          const known = levels.get(model) ?? [];
+          rows.set(value, { favorite: false, levels: known, level: clampLevel(known, pinned ?? options.current) });
+        } else {
+          // the same row in the other list
+        }
+      };
+      const mark = (): void => {
+        const starred = new Set(listing.favorites.map(valueOf));
+        for (const [value, row] of rows) {
+          row.favorite = starred.has(value);
+        }
+      };
+      for (const favorite of listing.favorites) {
+        rowOf(valueOf(favorite), `${favorite.provider}/${favorite.id}`, favorite.thinking);
+      }
+      for (const { ref, model } of families) {
+        rowOf(`ref:${ref}`, `${model.provider}/${model.id}`, undefined);
+      }
+      for (const model of listing.models) {
+        rowOf(`${model.provider}/${model.id}`, `${model.provider}/${model.id}`, undefined);
+      }
+      mark();
+
       // references first: they follow the newest model of their family (plan 6.2)
-      const families = refs ? familyRefs(models).map(({ ref, model }) => ({ value: `ref:${ref}`, label: `${ref} → ${model.id}`, description: "the newest of the family, now and later" })) : [];
-      const all = [...families, ...models.map(item)];
-      const favorite = (favorites ?? []).map((wanted) => models.find((model) => model.provider === wanted.provider && model.id === wanted.id) ?? wanted).map(item);
-      const scopes = favorite.length > 0 ? [{ title: "Favorites", items: favorite }, { title: "All", items: all }] : [{ title: "All", items: all }];
-      this.openPicker({ id: "model", title, items: scopes[0]?.items ?? [], scopes, scope: 0, choose });
+      const familyItem = (ref: string, id: string): PickerItem => ({ value: `ref:${ref}`, label: `${ref} → ${id}`, description: "the newest of the family, now and later" });
+      const all = [
+        ...extra,
+        ...families.map(({ ref, model }) => familyItem(ref, model.id)),
+        ...listing.models.map((model) => ({ value: `${model.provider}/${model.id}`, label: `${model.provider}/${model.id}`, ...(model.name !== undefined ? { description: model.name } : {}) })),
+      ];
+      // the favorites as they are when the list opens or comes back: a star taken off keeps its row till then
+      const scopes = (): { title: string; items: PickerItem[] }[] => {
+        const names = new Map(listing.models.map((model) => [`${model.provider}/${model.id}`, model.name]));
+        const favorites = listing.favorites.map((favorite): PickerItem => {
+          const name = names.get(`${favorite.provider}/${favorite.id}`);
+          return favorite.ref !== undefined ? familyItem(favorite.ref, favorite.id) : { value: valueOf(favorite), label: `${favorite.provider}/${favorite.id}`, ...(name !== undefined ? { description: name } : {}) };
+        });
+        return favorites.length > 0 ? [{ title: "Favorites", items: [...extra, ...favorites] }, { title: "All", items: all }] : [{ title: "All", items: all }];
+      };
+      const choiceOf = (value: string, row: ModelRow): ModelChoice => {
+        const thinking = row.level !== undefined ? { thinking: row.level } : {};
+        const slash = value.indexOf("/");
+        return value.startsWith("ref:") ? { ref: value.slice("ref:".length), ...thinking } : { provider: value.slice(0, slash), id: value.slice(slash + 1), ...thinking };
+      };
+
+      const models: ModelRows = {
+        row: (value) => rows.get(value),
+        step: (value, delta) => {
+          const row = rows.get(value);
+          const at = row?.level !== undefined ? row.levels.indexOf(row.level) : -1;
+          if (row !== undefined && at >= 0) {
+            row.level = row.levels[Math.max(0, Math.min(row.levels.length - 1, at + delta))];
+          } else {
+            // a row without levels to choose
+          }
+        },
+        toggle: async (value) => {
+          const row = rows.get(value);
+          if (listing.favoritesLocked !== undefined) {
+            throw new Error(listing.favoritesLocked);
+          } else if (row === undefined) {
+            return; // not a model (the profile's own)
+          } else {
+            listing = await api.call<ModelListing>(agentId, { type: "harness_favorite", choice: choiceOf(value, row), on: !row.favorite });
+            mark();
+          }
+        },
+        ...(listing.favoritesLocked !== undefined ? { locked: listing.favoritesLocked } : {}),
+      };
+      // the row selected: a model reference names a family's row or an exact model's
+      const selected = options.initial === undefined || rows.has(options.initial) || !rows.has(`ref:${options.initial}`) ? options.initial : `ref:${options.initial}`;
+      const shown = scopes();
+      const initial = selected !== undefined && shown[0]?.items.some((item) => item.value === selected) !== true && shown.length > 1 ? 1 : 0;
+      this.openPicker({
+        id: "model",
+        title,
+        items: shown[initial]?.items ?? [],
+        scopes: shown,
+        scope: initial,
+        rescope: scopes,
+        models,
+        ...(selected !== undefined ? { initial: selected } : {}),
+        choose: async (value) => {
+          const row = rows.get(value);
+          await choose(row !== undefined ? choiceOf(value, row) : undefined, value);
+        },
+      });
     }
   }
 

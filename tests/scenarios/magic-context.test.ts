@@ -83,7 +83,8 @@ test("MAGIC CONTEXT: memory off by default, then on with its dreamer for new ses
   await (zone.kind === "picker" ? zone.picker.choose("scenario/summaries") : Promise.resolve());
   await until(() => {
     const changed = row(workbench, "mc.dreamer");
-    return changed.kind === "value" && changed.value === "scenario/summaries";
+    // with the level the list shows (the model's own where nothing was chosen)
+    return changed.kind === "value" && changed.value.startsWith("scenario/summaries");
   }, "the dreamer's model is chosen");
   assert.match(readFileSync(userFile, "utf8"), /\/\/ kept as it is/, "the user's comments stay");
 });

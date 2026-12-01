@@ -54,6 +54,7 @@ Changes the session's harness state; answered with the new HarnessState.
 | `implementer` | string |  | self or a subagent profile |
 | `foreground` | boolean |  | The implementer's runs in the foreground draw their transcript in the session's own |
 | `model` | string |  | A model reference (provider/family[:thinking]) to select and follow |
+| `implementerModel` | string \| null |  | The implementer's model reference (provider/family[:thinking]); null: its profile's |
 
 ### `harness_interrupt`
 
@@ -232,7 +233,28 @@ One of them into the user's magic-context.jsonc, its comments kept; memory turns
 |---|---|---|---|
 | `type` | `"harness_mc_set"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
-| `setting` | any | yes | { key: historian, model } \| { key: memory, on } \| { key: dreamer, model } |
+| `setting` | any | yes | { key: historian \| dreamer, choice: ModelChoice } \| { key: memory, on } |
+
+### `harness_model_select`
+
+Selects the session's model with its thinking level: a reference the session follows (resolved again when it opens), or an exact model (the session follows no reference). → { resolved }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `type` | `"harness_model_select"` | yes |  |
+| `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `choice` | any | yes | ModelChoice: { ref, thinking? } (followed) \| { provider, id, thinking? } (exact) |
+
+### `harness_favorite`
+
+Adds a model to the user's favorites (pi's enabledModels, as `provider/family[:thinking]` or `provider/id[:thinking]`) or removes it; refused when the project's settings set them. → ModelListing
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `type` | `"harness_favorite"` | yes |  |
+| `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `choice` | any | yes | ModelChoice: the reference or exact model, with the thinking level pinned with it |
+| `on` | boolean | yes |  |
 
 ### `harness_inventory`
 

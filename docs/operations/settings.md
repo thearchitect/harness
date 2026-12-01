@@ -11,7 +11,8 @@
     subagents/          #   the user's subagent profiles
   hub/                  # the hub's
     settings.json       #   the hub's own settings (below)
-    defaults.json       #   defaults of new sessions: variant, madness, foreground, model
+    defaults.json       #   defaults of new sessions: variant, madness, foreground, model, implementerModels
+    model-refs.json     #   the references behind magic-context's historian and dreamer (models.md)
     workspace.json      #   the open tabs of this hub's sessions and their drafts (below)
     devices.json, pairings.json  # paired devices and pairing codes (hashes)
     config.json         #   a service's configuration when --config names none
@@ -106,7 +107,12 @@ key is refused).
 ## Defaults of new sessions
 
 `~/.harness/hub/defaults.json` keeps the last choice of the simple mode, madness, the foreground
-switch of the implementer and the model reference (written under `defaults.json.lock`: every
+switch of the implementer, the model reference with its thinking level, and by profile the model
+chosen for it as an implementer (`implementerModels`; written under `defaults.json.lock`: every
 agent of the user may write it); a new session starts with them and records its own values in its
-entries. The implementer is the session's alone: a new session starts
-with `self`.
+entries (an implementer's model when the session first chooses that implementer). The implementer
+is the session's alone: a new session starts with `self`.
+
+The favorites of the model list (Space there) are pi's `enabledModels` in
+`~/.harness/agent/settings.json`, or the project's `.harness/settings.json`, which wins and is not
+changed from the list.

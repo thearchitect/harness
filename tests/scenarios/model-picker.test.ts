@@ -1,0 +1,112 @@
+// The model list (Ctrl+L), alike in the TUI and the web app: every row has its thinking level (←/→
+// on the selected row, `‹ level ›`; a model without levels shows —) and its star (Space, or a
+// click on it, adds the model to the favorites with the level shown pinned, or takes it out); ←/→
+// and Space leave the filter; Enter chooses the model with its level.
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { AgentModel } from "#client/model/agent-model.ts";
+import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
+
+function until(model: AgentModel, condition: () => boolean): Promise<void> {
+  return new Promise((resolve) => {
+    const check = (): void => {
+      if (condition()) {
+        resolve();
+      } else {
+        // not yet
+      }
+    };
+    model.onChange(check);
+    check();
+  });
+}
+
+export const scenario = defineScenario({
+  name: "model picker",
+  clients: { raw: { kind: "raw" }, tui: { kind: "tui" }, web: { kind: "web" } },
+  steps: [
+    {
+      name: "TUI: ←→ change the row's level, Space stars it with that level, Enter chooses model and level; the filter keeps neither",
+      async run({ stand, clients: { raw, tui }, memo }) {
+        stand.models(["probe-1", "probe-2"]);
+        const { agent } = await raw.api.request("agent_start", { cwd: stand.project });
+        const model = await raw.client.follow(raw.hub, agent.id);
+        stand.script([{ text: "ready" }]);
+        await raw.api.call(agent.id, { type: "harness_prompt", text: "hello", mode: "plan" });
+        await until(model, () => model.session?.sessionFile !== undefined && !model.running && model.items.some((item) => item.kind === "message" && item.message.role === "assistant"));
+        const session = model.session;
+        assert.ok(session?.sessionFile !== undefined);
+        await tui.workbench.openSession(tui.client.home ?? "", { id: session.sessionId, path: session.sessionFile, cwd: stand.project });
+        memo.agent = agent.id;
+        memo.model = model;
+
+        await tui.act("model.select");
+        await tui.waitForText((screen) => screen.includes("←→ thinking") && screen.includes("space favorite"));
+        for (const key of "probe-1") {
+          await tui.press(key);
+        }
+        await tui.waitForText((screen) => screen.includes("→ ☆ scenario/probe-1") && !screen.includes("scenario/probe-2"));
+        const rows = tui.workbench.picker?.models;
+        assert.ok(rows !== undefined);
+        const start = rows.row("scenario/probe-1")?.level;
+        assert.equal(start, "off", "the session's level, as the model takes it");
+        await tui.press("\x1b[C"); // →
+        await tui.press("\x1b[C");
+        const level = rows.row("scenario/probe-1")?.level;
+        assert.ok(level !== undefined && level !== "off");
+        await tui.waitForText((screen) => screen.includes(`‹ ${level} ›`));
+        await tui.press(" ");
+        await tui.waitForText((screen) => screen.includes("★"));
+        const settings = join(stand.layout.agent, "settings.json");
+        assert.deepEqual((JSON.parse(readFileSync(settings, "utf8")) as { enabledModels?: unknown }).enabledModels, [`scenario/probe-1:${level}`]);
+        await tui.press("\r");
+        await until(model, () => model.session?.model?.id === "probe-1" && model.session.thinkingLevel === level);
+        memo.level = level;
+
+        // a model without levels: —, and ←→ leave it so
+        await tui.act("model.select");
+        await tui.waitForText((screen) => screen.includes("Favorites"));
+        await tui.press("\t");
+        for (const key of "scripted") {
+          await tui.press(key);
+        }
+        await tui.waitForText((screen) => screen.includes("→ ☆ scenario/scripted") && screen.includes("—"));
+        await tui.press("\x1b[C");
+        assert.equal(tui.workbench.picker?.models?.row("scenario/scripted")?.level, undefined);
+        await tui.press("\x1b");
+      },
+    },
+    {
+      name: "web: the same keys; a click on a star takes the model out of the favorites",
+      async run({ stand, clients: { web }, memo }) {
+        await web.waitForScreen((screen) => screen.tabs.length > 0);
+        await web.key("escape"); // its own new session's folder: the session's tab
+        await web.waitForText((text) => text.includes("ready"));
+        await web.key("ctrl+l");
+        await web.waitForText((text) => text.includes("←→ thinking") && text.includes("space favorite") && text.includes("Favorites"));
+        // the favorite starts at its pinned level
+        await web.page.getByRole("button", { name: "remove from favorites" }).first().waitFor();
+        assert.ok((await web.text()).includes(String(memo.level)));
+        await web.key("tab");
+        await web.keys("probe-2");
+        await web.key("right");
+        await web.key("space");
+        const settings = join(stand.layout.agent, "settings.json");
+        const enabled = (): string[] => ((JSON.parse(readFileSync(settings, "utf8")) as { enabledModels?: string[] }).enabledModels ?? []);
+        // the first row the filter keeps is the family's reference: starred as a reference, with its level
+        await web.waitForText(() => enabled().includes("scenario/probe:medium"));
+        const filter = web.page.getByRole("textbox", { name: "Filter Model" });
+        assert.equal(await filter.inputValue(), "probe-2", "the space did not go into the filter");
+        await web.page.getByRole("button", { name: "remove from favorites" }).first().click();
+        await web.waitForText(() => !enabled().includes("scenario/probe:medium"));
+        await web.key("enter");
+        const model = memo.model as AgentModel;
+        await until(model, () => model.state.model?.ref === "scenario/probe:medium" && model.session?.model?.id === "probe-2");
+      },
+    },
+  ],
+});
+
+runScenario(scenario);

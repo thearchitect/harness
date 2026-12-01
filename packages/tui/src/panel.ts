@@ -11,7 +11,7 @@
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { cut } from "#extension/presentation/tui/cut.ts";
-import { getKeybindings, matchesKey, visibleWidth, type Component, type Focusable, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
+import { getKeybindings, matchesKey, truncateToWidth, visibleWidth, type Component, type Focusable, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import type { PanelId, PanelItem, PanelSection } from "#client/workbench/workbench.ts";
 import { LineField } from "#extension/presentation/tui/line-field.ts";
 
@@ -239,8 +239,11 @@ export class HarnessPanel implements Component, Focusable {
         throw new Error(`unknown panel item: ${JSON.stringify(item satisfies never)}`);
     }
     const label = selected ? theme.fg(disabled ? "muted" : "accent", item.label) : disabled ? theme.fg("dim", item.label) : item.label;
-    const gap = contentWidth - visibleWidth(item.label) - visibleWidth(value);
-    const content = gap >= 1 ? `${label}${" ".repeat(gap)}${value}` : cut(label, contentWidth);
+    // a value wider than the row's room is cut at its end (a model's reference with its level)
+    const room = contentWidth - visibleWidth(item.label) - 1;
+    const shown = visibleWidth(value) <= room ? value : room >= 2 ? truncateToWidth(value, room, "…") : "";
+    const gap = contentWidth - visibleWidth(item.label) - visibleWidth(shown);
+    const content = gap >= 1 ? `${label}${" ".repeat(gap)}${shown}` : cut(label, contentWidth);
     return this.frame(content, width, selected);
   }
 

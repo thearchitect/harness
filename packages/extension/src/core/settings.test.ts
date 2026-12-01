@@ -9,7 +9,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { BUILTIN_DEFAULTS, DEFAULTS_FILE, loadDefaults, saveDefault } from "./settings.ts";
+import { BUILTIN_DEFAULTS, DEFAULTS_FILE, loadDefaults, saveDefault, saveImplementerModel } from "./settings.ts";
 
 describe("defaults of new sessions", () => {
   let dir: string;
@@ -41,6 +41,7 @@ describe("defaults of new sessions", () => {
     ["unknown variant", JSON.stringify({ variant: "plan" }), /variant must be/],
     ["madness not a boolean", JSON.stringify({ madness: "yes" }), /madness must be/],
     ["foreground not a boolean", JSON.stringify({ foreground: 1 }), /foreground must be/],
+    ["implementerModels not references", JSON.stringify({ implementerModels: { builder: "opus" } }), /implementerModels must map/],
   ] as const) {
     test(`${name}: built-in defaults and the problem`, () => {
       writeFileSync(path, content);
@@ -57,6 +58,17 @@ describe("defaults of new sessions", () => {
     saveDefault(path, "madness", false);
     assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { variant: "simple", madness: false, foreground: true });
     assert.deepEqual(readdirSync(dir), [DEFAULTS_FILE]);
+  });
+
+  test("an implementer's model: one profile's changed or dropped, the others and every other default kept", () => {
+    saveDefault(path, "madness", true);
+    saveImplementerModel(path, "builder", "claude-code/opus:high");
+    saveImplementerModel(path, "explorer", "openai-codex/sol:low");
+    saveImplementerModel(path, "builder", "claude-code/sonnet:medium");
+    assert.deepEqual(loadDefaults(path).defaults.implementerModels, { builder: "claude-code/sonnet:medium", explorer: "openai-codex/sol:low" });
+    saveImplementerModel(path, "explorer", undefined);
+    saveImplementerModel(path, "builder", undefined);
+    assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { variant: "advanced", madness: true, foreground: true }, "none left: no key");
   });
 
   test("an unwritable place throws", () => {

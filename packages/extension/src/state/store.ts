@@ -9,6 +9,8 @@ export const ENTRY = {
   madness: "harness-madness",
   implementer: "harness-implementer",
   foreground: "harness-foreground",
+  /** `{ profile, model }`: the implementer's model the session chose (null: its profile's). */
+  implementerModel: "harness-implementer-model",
   mode: "harness-mode",
   finished: "harness-finished",
   systemPrompt: "harness-system-prompt",

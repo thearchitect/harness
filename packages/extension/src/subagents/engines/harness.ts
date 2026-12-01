@@ -175,12 +175,18 @@ export function harnessEngine(children: ChildAgents): SubagentEngine {
           profile: start.profile.name,
           role: start.profile.role,
           mode: start.mode,
-          ...(start.profile.model !== undefined ? { model: start.profile.model } : {}),
+          ...(start.model !== undefined ? { model: start.model } : {}),
           tools: start.profile.tools,
           subagents: start.profile.subagents,
           madness: start.madness,
         },
       });
+      if (start.model !== undefined) {
+        // the hub may serve the session's agent still running from an earlier call: it takes the model chosen since
+        await child.call({ type: "harness_set", model: start.model });
+      } else {
+        // the session's own model
+      }
       return new HarnessSubagent(child, start.mode);
     },
   };

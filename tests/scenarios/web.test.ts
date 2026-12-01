@@ -277,12 +277,13 @@ export const scenario = defineScenario({
         await web.page.keyboard.press("Control+Backslash");
         await panel.getByText("MODE", { exact: true }).waitFor();
         // the first row (madness) has the focus
+        const madness = panel.getByRole("button", { name: "madness" });
         await web.page.keyboard.press("Space");
-        await panel.getByText("●━━  on").waitFor();
+        await madness.getByText("●━━  on").waitFor();
         await web.page.keyboard.press("ArrowDown");
         await web.page.keyboard.press("ArrowUp");
         await web.page.keyboard.press("Enter");
-        await panel.getByText("●━━  on").waitFor({ state: "detached" });
+        await madness.getByText("●━━  on").waitFor({ state: "detached" });
         // SESSION: the name field names the tab as it is typed
         await panel.getByText("SESSION", { exact: true }).waitFor();
         await panel.getByLabel("session name").fill("web-nmed");

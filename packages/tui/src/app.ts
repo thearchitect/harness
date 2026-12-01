@@ -839,7 +839,15 @@ export class App {
           break;
         case "picker": {
           const title = zone.picker.title;
-          this.showDialog(new PickerView(zone.picker, getTheme, { scope: () => this.workbench.nextPickerScope(), cancel: () => this.workbench.closePicker() }), () => title);
+          this.showDialog(
+            new PickerView(zone.picker, getTheme, {
+              scope: () => this.workbench.nextPickerScope(),
+              cancel: () => this.workbench.closePicker(),
+              thinking: (value, delta) => this.workbench.pickerThinking(value, delta),
+              favorite: (value) => void this.workbench.pickerFavorite(value),
+            }),
+            () => title,
+          );
           break;
         }
         case "hub": {

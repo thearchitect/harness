@@ -4,7 +4,7 @@
 // catalog gives way to its successor with a notice. Choosing an exact model drops the reference.
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { resolveModelRef, type ThinkingSuffix } from "#protocol/model-ref.ts";
+import { joinThinking, resolveModelRef, splitThinking, type ThinkingSuffix } from "#protocol/model-ref.ts";
 import type { ModelRef } from "#protocol/state.ts";
 
 export const MODEL_REF_ENTRY = "harness-model-ref";
@@ -54,11 +54,16 @@ export class ModelRefs {
           } else {
             // selected, or already the session's model
           }
+          this.setThinking(resolved.thinking);
         } finally {
           this.selecting = false;
         }
-        this.setThinking(resolved.thinking);
-        this.pi.appendEntry<ModelRefEntry>(MODEL_REF_ENTRY, { ref, resolved: id, ...(previous !== undefined && previous !== id ? { previous } : {}) });
+        const last = lastModelRef(ctx);
+        if (last?.ref !== ref || last.resolved !== id) {
+          this.pi.appendEntry<ModelRefEntry>(MODEL_REF_ENTRY, { ref, resolved: id, ...(previous !== undefined && previous !== id ? { previous } : {}) });
+        } else {
+          // the session follows it to this model already
+        }
         this.publish({ ref, resolved: id });
         return { ok: true, resolved: id, changed };
       }
@@ -86,6 +91,53 @@ export class ModelRefs {
         ctx.ui.notify(`${entry.ref}: ${entry.resolved ?? "?"} → ${outcome.resolved}`, "info");
       } else {
         // the same model as before
+      }
+    }
+  }
+
+  /** An exact model chosen with its thinking level: the session follows no reference. */
+  async selectExact(ctx: ExtensionContext, provider: string, id: string, thinking: ThinkingSuffix | undefined): Promise<ModelRefOutcome> {
+    const model = ctx.modelRegistry.find(provider, id);
+    if (model === undefined) {
+      return { ok: false, message: `${provider}/${id} is not in the model registry` };
+    } else {
+      const changed = ctx.model?.provider !== model.provider || ctx.model?.id !== model.id;
+      this.selecting = true;
+      try {
+        if (changed && !(await this.pi.setModel(model))) {
+          return { ok: false, message: `${provider}/${id} has no configured credentials (/login)` };
+        } else {
+          this.setThinking(thinking);
+        }
+      } finally {
+        this.selecting = false;
+      }
+      if (lastModelRef(ctx)?.ref !== undefined) {
+        this.pi.appendEntry<ModelRefEntry>(MODEL_REF_ENTRY, {});
+      } else {
+        // it followed none
+      }
+      this.publish(undefined);
+      return { ok: true, resolved: `${provider}/${id}`, changed };
+    }
+  }
+
+  /**
+   * The thinking level changed by other means (Shift+Tab, a client's choice): the reference the
+   * session follows takes it, so it is what the session resolves again. Returns the new reference.
+   */
+  thinkingSelected(ctx: ExtensionContext, level: string): string | undefined {
+    const entry = lastModelRef(ctx);
+    if (this.selecting || entry?.ref === undefined) {
+      return undefined; // the reference's own choice, or no reference to follow
+    } else {
+      const ref = joinThinking(splitThinking(entry.ref).base, level);
+      if (ref !== entry.ref) {
+        this.pi.appendEntry<ModelRefEntry>(MODEL_REF_ENTRY, { ref, ...(entry.resolved !== undefined ? { resolved: entry.resolved } : {}) });
+        this.publish({ ref, resolved: entry.resolved ?? "" });
+        return ref;
+      } else {
+        return undefined; // the reference names it already
       }
     }
   }

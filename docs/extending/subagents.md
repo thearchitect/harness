@@ -59,6 +59,16 @@ message by the profile's `notify`; a background subagent outlives the caller's a
 when the session opens again, a finished one reports, a running one is followed again. `/-` stops
 a running call.
 
+## The implementer's model
+
+Under `implementer` the panel's SESSION has `model`: the model the implementer's runs take, its
+profile's (noted `profile`) until the session chooses another in the model list (with its thinking
+level; "as in the profile" goes back). The choice is the session's, kept in its entries
+(`harness-implementer-model`), and remembered by profile for new sessions (`implementerModels` in
+`defaults.json`, taken when a session first chooses that implementer). It applies to every run of
+the implementer, a continued session's too; a reference without a level takes the profile's. With
+`self` the row, like `foreground`, is there and dim.
+
 ## Foreground
 
 When the session has an implementer, the panel's SESSION has a `foreground` switch under it (on by

@@ -86,7 +86,7 @@ async function main(): Promise<void> {
 
   // magic-context reads its configuration as the runtime loads it: harness's defaults are there before
   try {
-    mcDefaults(mcPaths(cwd));
+    mcDefaults(mcPaths(cwd, layout.modelRefs));
   } catch (error) {
     log.warn("magic_context_defaults", errorFields(error));
   }

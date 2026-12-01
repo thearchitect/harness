@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { keepScrollOff } from "./web-events";
 import { Pressable, Text, TextInput, View, type TextInputKeyPressEvent } from "react-native";
-import { pickerHints, type EditorZone as Zone, type KeyHint, type Picker, type SearchZone, type StatusLine, type Zones } from "#client/workbench/workbench.ts";
+import { filterPickerItems, pickerHints, type EditorZone as Zone, type KeyHint, type ModelRow, type Picker, type SearchZone, type StatusLine, type Zones } from "#client/workbench/workbench.ts";
 import { LineField } from "./LineField.tsx";
 import { SPINNER_MS, spinnerFrame } from "#client/spinner.ts";
 import type { RunMode } from "#protocol/state.ts";
@@ -41,12 +41,18 @@ export function HintLine({ hints }: { hints: KeyHint[] }) {
  * A list in the editor's place, as the TUI shows it: the scopes (Favorites | All) switched with Tab
  * or a click, the filter field, ↑/↓ moving the selection, Enter choosing, Esc cancelling, the hint line.
  */
-function PickerBlock({ picker, onClose, onScope }: { picker: Picker; onClose: () => void; onScope: () => void }) {
+function PickerBlock({ picker, onClose, onScope, onThinking, onFavorite }: { picker: Picker; onClose: () => void; onScope: () => void; onThinking: (value: string, delta: 1 | -1) => void; onFavorite: (value: string) => void }) {
   const theme = useTheme();
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState(Math.max(0, picker.items.findIndex((item) => item.value === picker.initial)));
-  const words = filter.toLowerCase().split(/\s+/).filter((word) => word !== "");
-  const matching = picker.items.filter((item) => words.every((word) => `${item.label} ${item.description ?? ""}`.toLowerCase().includes(word)));
+  const matching = filterPickerItems(picker.items, filter);
+  const models = picker.models;
+  // a click on a star or an arrow leaves the keyboard in the filter: Enter still chooses
+  const field = useRef<ComponentRef<typeof TextInput>>(null);
+  const thenFilter = (act: () => void) => (): void => {
+    act();
+    field.current?.focus();
+  };
   // a list that takes typed values offers the text itself first
   const typed = filter.trim();
   const items = picker.custom !== undefined && typed !== "" && !matching.some((item) => item.value === typed) ? [{ value: typed, label: typed, description: picker.custom }, ...matching] : matching;
@@ -63,6 +69,22 @@ function PickerBlock({ picker, onClose, onScope }: { picker: Picker; onClose: ()
     } else if (key === "ArrowDown" || key === "ArrowUp") {
       event.preventDefault();
       setSelected(items.length === 0 ? 0 : (index + (key === "ArrowDown" ? 1 : items.length - 1)) % items.length);
+    } else if (models !== undefined && (key === "ArrowLeft" || key === "ArrowRight")) {
+      // a model list's ←/→: the selected row's thinking level, never the filter's cursor
+      event.preventDefault();
+      if (items[index] !== undefined) {
+        onThinking(items[index].value, key === "ArrowLeft" ? -1 : 1);
+      } else {
+        // no row to change
+      }
+    } else if (models !== undefined && key === " ") {
+      // a model list's Space: the selected row's star
+      event.preventDefault();
+      if (items[index] !== undefined) {
+        onFavorite(items[index].value);
+      } else {
+        // no row to star
+      }
     } else {
       // typing filters
     }
@@ -80,6 +102,7 @@ function PickerBlock({ picker, onClose, onScope }: { picker: Picker; onClose: ()
         </View>
       ) : null}
       <TextInput
+        ref={field}
         accessibilityLabel={`Filter ${picker.title}`}
         autoFocus
         value={filter}
@@ -96,6 +119,7 @@ function PickerBlock({ picker, onClose, onScope }: { picker: Picker; onClose: ()
       <View accessibilityRole="list" style={{ maxHeight: 320, overflow: "scroll" as never }}>
         {items.slice(0, 200).map((item, itemIndex) => (
           <ListRow key={item.value} label={item.label} selected={itemIndex === index} onPress={() => void picker.choose(item.value)}>
+            {models !== undefined ? <Star row={models.row(item.value)} onPress={thenFilter(() => onFavorite(item.value))} locked={models.locked} /> : null}
             <T lines={1} style={{ flexShrink: 1 }}>
               {item.label}
             </T>
@@ -104,11 +128,69 @@ function PickerBlock({ picker, onClose, onScope }: { picker: Picker; onClose: ()
                 {item.description}
               </T>
             ) : null}
+            {models !== undefined ? <Level row={models.row(item.value)} selected={itemIndex === index} onStep={(delta) => thenFilter(() => onThinking(item.value, delta))()} /> : null}
           </ListRow>
         ))}
       </View>
       <HintLine hints={pickerHints(picker)} />
     </Frame>
+  );
+}
+
+/** A model row's star: ★ a favorite, ☆ not; a press (or Space on the row) toggles it; brighter under the pointer. */
+function Star({ row, onPress, locked }: { row: ModelRow | undefined; onPress: () => void; locked: string | undefined }) {
+  const [hover, setHover] = useState(false);
+  if (row === undefined) {
+    return <T style={{ width: 18 }}> </T>;
+  } else {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={locked ?? (row.favorite ? "remove from favorites" : "add to favorites")}
+        disabled={locked !== undefined}
+        onPress={onPress}
+        onHoverIn={() => setHover(true)}
+        onHoverOut={() => setHover(false)}
+        style={{ width: 18 }}
+      >
+        <T color={hover && locked === undefined ? "accent" : row.favorite ? "warning" : "dim"}>{row.favorite ? "★" : "☆"}</T>
+      </Pressable>
+    );
+  }
+}
+
+/** A model row's thinking level: `‹ level ›` on the selected row, each arrow a step; — for a model without levels. */
+function Level({ row, selected, onStep }: { row: ModelRow | undefined; selected: boolean; onStep: (delta: 1 | -1) => void }) {
+  const width = 12 * 8;
+  if (row === undefined) {
+    return <View style={{ width, marginLeft: "auto" as never }} />;
+  } else if (row.level === undefined) {
+    return (
+      <T color="dim" style={{ width, marginLeft: "auto" as never, textAlign: "center" }}>
+        —
+      </T>
+    );
+  } else {
+    const level = row.level;
+    return (
+      <View style={{ width, marginLeft: "auto" as never, flexDirection: "row", justifyContent: "center" }}>
+        <Step glyph="‹" label="thinking lower" shown={selected} onPress={() => onStep(-1)} />
+        <T color={selected ? "accent" : "dim"}>{` ${level} `}</T>
+        <Step glyph="›" label="thinking higher" shown={selected} onPress={() => onStep(1)} />
+      </View>
+    );
+  }
+}
+
+/** One arrow of a level: pressable on every row, drawn on the selected one and under the pointer. */
+function Step({ glyph, label, shown, onPress }: { glyph: string; label: string; shown: boolean; onPress: () => void }) {
+  const [hover, setHover] = useState(false);
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)}>
+      <T color="accent" style={{ opacity: hover || shown ? 1 : 0 }}>
+        {glyph}
+      </T>
+    </Pressable>
   );
 }
 
@@ -186,6 +268,8 @@ export function EditorZoneView(props: {
   onNotify: (message: string) => void;
   onClosePicker: () => void;
   onPickerScope: () => void;
+  onPickerThinking: (value: string, delta: 1 | -1) => void;
+  onPickerFavorite: (value: string) => void;
   /** An extension's component in the editor's place (ComponentView). */
   component: (component: BridgedComponent) => ReactNode;
   device: DeviceActions;
@@ -240,7 +324,7 @@ export function EditorZoneView(props: {
           case "picker":
             return (
               <Dialog title={zone.picker.title}>
-                <PickerBlock key={zone.picker.id} picker={zone.picker} onClose={props.onClosePicker} onScope={props.onPickerScope} />
+                <PickerBlock key={zone.picker.id} picker={zone.picker} onClose={props.onClosePicker} onScope={props.onPickerScope} onThinking={props.onPickerThinking} onFavorite={props.onPickerFavorite} />
               </Dialog>
             );
           case "hint":

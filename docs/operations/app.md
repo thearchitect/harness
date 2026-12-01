@@ -95,7 +95,9 @@ The same in the TUI and the app:
   without one), only with memory on. A setting the project's `.cortexkit/magic-context.jsonc` has
   is the project's: marked `project` and dim. A project's file with memory on gets its dreamer on.
 - Lists in the editor's place (`Ctrl/Alt+L` models, sessions, `/tree`, `/settings`) name each key in
-  their hint line; the model list has Favorites (pi's `enabledModels`) and All, `Tab` switches.
+  their hint line; the model list has Favorites (pi's `enabledModels`) and All, `Tab` switches;
+  every row has its thinking level (`←`/`→`, or a click on `‹`/`›`) and its star (`Space`, or
+  a click on it) ([models.md](../extending/models.md#the-model-list)).
 - A window shows a session (its transcript and the message field) or the choice of a new session's
   folder, never a field without a session: closing the last tab, or starting without tabs, opens
   the choice; `Esc` there goes back to a session if there is one.

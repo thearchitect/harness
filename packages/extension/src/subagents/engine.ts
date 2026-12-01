@@ -21,6 +21,8 @@ export type SubagentEvent =
 
 export type SubagentStart = {
   profile: SubagentProfile;
+  /** The model reference its runs take: the profile's, or the session's choice for its implementer. */
+  model?: string;
   cwd: string;
   /** The mode of the subagent's runs (the profile's, or the caller's for `inherit`). */
   mode: RunMode;

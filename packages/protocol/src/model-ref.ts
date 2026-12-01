@@ -34,6 +34,42 @@ export function parseModelRef(ref: string): ParsedModelRef | undefined {
   }
 }
 
+/** A reference or a pattern without its thinking suffix, and the suffix (`anthropic/opus:high` → anthropic/opus, high). */
+export function splitThinking(text: string): { base: string; thinking?: ThinkingSuffix } {
+  const colon = text.lastIndexOf(":");
+  const suffix = colon > 0 ? text.slice(colon + 1) : "";
+  return (THINKING_LEVELS as readonly string[]).includes(suffix) ? { base: text.slice(0, colon), thinking: suffix as ThinkingSuffix } : { base: text };
+}
+
+/** `base` with the thinking level (none: as it is). */
+export function joinThinking(base: string, thinking: string | undefined): string {
+  return thinking !== undefined ? `${base}:${thinking}` : base;
+}
+
+/** A reference with `from`'s thinking level where it names none of its own (a profile's level kept). */
+export function withThinking(ref: string, from: string | undefined): string {
+  const own = splitThinking(ref);
+  const inherited = from !== undefined ? splitThinking(from).thinking : undefined;
+  return own.thinking !== undefined || inherited === undefined ? ref : joinThinking(own.base, inherited);
+}
+
+/**
+ * The level a model takes of `level` (none: medium): itself where the model has it, else the highest
+ * of its levels below it, else its lowest above `off`; undefined for a model without levels to choose.
+ */
+export function clampLevel(levels: readonly string[], level: string | undefined): string | undefined {
+  const order = THINKING_LEVELS as readonly string[];
+  const wanted = level ?? "medium";
+  if (levels.length <= 1) {
+    return undefined;
+  } else if (levels.includes(wanted)) {
+    return wanted;
+  } else {
+    const below = levels.filter((candidate) => order.indexOf(candidate) <= order.indexOf(wanted));
+    return below.at(-1) ?? levels.find((candidate) => candidate !== "off") ?? levels[0];
+  }
+}
+
 const DATED_SNAPSHOT = /-\d{8}$/;
 
 function tokens(id: string): string[] {

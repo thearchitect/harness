@@ -18,13 +18,14 @@ import { createAuthorizer, isScratchPath, scratchWorkspaceRoot, type Authorize }
 import { Interrupts } from "./core/interrupts.ts";
 import { effectiveMode, isRunMode, modeOfText, modeSelector } from "#protocol/modes.ts";
 import { assembleSystemPrompt, HARNESS_SRC, systemPromptProblem } from "./core/prompt.ts";
-import { loadDefaults, saveDefault, type Defaults } from "./core/settings.ts";
+import { loadDefaults, saveDefault, saveImplementerModel, type Defaults } from "./core/settings.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { bundledMcpServers, depsReport, lspToolchain, readManifest } from "./deps.ts";
 import { claudeCommand, preflight } from "./claude/launch.ts";
 import { registerClaudeCode } from "./providers/claude-code/provider.ts";
-import { resolveModelRef } from "#protocol/model-ref.ts";
-import type { SubagentProfileView } from "#protocol/hap.ts";
+import { joinThinking, parseModelRef, resolveModelRef, splitThinking, withThinking, type ThinkingSuffix } from "#protocol/model-ref.ts";
+import type { MagicContextSetting, MagicContextView, ModelChoice, SubagentProfileView } from "#protocol/hap.ts";
+import { mcPaths, mcRefresh, mcSet, mcView, type McPaths, type ResolveRef } from "./magic-context/config.ts";
 import { entryRenderers, type FinishedEntryData, type ModeEntryData, type SystemPromptEntryData } from "./presentation/modes.ts";
 import { lastModelRef, MODEL_REF_ENTRY, ModelRefs } from "./models/refs.ts";
 import { ENTRY, StateStore } from "./state/store.ts";
@@ -54,9 +55,14 @@ const DISABLED_MCP_SERVERS = new Set(["playwright", "chromium-devtools"]);
 export type HarnessController = {
   /** The mode of the next prompt a client sends (harness_prompt names it explicitly). */
   setNextMode(mode: RunMode): void;
-  set(change: { variant?: Variant; madness?: boolean; implementer?: string; foreground?: boolean }): void;
+  set(change: { variant?: Variant; madness?: boolean; implementer?: string; foreground?: boolean; implementerModel?: string | null }): void;
   /** Selects the model a reference (plan 6.2) names now; the session follows the reference. */
   setModelRef(ref: string): Promise<{ resolved: string }>;
+  /** The session's model chosen in a list: a reference it follows, or an exact model, with its thinking level. */
+  selectModel(choice: ModelChoice): Promise<{ resolved: string }>;
+  /** magic-context's settings of the panel (its models with the references behind them). */
+  mcGet(): MagicContextView;
+  mcSet(setting: MagicContextSetting): MagicContextView;
   /** "/-": stops the long calls in flight and steers the reason; returns how many calls stopped. */
   interrupt(reason: string): number;
   /** The operator's message to a live subagent of this session (C12). */
@@ -91,6 +97,49 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   const launch = host.subagent;
   const engine = harnessEngine(host.children);
 
+  /** The session's last choice of a profile's model as an implementer (null: its profile's); undefined: none recorded. */
+  function chosenImplementerModel(ctx: ExtensionContext, profile: string): string | null | undefined {
+    const entry = ctx.sessionManager
+      .getBranch()
+      .findLast((candidate) => candidate.type === "custom" && candidate.customType === ENTRY.implementerModel && (candidate.data as { profile?: unknown } | undefined)?.profile === profile);
+    const model = entry?.type === "custom" ? (entry.data as { model?: unknown }).model : undefined;
+    return typeof model === "string" ? model : model === null ? null : undefined;
+  }
+
+  /** The state with its implementer's model: the session's choice, else the profile's; none for `self`. */
+  function withImplementerModel(state: HarnessState): HarnessState {
+    const { implementerModel: _old, ...rest } = state;
+    const ctx = live?.ctx;
+    const own = registry.profiles.get(state.implementer)?.model;
+    const chosen = state.implementer !== "self" && ctx !== undefined ? chosenImplementerModel(ctx, state.implementer) : undefined;
+    if (state.implementer === "self") {
+      return rest;
+    } else if (typeof chosen === "string") {
+      return { ...rest, implementerModel: { model: withThinking(chosen, own), chosen: true } };
+    } else if (own !== undefined) {
+      return { ...rest, implementerModel: { model: own, chosen: false } };
+    } else {
+      return rest; // a profile without a model: the session's model
+    }
+  }
+
+  /** magic-context's files for the session, and how a reference resolves with its catalog. */
+  function mc(): { paths: McPaths; resolve: ResolveRef } {
+    const ctx = live?.ctx;
+    if (ctx === undefined) {
+      throw new Error("no session yet");
+    } else {
+      const catalog = ctx.modelRegistry.getAll().map((model) => ({ provider: model.provider, id: model.id }));
+      return {
+        paths: mcPaths(ctx.cwd, layout.modelRefs),
+        resolve: (ref) => {
+          const resolved = resolveModelRef(ref, catalog);
+          return resolved.ok ? { ok: true, model: `${resolved.model.provider}/${resolved.model.id}` } : { ok: false, message: resolved.message };
+        },
+      };
+    }
+  }
+
   function rememberModel(ref: string): void {
     try {
       saveDefault(defaultsPath, "model", ref);
@@ -119,6 +168,14 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     set(change) {
       const current = store.current;
       const next: Partial<HarnessState> = {};
+      const implementer = change.implementer ?? current.implementer;
+      if (change.implementerModel !== undefined && implementer === "self") {
+        throw new Error("the session has no implementer: its model is the implementer's");
+      } else if (typeof change.implementerModel === "string" && parseModelRef(change.implementerModel) === undefined) {
+        throw new Error(`not a model reference: "${change.implementerModel}" (provider/<family|id>[:thinking])`);
+      } else {
+        // a change the session can take
+      }
       if (change.variant !== undefined && change.variant !== current.variant) {
         live?.pi.appendEntry(ENTRY.variant, { variant: change.variant });
         rememberDefault("variant", change.variant);
@@ -137,8 +194,26 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
         // the session's own: new sessions start with `self`
         live?.pi.appendEntry(ENTRY.implementer, { implementer: change.implementer });
         next.implementer = change.implementer;
+        const ctx = live?.ctx;
+        if (change.implementer !== "self" && ctx !== undefined && chosenImplementerModel(ctx, change.implementer) === undefined) {
+          // the session's first choice of this implementer: the model last chosen for it, fixed in the session
+          const remembered = loadDefaults(defaultsPath).defaults.implementerModels?.[change.implementer];
+          live?.pi.appendEntry(ENTRY.implementerModel, { profile: change.implementer, model: remembered ?? null });
+        } else {
+          // `self`, or the session chose its model before
+        }
       } else {
         // implementer unchanged
+      }
+      if (change.implementerModel !== undefined) {
+        live?.pi.appendEntry(ENTRY.implementerModel, { profile: implementer, model: change.implementerModel });
+        try {
+          saveImplementerModel(defaultsPath, implementer, change.implementerModel ?? undefined);
+        } catch (error) {
+          live?.ctx?.ui.notify(`harness: the implementer's model not saved for new sessions: ${error instanceof Error ? error.message : String(error)}`, "error");
+        }
+      } else {
+        // the implementer's model unchanged
       }
       if (change.foreground !== undefined && change.foreground !== current.foreground) {
         live?.pi.appendEntry(ENTRY.foreground, { enabled: change.foreground });
@@ -147,7 +222,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       } else {
         // foreground unchanged
       }
-      store.update(next);
+      store.reset(withImplementerModel({ ...current, ...next }));
     },
 
     async setModelRef(ref) {
@@ -158,10 +233,40 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
         if (!outcome.ok) {
           throw new Error(outcome.message);
         } else {
-          rememberModel(ref);
+          if (launch === undefined) {
+            rememberModel(ref);
+          } else {
+            // a subagent never writes the user's defaults
+          }
           return { resolved: outcome.resolved };
         }
       }
+    },
+
+    async selectModel(choice) {
+      const ctx = live?.ctx;
+      if (ctx === undefined || modelRefs === undefined) {
+        throw new Error("no session yet");
+      } else if ("ref" in choice) {
+        const { base, thinking } = splitThinking(choice.ref);
+        return controller.setModelRef(joinThinking(base, choice.thinking ?? thinking));
+      } else {
+        const outcome = await modelRefs.selectExact(ctx, choice.provider, choice.id, choice.thinking as ThinkingSuffix | undefined);
+        if (!outcome.ok) {
+          throw new Error(outcome.message);
+        } else {
+          return { resolved: outcome.resolved };
+        }
+      }
+    },
+
+    mcGet() {
+      return mcView(mc().paths);
+    },
+
+    mcSet(setting) {
+      const { paths, resolve } = mc();
+      return mcSet(paths, setting, resolve);
     },
 
     interrupt(reason) {
@@ -252,6 +357,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       publish: (rows) => store.update({ subagents: rows }),
       implementer: () => store.current.implementer,
       foreground: () => store.current.foreground,
+      implementerModel: () => (store.current.implementerModel?.chosen === true ? store.current.implementerModel.model : undefined),
       publishLane: ({ lane, record, key }) => host.publishLane(lane, record, key),
       ...(launch !== undefined ? { callable: launch.depth < MAX_SUBAGENT_DEPTH ? launch.subagents : [] } : {}),
     });
@@ -265,6 +371,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     // briefing skills of the profiles this agent may call
     pi.on("resources_discover", (_event, ctx) => {
       loadProfiles(ctx);
+      store.reset(withImplementerModel(store.current));
       const callable = launch !== undefined ? (launch.depth < MAX_SUBAGENT_DEPTH ? launch.subagents : []) : [...registry.profiles.keys()];
       return { skillPaths: callable.map((name) => registry.profiles.get(name)?.skillPath).filter((path): path is string => path !== undefined) };
     });
@@ -289,7 +396,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     let systemPromptShown = false;
     let promptProblemReported = false;
 
-    pi.on("session_start", (_event, ctx) => {
+    pi.on("session_start", async (_event, ctx) => {
       live = { pi, ctx };
       nextMode = undefined;
       cycleStart = undefined;
@@ -299,20 +406,35 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       gateComments.clear();
       interrupts.clear();
       loadProfiles(ctx);
-      store.reset(launch !== undefined ? restoreChildState(store.current, launch) : restoreState(pi, ctx, defaultsPath, store.current));
+      store.reset(withImplementerModel(launch !== undefined ? restoreChildState(store.current, launch) : restoreState(pi, ctx, defaultsPath, store.current)));
       own.register();
       void own.restore(ctx);
-      // the session's model reference resolves again; a new session takes the default reference (a subagent: its profile's)
+      // magic-context's models derived from references are derived again (the newest of their families)
+      if (launch === undefined) {
+        try {
+          const { paths, resolve } = mc();
+          for (const notice of mcRefresh(paths, resolve)) {
+            ctx.ui.notify(`magic-context: ${notice}`, "info");
+          }
+        } catch (error) {
+          ctx.ui.notify(`magic-context's models not derived again: ${error instanceof Error ? error.message : String(error)}`, "warning");
+        }
+      } else {
+        // a subagent leaves magic-context's models to its session
+      }
+      // the session's model reference resolves again; a new session takes the default reference; a
+      // subagent takes its launch's model at every start (the session's choice for its implementer may have changed)
       const defaultRef = launch !== undefined ? launch.model : loadDefaults(defaultsPath).defaults.model;
       const fresh = !ctx.sessionManager.getBranch().some((entry) => entry.type === "message");
-      if (fresh && defaultRef !== undefined && lastModelRef(ctx) === undefined) {
-        void refs.apply(ctx, defaultRef).then((outcome) => {
-          if (!outcome.ok) {
-            ctx.ui.notify(`default model ${defaultRef}: ${outcome.message}`, "warning");
-          } else {
-            // selected
-          }
-        });
+      const take = launch !== undefined ? defaultRef !== undefined && lastModelRef(ctx)?.ref !== defaultRef : fresh && defaultRef !== undefined && lastModelRef(ctx) === undefined;
+      if (take && defaultRef !== undefined) {
+        // before the session takes its first prompt: a subagent's run is on its launch's model
+        const outcome = await refs.apply(ctx, defaultRef);
+        if (!outcome.ok) {
+          ctx.ui.notify(`default model ${defaultRef}: ${outcome.message}`, "warning");
+        } else {
+          // selected
+        }
       } else {
         void refs.refresh(ctx);
       }
@@ -322,8 +444,18 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       refs.selected(ctx);
     });
 
+    pi.on("thinking_level_select", (event, ctx) => {
+      // the reference the session follows takes the level (Shift+Tab): it is what resolves again
+      const ref = refs.thinkingSelected(ctx, event.level);
+      if (ref !== undefined && launch === undefined) {
+        rememberModel(ref);
+      } else {
+        // no reference followed, or a subagent's (it never writes the user's defaults)
+      }
+    });
+
     pi.on("session_tree", (_event, ctx) => {
-      store.reset(launch !== undefined ? restoreChildState(store.current, launch) : restoreState(pi, ctx, defaultsPath, store.current));
+      store.reset(withImplementerModel(launch !== undefined ? restoreChildState(store.current, launch) : restoreState(pi, ctx, defaultsPath, store.current)));
     });
 
     pi.on("session_shutdown", async (event) => {

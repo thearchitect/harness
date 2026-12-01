@@ -3,7 +3,7 @@
 // ordered stream: a snapshot answered at some point is followed by every later event, which is
 // what makes "snapshot + tail" consistent for a client the hub attaches mid-run.
 
-import { resolveModelScopeWithDiagnostics, type AgentSession, type AgentSessionEvent, type AgentSessionRuntime, type RpcCommand } from "@earendil-works/pi-coding-agent";
+import { type AgentSession, type AgentSessionEvent, type AgentSessionRuntime, type RpcCommand } from "@earendil-works/pi-coding-agent";
 import { readdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { byCodePoint } from "#protocol/order.ts";
@@ -23,7 +23,7 @@ import { withLanes } from "#protocol/lanes.ts";
 import type { Logger } from "#protocol/log.ts";
 import { logSessionEvent } from "./agent-log.ts";
 import { inventory } from "./inventory.ts";
-import { mcPaths, mcSet, mcView } from "#extension/magic-context/config.ts";
+import { cycleFavorites, modelListing, setFavorite } from "./favorites.ts";
 
 type Output = (record: object) => void;
 
@@ -335,7 +335,7 @@ export class HapServer {
         return turn;
       }
       case "harness_set":
-        this.controller.set({ variant: request.variant, madness: request.madness, implementer: request.implementer, foreground: request.foreground });
+        this.controller.set({ variant: request.variant, madness: request.madness, implementer: request.implementer, foreground: request.foreground, implementerModel: request.implementerModel });
         if (request.model !== undefined) {
           await this.controller.setModelRef(request.model);
         } else {
@@ -380,9 +380,16 @@ export class HapServer {
       case "harness_inventory":
         return inventory(this.session, this.controller);
       case "harness_mc_get":
-        return mcView(mcPaths(this.session.sessionManager.getCwd()));
+        return this.controller.mcGet();
       case "harness_mc_set":
-        return mcSet(mcPaths(this.session.sessionManager.getCwd()), request.setting);
+        return this.controller.mcSet(request.setting);
+      case "harness_model_select": {
+        const selected = await this.controller.selectModel(request.choice);
+        this.emit({ type: "harness_session", session: this.view() });
+        return selected;
+      }
+      case "harness_favorite":
+        return setFavorite(this.session, request.choice, request.on);
       case "harness_complete":
         return { items: await complete(this.session.sessionManager.getCwd(), request.prefix) };
       case "harness_component_input":
@@ -496,17 +503,13 @@ export class HapServer {
         }
       }
       case "cycle_model": {
-        const result = await session.cycleModel();
+        const result = await cycleFavorites(session, this.controller, "forward");
         this.emit({ type: "harness_session", session: this.view() });
         return ok(result ?? null);
       }
-      case "get_available_models": {
-        // the user's favorites (pi's `enabledModels`, the models Ctrl+P cycles), as pi resolves them
-        const patterns = session.settingsManager.getEnabledModels() ?? [];
-        const { scopedModels } = patterns.length > 0 ? await resolveModelScopeWithDiagnostics(patterns, session.modelRuntime) : { scopedModels: [] };
-        const favorites = scopedModels.map((scoped) => ({ provider: scoped.model.provider, id: scoped.model.id }));
-        return ok({ models: session.modelRuntime.getAvailableSnapshot(), favorites });
-      }
+      case "get_available_models":
+        // with harness's: each model's thinking levels, the user's favorites as harness resolves them (favorites.ts)
+        return ok(await modelListing(session));
       case "set_thinking_level":
         session.setThinkingLevel(command.level);
         this.emit({ type: "harness_session", session: this.view() });

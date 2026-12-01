@@ -11,6 +11,7 @@ import { SUBAGENT_ENTRY } from "#protocol/lanes.ts";
 import type { ChildRecord } from "../host.ts";
 import { ForegroundLane, type LanePublish } from "./lanes.ts";
 import type { Plan } from "#protocol/plan.ts";
+import { withThinking } from "#protocol/model-ref.ts";
 import { type RunMode, type SubagentInfo, type SubagentState } from "#protocol/state.ts";
 import { interruptedError, type Interrupts } from "../core/interrupts.ts";
 import { subagentRenderers } from "../presentation/subagent.ts";
@@ -62,6 +63,8 @@ export type SubagentToolDeps = {
   /** The session's implementer, and whether its runs go in the foreground (HarnessState). */
   implementer: () => string;
   foreground: () => boolean;
+  /** The model the session chose for its implementer's runs (a reference with its level); none: the profile's. */
+  implementerModel: () => string | undefined;
   /** A foreground run's records to the session's clients. */
   publishLane: LanePublish;
 };
@@ -387,8 +390,12 @@ export class Subagents {
 
   private async start(profile: SubagentProfile, ctx: ExtensionContext, toolCallId: string, background: boolean, recorded: SubagentEntryData | undefined, foreground = false): Promise<Run> {
     const mode = profile.mode === "inherit" ? this.deps.mode() : profile.mode;
+    const chosen = profile.name === this.deps.implementer() ? this.deps.implementerModel() : undefined;
+    // the session's choice for its implementer, with the profile's thinking level where it names none
+    const model = chosen !== undefined ? withThinking(chosen, profile.model) : profile.model;
     const session = await this.deps.engine.start({
       profile,
+      ...(model !== undefined ? { model } : {}),
       cwd: ctx.cwd,
       mode,
       madness: this.deps.madness(),

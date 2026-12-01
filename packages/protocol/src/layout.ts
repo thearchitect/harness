@@ -26,6 +26,8 @@ export type Layout = {
   hubSettings: string;
   /** The defaults new sessions take (variant, madness, model), written by agents under a lock. */
   defaults: string;
+  /** The references behind magic-context's models (its file holds their exact models), written by agents under a lock. */
+  modelRefs: string;
   workspace: string;
   /** A service's configuration when `--config` names none. */
   hubConfig: string;
@@ -63,6 +65,7 @@ export function layoutOf(home: string): Layout {
     hub: at("hub"),
     hubSettings: at("hub", "settings.json"),
     defaults: at("hub", "defaults.json"),
+    modelRefs: at("hub", "model-refs.json"),
     workspace: at("hub", "workspace.json"),
     hubConfig: at("hub", "config.json"),
     sessions: at("hub", "sessions"),

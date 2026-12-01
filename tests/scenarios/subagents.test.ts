@@ -1,10 +1,12 @@
 // Subagents (plan 12.3, 12.10): the report reaches the caller as a handover
 // block; a PLAN profile cannot change the project; a BUILD profile's change asks the operator,
 // signed with the subagent's name; the operator steers a live subagent; a background subagent
-// outlives its caller and reports when the session opens again.
+// outlives its caller and reports when the session opens again; the implementer's model is the
+// session's choice (its profile's level where it names none), taken by a continued session too,
+// remembered for new sessions, the profile's again on request.
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentModel } from "#client/model/agent-model.ts";
 import type { AgentInfo } from "#protocol/hub.ts";
@@ -172,6 +174,48 @@ export const scenario = defineScenario({
         await until(reopened.model, () => reopened.model.items.some((item) => item.kind === "custom" && item.customType === "harness-subagent" && (item.data as { state?: string }).state === "done"));
         await until(reopened.model, () => reopened.model.items.some((item) => item.kind === "message" && item.message.role === "custom" && JSON.stringify(item.message.content).includes("background report")));
         await until(reopened.model, () => reopened.model.state.subagents.some((row) => row.state === "done"));
+      },
+    },
+    {
+      name: "the implementer's model: the session's choice, taken by a continued session, remembered for new sessions, the profile's on request",
+      async run({ stand, clients: { raw } }) {
+        stand.models(["probe-1", "probe-2"]);
+        profile(stand.layout.agent, "maker", "mode: build\nmodel: scenario/probe-1:low");
+        const main = await session(raw, stand.project);
+        const remembered = (): unknown => (JSON.parse(readFileSync(stand.layout.defaults, "utf8")) as { implementerModels?: unknown }).implementerModels;
+        await assert.rejects(raw.api.call(main.id, { type: "harness_set", implementerModel: "scenario/probe-2" }), /no implementer/);
+        await raw.api.call(main.id, { type: "harness_set", implementer: "maker" });
+        await until(main.model, () => main.model.state.implementerModel?.model === "scenario/probe-1:low" && !main.model.state.implementerModel.chosen);
+
+        await raw.api.call(main.id, { type: "harness_set", implementerModel: "scenario/probe-2" });
+        await until(main.model, () => main.model.state.implementerModel?.model === "scenario/probe-2:low" && main.model.state.implementerModel.chosen);
+        assert.deepEqual(remembered(), { maker: "scenario/probe-2" });
+        const delegate = async (args: Record<string, unknown>, report: string): Promise<void> => {
+          const before = subagentResult(main.model);
+          stand.script([{ toolCalls: [{ name: "subagent", args: { agent: "maker", instruction: "Build it.", ...args } }] }, { agent: "maker", text: report }, { text: "ok" }]);
+          await raw.api.call(main.id, { type: "harness_prompt", text: "delegate to maker", mode: "build" });
+          await until(main.model, () => subagentResult(main.model) !== before && subagentResult(main.model) !== undefined && !main.model.running);
+        };
+        await delegate({}, "made on probe-2");
+        assert.match(subagentResult(main.model) ?? "", /model scenario\/probe-2/);
+
+        // a continued session takes the model chosen since
+        await raw.api.call(main.id, { type: "harness_set", implementerModel: "scenario/probe-1:high" });
+        await delegate({ continue: true }, "made on probe-1");
+        assert.match(subagentResult(main.model) ?? "", /model scenario\/probe-1/);
+
+        // the profile's again: and nothing remembered for the profile
+        await raw.api.call(main.id, { type: "harness_set", implementerModel: null });
+        await until(main.model, () => main.model.state.implementerModel?.model === "scenario/probe-1:low" && !main.model.state.implementerModel.chosen);
+        assert.equal(remembered(), undefined);
+
+        // a new session that chooses the implementer takes the model last chosen for it
+        await raw.api.call(main.id, { type: "harness_set", implementerModel: "scenario/probe-2:medium" });
+        const fresh = await session(raw, stand.project);
+        await raw.api.call(fresh.id, { type: "harness_set", implementer: "maker" });
+        await until(fresh.model, () => fresh.model.state.implementerModel?.model === "scenario/probe-2:medium" && fresh.model.state.implementerModel.chosen);
+        await raw.api.request("agent_close", { agent: fresh.id });
+        await raw.api.request("agent_close", { agent: main.id });
       },
     },
   ],
