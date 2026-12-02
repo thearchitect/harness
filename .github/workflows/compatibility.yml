@@ -12,6 +12,11 @@ concurrency:
   group: compatibility-${{ github.ref }}
   cancel-in-progress: false
 
+# bash -eo pipefail: a step fails when any command of a pipeline does (`… | tee log`)
+defaults:
+  run:
+    shell: bash
+
 jobs:
   bundle:
     strategy:

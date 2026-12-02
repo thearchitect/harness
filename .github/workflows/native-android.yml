@@ -12,6 +12,11 @@ concurrency:
   group: native-android-${{ github.ref }}
   cancel-in-progress: true
 
+# bash -eo pipefail: a step fails when any command of a pipeline does
+defaults:
+  run:
+    shell: bash
+
 jobs:
   android:
     runs-on: ubuntu-latest
