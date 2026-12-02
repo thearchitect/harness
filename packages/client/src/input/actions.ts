@@ -14,6 +14,8 @@ export const GLOBAL_ACTIONS = {
   "tabs.close": { key: "d", description: "Close the tab" },
   "tabs.next": { key: "pageDown", description: "Next tab" },
   "tabs.prev": { key: "pageUp", description: "Previous tab" },
+  "tabs.moveDown": { key: "shift+pageDown", description: "Move the tab down" },
+  "tabs.moveUp": { key: "shift+pageUp", description: "Move the tab up" },
   "items.next": { key: "down", description: "Next task or subagent" },
   "items.prev": { key: "up", description: "Previous task or subagent" },
   "strip.tabs": { key: "s", description: "The strip" },
@@ -51,9 +53,9 @@ export function globalKeys(key: string): [string, string] {
   return [`ctrl+${key}`, `alt+${key}`];
 }
 
-/** How a key reads in hints: `Ctrl/Alt+N`. */
+/** How a key reads in hints: `Ctrl/Alt+N`, `Ctrl/Alt+Shift+PgUp`. */
 export function hintOf(key: string): string {
-  const names: Record<string, string> = { pageDown: "PgDn", pageUp: "PgUp", down: "↓", up: "↑" };
-  return `Ctrl/Alt+${names[key] ?? key.toUpperCase()}`;
+  const names: Record<string, string> = { pageDown: "PgDn", pageUp: "PgUp", down: "↓", up: "↑", shift: "Shift" };
+  return `Ctrl/Alt+${key.split("+").map((part) => names[part] ?? part.toUpperCase()).join("+")}`;
 }
 

@@ -43,7 +43,7 @@ function setup(clock?: Clock) {
 }
 
 describe("the supervisor", () => {
-  test("a task runs to its exit; its output is in the log and the tail; the exit is an event and published state", async () => {
+  test("a task runs to its exit; its output is in the log and the tail; the exit is an event (awaited: a wait took it) and published state", async () => {
     const { supervisor, events, published, start } = setup();
     const task = start("echo one; echo two >&2; exit 3");
     const outcome = await supervisor.wait(task.id, { exit: true, timeoutMs: 10_000 });
@@ -53,8 +53,16 @@ describe("the supervisor", () => {
     assert.match(supervisor.output(task.id, { tailLines: 10 }).text, /one\ntwo/);
     await new Promise((resolve) => setTimeout(resolve, 50)); // the log stream flushes on end
     assert.match(readFileSync(supervisor.logPath(task.id) ?? "", "utf8"), /one\ntwo/);
-    assert.deepEqual(events.map((event) => event.kind), ["exit"]);
+    assert.deepEqual(events.map((event) => (event.kind === "exit" ? { kind: event.kind, awaited: event.awaited } : event.kind)), [{ kind: "exit", awaited: true }]);
     assert.equal(published.at(-1)?.[0]?.state, "failed");
+  });
+
+  test("an exit no wait takes is not awaited", async () => {
+    const { supervisor, start } = setup();
+    const exited = new Promise<TaskEvent>((resolve) => supervisor.onEvent((event) => (event.kind === "exit" ? resolve(event) : undefined)));
+    start("exit 0");
+    const event = await exited;
+    assert.equal(event.kind === "exit" && event.awaited, false);
   });
 
   test("a watched line is an event once; a wait returns on a matching line before the exit", async () => {

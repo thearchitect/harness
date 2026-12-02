@@ -412,6 +412,11 @@ function treeLine(node: TreeNode): string | undefined {
   }
 }
 
+/** Tasks or subagents as the strip lists them: the newest first (of two started in the same millisecond, the one listed later). */
+function newestFirst<T extends { startedAt: number }>(rows: readonly T[]): T[] {
+  return [...rows].reverse().sort((a, b) => b.startedAt - a.startedAt);
+}
+
 function duration(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000));
   return seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${Math.floor(seconds / 60)}m` : `${Math.floor(seconds / 3600)}h`;
@@ -1953,6 +1958,18 @@ export class Workbench {
             }
             break;
           }
+          case "tabs.moveDown":
+          case "tabs.moveUp": {
+            const tabs = this.hubTabs();
+            const at = tabs.findIndex((candidate) => tab !== undefined && sameTab(candidate, tab));
+            const neighbour = at >= 0 ? tabs[at + (action === "tabs.moveDown" ? 1 : -1)] : undefined;
+            if (tab !== undefined && neighbour !== undefined && !tab.draft && !neighbour.draft) {
+              await this.moveTab(tab.index, neighbour.index);
+            } else {
+              // no session, at the edge, or a window's own session (not among the hub's tabs yet)
+            }
+            break;
+          }
           case "tabs.new": {
             const hub = this.hub();
             if (hub === undefined || !this.client.connections.has(hub)) {
@@ -2406,22 +2423,23 @@ export class Workbench {
     return (key !== undefined ? tabs.find((tab) => sameTab(tab, key)) : undefined) ?? tabs.find((tab) => tab.hub === this.chosenHub) ?? tabs[0];
   }
 
-  /** The items of a session: itself first, then its tasks and subagents on one level (subagents' own children indented). */
+  /** The items of a session: itself first, then its tasks and subagents on one level, each the newest first (subagents' own children indented). */
   items(tab: Tab, state: HarnessState | undefined): Item[] {
     // the strip's sessions block above names it already: the row is just `session`, in its mode's color
     const session: Item = { kind: "session", id: "session", label: "session", detail: tab.mode.toUpperCase(), glyph: tab.glyph === "⊘" ? "⊘" : tab.glyph, depth: 0 };
     const seen = this.tasksSeen.get(tab.sessionId);
     const now = this.clock.now();
-    const tasks: Item[] = (state?.tasks ?? []).map((task) => ({
+    // the newest first: the last one started right under `session`
+    const tasks: Item[] = newestFirst(state?.tasks ?? []).map((task) => ({
       kind: "task",
       id: task.id,
       label: task.command,
-      detail: task.endedAt !== undefined ? (task.exitCode !== undefined ? `exit ${task.exitCode}` : task.state) : duration(now - task.startedAt),
+      detail: task.endedAt !== undefined ? (task.exitCode !== undefined ? String(task.exitCode) : task.state) : duration(now - task.startedAt),
       glyph: taskGlyph(task, seen),
       depth: 0,
     }));
     // a harness subagent's own agent tells its state live, and its own subagents follow it indented
-    const subagents: Item[] = (state?.subagents ?? []).flatMap((subagent) => {
+    const subagents: Item[] = newestFirst(state?.subagents ?? []).flatMap((subagent) => {
       const child = subagent.agentId !== undefined ? this.client.agents.get(agentKey(tab.hub, subagent.agentId)) : undefined;
       const live = child !== undefined && (subagent.state === "running" || subagent.state === "waiting");
       const row: Item = {

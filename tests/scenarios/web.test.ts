@@ -208,7 +208,7 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "tabs: a second one, reordered by dragging (every client sees it), closed from the context menu",
+      name: "tabs: a second one, reordered by dragging and by Alt+Shift+PgUp/PgDn (every client sees it), closed from the context menu",
       async run({ stand, clients: { web, tui } }) {
         const before = (await web.screen()).tabs.length;
         mkdirSync(join(stand.project, "sub"), { recursive: true });
@@ -250,6 +250,15 @@ export const scenario = defineScenario({
         assert.equal(moved.tabs.length, titles.length);
         await tui.settle();
         assert.equal(tui.screen().tabs[0]?.title, titles.at(-1), "the order is the user's: the TUI has it too");
+
+        // the active one (the session in sub) moves by keys: down a place, then back to the first
+        assert.equal(moved.tabs[moved.active]?.title, titles.at(-1));
+        await web.page.keyboard.press("Alt+Shift+PageDown");
+        await web.waitForScreen((screen) => screen.tabs[1]?.title === titles.at(-1));
+        await tui.settle();
+        assert.equal(tui.screen().tabs[1]?.title, titles.at(-1), "moved by keys for every client");
+        await web.page.keyboard.press("Alt+Shift+PageUp");
+        await web.waitForScreen((screen) => screen.tabs[0]?.title === titles.at(-1));
 
         await rows.nth(0).click({ button: "right" });
         const menu = web.page.getByRole("menu");

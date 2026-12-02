@@ -1,8 +1,9 @@
 // The model's tools for background tasks, and the notifications that tell it about them. Tasks
 // follow bash's rules: no gate (a command is a command), sequential execution, the session's
 // secrets in the environment. `notify` decides what a task's exit (or a watched line) does:
-// `wake` starts a run (or joins the running one as a follow-up), `queue` waits for the next run,
-// `none` only updates the task's state.
+// `wake` starts a run, or steers the running one (the model reads it before its next step, not after
+// it has finished), `queue` waits for the next run, `none` only updates the task's state. An exit a
+// wait took (task_wait, task_start's wait_for) is told by that call alone.
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { readFileSync } from "node:fs";
@@ -66,20 +67,20 @@ function regex(pattern: string): RegExp {
 export function registerTaskTools(pi: ExtensionAPI, supervisor: Supervisor, interrupts: Interrupts, agentDir: string): void {
   // Notifications: an exit or a watched line reaches the model by the task's policy.
   const unsubscribe = supervisor.onEvent((event: TaskEvent) => {
-    const notify = event.task.notify;
+    const notify = event.kind === "exit" && event.awaited ? "none" : event.task.notify;
     const content =
       event.kind === "exit"
         ? `Background task ended: ${describeTask(event.task)}. Output: task_output id=${event.task.id}.`
         : `Background task ${event.task.id} printed a watched line: ${event.line}`;
     switch (notify) {
       case "wake":
-        pi.sendMessage({ customType: TASK_MESSAGE_TYPE, content, display: true, details: { task: event.task } }, { triggerTurn: true, deliverAs: "followUp" });
+        pi.sendMessage({ customType: TASK_MESSAGE_TYPE, content, display: true, details: { task: event.task } }, { triggerTurn: true, deliverAs: "steer" });
         break;
       case "queue":
         pi.sendMessage({ customType: TASK_MESSAGE_TYPE, content, display: true, details: { task: event.task } }, { deliverAs: "nextTurn" });
         break;
       case "none":
-        break; // the state is published; nobody is told
+        break; // the state is published; nobody is told (or the wait that took the exit told it)
       default:
         throw new Error(`unknown notify policy: ${String(notify satisfies never)}`);
     }

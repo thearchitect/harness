@@ -72,7 +72,8 @@ bundle).
   Alt+Enter) sends; PgUp/PgDn turn the transcript's pages from the field. Every other key of the workbench works with Ctrl and with Alt alike (where one
   does not reach harness — a browser keeps Ctrl+N, a Mac terminal prints Option+N — the other
   does): N a new session, O an existing one, D closes the tab (its agent keeps running), 1…9 and
-  PgUp/PgDn switch tabs, S the strip, \ the panel, / a terminal in
+  PgUp/PgDn switch tabs (Shift+PgUp/PgDn moves the tab), ↑/↓ the session's tasks and subagents
+  (the newest first), S the strip, \ the panel, / a terminal in
   the session's directory on its hub (the shell runs on while hidden), G writes the message in an
   editor in the same frame (`$HARNESS_EDITOR`, else the bundle's micro; its exit puts the text
   back, from any client), F searches the session (in the field's place: ↑ older, ↓ newer, Enter

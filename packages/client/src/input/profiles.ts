@@ -27,11 +27,13 @@ export const PROFILES: Profile[] = [
   },
   {
     name: "TUI in macOS Terminal.app (Option prints characters)",
-    lost: (key) => isAlt(key) || key === "ctrl+enter" || /^ctrl\+\d$/.test(key) || key === "ctrl+pageUp" || key === "ctrl+pageDown" || key === "ctrl+up" || key === "ctrl+down",
+    lost: (key) => isAlt(key) || key === "ctrl+enter" || /^ctrl\+\d$/.test(key) || /^ctrl\+(shift\+)?page(Up|Down)$/.test(key) || key === "ctrl+up" || key === "ctrl+down",
     elsewhere: {
       "editor.submit": "Option as Meta in Terminal's settings (Profiles → Keyboard)",
       "tabs.next": "the strip (Ctrl+S, then ↑↓ Enter) and Ctrl+1…9",
       "tabs.prev": "the strip (Ctrl+S, then ↑↓ Enter) and Ctrl+1…9",
+      "tabs.moveDown": "dragging in the web app (the order is the hub's)",
+      "tabs.moveUp": "dragging in the web app (the order is the hub's)",
       "items.next": "the strip (Ctrl+S)",
       "items.prev": "the strip (Ctrl+S)",
       "tabs.goto.1": "the strip (Ctrl+S)",
@@ -39,9 +41,9 @@ export const PROFILES: Profile[] = [
   },
   {
     name: "a browser tab",
-    // the browser's own: new window/tab, tab switching, and on Linux and Windows Alt+1…9 too (its
-    // Ctrl+D, a bookmark, gives way to the page)
-    lost: (key) => ["ctrl+n", "ctrl+t", "ctrl+pageUp", "ctrl+pageDown"].includes(key) || /^(ctrl|alt)\+\d$/.test(key),
+    // the browser's own: new window/tab, tab switching and moving, and on Linux and Windows Alt+1…9
+    // too (its Ctrl+D, a bookmark, gives way to the page)
+    lost: (key) => ["ctrl+n", "ctrl+t", "ctrl+pageUp", "ctrl+pageDown", "ctrl+shift+pageUp", "ctrl+shift+pageDown"].includes(key) || /^(ctrl|alt)\+\d$/.test(key),
     elsewhere: { "tabs.goto.1": "the strip and Ctrl/Alt+PgUp/PgDn's neighbours" },
   },
   {

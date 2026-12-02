@@ -19,17 +19,17 @@ import { Button, GlyphMark, ListRow, T } from "./primitives.tsx";
 import { Transcript } from "./Transcript.tsx";
 import { focusList, focusMessage, useListKeys } from "./web-events";
 
-/** The strip: the hubs block as tall as its rows, then the sessions (two thirds) and the items (a third), divided by rules. */
+/** The strip: the hubs block as tall as its rows, then the sessions (two thirds) and the items (a third), divided by rules; each of the two scrolls by itself. */
 function Strip({ screen, workbench, onMenu }: { screen: Screen; workbench: Workbench; onMenu: (menu: Menu) => void }) {
   const theme = useTheme();
   const rule = { borderTopWidth: 1, borderColor: theme.colors.borderMuted };
   return (
     <View style={{ flex: 1 }}>
       <HubsStrip hubs={screen.hubs} chosen={screen.hub} onChoose={(hub) => void workbench.chooseHub(hub)} onAdd={() => workbench.pairHub()} />
-      <View style={[rule, { flex: 2, minHeight: 0 }]}>
+      <View style={[rule, { flex: 2, minHeight: 0, overflow: "scroll" as never }]}>
         <Tabs screen={screen} workbench={workbench} onMenu={onMenu} />
       </View>
-      <View style={[rule, { flex: 1, minHeight: 0 }]}>
+      <View style={[rule, { flex: 1, minHeight: 0, overflow: "scroll" as never }]}>
         {screen.newSession === undefined ? <Items screen={screen} workbench={workbench} onMenu={onMenu} /> : null}
       </View>
     </View>

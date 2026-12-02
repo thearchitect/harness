@@ -6,7 +6,9 @@
 //
 // The keyboard and the mouse alike: focused (Ctrl/Alt+S from the editor), one cursor walks all three
 // blocks with ↑/↓, Enter opens its row, Delete closes a session's tab, Esc returns to the editor. A
-// click opens a row, the middle button closes a tab, the pointer over a row lights it up.
+// click opens a row, the middle button closes a tab, the pointer over a row lights it up. The wheel
+// scrolls the block under the pointer (never the transcript); the block keeps its place until
+// another row is marked, then shows the marked one again.
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import {
@@ -78,6 +80,11 @@ export type StripContent = {
   mode: RunMode;
 };
 
+type Block = "hubs" | "sessions" | "items";
+
+/** A block's window: its first row shown and the farthest one it may be, and what was marked then. */
+type Shown = { top: number; max: number; marked: string | undefined };
+
 const EMPTY: StripContent = { hubs: [], hub: undefined, tabs: [], active: -1, newSession: false, items: [], selected: "session", mode: "plan" };
 
 /** A row's identity, kept across refreshes (the cursor stays on it). */
@@ -110,6 +117,12 @@ export class SideStrip implements Component, Focusable {
   private hover: string | undefined;
   /** For each drawn line, the row it shows (undefined: a rule, an empty line). */
   private lineRows: (StripRow | undefined)[] = [];
+  /** For each drawn line, the block it belongs to (undefined: a rule). */
+  private lineBlocks: (Block | undefined)[] = [];
+  /** Each block's window as last drawn. */
+  private readonly shown = new Map<Block, Shown>();
+  /** The blocks the wheel scrolled: their first row, while the same row is marked. */
+  private readonly scrolled = new Map<Block, Shown>();
 
   constructor(theme: () => Theme, height: () => number, actions: StripActions) {
     this.theme = theme;
@@ -205,11 +218,23 @@ export class SideStrip implements Component, Focusable {
     return marked ? theme.bg("selectedBg", line) : key === this.hover ? theme.bg("userMessageBg", line) : line;
   }
 
-  /** `count` lines of a block: its rows from where the marked one is in sight, then empty lines. */
-  private window(rows: StripRow[], count: number): (StripRow | undefined)[] {
-    const marked = rows.findIndex((row) => (this.focused ? rowKey(row) === this.cursor : this.isOpen(row)));
-    const start = rows.length <= count ? 0 : Math.max(0, Math.min(rows.length - count, marked - Math.floor(count / 2)));
-    const shown: (StripRow | undefined)[] = rows.slice(start, start + count);
+  /** `count` lines of a block: its rows from where the wheel left it or the marked one is in sight, then empty lines. */
+  private window(block: Block, rows: StripRow[], count: number): (StripRow | undefined)[] {
+    const markedAt = rows.findIndex((row) => (this.focused ? rowKey(row) === this.cursor : this.isOpen(row)));
+    const markedRow = rows[markedAt];
+    const marked = markedRow !== undefined ? rowKey(markedRow) : undefined;
+    const max = Math.max(0, rows.length - count);
+    const scrolled = this.scrolled.get(block);
+    let top: number;
+    if (scrolled !== undefined && scrolled.marked === marked) {
+      top = Math.min(max, scrolled.top);
+    } else {
+      // not scrolled, or another row marked since: the marked one in sight
+      this.scrolled.delete(block);
+      top = Math.max(0, Math.min(max, markedAt - Math.floor(count / 2)));
+    }
+    this.shown.set(block, { top, max, marked });
+    const shown: (StripRow | undefined)[] = rows.slice(top, top + count);
     return [...shown, ...Array.from({ length: Math.max(0, count - shown.length) }, () => undefined)];
   }
 
@@ -222,7 +247,14 @@ export class SideStrip implements Component, Focusable {
     const sessions = Math.ceil((rest * 2) / 3);
     const items = rest - sessions;
     const rule: StripRow | undefined = undefined;
-    this.lineRows = [...this.window(blocks.hubs, hubs), rule, ...this.window(blocks.sessions, sessions), rule, ...this.window(blocks.items, items)];
+    this.lineRows = [...this.window("hubs", blocks.hubs, hubs), rule, ...this.window("sessions", blocks.sessions, sessions), rule, ...this.window("items", blocks.items, items)];
+    this.lineBlocks = [
+      ...Array.from({ length: hubs }, (): Block => "hubs"),
+      undefined,
+      ...Array.from({ length: sessions }, (): Block => "sessions"),
+      undefined,
+      ...Array.from({ length: items }, (): Block => "items"),
+    ];
     const ruleAt = new Set([hubs, hubs + 1 + sessions]);
     return this.lineRows.map((row, index) => (ruleAt.has(index) ? theme.fg("borderMuted", "─".repeat(width)) : row !== undefined ? this.drawRow(row, width) : " ".repeat(width)));
   }
@@ -266,6 +298,16 @@ export class SideStrip implements Component, Focusable {
       return { handled: true, render: true };
     } else if (event.type === "press" && row !== undefined) {
       return { handled: true }; // the click comes on release
+    } else if (event.type === "wheel") {
+      const block = this.lineBlocks[event.y];
+      const shown = block !== undefined ? this.shown.get(block) : undefined;
+      if (block !== undefined && shown !== undefined) {
+        const top = Math.max(0, Math.min(shown.max, shown.top + (event.wheelDelta ?? 0)));
+        this.scrolled.set(block, { ...shown, top });
+        return { handled: true, render: top !== shown.top };
+      } else {
+        return { handled: true }; // a rule: nothing to scroll, and the transcript is not under the pointer
+      }
     } else {
       return undefined;
     }

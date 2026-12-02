@@ -361,6 +361,43 @@ export const scenario = defineScenario({
       },
     },
     {
+      name: "the session's tasks: the newest right under session, an ended one with its exit code; the wheel over the strip scrolls its block, not the transcript",
+      async run({ stand, clients: { tui } }) {
+        const started = Array.from({ length: 24 }, (_, index) => `echo t${index}`);
+        stand.script([{ toolCalls: [...started, "exit 3"].map((command) => ({ name: "task_start", args: { command, notify: "none" } })) }, { text: "started them" }]);
+        await tui.type("start the tasks");
+        await tui.submit();
+        const tasks = () => tui.screen().items.filter((item) => item.kind === "task");
+        await tui.waitForText((text) => text.includes("started them") && tui.screen().agent?.running === false && tasks().length === 25 && tasks().every((task) => /^\d+$/.test(task.detail)));
+        assert.deepEqual(
+          tasks().map((task) => `${task.label} ${task.detail}`),
+          ["exit 3 3", ...started.map((command) => `${command} 0`).reverse()],
+        );
+
+        // the items block is the strip's last; the transcript is right of the strip
+        // the rows' names (their glyphs are the sessions' state, not the scroll's)
+        const strip = (): string[] => tui.text().split("\n").map((row) => row.slice(2, 18));
+        const transcript = (): string[] => tui.text().split("\n").slice(0, 20).map((row) => row.slice(19));
+        const rows = strip().length;
+        const before = { strip: strip(), transcript: transcript() };
+        assert.ok(!before.strip.some((row) => /echo t0\s/.test(row)), "the oldest is out of sight");
+        for (let turn = 0; turn < 30; turn++) {
+          await tui.press(`\x1b[<65;3;${rows - 2}M`);
+        }
+        const after = { strip: strip(), transcript: transcript() };
+        assert.ok(after.strip.some((row) => /echo t0\s/.test(row)), `the wheel brought the oldest in sight:\n${after.strip.join("\n")}`);
+        assert.ok(!after.strip.some((row) => /^session\s/.test(row)), "session went out of sight above");
+        assert.deepEqual(after.transcript, before.transcript, "the transcript stays");
+        assert.deepEqual(after.strip.slice(0, 10), before.strip.slice(0, 10), "the other blocks stay");
+
+        // another item marked (Alt+↓: the newest task): its block shows it again; Alt+↑ back to the session
+        await tui.press("\x1b[1;3B");
+        await tui.waitForText(() => strip().some((row) => /exit 3\s+3/.test(row)));
+        await tui.press("\x1b[1;3A");
+        await tui.waitForText(() => strip().some((row) => /^session\s/.test(row)) && tui.screen().selected === "session");
+      },
+    },
+    {
       name: "ask_user: pi-ask-user's prompt in the editor's place; the arrows choose, Enter answers",
       async run({ stand, clients: { tui } }) {
         stand.script([

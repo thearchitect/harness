@@ -30,7 +30,8 @@ export const STOP_GRACE_MS = 5000;
 const TAIL_BYTES = 256 * 1024;
 
 export type TaskEvent =
-  | { kind: "exit"; task: TaskInfo }
+  /** `awaited`: a wait in progress took this exit (its caller learns it from the wait). */
+  | { kind: "exit"; task: TaskInfo; awaited: boolean }
   | { kind: "pattern"; task: TaskInfo; pattern: string; line: string };
 
 export type WaitCondition = { exit: boolean; pattern?: RegExp; timeoutMs: number };
@@ -188,10 +189,12 @@ export class Supervisor {
       }
       task.log.end();
       task.info = { ...task.info, state, exitCode, endedAt: this.clock.now() };
+      // the listeners are the waits in progress: each of them ends with this exit
+      const awaited = task.listeners.size > 0;
       for (const listener of task.listeners) {
         listener();
       }
-      this.emit({ kind: "exit", task: task.info });
+      this.emit({ kind: "exit", task: task.info, awaited });
       this.changed();
     }
   }

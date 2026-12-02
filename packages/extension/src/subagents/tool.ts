@@ -461,7 +461,8 @@ export class Subagents {
     const message = { customType: SUBAGENT_MESSAGE_TYPE, content: `Background subagent finished.\n\n${handoverText(handover)}`, display: true, details: { handover } };
     switch (profile.notify) {
       case "wake":
-        this.pi.sendMessage(message, { triggerTurn: true, deliverAs: "followUp" });
+        // a run going on reads it before its next step, an idle session starts one
+        this.pi.sendMessage(message, { triggerTurn: true, deliverAs: "steer" });
         break;
       case "queue":
         this.pi.sendMessage(message, { deliverAs: "nextTurn" });
