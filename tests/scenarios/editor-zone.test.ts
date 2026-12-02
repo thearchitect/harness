@@ -41,13 +41,14 @@ export const scenario = defineScenario({
         const before = frameOf(await tui.waitForText((text) => frameOf(text) !== undefined));
         await tui.waitForText((text) => frameOf(text) !== undefined && frameOf(text) !== before);
 
-        // a message sent meanwhile waits in the queue, over the run going on
+        // a message sent meanwhile waits in the queue with its key's hint, over the run going on
         await tui.type("and then this");
         await tui.submit();
-        const lines = (await tui.waitForText((screen) => screen.includes("⤷"))).split("\n");
+        const lines = (await tui.waitForText((screen) => screen.includes("⤷") && screen.includes("Ctrl/Alt+U edit"))).split("\n");
         const queued = row(lines, /⤷/);
+        const hint = row(lines, /Ctrl\/Alt\+U edit/);
         const running = row(lines, /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] PLANNING$|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] PLANNING /);
-        assert.ok(queued !== -1 && running === queued + 1, `the queue right over the run:\n${lines.join("\n")}`);
+        assert.ok(queued !== -1 && hint === queued + 1 && running === hint + 1, `the queue and its hint right over the run:\n${lines.join("\n")}`);
         assert.ok(!lines.join("\n").includes("Esc to stop"));
         await tui.waitForText((screen) => screen.includes("ran it") && !screen.includes("PLANNING"), 30_000);
       },
