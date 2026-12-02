@@ -34,7 +34,9 @@ The development loop is local; CI is a second check, never the first.
   `golden-path` and `screens`.
 - A test that fails sometimes is fixed by its cause (an event waited for,
   never a time); repeated local runs under load show it (`nix build --rebuild`
-  of the tests, three times) before the push.
+  of the tests, three times) before the push. `--rebuild` runs only on this
+  machine's own system (Nix does not check through a remote builder): the
+  Linux tests run once per change.
 - Commits that arrive during the work (other agents', the operator's, local
   or on `origin`) are worked on top of: the work goes on in this checkout,
   rebased onto them, never moved to a separate worktree; they are pushed with
