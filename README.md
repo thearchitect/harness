@@ -73,7 +73,8 @@ bundle).
   does not reach harness — a browser keeps Ctrl+N, a Mac terminal prints Option+N — the other
   does): N a new session, O an existing one, D closes the tab (its agent keeps running), 1…9 and
   PgUp/PgDn switch tabs (Shift+PgUp/PgDn moves the tab), ↑/↓ the session's tasks and subagents
-  (the newest first), S the strip, \ the panel, / a terminal in
+  (the newest first), U the messages queued while the model works back into the field (Esc, stopping
+  the run, brings them back too; a click on the queue as well), S the strip, \ the panel, / a terminal in
   the session's directory on its hub (the shell runs on while hidden), G writes the message in an
   editor in the same frame (`$HARNESS_EDITOR`, else the bundle's micro; its exit puts the text
   back, from any client), F searches the session (in the field's place: ↑ older, ↓ newer, Enter

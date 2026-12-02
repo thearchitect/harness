@@ -3,7 +3,7 @@
 // lies over the right strip; a narrow screen hides the strips and brings them back as overlays.
 
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
@@ -358,6 +358,51 @@ export const scenario = defineScenario({
         assert.notEqual(plain, "build");
         await tui.press("\x7f");
         assert.equal(tui.app.borderMode(), plain);
+      },
+    },
+    {
+      name: "a message queued while the model works comes back into the field (Ctrl+U), before what is typed there; Esc stops the run and brings it back too",
+      async run({ stand, clients: { tui } }) {
+        // the run waits at a bash call until the test lets it go
+        const gate = (name: string): { command: string; open: () => void } => {
+          const file = join(stand.project, name);
+          return { command: `while [ ! -f ${file} ]; do sleep 0.05; done`, open: () => writeFileSync(file, "") };
+        };
+        const queued = async (text: string): Promise<void> => {
+          await tui.type(text);
+          await tui.submit();
+          await tui.waitForText((screen) => screen.includes(`steer: ${text}`) && screen.includes("Ctrl/Alt+U edit"));
+        };
+
+        const first = gate("queue-first");
+        stand.script([{ toolCalls: [{ name: "bash", args: { command: first.command } }] }, { text: "after the wait" }]);
+        await tui.type("wait for me");
+        await tui.submit();
+        await tui.waitForText(() => tui.screen().agent?.running === true);
+        await queued("look at @shot.png instead");
+        await tui.type("and this");
+        await tui.press("\x15"); // Ctrl+U
+        await tui.waitForText((screen) => !screen.includes("steer: look at") && tui.app.editorText() === "look at @shot.png instead\n\nand this");
+        first.open();
+        await tui.waitForText((screen) => screen.includes("after the wait") && tui.screen().agent?.running === false);
+        assert.ok(!JSON.stringify(stand.requests().at(-1)).includes("look at @shot.png"), "the model never got it");
+        await tui.press("\x15");
+        await tui.waitForText((screen) => screen.includes("no queued messages"));
+        await tui.press("\x03"); // Ctrl+C: the message cleared
+        await tui.waitForText(() => tui.app.editorText() === "");
+
+        // Esc: the run stops, the queued message is in the field
+        const second = gate("queue-second");
+        stand.script([{ toolCalls: [{ name: "bash", args: { command: second.command } }] }]);
+        await tui.type("wait again");
+        await tui.submit();
+        await tui.waitForText(() => tui.screen().agent?.running === true);
+        await queued("never mind");
+        await tui.press("\x1b");
+        await tui.waitForText((screen) => !screen.includes("steer: never mind") && tui.app.editorText() === "never mind" && tui.screen().agent?.running === false);
+        second.open();
+        await tui.press("\x03");
+        await tui.waitForText(() => tui.app.editorText() === "");
       },
     },
     {

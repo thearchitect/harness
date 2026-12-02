@@ -46,6 +46,32 @@ export const scenario = defineScenario({
       },
     },
     {
+      name: "a message queued while the model works comes back into the field by a click on the queue",
+      async run({ stand, clients: { web } }) {
+        // the run waits at a bash call until the test lets it go
+        const go = join(stand.project, "web-queue-go");
+        stand.script([{ toolCalls: [{ name: "bash", args: { command: `while [ ! -f ${go} ]; do sleep 0.05; done` } }] }, { text: "waited in the web" }]);
+        await web.type("wait for me");
+        await web.submit();
+        await web.waitForText((text) => text.includes("web-queue-go")); // its bash call is on
+        await web.type("take this back");
+        await web.submit();
+        const queue = web.page.getByRole("button", { name: "Edit the queued messages" });
+        await queue.waitFor();
+        await queue.click();
+        const field = web.page.getByRole("textbox", { name: "Message" });
+        for (let tries = 0; (await field.inputValue()) !== "take this back"; tries += 1) {
+          assert.ok(tries < 200, `the field has ${JSON.stringify(await field.inputValue())}`);
+          await web.page.waitForTimeout(25);
+        }
+        await queue.waitFor({ state: "detached" });
+        writeFileSync(go, "");
+        await web.page.getByText("waited in the web").waitFor({ timeout: 15_000 });
+        assert.ok(!JSON.stringify(stand.requests().at(-1)).includes("take this back"), "the model never got it");
+        await field.fill("");
+      },
+    },
+    {
       name: "the gate asks in the editor's place; Allow lets the change through",
       async run({ stand, clients: { web } }) {
         const target = join(stand.project, "from-web.txt");

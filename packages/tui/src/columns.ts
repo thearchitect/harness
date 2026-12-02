@@ -333,6 +333,51 @@ export class Lines implements Component {
 }
 
 /**
+ * Lines set from outside, some of which act as one control (the queue: a click takes its messages
+ * back into the field); the pointer over them lights them all up.
+ */
+export class ActionLines extends Lines {
+  /** For each line, what a click on it does (undefined: a line that does nothing). */
+  actions: ((() => void) | undefined)[] = [];
+  private readonly lit: (line: string) => string;
+  private hover = false;
+
+  constructor(lit: (line: string) => string) {
+    super();
+    this.lit = lit;
+  }
+
+  override render(width: number): string[] {
+    return super.render(width).map((line, index) => (this.hover && this.actions[index] !== undefined ? this.lit(pad(line, width)) : line));
+  }
+
+  handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+    const action = this.actions[event.y];
+    if (event.type === "move") {
+      const changed = this.hover !== (action !== undefined);
+      this.hover = action !== undefined;
+      return changed ? { handled: true, render: true } : action !== undefined ? { handled: true } : undefined;
+    } else if (action === undefined) {
+      return undefined; // a line that does nothing
+    } else if (event.type === "click" && event.button === "left") {
+      action();
+      return { handled: true, render: true };
+    } else if (event.type === "press") {
+      return { handled: true }; // the click comes on release
+    } else {
+      return undefined; // another button, the wheel
+    }
+  }
+
+  /** The pointer left: nothing lit. True when something was. */
+  clearHover(): boolean {
+    const had = this.hover;
+    this.hover = false;
+    return had;
+  }
+}
+
+/**
  * The screen's columns. Pointer moves reach it only where no component inside took them: there it
  * runs `onPointerElsewhere` (unlights the strips' rows; true when something changed).
  */

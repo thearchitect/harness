@@ -42,7 +42,7 @@ import { modeColor } from "#extension/presentation/modes.ts";
 import { GateDialog, selectListTheme } from "#extension/presentation/tui/gate.ts";
 import { SecretDialog } from "#extension/presentation/tui/secret.ts";
 import { choiceDialog, piDialog } from "#extension/presentation/tui/dialogs.ts";
-import { Lines, SideStrip, VRule, Workspace, type StripRow } from "./columns.ts";
+import { ActionLines, Lines, SideStrip, VRule, Workspace, type StripRow } from "./columns.ts";
 import { NewSessionView } from "./new-session.ts";
 import { Footer } from "./footer.ts";
 import type { Renderers } from "./presentation.ts";
@@ -255,7 +255,7 @@ export class App {
   private readonly mainArea = new MainSlot();
   private readonly aboveEditor = new Container();
   /** The blank line after the transcript, the queue, the run going on. */
-  private readonly aboveLines = new Lines();
+  private readonly aboveLines = new ActionLines((line) => getTheme().bg("userMessageBg", line));
   /** The window's own lines, the extensions' widgets next to the field. */
   private readonly nearEditor = new Lines();
   private readonly editorZone = new Container();
@@ -379,7 +379,7 @@ export class App {
           { component: main, basis: 0, grow: 1 },
         ],
         // the pointer over anything else: no strip row lit
-        () => this.strip.clearHover(),
+        () => this.strip.clearHover() || this.aboveLines.clearHover(),
       ),
     );
     this.tui.addInputListener((data) => this.onKey(data));
@@ -785,12 +785,14 @@ export class App {
     const theme = getTheme();
     const above = screen.zones.aboveEditor;
     const mode = screen.agent?.state.mode ?? "plan";
-    this.aboveLines.lines = [
-      // a blank line between the transcript and what follows it
-      ...(screen.zones.main.kind === "transcript" ? [""] : []),
-      ...above.queue.map((entry) => theme.fg("dim", ` ⤷ ${entry.kind === "steer" ? "steer" : "next"}: ${entry.text}`)),
-      ...(above.running !== undefined ? [modeColor(mode, theme.getColorMode(), ` ${spinnerFrame(Date.now())} ${above.running}`)] : []),
-    ];
+    // a blank line between the transcript and what follows it; the queue and its hint, one control (a
+    // click takes the messages back into the field); the run going on
+    const blank = screen.zones.main.kind === "transcript" ? [""] : [];
+    const queue = above.queue.length > 0 ? [...above.queue.map((entry) => theme.fg("dim", ` ⤷ ${entry.kind === "steer" ? "steer" : "next"}: ${entry.text}`)), theme.fg("dim", `   ${above.queueHint}`)] : [];
+    const running = above.running !== undefined ? [modeColor(mode, theme.getColorMode(), ` ${spinnerFrame(Date.now())} ${above.running}`)] : [];
+    const edit = (): void => void this.act("queue.edit");
+    this.aboveLines.lines = [...blank, ...queue, ...running];
+    this.aboveLines.actions = [...blank.map(() => undefined), ...queue.map(() => edit), ...running.map(() => undefined)];
     this.turnSpinner(above.running !== undefined);
     this.nearEditor.lines = [...above.status.map((line) => statusColor(theme, line)), ...above.widgets];
   }

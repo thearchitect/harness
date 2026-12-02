@@ -41,9 +41,9 @@ export const PROFILES: Profile[] = [
   },
   {
     name: "a browser tab",
-    // the browser's own: new window/tab, tab switching and moving, and on Linux and Windows Alt+1…9
-    // too (its Ctrl+D, a bookmark, gives way to the page)
-    lost: (key) => ["ctrl+n", "ctrl+t", "ctrl+pageUp", "ctrl+pageDown", "ctrl+shift+pageUp", "ctrl+shift+pageDown"].includes(key) || /^(ctrl|alt)\+\d$/.test(key),
+    // the browser's own: new window/tab, tab switching and moving, the page's source, and on Linux
+    // and Windows Alt+1…9 too (its Ctrl+D, a bookmark, gives way to the page)
+    lost: (key) => ["ctrl+n", "ctrl+t", "ctrl+u", "ctrl+pageUp", "ctrl+pageDown", "ctrl+shift+pageUp", "ctrl+shift+pageDown"].includes(key) || /^(ctrl|alt)\+\d$/.test(key),
     elsewhere: { "tabs.goto.1": "the strip and Ctrl/Alt+PgUp/PgDn's neighbours" },
   },
   {

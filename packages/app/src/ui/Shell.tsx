@@ -551,6 +551,7 @@ export function Shell(props: {
             onAnswer={(id, value) => void workbench.answer(id, value)}
             onNotify={(message) => workbench.notify("info", message)}
             onClosePicker={() => workbench.closePicker()}
+            onEditQueue={() => void workbench.act("queue.edit")}
             currentPicker={() => workbench.picker}
             onPickerScope={() => workbench.nextPickerScope()}
             onPickerThinking={(value, delta) => workbench.pickerThinking(value, delta)}

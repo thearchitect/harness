@@ -196,11 +196,12 @@ export type SearchView = { matcher: Matcher; current: string | undefined; matchi
 export type Zones = {
   main: MainZone;
   /**
-   * Between the transcript and the field, top to bottom: the queued messages, the run going on
-   * (`PLANNING`, `BUILDING`, `WORKING`, after a spinner the UI turns), the window's own lines (fresh notices,
-   * a session starting or unavailable, sessions waiting), the extensions' widgets next to the field.
+   * Between the transcript and the field, top to bottom: the queued messages (a click or `queueHint`'s
+   * key takes them back into the field), the run going on (`PLANNING`, `BUILDING`, `WORKING`, after a
+   * spinner the UI turns), the window's own lines (fresh notices, a session starting or unavailable,
+   * sessions waiting), the extensions' widgets next to the field.
    */
-  aboveEditor: { queue: { kind: "steer" | "next"; text: string }[]; running: string | undefined; status: StatusLine[]; widgets: string[] };
+  aboveEditor: { queue: { kind: "steer" | "next"; text: string }[]; queueHint: string; running: string | undefined; status: StatusLine[]; widgets: string[] };
   editor: EditorZone;
   /** Under the field: the session's gate line and its place, model and cost (the footer), then the extensions' statuses. */
   /** `account`: `user@host` the session's hub (and its agents) run as. */
@@ -873,6 +874,7 @@ export class Workbench {
         main,
         aboveEditor: {
           queue: [...(queue?.steering ?? []).map((text) => ({ kind: "steer" as const, text })), ...(queue?.followUp ?? []).map((text) => ({ kind: "next" as const, text }))],
+          queueHint: `${this.keymap().hint("queue.edit")} edit`,
           running: agent?.running === true ? runningLabel(agent.state.mode) : undefined,
           status: this.statusLines(this.tabs(), tab, agent),
           widgets: Object.values(agent?.widgets ?? {}).flat(),
@@ -1999,6 +2001,13 @@ export class Workbench {
               // no session
             }
             break;
+          case "queue.edit":
+            if ((await this.editQueue(tab)) === 0) {
+              this.notify("info", "no queued messages");
+            } else {
+              // in the field
+            }
+            break;
           case "panel.toggle":
             this.toggleOverlay("panel");
             break;
@@ -2041,6 +2050,8 @@ export class Workbench {
             break;
           case "run.abort":
             if (!this.dismiss()) {
+              // the queued messages come back into the field first: the run stopping does not take them
+              await this.editQueue(tab);
               await call({ type: "abort" });
             } else {
               // Esc closed an overlay or the picker
@@ -2550,7 +2561,7 @@ export class Workbench {
 
   /** Sessions whose draft this window writes in the prompt editor now (`hub/sessionId`). */
   private readonly editing = new Set<string>();
-  /** Drafts the prompt editor gave back, for the UI's field (taken once). */
+  /** Drafts given back for the UI's field (by the prompt editor, from the queue), taken once. */
   private readonly editedDrafts = new Map<string, string>();
 
   /** A session's prompt editor closed with the draft's text: this window's editor ends, the text is the draft. */
@@ -2567,7 +2578,30 @@ export class Workbench {
     this.client.changed();
   }
 
-  /** The draft the prompt editor gave back for this tab's field, once. */
+  /**
+   * The session's queued messages (steering, then follow-ups) back into the field, before what is
+   * typed there, as pi's dequeue does; one the model took meanwhile stays in the transcript, not
+   * here. Returns how many came back.
+   */
+  private async editQueue(tab: Tab | undefined): Promise<number> {
+    if (tab?.agent === undefined) {
+      return 0; // no session: no queue
+    } else {
+      const { steering, followUp } = await this.client.connection(tab.hub).call<{ steering: string[]; followUp: string[] }>(tab.agent.id, { type: "clear_queue" });
+      const queued = [...steering, ...followUp];
+      if (queued.length === 0) {
+        return 0;
+      } else {
+        const text = [queued.join("\n\n"), this.draftText(tab)].filter((part) => part.trim() !== "").join("\n\n");
+        this.editedDrafts.set(`${tab.hub}/${tab.sessionId}`, text);
+        this.setDraft(tab, text);
+        this.client.changed();
+        return queued.length;
+      }
+    }
+  }
+
+  /** The draft given back for this tab's field (by the prompt editor, from the queue), once. */
   takeEditedDraft(tab: TabKey): string | undefined {
     const key = `${tab.hub}/${tab.sessionId}`;
     const text = this.editedDrafts.get(key);

@@ -300,6 +300,8 @@ export function EditorZoneView(props: {
   /** A short word in the status line (copied, …). */
   onNotify: (message: string) => void;
   onClosePicker: () => void;
+  /** The queued messages back into the field (queue.edit). */
+  onEditQueue: () => void;
   /** The picker as the workbench has it now (the zone's is the frame's). */
   currentPicker: () => Picker | undefined;
   onPickerScope: () => void;
@@ -319,9 +321,17 @@ export function EditorZoneView(props: {
   const theme = useTheme();
   return (
     <View style={{ gap: 4 }}>
-      {props.aboveEditor.queue.map((queued, index) => (
-        <T key={index} color="dim" lines={1}>{`${queued.kind === "steer" ? "steer" : "next"} › ${queued.text}`}</T>
-      ))}
+      {props.aboveEditor.queue.length > 0 ? (
+        // the queue is one control: a press takes its messages back into the field
+        <ListRow label="Edit the queued messages" onPress={props.onEditQueue}>
+          <View style={{ flexShrink: 1 }}>
+            {props.aboveEditor.queue.map((queued, index) => (
+              <T key={index} color="dim" lines={1}>{`${queued.kind === "steer" ? "steer" : "next"} › ${queued.text}`}</T>
+            ))}
+            <T color="dim" lines={1}>{props.aboveEditor.queueHint}</T>
+          </View>
+        </ListRow>
+      ) : null}
       {props.aboveEditor.running !== undefined ? (
         <Text style={[fontOf(theme.chat), { color: MODE_COLOR_HEX[props.runMode] }]} numberOfLines={1}>
           <Spinner />

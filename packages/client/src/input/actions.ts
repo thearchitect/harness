@@ -18,6 +18,7 @@ export const GLOBAL_ACTIONS = {
   "tabs.moveUp": { key: "shift+pageUp", description: "Move the tab up" },
   "items.next": { key: "down", description: "Next task or subagent" },
   "items.prev": { key: "up", description: "Previous task or subagent" },
+  "queue.edit": { key: "u", description: "The queued messages back into the field" },
   "strip.tabs": { key: "s", description: "The strip" },
   "terminal.toggle": { key: "/", description: "Terminal" },
   "panel.toggle": { key: "\\", description: "Panel" },
