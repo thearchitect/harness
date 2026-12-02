@@ -16,9 +16,7 @@ import { MODE_TEXT, isRunMode } from "#protocol/modes.ts";
 import { splitPlanMessage, type Plan } from "#protocol/plan.ts";
 import type { Lane } from "#protocol/state.ts";
 import { charWidth, lineHeight, useTheme, type Token } from "../theme/theme.tsx";
-
-/** How long after the content grew the list keeps going to its end while it measures what came. */
-const PIN_MS = 400;
+import { onReaderScroll } from "./web-events";
 
 /** Lines of the page before kept in sight when PgUp/PgDn turn it (the TUI's too). */
 const PAGE_OVERLAP = 4;
@@ -564,12 +562,18 @@ export function Transcript({
   // what the list's events decide by: the reader's last choice at once, not at the next render (a
   // content size change right after a PgUp would take the list back to its end)
   const followingNow = useRef(following);
+  /**
+   * Whether the reader has scrolled since the list last followed its end: only the reader's own
+   * scroll leaves the end; one the layout makes (a resize, rows measured) is taken back to it.
+   */
+  const reader = useRef(false);
   const setFollowing = (value: boolean): void => {
     followingNow.current = value;
+    // following again (at the end, Jump to latest, the view put back): the reader's scroll is over
+    reader.current = reader.current && !value;
     setFollowingState(value);
   };
-  /** Until when a scroll short of the end is the list's own (its rows measured), not the reader's. */
-  const pinned = useRef(0);
+  useEffect(() => onReaderScroll((list.current as unknown as { getScrollableNode?: () => unknown } | null)?.getScrollableNode?.(), () => (reader.current = true)), []);
   const known = useRef(new Map<string, Row>());
   const settled = useMemo(() => rowsOf(agent, known.current), [agent, agent.items, agent.tools.size, agent.running]);
   // the message being written, and its calls with their arguments so far
@@ -601,7 +605,7 @@ export function Transcript({
         const overlap = PAGE_OVERLAP * lineHeight(theme.chat);
         const step = Math.max(lineHeight(theme.chat), scrolled.current.height - overlap);
         // the reader's own scroll: the list stops going to its end (back at it, its scroll follows again)
-        pinned.current = 0;
+        reader.current = true;
         if (direction === -1) {
           setFollowing(false);
         } else {
@@ -625,12 +629,14 @@ export function Transcript({
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     scrolled.current = { offset: contentOffset.y, height: layoutMeasurement.height };
     const atEnd = contentOffset.y + layoutMeasurement.height >= contentSize.height - 24;
-    if (!atEnd && followingNow.current && Date.now() < pinned.current) {
-      // on the way to the end: tall rows measured while the list went there move it short of it
+    if (atEnd) {
+      setFollowing(true);
+    } else if (followingNow.current && !reader.current) {
+      // the layout moved the list short of its end (rows measured, the window resized): back to it
       list.current?.scrollToEnd({ animated: false });
       return;
     } else {
-      setFollowing(atEnd);
+      setFollowing(false);
     }
     if (restoring.current === undefined) {
       onAnchor?.(atEnd || top.current === undefined ? "follow" : { key: top.current, offset: 0 });
@@ -726,13 +732,13 @@ export function Transcript({
         )}
         contentContainerStyle={{ gap: 8, padding: 8 }}
         onScroll={onScroll}
+        onScrollBeginDrag={() => (reader.current = true)}
         scrollEventThrottle={64}
         onViewableItemsChanged={onViewable.current}
         onMomentumScrollEnd={repaint}
         onScrollToIndexFailed={({ index }) => setTimeout(() => list.current?.scrollToIndex({ index, animated: false, viewPosition: 0 }), 50)}
         onContentSizeChange={() => {
           if (followingNow.current) {
-            pinned.current = Date.now() + PIN_MS;
             list.current?.scrollToEnd({ animated: false });
           } else {
             // the reader is elsewhere

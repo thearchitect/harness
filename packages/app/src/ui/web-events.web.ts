@@ -15,6 +15,28 @@ export type RowEvents = {
 const DRAG_TYPE = "application/x-harness-row";
 
 /**
+ * The reader's own scrolling of a list's scrollable node — the wheel, a touch, the scrollbar taken by
+ * the pointer, a scrolling key — as opposed to a scroll the page's layout makes (a resize, rows
+ * measured).
+ */
+export function onReaderScroll(node: unknown, listener: () => void): () => void {
+  const element = node as HTMLElement | null | undefined;
+  if (element === null || element === undefined || typeof element.addEventListener !== "function") {
+    return () => undefined;
+  } else {
+    const events = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    for (const event of events) {
+      element.addEventListener(event, listener, { passive: true });
+    }
+    return () => {
+      for (const event of events) {
+        element.removeEventListener(event, listener);
+      }
+    };
+  }
+}
+
+/**
  * A list's keyboard: ↑/↓ move the focus between its rows, Space and Enter press the focused row,
  * Esc hands the keyboard back to the message field. A field in the list (data-list-row) is a row
  * too: ↑/↓ leave it, every other key is its own.

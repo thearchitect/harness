@@ -10,6 +10,11 @@ export type RowEvents = {
   drag?: { index: number; onDrop: (from: number) => void };
 };
 
+/** The reader's own scrolling of a list's scrollable node: a native list tells it by its drag (onScrollBeginDrag). */
+export function onReaderScroll(_node: unknown, _listener: () => void): () => void {
+  return () => undefined;
+}
+
 /** Touch moves through lists itself; hardware keyboards come with the native builds. */
 export function useListKeys(_ref: RefObject<unknown>, _onEscape?: () => void): void {
   // nothing to listen to
