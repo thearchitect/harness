@@ -18,7 +18,7 @@ import { createAuthorizer, isScratchPath, scratchWorkspaceRoot, type Authorize }
 import { Interrupts } from "./core/interrupts.ts";
 import { effectiveMode, isRunMode, modeOfText, modeSelector } from "#protocol/modes.ts";
 import { assembleSystemPrompt, HARNESS_SRC, systemPromptProblem } from "./core/prompt.ts";
-import { loadDefaults, saveDefault, saveImplementerModel, type Defaults } from "./core/settings.ts";
+import { loadDefaults, saveDefault, saveImplementerModel, saveModelLevel, type Defaults } from "./core/settings.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { bundledMcpServers, depsReport, lspToolchain, readManifest } from "./deps.ts";
 import { claudeCommand, preflight } from "./claude/launch.ts";
@@ -60,6 +60,10 @@ export type HarnessController = {
   setModelRef(ref: string): Promise<{ resolved: string }>;
   /** The session's model chosen in a list: a reference it follows, or an exact model, with its thinking level. */
   selectModel(choice: ModelChoice): Promise<{ resolved: string }>;
+  /** The level each model (`provider/family` or `provider/id`) was last set to in a model list. */
+  modelLevels(): Record<string, string>;
+  /** A model list set a model's level: kept for the lists of every session (not a subagent's: it never writes the user's defaults). */
+  setModelLevel(model: string, level: string): void;
   /** magic-context's settings of the panel (its models with the references behind them). */
   mcGet(): MagicContextView;
   mcSet(setting: MagicContextSetting): MagicContextView;
@@ -257,6 +261,18 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
         } else {
           return { resolved: outcome.resolved };
         }
+      }
+    },
+
+    modelLevels() {
+      return loadDefaults(defaultsPath).defaults.modelLevels ?? {};
+    },
+
+    setModelLevel(model, level) {
+      if (launch === undefined) {
+        saveModelLevel(defaultsPath, model, level);
+      } else {
+        throw new Error("a subagent's session keeps no model levels: they are the user's");
       }
     },
 

@@ -9,7 +9,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { BUILTIN_DEFAULTS, DEFAULTS_FILE, loadDefaults, saveDefault, saveImplementerModel } from "./settings.ts";
+import { BUILTIN_DEFAULTS, DEFAULTS_FILE, loadDefaults, saveDefault, saveImplementerModel, saveModelLevel } from "./settings.ts";
 
 describe("defaults of new sessions", () => {
   let dir: string;
@@ -42,6 +42,8 @@ describe("defaults of new sessions", () => {
     ["madness not a boolean", JSON.stringify({ madness: "yes" }), /madness must be/],
     ["foreground not a boolean", JSON.stringify({ foreground: 1 }), /foreground must be/],
     ["implementerModels not references", JSON.stringify({ implementerModels: { builder: "opus" } }), /implementerModels must map/],
+    ["modelLevels not models to levels", JSON.stringify({ modelLevels: { opus: "high" } }), /modelLevels must map/],
+    ["modelLevels with an empty level", JSON.stringify({ modelLevels: { "anthropic/opus": "" } }), /modelLevels must map/],
   ] as const) {
     test(`${name}: built-in defaults and the problem`, () => {
       writeFileSync(path, content);
@@ -69,6 +71,14 @@ describe("defaults of new sessions", () => {
     saveImplementerModel(path, "explorer", undefined);
     saveImplementerModel(path, "builder", undefined);
     assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { variant: "advanced", madness: true, foreground: true }, "none left: no key");
+  });
+
+  test("a model's level: one model's set again, the others and every other default kept", () => {
+    saveDefault(path, "madness", true);
+    saveModelLevel(path, "anthropic/opus", "high");
+    saveModelLevel(path, "openai/gpt-5", "low");
+    saveModelLevel(path, "anthropic/opus", "medium");
+    assert.deepEqual(loadDefaults(path).defaults, { variant: "advanced", madness: true, foreground: true, modelLevels: { "anthropic/opus": "medium", "openai/gpt-5": "low" } });
   });
 
   test("an unwritable place throws", () => {

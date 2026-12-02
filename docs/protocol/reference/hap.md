@@ -256,6 +256,16 @@ Adds a model to the user's favorites (pi's enabledModels, as `provider/family[:t
 | `choice` | any | yes | ModelChoice: the reference or exact model, with the thinking level pinned with it |
 | `on` | boolean | yes |  |
 
+### `harness_model_level`
+
+Keeps the level a model is chosen at in the model lists (the hub's defaults.json, modelLevels), and a favorite's pinned level with it (unless the project's settings set the favorites); the session's own level stays. → ModelListing
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `type` | `"harness_model_level"` | yes |  |
+| `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `choice` | any | yes | ModelChoice: the reference or exact model, with the thinking level a list sets it to |
+
 ### `harness_inventory`
 
 What this session loaded (extensions, packages, skills, prompts, themes, MCP servers, subagent profiles, context files, the project's SYSTEM.md and settings), each with where it comes from (harness, user, project, a package), its commands, and what failed to load. → { resources, commands, problems }

@@ -1,7 +1,9 @@
 // The model list (Ctrl+L), alike in the TUI and the web app: every row has its thinking level (←/→
 // on the selected row, `‹ level ›`; a model without levels shows —) and its star (Space, or a
 // click on it, adds the model to the favorites with the level shown pinned, or takes it out); ←/→
-// and Space leave the filter; Enter chooses the model with its level.
+// and Space leave the filter; Enter chooses the model with its level. Every change is kept at once:
+// a model's level for every list (a favorite's pin with it), the star; the session's own level
+// (Shift+Tab) is the session's alone.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -21,6 +23,24 @@ function until(model: AgentModel, condition: () => boolean): Promise<void> {
     model.onChange(check);
     check();
   });
+}
+
+/**
+ * A settings file as another process left it: pi writes settings.json in place (no rename), so a
+ * read in the middle of a write sees part of it, and reads again.
+ */
+function readJson(file: string): Record<string, unknown> {
+  for (let tries = 0; ; tries += 1) {
+    try {
+      return JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    } catch (error) {
+      if (!(error instanceof SyntaxError) || tries >= 1000) {
+        throw error;
+      } else {
+        // written meanwhile: read again
+      }
+    }
+  }
 }
 
 export const scenario = defineScenario({
@@ -60,7 +80,7 @@ export const scenario = defineScenario({
         await tui.press(" ");
         await tui.waitForText((screen) => screen.includes("★"));
         const settings = join(stand.layout.agent, "settings.json");
-        assert.deepEqual((JSON.parse(readFileSync(settings, "utf8")) as { enabledModels?: unknown }).enabledModels, [`scenario/probe-1:${level}`]);
+        assert.deepEqual(readJson(settings).enabledModels, [`scenario/probe-1:${level}`]);
         await tui.press("\r");
         await until(model, () => model.session?.model?.id === "probe-1" && model.session.thinkingLevel === level);
         memo.level = level;
@@ -76,6 +96,65 @@ export const scenario = defineScenario({
         await tui.press("\x1b[C");
         assert.equal(tui.workbench.picker?.models?.row("scenario/scripted")?.level, undefined);
         await tui.press("\x1b");
+      },
+    },
+    {
+      name: "TUI: every change in the list is kept at once: a level left with Esc comes back, a favorite's pin follows it; Shift+Tab is the session's alone",
+      async run({ stand, clients: { tui }, memo }) {
+        const model = memo.model as AgentModel;
+        const defaults = join(stand.layout.hub, "defaults.json");
+        const settings = join(stand.layout.agent, "settings.json");
+        const kept = (): Record<string, string> => (readJson(defaults).modelLevels as Record<string, string> | undefined) ?? {};
+        const pinned = (): unknown => readJson(settings).enabledModels;
+        const open = async (filter: string, all: boolean): Promise<void> => {
+          await tui.act("model.select");
+          await tui.waitForText((screen) => screen.includes("Favorites"));
+          if (all) {
+            await tui.press("\t");
+          } else {
+            // the favorites
+          }
+          for (const key of filter) {
+            await tui.press(key);
+          }
+          if (all) {
+            // the family's reference comes first: the exact model is the next row
+            await tui.waitForText((screen) => screen.includes(`→ ☆ scenario/probe → ${filter}`));
+            await tui.press("\x1b[B");
+          } else {
+            // the favorite alone
+          }
+          await tui.waitForText((screen) => screen.includes(`→ ${all ? "☆" : "★"} scenario/${filter}`));
+        };
+
+        // a model that is no favorite: its level, set and left, comes back
+        await open("probe-2", true);
+        await tui.press("\x1b[C");
+        const level = tui.workbench.picker?.models?.row("scenario/probe-2")?.level;
+        assert.ok(level !== undefined);
+        await tui.waitForText(() => kept()["scenario/probe-2"] === level);
+        await tui.press("\x1b");
+        await open("probe-2", true);
+        assert.equal(tui.workbench.picker?.models?.row("scenario/probe-2")?.level, level, "as it was set");
+        await tui.press("\x1b");
+
+        // a favorite: its pin follows each step
+        await open("probe-1", false);
+        await tui.press("\x1b[C");
+        const up = tui.workbench.picker?.models?.row("scenario/probe-1")?.level;
+        await tui.waitForText(() => JSON.stringify(pinned()) === JSON.stringify([`scenario/probe-1:${String(up)}`]));
+        await tui.press("\x1b[D");
+        await tui.waitForText(() => JSON.stringify(pinned()) === JSON.stringify([`scenario/probe-1:${String(memo.level)}`]) && kept()["scenario/probe-1"] === memo.level);
+        await tui.press("\x1b");
+
+        // Shift+Tab: the session's level, not the kept ones; the list chooses the kept one again
+        const before = kept();
+        await tui.act("thinking.cycle");
+        await until(model, () => model.session?.thinkingLevel !== memo.level);
+        assert.deepEqual(kept(), before);
+        await open("probe-1", false);
+        await tui.press("\r");
+        await until(model, () => model.session?.thinkingLevel === memo.level);
       },
     },
     {
@@ -108,7 +187,7 @@ export const scenario = defineScenario({
         await web.key("space");
         await web.page.evaluate(() => (window as unknown as { releaseFrames: () => void }).releaseFrames());
         const settings = join(stand.layout.agent, "settings.json");
-        const enabled = (): string[] => ((JSON.parse(readFileSync(settings, "utf8")) as { enabledModels?: string[] }).enabledModels ?? []);
+        const enabled = (): string[] => (readJson(settings).enabledModels as string[] | undefined) ?? [];
         // the first row the filter keeps is the family's reference: starred as a reference, with its level
         await web.waitForText(() => enabled().includes("scenario/probe:medium"));
         const filter = web.page.getByRole("textbox", { name: "Filter Model" });

@@ -22,6 +22,9 @@ time it is used, and an exact choice ends following it alike everywhere:
   claude-opus-5-6`). A change of the thinking level (Shift+Tab) goes into the reference
   (`anthropic/opus:high`), so the session opens again with it;
 - **new sessions:** `model` in `~/.harness/hub/defaults.json`, the last reference chosen, with its level;
+- **the model lists** (Ctrl+L, the panel's models): each model opens at the level a list last set it
+  to (`modelLevels` in `defaults.json`, kept at once by ←/→), else a favorite at its pinned level,
+  else at the current one; ←/→ on a favorite pin its new level too;
 - **favorites** (pi's `enabledModels`): a reference is written as such (`anthropic/opus:high`) and
   resolved by these rules, not pi's fuzzy match; Ctrl+P cycles through the favorites with the
   session following a reference where the favorite is one;

@@ -254,6 +254,11 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
     { choice: Any("ModelChoice: the reference or exact model, with the thinking level pinned with it"), on: Type.Boolean() },
     "Adds a model to the user's favorites (pi's enabledModels, as `provider/family[:thinking]` or `provider/id[:thinking]`) or removes it; refused when the project's settings set them. → ModelListing",
   ),
+  harness_model_level: Request(
+    "harness_model_level",
+    { choice: Any("ModelChoice: the reference or exact model, with the thinking level a list sets it to") },
+    "Keeps the level a model is chosen at in the model lists (the hub's defaults.json, modelLevels), and a favorite's pinned level with it (unless the project's settings set the favorites); the session's own level stays. → ModelListing",
+  ),
   harness_inventory: Request("harness_inventory", {}, "What this session loaded (extensions, packages, skills, prompts, themes, MCP servers, subagent profiles, context files, the project's SYSTEM.md and settings), each with where it comes from (harness, user, project, a package), its commands, and what failed to load. → { resources, commands, problems }"),
   harness_subagents: Request("harness_subagents", {}, "The subagent profiles this session may call, with their resolved models, and the profiles left out. → { profiles, problems }"),
 };

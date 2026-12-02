@@ -57,8 +57,8 @@ function locked(session: AgentSession): string | undefined {
   return session.settingsManager.getProjectSettings().enabledModels !== undefined ? "the favorites are the project's (.harness/settings.json)" : undefined;
 }
 
-/** The models a list offers: every available one with its thinking levels, the favorites, whether they can change. */
-export async function modelListing(session: AgentSession): Promise<ModelListing> {
+/** The models a list offers: every available one with its thinking levels, the favorites, whether they can change, the levels the lists set. */
+export async function modelListing(session: AgentSession, controller: HarnessController): Promise<ModelListing> {
   const favorites = await resolveFavorites(session);
   applyFavorites(session, favorites);
   const why = locked(session);
@@ -66,30 +66,61 @@ export async function modelListing(session: AgentSession): Promise<ModelListing>
     models: (session.modelRuntime.getAvailableSnapshot() as Model<Api>[]).map((model) => ({ provider: model.provider, id: model.id, name: model.name, thinkingLevels: getSupportedThinkingLevels(model) })),
     favorites: favorites.map(({ model: _model, ...favorite }) => favorite),
     ...(why !== undefined ? { favoritesLocked: why } : {}),
+    levels: controller.modelLevels(),
   };
 }
 
+/** The model a choice names, as favorites and levels are kept by: `provider/family` or `provider/id`. */
+function modelOf(choice: ModelChoice): string {
+  return "ref" in choice ? splitThinking(choice.ref).base : `${choice.provider}/${choice.id}`;
+}
+
 /**
- * A model into the favorites (with the level chosen with it, pinned) or out of them. pi's own
- * patterns are written out as the exact models they name now, as pi's /scoped-models saves them;
+ * The favorites' patterns with `change` applied to the one naming `model` (at: its index, -1: none).
+ * pi's own patterns are written out as the exact models they name now, as pi's /scoped-models saves them;
  * references and exact models stay as they are.
  */
-export async function setFavorite(session: AgentSession, choice: ModelChoice, on: boolean): Promise<ModelListing> {
+async function writeFavorites(session: AgentSession, change: (patterns: string[], at: number) => string[], model: string): Promise<void> {
+  const favorites = await resolveFavorites(session);
+  const patterns = (session.settingsManager.getEnabledModels() ?? []).flatMap((pattern) =>
+    piPattern(splitThinking(pattern).base) ? favorites.filter((favorite) => favorite.pattern === pattern).map((favorite) => joinThinking(`${favorite.provider}/${favorite.id}`, favorite.thinking)) : [pattern],
+  );
+  const next = change(patterns, patterns.findIndex((candidate) => splitThinking(candidate).base === model));
+  session.settingsManager.setEnabledModels(next.length > 0 ? next : undefined);
+  await session.settingsManager.flush();
+}
+
+/** A model into the favorites (with the level chosen with it, pinned) or out of them. */
+export async function setFavorite(session: AgentSession, controller: HarnessController, choice: ModelChoice, on: boolean): Promise<ModelListing> {
   const why = locked(session);
   if (why !== undefined) {
     throw new Error(why);
   } else {
-    const favorites = await resolveFavorites(session);
-    const patterns = (session.settingsManager.getEnabledModels() ?? []).flatMap((pattern) =>
-      piPattern(splitThinking(pattern).base) ? favorites.filter((favorite) => favorite.pattern === pattern).map((favorite) => joinThinking(`${favorite.provider}/${favorite.id}`, favorite.thinking)) : [pattern],
-    );
-    const base = "ref" in choice ? splitThinking(choice.ref).base : `${choice.provider}/${choice.id}`;
-    const pattern = joinThinking(base, choice.thinking);
-    const at = patterns.findIndex((candidate) => splitThinking(candidate).base === base);
-    const next = !on ? patterns.filter((_, index) => index !== at) : at >= 0 ? patterns.map((candidate, index) => (index === at ? pattern : candidate)) : [...patterns, pattern];
-    session.settingsManager.setEnabledModels(next.length > 0 ? next : undefined);
-    await session.settingsManager.flush();
-    return modelListing(session);
+    const model = modelOf(choice);
+    const pattern = joinThinking(model, choice.thinking);
+    await writeFavorites(session, (patterns, at) => (!on ? patterns.filter((_, index) => index !== at) : at >= 0 ? patterns.map((candidate, index) => (index === at ? pattern : candidate)) : [...patterns, pattern]), model);
+    return modelListing(session, controller);
+  }
+}
+
+/**
+ * A model list set a model's level: kept for every list (the hub's defaults), and pinned to the
+ * model's favorite if it is one and the favorites are the user's. The session's own level stays.
+ */
+export async function setModelLevel(session: AgentSession, controller: HarnessController, choice: ModelChoice): Promise<ModelListing> {
+  const model = modelOf(choice);
+  if (choice.thinking === undefined) {
+    throw new Error(`${model}: no thinking level to keep`);
+  } else {
+    controller.setModelLevel(model, choice.thinking);
+    const pattern = joinThinking(model, choice.thinking);
+    const favorite = (await resolveFavorites(session)).some((candidate) => (candidate.ref ?? `${candidate.provider}/${candidate.id}`) === model);
+    if (favorite && locked(session) === undefined) {
+      await writeFavorites(session, (patterns, at) => patterns.map((candidate, index) => (index === at ? pattern : candidate)), model);
+    } else {
+      // not a favorite, or the favorites are the project's
+    }
+    return modelListing(session, controller);
   }
 }
 

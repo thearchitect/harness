@@ -46,6 +46,8 @@ export type HapRequest =
   | { type: "harness_model_select"; id: string; choice: ModelChoice }
   /** A model into or out of the user's favorites (pi's enabledModels) → ModelListing. */
   | { type: "harness_favorite"; id: string; choice: ModelChoice; on: boolean }
+  /** The level a model is chosen at in the model lists (a favorite's pinned level too) → ModelListing. */
+  | { type: "harness_model_level"; id: string; choice: ModelChoice }
   /** Providers one can log in to on the agent's machine → { providers: LoginProvider[] }. */
   | { type: "harness_login_providers"; id: string }
   /** Logs in on the agent's machine; its steps are interactions; answers when done → {}. */
@@ -89,8 +91,11 @@ export type ListedModel = { provider: string; id: string; name?: string; thinkin
 /** A favorite as its pattern names it: a reference (resolved now) or an exact model, and its pinned level. */
 export type Favorite = { pattern: string; ref?: string; provider: string; id: string; thinking?: string; thinkingLevels: string[] };
 
-/** The models a list offers: every available one, the favorites, and why they cannot change (the project's). */
-export type ModelListing = { models: ListedModel[]; favorites: Favorite[]; favoritesLocked?: string };
+/**
+ * The models a list offers: every available one, the favorites, why they cannot change (the project's),
+ * and the level each model was last set to in a list (by reference `provider/family` or `provider/id`).
+ */
+export type ModelListing = { models: ListedModel[]; favorites: Favorite[]; favoritesLocked?: string; levels: Record<string, string> };
 
 /** What a session loaded (its resources, each with where it came from), its commands, what failed to load. */
 export type Inventory = {
@@ -128,6 +133,7 @@ export const HAP_REQUEST_TYPES: readonly HapRequestType[] = [
   "harness_mc_set",
   "harness_model_select",
   "harness_favorite",
+  "harness_model_level",
   "harness_login_providers",
   "harness_login",
   "harness_logout",

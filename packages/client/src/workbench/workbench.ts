@@ -70,8 +70,8 @@ export type ModelRow = { favorite: boolean; levels: string[]; level: string | un
 /** What a model list adds to its picker: the rows' state, a level step, a star's toggle. */
 export type ModelRows = {
   row(value: string): ModelRow | undefined;
-  /** The row's next (1) or previous (-1) level, stopping at its ends. */
-  step(value: string, delta: 1 | -1): void;
+  /** The row's next (1) or previous (-1) level, stopping at its ends: at once in the list, kept when the promise settles. */
+  step(value: string, delta: 1 | -1): Promise<void>;
   /** The row into the favorites (its level pinned) or out of them. */
   toggle(value: string): Promise<void>;
   /** Why the favorites cannot change (they are the project's). */
@@ -1440,10 +1440,13 @@ export class Workbench {
     }
   }
 
-  /** ←/→ on a model list's row: its thinking level one step down or up. */
+  /** ←/→ on a model list's row: its thinking level one step down or up, kept at once. */
   pickerThinking(value: string, delta: 1 | -1): void {
     if (this.picker?.models !== undefined) {
-      this.picker.models.step(value, delta);
+      this.picker.models
+        .step(value, delta)
+        .catch((error: unknown) => this.notify("error", `thinking level not kept: ${error instanceof Error ? error.message : String(error)}`))
+        .finally(() => this.client.changed());
       this.client.changed();
     } else {
       // not a model list
@@ -2211,13 +2214,15 @@ export class Workbench {
       const families = options.refs ? familyRefs(listing.models) : [];
       const extra = options.extra ?? [];
 
-      // each row's star and level while the list is open; a favorite starts at its pinned level, any other at the current one
+      // each row's star and level: a model starts at the level a list last set it to, else a favorite at
+      // its pinned one, else at the current one; a change of either is kept at once (the session's own level stays)
       const rows = new Map<string, ModelRow>();
       const valueOf = (favorite: Favorite): string => (favorite.ref !== undefined ? `ref:${favorite.ref}` : `${favorite.provider}/${favorite.id}`);
       const rowOf = (value: string, model: string, pinned: string | undefined): void => {
         if (!rows.has(value)) {
           const known = levels.get(model) ?? [];
-          rows.set(value, { favorite: false, levels: known, level: clampLevel(known, pinned ?? options.current) });
+          const kept = listing.levels[value.startsWith("ref:") ? value.slice("ref:".length) : value];
+          rows.set(value, { favorite: false, levels: known, level: clampLevel(known, kept ?? pinned ?? options.current) });
         } else {
           // the same row in the other list
         }
@@ -2261,15 +2266,25 @@ export class Workbench {
         return value.startsWith("ref:") ? { ref: value.slice("ref:".length), ...thinking } : { provider: value.slice(0, slash), id: value.slice(slash + 1), ...thinking };
       };
 
+      // the levels kept one after another: the last step is what stays
+      let keeping: Promise<void> = Promise.resolve();
       const models: ModelRows = {
         row: (value) => rows.get(value),
         step: (value, delta) => {
           const row = rows.get(value);
           const at = row?.level !== undefined ? row.levels.indexOf(row.level) : -1;
-          if (row !== undefined && at >= 0) {
-            row.level = row.levels[Math.max(0, Math.min(row.levels.length - 1, at + delta))];
+          const level = row !== undefined && at >= 0 ? row.levels[Math.max(0, Math.min(row.levels.length - 1, at + delta))] : undefined;
+          if (row !== undefined && level !== undefined && level !== row.level) {
+            row.level = level;
+            const choice = choiceOf(value, row);
+            // a failed keep is said by its own step; the next one still goes
+            keeping = keeping.catch(() => undefined).then(async () => {
+              listing = await api.call<ModelListing>(agentId, { type: "harness_model_level", choice });
+              mark();
+            });
+            return keeping;
           } else {
-            // a row without levels to choose
+            return Promise.resolve(); // a row without levels to choose, or at its end already
           }
         },
         toggle: async (value) => {

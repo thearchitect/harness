@@ -1,6 +1,7 @@
 /**
  * harness - the defaults of new sessions: the last chosen variant, madness, foreground, model reference
- * and each implementer profile's model reference, kept in ~/.harness/hub/defaults.json. A session
+ * and each implementer profile's model reference, and the level each model is chosen at in the model
+ * lists, kept in ~/.harness/hub/defaults.json. A session
  * records its own values in session entries (state/); this file only seeds new ones (an
  * implementer's model: when a session first chooses that implementer). The implementer is a
  * session's alone: new sessions start with `self`, and a key left in the file by an earlier harness
@@ -14,8 +15,9 @@ import { withFileLock } from "./file-lock.ts";
 /**
  * `model`: a model reference (plan 6.2) new sessions resolve and select; pi's own default when absent.
  * `implementerModels`: by profile, the model reference its runs take as an implementer (its own when absent).
+ * `modelLevels`: by model (`provider/family` or `provider/id`), the thinking level a model list last set it to.
  */
-export type Defaults = { variant: Variant; madness: boolean; foreground: boolean; model?: string; implementerModels?: Record<string, string> };
+export type Defaults = { variant: Variant; madness: boolean; foreground: boolean; model?: string; implementerModels?: Record<string, string>; modelLevels?: Record<string, string> };
 
 /** What a new session starts with when nothing has been chosen yet. */
 export const BUILTIN_DEFAULTS: Defaults = { variant: "advanced", madness: false, foreground: true };
@@ -54,9 +56,12 @@ export function loadDefaults(path: string): { defaults: Defaults; problem?: stri
       foreground = BUILTIN_DEFAULTS.foreground,
       model,
       implementerModels,
+      modelLevels,
     } = data as Record<string, unknown>;
     const refs = (value: unknown): value is Record<string, string> =>
       typeof value === "object" && value !== null && !Array.isArray(value) && Object.values(value).every((ref) => typeof ref === "string" && ref.includes("/"));
+    const levels = (value: unknown): value is Record<string, string> =>
+      typeof value === "object" && value !== null && !Array.isArray(value) && Object.entries(value).every(([model, level]) => model.includes("/") && typeof level === "string" && level !== "");
     if (variant !== "advanced" && variant !== "simple") {
       return { defaults: BUILTIN_DEFAULTS, problem: `${path}: variant must be "advanced" or "simple"` };
     } else if (typeof madness !== "boolean") {
@@ -67,8 +72,19 @@ export function loadDefaults(path: string): { defaults: Defaults; problem?: stri
       return { defaults: BUILTIN_DEFAULTS, problem: `${path}: model must be a model reference like "anthropic/opus:medium"` };
     } else if (implementerModels !== undefined && !refs(implementerModels)) {
       return { defaults: BUILTIN_DEFAULTS, problem: `${path}: implementerModels must map profiles to model references like "claude-code/opus:medium"` };
+    } else if (modelLevels !== undefined && !levels(modelLevels)) {
+      return { defaults: BUILTIN_DEFAULTS, problem: `${path}: modelLevels must map models to thinking levels like { "anthropic/opus": "high" }` };
     } else {
-      return { defaults: { variant, madness, foreground, ...(model !== undefined ? { model } : {}), ...(implementerModels !== undefined ? { implementerModels } : {}) } };
+      return {
+        defaults: {
+          variant,
+          madness,
+          foreground,
+          ...(model !== undefined ? { model } : {}),
+          ...(implementerModels !== undefined ? { implementerModels } : {}),
+          ...(modelLevels !== undefined ? { modelLevels } : {}),
+        },
+      };
     }
   }
 }
@@ -90,6 +106,11 @@ export function saveImplementerModel(path: string, profile: string, model: strin
     const { implementerModels: _previous, ...rest } = current;
     return Object.keys(implementerModels).length > 0 ? { ...rest, implementerModels } : rest;
   });
+}
+
+/** The level a model list set a model (`provider/family` or `provider/id`) to, the others as the file holds them now. */
+export function saveModelLevel(path: string, model: string, level: string): void {
+  updateDefaults(path, (current) => ({ ...current, modelLevels: { ...current.modelLevels, [model]: level } }));
 }
 
 /** Every agent of the user writes this file: the read and the write are one step under its lock. */
