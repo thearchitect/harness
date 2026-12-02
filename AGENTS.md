@@ -15,28 +15,23 @@ git-tracked files), run the step's minimum and commit only when it passes:
 The development loop is local; CI is a second check, never the first.
 
 - Before a commit: the step's minimum above — the touched tests only.
-- Before a push: the long run, on this machine, for every system it builds
-  (Linux through the machine's Linux builder: `nix.linux-builder` on macOS),
-  and push only when all pass:
+- Before a push: the long run on this machine, for its own system, and push
+  only when it passes:
 
   ```bash
   nix develop --command nix flake check -L
-  nix build -L --no-link .#checks.aarch64-linux.tests
   ```
 
-  They build the bundle and run every test on it and the smoke tests of the
-  built bundle, on macOS and on Linux. The virtual machines' checks (the NixOS
-  module, the remote image) need KVM, which macOS's Linux builder has not:
-  they run on a Linux machine, else in CI. A push that waits for CI to learn
-  whether the tests pass is not made.
+  It builds the bundle and runs every test on it and the smoke tests of the
+  built bundle; on Linux also the virtual machines' checks (the NixOS module,
+  the remote image). The other systems are CI's. A push that waits for CI to
+  learn whether the tests pass is not made.
 - Except for a small, safe change (no protocol, storage, packaging or Nix
   change), when the operator agrees: then the pre-commit minimum plus
   `golden-path` and `screens`.
 - A test that fails sometimes is fixed by its cause (an event waited for,
   never a time); repeated local runs under load show it (`nix build --rebuild`
-  of the tests, three times) before the push. `--rebuild` runs only on this
-  machine's own system (Nix does not check through a remote builder): the
-  Linux tests run once per change.
+  of the tests, three times) before the push.
 - Commits that arrive during the work (other agents', the operator's, local
   or on `origin`) are worked on top of: the work goes on in this checkout,
   rebased onto them, never moved to a separate worktree; they are pushed with
