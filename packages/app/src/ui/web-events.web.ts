@@ -2,7 +2,7 @@
 // the middle button, reordering by dragging. React Native Web passes none of these through, so the
 // row's DOM node gets the listeners itself.
 
-import { useEffect, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 export type RowEvents = {
   title?: string;
@@ -42,7 +42,11 @@ export function onReaderScroll(node: unknown, listener: () => void): () => void 
  * too: ↑/↓ leave it, every other key is its own.
  */
 export function useListKeys(ref: RefObject<unknown>, onEscape: () => void = focusMessage): void {
-  useEffect(() => {
+  // the newest onEscape, read when the key comes: the listener stays the same across renders
+  const escape = useRef(onEscape);
+  escape.current = onEscape;
+  // in the commit that draws the list: a key pressed as it appears is the list's
+  useLayoutEffect(() => {
     const node = ref.current as HTMLElement | null;
     if (node === null || typeof node.addEventListener !== "function") {
       return undefined;
@@ -66,7 +70,7 @@ export function useListKeys(ref: RefObject<unknown>, onEscape: () => void = focu
         } else if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();
-          onEscape();
+          escape.current();
         } else {
           // a key of the page
         }
@@ -74,7 +78,7 @@ export function useListKeys(ref: RefObject<unknown>, onEscape: () => void = focu
       node.addEventListener("keydown", keydown);
       return () => node.removeEventListener("keydown", keydown);
     }
-  }, [ref, onEscape]);
+  }, [ref]);
 }
 
 /**
@@ -82,7 +86,11 @@ export function useListKeys(ref: RefObject<unknown>, onEscape: () => void = focu
  * step's field at once (the character lands in it).
  */
 export function useStepKeys(ref: RefObject<unknown>, onBack: () => void): void {
-  useEffect(() => {
+  // the newest onBack, read when the key comes: the listener stays the same across renders
+  const back = useRef(onBack);
+  back.current = onBack;
+  // in the commit that draws the step: a key pressed as it appears is the step's
+  useLayoutEffect(() => {
     const node = ref.current as HTMLElement | null;
     if (node === null || typeof node.addEventListener !== "function") {
       return undefined;
@@ -94,7 +102,7 @@ export function useStepKeys(ref: RefObject<unknown>, onBack: () => void): void {
           return; // the field's keys, or the focus is elsewhere
         } else if (event.key === "ArrowLeft") {
           event.preventDefault();
-          onBack();
+          back.current();
         } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && event.key !== " ") {
           node.querySelector<HTMLElement>("[data-list-row]")?.focus();
         } else {
@@ -104,7 +112,7 @@ export function useStepKeys(ref: RefObject<unknown>, onBack: () => void): void {
       node.addEventListener("keydown", keydown);
       return () => node.removeEventListener("keydown", keydown);
     }
-  }, [ref, onBack]);
+  }, [ref]);
 }
 
 /**
@@ -112,18 +120,21 @@ export function useStepKeys(ref: RefObject<unknown>, onBack: () => void): void {
  * a field in it took the key already.
  */
 export function useDialogEscape(onEscape: () => void): void {
-  useEffect(() => {
+  // the newest onEscape, read when the key comes: the listener stays the same across renders
+  const escape = useRef(onEscape);
+  escape.current = onEscape;
+  useLayoutEffect(() => {
     const keydown = (event: KeyboardEvent): void => {
       if (event.key === "Escape" && !event.defaultPrevented) {
         event.preventDefault();
-        onEscape();
+        escape.current();
       } else {
         // another key, or taken by the dialog's list or field
       }
     };
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, [onEscape]);
+  }, []);
 }
 
 /**
@@ -139,7 +150,11 @@ export type FieldKey = { key: string; code: string; ctrl: boolean; alt: boolean;
  * does nothing with it), `onPaste` true takes pasted text. Files pasted stay the page's.
  */
 export function useFieldEvents(ref: RefObject<unknown>, onKey: (key: FieldKey) => boolean, onPaste: (text: string) => boolean): void {
-  useEffect(() => {
+  // the newest handlers, read when the event comes: the listeners stay the same across renders (one
+  // taken off and put back between two keys would let a key reach the native field unread)
+  const handlers = useRef({ onKey, onPaste });
+  handlers.current = { onKey, onPaste };
+  useLayoutEffect(() => {
     const node = ref.current as HTMLTextAreaElement | null;
     if (node === null || typeof node.addEventListener !== "function") {
       return undefined;
@@ -147,7 +162,7 @@ export function useFieldEvents(ref: RefObject<unknown>, onKey: (key: FieldKey) =
       const keydown = (event: KeyboardEvent): void => {
         if (event.isComposing) {
           return; // an input method composes: its keys are its own
-        } else if (onKey({ key: event.key, code: event.code, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey })) {
+        } else if (handlers.current.onKey({ key: event.key, code: event.code, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey })) {
           event.preventDefault();
           event.stopPropagation();
         } else {
@@ -157,7 +172,7 @@ export function useFieldEvents(ref: RefObject<unknown>, onKey: (key: FieldKey) =
       const paste = (event: ClipboardEvent): void => {
         const files = event.clipboardData?.files.length ?? 0;
         const text = event.clipboardData?.getData("text/plain") ?? "";
-        if (files === 0 && text !== "" && onPaste(text)) {
+        if (files === 0 && text !== "" && handlers.current.onPaste(text)) {
           event.preventDefault();
           event.stopPropagation();
         } else {
@@ -171,7 +186,7 @@ export function useFieldEvents(ref: RefObject<unknown>, onKey: (key: FieldKey) =
         node.removeEventListener("paste", paste);
       };
     }
-  }, [ref, onKey, onPaste]);
+  }, [ref]);
 }
 
 /** Where a DOM field's cursor is; undefined where there is no DOM field. */
