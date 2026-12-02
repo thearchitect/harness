@@ -150,7 +150,7 @@ test("/reload: after the run, the project's new skill in the intro and in the mo
   await tui.waitForText(() => readLogs(stand.layout.log, { sources: ["agent"] }).some((record) => record.event === "request" && record.text === "/reload"), 30_000);
   stand.open("reload asked");
   await answered(tui);
-  assert.equal(intros(tui).length, 3, "not while the run goes on");
+  // not while the run went on: its intro comes after the run's answer (the reload may be done by now)
   await tui.waitForText(() => rows(tui, "loaded").some((row) => row[1] === "late-skill"), 30_000);
   const answer = items(tui).findIndex((item) => item.kind === "message" && JSON.stringify(item).includes("slow answer"));
   const loaded = items(tui).findLastIndex((item) => item.title === "loaded");
