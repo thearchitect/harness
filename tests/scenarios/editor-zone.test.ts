@@ -4,6 +4,8 @@
 // and cost, the extensions' statuses. A tool call's arguments show while the model writes them.
 
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { WebDriver } from "#testkit/drivers/web.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
 
@@ -115,7 +117,9 @@ export const scenario = defineScenario({
           ["project"],
           "no name from a question",
         );
-        stand.script([{ toolCalls: [{ name: "bash", args: { command: "sleep 3; echo slept" } }] }, { text: "waited" }]);
+        // the tool runs until both clients have seen its time counting
+        const counted = join(stand.root, "counted");
+        stand.script([{ toolCalls: [{ name: "bash", args: { command: `while [ ! -e ${counted} ]; do sleep 0.05; done; echo slept` } }] }, { text: "waited" }]);
         await tui.type("wait a little");
         await tui.submit();
         const seconds = (text: string): number => Number(/Elapsed (\d+\.\d)s/.exec(text)?.[1] ?? "-1");
@@ -124,9 +128,11 @@ export const scenario = defineScenario({
         if (unavailable === undefined) {
           const shown = seconds(await web.waitForText((text) => seconds(text) >= 0, 20_000));
           await web.waitForText((text) => seconds(text) >= shown + 1, 20_000);
+          writeFileSync(counted, "");
           await web.waitForText((text) => /Took \d+\.\ds/.test(text) && text.includes("waited"), 20_000);
         } else {
           // no browser outside the bundle
+          writeFileSync(counted, "");
         }
         await tui.waitForText((text) => /Took \d+\.\ds/.test(text) && text.includes("waited"), 20_000);
       },
