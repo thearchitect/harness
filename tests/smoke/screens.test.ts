@@ -17,6 +17,8 @@ import { GLOBAL_ACTIONS, type GlobalActionId } from "#client/input/actions.ts";
 import { ScreenBook } from "#testkit/capture/screens.ts";
 import { DARK_TERMINAL, LIGHT_TERMINAL } from "#testkit/capture/rasterize.ts";
 import { ProductTui } from "#testkit/drivers/product.ts";
+import type { Cell } from "#testkit/drivers/terminal.ts";
+import type { Page } from "playwright-core";
 import { WebDriver } from "#testkit/drivers/web.ts";
 import { reportsRoot } from "#testkit/report/report.ts";
 import { createStandHome, type StandHome } from "#testkit/stand/stand.ts";
@@ -46,6 +48,8 @@ type State = {
   setup?: (tui: ProductTui, home: StandHome) => Promise<void>;
   action?: GlobalActionId;
   shows: string;
+  /** What fills in after `shows` appears, waited for in each client before its screens are taken. */
+  ready?: { tui: (cells: Cell[][]) => boolean; web: (page: Page) => Promise<unknown> };
   then?: { type: string; shows: string; web: string | undefined };
   leave: "escape" | GlobalActionId | undefined;
 };
@@ -54,7 +58,8 @@ const STATES: State[] = [
   { name: "answer", shows: "all done here", leave: undefined },
   { name: "new-session", action: "tabs.new", shows: "folder", leave: "escape" },
   { name: "models", action: "model.select", shows: "scripted", leave: "escape" },
-  { name: "panel", action: "panel.toggle", shows: "HARNESS", leave: "panel.toggle" },
+  // its magic context rows wait disabled until the agent tells them: drawn as the enabled `simple` then
+  { name: "panel", action: "panel.toggle", shows: "HARNESS", ready: { tui: tuiRowsAlike, web: webRowsAlike }, leave: "panel.toggle" },
   { name: "terminal", action: "terminal.toggle", shows: "terminal", then: { type: "echo screens-$((40+2))\r", shows: "screens-42", web: undefined }, leave: "terminal.toggle" },
   { name: "search", action: "transcript.search", shows: "search", then: { type: "line", shows: "2 of 2", web: "Search the session" }, leave: "escape" },
   // the implementer (the builder, on Claude Code) in the foreground: its transcript in the session's, marked in its color
@@ -78,6 +83,37 @@ const STATES: State[] = [
     leave: undefined,
   },
 ];
+
+/** A row's label as the TUI draws it: the cell of its first letter. */
+function labelCell(cells: Cell[][], label: string): Cell | undefined {
+  for (const row of cells) {
+    const at = row.map((cell) => cell.chars || " ").join("").indexOf(`  ${label} `);
+    if (at >= 0) {
+      return row[at + 2];
+    } else {
+      // not this row
+    }
+  }
+  return undefined;
+}
+
+/** The panel's magic context answered: its `historian` drawn as the always enabled `simple`. */
+function tuiRowsAlike(cells: Cell[][]): boolean {
+  const [told, enabled] = [labelCell(cells, "historian"), labelCell(cells, "simple")];
+  return told !== undefined && enabled !== undefined && told.fg === enabled.fg && told.dim === enabled.dim;
+}
+
+/** The same in the web: the two labels' colors. */
+function webRowsAlike(page: Page): Promise<unknown> {
+  return page.waitForFunction(() => {
+    const color = (label: string): string | undefined => {
+      const node = [...document.querySelectorAll("body *")].find((element) => element.childElementCount === 0 && element.textContent === label);
+      return node !== undefined ? getComputedStyle(node).color : undefined;
+    };
+    const told = color("historian");
+    return told !== undefined && told === color("simple");
+  });
+}
 
 /**
  * The session terminal's program on these screens: a prompt and `echo` with arithmetic, the same
@@ -169,6 +205,11 @@ describe("the product's screens", { skip }, () => {
         } else {
           await tui.waitForText((text) => text.includes(state.shows));
         }
+        if (state.ready !== undefined) {
+          await tui.waitForCells(state.ready.tui);
+        } else {
+          // all there once it shows
+        }
         for (const size of TERMINALS) {
           await tui.resize(size.columns, size.rows);
           await book.tui(`${state.name}.${size.name}`, tui.cells());
@@ -200,6 +241,11 @@ describe("the product's screens", { skip }, () => {
           await web.waitForText((text) => text.includes(then.shows));
         } else {
           await web.waitForText((text) => text.toLowerCase().includes(state.shows.toLowerCase()));
+        }
+        if (state.ready !== undefined) {
+          await state.ready.web(web.page);
+        } else {
+          // all there once it shows
         }
         for (const size of WINDOWS) {
           await web.page.setViewportSize({ width: size.width, height: size.height });

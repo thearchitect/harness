@@ -166,6 +166,21 @@ export class ProductTui {
     }
   }
 
+  /** Waits until the screen's cells (text and style) match; the timeout only guards against a hang. */
+  async waitForCells(predicate: (cells: Cell[][]) => boolean, timeoutMs = 20_000): Promise<void> {
+    const started = Date.now();
+    for (;;) {
+      await this.pending;
+      if (predicate(this.cells())) {
+        return;
+      } else if (Date.now() - started > timeoutMs) {
+        throw new Error(`the product's screen never matched; it is:\n${this.text()}`);
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    }
+  }
+
   /** Runs `harness <args>` of the same bundle on the same home (the hub's admin commands). */
   async command(args: string[]): Promise<string> {
     const { stdout } = await run(join(this.options.bundle, "bin/harness"), args, { env: productEnv(this.options), cwd: this.options.home.project });
