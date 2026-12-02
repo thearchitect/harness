@@ -75,7 +75,7 @@ const STATES: State[] = [
       await tui.type(" ");
       await tui.waitForText((text) => text.includes("foreground"));
       await tui.act("panel.toggle");
-      home.claude([[{ text: "Reading the plan: two files to change.", tools: [{ name: "bash", arguments: { command: "echo checks pass" } }] }, { text: "Implemented both parts; the checks pass." }]]);
+      home.claude([{ text: "Reading the plan: two files to change.", toolCalls: [{ name: "bash", args: { command: "echo checks pass" } }] }, { text: "Implemented both parts; the checks pass." }]);
       home.script([{ toolCalls: [{ name: "subagent", args: { agent: "builder", instruction: "implement the plan" } }] }, { text: "reviewed the builder's work" }]);
       await tui.type("delegate the plan");
       await tui.submit();

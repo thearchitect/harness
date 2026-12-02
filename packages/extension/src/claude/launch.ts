@@ -198,6 +198,20 @@ export function updateAdvice(realPath: string): string {
   }
 }
 
+/** `claude auth status`'s JSON: logged out, it exits 1 with the same JSON. */
+async function authStatus(command: string, env: Record<string, string | undefined>): Promise<string> {
+  try {
+    return (await run(command, ["auth", "status"], { timeout: 20_000, env })).stdout;
+  } catch (error) {
+    const stdout = (error as { stdout?: unknown }).stdout;
+    if (typeof stdout === "string" && stdout.trim().startsWith("{")) {
+      return stdout;
+    } else {
+      throw error;
+    }
+  }
+}
+
 async function check(command: string, realPath: string, base: Record<string, string | undefined>): Promise<Preflight> {
   const env = without(base);
   let version: string;
@@ -210,8 +224,9 @@ async function check(command: string, realPath: string, base: Record<string, str
     return { ok: false, message: `Claude Code ${version} is older than ${MIN_CLAUDE_VERSION}: ${updateAdvice(realPath)}` };
   } else {
     try {
-      const status = JSON.parse((await run(command, ["auth", "status"], { timeout: 20_000, env })).stdout) as { loggedIn?: boolean; authMethod?: string; apiProvider?: string };
-      if (status.loggedIn === true && status.authMethod === "claude.ai" && status.apiProvider === "firstParty") {
+      const status = JSON.parse(await authStatus(command, env)) as { loggedIn?: boolean; authMethod?: string; apiProvider?: string };
+      // its own login (`claude auth login`) or a subscription's long-lived token (`claude setup-token`)
+      if (status.loggedIn === true && (status.authMethod === "claude.ai" || status.authMethod === "oauth_token") && status.apiProvider === "firstParty") {
         return { ok: true, version };
       } else {
         return { ok: false, message: "Claude Code is not logged in with a Claude subscription: run `claude auth login` (harness runs Claude only on your own subscription)." };

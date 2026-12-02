@@ -61,7 +61,7 @@ async function run(stand: Stand, follow: (model: AgentModel) => void): Promise<v
   await call({ type: "harness_prompt", text: "Run `echo bridged-$((6*7))` with the bash tool, then reply with its output only.", mode: "build" });
   await until(model, () => answers(model).some((answer) => answer.stopReason === "stop" && answer.text.includes("bridged-42")), "Claude's answer with the output");
   assert.ok(model.items.some((item) => item.kind === "message" && item.message.role === "toolResult" && JSON.stringify(item.message.content).includes("bridged-42")), "pi ran the call");
-  assert.equal(stand.claudeStarts().length, 0, "the fake was not used");
+  assert.equal(stand.claudeStarts().length, 0, "the stand's Claude (the emulated API) was not used");
 
   // 2: the same Claude session remembers
   const before = answers(model).length;

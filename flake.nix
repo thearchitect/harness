@@ -25,6 +25,17 @@
         "aarch64-darwin"
       ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+      # The real Claude Code the tests run the claude-code provider on (against an emulated Messages
+      # API, never Anthropic's): Anthropic's release pinned in nix/claude-code.json, the version
+      # harness requires at least. Unfree, allowed for this one package, and only the tests': never in
+      # the bundle, harness runs the user's own Claude Code.
+      claudeCodeFor =
+        pkgs:
+        (import nixpkgs {
+          system = pkgs.stdenv.hostPlatform.system;
+          config.allowUnfreePredicate = p: pkgs.lib.getName p == "claude-code";
+        }).claude-code.override
+          { manifest = pkgs.lib.importJSON ./nix/claude-code.json; };
     in
     {
       packages = forAllSystems (
@@ -73,6 +84,7 @@
             HARNESS_APP_WEB = bundle.passthru.appWeb;
             HARNESS_NPM_MODULES = "${bundle.passthru.npmTools}/node_modules";
             HARNESS_APP_MODULES = "${bundle.passthru.appModules}/node_modules";
+            HARNESS_TEST_CLAUDE = "${claudeCodeFor pkgs}/bin/claude";
             packages = [
               bundle.passthru.harnessDev
               bundle.passthru.harnessTest
@@ -100,7 +112,10 @@
         {
           inherit bundle;
           # Type check, unit and integration tests of the sources (nix/check.sh).
-          tests = pkgs.callPackage ./nix/check.nix { inherit bundle; };
+          tests = pkgs.callPackage ./nix/check.nix {
+            inherit bundle;
+            claudeCode = claudeCodeFor pkgs;
+          };
         }
         // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           # The NixOS module in a VM: a hub and a node linked to it, as two users.

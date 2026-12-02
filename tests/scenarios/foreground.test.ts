@@ -105,7 +105,7 @@ export const scenario = defineScenario({
         assert.ok(session?.sessionFile !== undefined);
         await tui.workbench.openSession(tui.client.home ?? "", { id: session.sessionId, path: session.sessionFile, cwd: stand.project });
         const go = join(stand.root, "go");
-        stand.claude([[{ text: "working on it", tools: [{ name: "bash", arguments: { command: waitFor(go) } }] }, { awaitInput: true }, { text: "finished" }]]);
+        stand.claude([{ text: "working on it", toolCalls: [{ name: "bash", args: { command: waitFor(go) } }] }, { text: "finished" }]);
         stand.script([{ toolCalls: [{ name: "subagent", args: { agent: "builder", instruction: "build the thing" } }] }, { text: "reviewed" }]);
         await raw.api.call(agent, { type: "harness_prompt", text: "delegate in the foreground", mode: "build" });
         await until(model, () => laned(model).some((item) => text(item).includes("working on it")));
@@ -128,7 +128,7 @@ export const scenario = defineScenario({
         assert.ok(lane.every((item) => item.kind !== "local" && item.lane?.session === row.session && item.lane.color === "warning"));
         assert.ok(!lane.some((item) => text(item).includes("build the thing")), "the instruction is the call's");
         assert.ok(lane.some((item) => item.kind === "message" && item.message.role === "user" && text(item).includes("also add tests")), "the steering is the lane's");
-        assert.ok(lane.some((item) => text(item).includes("steered: also add tests")));
+        assert.match(JSON.stringify(stand.claudeRequests().at(-1)?.messages.slice(-2)), /also add tests/, "Claude got the steering with its tool's result");
         assert.ok(lane.some((item) => item.kind === "message" && item.message.role === "toolResult" && text(item).includes("let go")), "its tool's result");
 
         const signatures = model.items.map(signature);
@@ -166,7 +166,7 @@ export const scenario = defineScenario({
         const lanes = laned(model).length;
 
         await raw.api.call(agent, { type: "harness_set", foreground: false });
-        stand.claude([[{ text: "in its own window" }]]);
+        stand.claude([{ text: "in its own window" }]);
         let before = results(model);
         stand.script([{ toolCalls: [{ name: "subagent", args: { agent: "builder", instruction: "quietly" } }] }, { text: "ok" }]);
         await raw.api.call(agent, { type: "harness_prompt", text: "delegate, switch off", mode: "build" });
@@ -179,7 +179,7 @@ export const scenario = defineScenario({
         await until(transcript, () => transcript.items.some((item) => text(item).includes("in its own window")));
         await raw.api.call(agent, { type: "harness_set", foreground: true });
 
-        stand.claude([[{ text: "in the background" }]]);
+        stand.claude([{ text: "in the background" }]);
         before = model.items.length;
         stand.script([{ toolCalls: [{ name: "subagent", args: { agent: "builder", instruction: "behind", background: true } }] }, { text: "started" }, { text: "noted" }]);
         await raw.api.call(agent, { type: "harness_prompt", text: "delegate in the background", mode: "build" });
@@ -194,7 +194,7 @@ export const scenario = defineScenario({
         const model = memo.model as AgentModel;
         const lanes = laned(model).length;
         const before = results(model);
-        stand.claude([[{ text: "one part" }], [{ text: "the other part" }]]);
+        stand.claude([{ text: "one part" }, { text: "the other part" }]);
         stand.script([
           {
             toolCalls: [

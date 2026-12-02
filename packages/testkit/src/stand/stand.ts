@@ -14,11 +14,12 @@ import { Hub } from "#hub/hub.ts";
 import { inProcessTransport, unixTransport } from "#hub/endpoints/transports.ts";
 import { listenUnix, socketPath } from "#hub/endpoints/unix.ts";
 import { gatePath, type ScriptedTurn } from "./scenario-model.ts";
+import type { ClaudeTurn } from "../fakes/anthropic-api.ts";
 import type { Server } from "node:net";
 
 const SCENARIO_MODEL_PATH = fileURLToPath(new URL("./scenario-model.ts", import.meta.url));
 const PROBE_EXTENSION_PATH = fileURLToPath(new URL("./probe-extension.ts", import.meta.url));
-const FAKE_CLAUDE_PATH = fileURLToPath(new URL("../fakes/claude.ts", import.meta.url));
+const TEST_CLAUDE_PATH = fileURLToPath(new URL("../fakes/claude.ts", import.meta.url));
 export const MCP_PROBE_PATH = fileURLToPath(new URL("../fakes/mcp-server.ts", import.meta.url));
 
 /**
@@ -40,18 +41,16 @@ export type StandHome = {
   open(gate: string): void;
   /** Models of the scenario provider besides `scripted`, for agents started from now on. */
   models(ids: string[]): void;
-  /** The fake Claude Code's runs (one per message it gets) and how it presents itself (testkit/fakes/claude.ts). */
-  claude(runs: unknown[][], state?: { version?: string; auth?: "ok" | "out"; keySource?: string; interrupt?: "ignore" }): void;
-  /** Each start of the fake Claude Code: its argv, environment and process. */
+  /**
+   * Queues the next turns of the Messages API the stand's real Claude Code talks to (each streamed
+   * request plays the next one, across Claude processes: testkit/fakes/anthropic-api.ts); `auth`
+   * logs it in (by default) or out from now on.
+   */
+  claude(turns: ClaudeTurn[], state?: { auth?: "ok" | "out" }): void;
+  /** Each start of Claude Code for a run: its argv, the environment harness gave it, its process. */
   claudeStarts(): { argv: string[]; env: Record<string, string>; pid: number }[];
-  /** The fake Claude Code's ends by a signal: its process and the signal. */
-  claudeExits(): { pid: number; signal: string }[];
-  /** The MCP tools harness offered the fake Claude Code (its last tools/list). */
-  claudeTools(): { name: string; meta: Record<string, unknown> }[];
-  /** The results of the tools Claude called, as it got them through MCP. */
-  claudeResults(): { id: string; name: string; result: { content: { type: string; text?: string }[]; isError?: boolean } | undefined }[];
-  /** The messages the fake Claude Code received, in order (their text). */
-  claudeInputs(): string[];
+  /** The Messages API requests Claude Code made, in order: what the model was given. */
+  claudeRequests(): ClaudeRequest[];
   /** The requests the model received, in order: { agent: "main" | <profile>, context }. */
   requests(): unknown[];
   /** Removes the home. */
@@ -75,7 +74,7 @@ export type StandOptions = {
   snapshotEntries?: number;
   /** A hub declared a shared server (its agents get the `server` skill). */
   server?: boolean;
-  /** A real Claude Code instead of the fake (the live check, tests/live/): its path. */
+  /** Claude Code on Anthropic's API with the user's login (the live check, tests/live/): its path. */
   claudeCommand?: string;
   /** The agents' mcp.json configures the test MCP server `probe` (fakes/mcp-server.ts). */
   mcpProbe?: boolean;
@@ -182,13 +181,21 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
   const requestsPath = join(root, "requests.jsonl");
   const modelsPath = join(root, "models.json");
   writeFileSync(scenarioPath, "[]");
-  // a fake Claude Code for the claude-code provider: its runs are scripted with stand.claude()
-  const claudeScript = join(root, "claude.json");
-  const claudeLog = join(root, "claude.log");
+  // the real Claude Code against the emulated Messages API, its turns scripted with stand.claude()
+  const claudeDir = join(root, "cc");
   const claudeCommand = join(root, "claude");
-  writeFileSync(claudeScript, "[]");
+  mkdirSync(join(claudeDir, "config"), { recursive: true });
+  writeFileSync(join(claudeDir, "turns.json"), "[]");
   let claudeInstalls = 0;
-  writeFileSync(claudeCommand, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(FAKE_CLAUDE_PATH)} "$@"\n`, { mode: 0o755 });
+  const realClaude = process.env.HARNESS_TEST_CLAUDE !== undefined ? `HARNESS_TEST_CLAUDE=${JSON.stringify(process.env.HARNESS_TEST_CLAUDE)} ` : "";
+  writeFileSync(claudeCommand, `#!/bin/sh\n${realClaude}exec ${JSON.stringify(process.execPath)} ${JSON.stringify(TEST_CLAUDE_PATH)} "$@"\n`, { mode: 0o755 });
+  const lines = <T>(path: string): T[] =>
+    existsSync(path)
+      ? readFileSync(path, "utf8")
+          .split("\n")
+          .filter((line) => line !== "")
+          .map((line) => JSON.parse(line) as T)
+      : [];
 
   const env: Record<string, string> = {
       ...(options.server === true ? { HARNESS_SERVER: "1" } : {}),
@@ -212,8 +219,8 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
       HARNESS_TEST_MODELS: modelsPath,
       ...(options.tokensPerSecond !== undefined ? { HARNESS_TEST_TOKENS_PER_SECOND: String(options.tokensPerSecond) } : {}),
       HARNESS_CLAUDE: options.claudeCommand ?? claudeCommand,
-      HARNESS_FAKE_CLAUDE_SCRIPT: claudeScript,
-      HARNESS_FAKE_CLAUDE_LOG: claudeLog,
+      HARNESS_TEST_CLAUDE_DIR: claudeDir,
+      HARNESS_TEST_GATES: `${scenarioPath}.gates`,
       // must never reach Claude: harness runs it on the user's subscription only
       ANTHROPIC_API_KEY: "sk-must-not-pass",
   };
@@ -227,56 +234,27 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
     models(ids) {
       writeFileSync(modelsPath, JSON.stringify(ids));
     },
-    claude(runs, state = {}) {
-      writeFileSync(claudeScript, JSON.stringify(runs));
-      // a new script plays from its first run
-      rmSync(`${claudeLog}.played`, { force: true });
-      const statePath = `${claudeScript}.state`;
-      const before = existsSync(statePath) ? readFileSync(statePath, "utf8") : "{}";
-      writeFileSync(statePath, JSON.stringify(state));
-      if (JSON.stringify(state) !== before) {
-        // another Claude Code (version, login): as an update or a reinstall, its executable changes
+    claude(turns, state) {
+      // Claude plays turns in order across calls: each call adds the next ones
+      const turnsPath = join(claudeDir, "turns.json");
+      writeFileSync(turnsPath, JSON.stringify([...(JSON.parse(readFileSync(turnsPath, "utf8")) as ClaudeTurn[]), ...turns]));
+      const statePath = join(claudeDir, "state.json");
+      const before = existsSync(statePath) ? readFileSync(statePath, "utf8") : JSON.stringify({});
+      if (state !== undefined && JSON.stringify(state) !== before) {
+        // logged in or out: as after a login, its executable is checked again
+        writeFileSync(statePath, JSON.stringify(state));
         claudeInstalls += 1;
         const at = new Date(Date.now() + claudeInstalls * 1000);
         utimesSync(claudeCommand, at, at);
       } else {
-        // the same Claude Code
+        // as it was
       }
     },
     claudeStarts() {
-      return existsSync(claudeLog)
-        ? readFileSync(claudeLog, "utf8")
-            .split("\n")
-            .filter((line) => line !== "")
-            .map((line) => JSON.parse(line) as { argv: string[]; env: Record<string, string>; pid: number })
-        : [];
+      return lines(join(claudeDir, "starts.jsonl"));
     },
-    claudeExits() {
-      return existsSync(`${claudeLog}.exits`)
-        ? readFileSync(`${claudeLog}.exits`, "utf8")
-            .split("\n")
-            .filter((line) => line !== "")
-            .map((line) => JSON.parse(line) as { pid: number; signal: string })
-        : [];
-    },
-    claudeTools() {
-      return existsSync(`${claudeLog}.tools`) ? (JSON.parse(readFileSync(`${claudeLog}.tools`, "utf8")) as { name: string; meta: Record<string, unknown> }[]) : [];
-    },
-    claudeResults() {
-      return existsSync(`${claudeLog}.results`)
-        ? readFileSync(`${claudeLog}.results`, "utf8")
-            .split("\n")
-            .filter((line) => line !== "")
-            .map((line) => JSON.parse(line) as ReturnType<StandHome["claudeResults"]>[number])
-        : [];
-    },
-    claudeInputs() {
-      return existsSync(`${claudeLog}.inputs`)
-        ? readFileSync(`${claudeLog}.inputs`, "utf8")
-            .split("\n")
-            .filter((line) => line !== "")
-            .map((line) => JSON.parse(line) as string)
-        : [];
+    claudeRequests() {
+      return lines(join(claudeDir, "requests.jsonl"));
     },
     script(turns) {
       // the model plays turns in order across scripts: each script adds the next ones
@@ -301,6 +279,25 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
     },
   };
 }
+
+/** A content block of a Messages API request, as far as tests read it. */
+export type ClaudeBlock =
+  | { type: "text"; text: string }
+  | { type: "image"; source: { type: string; media_type?: string; data?: string } }
+  | { type: "thinking"; thinking: string }
+  | { type: "tool_use"; id: string; name: string; input: unknown }
+  | { type: "tool_result"; tool_use_id: string; content?: string | ClaudeBlock[]; is_error?: boolean }
+  | { type: string };
+
+/** A Messages API request Claude Code made. */
+export type ClaudeRequest = {
+  model: string;
+  system?: string | { type: "text"; text: string }[];
+  /** Claude Code's own environment comes as a message of the role `system`. */
+  messages: { role: "user" | "assistant" | "system"; content: string | ClaudeBlock[] }[];
+  tools?: { name: string; description?: string; input_schema?: unknown }[];
+  thinking?: { type: string; display?: string; budget_tokens?: number };
+};
 
 /** Waits for the first HAP record of an agent that matches; the timeout only guards against a hang. */
 export function nextRecord(connection: HubConnection, agent: string, match: (record: HapRecord & { type: string; [key: string]: unknown }) => boolean, timeoutMs = 20_000): Promise<HapRecord & { [key: string]: unknown }> {

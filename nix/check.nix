@@ -1,7 +1,7 @@
 # `nix flake check`'s test run: nix/check.sh on a copy of the sources, with
 # the bundle's node_modules, manifest (the language servers of the lsp tests),
 # the bundle itself (its smoke tests) and the toolchains of the language
-# servers' fixtures.
+# servers' fixtures, and the real Claude Code of the claude-code provider's tests.
 {
   lib,
   stdenvNoCC,
@@ -9,6 +9,7 @@
   git,
   procps,
   bundle,
+  claudeCode,
 }:
 stdenvNoCC.mkDerivation {
   name = "harness-tests";
@@ -42,6 +43,7 @@ stdenvNoCC.mkDerivation {
       HARNESS_MANIFEST=${bundle.passthru.manifest} \
       HARNESS_APP_WEB=${bundle.passthru.appWeb} \
       HARNESS_BUNDLE=${bundle} \
+      HARNESS_TEST_CLAUDE=${claudeCode}/bin/claude \
       bash nix/check.sh
     runHook postBuild
   '';

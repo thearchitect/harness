@@ -20,7 +20,11 @@ runScenario(scenario);
 
 The stand (`stand/stand.ts`) is a hub in a temporary home with agents on a scripted model
 (`stand.script([{ text }, { toolCalls }])`), optionally extra models (`stand.models([...])`) and a
-`ManualClock`. Drivers act by the keymap's action ids (`tui.act("model.select")`), type text and
+`ManualClock`. The claude-code provider runs the real Claude Code (`HARNESS_TEST_CLAUDE`: the
+release pinned in `nix/claude-code.json`, the development shell's and the checks') against an
+emulated Messages API (`fakes/anthropic-api.ts`), never Anthropic's: `stand.claude([{ text },
+{ toolCalls }, { error }])` queues the model's turns, `stand.claudeRequests()` is what the model
+was given, `stand.claudeStarts()` how harness started Claude. Drivers act by the keymap's action ids (`tui.act("model.select")`), type text and
 keys, and expose the client's `Workbench` screen — a scenario's verdict is the screen's meaning
 (zones, glyphs, text); how the screens look is the screens' suite (below). Steps wait for events;
 a step that hangs fails after 45 s with a report.

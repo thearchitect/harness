@@ -75,7 +75,7 @@ describe("what the bundle sends to models", { skip }, () => {
       { toolCalls: [{ name: "subagent", args: { agent: "builder", instruction: "Do it." } }] },
       { text: "done" },
     ]);
-    stand.claude([[{ tools: [{ name: "bash", arguments: { command: "echo from claude" } }] }, { text: "built" }]]);
+    stand.claude([{ toolCalls: [{ name: "bash", args: { command: "echo from claude" } }] }, { text: "built" }]);
     const client = await stand.connect();
     const { agent } = await client.request("agent_start", { cwd: stand.project });
     await client.request("agent_attach", { agent: agent.id, level: "full" });
@@ -126,12 +126,13 @@ describe("what the bundle sends to models", { skip }, () => {
     assert.match(claudePrompt, /<subagent_role>/);
     assert.match(claudePrompt, /<mode_policies>[\s\S]*<engineering_principles>[\s\S]*<code_exploration>/);
     assert.match(claudePrompt, /are yours as `mcp__harness__<name>`/);
-    const offered = stand.claudeTools();
-    assert.ok(!offered.some((tool) => tool.name.startsWith("ctx_") || tool.name === "subagent"), offered.map((tool) => tool.name).join(", "));
+    // what the model was given: the tools in its request (none deferred to a tool search), pi's result
+    const requests = stand.claudeRequests();
+    const offered = (requests[0]?.tools ?? []).map((tool) => tool.name);
+    assert.ok(!offered.some((name) => name.startsWith("mcp__harness__ctx_") || name === "mcp__harness__subagent"), offered.join(", "));
     for (const name of ["read", "bash", "edit", "write"]) {
-      const tool = offered.find((candidate) => candidate.name === name);
-      assert.equal(tool?.meta["anthropic/alwaysLoad"], true, `Claude gets ${name}, loaded upfront: ${offered.map((candidate) => candidate.name).join(", ")}`);
+      assert.ok(offered.includes(`mcp__harness__${name}`), `Claude gets ${name}, loaded upfront: ${offered.join(", ")}`);
     }
-    assert.match(JSON.stringify(stand.claudeResults().find((result) => result.name === "bash")?.result), /from claude/, "pi ran Claude's call");
+    assert.match(JSON.stringify(requests.at(-1)?.messages.at(-1)), /from claude/, "pi ran Claude's call");
   });
 });
