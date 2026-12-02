@@ -560,7 +560,14 @@ export function Transcript({
   const theme = useTheme();
   const list = useRef<FlatList<Row>>(null);
   const frame = useRef<ComponentRef<typeof View>>(null);
-  const [following, setFollowing] = useState(anchor === undefined || anchor === "follow");
+  const [following, setFollowingState] = useState(anchor === undefined || anchor === "follow");
+  // what the list's events decide by: the reader's last choice at once, not at the next render (a
+  // content size change right after a PgUp would take the list back to its end)
+  const followingNow = useRef(following);
+  const setFollowing = (value: boolean): void => {
+    followingNow.current = value;
+    setFollowingState(value);
+  };
   /** Until when a scroll short of the end is the list's own (its rows measured), not the reader's. */
   const pinned = useRef(0);
   const known = useRef(new Map<string, Row>());
@@ -593,8 +600,13 @@ export function Transcript({
       const page = (direction: -1 | 1): void => {
         const overlap = PAGE_OVERLAP * lineHeight(theme.chat);
         const step = Math.max(lineHeight(theme.chat), scrolled.current.height - overlap);
-        // the reader's own scroll: the list stops going to its end
+        // the reader's own scroll: the list stops going to its end (back at it, its scroll follows again)
         pinned.current = 0;
+        if (direction === -1) {
+          setFollowing(false);
+        } else {
+          // a page down: the scroll tells whether it reached the end
+        }
         list.current?.scrollToOffset({ offset: Math.max(0, scrolled.current.offset + direction * step), animated: false });
       };
       transcriptPager.current = page;
@@ -613,7 +625,7 @@ export function Transcript({
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     scrolled.current = { offset: contentOffset.y, height: layoutMeasurement.height };
     const atEnd = contentOffset.y + layoutMeasurement.height >= contentSize.height - 24;
-    if (!atEnd && following && Date.now() < pinned.current) {
+    if (!atEnd && followingNow.current && Date.now() < pinned.current) {
       // on the way to the end: tall rows measured while the list went there move it short of it
       list.current?.scrollToEnd({ animated: false });
       return;
@@ -719,7 +731,7 @@ export function Transcript({
         onMomentumScrollEnd={repaint}
         onScrollToIndexFailed={({ index }) => setTimeout(() => list.current?.scrollToIndex({ index, animated: false, viewPosition: 0 }), 50)}
         onContentSizeChange={() => {
-          if (following) {
+          if (followingNow.current) {
             pinned.current = Date.now() + PIN_MS;
             list.current?.scrollToEnd({ animated: false });
           } else {
