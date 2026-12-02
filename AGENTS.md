@@ -33,7 +33,10 @@ dependency goes into `nix/npm/package.json` and its regenerated lock.
 - There are clients and hubs, nothing else. A hub is single-user: it runs as
   its user and keeps its state in the user's home (`~/.harness`). A user has
   exactly one hub per machine, run as a user service or held inside the first
-  harness window on that machine (the same code as a library).
+  harness window on that machine (the same code as a library). On a machine of
+  several users (the Fly image) a stateless router (`harness hub router`) is
+  the one address: it passes each connection to its user's hub by the route
+  its credential starts with (`<route>.…`) and decides nothing else.
 - A hub executes every session itself: agents are its child processes, on its
   machine. There are no executors elsewhere, ever. Work on another machine goes
   through that machine's hub.

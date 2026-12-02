@@ -126,15 +126,36 @@ The hub keeps only the hash of each device's token (256 bits).
 
 A device's name is the one the code was made with, else the device's own ("Chrome on macOS", the
 host's name), renamed in `/hub`. Revoking it closes its connections at once; a revoked device is
-told to pair again. The first device of a hub without a window (a Fly machine):
-`fly ssh console -C "su <user> -c 'harness hub device add --name laptop'"`.
+told to pair again. The first device of a hub without a window (a Fly machine), as its user:
+`fly ssh console -C "s6-setuidgid <user> env HOME=/data/home/<user> harness hub device add --name
+laptop"`.
+
+## Several users on one machine
+
+On a machine of several users (the Fly image) each user's hub runs as that user and listens on
+loopback; `harness hub router --config router.json` in front of them is the machine's one address.
+Each hub has a `route` (the user's name): its device tokens and pairing codes start with it
+(`alice.…`, a link `https://<machine>/#pair=alice.XXXXX-XXXXX-XXXXX`), and the router passes each
+connection to the hub its credential names — the hello's token, a browser's cookie, a code at
+`/pair` — and serves the app's web build. It keeps no state and decides nothing else: the hub
+checks the credential, and another route's never matches.
+
+```json
+{
+  "listen": "0.0.0.0:8080", "proxy": true,
+  "routes": { "alice": "127.0.0.1:8791", "bob": "127.0.0.1:8792" },
+  "sleep": { "minutes": 10, "markers": { "alice": "/run/harness/idle/alice/idle", "bob": "/run/harness/idle/bob/idle" } }
+}
+```
 
 ## Sleeping
 
-With `idleExit` (minutes) in a service's configuration, the hub exits when no client is connected
-and no agent works — no run, no question waiting, no background task — for that long. The Fly
-image sets ten minutes: the machine stops, and the next request starts it again in seconds.
-Sessions stay on the volume; terminals' shells end.
+With `idleMarker` (a path) in a service's configuration, the hub keeps that file while it may
+sleep — no client connected, no agent working: no run, no question waiting, no background task —
+made when it became so, removed when it is not. The router reads the markers: when nobody is
+connected through it and every hub has been idle for `sleep.minutes`, it exits 0. The Fly image
+sets ten minutes: its supervisor ends with the router, the machine stops, and the next request
+starts it again in seconds. Sessions stay on the volume; terminals' shells end.
 
 ## Configuration
 
@@ -143,13 +164,15 @@ Sessions stay on the volume; terminals' shells end.
 ```json
 {
   "network": { "listen": "127.0.0.1:8790", "url": "https://hub.example", "proxy": false },
-  "idleExit": 10,
+  "route": "alice",
+  "idleMarker": "/run/harness/idle/alice/idle",
   "server": false
 }
 ```
 
-`network` sets the network access (on when given); `idleExit` lets the service sleep; `server`
-declares a shared server without root (the Fly image): its agents get the `server` skill.
+`network` sets the network access (on when given); `route` names the hub behind a router;
+`idleMarker` lets the machine sleep; `server` declares a shared server without root (the Fly
+image): its agents get the `server` skill.
 
 ## Logging in to providers
 

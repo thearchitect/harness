@@ -4,7 +4,7 @@
 // to the connections attached to it — the whole stream ("full") or its summary ("summary").
 
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, hostname, tmpdir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -81,6 +81,10 @@ export type HubConfig = {
   restart?: () => Promise<void>;
   /** The network access the service's configuration sets (the user's `hub.network` setting otherwise). */
   network?: NetworkSettings;
+  /** The hub's name behind a router: the first part of its tokens and pairing codes. */
+  route?: string;
+  /** The file the hub keeps while it may sleep (`asleepAllowed`), made when it became so (HubFileConfig.idleMarker). */
+  idleMarker?: string;
 };
 
 type Attachment = { level: AttachLevel; live: boolean };
@@ -110,6 +114,8 @@ const UNLOAD_CHECK_MS = 60_000;
 /** How often old log days and attachments nothing names are looked for. */
 const SWEEP_EVERY_MS = 3600 * 1000;
 export const MAX_AGENTS = 32;
+/** How often the idle marker is brought in line with the hub. */
+export const IDLE_MARK_EVERY_MS = 15_000;
 
 /** The agent of this checkout or bundle: node running packages/agent/src/main.ts. */
 export function defaultAgentCommand(): string[] {
@@ -128,6 +134,7 @@ export class Hub {
   private counter = 0;
   readonly clock: Clock;
   private unloadTimer: unknown;
+  private idleTimer: unknown;
   readonly telemetry: Telemetry;
   private readonly terminals: Terminals;
   private readonly auth: HubAuth;
@@ -160,7 +167,7 @@ export class Hub {
     this.scheduleUnload();
     this.locks = new SessionLocks(config.dataDir);
     this.settings = new SettingsStore(config.dataDir);
-    this.auth = new HubAuth(config.dataDir);
+    this.auth = new HubAuth(config.dataDir, config.route);
     this.network = new HubNetwork(this, this.auth, config.network);
     this.settings.onChange(() => void this.network.apply());
     this.clientStates = new ClientStates(config.dataDir);
@@ -169,6 +176,36 @@ export class Hub {
     this.workspace.onChange((workspace) => this.broadcast({ ev: "workspace", workspace }));
     this.attachments = new Attachments(config.dataDir);
     this.scheduleSweep(0);
+    if (config.idleMarker !== undefined) {
+      // a marker left by a hub before this one says nothing of this one
+      rmSync(config.idleMarker, { force: true });
+      this.scheduleIdleMark(config.idleMarker);
+    } else {
+      // nobody watches whether the hub is idle
+    }
+  }
+
+  /** The idle marker: made when the hub may sleep (its time is that moment), removed when it may not. */
+  private scheduleIdleMark(marker: string): void {
+    this.idleTimer = this.clock.setTimeout(() => {
+      const marked = existsSync(marker);
+      if (this.asleepAllowed() && !marked) {
+        writeFileSync(marker, "", { mode: 0o644 });
+        const now = this.clock.now() / 1000;
+        utimesSync(marker, now, now);
+        this.telemetry.log({ event: "idle" });
+      } else if (!this.asleepAllowed() && marked) {
+        rmSync(marker, { force: true });
+        this.telemetry.log({ event: "busy" });
+      } else {
+        // as it is
+      }
+      if (!this.closing) {
+        this.scheduleIdleMark(marker);
+      } else {
+        // the hub stops
+      }
+    }, IDLE_MARK_EVERY_MS);
   }
 
   /** Old log days and attachments nothing names any more go (at start, then hourly). */
@@ -230,7 +267,7 @@ export class Hub {
   }
 
   /**
-   * Whether the hub may go to sleep (`hub.idleExit`): no client is connected and no agent works —
+   * Whether the hub may go to sleep (`idleMarker`): no client is connected and no agent works —
    * no run, no question waiting, no background task.
    */
   asleepAllowed(): boolean {
@@ -1017,6 +1054,12 @@ export class Hub {
     this.telemetry.log({ event: "hub_stop" });
     this.clock.clearTimeout(this.unloadTimer);
     this.clock.clearTimeout(this.sweepTimer);
+    this.clock.clearTimeout(this.idleTimer);
+    if (this.config.idleMarker !== undefined) {
+      rmSync(this.config.idleMarker, { force: true });
+    } else {
+      // no marker kept
+    }
     await this.network.close();
     await Promise.all([...this.agents.values()].map((entry) => entry.link.stop()));
     this.terminals.closeAll();

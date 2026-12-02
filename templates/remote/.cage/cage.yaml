@@ -7,6 +7,7 @@ dirs:
   default: .cage/secrets
   ops: .cage/secrets/ops
   alice: .cage/secrets/users/alice
+  bob: .cage/secrets/users/bob
 
 recipients:
   # The operator's own keys.
@@ -14,6 +15,8 @@ recipients:
     - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExample operator@laptop
   alice:
     - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExample alice@laptop
+  bob:
+    - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExample bob@laptop
   # `cage keygen -comment actions-ci ops:ci-cage-identity` prints it.
   actions-ci:
     - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExample actions-ci
@@ -34,3 +37,7 @@ envs:
   user-alice:
     files: [alice:llm.env]
     recipients: [alice, fly-machine]
+  # bob's: his own, never alice's.
+  user-bob:
+    files: [bob:llm.env]
+    recipients: [bob, fly-machine]

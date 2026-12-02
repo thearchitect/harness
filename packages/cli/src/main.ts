@@ -5,6 +5,8 @@
 //                                                socket, devices over the network when it is on
 //   harness hub attach                           stdio to this machine's running hub (ssh runs it)
 //   harness hub device|network …                 the devices paired with the hub, its network access
+//   harness hub router --config <f>              a machine's router in front of its users' hubs (the Fly
+//                                                image): each connection to its hub by its credential
 //   harness connect <address>                    another machine's hub (ssh://, a pairing link)
 //   harness remote list|remove                   other machines' hubs this client connects to
 //
@@ -31,6 +33,7 @@ import { harnessHome, ensureHome } from "#hub/home.ts";
 import { LocalHub, quitQuestion, versionProblem } from "#hub/local.ts";
 import { Hub } from "#hub/hub.ts";
 import { networkOf } from "#hub/network.ts";
+import { readRouterConfig, startRouter } from "#hub/router.ts";
 import { listenUnix, socketAlive, socketPath } from "#hub/endpoints/unix.ts";
 import { sshTransport } from "#hub/endpoints/transports.ts";
 import { connect, hubAdmin, remoteAdmin } from "./admin.ts";
@@ -99,6 +102,9 @@ async function runHub(args: string[]): Promise<void> {
     ...(config.server === true ? { agentEnv: { HARNESS_SERVER: "1" } } : {}),
     // the configuration's network access wins over the user's setting (the /hub dialog shows it read-only)
     ...(config.network !== undefined ? { network: networkOf({ enabled: true, ...config.network }) } : {}),
+    // behind the machine's router (several users' hubs): its name, and whether it may sleep
+    ...(config.route !== undefined ? { route: config.route } : {}),
+    ...(config.idleMarker !== undefined ? { idleMarker: config.idleMarker } : {}),
     // hub_restart: a service exits with a failure code; its supervisor (systemd, s6) starts it again
     restart: () => stop(EXIT_RESTART),
   });
@@ -117,31 +123,26 @@ async function runHub(args: string[]): Promise<void> {
   };
   process.on("SIGTERM", () => void stop(0));
   process.on("SIGINT", () => void stop(0));
-
-  // asleep when nobody is there and nothing works (a Fly machine stops with it; the next request wakes it)
-  const idleExit = config.idleExit;
-  if (idleExit !== undefined) {
-    let idleSince = Date.now();
-    setInterval(() => {
-      if (!hub.asleepAllowed()) {
-        idleSince = Date.now();
-      } else if (Date.now() - idleSince >= idleExit * 60_000) {
-        hub.telemetry.log({ event: "idle_exit", minutes: idleExit });
-        void stop(EXIT_IDLE);
-      } else {
-        // idle, not long enough yet
-      }
-    }, IDLE_CHECK_MS).unref();
-  } else {
-    // always on
-  }
 }
 
-/** How often an idle service checks whether to go to sleep. */
-const IDLE_CHECK_MS = 15_000;
-
-/** A service's exit when idle: a success, so its supervisor lets it be (s6's finish stops the machine). */
-const EXIT_IDLE = 0;
+/** The machine's router in front of its users' hubs: until it stops, or exits 0 when they all sleep. */
+async function runRouter(args: string[]): Promise<void> {
+  const { values } = parseArgs({ args, options: { config: { type: "string" } } });
+  if (values.config === undefined) {
+    throw new Error("usage: harness hub router --config <router.json>");
+  } else {
+    const router = await startRouter(readRouterConfig(values.config), appWebDir());
+    const stop = async (): Promise<void> => {
+      await router.close();
+      process.exit(0);
+    };
+    process.on("SIGTERM", () => void stop());
+    process.on("SIGINT", () => void stop());
+    // its users' hubs are all asleep: the machine goes (the supervisor ends with the router's success)
+    await router.asleep;
+    await stop();
+  }
+}
 
 /**
  * `harness hub attach`: this process's stdin and stdout joined to this machine's running hub (ssh
@@ -370,6 +371,8 @@ async function main(): Promise<void> {
         await hubAdmin(harnessHome(), rest);
       } else if (rest[0] === "attach") {
         await attachHub(harnessHome());
+      } else if (rest[0] === "router") {
+        await runRouter(rest.slice(1));
       } else {
         await runHub(rest);
       }
@@ -407,6 +410,7 @@ async function main(): Promise<void> {
           "harness hub attach                          stdio to this machine's running hub (what ssh runs)",
           "harness hub device add|list|rename|revoke …  devices paired with the hub",
           "harness hub network [on|off] [--listen h:p] [--proxy] [--url U]   its network access (behind a TLS proxy)",
+          "harness hub router --config F               a machine's one address in front of its users' hubs",
           "harness connect <ssh://user@host | link>    another machine's hub, over SSH or by a pairing link",
           "harness remote list|remove <name>           other machines' hubs this client connects to",
           "harness web-app                             the app in a window, on this user's hub",

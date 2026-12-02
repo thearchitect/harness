@@ -30,6 +30,9 @@ export const DEVICE_COOKIE = "harness_device";
 
 const COOKIE_ATTRIBUTES = "Path=/; HttpOnly; Secure; SameSite=Strict";
 
+/** The header that makes a browser forget its pairing. */
+export const CLEAR_COOKIE = { "set-cookie": `${DEVICE_COOKIE}=; ${COOKIE_ATTRIBUTES}; Max-Age=0` };
+
 /** The client's address: the socket's, or behind the proxy the one it forwards. */
 function addressOf(request: IncomingMessage, proxy: boolean): string {
   const forwarded = request.headers["fly-client-ip"] ?? request.headers["x-forwarded-for"];
@@ -37,7 +40,8 @@ function addressOf(request: IncomingMessage, proxy: boolean): string {
   return proxy && first !== undefined && first !== "" ? first : (request.socket.remoteAddress ?? "unknown");
 }
 
-function cookieOf(request: IncomingMessage): string | undefined {
+/** The device token a browser's cookie carries. */
+export function cookieOf(request: IncomingMessage): string | undefined {
   const pair = (request.headers.cookie ?? "")
     .split(";")
     .map((part) => part.trim())
@@ -149,7 +153,7 @@ function replyError(response: ServerResponse, error: unknown, headers: Record<st
  * A web client served by another hub pairs with this one from its page: /pair answers any origin
  * for a token in the answer (the one-time code is the secret; no cookie is read or set for it).
  */
-const CROSS_ORIGIN = { "access-control-allow-origin": "*", "access-control-allow-methods": "POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" };
+export const CROSS_ORIGIN = { "access-control-allow-origin": "*", "access-control-allow-methods": "POST", "access-control-allow-headers": "content-type", "access-control-max-age": "600" };
 
 /** POST /pair { code, name?, cookie? } → { device, token } (a browser of this hub's own page: { device } and the cookie). */
 async function pair(hub: Hub, auth: HubAuth, proxy: boolean, request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -189,7 +193,7 @@ async function pair(hub: Hub, auth: HubAuth, proxy: boolean, request: IncomingMe
 /** POST /unpair: the browser's device is revoked and its cookie cleared. */
 function unpair(hub: Hub, auth: HubAuth, proxy: boolean, request: IncomingMessage, response: ServerResponse): void {
   const token = cookieOf(request);
-  const clear = { "set-cookie": `${DEVICE_COOKIE}=; ${COOKIE_ATTRIBUTES}; Max-Age=0` };
+  const clear = CLEAR_COOKIE;
   if (request.method !== "POST" || !sameOrigin(request)) {
     reply(response, 405, { error: { code: "invalid_record", message: "POST from the hub's own page" } });
   } else if (token === undefined) {

@@ -12,8 +12,14 @@ export type HubFileConfig = {
    * https://my-harness.fly.dev.
    */
   network?: Partial<NetworkSettings>;
-  /** Minutes without clients and without working agents after which the service exits (Fly's machine then stops). */
-  idleExit?: number;
+  /** The hub's name behind a router (`harness hub router`): the first part of its tokens and pairing codes. */
+  route?: string;
+  /**
+   * A file the hub keeps while it is idle — no client, no agent working — made when it became idle
+   * (its time is that moment), removed when it is not: the machine's router stops the machine when
+   * every hub has been idle long enough.
+   */
+  idleMarker?: string;
   /** A shared server (the Fly image): agents get the `server` skill (no root, installing into ~, credentials). */
   server?: boolean;
 };

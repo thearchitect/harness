@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { FAILURES_PER_ADDRESS, FAILURES_PER_CODE, HubAuth, PAIRING_TTL_MS } from "./auth.ts";
+import { FAILURES_PER_ADDRESS, FAILURES_PER_CODE, HubAuth, PAIRING_TTL_MS, routeOf } from "./auth.ts";
 import { parseListen } from "./config.ts";
 import { networkProblem } from "./network.ts";
 
@@ -70,6 +70,24 @@ test("guessing is bounded: by address, and the open codes go after too many wron
     assert.throws(() => auth2.redeemPairing("WRONG-WRONG-WRONG", NOW, `address ${n}`), /unknown pairing code/);
   }
   assert.throws(() => auth2.redeemPairing(target.code, NOW, "owner"), /unknown pairing code/, "withdrawn after too many wrong codes in all");
+});
+
+test("behind a router: a hub's tokens and codes start with its route; another route's never match; a code typed loosely still does", () => {
+  const home = mkdtempSync(join(tmpdir(), "auth-"));
+  const artem = new HubAuth(home, "artem");
+  const code = artem.addPairing("laptop", NOW).code;
+  assert.match(code, /^artem\.[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$/);
+  assert.equal(routeOf(` ${code.toUpperCase()}`), "artem", "the route as typed, in any case");
+
+  const forged = code.replace(/^artem\./, "oksana.");
+  assert.throws(() => new HubAuth(home, "oksana").redeemPairing(forged, NOW, "a"), /unknown pairing code/, "the route is part of the code");
+  const { token } = artem.redeemPairing(code.toLowerCase().replace(/-/g, " "), NOW, "a");
+  assert.equal(routeOf(token), "artem");
+  assert.equal(artem.deviceOfToken(token, NOW, "a"), "laptop");
+  assert.throws(() => artem.deviceOfToken(token.replace(/^artem\./, "oksana."), NOW, "a"), /unknown device token/);
+
+  assert.equal(routeOf(new HubAuth(mkdtempSync(join(tmpdir(), "auth-"))).addPairing(undefined, NOW).code), undefined, "a hub without a route: its credentials name none");
+  assert.throws(() => new HubAuth(home, "Artem!"), /a-z, 0-9 and -/);
 });
 
 test("listen addresses; off loopback only behind a proxy", () => {

@@ -35,7 +35,8 @@ export type TelemetryEvent =
   | { event: "device_refused"; address: string; reason: string }
   | { event: "device_renamed"; device: string; to: string }
   | { event: "device_revoked"; device: string }
-  | { event: "idle_exit"; minutes: number }
+  | { event: "idle" }
+  | { event: "busy" }
   | { event: "attachments_removed"; count: number }
   | { event: "logs_removed"; count: number };
 

@@ -6,6 +6,11 @@
 // A code lasts PAIRING_TTL_MS and pairs once. Guessing is bounded twice: an address gets
 // FAILURES_PER_ADDRESS wrong codes per PAIRING_TTL_MS, and after FAILURES_PER_CODE wrong codes in
 // all while codes are open every open code is withdrawn (the operator makes a new one).
+//
+// A hub behind a router (several users' hubs on one machine, `harness hub router`) has a route:
+// its tokens and codes start with it (`<route>.<secret>`, `<route>.XXXXX-XXXXX-XXXXX`), so the
+// router passes each connection to its hub by the credential alone. The route is part of what is
+// hashed and compared: a credential of another route never matches.
 
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -38,7 +43,24 @@ export function newPairingCode(): string {
   return `${chars.slice(0, 5)}-${chars.slice(5, 10)}-${chars.slice(10, 15)}`;
 }
 
-/** A code as typed: case, spaces and dashes do not matter. */
+/** A route's name: what a router knows a hub by, the first part of the hub's credentials. */
+const ROUTE = /^[a-z0-9-]{1,32}$/;
+
+export function routeName(name: string): string {
+  if (ROUTE.test(name)) {
+    return name;
+  } else {
+    throw new Error(`route ${JSON.stringify(name)}: 1 to 32 of a-z, 0-9 and -`);
+  }
+}
+
+/** The route a token or a pairing code names (typed in any case), if any. */
+export function routeOf(credential: string): string | undefined {
+  const route = /^\s*([A-Za-z0-9-]{1,32})\./.exec(credential)?.[1]?.toLowerCase();
+  return route !== undefined && ROUTE.test(route) ? route : undefined;
+}
+
+/** A code as typed: case, spaces, dots and dashes do not matter. */
 function normalCode(code: string): string {
   return code.toUpperCase().replace(/[^0-9A-Z]/g, "");
 }
@@ -70,13 +92,21 @@ export function deviceName(name: string): string {
 
 export class HubAuth {
   private readonly dir: string;
+  /** The first part of every credential, behind a router. */
+  private readonly route: string | undefined;
   /** Wrong codes per address, with when the first of them came. */
   private readonly failures = new Map<string, { count: number; since: number }>();
   /** Wrong codes in all since the open codes were made. */
   private failuresWhileOpen = 0;
 
-  constructor(dataDir: string) {
+  constructor(dataDir: string, route?: string) {
     this.dir = layoutOf(dataDir).hub;
+    this.route = route !== undefined ? routeName(route) : undefined;
+  }
+
+  /** A credential with this hub's route in front, when it has one. */
+  private routed(credential: string): string {
+    return this.route !== undefined ? `${this.route}.${credential}` : credential;
   }
 
   private read<K extends keyof HubData>(key: K): HubData[K] {
@@ -119,7 +149,7 @@ export class HubAuth {
     for (let n = 2; taken.has(unique); n += 1) {
       unique = `${wanted} ${n}`;
     }
-    const token = newSecret();
+    const token = this.routed(newSecret());
     this.write("devices", [...devices, { name: unique, tokenHash: hashSecret(token), created: now }]);
     return { device: unique, token };
   }
@@ -151,7 +181,7 @@ export class HubAuth {
    */
   addPairing(name: string | undefined, now: number): { id: string; code: string; expires: number } {
     const named = name !== undefined ? deviceName(name) : undefined;
-    const code = newPairingCode();
+    const code = this.routed(newPairingCode());
     const pairing: HubPairing = { id: randomUUID(), codeHash: hashSecret(normalCode(code)), expires: now + PAIRING_TTL_MS, ...(named !== undefined ? { name: named } : {}) };
     if (!this.read("pairings").some((open) => open.expires > now && open.used === undefined)) {
       this.failuresWhileOpen = 0;

@@ -10,7 +10,9 @@
   workspace, its own settings, paired devices and the stores of the web clients it serves, and serves clients on a unix socket
   (`~/.harness/run/hub.sock`), in-process, or over the network for paired devices. A
   user has one hub per machine: a service, or held inside the first window. It runs as whoever
-  started it; there is no uid switching.
+  started it; there is no uid switching. On a machine of several users (the Fly image) each
+  user's hub sits behind the machine's router (`harness hub router`, `packages/hub/src/router.ts`):
+  one address, each connection passed to its hub by its credential's route, no state of its own.
 - **Clients**: the TUI (`harness`, `packages/tui`), the app, test drivers. A client reaches its
   machine's hub (the running one, or one it runs inside itself) and any number of other
   machines' hubs at once.

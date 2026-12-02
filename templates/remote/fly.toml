@@ -1,6 +1,7 @@
-# One machine with a volume. The user's hub keeps its agents and background tasks running while
-# they work; ten minutes without clients and without working agents it exits and the machine
-# stops; the next request (a device connecting, the app opened) starts it again in seconds.
+# One machine with a volume: a hub for each user behind one router. The hubs keep their agents and
+# background tasks running while they work; when nobody is connected and every hub has been idle
+# for ten minutes, the router exits and the machine stops; the next request (a device connecting,
+# the app opened) starts it again in seconds.
 app = "my-harness"
 primary_region = "ams"
 kill_signal = "SIGTERM"
@@ -14,18 +15,18 @@ kill_timeout = 30
   destination = "/data"
   initial_size = "20gb"
 
-# The machine's cage identity (bootstrap.sh), written as a file at boot: it decrypts the users'
-# env (.cage/store/envs/user-<name>.cage) for the hub.
+# The machine's cage identity (bootstrap.sh), written as a file at boot: it decrypts each user's
+# env (.cage/store/envs/user-<name>.cage) for that user's hub.
 [[files]]
   guest_path = "/run/harness/machine-identity"
   secret_name = "HARNESS_MACHINE_IDENTITY"
 
-# The hub's network endpoint; Fly terminates TLS (wss://<app>.fly.dev).
+# The router: every user's devices at one address; Fly terminates TLS (wss://<app>.fly.dev).
 [http_service]
   internal_port = 8080
   force_https = true
   auto_start_machines = true
-  # the hub decides when to stop (Fly's proxy sees no running agents)
+  # the router decides when to stop (Fly's proxy sees no running agents)
   auto_stop_machines = "off"
   min_machines_running = 0
 
@@ -33,7 +34,7 @@ kill_timeout = 30
 [[restart]]
   policy = "on-failure"
 
-# Builds (go, rust) and the agents (≈300 MB each).
+# Builds (go, rust) and the users' agents (≈300 MB each).
 [[vm]]
   size = "shared-cpu-2x"
   memory = "4gb"

@@ -81,6 +81,10 @@ export type StandOptions = {
   tokensPerSecond?: number;
   /** Files of the project, by their path in it (its own skills, extensions, settings), written before any agent starts. */
   projectFiles?: Record<string, string>;
+  /** The hub's name behind a router (its credentials start with it). */
+  route?: string;
+  /** The file the hub keeps while it may sleep. */
+  idleMarker?: string;
 };
 
 export async function createStand(options: StandOptions = {}): Promise<Stand> {
@@ -101,6 +105,8 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
     clock: options.clock,
     maxAgents: options.maxAgents,
     snapshotEntries: options.snapshotEntries,
+    ...(options.route !== undefined ? { route: options.route } : {}),
+    ...(options.idleMarker !== undefined ? { idleMarker: options.idleMarker } : {}),
   });
   const connections: HubConnection[] = [];
   let server: Server | undefined;
