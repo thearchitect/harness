@@ -2863,29 +2863,34 @@ export class Workbench {
     const closed = chosen !== undefined ? this.tabs().find((tab) => sameTab(tab, chosen)) : undefined;
     if (closed === undefined) {
       return; // no such tab
-    } else if (closed.draft) {
-      this.drafts = this.drafts.filter((draft) => !sameTab(draft, closed));
-      this.draftsPending.delete(`${closed.hub}/${closed.sessionId}`);
-      if (closed.agent !== undefined) {
+    } else {
+      // gone from the tabs, and the window on the next one, before anything is awaited: what is typed
+      // from now on is the next session's, never the closed one's
+      if (closed.draft) {
+        this.drafts = this.drafts.filter((draft) => !sameTab(draft, closed));
+        this.draftsPending.delete(`${closed.hub}/${closed.sessionId}`);
+      } else {
+        this.draftsPending.delete(`${closed.hub}/${closed.sessionId}`);
+        await this.updateTabs(closed.hub, (records) => records.filter((record) => !sameTab(record, closed)));
+      }
+      const left = this.tabs().filter((tab) => tab.hub === closed.hub);
+      const next = left[Math.min(left.length - 1, this.nodeTabIndexBefore(closed, left))];
+      if (next !== undefined) {
+        await this.activate(next.index);
+      } else {
+        // the window shows a session or the choice of a new one's folder, never a field without a session
+        this.activeKey = undefined;
+        this.openNewSession(closed.hub);
+      }
+      // a draft's agent stops: nothing of it remains
+      if (closed.draft && closed.agent !== undefined) {
         await this.client
           .connection(closed.hub)
           .request("agent_close", { agent: closed.agent.id })
           .catch(() => undefined);
       } else {
-        // no agent to stop
+        // a session's agent keeps running on its hub; a draft without one has nothing to stop
       }
-    } else {
-      this.draftsPending.delete(`${closed.hub}/${closed.sessionId}`);
-      await this.updateTabs(closed.hub, (records) => records.filter((record) => !sameTab(record, closed)));
-    }
-    const left = this.tabs().filter((tab) => tab.hub === closed.hub);
-    const next = left[Math.min(left.length - 1, this.nodeTabIndexBefore(closed, left))];
-    if (next !== undefined) {
-      await this.activate(next.index);
-    } else {
-      // the window shows a session or the choice of a new one's folder, never a field without a session
-      this.activeKey = undefined;
-      this.openNewSession(closed.hub);
     }
   }
 
