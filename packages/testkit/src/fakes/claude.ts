@@ -4,20 +4,30 @@
 // group is the same); this wrapper adds only what is outside the product — the API's address, a
 // subscription's login (a token as `claude setup-token` makes, unless the stand logged Claude out),
 // Claude's own configuration directory in the stand, no traffic but the API's. Every start is logged
-// (argv, the environment harness gave, pid) to `${dir}/starts.jsonl`.
+// (argv, the environment harness gave, pid) to `${dir}/starts.jsonl`. The stand's `claude` script
+// hands it the arguments in a file (NUL-separated, removed once read), never on its own command
+// line: a `node` process with harness's prompt there looks like a Pi harness to process scanners
+// (magic-context's migration guard), and a fresh database next to it would not migrate.
+//
+//   argv[2]:                 the file of the arguments
 //
 //   HARNESS_TEST_CLAUDE_DIR: the stand's Claude directory (turns.json, requests.jsonl, state.json, config/)
 //   HARNESS_TEST_GATES:      the stand's gates' directory
 
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { serveMessagesApi } from "./anthropic-api.ts";
 
 const real = process.env.HARNESS_TEST_CLAUDE;
 const dir = process.env.HARNESS_TEST_CLAUDE_DIR;
 const gates = process.env.HARNESS_TEST_GATES;
-const args = process.argv.slice(2);
+const args = ((): string[] => {
+  const file = process.argv[2] ?? "";
+  const text = readFileSync(file, "utf8");
+  rmSync(file);
+  return text === "" ? [] : text.slice(0, -1).split("\0");
+})();
 
 /** How the stand's Claude presents itself: logged in (by default) or out. */
 type ClaudeState = { auth?: "ok" | "out" };

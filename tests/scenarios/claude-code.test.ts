@@ -123,6 +123,11 @@ export const scenario = defineScenario({
         assert.equal(start.env.ANTHROPIC_API_KEY, undefined, "no API key reaches Claude");
         assert.equal(start.env.DISABLE_COMPACT, "1", "pi compacts, not Claude");
         memo.pid = start.pid;
+        // the stand's wrapper takes Claude's arguments from a file: a `node` command line with harness's
+        // prompt in it would look like a Pi harness to magic-context's migration guard
+        const line = execFileSync("ps", ["-o", "command=", "-p", String(start.pid)], { encoding: "utf8" });
+        assert.match(line, /fakes\/claude\.ts/);
+        assert.doesNotMatch(line, /--system-prompt|pi-coding-agent/);
       },
     },
     {

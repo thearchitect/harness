@@ -7,7 +7,7 @@ import { createWriteStream, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Duplex } from "node:stream";
 import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
-import type { SubagentLaunch } from "#protocol/state.ts";
+import { SUBAGENT_ENV, type SubagentLaunch } from "#protocol/state.ts";
 
 export type AgentRecord = { type?: unknown; id?: unknown; [key: string]: unknown };
 
@@ -19,7 +19,11 @@ export type AgentLaunch = {
   /** A new session's id (with no sessionFile). */
   sessionId?: string;
   parentSession?: string;
-  /** The child's subagent launch (passed as --subagent JSON). */
+  /**
+   * The child's subagent launch, passed as JSON in its environment (SUBAGENT_ENV), never on its
+   * command line: its role is any text, and process scanners read command lines (magic-context's
+   * migration guard takes one with `pi-coding-agent` in it for a Pi harness).
+   */
   subagent?: SubagentLaunch;
   env: Record<string, string | undefined>;
   logPath: string;
@@ -46,9 +50,9 @@ export class AgentLink {
         ...(launch.sessionFile !== undefined ? ["--session-file", launch.sessionFile] : []),
         ...(launch.sessionId !== undefined ? ["--session-id", launch.sessionId] : []),
         ...(launch.parentSession !== undefined ? ["--parent-session", launch.parentSession] : []),
-        ...(launch.subagent !== undefined ? ["--subagent", JSON.stringify(launch.subagent)] : []),
       ];
-      this.process = spawn(executable, args, { cwd: launch.cwd, env: launch.env, stdio: ["ignore", "pipe", "pipe", "pipe"] });
+      const env = { ...launch.env, [SUBAGENT_ENV]: launch.subagent !== undefined ? JSON.stringify(launch.subagent) : undefined };
+      this.process = spawn(executable, args, { cwd: launch.cwd, env, stdio: ["ignore", "pipe", "pipe", "pipe"] });
       this.process.stdout?.pipe(log, { end: false });
       this.process.stderr?.pipe(log, { end: false });
       const stream = this.process.stdio[3];

@@ -33,10 +33,10 @@ function subagentResult(model: AgentModel): string | undefined {
   return content?.map((block) => block.text ?? "").join("");
 }
 
-function profile(agentDir: string, name: string, frontmatter: string): void {
+function profile(agentDir: string, name: string, frontmatter: string, role = "Do what the brief says."): void {
   const dir = join(agentDir, "subagents", name);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "SUBAGENT.md"), `---\nname: ${name}\ndescription: a test subagent\n${frontmatter}\n---\nDo what the brief says.\n`);
+  writeFileSync(join(dir, "SUBAGENT.md"), `---\nname: ${name}\ndescription: a test subagent\n${frontmatter}\n---\n${role}\n`);
   writeFileSync(join(dir, "SKILL.md"), `---\nname: subagent-${name}\ndescription: Only on the operator's explicit request — the ${name} test subagent\n---\nBrief it.\n`);
 }
 
@@ -65,14 +65,16 @@ export const scenario = defineScenario({
   clients: { raw: { kind: "raw" } },
   steps: [
     {
-      name: "the subagent's report reaches the caller as a handover block",
+      name: "the subagent's report reaches the caller as a handover block; its launch is on no command line and in no process it starts",
       async run({ stand, clients: { raw }, memo }) {
-        profile(stand.layout.agent, "probe", "mode: build");
+        // a role with what process scanners take for a Pi harness on a command line
+        profile(stand.layout.agent, "probe", "mode: build", "Do what the brief says; pi-coding-agent is the library's name.");
         profile(stand.layout.agent, "planner", "mode: plan\ntools:\n  allow: [read, write]");
         const main = await session(raw, stand.project);
         memo.main = main;
         stand.script([
           { toolCalls: [{ name: "subagent", args: { agent: "probe", instruction: "Report the weather." } }] },
+          { agent: "probe", toolCalls: [{ name: "bash", args: { command: 'echo "launch in env: ${HARNESS_SUBAGENT:-none}"; echo "agent: $(ps -o command= -p $PPID)"' } }] },
           { agent: "probe", text: "probe report: sunny" },
           { text: "got the report" },
         ]);
@@ -83,6 +85,12 @@ export const scenario = defineScenario({
         assert.match(result, /State: done/);
         assert.match(result, /probe report: sunny/);
         await until(main.model, () => main.model.state.subagents.some((row) => row.profile === "probe" && row.state === "done"));
+
+        const seen = JSON.stringify((stand.requests() as { agent: string; context: { messages: { role: string }[] } }[]).filter((request) => request.agent === "probe").at(-1)?.context.messages.at(-1));
+        assert.match(seen, /launch in env: none/, "the processes the subagent starts have no launch");
+        const agent = /agent: ([^"\\]*)/.exec(seen)?.[1] ?? "";
+        assert.match(agent, /agent\/src\/main\.ts/, "the subagent's own command line");
+        assert.doesNotMatch(agent, /--subagent|pi-coding-agent/);
       },
     },
     {

@@ -188,7 +188,13 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
   writeFileSync(join(claudeDir, "turns.json"), "[]");
   let claudeInstalls = 0;
   const realClaude = process.env.HARNESS_TEST_CLAUDE !== undefined ? `HARNESS_TEST_CLAUDE=${JSON.stringify(process.env.HARNESS_TEST_CLAUDE)} ` : "";
-  writeFileSync(claudeCommand, `#!/bin/sh\n${realClaude}exec ${JSON.stringify(process.execPath)} ${JSON.stringify(TEST_CLAUDE_PATH)} "$@"\n`, { mode: 0o755 });
+  // its arguments go to the wrapper in a file: a `node` command line with harness's prompt in it would
+  // look like a Pi harness to process scanners (magic-context's migration guard)
+  writeFileSync(
+    claudeCommand,
+    `#!/bin/sh\nargs=$(mktemp ${JSON.stringify(join(claudeDir, "args.XXXXXX"))}) || exit 1\nif [ "$#" -gt 0 ]; then printf '%s\\000' "$@" > "$args"; fi\n${realClaude}exec ${JSON.stringify(process.execPath)} ${JSON.stringify(TEST_CLAUDE_PATH)} "$args"\n`,
+    { mode: 0o755 },
+  );
   const lines = <T>(path: string): T[] =>
     existsSync(path)
       ? readFileSync(path, "utf8")

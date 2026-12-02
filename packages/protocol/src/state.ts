@@ -38,6 +38,9 @@ export type SubagentState = "running" | "waiting" | "done" | "stopped" | "failed
  * How a child agent runs as a subagent: the parent resolves its profile into this, the hub passes
  * it to the child (`agent_start { subagent }`) and sets `depth` from the chain of parents.
  */
+/** The variable a subagent's agent takes its launch from (JSON); the agent removes it from its environment at once. */
+export const SUBAGENT_ENV = "HARNESS_SUBAGENT";
+
 export type SubagentLaunch = {
   profile: string;
   /** The profile's role: an extra system prompt section of the child. */

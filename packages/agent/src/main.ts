@@ -1,9 +1,11 @@
 // harness-agent: one pi session in its own process, driven over HAP on fd 3 (a socket pair the hub
 // opens; stdout and stderr stay free for diagnostics, so no stray print can corrupt the stream).
 //
-//   harness-agent --cwd <dir> [--session-file <path> | --session-id <id>] [--parent-session <path>] [--subagent <json>]
+//   harness-agent --cwd <dir> [--session-file <path> | --session-id <id>] [--parent-session <path>]
 //
-// A new session takes the id the hub gave it (--session-id); its tab is there before the agent.
+// A new session takes the id the hub gave it (--session-id); its tab is there before the agent. A
+// subagent's launch comes in HARNESS_SUBAGENT (JSON), taken out of the environment at once: the
+// processes it starts (tools, Claude, a harness with its own hub) are no subagents.
 //
 // Exits on EOF of the stream or SIGTERM, after disposing the runtime.
 
@@ -14,7 +16,7 @@ import type { HapEvent } from "#protocol/hap.ts";
 import { AGENT_DIR_ENV, layoutOf } from "#protocol/layout.ts";
 import { errorFields } from "#protocol/log.ts";
 import { agentLogger } from "./agent-log.ts";
-import type { HarnessState, SubagentLaunch } from "#protocol/state.ts";
+import { SUBAGENT_ENV, type HarnessState, type SubagentLaunch } from "#protocol/state.ts";
 import { HubChildren } from "./children.ts";
 import { createHarnessExtension } from "#extension/index.ts";
 import { HapServer } from "./hap-server.ts";
@@ -30,10 +32,12 @@ async function main(): Promise<void> {
       "session-file": { type: "string" },
       "session-id": { type: "string" },
       "parent-session": { type: "string" },
-      subagent: { type: "string" },
       stdio: { type: "boolean" },
     },
   });
+  const launched = process.env[SUBAGENT_ENV];
+  delete process.env[SUBAGENT_ENV];
+  const subagent = launched !== undefined ? (JSON.parse(launched) as SubagentLaunch) : undefined;
   const cwd = values.cwd ?? process.cwd();
   const home = dataDir();
   const layout = layoutOf(home);
@@ -81,7 +85,7 @@ async function main(): Promise<void> {
     publishLane: (lane, record, key) => emit({ type: "harness_lane", lane, record, ...(key !== undefined ? { key } : {}) }),
     dataDir: home,
     children,
-    subagent: values.subagent !== undefined ? (JSON.parse(values.subagent) as SubagentLaunch) : undefined,
+    subagent,
   });
 
   // magic-context reads its configuration as the runtime loads it: harness's defaults are there before

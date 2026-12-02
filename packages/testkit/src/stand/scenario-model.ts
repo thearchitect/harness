@@ -7,13 +7,14 @@
 // provider's catalog, for tests of model references.
 //
 // A turn belongs to an agent: `agent` is a subagent profile's name, or "main" (default) for a
-// session's own agent. Each request plays the first turn of its agent's kind nobody played yet,
+// session's own agent (a request's system prompt says which subagent it is). Each request plays the
+// first turn of its agent's kind nobody played yet,
 // across all agents of the stand (a turn is claimed once, through a directory next to the file), so a
 // session and its subagents run side by side without racing for each other's turns.
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall, type FauxContentBlock } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall, getCurrentSystemPrompt, type FauxContentBlock, type Message } from "@earendil-works/pi-ai";
 
 export type ScriptedTurn = {
   /** "main" (default): a session's own agent; otherwise the subagent profile that plays it. */
@@ -36,11 +37,9 @@ const GATE_POLL_MS = 20;
 export const SCENARIO_PROVIDER = "scenario";
 export const SCENARIO_MODEL = "scripted";
 
-/** Which agent this process is: a subagent's profile (from its --subagent launch), or "main". */
-function role(): string {
-  const index = process.argv.indexOf("--subagent");
-  const launch = index >= 0 ? process.argv[index + 1] : undefined;
-  return launch !== undefined ? ((JSON.parse(launch) as { profile?: string }).profile ?? "main") : "main";
+/** Whose request this is: a subagent's profile (its system prompt says it runs as one), or "main". */
+function role(context: { messages: Message[] }): string {
+  return /You run as the subagent "([^"]+)"/.exec(getCurrentSystemPrompt(context.messages))?.[1] ?? "main";
 }
 
 /** Claims turn `index` for this process; false when another agent played it. */
@@ -58,10 +57,9 @@ function claim(scenarioPath: string, index: number): boolean {
 export default function scenarioModel(pi: ExtensionAPI): void {
   const scenarioPath = process.env.HARNESS_TEST_SCENARIO;
   const requestsPath = process.env.HARNESS_TEST_REQUESTS;
-  const me = role();
   // read at every request: a test adds turns while the agent runs
   const turns = (): ScriptedTurn[] => (scenarioPath !== undefined && scenarioPath !== "" ? (JSON.parse(readFileSync(scenarioPath, "utf8")) as ScriptedTurn[]) : []);
-  const nextTurn = (): ScriptedTurn | undefined => {
+  const nextTurn = (me: string): ScriptedTurn | undefined => {
     if (scenarioPath === undefined || scenarioPath === "") {
       return undefined;
     } else {
@@ -88,13 +86,14 @@ export default function scenarioModel(pi: ExtensionAPI): void {
     ...(Number.isFinite(tokensPerSecond) && tokensPerSecond > 0 ? { tokensPerSecond, tokenSize: { min: 1, max: 2 } } : {}),
   });
   faux.setResponses(
-    Array.from({ length: 1000 }, () => async (context: unknown) => {
+    Array.from({ length: 1000 }, () => async (context: { messages: Message[] }) => {
+      const me = role(context);
       if (requestsPath !== undefined && requestsPath !== "") {
         appendFileSync(requestsPath, `${JSON.stringify({ agent: me, context })}\n`);
       } else {
         // requests are not recorded
       }
-      const turn = nextTurn();
+      const turn = nextTurn(me);
       if (turn === undefined) {
         return fauxAssistantMessage("(no scripted turn)");
       } else {
