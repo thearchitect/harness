@@ -13,7 +13,7 @@ import { HubConnection } from "#client/connection.ts";
 import { Hub } from "#hub/hub.ts";
 import { inProcessTransport, unixTransport } from "#hub/endpoints/transports.ts";
 import { listenUnix, socketPath } from "#hub/endpoints/unix.ts";
-import type { ScriptedTurn } from "./scenario-model.ts";
+import { gatePath, type ScriptedTurn } from "./scenario-model.ts";
 import type { Server } from "node:net";
 
 const SCENARIO_MODEL_PATH = fileURLToPath(new URL("./scenario-model.ts", import.meta.url));
@@ -36,6 +36,8 @@ export type StandHome = {
   env: Record<string, string>;
   /** Queues the model's next turns (each request plays the next queued turn, across agents). */
   script(turns: ScriptedTurn[]): void;
+  /** Opens a gate: the turns held `until` it answer. */
+  open(gate: string): void;
   /** Models of the scenario provider besides `scripted`, for agents started from now on. */
   models(ids: string[]): void;
   /** The fake Claude Code's runs (one per message it gets) and how it presents itself (testkit/fakes/claude.ts). */
@@ -280,6 +282,11 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
       // the model plays turns in order across scripts: each script adds the next ones
       const queued = JSON.parse(readFileSync(scenarioPath, "utf8")) as unknown[];
       writeFileSync(scenarioPath, JSON.stringify([...queued, ...turns]));
+    },
+    open(gate) {
+      const path = gatePath(scenarioPath, gate);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, "");
     },
     requests() {
       return existsSync(requestsPath)

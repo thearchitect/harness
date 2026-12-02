@@ -134,7 +134,7 @@ export const scenario = defineScenario({
         const main = memo.main as { id: string; model: AgentModel };
         stand.script([
           { toolCalls: [{ name: "subagent", args: { agent: "probe", instruction: "Think long." } }] },
-          { agent: "probe", toolCalls: [{ name: "bash", args: { command: "echo looking" } }], delayMs: 3000 },
+          { agent: "probe", toolCalls: [{ name: "bash", args: { command: "echo looking" } }], until: "steered" },
           { agent: "probe", text: "steered answer" },
           { text: "ok" },
         ]);
@@ -143,6 +143,8 @@ export const scenario = defineScenario({
         await until(main.model, () => main.model.state.subagents.some((row) => row.state === "running"));
         const row = main.model.state.subagents.find((candidate) => candidate.state === "running");
         await raw.api.call(main.id, { type: "harness_subagent_send", session: row?.session ?? "", text: "focus on tests" });
+        // the subagent has the operator's message while its turn waits
+        stand.open("steered");
         await until(main.model, () => subagentResult(main.model) !== before && subagentResult(main.model) !== undefined);
         const result = subagentResult(main.model) ?? "";
         assert.match(result, /Operator → probe: focus on tests/);
@@ -157,7 +159,7 @@ export const scenario = defineScenario({
         stand.script([
           { toolCalls: [{ name: "subagent", args: { agent: "probe", instruction: "Report later.", background: true } }] },
           { text: "started it" },
-          { agent: "probe", text: "background report", delayMs: 3000 },
+          { agent: "probe", text: "background report", until: "caller closed" },
           { text: "read the report" },
         ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "start it in the background", mode: "build" });
@@ -166,6 +168,7 @@ export const scenario = defineScenario({
         const children = [...raw.client.agents.values()].filter((agent) => agent.parent === main.id && agent.subagent?.background === true);
         assert.equal(children.length, 1);
         await raw.api.request("agent_close", { agent: main.id });
+        stand.open("caller closed");
         // the background child keeps running and finishes
         const child = children[0] as AgentInfo;
         const childModel = await raw.client.follow(raw.hub, child.id);

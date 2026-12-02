@@ -13,6 +13,7 @@ import { viewStoreOf } from "#client/settings/stores.ts";
 import type { AgentModel } from "#client/model/agent-model.ts";
 import type { ViewStateStore } from "#client/workbench/view-state.ts";
 import { inProcessTransport } from "#hub/endpoints/transports.ts";
+import { readLogs } from "#hub/log-files.ts";
 import { TuiDriver } from "#testkit/drivers/tui.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
 
@@ -138,13 +139,16 @@ test("/reload: after the run, the project's new skill in the intro and in the mo
   assert.match(JSON.stringify(stand.requests().at(-1)), /fresh-skill/);
 
   // during a run: it reloads after it, the intro under its answer
-  stand.script([{ text: "slow answer", delayMs: 3000 }, { text: "next" }]);
+  stand.script([{ text: "slow answer", until: "reload asked" }, { text: "next" }]);
   await tui.type("go");
   await tui.submit();
   await tui.waitForText(() => model(tui)?.running === true, 30_000);
   addSkill(stand, "late-skill");
   await tui.type("/reload");
   await tui.submit();
+  // the agent has the command while its run waits: the run may end now
+  await tui.waitForText(() => readLogs(stand.layout.log, { sources: ["agent"] }).some((record) => record.event === "request" && record.text === "/reload"), 30_000);
+  stand.open("reload asked");
   await answered(tui);
   assert.equal(intros(tui).length, 3, "not while the run goes on");
   await tui.waitForText(() => rows(tui, "loaded").some((row) => row[1] === "late-skill"), 30_000);

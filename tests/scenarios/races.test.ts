@@ -56,7 +56,7 @@ describe("clients at the same time", () => {
   test("two messages with their modes at once: the run keeps the first one's mode", async () => {
     const stand = await createStand();
     stands.push(stand);
-    stand.script([{ text: "planned", delayMs: 300 }, { text: "more" }]);
+    stand.script([{ text: "planned", until: "both sent" }, { text: "more" }]);
     const client = await stand.connect();
     const { agent } = await client.request("agent_start", { cwd: stand.project });
     await client.request("agent_attach", { agent: agent.id, level: "full" });
@@ -65,6 +65,8 @@ describe("clients at the same time", () => {
       client.call(agent.id, { type: "harness_prompt", text: "first", mode: "plan" }),
       client.call(agent.id, { type: "harness_prompt", text: "second", mode: "build" }),
     ]);
+    // both arrived while the first run waits
+    stand.open("both sent");
     await settled;
     const first = JSON.stringify(stand.requests()[0]);
     assert.match(first, /first/);

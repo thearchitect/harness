@@ -21,9 +21,17 @@ export type ScriptedTurn = {
   thinking?: string;
   text?: string;
   toolCalls?: { name: string; args: Record<string, unknown> }[];
-  /** Waits this long before answering (lets a test act while the turn streams). */
-  delayMs?: number;
+  /** Answers once the test opens this gate (`StandHome.open`): the turn stays in progress while the test acts. */
+  until?: string;
 };
+
+/** A gate's file: it exists once the test opened it. */
+export function gatePath(scenarioPath: string, gate: string): string {
+  return `${scenarioPath}.gates/${gate}`;
+}
+
+/** How often a held turn looks whether its gate is open. */
+const GATE_POLL_MS = 20;
 
 export const SCENARIO_PROVIDER = "scenario";
 export const SCENARIO_MODEL = "scripted";
@@ -90,8 +98,11 @@ export default function scenarioModel(pi: ExtensionAPI): void {
       if (turn === undefined) {
         return fauxAssistantMessage("(no scripted turn)");
       } else {
-        if (turn.delayMs !== undefined) {
-          await new Promise((resolve) => setTimeout(resolve, turn.delayMs));
+        if (turn.until !== undefined && scenarioPath !== undefined) {
+          const gate = gatePath(scenarioPath, turn.until);
+          while (!existsSync(gate)) {
+            await new Promise((resolve) => setTimeout(resolve, GATE_POLL_MS));
+          }
         } else {
           // answers at once
         }
