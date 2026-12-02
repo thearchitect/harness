@@ -67,13 +67,18 @@ export class HubChildren implements ChildAgents {
       subagent: { ...launch.subagent, depth: 0 },
     });
     const listeners = new Set<(record: ChildRecord) => void>();
+    // records before anyone listens (the follower subscribes after the start resolves, maybe after a
+    // request of its own): kept for the first listener, so nothing of the child's run is lost
+    let early: ChildRecord[] | undefined = [];
     const off = connection.onHap((agentId, record) => {
-      if (agentId === agent.id) {
+      if (agentId !== agent.id) {
+        return; // another child's record
+      } else if (early !== undefined) {
+        early.push(record as ChildRecord);
+      } else {
         for (const listener of listeners) {
           listener(record as ChildRecord);
         }
-      } else {
-        // another child's record
       }
     });
     const { snapshot } = await connection.request("agent_attach", { agent: agent.id, level: "full" });
@@ -87,6 +92,11 @@ export class HubChildren implements ChildAgents {
       running,
       onRecord: (listener) => {
         listeners.add(listener);
+        const kept = early ?? [];
+        early = undefined;
+        for (const record of kept) {
+          listener(record);
+        }
         return () => listeners.delete(listener);
       },
       call: (record) => connection.call(agent.id, record),

@@ -42,9 +42,16 @@ class HarnessSubagent implements SubagentSession {
     this.off = child.onRecord((record) => this.receive(record));
   }
 
+  /** Events before anyone listens (its run subscribes after the session is made): kept for the first listener. */
+  private early: SubagentEvent[] | undefined = [];
+
   private emit(event: SubagentEvent): void {
-    for (const listener of this.listeners) {
-      listener(event);
+    if (this.early !== undefined) {
+      this.early.push(event);
+    } else {
+      for (const listener of this.listeners) {
+        listener(event);
+      }
     }
   }
 
@@ -123,6 +130,11 @@ class HarnessSubagent implements SubagentSession {
 
   onEvent(listener: (event: SubagentEvent) => void): () => void {
     this.listeners.add(listener);
+    const kept = this.early ?? [];
+    this.early = undefined;
+    for (const event of kept) {
+      listener(event);
+    }
     return () => this.listeners.delete(listener);
   }
 

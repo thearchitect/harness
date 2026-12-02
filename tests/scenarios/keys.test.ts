@@ -46,6 +46,8 @@ export const scenario = defineScenario({
           const field = web.page.getByRole("textbox", { name: "Message" });
           await field.fill("kept");
           const offset = (): Promise<number> => web.page.getByLabel("transcript").evaluate((element) => element.scrollTop);
+          // the transcript scrolled toward its end first (its rows measured): a page up has somewhere to go
+          await web.page.waitForFunction(() => (document.querySelector('[aria-label="transcript"]')?.scrollTop ?? 0) > 0);
           const before = await offset();
           await field.press("PageUp");
           await web.page.waitForFunction((at) => (document.querySelector('[aria-label="transcript"]')?.scrollTop ?? at) < at, before);
