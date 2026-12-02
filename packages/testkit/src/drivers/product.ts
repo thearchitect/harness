@@ -37,7 +37,8 @@ export type ProductOptions = {
 
 /** Where the product's agents look: the stand's scripted model, no user configuration. */
 function productEnv(options: ProductOptions): Record<string, string> {
-  const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
+  // the bundle serves its own web build: an outer harness's (these tests run inside one) would win over it in its launcher
+  const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== "HARNESS_APP_WEB"));
   // the session's terminal runs a plain shell, not the user's (fish greetings, prompts and syntax are theirs);
   // the update is not asked for: the answer depends on the network and the day
   return { ...inherited, ...options.home.env, HARNESS_HOME: options.home.dataDir, TERM: "xterm-256color", COLORTERM: "truecolor", SHELL: options.shell ?? "/bin/sh", HARNESS_UPDATE_CHECK: "off", HARNESS_ACCOUNT: "alice@harness" };
