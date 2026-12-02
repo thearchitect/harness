@@ -35,10 +35,14 @@ stdenvNoCC.mkDerivation {
     runHook preBuild
     export HOME=$TMPDIR/home
     mkdir -p $HOME
-    ln -s ${bundle.passthru.npmTools}/node_modules node_modules
-    # the app's own modules (its type check) and its web build (the web driver)
-    ln -s ${bundle.passthru.appModules}/node_modules packages/app/node_modules
-    HARNESS_MANIFEST=${bundle.passthru.manifest} HARNESS_BUNDLE=${bundle} HARNESS_APP_WEB=${bundle.passthru.appWeb} bash nix/check.sh
+    # the inputs the development shell gives (flake.nix), and the bundle itself (the smoke tests)
+    HARNESS_CHECK_INSIDE=1 \
+      HARNESS_NPM_MODULES=${bundle.passthru.npmTools}/node_modules \
+      HARNESS_APP_MODULES=${bundle.passthru.appModules}/node_modules \
+      HARNESS_MANIFEST=${bundle.passthru.manifest} \
+      HARNESS_APP_WEB=${bundle.passthru.appWeb} \
+      HARNESS_BUNDLE=${bundle} \
+      bash nix/check.sh
     runHook postBuild
   '';
   installPhase = ''

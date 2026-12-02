@@ -89,10 +89,24 @@ export const scenario = defineScenario({
         // the favorite starts at its pinned level
         await web.page.getByRole("button", { name: "remove from favorites" }).first().waitFor();
         assert.ok((await web.text()).includes(String(memo.level)));
+        // keys act on the list as the workbench has it, not on the frame last drawn: here no frame
+        // is drawn between Tab (the other scope) and the keys that follow it
+        await web.page.evaluate(() => {
+          const held: FrameRequestCallback[] = [];
+          const frame = window.requestAnimationFrame;
+          window.requestAnimationFrame = (callback) => (held.push(callback), 0);
+          (window as unknown as { releaseFrames: () => void }).releaseFrames = () => {
+            window.requestAnimationFrame = frame;
+            for (const callback of held.splice(0)) {
+              frame(callback);
+            }
+          };
+        });
         await web.key("tab");
         await web.keys("probe-2");
         await web.key("right");
         await web.key("space");
+        await web.page.evaluate(() => (window as unknown as { releaseFrames: () => void }).releaseFrames());
         const settings = join(stand.layout.agent, "settings.json");
         const enabled = (): string[] => ((JSON.parse(readFileSync(settings, "utf8")) as { enabledModels?: string[] }).enabledModels ?? []);
         // the first row the filter keeps is the family's reference: starred as a reference, with its level

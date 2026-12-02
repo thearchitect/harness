@@ -1,7 +1,7 @@
 /**
  * Integration tests against the real language servers of a bundle.
  *   HARNESS_MANIFEST=<bundle>/share/harness/manifest.json node --test lsp/test/servers.test.ts
- * (nix/test.sh runs them against a built bundle; go and cargo come from PATH.)
+ * (nix/check.sh runs them against the working tree's bundle, with the development shell's go and cargo.)
  *
  * Each language copies its fixture from lsp/testdata into a fresh git
  * repository and drives the facade as the tools do.
@@ -37,7 +37,7 @@ const toolchain: Toolchain | undefined = await (async () => {
     }
   }
 })();
-const skip = toolchain === undefined ? "HARNESS_MANIFEST is not set (nix/test.sh sets it)" : false;
+const skip = toolchain === undefined ? "HARNESS_MANIFEST is not set (nix/check.sh's shell sets it)" : false;
 
 /** A copy of a fixture as a git repository; the session's cwd is `cwd` inside it (default: its root). */
 async function fixture(name: string, cwd = "."): Promise<{ root: string; facade: Facade; close: () => Promise<void> }> {

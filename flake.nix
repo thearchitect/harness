@@ -60,7 +60,13 @@
           default = pkgs.mkShell {
             # harness-dev: the bundle running the working tree; what the tests
             # need (the language servers' toolchains, git for the fixtures,
-            # coreutils' timeout on macOS).
+            # coreutils' timeout on macOS) and the inputs of nix/check.sh: the
+            # working tree's bundle, never those of a harness the shell was
+            # entered from (whose wrapper exports its own manifest and web build).
+            HARNESS_MANIFEST = bundle.passthru.manifest;
+            HARNESS_APP_WEB = bundle.passthru.appWeb;
+            HARNESS_NPM_MODULES = "${bundle.passthru.npmTools}/node_modules";
+            HARNESS_APP_MODULES = "${bundle.passthru.appModules}/node_modules";
             packages = [
               bundle.passthru.harnessDev
               bundle.passthru.harnessTest

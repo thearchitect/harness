@@ -9,7 +9,7 @@ import type { RunMode } from "#protocol/state.ts";
 import type { GateKind } from "#protocol/interactions.ts";
 import type { Interactions } from "../host.ts";
 import { changeReview, clipDetail, GATE_TITLE, type ChangeReach } from "./gate.ts";
-import { canonicalizeProspectivePath, isInsideRoot, sessionWorkspaceRoot } from "./paths.ts";
+import { isInsideRoot, sessionWorkspaceRoot } from "./paths.ts";
 
 export type ChangeRequest = { tool: string; toolCallId: string; paths: string[]; lines: string[]; by?: string };
 
@@ -36,8 +36,7 @@ export function scratchWorkspaceRoot(ctx: ExtensionContext): Promise<string> {
 
 /** Scratch space: the system temp directory or the session workspace, free to write in every mode. */
 export async function isScratchPath(ctx: ExtensionContext, path: string, workspaceRoot?: string): Promise<boolean> {
-  const tempRoot = await canonicalizeProspectivePath(tmpdir());
-  return (await isInsideRoot(path, ctx.cwd, tempRoot)) || (await isInsideRoot(path, ctx.cwd, workspaceRoot ?? (await scratchWorkspaceRoot(ctx))));
+  return (await isInsideRoot(path, ctx.cwd, tmpdir())) || (await isInsideRoot(path, ctx.cwd, workspaceRoot ?? (await scratchWorkspaceRoot(ctx))));
 }
 
 function gateKind(tool: string): GateKind {
@@ -65,12 +64,11 @@ export function createAuthorizer(deps: AuthorizeDeps): Authorize {
     let resolveProblem: string | undefined;
     try {
       const root = await scratchWorkspaceRoot(ctx);
-      const cwdRoot = await canonicalizeProspectivePath(ctx.cwd);
       workspaceRoot = root;
       for (const path of request.paths) {
         if (await isScratchPath(ctx, path, root)) {
           // scratch space: free in every mode
-        } else if (await isInsideRoot(path, ctx.cwd, cwdRoot)) {
+        } else if (await isInsideRoot(path, ctx.cwd, ctx.cwd)) {
           reviewed.push(path);
           reach = reach === "outside" ? "outside" : "cwd";
         } else {

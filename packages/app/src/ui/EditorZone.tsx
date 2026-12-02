@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { keepScrollOff } from "./web-events";
 import { Pressable, Text, TextInput, View, type TextInputKeyPressEvent } from "react-native";
-import { filterPickerItems, pickerHints, type EditorZone as Zone, type KeyHint, type ModelRow, type Picker, type SearchZone, type StatusLine, type Zones } from "#client/workbench/workbench.ts";
+import { filterPickerItems, pickerHints, type EditorZone as Zone, type KeyHint, type ModelRow, type Picker, type PickerItem, type SearchZone, type StatusLine, type Zones } from "#client/workbench/workbench.ts";
 import { LineField } from "./LineField.tsx";
 import { SPINNER_MS, spinnerFrame } from "#client/spinner.ts";
 import type { RunMode } from "#protocol/state.ts";
@@ -37,15 +37,36 @@ export function HintLine({ hints }: { hints: KeyHint[] }) {
   );
 }
 
+/** A picker's rows under a filter; a list that takes typed values offers the text itself first. */
+function pickerRows(picker: Picker, filter: string): PickerItem[] {
+  const matching = filterPickerItems(picker.items, filter);
+  const typed = filter.trim();
+  return picker.custom !== undefined && typed !== "" && !matching.some((item) => item.value === typed) ? [{ value: typed, label: typed, description: picker.custom }, ...matching] : matching;
+}
+
 /**
  * A list in the editor's place, as the TUI shows it: the scopes (Favorites | All) switched with Tab
  * or a click, the filter field, ↑/↓ moving the selection, Enter choosing, Esc cancelling, the hint line.
  */
-function PickerBlock({ picker, onClose, onScope, onThinking, onFavorite }: { picker: Picker; onClose: () => void; onScope: () => void; onThinking: (value: string, delta: 1 | -1) => void; onFavorite: (value: string) => void }) {
+function PickerBlock({
+  picker,
+  current,
+  onClose,
+  onScope,
+  onThinking,
+  onFavorite,
+}: {
+  picker: Picker;
+  /** The picker as the workbench has it now: keys act on it, not on the frame last drawn (a redraw comes once a frame). */
+  current: () => Picker | undefined;
+  onClose: () => void;
+  onScope: () => void;
+  onThinking: (value: string, delta: 1 | -1) => void;
+  onFavorite: (value: string) => void;
+}) {
   const theme = useTheme();
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState(Math.max(0, picker.items.findIndex((item) => item.value === picker.initial)));
-  const matching = filterPickerItems(picker.items, filter);
   const models = picker.models;
   // a click on a star or an arrow leaves the keyboard in the filter: Enter still chooses
   const field = useRef<ComponentRef<typeof TextInput>>(null);
@@ -53,13 +74,18 @@ function PickerBlock({ picker, onClose, onScope, onThinking, onFavorite }: { pic
     act();
     field.current?.focus();
   };
-  // a list that takes typed values offers the text itself first
-  const typed = filter.trim();
-  const items = picker.custom !== undefined && typed !== "" && !matching.some((item) => item.value === typed) ? [{ value: typed, label: typed, description: picker.custom }, ...matching] : matching;
+  const items = pickerRows(picker, filter);
   const index = Math.min(selected, Math.max(0, items.length - 1));
   const scopes = picker.scopes !== undefined && picker.scopes.length > 1 ? picker.scopes : undefined;
+  // the rows as they are now (another scope may not be drawn yet), the selection kept within them
+  const liveRows = (): { rows: PickerItem[]; at: number } => {
+    const live = current();
+    const rows = live !== undefined && live.id === picker.id ? pickerRows(live, filter) : items;
+    return { rows, at: Math.min(selected, Math.max(0, rows.length - 1)) };
+  };
   const onKeyPress = (event: KeyEvent): void => {
     const key = event.nativeEvent.key;
+    const { rows, at } = liveRows();
     if (key === "Escape") {
       onClose();
     } else if (key === "Tab" && scopes !== undefined) {
@@ -68,20 +94,20 @@ function PickerBlock({ picker, onClose, onScope, onThinking, onFavorite }: { pic
       onScope();
     } else if (key === "ArrowDown" || key === "ArrowUp") {
       event.preventDefault();
-      setSelected(items.length === 0 ? 0 : (index + (key === "ArrowDown" ? 1 : items.length - 1)) % items.length);
+      setSelected(rows.length === 0 ? 0 : (at + (key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length);
     } else if (models !== undefined && (key === "ArrowLeft" || key === "ArrowRight")) {
       // a model list's ←/→: the selected row's thinking level, never the filter's cursor
       event.preventDefault();
-      if (items[index] !== undefined) {
-        onThinking(items[index].value, key === "ArrowLeft" ? -1 : 1);
+      if (rows[at] !== undefined) {
+        onThinking(rows[at].value, key === "ArrowLeft" ? -1 : 1);
       } else {
         // no row to change
       }
     } else if (models !== undefined && key === " ") {
       // a model list's Space: the selected row's star
       event.preventDefault();
-      if (items[index] !== undefined) {
-        onFavorite(items[index].value);
+      if (rows[at] !== undefined) {
+        onFavorite(rows[at].value);
       } else {
         // no row to star
       }
@@ -110,7 +136,14 @@ function PickerBlock({ picker, onClose, onScope, onThinking, onFavorite }: { pic
           setFilter(text);
           setSelected(0);
         }}
-        onSubmitEditing={() => (items[index] !== undefined ? void picker.choose(items[index].value) : undefined)}
+        onSubmitEditing={() => {
+          const { rows, at } = liveRows();
+          if (rows[at] !== undefined) {
+            void picker.choose(rows[at].value);
+          } else {
+            // nothing to choose
+          }
+        }}
         onKeyPress={onKeyPress}
         placeholder={picker.custom !== undefined ? `filter, or type ${picker.custom}` : "filter"}
         placeholderTextColor={theme.colors.dim}
@@ -267,6 +300,8 @@ export function EditorZoneView(props: {
   /** A short word in the status line (copied, …). */
   onNotify: (message: string) => void;
   onClosePicker: () => void;
+  /** The picker as the workbench has it now (the zone's is the frame's). */
+  currentPicker: () => Picker | undefined;
   onPickerScope: () => void;
   onPickerThinking: (value: string, delta: 1 | -1) => void;
   onPickerFavorite: (value: string) => void;
@@ -324,7 +359,7 @@ export function EditorZoneView(props: {
           case "picker":
             return (
               <Dialog title={zone.picker.title}>
-                <PickerBlock key={zone.picker.id} picker={zone.picker} onClose={props.onClosePicker} onScope={props.onPickerScope} onThinking={props.onPickerThinking} onFavorite={props.onPickerFavorite} />
+                <PickerBlock key={zone.picker.id} picker={zone.picker} current={props.currentPicker} onClose={props.onClosePicker} onScope={props.onPickerScope} onThinking={props.onPickerThinking} onFavorite={props.onPickerFavorite} />
               </Dialog>
             );
           case "hint":

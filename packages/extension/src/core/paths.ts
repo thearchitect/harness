@@ -35,9 +35,9 @@ export function isInside(root: string, candidate: string): boolean {
   return pathFromRoot === "" || (!isAbsolute(pathFromRoot) && pathFromRoot !== ".." && !pathFromRoot.startsWith(`..${sep}`));
 }
 
-/** Whether a path (relative to cwd) lies inside a canonical root. */
+/** Whether a path (relative to cwd) lies inside a root, both compared in their canonical form. */
 export async function isInsideRoot(path: string, cwd: string, root: string): Promise<boolean> {
-  return isInside(root, await canonicalizeProspectivePath(resolve(cwd, path)));
+  return isInside(await canonicalizeProspectivePath(root), await canonicalizeProspectivePath(resolve(cwd, path)));
 }
 
 function formatSessionDate(date: Date): string {

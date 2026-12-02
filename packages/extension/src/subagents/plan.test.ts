@@ -2,7 +2,7 @@
 // not too large), and what the subagent's message carries (the plan whole, its diff, or nothing).
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -10,11 +10,13 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { splitPlanMessage } from "#protocol/plan.ts";
 import { PLAN_MAX_BYTES, planMessage, readPlan } from "./plan.ts";
 
+/** A project the session reaches through a symbolic link (as macOS's /tmp, or a linked home), and a folder beside it. */
 function project(): { ctx: ExtensionContext; root: string; outside: string } {
   const base = mkdtempSync(join(tmpdir(), "plan-"));
   const root = join(base, "project");
   const outside = join(base, "outside");
-  mkdirSync(root);
+  mkdirSync(join(base, "real"));
+  symlinkSync(join(base, "real"), root);
   mkdirSync(outside);
   const ctx = { cwd: root, sessionManager: { getHeader: () => null } } as unknown as ExtensionContext;
   return { ctx, root, outside };

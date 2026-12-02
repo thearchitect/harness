@@ -1,21 +1,37 @@
 #!/usr/bin/env bash
 # The checks of the harness sources: the type check, then every unit and
-# integration test (node's test runner). Run from a checkout whose
-# node_modules points at the bundle's (harness-dev sets it), or by
-# `nix flake check` (nix/check.nix) in a copy of the sources.
+# integration test (node's test runner), against the working tree's bundle.
+# Its inputs are the development shell's (flake.nix: the manifest, the web
+# build, the modules, the language servers' toolchains), never those of the
+# environment it was started from: run from a checkout, it enters the shell
+# itself (`nix develop`: the flake takes git-tracked files, so stage new ones);
+# `nix flake check` (nix/check.nix) runs it in a copy of the sources with the
+# same inputs.
 #
 #   nix/check.sh [test files or globs…]   default: every *.test.ts
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-node_modules/.bin/tsc -p .
-# the app, against its own modules (packages/app/node_modules: harness-dev and nix/check.nix link them)
-if [[ -e packages/app/node_modules ]]; then
-  node_modules/.bin/tsc -p packages/app/tsconfig.json
+if [[ -z "${HARNESS_CHECK_INSIDE:-}" ]]; then
+  exec nix develop --command env HARNESS_CHECK_INSIDE=1 bash nix/check.sh "$@"
 else
-  echo "nix/check.sh: packages/app/node_modules is missing: the app is not type-checked" >&2
-  exit 1
+  # the shell's (or nix/check.nix's) inputs and the runs' own switches stay; the rest of harness's
+  # variables are a running harness's (its home, its agents' directory, its editor…), not the tests'
+  for name in $(compgen -e | grep '^HARNESS_'); do
+    case "$name" in
+      HARNESS_CHECK_INSIDE | HARNESS_NPM_MODULES | HARNESS_APP_MODULES | HARNESS_MANIFEST | HARNESS_APP_WEB | HARNESS_BUNDLE) ;;
+      HARNESS_UPDATE_* | HARNESS_TEST_* | HARNESS_KEEP_HOMES | HARNESS_LIVE_*) ;;
+      *) unset "$name" ;;
+    esac
+  done
 fi
+
+# the bundle's modules: the root's and the app's own
+ln -sfn "${HARNESS_NPM_MODULES:?not set: the development shell (flake.nix) or nix/check.nix sets it}" node_modules
+ln -sfn "${HARNESS_APP_MODULES:?not set: the development shell (flake.nix) or nix/check.nix sets it}" packages/app/node_modules
+
+node_modules/.bin/tsc -p .
+node_modules/.bin/tsc -p packages/app/tsconfig.json
 
 if [[ $# -gt 0 ]]; then
   tests=("$@")

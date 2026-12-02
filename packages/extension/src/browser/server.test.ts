@@ -1,6 +1,6 @@
 /**
  * The browser MCP server: its pure parts, and the server itself over stdio
- * against the bundle's browser ($HARNESS_MANIFEST, as nix/test.sh sets it),
+ * against the bundle's browser ($HARNESS_MANIFEST, as nix/check.sh's shell sets it),
  * offline on data: pages and without a display.
  */
 

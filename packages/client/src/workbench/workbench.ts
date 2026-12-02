@@ -2680,9 +2680,13 @@ export class Workbench {
    * no agent serves, which the log and the status line say at once (never an empty window).
    */
   private expectAgent(tab: TabKey, agentId: string): void {
-    const found = this.tabs().find((candidate) => sameTab(candidate, tab))?.agent;
+    const shown = this.tabs().find((candidate) => sameTab(candidate, tab));
+    const found = shown?.agent;
     if (found?.id === agentId) {
       // the tab is served
+    } else if (shown === undefined) {
+      // closed while its agent started (here or by another client): nothing shows it
+      this.client.log.info("tab_closed_starting", { hub: tab.hub, session: tab.sessionId, agent: agentId });
     } else {
       const known = this.client.agents.get(agentKey(tab.hub, agentId));
       this.client.log.error("tab_agent_unmatched", { hub: tab.hub, session: tab.sessionId, agent: agentId, agentHub: known?.hub, agentSession: known?.sessionId, found: found?.id });
@@ -2804,7 +2808,10 @@ export class Workbench {
 
   /** Closes a tab: its agent keeps running on its hub; a draft's agent stops (nothing of it remains). */
   async closeTab(index: number): Promise<void> {
-    const closed = this.tabs()[index];
+    const chosen = this.tabs()[index];
+    // a tab whose agent is starting closes once it has started: a draft's agent then stops with it
+    await (chosen !== undefined ? this.starting.get(`${chosen.hub}/${chosen.sessionId}`) : undefined);
+    const closed = chosen !== undefined ? this.tabs().find((tab) => sameTab(tab, chosen)) : undefined;
     if (closed === undefined) {
       return; // no such tab
     } else if (closed.draft) {

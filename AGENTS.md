@@ -7,8 +7,10 @@ git-tracked files), run the step's minimum and commit only when it passes:
   `nix/package.nix`: the bundle is what users get);
 - `tsc -p .` (and `tsc -p packages/app/tsconfig.json` when the app changed);
 - `nix/check.sh <the tests the change touches>`: it runs them from the
-  checkout (its `node_modules` must point at the bundle's: `harness-dev` sets
-  it).
+  checkout in the development shell, which it enters itself: the working
+  tree's bundle (its modules, manifest and web build) and the shell's
+  toolchains, never those of the environment it is started from (a running
+  harness exports its own).
 
 Before pushing `master`, run the full check and push only when it passes:
 

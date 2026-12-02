@@ -47,3 +47,34 @@ test("a new session's tab is there before its agent; a message sent at once is a
   assert.equal(agent?.sessionId, tab?.sessionId, "the agent's session is the tab's own id");
   await until(() => JSON.stringify(client.full.get(`local/${agent?.id ?? ""}`)?.items ?? []).includes("answered at once"), "the answer comes");
 });
+
+test("a new session closed while its agent starts leaves no agent behind, and nothing is said wrong", async () => {
+  const stand = await createStand();
+  stands.push(stand);
+  const client = new ClientModel();
+  clients.push(client);
+  // the hub answers agent_start when the test lets it
+  let release = (): void => undefined;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await client.addEndpoint(async () => {
+    const connection = await stand.connect("unix");
+    const request = connection.request.bind(connection);
+    connection.request = (async (op, args) => (op === "agent_start" ? held.then(() => request(op, args)) : request(op, args))) as typeof connection.request;
+    return connection;
+  }, { home: true, name: "local" });
+  const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
+
+  const started = workbench.newTab("local", stand.project);
+  await until(() => workbench.activeTab() !== undefined, "the tab opens");
+  const tab = workbench.activeTab();
+  assert.equal(tab?.agent, undefined, "its agent is not up yet");
+  const closed = workbench.closeTab(tab?.index ?? -1);
+  release();
+  await Promise.all([started, closed]);
+
+  assert.ok(!workbench.tabs().some((candidate) => candidate.sessionId === tab?.sessionId), "the tab is gone");
+  const { agents } = await client.connection("local").request("agents_list", {});
+  assert.ok(!agents.some((agent) => agent.sessionId === tab?.sessionId), "its agent stopped with it");
+  const status = workbench.screen(120, { mode: "plan" }).zones.aboveEditor.status.map((line) => line.text);
+  assert.ok(!status.some((text) => text.includes("does not find its agent")), status.join("\n"));
+});

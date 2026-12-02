@@ -582,7 +582,7 @@ stdenvNoCC.mkDerivation {
       ;
     harnessDev = dev;
     inherit harnessTest;
-    # The toolchains of the bundled language servers (the development shell's, for nix/test.sh).
+    # The toolchains of the bundled language servers (the development shell's, for nix/check.sh).
     toolchain = toolPackages bundledTools.go ++ toolPackages bundledTools.rust;
   };
 
