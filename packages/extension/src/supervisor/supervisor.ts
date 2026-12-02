@@ -107,6 +107,9 @@ export class Supervisor {
     const id = `t${this.counter}`;
     mkdirSync(dirname(options.logPath), { recursive: true });
     const log = createWriteStream(options.logPath, { flags: "a" });
+    // a log that cannot be written (its directory gone) loses the file only: the output stays in
+    // memory for task_output, and the stream closes, which tells the exit
+    log.on("error", () => undefined);
     const child = this.spawner(options.command, { cwd: options.cwd, env: options.env });
     const task: Task = {
       info: {
@@ -187,15 +190,19 @@ export class Supervisor {
       } else {
         // the task ended by itself
       }
-      task.log.end();
       task.info = { ...task.info, state, exitCode, endedAt: this.clock.now() };
-      // the listeners are the waits in progress: each of them ends with this exit
-      const awaited = task.listeners.size > 0;
-      for (const listener of task.listeners) {
-        listener();
-      }
-      this.emit({ kind: "exit", task: task.info, awaited });
-      this.changed();
+      // the exit is told once its log is whole on disk (closed, also when it could not be written):
+      // whoever reads the log after the exit has all of it, and nothing of the task writes after
+      task.log.once("close", () => {
+        // the listeners are the waits in progress: each of them ends with this exit
+        const awaited = task.listeners.size > 0;
+        for (const listener of task.listeners) {
+          listener();
+        }
+        this.emit({ kind: "exit", task: task.info, awaited });
+        this.changed();
+      });
+      task.log.end();
     }
   }
 
