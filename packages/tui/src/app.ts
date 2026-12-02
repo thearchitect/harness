@@ -428,11 +428,13 @@ export class App {
     if (editor === undefined) {
       editor = this.newEditor();
       editor.setText(tab !== undefined ? this.workbench.draftText(tab) : "");
-      editor.onChange = (text) => {
-        // the tab as it is now (it may have joined the workspace meanwhile)
+      const made = editor;
+      made.onChange = () => {
+        // the tab as it is now (it may have joined the workspace meanwhile); the draft is the whole
+        // message, a paste's marker taken back (the marker is this field's own way of showing it)
         const current = this.workbench.tabs().find((candidate) => tab !== undefined && candidate.hub === tab.hub && candidate.sessionId === tab.sessionId);
         if (current !== undefined) {
-          this.workbench.setDraft(current, text);
+          this.workbench.setDraft(current, made.getExpandedText());
         } else {
           // the tab is closed
         }
@@ -533,7 +535,7 @@ export class App {
       const editor = this.editors.get(key);
       const edited = this.workbench.takeEditedDraft(tab);
       const text = edited ?? this.workbench.draftText(tab);
-      if ((key !== shown || edited !== undefined) && editor !== undefined && editor.getText() !== text) {
+      if ((key !== shown || edited !== undefined) && editor !== undefined && editor.getExpandedText() !== text) {
         // another device's draft, or the prompt editor's text for this one
         editor.setText(text);
       } else {

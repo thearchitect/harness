@@ -77,9 +77,10 @@ export function ChatField(props: {
   // as tall as its text, from one line up to 30% of the window (then it scrolls), as the TUI's
   const [contentHeight, setContentHeight] = useState(0);
 
-  // text from elsewhere (the tab's draft, a prefill, a dropped file's mention) comes into the model
+  // text from elsewhere (the tab's draft, a prefill, a dropped file's mention) comes into the model;
+  // the window's draft is the whole message (pastes' markers taken back): this field's own comes back as it is
   useEffect(() => {
-    if (props.text !== model.value.text) {
+    if (props.text !== model.expanded()) {
       setValue({ ...model.set(props.text) });
       caret.current = props.text.length;
     } else {
@@ -104,13 +105,14 @@ export function ChatField(props: {
     (next: FieldValue): void => {
       setValue({ ...next });
       caret.current = next.cursor;
-      if (next.text !== props.text) {
-        props.onText(next.text);
+      const whole = model.expanded();
+      if (whole !== props.text) {
+        props.onText(whole);
       } else {
         // the same text: the cursor moved
       }
     },
-    [props.text, props.onText],
+    [model, props.text, props.onText],
   );
 
   const close = (): void => {
@@ -267,7 +269,7 @@ export function ChatField(props: {
     const cursor = caretOf(field.current) ?? Math.max(0, Math.min(text.length, before.cursor + grew));
     const next = model.typed({ text, cursor });
     setValue({ ...next });
-    props.onText(next.text);
+    props.onText(model.expanded());
     follow(next);
   };
 

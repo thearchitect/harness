@@ -1,6 +1,6 @@
 // The app's chat field is the TUI's: one table of cases — keys pressed in the field, what it holds
 // after them — run in both clients on the same session, with the same result. Words, undo, the
-// history on ↑/↓, a large paste and its marker, completion of commands (Enter sends one) and of
+// history on ↑/↓, a large paste and its marker (the draft on the hub whole), completion of commands (Enter sends one) and of
 // files (Tab), Esc closing a completion.
 
 import assert from "node:assert/strict";
@@ -13,14 +13,15 @@ const unavailable = WebDriver.available();
 /** A step of a case: text typed, a key by name, a paste, or the message sent. */
 type Step = { type: string } | { key: "ctrl+z" | "alt+backspace" | "alt+left" | "alt+right" | "backspace" | "up" | "down" | "enter" | "tab" | "escape" } | { paste: string } | "send";
 
-type Case = { name: string; steps: Step[]; field: string; input?: string };
+/** `draft`: the session's draft on the hub after the steps, when it says more than the field (a paste's marker taken back). */
+type Case = { name: string; steps: Step[]; field: string; input?: string; draft?: string };
 
 const ELEVEN = Array.from({ length: 11 }, (_, index) => `line ${index}`).join("\n");
 
 const CASES: Case[] = [
   { name: "undo: a word a step, a space the next", steps: [{ type: "hello big world" }, { key: "backspace" }, { key: "ctrl+z" }, { key: "ctrl+z" }], field: "hello big" },
   { name: "words: Alt+\u2190 and Alt+Backspace by pi-tui's words", steps: [{ type: "one two.three" }, { key: "alt+left" }, { key: "alt+backspace" }], field: "one twothree" },
-  { name: "a large paste is a marker, deleted whole", steps: [{ type: "see " }, { paste: ELEVEN }], field: "see [paste #1 +11 lines]" },
+  { name: "a large paste is a marker, deleted whole; the draft on the hub is the whole message", steps: [{ type: "see " }, { paste: ELEVEN }], field: "see [paste #1 +11 lines]", draft: `see ${ELEVEN}` },
   { name: "the marker goes whole", steps: [{ paste: ELEVEN }, { key: "backspace" }], field: "" },
   { name: "history: \u2191 the last sent, \u2191 the one before, \u2193 back", steps: [{ type: "first" }, "send", { type: "second" }, "send", { key: "up" }, { key: "up" }, { key: "down" }], field: "second" },
   { name: "\u2193 past the newest: the field as it was", steps: [{ type: "third" }, "send", { key: "up" }, { key: "down" }], field: "" },
@@ -28,6 +29,20 @@ const CASES: Case[] = [
   { name: "Tab puts the one file in", steps: [{ type: "see @no" }, { key: "tab" }, { key: "tab" }], field: "see @notes/plan.md " },
   { name: "Enter on a command's name sends it", steps: [{ type: "/mode" }, { key: "enter" }], field: "", input: "picker" },
 ];
+
+/** Waits until the hub keeps `text` as the session's draft (drafts go to the hub a moment after typing). */
+async function hubDraft(tui: TuiDriver, sessionId: string, text: string): Promise<void> {
+  for (let tries = 0; ; tries += 1) {
+    const { tabs } = await tui.client.homeRequest("workspace_get", {});
+    const draft = tabs.find((tab) => tab.sessionId === sessionId)?.draft?.text;
+    if (draft === text) {
+      return;
+    } else {
+      assert.ok(tries < 200, `the hub's draft of ${sessionId}: ${JSON.stringify(draft)}`);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  }
+}
 
 const TUI_KEYS: Record<string, string> = {
   "ctrl+z": "\x1a",
@@ -92,7 +107,7 @@ export const scenario = defineScenario({
     {
       // a session of each client's own: their fields' drafts are the hub's, a shared tab would share them
       name: "a session in each client",
-      async run({ stand, clients: { tui, web } }) {
+      async run({ stand, clients: { tui, web }, memo }) {
         stand.script(Array.from({ length: 20 }, () => ({ text: "ok" })));
         await tui.type("hello");
         await tui.submit();
@@ -100,6 +115,7 @@ export const scenario = defineScenario({
         // the web takes this one; the TUI goes on in a session of its own
         const first = tui.workbench.activeTab();
         assert.ok(first !== undefined);
+        memo.web = first.sessionId;
         await tui.workbench.newTab(first.hub, stand.project);
         await tui.waitForText(() => tui.workbench.activeTab()?.agent !== undefined && tui.workbench.activeTab()?.sessionId !== first.sessionId, 30_000);
         if (unavailable === undefined) {
@@ -113,9 +129,14 @@ export const scenario = defineScenario({
     },
     ...CASES.map((each) => ({
       name: each.name,
-      async run({ clients: { tui, web } }: { clients: { tui: TuiDriver; web: WebDriver } }) {
+      async run({ clients: { tui, web }, memo }: { clients: { tui: TuiDriver; web: WebDriver }; memo: Record<string, unknown> }) {
         await inTui(tui, each.steps);
         assert.equal(tui.app.editorText(), each.field, "the TUI's field");
+        if (each.draft !== undefined) {
+          await hubDraft(tui, tui.workbench.activeTab()?.sessionId ?? "", each.draft);
+        } else {
+          // the field says it
+        }
         if (each.input !== undefined) {
           await tui.waitForText(() => tui.screen().input === each.input);
         } else {
@@ -132,6 +153,11 @@ export const scenario = defineScenario({
             await web.waitForScreen((screen) => screen.input === "picker");
           } else {
             assert.equal(await field.inputValue(), each.field, "the web's field");
+          }
+          if (each.draft !== undefined) {
+            await hubDraft(tui, String(memo.web), each.draft);
+          } else {
+            // the field says it
           }
           await web.key("escape");
           await web.key("escape");
