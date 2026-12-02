@@ -50,6 +50,8 @@ export class ProductTui {
   private readonly pty: nodePty.IPty;
   /** Resolves with the process's exit code. */
   readonly exited: Promise<number>;
+  /** Whether the process has ended (a stop then has nothing to signal). */
+  private ended = false;
   private pending: Promise<void> = Promise.resolve();
   /** Everything the window wrote, for reports. */
   ansi = "";
@@ -78,7 +80,12 @@ export class ProductTui {
       }
       this.pending = this.pending.then(() => new Promise<void>((resolve) => this.term.write(data, resolve)));
     });
-    this.exited = new Promise((resolve) => this.pty.onExit(({ exitCode }) => resolve(exitCode)));
+    this.exited = new Promise((resolve) =>
+      this.pty.onExit(({ exitCode }) => {
+        this.ended = true;
+        resolve(exitCode);
+      }),
+    );
   }
 
   /** `harness` in the pseudo-terminal, once its window shows (its strip's hub block). */
@@ -230,8 +237,17 @@ export class ProductTui {
     }
   }
 
-  kill(): void {
-    this.pty.kill();
+  /**
+   * Stops the window as a system does (SIGTERM: it quits, its hub stopping the agents) and waits for
+   * its process: nothing of it writes into its home after.
+   */
+  async stop(): Promise<void> {
+    if (!this.ended) {
+      this.pty.kill("SIGTERM");
+    } else {
+      // quit already
+    }
+    await this.exited;
   }
 }
 

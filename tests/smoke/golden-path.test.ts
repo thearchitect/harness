@@ -41,12 +41,12 @@ describe("the golden path", { skip }, () => {
   const homes: StandHome[] = [];
   const tuis: ProductTui[] = [];
   const webs: WebDriver[] = [];
-  after(() => {
+  after(async () => {
     for (const web of webs) {
       web.stop();
     }
     for (const tui of tuis) {
-      tui.kill();
+      await tui.stop();
     }
     for (const home of homes) {
       if (process.env.HARNESS_KEEP_HOMES === "1") {

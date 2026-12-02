@@ -86,8 +86,7 @@ export async function productAnswer(run: ProductRun, request: ControlRequest, st
 
 export async function productDown(run: ProductRun): Promise<void> {
   run.web?.stop();
-  await Promise.race([run.tui.quit(), new Promise((resolve) => setTimeout(resolve, 5000))]);
-  run.tui.kill();
+  await run.tui.stop();
   run.home.remove();
 }
 

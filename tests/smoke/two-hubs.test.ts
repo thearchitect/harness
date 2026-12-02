@@ -19,12 +19,12 @@ describe("two hubs in one client", { skip }, () => {
   const homes: StandHome[] = [];
   const tuis: ProductTui[] = [];
   const webs: WebDriver[] = [];
-  after(() => {
+  after(async () => {
     for (const web of webs) {
       web.stop();
     }
     for (const tui of tuis) {
-      tui.kill();
+      await tui.stop();
     }
     for (const home of homes) {
       home.remove();
