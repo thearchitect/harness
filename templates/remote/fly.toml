@@ -34,7 +34,7 @@ kill_timeout = 30
 [[restart]]
   policy = "on-failure"
 
-# Builds (go, rust) and the users' agents (≈300 MB each).
+# Builds (go; rust through mise) and the users' agents (≈300 MB each).
 [[vm]]
   size = "shared-cpu-2x"
   memory = "4gb"

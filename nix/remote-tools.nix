@@ -1,16 +1,16 @@
 # The agents' tools in a remote image (nix/remote-image.nix), the libraries
 # nix-ld offers prebuilt binaries, and a check that every tool runs.
+#
+# The image is unpacked into Fly's 8 GB root filesystem: the heavy toolchains
+# an agent needs only sometimes (Rust, Zig) are not in it; mise installs their
+# prebuilt releases into the user's home on the volume (`mise use -g rust`),
+# and they run through nix-ld.
 pkgs:
 let
   tools = with pkgs; [
     gh
     glab
     go
-    rustc
-    cargo
-    clippy
-    rustfmt
-    zig
     gcc
     gnumake
     pkg-config
@@ -57,8 +57,8 @@ in
   # plain Linux (the interpreter at /lib64) runs through nix-ld.
   check = pkgs.runCommand "remote-tools-check" { nativeBuildInputs = tools ++ [ pkgs.patchelf ]; } ''
     export HOME=$TMPDIR
-    gh --version && glab --version && go version && rustc --version && cargo --version
-    zig version && gcc --version && make --version && pkg-config --version
+    gh --version && glab --version && go version
+    gcc --version && make --version && pkg-config --version
     python3 -c 'import pydicom, numpy, PIL; print(pydicom.__version__)'
     uv --version && node --version && ffmpeg -version && magick -version && exiftool -ver
     dcmdump --version && zip -v && unzip -v && file --version && rg --version && xz --version

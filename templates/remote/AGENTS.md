@@ -25,9 +25,10 @@ configuration, the encrypted secrets, the Fly app. Code changes go to harness.
   (tokens and pairing codes start with the user's name). Homes: `/data/home/<name>` (0700;
   sessions in `~/.harness/hub/sessions`, paired devices in `~/.harness/hub/` as hashes only, the
   log in `~/.harness/log/`). Idle markers: `/run/harness/idle/<name>/idle`.
-- In the image for the agents: gh, glab, go, rust, zig, gcc, python3 with pydicom/numpy/pillow,
-  uv, node, ffmpeg, ImageMagick, exiftool, dcmtk, zip, mise; prebuilt binaries run through
-  nix-ld. More: `extraPackages` in `flake.nix` (the image must stay under Fly's 8 GB).
+- In the image for the agents: gh, glab, go, gcc, python3 with pydicom/numpy/pillow, uv, node,
+  ffmpeg, ImageMagick, exiftool, dcmtk, zip, mise; prebuilt binaries run through nix-ld. Rust and
+  Zig come through mise into a home (`mise use -g rust`). More: `extraPackages` in `flake.nix`
+  (Fly unpacks the image into an 8 GB root filesystem: keep it under 7 GB).
 
 ## Build
 

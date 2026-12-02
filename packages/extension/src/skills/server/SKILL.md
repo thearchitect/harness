@@ -12,7 +12,7 @@ deploys; everything outside it is reset on every deploy.
 ## Installed
 
 git, gh, glab, cage, curl, jq, ripgrep, file, zip/unzip, xz;
-go, rustc/cargo (clippy, rustfmt), zig, gcc, make, pkg-config;
+go, gcc, make, pkg-config;
 python3 (with pydicom, numpy, pillow), uv, node;
 ffmpeg, ImageMagick (`magick`), exiftool, dcmtk (`dcmdump`, `dcmj2pnm`, …);
 mise.
@@ -27,7 +27,9 @@ Everything goes into `~`, already on `PATH`, and survives deploys:
 - `uv tool install <package>` — Python CLIs; `uv run --with <pkg> python …`
   for one-off scripts.
 - `npm install -g <package>` — Node CLIs (prefix `~/.local`).
-- `cargo install <crate>`, `go install <module>@latest`.
+- Rust and Zig are not installed: `mise use -g rust` (cargo, clippy, rustfmt
+  with it), `mise use -g zig`.
+- `cargo install <crate>` (once Rust is there), `go install <module>@latest`.
 - A single binary: put it in `~/.local/bin`.
 
 ## Credentials
