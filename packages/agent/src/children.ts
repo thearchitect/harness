@@ -76,12 +76,15 @@ export class HubChildren implements ChildAgents {
         // another child's record
       }
     });
-    await connection.request("agent_attach", { agent: agent.id, level: "full" });
+    const { snapshot } = await connection.request("agent_attach", { agent: agent.id, level: "full" });
+    // as the child itself tells it when followed: the hub's summary may not have its end yet (a
+    // background subagent that finished just before its caller's session opened again)
+    const running = snapshot !== undefined ? snapshot.session.activity !== "idle" || snapshot.interactions.length > 0 : agent.summary.status === "running" || agent.summary.status === "waiting";
     return {
       agentId: agent.id,
       sessionId: agent.sessionId,
       sessionFile: agent.sessionFile,
-      running: agent.summary.status === "running" || agent.summary.status === "waiting",
+      running,
       onRecord: (listener) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
