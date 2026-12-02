@@ -57,7 +57,8 @@ type State = {
 const STATES: State[] = [
   { name: "answer", shows: "all done here", leave: undefined },
   { name: "new-session", action: "tabs.new", shows: "folder", leave: "escape" },
-  { name: "models", action: "model.select", shows: "scripted", leave: "escape" },
+  // the list in the editor's place, its title drawn (`scripted` alone is in the footer already)
+  { name: "models", action: "model.select", shows: "scripted", ready: { tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("── Model ──")), web: (page) => page.getByText("Model", { exact: true }).waitFor() }, leave: "escape" },
   // its magic context rows wait disabled until the agent tells them: drawn as the enabled `simple` then
   { name: "panel", action: "panel.toggle", shows: "HARNESS", ready: { tui: tuiRowsAlike, web: webRowsAlike }, leave: "panel.toggle" },
   { name: "terminal", action: "terminal.toggle", shows: "terminal", then: { type: "echo screens-$((40+2))\r", shows: "screens-42", web: undefined }, leave: "terminal.toggle" },
@@ -146,12 +147,12 @@ describe("the product's screens", { skip }, () => {
   const homes: StandHome[] = [];
   const tuis: ProductTui[] = [];
   const webs: WebDriver[] = [];
-  after(() => {
+  after(async () => {
     for (const web of webs) {
       web.stop();
     }
     for (const tui of tuis) {
-      tui.kill();
+      await tui.stop();
     }
     for (const home of homes) {
       home.remove();
