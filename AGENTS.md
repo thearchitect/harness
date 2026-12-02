@@ -25,7 +25,9 @@ The development loop is local; CI is a second check, never the first.
   It builds the bundle and runs every test on it and the smoke tests of the
   built bundle; on Linux also the virtual machines' checks (the NixOS module,
   the remote image). The other systems are CI's. A push that waits for CI to
-  learn whether the tests pass is not made.
+  learn whether the tests pass is not made, and CI is not started by hand
+  before a push (no branches or pull requests to see it first): it runs on
+  the push itself.
 - Except for a small, safe change (no protocol, storage, packaging or Nix
   change), when the operator agrees: then the pre-commit minimum plus
   `golden-path` and `screens`.
