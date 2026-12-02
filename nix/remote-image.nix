@@ -20,7 +20,11 @@
 # harness-boot prepares the users' homes on the volume (/data/home/<name>) and starts s6.
 # Plaintext secrets never enter the image; devices are paired on the machine (`fly ssh console`,
 # `harness hub device add --name <device>` as the user).
-self:
+#
+# The image is nix2container's: layers made from the Nix store as they are sent, no tarball.
+# `image.copyTo docker://<registry>/<app>:<tag>` deploys it (a layer the registry has, by skopeo's
+# cache of what it sent, is not sent again), `image.copyToPodman` loads it.
+{ self, nix2container }:
 {
   pkgs,
   config,
@@ -145,9 +149,20 @@ let
     done
     exec ${pkgs.s6}/bin/s6-svscan /etc/s6
   '';
-in
-pkgs.dockerTools.streamLayeredImage {
-  inherit name tag;
+
+  # The root: the contents as links into the store (as dockerTools' contents), and the image's own
+  # directories; /tmp writable by all (perms below).
+  root = pkgs.symlinkJoin {
+    name = "${name}-root";
+    paths = contents;
+  };
+  dirs = pkgs.runCommand "${name}-dirs" { } ''
+    mkdir -p $out/root $out/data $out/run/harness $out/usr/bin $out/lib64 $out/var/empty
+    ln -s ${pkgs.coreutils}/bin/env $out/usr/bin/env
+    ln -s ${pkgs.nix-ld}/libexec/nix-ld $out/lib64/ld-linux-x86-64.so.2
+  '';
+  tmp = pkgs.runCommand "${name}-tmp" { } "mkdir -p $out/tmp";
+
   contents = [
     etc
     boot
@@ -179,12 +194,23 @@ pkgs.dockerTools.streamLayeredImage {
   ])
   ++ agentTools
   ++ extraPackages;
-  extraCommands = ''
-    mkdir -p tmp root data run/harness usr/bin lib64 var/empty
-    chmod 1777 tmp
-    ln -sf ${pkgs.coreutils}/bin/env usr/bin/env
-    ln -sf ${pkgs.nix-ld}/libexec/nix-ld lib64/ld-linux-x86-64.so.2
-  '';
+in
+nix2container.packages.${system}.nix2container.buildImage {
+  inherit name tag;
+  copyToRoot = [
+    root
+    dirs
+    tmp
+  ];
+  perms = [
+    {
+      path = tmp;
+      regex = ".*";
+      mode = "1777";
+    }
+  ];
+  # by popularity: what changes between deploys (harness, the configuration) apart from the rest
+  maxLayers = 100;
   config = {
     Cmd = [ "/bin/harness-boot" ];
     Env = [

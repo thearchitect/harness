@@ -11,7 +11,8 @@ github:thearchitect/harness#remote`.
   token, the machine identity
 - `fly.toml` — one machine with a volume
 - `bootstrap.sh` — creates the Fly app, volume, machine secret, deploy token
-- `deploy.sh` — builds the image (`nix build .#image`) and deploys it
+- `deploy.sh` — builds the image and deploys it: its layers straight from the Nix store to Fly's
+  registry, the ones it has already not sent again
 - `logs.sh` — a user's hub log, the router's
 - `.github/workflows/deploy.yml` — deploys every push to master
 

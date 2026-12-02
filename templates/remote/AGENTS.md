@@ -35,7 +35,7 @@ Everything inside `nix develop`:
 
 ```bash
 nix flake check            # evaluates the flake
-nix build .#image          # the image (a script that streams the tarball; Linux)
+nix build .#image          # the image: its layers' description, made from the Nix store when sent (Linux)
 nix flake update harness   # take the latest harness
 ```
 
@@ -53,7 +53,9 @@ nix flake update harness   # take the latest harness
 
 ## Publish
 
-- Push to master: CI (`.github/workflows/deploy.yml`) runs `cage run @ci-deploy - ./deploy.sh`.
+- Push to master: CI (`.github/workflows/deploy.yml`) runs `cage run @ci-deploy - ./deploy.sh`:
+  `nix run .#image.copyTo` sends the layers to `registry.fly.io/<app>:<short commit>` from the Nix
+  store (no tarball); skopeo's cache, which CI keeps, skips the layers the registry has.
 - By hand, on Linux: `nix develop -c cage run @root - ./deploy.sh` (needs a clean tree; the image
   tag is the short commit).
 - Roll back: `flyctl deploy -a <app> --image registry.fly.io/<app>:<older tag>`.

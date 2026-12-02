@@ -28,8 +28,8 @@ pkgs.testers.runNixOSTest {
     { ... }:
     {
       virtualisation.memorySize = 4096;
-      # the image (~6 GB) twice: the stream podman reads and the unpacked layers
-      virtualisation.diskSize = 40960;
+      # the image's layers (~6 GB, compressed as they are loaded) unpacked in podman's storage
+      virtualisation.diskSize = 20480;
       virtualisation.podman.enable = true;
       environment.systemPackages = [
         pkgs.curl
@@ -40,7 +40,7 @@ pkgs.testers.runNixOSTest {
     import json
 
     machine.wait_for_unit("multi-user.target")
-    machine.succeed("${image} | podman load")
+    machine.succeed("${image.copyToPodman}/bin/copy-to-podman")
     machine.succeed("mkdir -p /srv/data")
     machine.succeed("podman run -d --name remote -p 8080:8080 -v /srv/data:/data harness-remote:check")
     machine.succeed("podman cp ${hello} remote:/tmp/hello.mjs")

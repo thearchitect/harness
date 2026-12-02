@@ -4,12 +4,18 @@
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   # cage pins its own nixpkgs: its vendorHash is computed against it.
   inputs.cage.url = "github:themakers/cage";
+  # The remote image's builder: layers straight from the Nix store to a registry, no tarball.
+  inputs.nix2container = {
+    url = "github:nlewo/nix2container";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
 
   outputs =
     {
       self,
       nixpkgs,
       cage,
+      nix2container,
     }:
     let
       # The systems CI builds (check.yml on x86_64-linux, compatibility.yml on all); Intel macOS is not one of them.
@@ -144,12 +150,12 @@
       # services.harness.hubs.<user>: a hub as a systemd service for each user (nix/module.nix).
       nixosModules.default = import ./nix/module.nix { inherit self; };
 
-      # The OCI image of a user's remote hub (under s6): nix/remote-image.nix.
-      lib.mkRemoteImage = import ./nix/remote-image.nix self;
+      # The OCI image of a machine of users' hubs behind a router (under s6): nix/remote-image.nix.
+      lib.mkRemoteImage = import ./nix/remote-image.nix { inherit self nix2container; };
 
       templates.remote = {
         path = ./templates/remote;
-        description = "A remote harness deployment: a hub and the users' nodes on Fly.io (cage secrets, CI deploys)";
+        description = "A remote harness deployment: its users' hubs behind one router on Fly.io (cage secrets, CI deploys)";
       };
 
       formatter = forAllSystems (pkgs: pkgs.nixfmt);
