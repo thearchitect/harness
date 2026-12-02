@@ -1,8 +1,9 @@
 // The conversation as the claude-code provider sees it: what it hands to request hooks (the payload:
 // system prompt, tools, messages — the conversation a Messages API request would carry), what
 // tells it that a context continues the one Claude has (each message's fingerprint), and how a
-// context Claude does not have is given to a new Claude session (its history as text, then the new
-// input). Claude Code takes only user messages on its input: a history cannot reach it as messages.
+// context Claude does not have is given to a Claude session (its history as text, its images as
+// images, then the new input). Claude Code takes only user messages on its input: a history it does
+// not have cannot reach it as messages.
 
 import { createHash } from "node:crypto";
 import type { ImageContent, Message, TextContent, Tool, ToolResultMessage } from "@earendil-works/pi-ai";
@@ -66,16 +67,23 @@ export function inputContent(content: string | (TextContent | ImageContent)[]): 
 }
 
 function textOf(content: string | (TextContent | ImageContent)[]): string {
-  return typeof content === "string" ? content : content.map((block) => (block.type === "text" ? block.text : `[image ${block.mimeType}]`)).join("\n");
+  return typeof content === "string" ? content : content.map((block) => (block.type === "text" ? block.text : `[image ${block.mimeType}: after this message]`)).join("\n");
 }
 
+/** A message's images, as Claude's input blocks. */
+function imagesOf(message: Message): ClaudeInputContent[] {
+  const content = message.role === "user" || message.role === "toolResult" ? message.content : [];
+  return typeof content === "string" ? [] : inputContent(content.filter((block) => block.type === "image"));
+}
+
+/** A message as text; an assistant's thinking stays out (it was the other model's, or signed for another request). */
 function render(message: Message): string {
   switch (message.role) {
     case "user":
       return `<user>\n${textOf(message.content)}\n</user>`;
     case "assistant":
       return `<assistant>\n${message.content
-        .map((block) => (block.type === "text" ? block.text : block.type === "thinking" ? `<thinking>${block.thinking}</thinking>` : `<tool_call id="${block.id}" name="${block.name}">${JSON.stringify(block.arguments)}</tool_call>`))
+        .flatMap((block) => (block.type === "text" ? [block.text] : block.type === "thinking" ? [] : [`<tool_call id="${block.id}" name="${block.name}">${JSON.stringify(block.arguments)}</tool_call>`]))
         .join("\n")}\n</assistant>`;
     case "toolResult":
       return `<tool_result id="${message.toolCallId}" name="${message.toolName}"${message.isError ? ' error="true"' : ""}>\n${textOf(message.content)}\n</tool_result>`;
@@ -87,9 +95,9 @@ function render(message: Message): string {
 }
 
 /**
- * A context Claude does not have, as the first message of a new Claude session: the history as text
- * (its tool calls and results written out), then the trailing user messages as they are; a context
- * that ends in tool results asks to continue from there.
+ * Messages Claude does not have, as one message of a Claude session: the history as text (its tool
+ * calls and results written out, each message's images right after it), then the trailing user
+ * messages as they are; messages that end in tool results ask to continue from there.
  */
 export function reseedInput(messages: readonly Message[]): ClaudeInputContent[] {
   let split = messages.length;
@@ -101,11 +109,20 @@ export function reseedInput(messages: readonly Message[]): ClaudeInputContent[] 
   if (history.length === 0) {
     return input;
   } else {
-    const preface: ClaudeInputContent = {
-      type: "text",
-      text: `<conversation_history>\nThe conversation so far (its tool calls and results written out as text):\n\n${history.map(render).join("\n\n")}\n</conversation_history>`,
-    };
-    return input.length > 0 ? [preface, ...input] : [preface, { type: "text", text: "Continue from where the conversation stops." }];
+    const blocks: ClaudeInputContent[] = [];
+    let text = "<conversation_history>\nThe conversation so far (its tool calls and results written out as text, its images after the message that has them):";
+    for (const message of history) {
+      text = `${text}\n\n${render(message)}`;
+      const images = imagesOf(message);
+      if (images.length > 0) {
+        blocks.push({ type: "text", text }, ...images);
+        text = "";
+      } else {
+        // text goes on
+      }
+    }
+    blocks.push({ type: "text", text: `${text}\n</conversation_history>` });
+    return input.length > 0 ? [...blocks, ...input] : [...blocks, { type: "text", text: "Continue from where the conversation stops." }];
   }
 }
 

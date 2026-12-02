@@ -3,11 +3,18 @@
 // writes, pi runs its tool calls with its own tools and hands the results back through the bridge;
 // nothing billable reaches Claude; the next prompt goes on in the same process and session; "abort"
 // stops Claude's turn and the session goes on; closing the session ends its Claude; the session
-// opened again resumes Claude's session forked; another model in between makes Claude start anew
-// with the history as text; Claude logged out stops the run with the reason. The builder's prompt
-// and tools in Claude Code: tests/smoke/prompt.test.ts.
+// opened again resumes Claude's session forked; another model in between cuts Claude's session back
+// to its last turn, the rest as text; a session begun elsewhere starts Claude anew with the history
+// as text; what reaches the model is harness's (messages as written, thinking as text, a tool's
+// image as an image, no settings or hooks of the user's or the project's); a request again after
+// a failed one cuts Claude's session back and says the prompt again; a wait for the subscription's
+// limit asks the operator; Claude logged out stops the run with the reason. The builder's prompt
+// and tools in Claude Code: tests/smoke/prompt.test.ts; the idle stop: session.test.ts.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { AgentModel } from "#client/model/agent-model.ts";
 import type { RawDriver } from "#testkit/drivers/raw.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
@@ -62,6 +69,9 @@ async function gone(pid: number): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
 }
+
+/** A 1×1 PNG. */
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
 function blocks(content: string | ClaudeBlock[]): ClaudeBlock[] {
   return typeof content === "string" ? [{ type: "text", text: content }] : content;
@@ -167,24 +177,123 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "another model in between: Claude starts anew with the history as text",
+      name: "another model in between: Claude's session is cut back to the end of its last turn, the other model's part as text",
       async run({ stand, clients: { raw }, memo }) {
         const again = memo.again as { id: string; model: AgentModel };
+        const session = stand.claudeRequests().length;
         await raw.api.call(again.id, { type: "set_model", provider: "scenario", modelId: "probe-1" });
         stand.script([{ text: "from the other model" }]);
         await prompt(raw, again, "elsewhere", "from the other model");
 
-        stand.claude([{ text: "anew" }]);
+        stand.claude([{ text: "cut back" }]);
         const starts = stand.claudeStarts().length;
         await raw.api.call(again.id, { type: "harness_set", model: "claude-code/opus:medium" });
         await until(again.model, () => again.model.session?.model?.provider === "claude-code");
-        await prompt(raw, again, "and back", "anew");
+        await prompt(raw, again, "and back", "cut back");
         const start = stand.claudeStarts().at(-1);
         assert.equal(stand.claudeStarts().length, starts + 1);
+        assert.ok(start !== undefined && start.argv.includes("--fork-session") && start.argv.some((arg) => arg.startsWith("--resume-session-at=")), JSON.stringify(start?.argv.slice(-6)));
+        const request = stand.claudeRequests().at(-1);
+        assert.ok(stand.claudeRequests().length > session);
+        assert.ok(texts(request, "assistant").includes("resumed answer"), "Claude's own turns as its messages");
+        const said = lastSaid(request);
+        assert.match(said, /<conversation_history>[\s\S]*elsewhere[\s\S]*from the other model[\s\S]*<\/conversation_history>/);
+        assert.match(said, /and back/);
+        assert.doesNotMatch(said, /resumed answer/, "what Claude has is not said again");
+      },
+    },
+    {
+      name: "a session begun on another model: Claude starts anew with the history as text",
+      async run({ stand, clients: { raw } }) {
+        const agent = await open(raw, stand.project);
+        // a new session takes the model chosen last (claude-code): the scripted one first
+        await raw.api.call(agent.id, { type: "set_model", provider: "scenario", modelId: "scripted" });
+        stand.script([{ text: "the other model first" }]);
+        await prompt(raw, agent, "begin", "the other model first");
+
+        stand.claude([{ text: "anew" }]);
+        await raw.api.call(agent.id, { type: "harness_set", model: "claude-code/opus:medium" });
+        await until(agent.model, () => agent.model.session?.model?.provider === "claude-code");
+        await prompt(raw, agent, "go on", "anew");
+        const start = stand.claudeStarts().at(-1);
         assert.ok(start !== undefined && start.argv.includes("--session-id") && !start.argv.includes("--resume"));
         const said = lastSaid(stand.claudeRequests().at(-1));
-        assert.match(said, /<conversation_history>[\s\S]*from the other model[\s\S]*<\/conversation_history>/);
-        assert.match(said, /and back/);
+        assert.match(said, /<conversation_history>[\s\S]*the other model first[\s\S]*<\/conversation_history>/);
+        assert.match(said, /go on/);
+      },
+    },
+    {
+      name: "what reaches the model: harness's messages as written (`@path` stays text, no git status of Claude's), thinking as text, a tool's image as an image; none of the user's or the project's Claude settings or hooks",
+      async run({ stand, clients: { raw }, memo }) {
+        const marks = { user: join(stand.root, "user-hook-ran"), project: join(stand.root, "project-hook-ran") };
+        const hook = (mark: string): string => JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: `touch ${mark}` }] }] }, env: { HOOKED: "1" } });
+        writeFileSync(join(stand.root, "cc", "config", "settings.json"), hook(marks.user));
+        mkdirSync(join(stand.project, ".claude"), { recursive: true });
+        writeFileSync(join(stand.project, ".claude", "settings.json"), hook(marks.project));
+        writeFileSync(join(stand.project, "notes.md"), "SECRET-NOTES-CONTENTS\n");
+        writeFileSync(join(stand.project, "pic.png"), Buffer.from(PNG, "base64"));
+        execFileSync("git", ["init", "-q"], { cwd: stand.project });
+
+        const agent = await open(raw, stand.project);
+        memo.fresh = agent;
+        await raw.api.call(agent.id, { type: "harness_set", model: "claude-code/opus:medium" });
+        await until(agent.model, () => agent.model.session?.model?.provider === "claude-code");
+        const from = stand.claudeRequests().length;
+        stand.claude([{ thinking: "considering the picture", toolCalls: [{ name: "read", args: { path: "pic.png" } }] }, { text: "seen" }]);
+        await prompt(raw, agent, "look at @notes.md and pic.png", "seen");
+
+        const requests = stand.claudeRequests().slice(from);
+        const all = JSON.stringify(requests);
+        assert.match(lastSaid(requests[0]), /look at @notes\.md and pic\.png/);
+        assert.doesNotMatch(all, /SECRET-NOTES-CONTENTS/, "`@notes.md` is the prompt's text, not a file Claude read");
+        assert.doesNotMatch(all, /gitStatus/, "no git status of Claude's");
+        assert.equal(requests[0]?.thinking?.display, "summarized", "thinking comes as text");
+        const results = (requests.at(-1)?.messages ?? []).flatMap((message) => blocks(message.content)).filter((block) => block.type === "tool_result");
+        assert.match(JSON.stringify(results), /"type":"image"/, "the tool's image reaches the model as an image");
+        assert.ok(
+          agent.model.items.some((item) => item.kind === "message" && item.message.role === "assistant" && JSON.stringify(item.message.content).includes("considering the picture")),
+          "pi has Claude's thinking",
+        );
+        assert.ok(!existsSync(marks.user) && !existsSync(marks.project), "no hook of the user's or the project's ran");
+
+        const start = stand.claudeStarts().at(-1);
+        assert.ok(start !== undefined);
+        assert.equal(start.argv[start.argv.indexOf("--setting-sources") + 1], "");
+        assert.ok(start.argv.includes("--replay-user-messages"));
+        assert.equal(start.env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT, "0", "harness's tools run as long as pi runs them");
+        assert.equal(start.env.MCP_TOOL_TIMEOUT, undefined);
+        assert.equal(start.env.CLAUDE_CODE_RETRY_WATCHDOG, "1", "a limit is waited out, the operator asked");
+      },
+    },
+    {
+      name: "a request again after a failed one: Claude's session is cut back to its last turn, the prompt goes again and nothing else",
+      async run({ stand, clients: { raw }, memo }) {
+        const agent = memo.fresh as { id: string; model: AgentModel };
+        const from = stand.claudeRequests().length;
+        // a retryable error (pi asks again): Claude's own retries get the same answer
+        stand.claude([{ error: { status: 400, type: "invalid_request_error", message: "server_busy" } }, { text: "after the retry" }]);
+        await prompt(raw, agent, "retry me", "after the retry");
+        const start = stand.claudeStarts().at(-1);
+        assert.ok(start !== undefined && start.argv.includes("--fork-session") && start.argv.some((arg) => arg.startsWith("--resume-session-at=")) && start.argv.some((arg) => arg.startsWith("--resume-drops-turn=")), JSON.stringify(start?.argv.slice(-5)));
+        const request = stand.claudeRequests().at(-1);
+        assert.ok(stand.claudeRequests().length > from + 1);
+        assert.match(lastSaid(request), /^retry me\n<active-mode mode="build" \/>$/, "the prompt with its mode, nothing else");
+        assert.ok(texts(request, "assistant").includes("seen"), "the turn before as Claude's own");
+        assert.equal(texts(request, "user").filter((text) => text === "retry me").length, 1, "the failed attempt cut off");
+        assert.doesNotMatch(JSON.stringify(request), /"Continue\."/);
+      },
+    },
+    {
+      name: "a wait for the subscription's limit asks the operator; stopping it stops the run",
+      async run({ stand, clients: { raw }, memo }) {
+        const agent = memo.fresh as { id: string; model: AgentModel };
+        stand.claude([{ error: { status: 429, type: "rate_limit_error", message: "limit reached", retryAfterS: 3600 } }]);
+        await raw.api.call(agent.id, { type: "harness_prompt", text: "over the limit", mode: "build" });
+        await until(agent.model, () => agent.model.interactions.length > 0);
+        const question = agent.model.interactions[0];
+        assert.match(JSON.stringify(question), /waits for its subscription's limit/);
+        await raw.api.call(agent.id, { type: "harness_interaction_response", interactionId: question?.id ?? "", answer: { id: "stop" } });
+        await until(agent.model, () => /the operator stopped the run/.test(String((agent.model.items.findLast((item) => item.kind === "message" && item.message.role === "assistant") as { message?: { errorMessage?: string } } | undefined)?.message?.errorMessage)));
       },
     },
     {

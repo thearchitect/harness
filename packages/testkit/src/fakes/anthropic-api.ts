@@ -2,8 +2,10 @@
 // runs against it (ANTHROPIC_BASE_URL), never against Anthropic. Each streamed request of the
 // conversation plays the next scripted turn nobody played yet (claimed once through a directory
 // next to the turns' file, as the scripted model's: several Claude processes share one script) and
-// is recorded whole (JSONL), for assertions on what the model was given. A request without a turn
-// left answers "(no scripted Claude turn)", so a test fails visibly.
+// is recorded whole (JSONL), for assertions on what the model was given; a request with the same
+// messages again (Claude's own retries of an error, with or without some options) gets the same
+// answer. A request without a turn left answers
+// "(no scripted Claude turn)", so a test fails visibly.
 // https://platform.claude.com/docs/en/api/messages-streaming
 
 import { randomUUID } from "node:crypto";
@@ -115,7 +117,10 @@ async function stream(response: ServerResponse, request: IncomingMessage, body: 
   }
 }
 
-async function handle(request: IncomingMessage, response: ServerResponse, files: MessagesApiFiles): Promise<void> {
+/** The last request of this Claude process (its messages) and the turn it got. */
+type Last = { messages: string; turn: ClaudeTurn | undefined };
+
+async function handle(request: IncomingMessage, response: ServerResponse, files: MessagesApiFiles, last: { current?: Last }): Promise<void> {
   const chunks: Buffer[] = [];
   for await (const chunk of request) {
     chunks.push(chunk as Buffer);
@@ -125,9 +130,11 @@ async function handle(request: IncomingMessage, response: ServerResponse, files:
   if (request.method === "POST" && path === "/v1/messages/count_tokens") {
     json(response, 200, { input_tokens: 100 });
   } else if (request.method === "POST" && path === "/v1/messages") {
-    const body = JSON.parse(text) as { model?: string; stream?: boolean };
+    const body = JSON.parse(text) as { model?: string; stream?: boolean; messages?: unknown };
     appendFileSync(files.requests, `${JSON.stringify(body)}\n`);
-    const turn = nextTurn(files.turns);
+    const messages = JSON.stringify(body.messages);
+    const turn = last.current?.messages === messages ? last.current.turn : nextTurn(files.turns);
+    last.current = { messages, turn };
     if (turn?.error !== undefined) {
       const error = turn.error;
       json(response, error.status, { type: "error", error: { type: error.type ?? "api_error", message: error.message ?? "scripted error" } }, error.retryAfterS !== undefined ? { "retry-after": String(error.retryAfterS) } : {});
@@ -143,8 +150,9 @@ async function handle(request: IncomingMessage, response: ServerResponse, files:
 
 /** Serves the emulated API on a free local port: its base URL, and how to stop it. */
 export async function serveMessagesApi(files: MessagesApiFiles): Promise<{ url: string; close: () => void }> {
+  const last: { current?: Last } = {};
   const server = createServer((request, response) => {
-    handle(request, response, files).catch((error: unknown) => {
+    handle(request, response, files, last).catch((error: unknown) => {
       if (!response.headersSent) {
         json(response, 500, { type: "error", error: { type: "api_error", message: String(error) } });
       } else {

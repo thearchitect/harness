@@ -1,9 +1,11 @@
 // How harness runs the user's own, unmodified Claude Code as a model (the claude-code provider):
 // headless stream-json, none of its own tools (harness's come over MCP and pi runs them), harness's
-// system prompt in place of its own, no compaction of its own (pi's and magic-context's), the
-// environment without API billing variables, and the checks before a start (installed, new enough,
-// logged in with a Claude subscription).
-// https://code.claude.com/docs/en/cli-reference, https://code.claude.com/docs/en/env-vars
+// system prompt in place of its own, none of the user's or the project's Claude settings, hooks or
+// plugins, harness's messages delivered as written, thinking as text, no compaction of its own
+// (magic-context's), the environment without API billing variables, and the checks before a start
+// (installed, new enough, logged in with a Claude subscription).
+// https://code.claude.com/docs/en/cli-reference, https://code.claude.com/docs/en/env-vars,
+// the Agent SDK's options for the same binary (verbatimPrompts, resumeSessionAt, thinking.display)
 
 import { execFile } from "node:child_process";
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
@@ -13,11 +15,12 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 
 /**
- * The oldest Claude Code with everything harness uses: the tool use id of an MCP call in its `_meta`
- * (`claudecode/toolUseId`, already in 2.1.223), `--system-prompt-snapshot` (2.1.267) and, the latest
- * of them, the instruction files setting under cc-plugin-agents-md@builtin (2.1.285; not in 2.1.284).
+ * The oldest Claude Code with everything harness uses, the release its tests run (nix/claude-code.json):
+ * the tool use id of an MCP call in its `_meta` (`claudecode/toolUseId`), `--system-prompt-snapshot`,
+ * the instruction files setting under cc-plugin-agents-md@builtin, `client_composed` messages,
+ * `--resume-session-at` with `--resume-drops-turn`, `--thinking-display`.
  */
-export const MIN_CLAUDE_VERSION = "2.1.285";
+export const MIN_CLAUDE_VERSION = "2.1.332";
 
 /** The MCP server harness's tools come from: Claude names them `mcp__harness__<tool>`. */
 export const MCP_SERVER = "harness";
@@ -30,14 +33,16 @@ export const MCP_PREFIX = `mcp__${MCP_SERVER}__`;
 export const DISALLOWED_TOOLS = ["EndConversation", "ToolSearch"];
 
 /**
- * Claude's settings for a harness run: no instruction files of its own (`managed-only`: no
- * CLAUDE.md, AGENTS.md or rules of the user and project; the prompt carries the project context
- * harness loaded) and no auto memory of its own.
- * https://code.claude.com/docs/en/memory
+ * Claude's settings for a harness run (the only ones: `--setting-sources ""` leaves the user's and
+ * the project's out): no instruction files of its own (`managed-only`: no CLAUDE.md, AGENTS.md or
+ * rules of the user and project; the prompt carries the project context harness loaded), no auto
+ * memory and no hooks of its own.
+ * https://code.claude.com/docs/en/memory, https://code.claude.com/docs/en/settings-reference
  */
 export const CLAUDE_SETTINGS = {
   pluginConfigs: { "cc-plugin-agents-md@builtin": { options: { instructionFiles: "managed-only" } } },
   autoMemoryEnabled: false,
+  disableAllHooks: true,
 };
 
 /** Variables that would bill an API account or reroute Claude: never passed to it. */
@@ -51,8 +56,37 @@ export const BILLING_VARIABLES = [
   "CLAUDE_CODE_USE_ANTHROPIC_AWS",
 ];
 
-/** Variables that would override what harness chooses (the model, its effort, thinking, compaction): never passed either. */
-export const OWNED_VARIABLES = ["ANTHROPIC_MODEL", "CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_DISABLE_THINKING", "DISABLE_COMPACT", "DISABLE_AUTO_COMPACT", "CLAUDE_CODE_AUTO_COMPACT_WINDOW"];
+/**
+ * Variables that would override what harness chooses (the model, its effort, thinking, compaction,
+ * how long harness's tools may run, the prompt and tools of its own): never passed either.
+ */
+export const OWNED_VARIABLES = [
+  "ANTHROPIC_MODEL",
+  "CLAUDE_CODE_EFFORT_LEVEL",
+  "CLAUDE_CODE_DISABLE_THINKING",
+  "MAX_THINKING_TOKENS",
+  "DISABLE_COMPACT",
+  "DISABLE_AUTO_COMPACT",
+  "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+  "MCP_TOOL_TIMEOUT",
+  "CLAUDE_CODE_SIMPLE",
+];
+
+/**
+ * What harness sets in Claude's environment: harness's tools wait for pi as long as pi runs them (no
+ * idle cut of an MCP call, 30 minutes by default) and return results up to Claude's ceiling; no git
+ * instructions or status, advisor model, session recap or compaction of Claude's own; a wait for
+ * the subscription's limit is waited out (`api_retry` events: harness asks the operator).
+ */
+export const CLAUDE_ENV = {
+  CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: "0",
+  MAX_MCP_OUTPUT_TOKENS: "200000",
+  CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS: "1",
+  CLAUDE_CODE_DISABLE_ADVISOR_TOOL: "1",
+  CLAUDE_CODE_ENABLE_AWAY_SUMMARY: "0",
+  DISABLE_COMPACT: "1",
+  CLAUDE_CODE_RETRY_WATCHDOG: "1",
+};
 
 export function compareVersions(a: string, b: string): number {
   const parts = (version: string): number[] => (version.match(/\d+(\.\d+)*/)?.[0] ?? "0").split(".").map(Number);
@@ -68,9 +102,15 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
+/**
+ * A new session's id, or the session resumed: as it is, or forked (a new session of its own) —
+ * cut back after the entry `at` (the end of a turn), the turn dropped with it named (`drops`: the
+ * CLI refuses the cut when more than that turn would go).
+ */
+export type LaunchSession = { id: string; resume: false } | { id: string; resume: true; fork: false } | { id: string; resume: true; fork: true; at?: string; drops?: string };
+
 export type LaunchOptions = {
-  /** A new session's id, or the session resumed. */
-  session: { id: string; resume: false } | { id: string; resume: true; fork: boolean };
+  session: LaunchSession;
   model: string;
   /** Claude's effort; undefined: its default. */
   effort: string | undefined;
@@ -91,6 +131,11 @@ export function claudeArgs(options: LaunchOptions): string[] {
     "--verbose",
     // text and thinking as they come: the message being written
     "--include-partial-messages",
+    // harness's messages back with their ids: where a turn starts
+    "--replay-user-messages",
+    // the thinking's text, not only its updates
+    "--thinking-display",
+    "summarized",
     "--model",
     options.model,
     ...(options.effort !== undefined ? ["--effort", options.effort] : []),
@@ -101,6 +146,8 @@ export function claudeArgs(options: LaunchOptions): string[] {
     // harness's gates decide on its tools: pi runs them
     "--allowedTools",
     `mcp__${MCP_SERVER}`,
+    "--setting-sources",
+    "",
     "--settings",
     JSON.stringify(CLAUDE_SETTINGS),
     "--mcp-config",
@@ -111,16 +158,33 @@ export function claudeArgs(options: LaunchOptions): string[] {
     // a resumed session takes the prompt given now, not the one it started with
     "--system-prompt-snapshot",
     "off",
-    ...(session.resume ? ["--resume", session.id, ...(session.fork ? ["--fork-session"] : [])] : ["--session-id", session.id]),
+    ...sessionArgs(session),
   ];
 }
 
-/** The process environment for Claude: without billing and harness-owned variables, without thinking when off, without compaction, with the bridge's address. */
+function sessionArgs(session: LaunchSession): string[] {
+  if (!session.resume) {
+    return ["--session-id", session.id];
+  } else if (!session.fork) {
+    return ["--resume", session.id];
+  } else {
+    return [
+      "--resume",
+      session.id,
+      "--fork-session",
+      ...(session.at !== undefined ? [`--resume-session-at=${session.at}`] : []),
+      ...(session.at !== undefined && session.drops !== undefined ? [`--resume-drops-turn=${session.drops}`] : []),
+    ];
+  }
+}
+
+/** The process environment for Claude: without billing and harness-owned variables, with harness's (no thinking when off), with the bridge's address. */
 export function claudeEnv(base: Record<string, string | undefined>, options: { socket: string; token: string; thinking: boolean }): Record<string, string | undefined> {
   return {
     ...without(base, OWNED_VARIABLES),
-    DISABLE_COMPACT: "1",
-    ...(options.thinking ? {} : { CLAUDE_CODE_DISABLE_THINKING: "1" }),
+    ...CLAUDE_ENV,
+    // https://code.claude.com/docs/en/env-vars: 0 turns thinking off where the model allows it
+    ...(options.thinking ? {} : { MAX_THINKING_TOKENS: "0" }),
     HARNESS_BRIDGE_SOCKET: options.socket,
     HARNESS_BRIDGE_TOKEN: options.token,
   };

@@ -35,6 +35,8 @@ function environment(base: string): Record<string, string | undefined> {
     CLAUDE_CONFIG_DIR: join(base, "config"),
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     DISABLE_AUTOUPDATER: "1",
+    // as on Anthropic's API: no retry of a 400 without the earlier thinking (a gateway's only)
+    CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE: "1",
     CLAUDE_CODE_OAUTH_TOKEN: state.auth === "out" ? undefined : "sk-ant-oat01-stand",
   };
 }

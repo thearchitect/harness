@@ -2,9 +2,9 @@
 // pi. Its models are Anthropic's catalog under the provider `claude-code` (the same ids, windows,
 // thinking levels and prices: costs show as their API equivalent); a reference such as
 // `claude-code/opus:medium` resolves as any. pi's loop, tools, gates, modes and session stay as
-// they are: Claude only writes the messages (session.ts). One Claude process per pi session, alive
-// while the session is open; the branch records where Claude stands, so an agent that starts again
-// resumes it.
+// they are: Claude only writes the messages (session.ts). One Claude process per pi session while
+// it works (stopped after a few idle minutes, its session resumed by the next request); the branch
+// records where Claude stands, so an agent that starts again resumes it.
 
 import type { ExtensionAPI, ExtensionContext, ProviderModelConfig } from "@earendil-works/pi-coding-agent";
 import type { Api, Model, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
