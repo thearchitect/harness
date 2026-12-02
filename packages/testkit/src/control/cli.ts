@@ -2,6 +2,8 @@
 //
 //   harness-test [unit|integration|all] [<name>] [--shots <step|all>]   run tests (all by default)
 //   harness-test gallery [<filter>] [--compare <dir>]                    the TUI gallery
+//   harness-test screens --review [--base <rev>]                         the screens the working tree draws otherwise than
+//                                                                        <rev> (origin/master), laid out for review
 //   harness-test up <scenario file> [--until <step>]                     a stand in the background; prints its id
 //   harness-test up --product [--web] [--kitty]                          the product: the bundle's harness (HARNESS_BUNDLE)
 //                                                                        in a pseudo-terminal, the web app its hub serves
@@ -19,6 +21,7 @@ import { parseArgs } from "node:util";
 import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
 import { reportsRoot } from "../report/report.ts";
 import { runGallery } from "../gallery/gallery.ts";
+import { reviewScreens } from "../capture/review.ts";
 import { standsDir, type ControlAnswer, type ControlRequest, type StandRecord } from "./protocol.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..", "..");
@@ -108,7 +111,17 @@ async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
     args: rest,
     allowPositionals: true,
-    options: { shots: { type: "string" }, until: { type: "string" }, compare: { type: "string" }, lines: { type: "string" }, product: { type: "boolean" }, web: { type: "boolean" }, kitty: { type: "boolean" } },
+    options: {
+      shots: { type: "string" },
+      until: { type: "string" },
+      compare: { type: "string" },
+      lines: { type: "string" },
+      product: { type: "boolean" },
+      web: { type: "boolean" },
+      kitty: { type: "boolean" },
+      review: { type: "boolean" },
+      base: { type: "string" },
+    },
   });
   const [id, ...args] = positionals;
   switch (command ?? "all") {
@@ -119,6 +132,14 @@ async function main(): Promise<void> {
       break;
     case "gallery":
       out(await runGallery({ filter: positionals[0], compare: values.compare }));
+      break;
+    case "screens":
+      if (values.review === true) {
+        const { report, changed } = reviewScreens(ROOT, values.base ?? "origin/master");
+        out(`${changed} screen(s) differ: ${report}`);
+      } else {
+        throw new Error("usage: harness-test screens --review [--base <rev>] (the screens test itself: harness-test integration screens)");
+      }
       break;
     case "up":
       if (values.product === true) {

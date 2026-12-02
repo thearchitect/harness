@@ -2,9 +2,11 @@
 // checked against the rules of layout (capture/screens.ts): the bundle's real TUI and the web app
 // its hub serves, the same screens in both — a session with an answer and a tool, choosing a new
 // session's folder, the model list, the panel, the session's terminal — at three terminal sizes and
-// three windows (phone, tablet, desktop), in the dark and the light theme. The sheet of the run
+// three windows (phone, tablet, desktop), in the dark and the light theme; the TUI by its cell grid,
+// a page by its accessibility snapshot, text styles and regions. The sheet of the run
 // (.test-reports/<run>/screens/<theme>/sheet.png) is for looking at; HARNESS_UPDATE_SCREENS=1
-// accepts what it shows as the new baselines.
+// accepts what it shows as the new baselines; `harness-test screens --review` shows what a change
+// did to the screens.
 
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";

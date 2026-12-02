@@ -1,0 +1,40 @@
+{
+ "aria": [
+  "- list \"hubs\":",
+  "  - button \"hub default\": default",
+  "  - button \"Add a hub\": + add",
+  "- tablist \"sessions\":",
+  "  - button \"project\"",
+  "  - button \"New session\": › new session",
+  "- slider \"Resize the strip\"",
+  "- list \"new session folder\":",
+  "  - text: New session on default type to filter",
+  "  - button \"folder ⇒\"",
+  "  - button \"~~~~~~~~~~~~~~~~~~~~~~~~/project\": ~~~~~~~~~~~~~~~~~~~~~~~~/project 0m",
+  "- text: \"↑↓ select · → open · ← up · type filter · enter create here · esc cancel ✻ you shall not pass ✻ alice@harness ✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/scripted · off · 00% · $0.000 mc: 00.0K (00%) · idle\""
+ ],
+ "styles": [
+  "default │ rgb(59, 63, 65) │ rgb(223, 231, 236) │ 400 │ normal │ none │ 1",
+  "+ add │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "project │ rgb(255, 139, 61) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "› new session │ rgb(116, 89, 180) │ rgb(223, 231, 236) │ 400 │ normal │ none │ 1",
+  "New session on default │ rgb(116, 89, 180) │ rgb(239, 238, 238) │ 700 │ normal │ none │ 1",
+  "type to filter │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "folder ⇒ │ rgb(116, 89, 180) │ rgb(223, 231, 236) │ 400 │ normal │ none │ 1",
+  "~~~~~~~~~~~~~~~~~~~~~~~~/project │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "0m │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "↑↓ select · → open · ← up · type filter · enter create here  │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "✻ │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "you shall not pass │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "✻ alice@harness │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/script │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "mc: 00.0K (00%) · idle │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1"
+ ],
+ "regions": [
+  "hubs │ 0,0 153×52",
+  "sessions │ 0,53 153×52",
+  "Resize the strip │ 152,0 4×800",
+  "new session folder │ 154,0 1126×720"
+ ]
+}

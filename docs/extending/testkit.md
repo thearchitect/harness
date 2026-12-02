@@ -76,9 +76,12 @@ serves) to the same screens in both clients — a session with a tool and an ans
 session's folder, the model list, the panel, the session's terminal — at three terminal sizes
 (80×24, 120×40, 200×60) and three windows (phone, tablet, desktop), in the dark and the light
 theme, and compares each with its reviewed baseline (`tests/fixtures/screens/<theme>/`,
-`capture/screens.ts`): a TUI screen as its cell grid (text and style runs), a page by its pixels
-(a small tolerance); values that change from run to run (temporary paths, ids, times, costs) are
-placeholders first. Every screen is also checked by the rules of layout: closed frames and no
+`capture/screens.ts`), as text that is the same on every machine: a TUI screen as its cell grid
+(text and style runs); a page as its accessibility snapshot (roles, names, text, states), the
+computed style of each visible text (color, background, weight, style, decoration, opacity) and
+the boxes of its labelled regions in CSS pixels; values that change from run to run (temporary
+paths, ids, times, costs) are placeholders first. Nothing is compared by pixels: how a machine
+draws text differs between machines. Every screen is also checked by the rules of layout: closed frames and no
 leaked `undefined` in the TUI; nothing wider than the window and text readable against its
 background (WCAG AA) on a page. A rule broken that is not in `known-issues.json` fails; a known
 issue is a finding reviewed and waiting for its fix.
@@ -87,6 +90,17 @@ The run's sheet — `.test-reports/<run>/screens/<theme>/index.html` and `sheet.
 and the web's screens side by side, the changed ones outlined — is for looking at: a change to a
 UI is looked at there before its commit. `HARNESS_UPDATE_SCREENS=1` accepts what the run shows as
 the new baselines (and its broken rules as known issues): only after looking at them.
+
+### Reviewing a change's screens
+
+`harness-test screens --review [--base <rev>]` (`capture/review.ts`; the base is `origin/master`
+by default) draws the screens twice on this machine — with the base revision's bundle and sources,
+and with the working tree's (its tracked files: `git add` new ones) — and lays out every screen
+that differs, in its pixels or in its snapshot, in `.test-reports/<run>/review/`: `review.md` lists
+them with the snapshots' diffs; each screen's directory has `before.png`, `after.png`, `diff.png`
+(the differences marked) and `crop-N.png` (each part that changed, before and after side by side,
+enlarged). Drawn on one machine, the pixels compare exactly. It decides nothing — the screens test
+does — it shows what a change did to the screens, for looking at each changed part.
 
 ## The gallery
 

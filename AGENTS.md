@@ -119,10 +119,15 @@ dependency goes into `nix/npm/package.json` and its regenerated lock.
   (`HARNESS_BUNDLE=$(nix build --print-out-paths) nix/check.sh
   tests/smoke/golden-path.test.ts`).
 - How the product looks is tested: `tests/smoke/screens.test.ts` compares the
-  TUI's and the web's screens with their reviewed baselines and checks the
-  rules of layout. A change to a UI is looked at on the run's sheet
-  (`.test-reports/<run>/screens/<theme>/sheet.png`) and what was seen is
-  reported; baselines are accepted (`HARNESS_UPDATE_SCREENS=1`) only after.
+  TUI's and the web's screens with their reviewed baselines — text, the same
+  on every machine: the TUI's cell grid, a page's accessibility snapshot, text
+  styles and regions — and checks the rules of layout. A change to a UI is
+  reviewed by the agent itself: `harness-test screens --review` draws the
+  screens of the base and of the working tree on this machine; every changed
+  screen is looked at (its crops, its diff, its snapshot's diff) and what
+  changed, and whether it is what was intended, is reported; an unintended
+  change is fixed, never accepted. Baselines are accepted
+  (`HARNESS_UPDATE_SCREENS=1`) only after, in the change's own commit.
 - Checks by hand go through the instrumentation: `harness-test up --product
   [--web] [--kitty]`, `harness-test up <scenario>`, their `do`, `state`,
   `shot`, `logs`. No tmux, `script` or ad-hoc runs: what the instrumentation

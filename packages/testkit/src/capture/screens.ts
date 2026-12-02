@@ -1,21 +1,23 @@
-// Screens and their baselines (tests/fixtures/screens/): what the product draws is compared with
-// what was reviewed and accepted, and checked against the rules of layout.
+// Screens and their baselines (tests/fixtures/screens/): what the product shows is compared with
+// what was reviewed and accepted, as text that is the same on every machine, and checked against
+// the rules of layout. The values that change from run to run (temporary paths, ids, times, costs,
+// sizes) are written as placeholders of the same width first.
 //
-//   TUI: the cell grid — each row's text and its runs of style (colors, bold, dim…) — after the
-//   values that change from run to run (temporary paths, ids, times, costs, sizes) are written as
-//   placeholders of the same width; equal or not, cell by cell. A PNG of it goes to the sheet.
-//   Web: a PNG of the page, the same values replaced in its text first; pixels compared with a
-//   small tolerance (a channel off by more than 24, more than 0.2% of the pixels).
+//   TUI: the cell grid — each row's text and its runs of style (colors, bold, dim…).
+//   Web: the page's accessibility snapshot (roles, names, text, states), the computed style of
+//   each visible text (color, background, weight, style, decoration, opacity) and the boxes of its
+//   labelled regions (sessions, transcript, panel…) in CSS pixels. Nothing of how a machine draws
+//   text: no pixels.
 //
-// A mismatch writes the new screen and its difference next to the baseline in the report and
-// fails; HARNESS_UPDATE_SCREENS=1 writes the new screens as the baselines (after looking at them).
-// The rules of layout are checked on every screen; a violation fails unless it is listed in
-// known-issues.json (reviewed findings waiting for their fix). The sheet (index.html and sheet.png)
-// shows every screen of the run, the TUI's and the web's side by side, for people to look at.
+// Every snapshot goes to the report (<screen>.json, what `harness-test screens --review` compares);
+// a mismatch fails with its first different line; HARNESS_UPDATE_SCREENS=1 writes the snapshots as
+// the baselines (after looking at them). The rules of layout are checked on every screen; a
+// violation fails unless it is listed in known-issues.json (reviewed findings waiting for their
+// fix). Each screen is also drawn into a PNG of the report: the sheet (index.html and sheet.png)
+// shows them, the TUI's and the web's side by side, for looking at.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PNG } from "pngjs";
 import type { Page } from "playwright-core";
 import type { Cell } from "../drivers/terminal.ts";
 import { gridHtml, screenshot, type TerminalColors } from "./rasterize.ts";
@@ -40,6 +42,21 @@ const VOLATILE: [RegExp, (match: string) => string][] = [
 
 export function normalizeText(text: string): string {
   return VOLATILE.reduce((current, [pattern, replace]) => current.replace(pattern, replace), text);
+}
+
+/** The cells with their volatile values as placeholders (each placeholder as wide as its value): what the screen's picture draws. */
+function normalizeCells(cells: Cell[][]): Cell[][] {
+  return cells.map((row) => {
+    const texts = row.map((cell) => (cell.width === 0 ? "" : cell.chars === "" ? " " : cell.chars));
+    const normalized = normalizeText(texts.join(""));
+    let at = 0;
+    return row.map((cell, index) => {
+      const length = texts[index]?.length ?? 0;
+      const chars = normalized.slice(at, at + length);
+      at += length;
+      return cell.width === 0 || cell.chars === "" ? cell : { ...cell, chars };
+    });
+  });
 }
 
 /** A TUI screen as compared: each row's normalized text and its style runs (`style*count`). */
@@ -180,48 +197,107 @@ export async function webRules(page: Page): Promise<string[]> {
 
 /** The page's volatile values written as placeholders, so its pixels compare between runs. */
 async function normalizePage(page: Page): Promise<void> {
-  await page.evaluate((patterns: [string, string, string][]) => {
-    const rules = patterns.map(([source, flags, fill]) => ({ pattern: new RegExp(source, flags), fill }));
+  const texts = await page.evaluate(() => {
+    const found: string[] = [];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-      let text = node.textContent ?? "";
-      // digits become 0 and letters x: the same width, the same on every run
-      for (const rule of rules) {
-        text = text.replace(rule.pattern, (match) => (rule.fill !== "" ? rule.fill.repeat(match.length) : match.replace(/\d/g, "0").replace(/[A-Za-z]/g, "x")));
-      }
-      if (text !== node.textContent) {
-        node.textContent = text;
+      found.push(node.textContent ?? "");
+    }
+    return found;
+  });
+  // each text as normalizeText writes it (the same placeholders as the snapshots'), written back where it is still that text
+  await page.evaluate((pairs: [string, string][]) => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let index = 0;
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode(), index += 1) {
+      const [was, is] = pairs[index] ?? ["", ""];
+      if (node.textContent === was && was !== is) {
+        node.textContent = is;
       } else {
-        // nothing volatile here
+        // nothing volatile here, or drawn anew since
       }
     }
     for (const field of document.querySelectorAll("textarea, input")) {
       (field as HTMLInputElement).style.caretColor = "transparent";
     }
-    // a replacement that fills the match with one character (a stand's root) goes as that character
-  }, VOLATILE.map(([pattern, replace]) => [pattern.source, pattern.flags, replace("ab") === "~~" ? "~" : ""] as [string, string, string]));
+  }, texts.map((text): [string, string] => [text, normalizeText(text)]));
 }
 
-/** How many pixels differ (a channel off by more than 24), and their picture. */
-function comparePng(baseline: Buffer, actual: Buffer): { differ: number; total: number; diff: Buffer | undefined } {
-  const a = PNG.sync.read(baseline);
-  const b = PNG.sync.read(actual);
-  if (a.width !== b.width || a.height !== b.height) {
-    return { differ: Number.POSITIVE_INFINITY, total: b.width * b.height, diff: undefined };
-  } else {
-    const out = new PNG({ width: a.width, height: a.height });
-    let differ = 0;
-    for (let index = 0; index < a.data.length; index += 4) {
-      const off = Math.max(Math.abs((a.data[index] ?? 0) - (b.data[index] ?? 0)), Math.abs((a.data[index + 1] ?? 0) - (b.data[index + 1] ?? 0)), Math.abs((a.data[index + 2] ?? 0) - (b.data[index + 2] ?? 0)));
-      const different = off > 24;
-      differ += different ? 1 : 0;
-      out.data[index] = different ? 255 : Math.round((b.data[index] ?? 0) / 3);
-      out.data[index + 1] = different ? 0 : Math.round((b.data[index + 1] ?? 0) / 3);
-      out.data[index + 2] = different ? 0 : Math.round((b.data[index + 2] ?? 0) / 3);
-      out.data[index + 3] = 255;
+/** A page as compared: its accessibility snapshot, its visible texts' styles, its labelled regions' boxes; a line each. */
+export type PageSnapshot = { aria: string[]; styles: string[]; regions: string[] };
+
+/** What the page shows, as text that is the same wherever it is drawn (its volatile values as placeholders). */
+export async function pageSnapshot(page: Page): Promise<PageSnapshot> {
+  const aria = (await page.locator("body").ariaSnapshot()).split("\n").map(normalizeText);
+  const drawn = await page.evaluate(() => {
+    const background = (element: Element | null): string => {
+      for (let current = element; current !== null; current = current.parentElement) {
+        const color = getComputedStyle(current).backgroundColor;
+        const alpha = /rgba\([^)]*,\s*([\d.]+)\)/.exec(color)?.[1];
+        if (color !== "transparent" && (alpha === undefined || Number(alpha) > 0.5)) {
+          return color;
+        } else {
+          // transparent: the parent's shows
+        }
+      }
+      return "none";
+    };
+    const styles: string[] = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      const element = node.parentElement;
+      const text = (node.textContent ?? "").replace(/\s+/g, " ").trim();
+      if (element === null || text === "" || element.getClientRects().length === 0) {
+        continue; // no visible text
+      } else {
+        const style = getComputedStyle(element);
+        if (style.visibility === "hidden" || Number(style.opacity) === 0) {
+          continue;
+        } else {
+          styles.push([text.slice(0, 60), style.color, background(element), style.fontWeight, style.fontStyle, style.textDecorationLine, style.opacity].join(" │ "));
+        }
+      }
     }
-    return { differ, total: a.width * a.height, diff: PNG.sync.write(out) };
+    // the page's frame: its labelled regions outside any scrolled content (whose boxes follow how
+    // its text wraps, which differs between machines)
+    const scrolled = (element: Element): boolean => {
+      for (let current = element.parentElement; current !== null; current = current.parentElement) {
+        if (["auto", "scroll"].includes(getComputedStyle(current).overflowY)) {
+          return true;
+        } else {
+          // not a scroll container
+        }
+      }
+      return false;
+    };
+    const controls = new Set(["button", "link", "textbox", "img", "tab", "menuitem", "switch", "checkbox"]);
+    const regions: string[] = [];
+    for (const element of document.querySelectorAll("[aria-label]")) {
+      const box = element.getBoundingClientRect();
+      const control = controls.has(element.getAttribute("role") ?? "") || ["INPUT", "TEXTAREA", "BUTTON", "A"].includes(element.tagName);
+      if (control || box.width === 0 || box.height === 0 || scrolled(element)) {
+        continue; // a control, not shown, or inside scrolled content
+      } else {
+        regions.push(`${element.getAttribute("aria-label") ?? ""} │ ${Math.round(box.x)},${Math.round(box.y)} ${Math.round(box.width)}×${Math.round(box.height)}`);
+      }
+    }
+    return { styles, regions };
+  });
+  return { aria, styles: drawn.styles.map(normalizeText), regions: drawn.regions.map(normalizeText) };
+}
+
+/** Where two page snapshots first differ: the section, the line, what it was and what it is. */
+function pageDifference(before: PageSnapshot, now: PageSnapshot): string {
+  for (const section of ["aria", "styles", "regions"] as const) {
+    const [was, is] = [before[section] ?? [], now[section]];
+    const line = Array.from({ length: Math.max(was.length, is.length) }, (_, index) => index).find((index) => was[index] !== is[index]);
+    if (line !== undefined) {
+      return `differs from its baseline in its ${section} at line ${line + 1}\n  was: ${was[line] ?? "(no line)"}\n  now: ${is[line] ?? "(no line)"}`;
+    } else {
+      // this section is as reviewed
+    }
   }
+  return "differs from its baseline in its form only";
 }
 
 type Shot = { name: string; client: "tui" | "web"; png: string; problems: string[]; changed: boolean };
@@ -257,57 +333,46 @@ export class ScreenBook {
   async tui(name: string, cells: Cell[][]): Promise<void> {
     const snapshot = gridSnapshot(cells);
     const file = `${name}.tui`;
-    const baseline = join(this.options.baselines, `${file}.json`);
-    const actual = `${JSON.stringify(snapshot, null, 1)}\n`;
     const png = join(this.options.report, `${file}.png`);
-    writeFileSync(png, await screenshot(gridHtml(cells, { ...(this.options.terminal !== undefined ? { colors: this.options.terminal } : {}) })));
-    const problems: string[] = [];
-    let changed = false;
-    if (this.updating || !existsSync(baseline)) {
-      writeFileSync(baseline, actual);
-      problems.push(...(this.updating ? [] : [`${file}: no baseline yet (written: look at it and commit it)`]));
-    } else if (readFileSync(baseline, "utf8") !== actual) {
-      changed = true;
-      writeFileSync(join(this.options.report, `${file}.json`), actual);
-      const before = JSON.parse(readFileSync(baseline, "utf8")) as GridSnapshot;
+    writeFileSync(png, await screenshot(gridHtml(normalizeCells(cells), { ...(this.options.terminal !== undefined ? { colors: this.options.terminal } : {}) })));
+    const compared = this.compare(file, snapshot, (before: GridSnapshot) => {
       const rows = snapshot.rows.flatMap((row, index) => (row !== before.rows[index] || snapshot.styles[index] !== before.styles[index] ? [index] : []));
-      problems.push(`${file}: differs from its baseline in rows ${rows.slice(0, 12).join(", ")}${rows.length > 12 ? "…" : ""}${rows[0] !== undefined ? `\n  was: ${before.rows[rows[0]] ?? ""}\n  now: ${snapshot.rows[rows[0]] ?? ""}` : ""}`);
-    } else {
-      // as reviewed
-    }
-    problems.push(...this.unknown(file, tuiRules(snapshot)));
-    this.shots.push({ name, client: "tui", png, problems, changed });
+      return `differs from its baseline in rows ${rows.slice(0, 12).join(", ")}${rows.length > 12 ? "…" : ""}${rows[0] !== undefined ? `\n  was: ${before.rows[rows[0]] ?? ""}\n  now: ${snapshot.rows[rows[0]] ?? ""}` : ""}`;
+    });
+    this.shots.push({ name, client: "tui", png, problems: [...compared.problems, ...this.unknown(file, tuiRules(snapshot))], changed: compared.changed });
   }
 
-  /** A web page: its pixels compared with the baseline, its layout checked, kept for the sheet. */
+  /** A web page: its snapshot compared with the baseline, its layout checked, drawn for the sheet. */
   async web(name: string, page: Page): Promise<void> {
+    // the snapshot from the page's own text (each volatile value by its own placeholder), then the picture
+    const snapshot = await pageSnapshot(page);
     await normalizePage(page);
     const file = `${name}.web`;
-    const baseline = join(this.options.baselines, `${file}.png`);
     const png = join(this.options.report, `${file}.png`);
-    const picture = await page.screenshot({ animations: "disabled", caret: "hide" });
-    writeFileSync(png, picture);
-    const problems: string[] = [];
-    let changed = false;
-    if (this.updating || !existsSync(baseline)) {
-      writeFileSync(baseline, picture);
-      problems.push(...(this.updating ? [] : [`${file}: no baseline yet (written: look at it and commit it)`]));
+    writeFileSync(png, await page.screenshot({ animations: "disabled", caret: "hide" }));
+    const compared = this.compare(file, snapshot, (before: PageSnapshot) => pageDifference(before, snapshot));
+    this.shots.push({ name, client: "web", png, problems: [...compared.problems, ...this.unknown(file, await webRules(page))], changed: compared.changed });
+  }
+
+  /**
+   * A snapshot against its baseline (`<file>.json`): written to the report always, as the baseline
+   * when updating or when there is none; `difference` says how it differs from the baseline.
+   */
+  private compare<T>(file: string, snapshot: T, difference: (before: T) => string): { problems: string[]; changed: boolean } {
+    const baseline = join(this.options.baselines, `${file}.json`);
+    const actual = `${JSON.stringify(snapshot, null, 1)}\n`;
+    writeFileSync(join(this.options.report, `${file}.json`), actual);
+    if (this.updating) {
+      writeFileSync(baseline, actual);
+      return { problems: [], changed: false };
+    } else if (!existsSync(baseline)) {
+      writeFileSync(baseline, actual);
+      return { problems: [`${file}: no baseline yet (written: look at it and commit it)`], changed: false };
+    } else if (readFileSync(baseline, "utf8") !== actual) {
+      return { problems: [`${file}: ${difference(JSON.parse(readFileSync(baseline, "utf8")) as T)}`], changed: true };
     } else {
-      const { differ, total, diff } = comparePng(readFileSync(baseline), picture);
-      if (differ > total * 0.002) {
-        changed = true;
-        if (diff !== undefined) {
-          writeFileSync(join(this.options.report, `${file}.diff.png`), diff);
-        } else {
-          // another size: nothing to overlay
-        }
-        problems.push(`${file}: ${Number.isFinite(differ) ? `${differ} of ${total} pixels` : "its size"} differ from its baseline`);
-      } else {
-        // as reviewed
-      }
+      return { problems: [], changed: false };
     }
-    problems.push(...this.unknown(file, await webRules(page)));
-    this.shots.push({ name, client: "web", png, problems, changed });
   }
 
   /** Rules broken on this run's screens (accepted as known when the baselines are written). */
