@@ -3,7 +3,7 @@
 // go under the file's lock on the file as it is then; another window's write reaches this one.
 
 import { existsSync, mkdirSync, readFileSync, renameSync, watch, writeFileSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { dirname } from "node:path";
 import type { ClientFile, ClientStore } from "#client/settings/client-settings.ts";
 import { withFileLock } from "#extension/core/file-lock.ts";
 import { layoutOf } from "#protocol/layout.ts";
@@ -51,16 +51,22 @@ export function tuiClientStore(home: string): ClientStore {
     watch: (file, listener) => {
       const path = pathOf(home, file);
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-      // the directory: the file is replaced by a rename on every write
-      const watcher = watch(dirname(path), (_event, name) => {
-        if (name === basename(path) && existsSync(path)) {
+      // the directory: the file is replaced by a rename on every write, and a system may name either
+      // file of the rename (or none: macOS's FSEvents coalesce): any event reads the file again, and a
+      // content not seen yet is told
+      let seen = existsSync(path) ? readFileSync(path, "utf8") : undefined;
+      const watcher = watch(dirname(path), () => {
+        const text = existsSync(path) ? readFileSync(path, "utf8") : undefined;
+        if (text !== undefined && text !== seen) {
           try {
-            listener(read(path));
+            const value = JSON.parse(text) as unknown;
+            seen = text;
+            listener(value);
           } catch {
             // halfway through another window's write: its rename brings the next event
           }
         } else {
-          // another file of the directory
+          // nothing new in the file: another file of the directory, or the same content again
         }
       });
       watcher.unref();
