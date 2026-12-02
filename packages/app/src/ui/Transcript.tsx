@@ -3,7 +3,7 @@
 // summaries; the answer in flight at the end. A virtualized list: older entries load at the top, the
 // view follows new ones until the user scrolls up, then "Jump to latest" brings it back.
 
-import { memo, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import * as Clipboard from "expo-clipboard";
 import { FlatList, Image, Modal, Platform, Pressable, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import type { AgentModel, Message, ToolRun, TranscriptItem } from "#client/model/agent-model.ts";
@@ -599,11 +599,16 @@ export function Transcript({
   });
   // PgUp/PgDn (the chat's transcript.pageUp/pageDown): the window's transcript turns a page
   const scrolled = useRef({ offset: 0, height: 0 });
-  useEffect(() => {
+  // registered in the commit that draws the transcript: a PgUp pressed as it appears turns its page
+  useLayoutEffect(() => {
     if (primary === true) {
       const page = (direction: -1 | 1): void => {
+        // where the list is now (a page's scroll node), else as its last scroll event told
+        const node = (list.current as unknown as { getScrollableNode?: () => unknown } | null)?.getScrollableNode?.() as { scrollTop?: unknown; clientHeight?: unknown } | undefined;
+        const offset = typeof node?.scrollTop === "number" ? node.scrollTop : scrolled.current.offset;
+        const height = typeof node?.clientHeight === "number" ? node.clientHeight : scrolled.current.height;
         const overlap = PAGE_OVERLAP * lineHeight(theme.chat);
-        const step = Math.max(lineHeight(theme.chat), scrolled.current.height - overlap);
+        const step = Math.max(lineHeight(theme.chat), height - overlap);
         // the reader's own scroll: the list stops going to its end (back at it, its scroll follows again)
         reader.current = true;
         if (direction === -1) {
@@ -611,7 +616,7 @@ export function Transcript({
         } else {
           // a page down: the scroll tells whether it reached the end
         }
-        list.current?.scrollToOffset({ offset: Math.max(0, scrolled.current.offset + direction * step), animated: false });
+        list.current?.scrollToOffset({ offset: Math.max(0, offset + direction * step), animated: false });
       };
       transcriptPager.current = page;
       return () => {
