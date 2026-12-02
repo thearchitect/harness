@@ -4,7 +4,7 @@
 // panel over the right edge. A narrow screen hides the strip behind a button that shows it over.
 
 import * as Clipboard from "expo-clipboard";
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { PanResponder, Platform, Pressable, TextInput, View } from "react-native";
 import type { AgentModel } from "#client/model/agent-model.ts";
 import { subagentHeading, type Item, type HubRow, type PanelId, type PanelItem, type Screen, type StatusLine, type Tab, type Workbench } from "#client/workbench/workbench.ts";
@@ -282,7 +282,8 @@ function Panel({ workbench }: { workbench: Workbench }) {
   const ref = useRef<ComponentRef<typeof View>>(null);
   const close = useMemo(() => () => workbench.closeOverlay("panel"), [workbench]);
   useListKeys(ref, close);
-  useEffect(() => {
+  // in the commit that draws it: the panel never shows without the keyboard (a key pressed at once is its)
+  useLayoutEffect(() => {
     focusList("harness panel");
     return () => focusMessage();
   }, []);

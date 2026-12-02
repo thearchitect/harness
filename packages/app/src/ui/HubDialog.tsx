@@ -3,7 +3,7 @@
 // selectable without padding, copy and a new code. Keys on web: ↑/↓ move, Enter applies, typing
 // goes into a field, ← on a row goes back, Esc closes; phones: the Back and Close buttons.
 
-import { useCallback, useEffect, useRef, type ComponentRef } from "react";
+import { useCallback, useLayoutEffect, useRef, type ComponentRef } from "react";
 import { View } from "react-native";
 import type { HubDialog } from "#client/workbench/hub-dialog.ts";
 import { useTheme } from "../theme/theme.tsx";
@@ -46,7 +46,8 @@ export function HubDialogBlock({ dialog }: { dialog: HubDialog }) {
   useListKeys(ref, () => dialog.close());
   useStepKeys(ref, () => dialog.back());
   useDialogEscape(useCallback(() => dialog.close(), [dialog]));
-  useEffect(() => {
+  // in the commit that draws the screen: it never shows without the keyboard
+  useLayoutEffect(() => {
     focusList(label);
   }, [dialog.screen.kind]);
 

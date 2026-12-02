@@ -5,7 +5,7 @@
 // back, Esc cancels; phones: the Back button.
 
 import * as Clipboard from "expo-clipboard";
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { useLayoutEffect, useRef, useState, type ComponentRef } from "react";
 import { Linking, View } from "react-native";
 import { loginHints, loginInitialRow, loginRows } from "#client/workbench/login.ts";
 import type { InteractionRequest, LoginAnswer } from "#protocol/interactions.ts";
@@ -21,7 +21,8 @@ export function Login({ request, answer, notify }: { request: Extract<Interactio
   const label = `login ${request.id}`;
   useListKeys(ref, () => answer({ cancelled: true }));
   useStepKeys(ref, () => answer({ back: true }));
-  useEffect(() => {
+  // in the commit that draws the step: it never shows without the keyboard
+  useLayoutEffect(() => {
     focusList(label);
   }, [request.id]);
 
