@@ -59,14 +59,17 @@ const run = (facade: Facade, operations: readonly Operation[]) => runRefactor(fa
 
 const files = (places: readonly Place[]): string[] => [...new Set(places.map((place) => place.path))].sort();
 
-/** Child processes of this test process (the language servers). */
+/** Child processes of this test process (the language servers), by `ps` (procps has no pgrep on macOS), itself left out. */
 async function children(): Promise<number[]> {
-  try {
-    const { stdout } = await execFileAsync("pgrep", ["-P", String(process.pid)]);
-    return stdout.split("\n").filter(Boolean).map(Number);
-  } catch {
-    return [];
-  }
+  let lister: number | undefined;
+  const stdout = await new Promise<string>((resolve, reject) => {
+    lister = execFile("ps", ["-A", "-o", "pid=,ppid="], (error, out) => (error !== null ? reject(error) : resolve(out))).pid;
+  });
+  return stdout
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/).map(Number))
+    .filter(([pid, ppid]) => pid !== undefined && pid !== lister && ppid === process.pid)
+    .map(([pid]) => pid as number);
 }
 
 describe("TypeScript", { skip }, () => {

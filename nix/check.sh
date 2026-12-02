@@ -17,7 +17,7 @@ if [[ -z "${HARNESS_CHECK_INSIDE:-}" ]]; then
 else
   # the shell's (or nix/check.nix's) inputs and the runs' own switches stay; the rest of harness's
   # variables are a running harness's (its home, its agents' directory, its editor…), not the tests'
-  for name in $(compgen -e | grep '^HARNESS_'); do
+  for name in $(env | sed -n 's/^\(HARNESS_[A-Za-z0-9_]*\)=.*/\1/p'); do
     case "$name" in
       HARNESS_CHECK_INSIDE | HARNESS_NPM_MODULES | HARNESS_APP_MODULES | HARNESS_MANIFEST | HARNESS_APP_WEB | HARNESS_BUNDLE) ;;
       HARNESS_UPDATE_* | HARNESS_TEST_* | HARNESS_KEEP_HOMES | HARNESS_LIVE_*) ;;

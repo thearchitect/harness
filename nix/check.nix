@@ -27,7 +27,7 @@ stdenvNoCC.mkDerivation {
   nativeBuildInputs = [
     nodejs
     git
-    procps # pgrep: the lsp tests find the servers they started
+    procps # ps: the lsp tests find the servers they started
   ]
   ++ bundle.passthru.toolchain;
   dontConfigure = true;
