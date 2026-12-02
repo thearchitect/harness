@@ -4,7 +4,7 @@
 ~/.harness/
   .gitignore            # "*"
   agent/                # the agent library's (HARNESS_CODING_AGENT_DIR)
-    settings.json       #   the agents' settings (models, retry, compaction, packages; written by agents)
+    settings.json       #   the agents' settings (models, retry, packages; written by agents)
     auth.json           #   provider credentials
     models.json, mcp.json, mcp-auth.json
     themes/             #   themes (pi's format)

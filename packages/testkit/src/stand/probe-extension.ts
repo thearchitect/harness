@@ -1,4 +1,5 @@
-// A pi extension of the test stand that exercises client UIs from inside an agent: `/probe-component`
+// A pi extension of the test stand that exercises client UIs from inside an agent: `/probe-compact`
+// asks pi to compact the session and tells its outcome; `/probe-component`
 // opens a ctx.ui.custom() component (its size in cells and the typed text show in it, pasted text
 // between bars, Enter finishes with the text, a click with its cell), and reports the result as a
 // notification. The provider `probe-sso` logs in like an OAuth provider: a choice of method, a sign-in
@@ -36,6 +37,15 @@ export default function probeExtension(pi: ExtensionAPI): void {
       getApiKey(credentials) {
         return credentials.access;
       },
+    },
+  });
+  pi.registerCommand("probe-compact", {
+    description: "Asks pi to compact the session; its outcome as a notification (testkit)",
+    handler: async (_args, ctx) => {
+      ctx.compact({
+        onComplete: () => ctx.ui.notify("probe-compact: compacted", "info"),
+        onError: (error) => ctx.ui.notify(`probe-compact: ${error.message}`, "info"),
+      });
     },
   });
   pi.registerCommand("probe-widget", {

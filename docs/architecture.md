@@ -19,8 +19,8 @@
 
 ## pi as the library
 
-What harness takes from pi as it is: an agent's runtime (`AgentSession`, its turns, compaction,
-retries, queues), sessions and their files (`SessionManager`), providers and models (pi-ai),
+What harness takes from pi as it is: an agent's runtime (`AgentSession`, its turns, retries,
+queues), sessions and their files (`SessionManager`), providers and models (pi-ai),
 logins, the extension API and the loader of extensions, skills, prompts and themes, the built-in
 tools, codemode and MCP, the package manager (`/packages`), and in the TUI pi-tui's components
 and pi's renderers. The library is named harness by its `piConfig` (written by the build): its
@@ -29,6 +29,12 @@ directory is `~/.harness/agent` (`HARNESS_CODING_AGENT_DIR`), a project's is `.h
 What is harness's own: the hub and its protocol, the clients and their interface (keys, settings,
 the window), the workspace, the documents. No pi CLI runs, and there is no project trust: every
 project is trusted.
+
+A deviation from pi's semantics: the context is magic-context's alone. pi's compaction (automatic
+or `/compact`) and its summary of a branch left behind (`/tree`) never run — harness cancels them
+whatever magic-context's settings, its RPC `compact` and `set_auto_compaction` fail, and its
+session state has no auto-compaction to show or switch. magic-context's compaction-off mode
+(`compaction.enabled: false`) is not supported: a session starts with an error saying so.
 
 ## Packages
 

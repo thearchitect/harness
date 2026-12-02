@@ -197,14 +197,13 @@ Logs in to a provider on the agent's machine; each step is a `login` interaction
 
 ### `harness_navigate`
 
-Moves the session to another point of its tree (pi's /tree); clients reload the transcript. → { editorText?, cancelled }
+Moves the session to another point of its tree (pi's /tree; no summary of the branch left behind: context is magic-context's); clients reload the transcript. → { editorText?, cancelled }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"harness_navigate"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `entryId` | string | yes |  |
-| `summarize` | boolean |  | Summarize the branch left behind |
 
 ### `harness_logout`
 

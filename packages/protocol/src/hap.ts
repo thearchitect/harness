@@ -54,7 +54,7 @@ export type HapRequest =
   | { type: "harness_login"; id: string; provider: string; authType: "oauth" | "api_key" }
   | { type: "harness_logout"; id: string; provider: string }
   /** Moves the session to another point of its tree (pi's /tree) → { editorText?, cancelled }. */
-  | { type: "harness_navigate"; id: string; entryId: string; summarize?: boolean };
+  | { type: "harness_navigate"; id: string; entryId: string };
 
 /** Where a resource of a session comes from: harness's bundle, the user's, the project's, a package (its source). */
 export type InventorySource = { kind: "harness" | "user" | "project" } | { kind: "package"; source: string; name: string };

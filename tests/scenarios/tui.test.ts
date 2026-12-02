@@ -122,7 +122,7 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "settings: the theme is the user's setting; compaction is the session's",
+      name: "settings: the theme is the user's setting; the message queues are the session's; no compaction (magic-context keeps the context)",
       async run({ clients: { tui } }) {
         const pick = async (label: string): Promise<void> => {
           const zone = tui.screen().zones.editor;
@@ -135,9 +135,11 @@ export const scenario = defineScenario({
         await pick("light");
         assert.equal(tui.client.ui.get("ui.theme"), "light");
         await tui.workbench.settingsPicker();
-        await pick("auto-compaction: on");
+        const zone = tui.screen().zones.editor;
+        assert.ok(zone.kind === "picker" && !zone.picker.items.some((item) => /compaction/.test(item.label)), "nothing of compaction");
+        await pick("steering messages: one-at-a-time");
         await tui.workbench.settingsPicker();
-        await pick("auto-compaction: off");
+        await pick("steering messages: all");
         await tui.workbench.settingsPicker();
         await pick("theme");
         await pick("dark");

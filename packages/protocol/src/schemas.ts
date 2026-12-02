@@ -234,8 +234,8 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
   ),
   harness_navigate: Request(
     "harness_navigate",
-    { entryId: Str(), summarize: Opt(Type.Boolean({ description: "Summarize the branch left behind" })) },
-    "Moves the session to another point of its tree (pi's /tree); clients reload the transcript. → { editorText?, cancelled }",
+    { entryId: Str() },
+    "Moves the session to another point of its tree (pi's /tree; no summary of the branch left behind: context is magic-context's); clients reload the transcript. → { editorText?, cancelled }",
   ),
   harness_logout: Request("harness_logout", { provider: Str() }, "Removes a provider's stored login on the agent's machine. → {}"),
   harness_mc_get: Request("harness_mc_get", {}, "magic-context's settings of the panel: the historian's model, memory (with its dreamer), the dreamer's model, each with whose it is (user, project, default). → { historian, memory, dreamer }"),

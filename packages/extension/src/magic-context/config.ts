@@ -69,6 +69,15 @@ function objectAt(config: Json, path: string[]): Json {
   return node;
 }
 
+/**
+ * magic-context's compaction-off mode (`compaction.enabled: false`, the project's file over the
+ * user's): it then keeps no context, and harness, without pi's compaction, has nothing that does.
+ */
+export function mcCompactionOff(paths: McPaths): boolean {
+  const project = at(read(paths.project), ["compaction", "enabled"]);
+  return (project !== undefined ? project : at(read(paths.user), ["compaction", "enabled"])) === false;
+}
+
 /** A model entry's name: a string, or an object's `model`. */
 function modelOf(entry: unknown): string | undefined {
   if (typeof entry === "string") {

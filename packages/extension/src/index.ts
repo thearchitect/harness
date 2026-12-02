@@ -25,7 +25,7 @@ import { claudeCommand, preflight } from "./claude/launch.ts";
 import { registerClaudeCode } from "./providers/claude-code/provider.ts";
 import { joinThinking, parseModelRef, resolveModelRef, splitThinking, withThinking, type ThinkingSuffix } from "#protocol/model-ref.ts";
 import type { MagicContextSetting, MagicContextView, ModelChoice, SubagentProfileView } from "#protocol/hap.ts";
-import { mcPaths, mcRefresh, mcSet, mcView, type McPaths, type ResolveRef } from "./magic-context/config.ts";
+import { mcCompactionOff, mcPaths, mcRefresh, mcSet, mcView, type McPaths, type ResolveRef } from "./magic-context/config.ts";
 import { entryRenderers, type FinishedEntryData, type ModeEntryData, type SystemPromptEntryData } from "./presentation/modes.ts";
 import { lastModelRef, MODEL_REF_ENTRY, ModelRefs } from "./models/refs.ts";
 import { ENTRY, StateStore } from "./state/store.ts";
@@ -411,6 +411,12 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     let baselineCost = 0;
     let systemPromptShown = false;
     let promptProblemReported = false;
+    let compactionOffReported = false;
+
+    // pi's compaction and its summaries of a branch left behind are never harness's, whatever
+    // magic-context's own settings: magic-context keeps the context, the model is asked for nothing else
+    pi.on("session_before_compact", () => ({ cancel: true }));
+    pi.on("session_before_tree", (event) => (event.preparation.userWantsSummary ? { cancel: true } : undefined));
 
     pi.on("session_start", async (_event, ctx) => {
       live = { pi, ctx };
@@ -419,6 +425,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       baselineCost = 0;
       systemPromptShown = false;
       promptProblemReported = false;
+      compactionOffReported = false;
       gateComments.clear();
       interrupts.clear();
       loadProfiles(ctx);
@@ -543,6 +550,12 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
         ctx.ui.notify(`[harness] ${problem}`, "error");
       } else {
         // the harness prompt, or already reported this session
+      }
+      if (launch === undefined && !compactionOffReported && mcCompactionOff(mc().paths)) {
+        compactionOffReported = true;
+        ctx.ui.notify("[harness] harness runs on magic-context: its compaction.enabled=false is not supported (pi's compaction is off in harness); the context is not managed until it is on again", "error");
+      } else {
+        // magic-context keeps the context, a subagent's session, or already reported this session
       }
       if (!systemPromptShown) {
         systemPromptShown = true;

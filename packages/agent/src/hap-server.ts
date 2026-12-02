@@ -124,15 +124,9 @@ export class HapServer {
         waitForIdle: () => session.waitForIdle(),
         newSession: async (options) => this.runtime.newSession(options),
         fork: async (entryId, forkOptions) => ({ cancelled: (await this.runtime.fork(entryId, forkOptions)).cancelled }),
+        // no summary of the branch left behind: context is magic-context's, the model is asked nothing
         navigateTree: async (targetId, options) => ({
-          cancelled: (
-            await session.navigateTree(targetId, {
-              summarize: options?.summarize,
-              customInstructions: options?.customInstructions,
-              replaceInstructions: options?.replaceInstructions,
-              label: options?.label,
-            })
-          ).cancelled,
+          cancelled: (await session.navigateTree(targetId, { summarize: false, label: options?.label })).cancelled,
         }),
         switchSession: async (sessionPath, options) => this.runtime.switchSession(sessionPath, options),
         // `/reload`, `/packages`: what the session loaded, loaded again; the clients show what changed
@@ -361,7 +355,7 @@ export class HapServer {
           throw new HarnessError("not_found", error instanceof Error ? error.message : String(error));
         }
       case "harness_navigate": {
-        const result = await this.session.navigateTree(request.entryId, { summarize: request.summarize === true });
+        const result = await this.session.navigateTree(request.entryId, { summarize: false });
         this.emit({ type: "harness_reload" });
         this.emit({ type: "harness_session", session: this.view() });
         return { editorText: result.editorText, cancelled: result.cancelled };
@@ -490,7 +484,6 @@ export class HapServer {
           sessionFile: session.sessionFile,
           sessionId: session.sessionId,
           sessionName: session.sessionName,
-          autoCompactionEnabled: session.autoCompactionEnabled,
           messageCount: session.messages.length,
           pendingMessageCount: session.pendingMessageCount,
         });
@@ -531,10 +524,9 @@ export class HapServer {
         session.setFollowUpMode(command.mode);
         return ok();
       case "compact":
-        return ok(await session.compact(command.customInstructions));
       case "set_auto_compaction":
-        session.setAutoCompactionEnabled(command.enabled);
-        return ok();
+        // pi's compaction is never harness's: magic-context keeps the context
+        return fail("context is managed by magic-context: pi's compaction is off in harness");
       case "set_auto_retry":
         session.setAutoRetryEnabled(command.enabled);
         return ok();

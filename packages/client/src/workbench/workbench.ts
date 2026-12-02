@@ -381,7 +381,7 @@ export const CLIENT_COMMANDS: { name: string; description: string }[] = [
   { name: "logout", description: "Remove a provider's login on this session's hub" },
   { name: "hub", description: "The hub's network access and devices; add a device (a link and its QR code)" },
   { name: "tree", description: "Move to another point of the session's tree" },
-  { name: "settings", description: "Theme, compaction, message queues" },
+  { name: "settings", description: "Theme, message queues" },
   { name: "bash", description: "Run a command yourself; the model sees it and its output" },
   { name: "bash-quiet", description: "Run a command yourself, kept out of the model's context" },
   { name: "export", description: "The session as an HTML page (optionally: where to write it)" },
@@ -1061,7 +1061,8 @@ export class Workbench {
 
   /**
    * Settings as a list in the editor's place: the theme (the user's UI settings, shared by their
-   * clients) and the session's queue and compaction behavior (pi's, on the session's hub).
+   * clients) and the session's queue behavior (pi's, on the session's hub). Context is
+   * magic-context's: no compaction to switch.
    */
   async settingsPicker(): Promise<void> {
     const tab = this.activeTab();
@@ -1069,7 +1070,7 @@ export class Workbench {
     const agentId = tab?.agent?.id;
     const state =
       api !== undefined && agentId !== undefined
-        ? await api.call<{ steeringMode: string; followUpMode: string; autoCompactionEnabled: boolean }>(agentId, { type: "get_state" })
+        ? await api.call<{ steeringMode: string; followUpMode: string }>(agentId, { type: "get_state" })
         : undefined;
     const theme = typeof this.client.ui.get("ui.theme") === "string" ? String(this.client.ui.get("ui.theme")) : "dark";
     const toggle = (mode: string): string => (mode === "all" ? "one-at-a-time" : "all");
@@ -1079,7 +1080,6 @@ export class Workbench {
       ...own.map((setting) => ({ value: `ui:${setting.value}`, label: setting.label, ...(setting.description !== undefined ? { description: setting.description } : {}) })),
       ...(state !== undefined
         ? [
-            { value: "compaction", label: `auto-compaction: ${state.autoCompactionEnabled ? "on" : "off"}`, description: "this session" },
             { value: "steering", label: `steering messages: ${state.steeringMode}`, description: "delivered while the model works" },
             { value: "followUp", label: `follow-up messages: ${state.followUpMode}`, description: "delivered when the run ends" },
           ]
@@ -1101,8 +1101,6 @@ export class Workbench {
           await own.find((setting) => `ui:${setting.value}` === value)?.choose();
         } else if (api === undefined || agentId === undefined || state === undefined) {
           this.notify("warning", "no session");
-        } else if (value === "compaction") {
-          await api.call(agentId, { type: "set_auto_compaction", enabled: !state.autoCompactionEnabled });
         } else if (value === "steering") {
           await api.call(agentId, { type: "set_steering_mode", mode: toggle(state.steeringMode) });
         } else {
