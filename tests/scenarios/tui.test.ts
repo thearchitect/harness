@@ -413,7 +413,8 @@ export const scenario = defineScenario({
         await tui.type("start the tasks");
         await tui.submit();
         const tasks = () => tui.screen().items.filter((item) => item.kind === "task");
-        await tui.waitForText((text) => text.includes("started them") && tui.screen().agent?.running === false && tasks().length === 25 && tasks().every((task) => /^\d+$/.test(task.detail)));
+        // the run's last line drawn too (its mode's end comes after the answer): the transcript is still from here on
+        await tui.waitForText((text) => text.includes("started them") && /planning finished/.test(text) && tui.screen().agent?.running === false && tasks().length === 25 && tasks().every((task) => /^\d+$/.test(task.detail)));
         assert.deepEqual(
           tasks().map((task) => `${task.label} ${task.detail}`),
           ["exit 3 3", ...started.map((command) => `${command} 0`).reverse()],
