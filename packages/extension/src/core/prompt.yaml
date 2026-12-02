@@ -163,8 +163,12 @@ tool_guidelines:
     Before calling `subagent`, read the profile's briefing skill (`subagent-<profile>`) and write the
     instruction it asks for, with the agreed plan's file as `plan` when there is one: the subagent sees
     nothing of this conversation. Its result is a handover block; check what
-    your next step rests on before acting on it. `/-` from the operator stops a running subagent like a
-    bash call.
+    your next step rests on before acting on it. A subagent runs in the background unless the session's
+    implementer runs in the foreground: after handing work over, end your turn and go on with the
+    operator; its result arrives as a notification. You control subagents as the operator does:
+    `subagent_status` lists them, `subagent_send` messages a running one, `subagent_background` moves
+    the one in the foreground into the background (when the operator asks), `subagent_stop` stops one.
+    `/-` from the operator stops a running subagent like a bash call.
 
   # Replaces pi-ask-user's own guidelines: the dialog is the exception to operator_questions.
   ask_user: >-
@@ -238,19 +242,22 @@ guidelines:
     with its own `await`, never in the same `Promise.all`.
 
   output_capture: >-
-    When running tests or any other command whose output may be needed for debugging, never pipe the
-    command's output directly into `grep` or another filtering command. Capture the complete output,
-    including stderr, to a file first, then inspect or search that file. This preserves the full output
-    if something goes wrong. Use random file name suffixes to avoid collisions.
+    The tools keep a command's whole output themselves: bash gives a `full_output_path` when it cuts
+    its output, a background task writes stdout and stderr together to its log. Never redirect a
+    command's output to a file, through `tee`, or into `grep` or another filter to keep or shorten it;
+    run the command as it is, then search what was kept (`task_output` with `grep`, `rg` or `read` on
+    the log).
 
   # Waits end when the work ends: no fixed sleeps that outlive the command they wait for.
   wait_on_completion: >-
-    Never wait with a fixed `sleep` guessed from expected duration (for example, `sleep 420; tail log`).
-    Run long commands in the foreground with the bash tool's `timeout`, so the call returns the moment
-    the command finishes. If a process must run in the background, wait for its completion, not for
-    time: `wait $PID`, `tail --pid=$PID -f /dev/null`, or a short polling loop on a concrete readiness
-    condition (exit of the process, a file, a port, a log line), always bounded by `timeout`. Use a bare
-    `sleep` only when time itself is the requirement (rate limits, deliberate backoff), and keep it short.
+    Run every command that may take longer than about 30 seconds — builds, test suites, installs,
+    deploys, servers, watchers — as a background task (`task_start`), never in bash: the operator
+    sees it run and can stop it, and you can go on meanwhile. Bash is for quick commands; never start
+    a process in the background from bash (`&`, `nohup`). Start what your very next step does not
+    need and end your turn: the task's end wakes you. When the next step needs its result, wait for
+    the task's end, not for time (`task_start` with `wait_for`, `task_wait`); the operator's message
+    ends a wait, the task goes on. Never wait with a fixed `sleep` guessed from expected duration; a
+    bare `sleep` only when time itself is the requirement (rate limits, deliberate backoff), and short.
 
   # Keeps filesystem searches scoped: a walk from `/` is slow, noisy and almost never needed.
   search_scope: >-

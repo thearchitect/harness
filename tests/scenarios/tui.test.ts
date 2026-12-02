@@ -438,10 +438,10 @@ export const scenario = defineScenario({
         assert.deepEqual(after.transcript, before.transcript, "the transcript stays");
         assert.deepEqual(after.strip.slice(0, 10), before.strip.slice(0, 10), "the other blocks stay");
 
-        // another item marked (Alt+↓: the newest task): its block shows it again; Alt+↑ back to the session
-        await tui.press("\x1b[1;3B");
+        // another item marked (Alt+Shift+↓: the newest task): its block shows it again; Alt+Shift+↑ back to the session
+        await tui.press("\x1b[1;4B");
         await tui.waitForText(() => strip().some((row) => /exit 3\s+3/.test(row)));
-        await tui.press("\x1b[1;3A");
+        await tui.press("\x1b[1;4A");
         await tui.waitForText(() => strip().some((row) => /^session\s/.test(row)) && tui.screen().selected === "session");
       },
     },

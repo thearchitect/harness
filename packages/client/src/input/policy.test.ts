@@ -56,7 +56,7 @@ test("a client's override moves an action to another key, with Ctrl and Alt; a b
   assert.deepEqual(keymap.route(CHAT, "alt+t"), { kind: "action", action: "tabs.new" });
   assert.deepEqual(keymap.route(CHAT, "ctrl+n"), { kind: "owner" }, "its old key is free");
   assert.equal(keymap.hint("tabs.new"), "Ctrl/Alt+T");
-  assert.equal(keymap.hint("tabs.moveUp"), "Ctrl/Alt+Shift+PgUp", "a default key with Shift");
+  assert.equal(keymap.hint("items.prev"), "Ctrl/Alt+Shift+↑", "a default key with Shift");
   assert.equal(keymap.keyOf("tabs.open"), "o", "Ctrl/Alt+Z is undo's");
   assert.equal(keymap.keyOf("model.select"), "l", "D is closing a tab's");
   assert.equal(keymap.keyOf("tools.expand"), "e", "a key without modifiers");
@@ -119,6 +119,6 @@ test("a browser names keys by their place: Ctrl+N in a Russian layout too; Shift
   assert.equal(key("Enter", "Enter", { ctrlKey: true }), "ctrl+enter");
   assert.equal(key("KeyA", "A", { shiftKey: true }), "a");
   assert.equal(key("PageDown", "PageDown", { metaKey: true }), "ctrl+pageDown");
-  assert.equal(key("PageUp", "PageUp", { altKey: true, shiftKey: true }), "alt+shift+pageUp", "as the TUI names it: the global key of moving a tab");
+  assert.equal(key("ArrowUp", "ArrowUp", { altKey: true, shiftKey: true }), "alt+shift+up", "as the TUI names it: the global key of the session's previous item");
   assert.equal(key("ShiftLeft", "Shift", { shiftKey: true }), undefined);
 });

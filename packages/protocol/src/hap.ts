@@ -25,6 +25,7 @@ export type HapRequest =
   | { type: "harness_interaction_response"; id: string; interactionId: string; answer: unknown }
   | { type: "harness_task_stop"; id: string; taskId: string }
   | { type: "harness_task_input"; id: string; taskId: string; data: string }
+  /** The output from `offset` (characters of the whole stream), at most `limit` characters; `next` continues it. */
   | { type: "harness_task_output"; id: string; taskId: string; offset: number; limit: number }
   | { type: "harness_subagent_send"; id: string; session: string; text: string }
   | { type: "harness_complete"; id: string; kind: "path" | "file"; prefix: string }
@@ -211,7 +212,6 @@ export type HapEvent =
   | { type: "harness_session"; session: SessionView }
   | { type: "harness_interaction_request"; request: InteractionRequest }
   | { type: "harness_interaction_closed"; interactionId: string; reason: InteractionCloseReason }
-  | { type: "harness_task_output"; taskId: string; offset: number; chunk: string }
   | { type: "harness_ui"; method: "notify"; message: string; level: "info" | "warning" | "error" }
   | { type: "harness_ui"; method: "status"; key: string; text?: string }
   | { type: "harness_ui"; method: "widget"; key: string; lines?: string[] }

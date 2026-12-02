@@ -94,6 +94,9 @@ export class HubChildren implements ChildAgents {
         off();
         await connection.request("agent_detach", { agent: agent.id }).catch(() => undefined);
       },
+      background: async () => {
+        await connection.request("agent_background", { agent: agent.id });
+      },
       close: async () => {
         off();
         await connection.request("agent_close", { agent: agent.id }).catch(() => undefined);

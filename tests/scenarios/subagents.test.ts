@@ -1,6 +1,8 @@
 // Subagents (plan 12.3, 12.10): the report reaches the caller as a handover
 // block; a PLAN profile cannot change the project; a BUILD profile's change asks the operator,
-// signed with the subagent's name; the operator steers a live subagent; a background subagent
+// signed with the subagent's name; the operator steers a live subagent; a subagent waited for goes
+// into the background on the operator's /background (the call returns, its end is a notification);
+// the operator's message ends the model's wait on a task (the task goes on); a background subagent
 // outlives its caller and reports when the session opens again; the implementer's model is the
 // session's choice (its profile's level where it names none), taken by a continued session too,
 // remembered for new sessions, the profile's again on request.
@@ -158,6 +160,53 @@ export const scenario = defineScenario({
         assert.match(result, /Operator → probe: focus on tests/);
         assert.match(result, /steered answer/);
         await assert.rejects(raw.api.call(main.id, { type: "harness_subagent_send", session: row?.session ?? "", text: "too late" }), /not running/);
+      },
+    },
+    {
+      name: "a subagent waited for goes into the background on /background: the call returns at once, its end wakes the caller",
+      async run({ stand, clients: { raw }, memo }) {
+        const main = memo.main as { id: string; model: AgentModel };
+        stand.script([
+          { toolCalls: [{ name: "subagent", args: { agent: "probe", instruction: "Work long.", background: false } }] },
+          { agent: "probe", text: "late report", until: "moved" },
+          { text: "it goes on" },
+          { text: "noted the late report" },
+        ]);
+        const before = subagentResult(main.model);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "delegate and wait", mode: "build" });
+        await until(main.model, () => main.model.state.subagents.some((row) => row.state === "running"));
+        await raw.api.call(main.id, { type: "harness_prompt", text: "/background", mode: "build" });
+        await until(main.model, () => subagentResult(main.model) !== before && /moved to the background/.test(subagentResult(main.model) ?? ""));
+        stand.open("moved");
+        await until(main.model, () => main.model.items.some((item) => item.kind === "message" && item.message.role === "custom" && JSON.stringify(item.message.content).includes("late report")));
+        await until(main.model, () => main.model.items.some((item) => item.kind === "message" && item.message.role === "assistant" && JSON.stringify(item.message.content).includes("noted the late report")));
+        // its agent moved into the background at the hub too; the next steps count their own
+        const moved = [...raw.client.agents.values()].filter((agent) => agent.parent === main.id && agent.subagent?.background === true);
+        assert.equal(moved.length, 1);
+        await raw.api.request("agent_close", { agent: moved[0]?.id ?? "" });
+      },
+    },
+    {
+      name: "the operator's message ends the model's wait on a task; the task goes on and its log is named",
+      async run({ stand, clients: { raw }, memo }) {
+        const main = memo.main as { id: string; model: AgentModel };
+        stand.script([
+          { toolCalls: [{ name: "task_start", args: { command: "sleep 600", name: "long one", notify: "none", wait_for: { timeout_s: 600 } } }] },
+          { text: "answered while it runs" },
+        ]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "run the long one", mode: "build" });
+        await until(main.model, () => main.model.state.tasks.some((task) => task.name === "long one" && task.state === "running"));
+        await raw.api.call(main.id, { type: "harness_prompt", text: "meanwhile, a question", mode: "build" });
+        await until(main.model, () => main.model.items.some((item) => item.kind === "message" && item.message.role === "assistant" && JSON.stringify(item.message.content).includes("answered while it runs")));
+        const result = main.model.items.findLast((item) => item.kind === "message" && item.message.role === "toolResult" && (item.message as { toolName?: string }).toolName === "task_start");
+        const text = JSON.stringify(result?.kind === "message" ? result.message.content : "");
+        assert.match(text, /Wait ended, the task goes on/);
+        assert.match(text, /the operator wrote/);
+        assert.match(text, /Log: /);
+        const task = main.model.state.tasks.find((candidate) => candidate.name === "long one");
+        assert.equal(task?.state, "running");
+        await raw.api.call(main.id, { type: "harness_task_stop", taskId: task?.id ?? "" });
+        await until(main.model, () => main.model.state.tasks.some((candidate) => candidate.name === "long one" && candidate.stoppedBy === "operator" && candidate.endedAt !== undefined));
       },
     },
     {

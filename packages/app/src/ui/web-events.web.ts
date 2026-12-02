@@ -2,7 +2,7 @@
 // the middle button, reordering by dragging. React Native Web passes none of these through, so the
 // row's DOM node gets the listeners itself.
 
-import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 export type RowEvents = {
   title?: string;
@@ -41,10 +41,12 @@ export function onReaderScroll(node: unknown, listener: () => void): () => void 
  * Esc hands the keyboard back to the message field. A field in the list (data-list-row) is a row
  * too: ↑/↓ leave it, every other key is its own.
  */
-export function useListKeys(ref: RefObject<unknown>, onEscape: () => void = focusMessage): void {
-  // the newest onEscape, read when the key comes: the listener stays the same across renders
+export function useListKeys(ref: RefObject<unknown>, onEscape: () => void = focusMessage, onMove?: (row: number, delta: -1 | 1) => void): void {
+  // the newest handlers, read when the key comes: the listener stays the same across renders
   const escape = useRef(onEscape);
   escape.current = onEscape;
+  const move = useRef(onMove);
+  move.current = onMove;
   // in the commit that draws the list: a key pressed as it appears is the list's
   useLayoutEffect(() => {
     const node = ref.current as HTMLElement | null;
@@ -59,6 +61,11 @@ export function useListKeys(ref: RefObject<unknown>, onEscape: () => void = focu
           return; // the focus is not on a row of this list
         } else if (field && event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Escape") {
           return; // typing, the cursor's moves, Enter: the field's own
+        } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && move.current !== undefined) {
+          // the row moves (a session among its hub's), the focus stays on it
+          event.preventDefault();
+          event.stopPropagation();
+          move.current(index, event.key === "ArrowDown" ? 1 : -1);
         } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
           event.stopPropagation();
@@ -113,6 +120,28 @@ export function useStepKeys(ref: RefObject<unknown>, onBack: () => void): void {
       return () => node.removeEventListener("keydown", keydown);
     }
   }, [ref]);
+}
+
+/** Whether the keyboard is in a part of the window (the strip: its rule shows it). */
+export function useFocusWithin(ref: RefObject<unknown>): boolean {
+  const [within, setWithin] = useState(false);
+  useLayoutEffect(() => {
+    const node = ref.current as HTMLElement | null;
+    if (node === null || typeof node.addEventListener !== "function") {
+      return undefined;
+    } else {
+      const update = (): void => setWithin(node.contains(document.activeElement));
+      // the focus has left once the event is over (focusout comes before the next element has it)
+      const left = (): void => void setTimeout(update, 0);
+      node.addEventListener("focusin", update);
+      node.addEventListener("focusout", left);
+      return () => {
+        node.removeEventListener("focusin", update);
+        node.removeEventListener("focusout", left);
+      };
+    }
+  }, [ref]);
+  return within;
 }
 
 /**

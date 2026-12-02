@@ -12,7 +12,8 @@
 import type { BeforeAgentStartEventResult, ExtensionAPI, ExtensionContext, ExtensionFactory, InputEventResult, NormalizedBuildSystemPromptOptions, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MAX_SUBAGENT_DEPTH, type HarnessState, type Lane, type RunMode, type SubagentLaunch, type Variant } from "#protocol/state.ts";
+import { MAX_SUBAGENT_DEPTH, type ChangedResource, type HarnessState, type Lane, type RunMode, type SubagentLaunch, type Variant } from "#protocol/state.ts";
+import { INSTRUCTIONS_MESSAGE_TYPE, instructionsMessage } from "./core/instructions.ts";
 import type { ExtensionHost } from "./host.ts";
 import { createAuthorizer, isScratchPath, scratchWorkspaceRoot, type Authorize } from "./core/authorize.ts";
 import { Interrupts } from "./core/interrupts.ts";
@@ -69,6 +70,10 @@ export type HarnessController = {
   mcSet(setting: MagicContextSetting): MagicContextView;
   /** "/-": stops the long calls in flight and steers the reason; returns how many calls stopped. */
   interrupt(reason: string): number;
+  /** The operator wrote during the run: the waits in flight end, so the model reads it at once. */
+  operatorWrote(): number;
+  /** What changed of what the session loaded (the agent watches it): shown above the editor until a reload. */
+  resourcesChanged(changed: ChangedResource[]): void;
   /** The operator's message to a live subagent of this session (C12). */
   steerSubagent(session: string, text: string): Promise<void>;
   /** The dependencies report: the bundle, Claude Code, the subagent profiles, bundled versions. */
@@ -289,6 +294,15 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       const stopped = interrupts.interruptAll(reason);
       steer(reason);
       return stopped;
+    },
+
+    operatorWrote() {
+      return interrupts.endWaits("the operator wrote: answer them; the task goes on, its end will be told");
+    },
+
+    resourcesChanged(changed) {
+      // a reload makes the list empty: nothing is pending any more
+      store.update(changed.length === 0 ? { changed, reloadPending: false } : { changed });
     },
 
     async steerSubagent(session, text) {
@@ -653,10 +667,41 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     pi.registerCommand("reload", {
       description: "Reload this session's extensions, skills, prompts, context files and settings",
       handler: async (_args, ctx) => {
+        if (!ctx.isIdle()) {
+          // during a run: the changed instructions reach the model at its next step, the rest after the run
+          const instructions = store.current.changed.filter((resource) => resource.kind === "instructions");
+          if (instructions.length > 0) {
+            pi.sendMessage(
+              { customType: INSTRUCTIONS_MESSAGE_TYPE, content: instructionsMessage(instructions), display: true, details: { paths: instructions.map((resource) => resource.path) } },
+              { deliverAs: "steer" },
+            );
+          } else {
+            // nothing the model reads now: the rest waits for the run's end
+          }
+          store.update({ reloadPending: true });
+        } else {
+          // idle: at once
+        }
         // after the run: a session reloads only when idle
         await ctx.waitForIdle();
         // the end of this handler: what follows runs on the new extensions (the host tells the outcome)
         await ctx.reload();
+      },
+    });
+
+    pi.registerCommand("background", {
+      description: "Move the subagent running in the foreground (or the session named) into the background",
+      handler: async (args, ctx) => {
+        if (subagents === undefined) {
+          ctx.ui.notify("no subagents in this session", "warning");
+        } else {
+          try {
+            const session = await subagents.toBackground(args.trim() !== "" ? args.trim() : undefined);
+            ctx.ui.notify(`subagent ${session} moved to the background: its result arrives as a notification`, "info");
+          } catch (error) {
+            ctx.ui.notify(error instanceof Error ? error.message : String(error), "warning");
+          }
+        }
       },
     });
 

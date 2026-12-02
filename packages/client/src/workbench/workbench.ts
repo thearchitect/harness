@@ -21,6 +21,8 @@ import { HubDialog } from "./hub-dialog.ts";
 import type { TerminalModel } from "../model/terminal-model.ts";
 import { Prefetch, PREFETCH_RECHECK_MS, prefetchMode, type PrefetchTarget } from "../model/prefetch.ts";
 import { NewSession } from "./new-session.ts";
+import { taskHeading, type TaskHeading } from "./task-view.ts";
+import { taskLabel } from "#protocol/tasks.ts";
 import { findMatches, matcherOf, startingMatch, type Matcher, type Matches } from "./search.ts";
 import type { ScrollAnchor } from "./view-state.ts";
 import { DEFAULT_VIEW, latestIntros, type TabView, type ViewStateStore, type WindowState } from "./view-state.ts";
@@ -34,6 +36,8 @@ export const LEFT_STRIP_MIN = 72;
 export const NOTICE_MS = 15_000;
 /** How often an open task view refreshes its output. */
 export const TASK_OUTPUT_MS = 700;
+/** The characters of a task's output a client keeps (the log has all of it). */
+const TASK_OUTPUT_KEPT = 256 * 1024;
 
 export type PickerItem = { value: string; label: string; description?: string };
 
@@ -152,12 +156,25 @@ export function subagentHeading(main: Extract<MainZone, { kind: "subagent" }>): 
     .join(" · ");
 }
 
+/** What changed of what the session loaded, in one line: until a reload, or while one waits for the run's end. */
+export function changedLine(state: HarnessState, hint: string): string | undefined {
+  const names = state.changed.map((resource) => resource.path).join(", ");
+  if (state.changed.length === 0) {
+    return undefined;
+  } else if (state.reloadPending) {
+    return `⚠ changed: ${names} · the instructions went to the model, the rest reloads when the run ends`;
+  } else {
+    return `⚠ changed: ${names} · ${hint} reload`;
+  }
+}
+
 /** A subagent: its row in the session's state and its transcript (its agent's). */
 export type MainZone =
   | { kind: "transcript" }
   /** Choosing where a new session starts (Ctrl/Alt+N, + new). */
   | { kind: "newSession"; choice: NewSession }
-  | { kind: "task"; taskId: string; task: TaskInfo | undefined; output: string }
+  /** A background task: its heading (undefined: the task is gone) above its output. */
+  | { kind: "task"; taskId: string; task: TaskInfo | undefined; heading: TaskHeading | undefined; output: string }
   | {
       kind: "subagent";
       id: string;
@@ -201,7 +218,15 @@ export type Zones = {
    * spinner the UI turns), the window's own lines (fresh notices, a session starting or unavailable,
    * sessions waiting), the extensions' widgets next to the field.
    */
-  aboveEditor: { queue: { kind: "steer" | "next"; text: string }[]; queueHint: string; running: string | undefined; status: StatusLine[]; widgets: string[] };
+  aboveEditor: {
+    queue: { kind: "steer" | "next"; text: string }[];
+    queueHint: string;
+    running: string | undefined;
+    /** What changed of what the session loaded, until it reloads (a press reloads it). */
+    changed: string | undefined;
+    status: StatusLine[];
+    widgets: string[];
+  };
   editor: EditorZone;
   /** Under the field: the session's gate line and its place, model and cost (the footer), then the extensions' statuses. */
   /** `account`: `user@host` the session's hub (and its agents) run as. */
@@ -534,7 +559,8 @@ export class Workbench {
   /** Tasks seen per session: the last task end the user has looked at. */
   private readonly tasksSeen = new Map<string, number>();
   private notice: { level: "info" | "warning" | "error"; message: string; at: number } | undefined;
-  private readonly taskOutputs = new Map<string, string>();
+  /** The output of the tasks shown: the text kept (its last TASK_OUTPUT_KEPT characters) and where the next read starts. */
+  private readonly taskOutputs = new Map<string, { text: string; next: number }>();
   private taskTimer: unknown;
   private taskShown: string | undefined;
 
@@ -876,6 +902,7 @@ export class Workbench {
           queue: [...(queue?.steering ?? []).map((text) => ({ kind: "steer" as const, text })), ...(queue?.followUp ?? []).map((text) => ({ kind: "next" as const, text }))],
           queueHint: `${this.keymap().hint("queue.edit")} edit`,
           running: agent?.running === true ? runningLabel(agent.state.mode) : undefined,
+          changed: agent !== undefined ? changedLine(agent.state, this.keymap().hint("resources.reload")) : undefined,
           status: this.statusLines(this.tabs(), tab, agent),
           widgets: Object.values(agent?.widgets ?? {}).flat(),
         },
@@ -1168,7 +1195,7 @@ export class Workbench {
         const transcript = child !== undefined ? this.client.full.get(agentKey(tab.hub, child.id)) : undefined;
         return { kind: "subagent", id: selected, subagent, agent: transcript };
       } else {
-        return { kind: "task", taskId: selected, task, output: this.taskOutputs.get(selected) ?? "" };
+        return { kind: "task", taskId: selected, task, heading: task !== undefined ? taskHeading(task, this.clock.now(), this.keymap().hint("items.prev")) : undefined, output: this.taskOutputs.get(selected)?.text ?? "" };
       }
     }
   }
@@ -1257,15 +1284,19 @@ export class Workbench {
       return;
     } else {
       try {
-        const output = await this.client.connection(tab.hub).call<{ text: string }>(tab.agent.id, { type: "harness_task_output", taskId, offset: 0, limit: 256 * 1024 });
-        if (this.taskOutputs.get(taskId) !== output.text) {
-          this.taskOutputs.set(taskId, output.text);
+        // only what came since the last read: the cost of a long task's output does not grow
+        const known = this.taskOutputs.get(taskId) ?? { text: "", next: 0 };
+        const output = await this.client.connection(tab.hub).call<{ text: string; offset: number; next: number }>(tab.agent.id, { type: "harness_task_output", taskId, offset: known.next, limit: TASK_OUTPUT_KEPT });
+        if (output.text !== "" || output.offset !== known.next) {
+          // an offset past ours: what lay between is no longer kept, the text starts again there
+          const text = (output.offset === known.next ? known.text : "") + output.text;
+          this.taskOutputs.set(taskId, { text: text.length > TASK_OUTPUT_KEPT ? text.slice(text.length - TASK_OUTPUT_KEPT) : text, next: output.next });
           this.client.changed();
         } else {
-          // unchanged
+          // nothing new
         }
       } catch (error) {
-        this.taskOutputs.set(taskId, error instanceof Error ? error.message : String(error));
+        this.taskOutputs.set(taskId, { text: error instanceof Error ? error.message : String(error), next: 0 });
       }
       if (this.taskShown === taskId) {
         this.taskTimer = this.clock.setTimeout(() => void this.pollTask(taskId), TASK_OUTPUT_MS);
@@ -1961,18 +1992,6 @@ export class Workbench {
             }
             break;
           }
-          case "tabs.moveDown":
-          case "tabs.moveUp": {
-            const tabs = this.hubTabs();
-            const at = tabs.findIndex((candidate) => tab !== undefined && sameTab(candidate, tab));
-            const neighbour = at >= 0 ? tabs[at + (action === "tabs.moveDown" ? 1 : -1)] : undefined;
-            if (tab !== undefined && neighbour !== undefined && !tab.draft && !neighbour.draft) {
-              await this.moveTab(tab.index, neighbour.index);
-            } else {
-              // no session, at the edge, or a window's own session (not among the hub's tabs yet)
-            }
-            break;
-          }
           case "tabs.new": {
             const hub = this.hub();
             if (hub === undefined || !this.client.connections.has(hub)) {
@@ -1998,6 +2017,10 @@ export class Workbench {
             } else {
               // no session
             }
+            break;
+          case "resources.reload":
+            // the session's /reload: at once when idle; during a run the instructions go to the model now, the rest after it
+            await call({ type: "harness_prompt", text: "/reload", mode: tab?.mode ?? "build" });
             break;
           case "queue.edit":
             if ((await this.editQueue(tab)) === 0) {
@@ -2457,7 +2480,7 @@ export class Workbench {
     const tasks: Item[] = newestFirst(state?.tasks ?? []).map((task) => ({
       kind: "task",
       id: task.id,
-      label: task.command,
+      label: taskLabel(task),
       detail: task.endedAt !== undefined ? (task.exitCode !== undefined ? String(task.exitCode) : task.state) : duration(now - task.startedAt),
       glyph: taskGlyph(task, seen),
       depth: 0,
@@ -2896,6 +2919,18 @@ export class Workbench {
   private nodeTabIndexBefore(closed: Tab, left: Tab[]): number {
     const before = this.tabs().filter((tab) => tab.hub === closed.hub && tab.index < closed.index).length;
     return Math.max(0, Math.min(before, left.length - 1));
+  }
+
+  /** Moves a session one place up or down among its hub's (the strip's Shift+↑/↓). */
+  async moveTabBy(tab: Tab, delta: -1 | 1): Promise<void> {
+    const tabs = this.hubTabs();
+    const at = tabs.findIndex((candidate) => sameTab(candidate, tab));
+    const neighbour = at >= 0 ? tabs[at + delta] : undefined;
+    if (neighbour !== undefined && !tab.draft && !neighbour.draft) {
+      await this.moveTab(tab.index, neighbour.index);
+    } else {
+      // at the edge, or a window's own session (not among the hub's tabs yet)
+    }
   }
 
   /** Moves a tab (indexes among all tabs) to another place among its hub's. */

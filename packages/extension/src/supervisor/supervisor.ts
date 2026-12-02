@@ -9,7 +9,7 @@ import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, readFileSync, type WriteStream } from "node:fs";
 import { dirname } from "node:path";
 import { systemClock, type Clock } from "#protocol/clock.ts";
-import type { NotifyPolicy, TaskInfo, TaskState } from "#protocol/state.ts";
+import type { NotifyPolicy, TaskInfo, TaskState, TaskStopper } from "#protocol/state.ts";
 
 export type Spawner = (command: string, options: { cwd: string; env: Record<string, string | undefined> }) => ChildProcess;
 
@@ -53,6 +53,9 @@ type Task = {
   /** Characters dropped from the front of `tail`. */
   tailStart: number;
   partialLine: string;
+  /** Newlines in the output so far, and whether it ends with one (its lines: outputLines). */
+  newlines: number;
+  endsWithNewline: boolean;
   watchers: Watcher[];
   listeners: Set<() => void>;
   killTimer?: unknown;
@@ -114,11 +117,14 @@ export class Supervisor {
     const task: Task = {
       info: {
         id,
-        command: options.name !== undefined && options.name !== "" ? `${options.name}: ${options.command}` : options.command,
+        ...(options.name !== undefined && options.name.trim() !== "" ? { name: options.name.trim() } : {}),
+        command: options.command,
         cwd: options.cwd,
         state: "running",
         startedAt: this.clock.now(),
         outputBytes: 0,
+        outputLines: 0,
+        logPath: options.logPath,
         notify: options.notify,
       },
       process: child,
@@ -127,6 +133,8 @@ export class Supervisor {
       tail: "",
       tailStart: 0,
       partialLine: "",
+      newlines: 0,
+      endsWithNewline: true,
       watchers: (options.watch ?? []).map((pattern) => ({ pattern, once: true })),
       listeners: new Set(),
     };
@@ -141,7 +149,7 @@ export class Supervisor {
     });
     child.on("close", (code, signal) => {
       const state: TaskState = task.info.state === "stopped" ? "stopped" : code === 0 ? "exited" : "failed";
-      this.finish(task, state, code ?? (signal !== null ? 128 : undefined));
+      this.finish(task, state, code ?? undefined, signal ?? undefined);
     });
     this.changed();
     return task.info;
@@ -150,7 +158,11 @@ export class Supervisor {
   private receive(task: Task, chunk: Buffer): void {
     const text = chunk.toString("utf8");
     task.log.write(chunk);
-    task.info = { ...task.info, outputBytes: task.info.outputBytes + chunk.length };
+    // lines: the newlines, and a last line not ended yet
+    task.newlines += text.split("\n").length - 1;
+    task.endsWithNewline = text.length > 0 ? text.endsWith("\n") : task.endsWithNewline;
+    const bytes = task.info.outputBytes + chunk.length;
+    task.info = { ...task.info, outputBytes: bytes, outputLines: task.newlines + (bytes > 0 && !task.endsWithNewline ? 1 : 0) };
     task.tail += text;
     if (task.tail.length > TAIL_BYTES) {
       const drop = task.tail.length - TAIL_BYTES;
@@ -181,7 +193,7 @@ export class Supervisor {
     }
   }
 
-  private finish(task: Task, state: TaskState, exitCode: number | undefined): void {
+  private finish(task: Task, state: TaskState, exitCode: number | undefined, signal?: string): void {
     if (task.info.endedAt !== undefined) {
       return; // "error" and "close" can both arrive
     } else {
@@ -190,7 +202,7 @@ export class Supervisor {
       } else {
         // the task ended by itself
       }
-      task.info = { ...task.info, state, exitCode, endedAt: this.clock.now() };
+      task.info = { ...task.info, state, ...(exitCode !== undefined ? { exitCode } : {}), ...(signal !== undefined ? { signal } : {}), endedAt: this.clock.now() };
       // the exit is told once its log is whole on disk (closed, also when it could not be written):
       // whoever reads the log after the exit has all of it, and nothing of the task writes after
       task.log.once("close", () => {
@@ -216,19 +228,23 @@ export class Supervisor {
     this.publish(this.list());
   }
 
-  /** The output kept in memory: from a character offset (of the whole stream), or the last lines, optionally filtered. */
-  output(id: string, query: { offset?: number; tailLines?: number; grep?: RegExp }): { text: string; offset: number; next: number; dropped: boolean } {
+  /**
+   * The output kept in memory: from a character offset (of the whole stream), at most `limit`
+   * characters (`next` continues after what came), or the last lines; optionally filtered.
+   */
+  output(id: string, query: { offset?: number; limit?: number; tailLines?: number; grep?: RegExp }): { text: string; offset: number; next: number; dropped: boolean } {
     const task = this.require(id);
-    const next = task.tailStart + task.tail.length;
+    const end = task.tailStart + task.tail.length;
     if (query.offset !== undefined) {
       const from = Math.max(query.offset, task.tailStart);
-      const text = task.tail.slice(from - task.tailStart);
-      return { text: filterLines(text, query.grep), offset: from, next, dropped: query.offset < task.tailStart };
+      const to = query.limit !== undefined ? Math.min(end, from + query.limit) : end;
+      const text = task.tail.slice(from - task.tailStart, to - task.tailStart);
+      return { text: filterLines(text, query.grep), offset: from, next: Math.max(from, to), dropped: query.offset < task.tailStart };
     } else {
       const lines = task.tail.split("\n");
       const selected = query.grep !== undefined ? lines.filter((line) => query.grep?.test(line)) : lines;
       const shown = query.tailLines !== undefined ? selected.slice(-query.tailLines) : selected;
-      return { text: shown.join("\n"), offset: task.tailStart, next, dropped: task.tailStart > 0 };
+      return { text: shown.join("\n"), offset: task.tailStart, next: end, dropped: task.tailStart > 0 };
     }
   }
 
@@ -288,13 +304,19 @@ export class Supervisor {
     }
   }
 
+  /** The whole output kept in memory, when the task wrote no more than that (else undefined). */
+  wholeOutput(id: string): string | undefined {
+    const task = this.require(id);
+    return task.tailStart === 0 ? task.tail : undefined;
+  }
+
   /** Stops the task's process group: the signal, then SIGKILL after the grace period. */
-  stop(id: string, signal: NodeJS.Signals = "SIGTERM"): TaskInfo {
+  stop(id: string, by: TaskStopper, signal: NodeJS.Signals = "SIGTERM"): TaskInfo {
     const task = this.require(id);
     if (task.info.endedAt !== undefined) {
       return task.info;
     } else {
-      task.info = { ...task.info, state: "stopped" };
+      task.info = { ...task.info, state: "stopped", stoppedBy: by };
       killGroup(task.process, signal);
       task.killTimer = this.clock.setTimeout(() => killGroup(task.process, "SIGKILL"), STOP_GRACE_MS);
       this.changed();
@@ -315,7 +337,7 @@ export class Supervisor {
                 // output while stopping
               }
             });
-            this.stop(task.info.id);
+            this.stop(task.info.id, "session");
           }),
       ),
     );

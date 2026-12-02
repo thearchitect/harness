@@ -50,6 +50,8 @@ type State = {
   shows: string;
   /** What fills in after `shows` appears, waited for in each client before its screens are taken. */
   ready?: { tui: (cells: Cell[][]) => boolean; web: (page: Page) => Promise<unknown> };
+  /** Its action again at each window size, before `ready` (a resize takes the keyboard away: a phone's strip comes over the screen). */
+  again?: true;
   then?: { type: string; shows: string; web: string | undefined };
   leave: "escape" | GlobalActionId | undefined;
 };
@@ -57,6 +59,15 @@ type State = {
 const STATES: State[] = [
   { name: "answer", shows: "all done here", leave: undefined },
   { name: "new-session", action: "tabs.new", shows: "folder", leave: "escape" },
+  // the keyboard in the strip: its rule in the accent color, marked in its middle
+  {
+    name: "strip",
+    action: "strip.tabs",
+    shows: "project",
+    ready: { tui: (cells) => cells.some((row) => row.some((cell) => cell.chars === "←")), web: (page) => page.getByLabel("strip in focus").waitFor() },
+    again: true,
+    leave: "escape",
+  },
   // the list in the editor's place, its title drawn (`scripted` alone is in the footer already)
   { name: "models", action: "model.select", shows: "scripted", ready: { tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("── Model ──")), web: (page) => page.getByText("Model", { exact: true }).waitFor() }, leave: "escape" },
   // its magic context rows wait disabled until the agent tells them: drawn as the enabled `simple` then
@@ -82,6 +93,23 @@ const STATES: State[] = [
     },
     shows: "reviewed the builder's work",
     leave: undefined,
+  },
+  // a background task's screen: its heading stays (name, state, its facts, the command whole), its output under it
+  {
+    name: "task",
+    async setup(tui, home) {
+      home.script([
+        { toolCalls: [{ name: "task_start", args: { name: "build", notify: "none", command: "printf 'compiled 3 files\\nall checks pass\\n' && \\\n  echo 'a second line of the command'" } }] },
+        { text: "started the build" },
+      ]);
+      await tui.type("run the build");
+      await tui.submit();
+      await tui.waitForText((text) => text.includes("started the build"));
+    },
+    action: "items.next",
+    shows: "When it ends",
+    ready: { tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("a second line of the command")), web: (page) => page.getByText("a second line of the command").first().waitFor() },
+    leave: "items.prev",
   },
 ];
 
@@ -252,6 +280,12 @@ describe("the product's screens", { skip }, () => {
           await web.page.setViewportSize({ width: size.width, height: size.height });
           // the page laid out at its new size: two frames drawn
           await web.page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+          if (state.again === true && state.action !== undefined) {
+            await web.key(`alt+${GLOBAL_ACTIONS[state.action].key}`);
+            await state.ready?.web(web.page);
+          } else {
+            // the state stays at every size
+          }
           await book.web(`${state.name}.${size.name}`, web.page);
         }
         await web.page.setViewportSize({ width: 1280, height: 800 });

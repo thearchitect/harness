@@ -44,6 +44,8 @@ function signature(item: TranscriptItem): string {
     case "branch":
     case "local":
       return item.kind;
+    case "notice":
+      return `${lane}notice:${item.text}`;
     default:
       throw new Error(`unknown item: ${JSON.stringify(item satisfies never)}`);
   }

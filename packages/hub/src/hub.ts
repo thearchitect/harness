@@ -447,6 +447,18 @@ export class Hub {
         this.reportClients(entry);
         return {} as HubOps[K]["result"];
       }
+      case "agent_background": {
+        const { agent } = args as HubOps["agent_background"]["args"];
+        const entry = this.requireAgent(agent);
+        if (entry.info.subagent === undefined) {
+          throw new HarnessError("invalid_record", `agent ${agent} is no subagent`);
+        } else {
+          entry.info = { ...entry.info, subagent: { ...entry.info.subagent, background: true } };
+          this.telemetry.log({ event: "agent_background", agent });
+          this.broadcast({ ev: "agents", agents: this.agentList() });
+          return {} as HubOps[K]["result"];
+        }
+      }
       case "agent_close": {
         const { agent } = args as HubOps["agent_close"]["args"];
         await this.requireAgent(agent).link.stop();

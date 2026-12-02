@@ -72,7 +72,8 @@ describe("what the bundle sends to models", { skip }, () => {
     writeFileSync(join(stand.project, "AGENTS.md"), "Project rule: run the local checks.\n");
     stand.script([
       { toolCalls: [{ name: "codemode", args: { code: 'const r = await tools.mcp__probe__echo({ text: "hi" }); text(r.content[0].text);' } }] },
-      { toolCalls: [{ name: "subagent", args: { agent: "builder", instruction: "Do it." } }] },
+      // waited for: its result comes back in the call
+      { toolCalls: [{ name: "subagent", args: { agent: "builder", instruction: "Do it.", background: false } }] },
       { text: "done" },
     ]);
     stand.claude([{ toolCalls: [{ name: "bash", args: { command: "echo from claude" } }] }, { text: "built" }]);

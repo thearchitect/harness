@@ -1,0 +1,140 @@
+// What changed of what the session loaded (pi reads them when a session starts and at /reload, never
+// in between): the instruction files (AGENTS.md, CLAUDE.md along the directories up from the cwd, and
+// the agent directory's), the skills, prompt templates and extensions it loaded, the settings. The
+// operator sees the list above the editor until a reload; a reload during a run sends the changed
+// instructions to the model at once and reloads the rest when the run ends (extension/index.ts).
+//
+// A file counts as changed when its content differs from what it was when loaded (its absence a
+// content too: an AGENTS.md that appears or goes counts); a write that leaves it as it was does not.
+
+import type { AgentSession } from "@earendil-works/pi-coding-agent";
+import { existsSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
+import { basename, dirname, join, relative } from "node:path";
+import type { ChangedResource, ResourceKind } from "#protocol/state.ts";
+
+/** The names pi reads as a directory's instructions (its resource loader's candidates). */
+const INSTRUCTION_NAMES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
+
+type Watched = { kind: ResourceKind; content: string | undefined };
+
+function contentOf(path: string): string | undefined {
+  try {
+    return existsSync(path) && statSync(path).isFile() ? readFileSync(path, "utf8") : undefined;
+  } catch {
+    return undefined; // unreadable: as if absent
+  }
+}
+
+export class ResourceWatch {
+  private readonly onChange: (changed: ChangedResource[]) => void;
+  private watched = new Map<string, Watched>();
+  private watchers: FSWatcher[] = [];
+  private changed: ChangedResource[] = [];
+  private cwd = "";
+
+  constructor(onChange: (changed: ChangedResource[]) => void) {
+    this.onChange = onChange;
+  }
+
+  /** What the session has loaded now: watched from here, nothing changed yet. */
+  reset(session: AgentSession, agentDir: string): void {
+    this.close();
+    this.cwd = session.sessionManager.getCwd();
+    const loader = session.resourceLoader;
+    const watched = new Map<string, Watched>();
+    const add = (path: string, kind: ResourceKind): void => {
+      watched.set(path, { kind, content: contentOf(path) });
+    };
+    // every directory whose instructions pi reads: up from the cwd, and the agent directory
+    const directories: string[] = [agentDir];
+    for (let dir = this.cwd; ; dir = dirname(dir)) {
+      directories.push(dir);
+      if (dirname(dir) === dir) {
+        break;
+      } else {
+        // its parent next
+      }
+    }
+    for (const dir of directories) {
+      for (const name of INSTRUCTION_NAMES) {
+        add(join(dir, name), "instructions");
+      }
+    }
+    for (const skill of loader.getSkills().skills) {
+      add(skill.filePath, "skill");
+    }
+    for (const prompt of loader.getPrompts().prompts) {
+      add(prompt.filePath, "prompt");
+    }
+    for (const extension of loader.getExtensions().extensions) {
+      if (contentOf(extension.resolvedPath) !== undefined) {
+        add(extension.resolvedPath, "extension");
+      } else {
+        // a built-in one, or a directory's: nothing of it to read as one file
+      }
+    }
+    add(join(agentDir, "settings.json"), "settings");
+    add(join(this.cwd, ".harness", "settings.json"), "settings");
+    this.watched = watched;
+    this.changed = [];
+    this.onChange([]);
+
+    // a directory's watch tells changes of its files (a file replaced by a rename too)
+    const byDirectory = new Map<string, string[]>();
+    for (const path of watched.keys()) {
+      byDirectory.set(dirname(path), [...(byDirectory.get(dirname(path)) ?? []), path]);
+    }
+    for (const [dir, paths] of byDirectory) {
+      if (existsSync(dir)) {
+        try {
+          this.watchers.push(
+            watch(dir, (_event, name) => {
+              // a system may not name the file (macOS coalesces): every watched file of the directory is read again
+              const touched = name !== null ? paths.filter((path) => basename(path) === name) : paths;
+              this.check(touched.length > 0 ? touched : name === null ? paths : []);
+            }),
+          );
+        } catch {
+          // a directory that cannot be watched (permissions): its changes go unseen until a reload
+        }
+      } else {
+        // no such directory: nothing in it to change
+      }
+    }
+  }
+
+  /** The files' contents against what was loaded: the list of changed ones, told when it differs. */
+  private check(paths: string[]): void {
+    let changed = this.changed;
+    for (const path of paths) {
+      const watched = this.watched.get(path);
+      if (watched !== undefined) {
+        const differs = contentOf(path) !== watched.content;
+        const shown = path.startsWith(`${this.cwd}/`) ? relative(this.cwd, path) : path;
+        const listed = changed.some((resource) => resource.path === shown);
+        if (differs && !listed) {
+          changed = [...changed, { path: shown, absolute: path, kind: watched.kind }];
+        } else if (!differs && listed) {
+          changed = changed.filter((resource) => resource.path !== shown);
+        } else {
+          // as it was told
+        }
+      } else {
+        // not one of the session's
+      }
+    }
+    if (changed !== this.changed) {
+      this.changed = changed;
+      this.onChange(changed);
+    } else {
+      // nothing new
+    }
+  }
+
+  close(): void {
+    for (const watcher of this.watchers) {
+      watcher.close();
+    }
+    this.watchers = [];
+  }
+}

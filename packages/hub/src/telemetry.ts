@@ -22,6 +22,8 @@ export type TelemetryEvent =
   /** An agent that started a session not its own, or one locked by another agent: stopped. */
   | { event: "agent_refused"; agent: string; session: string; error: string }
   | { event: "agent_unload"; agent: string }
+  /** A subagent's agent moved into the background: it outlives its caller. */
+  | { event: "agent_background"; agent: string }
   | { event: "terminal_started"; session: string; cwd: string; pid: number }
   | { event: "prompt_editor_opened"; session: string; command: string }
   | { event: "prompt_editor_closed"; session: string; code: number }

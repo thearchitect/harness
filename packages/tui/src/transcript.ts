@@ -629,6 +629,12 @@ export class TranscriptView implements Component {
           );
           break;
         }
+        case "notice": {
+          // what a request cost or lost: one line, as pi shows it
+          const [, pad] = this.md();
+          out.push(new Spacer(1), new Text(this.theme().fg(item.level === "warning" ? "warning" : "dim", item.text), pad, 0));
+          break;
+        }
         default:
           throw new Error(`unknown transcript item: ${JSON.stringify(item satisfies never)}`);
       }

@@ -234,7 +234,7 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "tabs: a second one, reordered by dragging and by Alt+Shift+PgUp/PgDn (every client sees it), closed from the context menu",
+      name: "tabs: a second one, reordered by dragging and by Shift+↑/↓ in the strip (every client sees it), closed from the context menu",
       async run({ stand, clients: { web, tui } }) {
         const before = (await web.screen()).tabs.length;
         mkdirSync(join(stand.project, "sub"), { recursive: true });
@@ -277,14 +277,23 @@ export const scenario = defineScenario({
         await tui.settle();
         assert.equal(tui.screen().tabs[0]?.title, titles.at(-1), "the order is the user's: the TUI has it too");
 
-        // the active one (the session in sub) moves by keys: down a place, then back to the first
+        // the active one (the session in sub) moves by keys in the strip: down a place, then back to the first
         assert.equal(moved.tabs[moved.active]?.title, titles.at(-1));
-        await web.page.keyboard.press("Alt+Shift+PageDown");
+        await web.page.keyboard.press("Alt+KeyS");
+        await web.page.getByLabel("strip in focus").waitFor();
+        await web.page.keyboard.press("Shift+ArrowDown");
         await web.waitForScreen((screen) => screen.tabs[1]?.title === titles.at(-1));
         await tui.settle();
         assert.equal(tui.screen().tabs[1]?.title, titles.at(-1), "moved by keys for every client");
-        await web.page.keyboard.press("Alt+Shift+PageUp");
+        await web.page.keyboard.press("Shift+ArrowUp");
         await web.waitForScreen((screen) => screen.tabs[0]?.title === titles.at(-1));
+        // Esc: the keyboard back to the message, the strip unmarked
+        await web.page.keyboard.press("Escape");
+        await web.page.getByLabel("strip in focus").waitFor({ state: "detached" });
+        // a click on a row opens it and never leaves the keyboard in the strip
+        await rows.nth(1).click();
+        await web.waitForScreen((screen) => screen.active === 1);
+        assert.equal(await web.page.getByLabel("strip in focus").count(), 0, "the mouse never brings the keyboard into the strip");
 
         await rows.nth(0).click({ button: "right" });
         const menu = web.page.getByRole("menu");

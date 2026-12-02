@@ -25,7 +25,7 @@ import { INTERACTIONS, ITEMS, HUBS, TABS } from "../fixtures/fixtures.ts";
 import { reportsRoot } from "../report/report.ts";
 
 /** The strips are only drawn here. */
-const STRIP_INERT: StripActions = { open: () => undefined, close: () => undefined, leave: () => undefined };
+const STRIP_INERT: StripActions = { open: () => undefined, close: () => undefined, move: () => undefined, leave: () => undefined };
 
 type Exhibit = { name: string; width: number; component(tui: TUI): Component };
 

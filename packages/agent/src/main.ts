@@ -124,7 +124,7 @@ async function main(): Promise<void> {
     extensions: bundle.extensionPaths.length,
   });
 
-  server = new HapServer({ runtime, controller, hub, harnessVersion: bundle.version, output: write, onNodeFrame: (frame) => children.receive(frame), log });
+  server = new HapServer({ runtime, controller, hub, harnessVersion: bundle.version, output: write, onNodeFrame: (frame) => children.receive(frame), log, agentDir: layout.agent });
   await server.start();
   for (const event of pending.splice(0)) {
     server.emit(event);

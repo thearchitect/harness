@@ -20,7 +20,7 @@ tools:
     - lsp_workspace
     - web_search
     - web_fetch
-background: false
+background: true
 notify: wake
 subagents: []
 ---

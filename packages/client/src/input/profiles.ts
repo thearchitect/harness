@@ -27,13 +27,12 @@ export const PROFILES: Profile[] = [
   },
   {
     name: "TUI in macOS Terminal.app (Option prints characters)",
-    lost: (key) => isAlt(key) || key === "ctrl+enter" || /^ctrl\+\d$/.test(key) || /^ctrl\+(shift\+)?page(Up|Down)$/.test(key) || key === "ctrl+up" || key === "ctrl+down",
+    // and macOS's own Ctrl+arrows (Mission Control, Spaces)
+    lost: (key) => isAlt(key) || key === "ctrl+enter" || /^ctrl\+\d$/.test(key) || /^ctrl\+(shift\+)?(up|down|left|right)$/.test(key),
     elsewhere: {
       "editor.submit": "Option as Meta in Terminal's settings (Profiles → Keyboard)",
       "tabs.next": "the strip (Ctrl+S, then ↑↓ Enter) and Ctrl+1…9",
       "tabs.prev": "the strip (Ctrl+S, then ↑↓ Enter) and Ctrl+1…9",
-      "tabs.moveDown": "dragging in the web app (the order is the hub's)",
-      "tabs.moveUp": "dragging in the web app (the order is the hub's)",
       "items.next": "the strip (Ctrl+S)",
       "items.prev": "the strip (Ctrl+S)",
       "tabs.goto.1": "the strip (Ctrl+S)",

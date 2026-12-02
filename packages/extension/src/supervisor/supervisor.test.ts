@@ -73,9 +73,11 @@ describe("the supervisor", () => {
     assert.equal(outcome.kind === "pattern" && outcome.line, "ready on 8080");
     await new Promise((resolve) => setTimeout(resolve, 100));
     assert.deepEqual(events.filter((event) => event.kind === "pattern").length, 1);
-    supervisor.stop(task.id);
+    supervisor.stop(task.id, "operator");
     const stopped = await supervisor.wait(task.id, { exit: true, timeoutMs: 10_000 });
     assert.equal(stopped.task.state, "stopped");
+    assert.equal(stopped.task.stoppedBy, "operator");
+    assert.equal(stopped.task.signal, "SIGTERM");
   });
 
   test("stop ends the whole process group, children included", async () => {
@@ -85,7 +87,7 @@ describe("the supervisor", () => {
     assert.equal(started.kind, "pattern");
     const child = Number(started.kind === "pattern" ? started.line : "");
     assert.ok(child > 1);
-    supervisor.stop(task.id);
+    supervisor.stop(task.id, "model");
     await supervisor.wait(task.id, { exit: true, timeoutMs: 10_000 });
     // the orphaned child is reaped by init a moment after the group signal
     const alive = (): boolean => {
@@ -123,8 +125,22 @@ describe("the supervisor", () => {
     const interrupted = supervisor.wait(task.id, { exit: true, timeoutMs: 1000 }, controller.signal);
     controller.abort();
     assert.equal((await interrupted).kind, "aborted");
-    supervisor.stop(task.id, "SIGKILL");
+    supervisor.stop(task.id, "model", "SIGKILL");
     await supervisor.wait(task.id, { exit: true, timeoutMs: 1000 });
+  });
+
+  test("a task tells its name, command, log, size and lines; output comes from an offset, at most a limit", async () => {
+    const { supervisor } = setup();
+    const task = supervisor.start({ command: "printf 'one\\ntwo\\nthree'", name: " build ", cwd: tmpdir(), notify: "none", env: process.env, logPath: join(dir, "named.log") });
+    const outcome = await supervisor.wait(task.id, { exit: true, timeoutMs: 10_000 });
+    assert.equal(outcome.task.name, "build");
+    assert.equal(outcome.task.command, "printf 'one\\ntwo\\nthree'");
+    assert.equal(outcome.task.logPath, join(dir, "named.log"));
+    assert.equal(outcome.task.outputBytes, 13);
+    assert.equal(outcome.task.outputLines, 3);
+    assert.equal(outcome.task.exitCode, 0);
+    assert.deepEqual(supervisor.output(task.id, { offset: 4, limit: 3 }), { text: "two", offset: 4, next: 7, dropped: false });
+    assert.equal(supervisor.wholeOutput(task.id), "one\ntwo\nthree");
   });
 
   test("an unknown task id is an error that says where to look", () => {

@@ -2,6 +2,8 @@
 // intro while the set is the one it showed there, and the intro after its last entry once the set
 // changed (a key of its own); `/reload` loads the session's resources again after the run — a skill
 // added to the project is in the intro and in the model's next request; nothing changed, no intro.
+// A changed AGENTS.md is told above the editor until a reload; a reload during a run sends its new
+// text to the model at its next step, and reloads the rest when the run ends.
 
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -112,6 +114,39 @@ test("a TUI started again: no intro while the set is the one it showed the sessi
   await again.workbench.activate(again.workbench.active);
   await answered(again);
   assert.equal(intros(again).length, 3, "shown once");
+});
+
+test("a changed AGENTS.md stays above the editor until a reload; during a run its new text reaches the model at its next step, the rest after the run", async () => {
+  const stand = await createStand({ projectFiles: { "AGENTS.md": "Rule: the first.\n" } });
+  stands.push(stand);
+  const tui = await start(stand);
+  await tui.waitForText(() => intros(tui).length === 3, 30_000);
+  const changed = (): string | undefined => tui.screen().zones.aboveEditor.changed;
+
+  stand.script([
+    { toolCalls: [{ name: "bash", args: { command: "echo working" } }], until: "reload asked" },
+    { text: "working by the new rule" },
+  ]);
+  await tui.type("go");
+  await tui.submit();
+  await tui.waitForText(() => model(tui)?.running === true, 30_000);
+  writeFileSync(join(stand.project, "AGENTS.md"), "Rule: the second.\n");
+  await tui.waitForText(() => /changed: AGENTS\.md .*reload/.test(changed() ?? ""), 30_000);
+
+  await tui.act("resources.reload");
+  await tui.waitForText(() => /went to the model/.test(changed() ?? ""), 30_000);
+  stand.open("reload asked");
+  await tui.waitForText((text) => text.includes("working by the new rule"), 30_000);
+  // the run's next request had the new text; after the run the session reloaded, nothing is changed any more
+  const asked = stand.requests().filter((request) => (request as { agent: string }).agent === "main");
+  assert.match(JSON.stringify(asked.at(-1)), /Rule: the second\./);
+  await tui.waitForText(() => changed() === undefined, 30_000);
+  stand.script([{ text: "again" }]);
+  await tui.type("once more");
+  await tui.submit();
+  await tui.waitForText((text) => text.includes("again"), 30_000);
+  // the prompt's sections as reloaded (pi patches the changed section after its cached head)
+  assert.match(JSON.stringify(stand.requests().at(-1)), /Rule: the second\./);
 });
 
 test("/reload: after the run, the project's new skill in the intro and in the model's next request; nothing changed, no intro", async () => {

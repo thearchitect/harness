@@ -90,6 +90,7 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
   ),
   agent_attach: Obj({ agent: Str("The agent id"), level: Level }, "Follows an agent; at the full level the answer carries the snapshot and the stream continues after it. → { agent, snapshot? }"),
   agent_detach: Obj({ agent: Str("The agent id") }, "Stops following an agent; it keeps running. → {}"),
+  agent_background: Obj({ agent: Str("The subagent's agent id") }, "Moves a subagent's agent into the background: it outlives its caller. → {}"),
   agent_close: Obj({ agent: Str("The agent id") }, "Stops an agent; its session stays. → {}"),
   files_list: Obj({ path: Str("A directory under the hub user's home") }, "Lists a directory. → { path, items }"),
   dirs_list: Obj(
@@ -202,7 +203,7 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
   harness_interaction_response: Request("harness_interaction_response", { interactionId: Str(), answer: Any("The answer of the interaction's kind") }, "Answers an open interaction; the first answer wins, others get closed: answered."),
   harness_task_stop: Request("harness_task_stop", { taskId: Str() }, "Stops a background task (its process group)."),
   harness_task_input: Request("harness_task_input", { taskId: Str(), data: Str("Written to the task's stdin") }, "Input for a background task."),
-  harness_task_output: Request("harness_task_output", { taskId: Str(), offset: Int("Byte offset in the task's output"), limit: Int("Bytes at most") }, "A background task's output."),
+  harness_task_output: Request("harness_task_output", { taskId: Str(), offset: Int("Character offset in the task's output (its `next` continues)"), limit: Int("Characters at most") }, "A background task's output from an offset: { text, offset, next, dropped }."),
   harness_subagent_send: Request("harness_subagent_send", { session: Str("A live subagent session"), text: Str() }, "Operator steering of a live subagent."),
   harness_complete: Request("harness_complete", { kind: Type.Union([Type.Literal("path"), Type.Literal("file")]), prefix: Str() }, "Completions of paths on the agent's machine."),
   harness_component_input: Request("harness_component_input", { componentId: Str(), data: Str("Keys as the terminal sends them") }, "Keys for a bridged component."),
@@ -286,7 +287,7 @@ export const HUB_FRAME_SCHEMAS = {
 } as const;
 
 export const HUB_EVENT_SCHEMAS = {
-  agents: Obj({ ev: Type.Literal("agents"), agents: Any("AgentInfo[]") }, "The hub's agents changed (one started or exited)."),
+  agents: Obj({ ev: Type.Literal("agents"), agents: Any("AgentInfo[]") }, "The hub's agents changed (one started, exited or moved into the background)."),
   summary: Obj({ ev: Type.Literal("summary"), agent: Str(), summary: Any("AgentSummary: status, mode, title, waiting, tasks, lastOutcome, lastActivity, costUsd") }, "An agent's summary changed; at most 4 per second per agent."),
   agent_exited: Obj({ ev: Type.Literal("agent_exited"), agent: Str(), code: Type.Union([Type.Integer(), Type.Null()]), error: Opt(Str()) }, "An agent's process ended."),
   terminal_output: Obj({ ev: Type.Literal("terminal_output"), session: Str(), data: Str("Bytes of the shell as text") }, "Output of a session's terminal this client shows."),
@@ -303,7 +304,6 @@ export const HAP_EVENT_SCHEMAS = {
   harness_session: Obj({ type: Type.Literal("harness_session"), session: Any("SessionView: id, file, name, cwd, model, thinking, activity, queue, usage") }, "pi's view of the session changed."),
   harness_interaction_request: Obj({ type: Type.Literal("harness_interaction_request"), request: Any("InteractionRequest: id, kind, payload, toolCallId?, openedAt") }, "An interaction opens for the operator."),
   harness_interaction_closed: Obj({ type: Type.Literal("harness_interaction_closed"), interactionId: Str(), reason: Str("answered, cancelled, expired or ended") }, "An interaction closed."),
-  harness_task_output: Obj({ type: Type.Literal("harness_task_output"), taskId: Str(), offset: Int(), chunk: Str() }, "Output of a background task."),
   harness_ui: Obj({ type: Type.Literal("harness_ui"), method: Str("notify, status, widget, editor_text, title, open_url") }, "An extension's UI call that every client can show (the method's fields follow)."),
   harness_component_open: Obj({ type: Type.Literal("harness_component_open"), componentId: Str(), overlay: Type.Boolean() }, "A bridged component opens (terminal clients)."),
   harness_component_render: Obj({ type: Type.Literal("harness_component_render"), componentId: Str(), lines: Type.Array(Str(), { description: "ANSI lines" }) }, "A bridged component's new lines."),

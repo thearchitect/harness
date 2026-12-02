@@ -4,9 +4,11 @@
 // its tasks and subagents). One glyph, then the name; the active row on the selection background;
 // a session's mode in its name's color.
 //
-// The keyboard and the mouse alike: focused (Ctrl/Alt+S from the editor), one cursor walks all three
-// blocks with ↑/↓, Enter opens its row, Delete closes a session's tab, Esc returns to the editor. A
-// click opens a row, the middle button closes a tab, the pointer over a row lights it up. The wheel
+// The keyboard and the mouse alike: focused (Ctrl/Alt+S from the editor; its rule then marked, VRule),
+// one cursor walks all three blocks with ↑/↓, Enter opens its row, Shift+↑/↓ moves a session among
+// its hub's, Delete closes a session's tab, Esc returns to the editor. A click opens a row (the
+// keyboard never comes into the strip by the mouse), the middle button closes a tab, the pointer over
+// a row lights it up. The wheel
 // scrolls the block under the pointer (never the transcript); the block keeps its place until
 // another row is marked, then shows the marked one again.
 
@@ -63,6 +65,8 @@ export type StripActions = {
   open(row: StripRow): void;
   /** The middle button or Delete on a session's row: its tab closes. */
   close(tab: Tab): void;
+  /** Shift+↑/↓ on a session's row: it moves up or down among its hub's. */
+  move(tab: Tab, delta: -1 | 1): void;
   /** Esc: the keyboard goes back to the editor. */
   leave(): void;
 };
@@ -264,7 +268,10 @@ export class SideStrip implements Component, Focusable {
     const rows = this.rows();
     const at = Math.max(0, rows.findIndex((row) => rowKey(row) === this.cursor));
     const current = rows[at];
-    if (keys.matches(data, "tui.select.up") || keys.matches(data, "tui.select.down")) {
+    if ((matchesKey(data, "shift+up") || matchesKey(data, "shift+down")) && current?.kind === "tab") {
+      // the session moves, the cursor with it
+      this.actions.move(current.tab, matchesKey(data, "shift+up") ? -1 : 1);
+    } else if (keys.matches(data, "tui.select.up") || keys.matches(data, "tui.select.down")) {
       const next = rows[(at + (keys.matches(data, "tui.select.up") ? rows.length - 1 : 1)) % Math.max(1, rows.length)];
       this.cursor = next !== undefined ? rowKey(next) : undefined;
     } else if (keys.matches(data, "tui.select.confirm") || matchesKey(data, Key.space)) {
@@ -399,20 +406,35 @@ export class Workspace extends HStack {
   }
 }
 
-/** A vertical rule between the strips and the main area, as tall as the screen. */
+/** The mark in the middle of the strip's rule while the keyboard is in the strip: it points at it. */
+export const STRIP_FOCUS_MARK = [" ", "←", "←", "←", " "];
+
+/**
+ * A vertical rule between the strips and the main area, as tall as the screen. While the keyboard
+ * is in the strip (`focused`) it is in the border color (the theme's blue), with STRIP_FOCUS_MARK in its middle.
+ */
 export class VRule implements Component {
   private readonly theme: () => Theme;
   private readonly height: () => number;
+  private readonly focused: () => boolean;
 
-  constructor(theme: () => Theme, height: () => number) {
+  constructor(theme: () => Theme, height: () => number, focused: () => boolean) {
     this.theme = theme;
     this.height = height;
+    this.focused = focused;
   }
 
   invalidate(): void {}
 
   render(_width: number): string[] {
-    const line = this.theme().fg("borderMuted", "│");
-    return Array.from({ length: Math.max(1, this.height()) }, () => line);
+    const theme = this.theme();
+    const height = Math.max(1, this.height());
+    if (this.focused()) {
+      const top = Math.floor((height - STRIP_FOCUS_MARK.length) / 2);
+      return Array.from({ length: height }, (_, row) => theme.fg("border", STRIP_FOCUS_MARK[row - top] ?? "│"));
+    } else {
+      const line = theme.fg("borderMuted", "│");
+      return Array.from({ length: height }, () => line);
+    }
   }
 }

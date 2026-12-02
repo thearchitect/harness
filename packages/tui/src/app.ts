@@ -51,6 +51,7 @@ import { hintLine, PickerView } from "./picker.ts";
 import { LoginView } from "./login.ts";
 import { HubDialogView } from "./hub-dialog.ts";
 import { MainScroll, MainSlot } from "./main-area.ts";
+import { TaskHeadingView } from "./task-heading.ts";
 import { TerminalView } from "./terminal-view.ts";
 import { LoginCallback } from "./login-callback.ts";
 import { HubAutocompleteProvider } from "./hub-complete.ts";
@@ -122,6 +123,16 @@ export function installKeybindings(keymap: Keymap = DEFAULT_KEYMAP): void {
       // PgUp/PgDn are the policy's (the chat's transcript.pageUp/pageDown)
       "tui.altScreen.pageUp": [],
       "tui.altScreen.pageDown": [],
+      // the library's own prompt jumps and search over the screen: harness's keys (Ctrl/Alt+arrows,
+      // Ctrl/Alt+F) do that work, and the library's would take them first
+      "tui.altScreen.previousPrompt": [],
+      "tui.altScreen.nextPrompt": [],
+      "tui.altScreen.search": [],
+      "tui.altScreen.searchNext": [],
+      "tui.altScreen.searchPrevious": [],
+      "tui.altScreen.searchClose": [],
+      "tui.altScreen.top": [],
+      "tui.altScreen.bottom": [],
     } as never),
   );
 }
@@ -250,8 +261,10 @@ export class App {
   private readonly copyText: (text: string) => Promise<void>;
   private themeApplied: string | undefined;
   private readonly taskOutput = new Lines();
-  /** A subagent's heading over its transcript (the same transcript view as a session's). */
+  /** What stays above the main area's scroll: a subagent's line over its transcript, a task's heading over its output. */
+  private readonly mainHeading = new MainSlot();
   private readonly subagentHeading = new Lines();
+  private readonly taskHeading = new TaskHeadingView(getTheme);
   private readonly mainArea = new MainSlot();
   private readonly aboveEditor = new Container();
   /** The blank line after the transcript, the queue, the run going on. */
@@ -342,6 +355,7 @@ export class App {
     this.strip = new SideStrip(theme, () => this.tui.terminal.rows, {
       open: (row) => void this.openStripRow(row).catch(failed),
       close: (tab) => void this.workbench.closeTab(tab.index).catch(failed),
+      move: (tab, delta) => void this.workbench.moveTabBy(tab, delta).catch(failed),
       leave: () => this.leaveStrip(),
     });
     this.transcript = new TranscriptView(this.tui, theme, this.renderers, this.cwd, this.transcriptOptions());
@@ -363,7 +377,7 @@ export class App {
       (lines) => this.transcriptScroll.keepPlace(lines),
     );
     const main = new VStack([
-      { component: this.subagentHeading, basis: "auto" },
+      { component: this.mainHeading, basis: "auto", shrink: 1 },
       { component: this.transcriptScroll, basis: 0, grow: 1, minSize: 3 },
       { component: this.aboveEditor, basis: "auto" },
       { component: this.editorZone, basis: "auto", shrink: 1, minSize: 3 },
@@ -375,7 +389,7 @@ export class App {
       new Workspace(
         [
           { component: this.strip, basis: LEFT_WIDTH, visible: left },
-          { component: new VRule(theme, () => this.tui.terminal.rows), basis: 1, visible: left },
+          { component: new VRule(theme, () => this.tui.terminal.rows, () => this.stripFocused), basis: 1, visible: left },
           { component: main, basis: 0, grow: 1 },
         ],
         // the pointer over anything else: no strip row lit
@@ -632,7 +646,8 @@ export class App {
 
   private drawMain(screen: Screen): void {
     const main = screen.zones.main;
-    this.subagentHeading.lines = []; // a subagent's view sets its own
+    this.mainHeading.show(this.subagentHeading);
+    this.subagentHeading.lines = []; // a subagent's view sets its own, a task's view its heading
     switch (main.kind) {
       case "transcript": {
         this.swapMain(this.transcript);
@@ -662,20 +677,16 @@ export class App {
         break;
       }
       case "task": {
+        // its heading stays, its output scrolls under it
+        this.taskHeading.heading = main.heading;
+        this.mainHeading.show(this.taskHeading);
         this.swapMain(this.taskOutput);
-        const theme = getTheme();
-        const task = main.task;
-        this.taskOutput.lines = [
-          theme.bold(` ${task?.command ?? main.taskId}`),
-          theme.fg("dim", ` ${task?.state ?? ""}${task?.exitCode !== undefined ? ` · exit ${task.exitCode}` : ""} · Ctrl/Alt+↑ back`),
-          "",
-          ...main.output.split("\n"),
-        ];
+        this.taskOutput.lines = main.output.split("\n").map((line) => ` ${line}`);
         break;
       }
       case "subagent": {
         // its transcript (its agent's session), steered from the editor
-        this.subagentHeading.lines = [getTheme().fg("dim", ` ${subagentHeading(main)} · Ctrl/Alt+↑ back`)];
+        this.subagentHeading.lines = [getTheme().fg("dim", ` ${subagentHeading(main)} · ${this.workbench.keymap().hint("items.prev")} back`)];
         if (main.agent !== undefined) {
           this.swapMain(this.transcript);
           this.transcript.show(main.agent);
@@ -792,9 +803,12 @@ export class App {
     const blank = screen.zones.main.kind === "transcript" ? [""] : [];
     const queue = above.queue.length > 0 ? [...above.queue.map((entry) => theme.fg("dim", ` ⤷ ${entry.kind === "steer" ? "steer" : "next"}: ${entry.text}`)), theme.fg("dim", `   ${above.queueHint}`)] : [];
     const running = above.running !== undefined ? [modeColor(mode, theme.getColorMode(), ` ${spinnerFrame(Date.now())} ${above.running}`)] : [];
+    // what changed of what the session loaded: it stays until a reload (a click reloads)
+    const changed = above.changed !== undefined ? [theme.fg("warning", ` ${above.changed}`)] : [];
     const edit = (): void => void this.act("queue.edit");
-    this.aboveLines.lines = [...blank, ...queue, ...running];
-    this.aboveLines.actions = [...blank.map(() => undefined), ...queue.map(() => edit), ...running.map(() => undefined)];
+    const reload = (): void => void this.act("resources.reload");
+    this.aboveLines.lines = [...blank, ...queue, ...running, ...changed];
+    this.aboveLines.actions = [...blank.map(() => undefined), ...queue.map(() => edit), ...running.map(() => undefined), ...changed.map(() => reload)];
     this.turnSpinner(above.running !== undefined);
     this.nearEditor.lines = [...above.status.map((line) => statusColor(theme, line)), ...above.widgets];
   }

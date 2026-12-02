@@ -72,6 +72,7 @@ function drawn(item: TranscriptItem): boolean {
     case "compaction":
     case "branch":
     case "local":
+    case "notice":
       return true;
     default:
       throw new Error(`unknown transcript item: ${JSON.stringify(item satisfies never)}`);
@@ -473,6 +474,13 @@ function ItemView({ item }: { item: TranscriptItem }) {
       return <Summary title="branch summary" text={item.summary} />;
     case "local":
       return <IntroBlock item={item} />;
+    case "notice":
+      // what a request cost or lost: one line, as pi shows it
+      return (
+        <T zone="chat" color={item.level === "warning" ? "warning" : "dim"}>
+          {item.text}
+        </T>
+      );
     default:
       throw new Error(`unknown transcript item: ${JSON.stringify(item satisfies never)}`);
   }

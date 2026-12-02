@@ -100,15 +100,15 @@ Input for a background task.
 
 ### `harness_task_output`
 
-A background task's output.
+A background task's output from an offset: { text, offset, next, dropped }.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"harness_task_output"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `taskId` | string | yes |  |
-| `offset` | integer | yes | Byte offset in the task's output |
-| `limit` | integer | yes | Bytes at most |
+| `offset` | integer | yes | Character offset in the task's output (its `next` continues) |
+| `limit` | integer | yes | Characters at most |
 
 ### `harness_subagent_send`
 
@@ -344,17 +344,6 @@ An interaction closed.
 | `type` | `"harness_interaction_closed"` | yes |  |
 | `interactionId` | string | yes |  |
 | `reason` | string | yes | answered, cancelled, expired or ended |
-
-### `harness_task_output`
-
-Output of a background task.
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `type` | `"harness_task_output"` | yes |  |
-| `taskId` | string | yes |  |
-| `offset` | integer | yes |  |
-| `chunk` | string | yes |  |
 
 ### `harness_ui`
 

@@ -16,8 +16,13 @@ export function onReaderScroll(_node: unknown, _listener: () => void): () => voi
 }
 
 /** Touch moves through lists itself; hardware keyboards come with the native builds. */
-export function useListKeys(_ref: RefObject<unknown>, _onEscape?: () => void): void {
+export function useListKeys(_ref: RefObject<unknown>, _onEscape?: () => void, _onMove?: (row: number, delta: -1 | 1) => void): void {
   // nothing to listen to
+}
+
+/** Whether the keyboard is in a part of the window: a phone's touch has no such focus. */
+export function useFocusWithin(_ref: RefObject<unknown>): boolean {
+  return false;
 }
 
 /** A step's ← and typing on its rows: phones have the back button and the field itself. */

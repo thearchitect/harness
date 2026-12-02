@@ -88,10 +88,13 @@ export function handoverText(handover: Handover): string {
 class Run {
   readonly session: SubagentSession;
   readonly profile: SubagentProfile;
-  readonly background: boolean;
+  /** Whether it runs in the background: its caller does not wait for it; its end is a notification. */
+  background: boolean;
   readonly toolCallId: string;
-  /** Its lane: its transcript is drawn in the caller's (a foreground run of the implementer), while it runs. */
-  readonly lane: ForegroundLane | undefined;
+  /** Its lane: its transcript is drawn in the caller's (a foreground run of the implementer), while it runs in the foreground. */
+  lane: ForegroundLane | undefined;
+  private offLane: () => void;
+  private readonly movedListeners = new Set<() => void>();
   readonly startedAt = Date.now();
   readonly handover: Handover;
   private readonly finishedListeners = new Set<(handover: Handover) => void>();
@@ -121,11 +124,37 @@ class Run {
       text: "",
     };
     const offEvents = session.onEvent((event) => this.apply(event));
-    const offRecords = lane !== undefined ? session.onRecord((record: ChildRecord) => lane.record(record)) : () => undefined;
+    this.offLane = lane !== undefined ? session.onRecord((record: ChildRecord) => lane.record(record)) : () => undefined;
     this.off = () => {
       offEvents();
-      offRecords();
+      this.offLane();
     };
+  }
+
+  /**
+   * Into the background: its lane ends (its transcript stops being drawn in the caller's), the call
+   * that waits for it returns, its end becomes a notification.
+   */
+  toBackground(): void {
+    if (this.background || this.ended) {
+      return; // nothing waits for it
+    } else {
+      this.background = true;
+      this.offLane();
+      this.lane?.end();
+      this.lane = undefined;
+      for (const listener of this.movedListeners) {
+        listener();
+      }
+      for (const listener of this.changeListeners) {
+        listener();
+      }
+    }
+  }
+
+  /** Resolves when the run is in the background: at once if it is already (moved before its caller waits), never if it ends first. */
+  moved(): Promise<void> {
+    return this.background ? Promise.resolve() : new Promise((resolve) => this.movedListeners.add(resolve));
   }
 
   apply(event: SubagentEvent): void {
@@ -266,6 +295,58 @@ export class Subagents {
     return plans.at(-1);
   }
 
+  /**
+   * A subagent the caller waits for, moved into the background (the operator's /background, the
+   * model's subagent_background): the waiting call returns, its end becomes a notification. Without
+   * a session: the one waited for.
+   */
+  async toBackground(session?: string): Promise<string> {
+    const run = session !== undefined ? this.runs.get(session) : [...this.runs.values()].find((candidate) => !candidate.ended && !candidate.background);
+    if (run === undefined || run.ended) {
+      throw new Error(session !== undefined ? `subagent session ${session} is not running` : "no subagent runs in the foreground");
+    } else if (run.background) {
+      throw new Error(`subagent ${run.profile.name} (session ${run.session.info.session}) runs in the background already`);
+    } else {
+      // the hub first: it outlives the caller from now on
+      await run.session.toBackground();
+      run.toBackground();
+      this.record(run);
+      return run.session.info.session;
+    }
+  }
+
+  /** Stops a live subagent's run (its result comes as stopped). */
+  async stop(session: string): Promise<void> {
+    const run = this.runs.get(session);
+    if (run === undefined || run.ended) {
+      throw new Error(`subagent session ${session} is not running`);
+    } else {
+      await run.session.interrupt();
+    }
+  }
+
+  /** The caller's message to a live subagent: taken at its next turn boundary. */
+  async send(session: string, text: string): Promise<void> {
+    const run = this.runs.get(session);
+    if (run === undefined || run.ended) {
+      throw new Error(`subagent session ${session} is not running: continue it with subagent { session }`);
+    } else {
+      await run.session.send(text, "caller");
+    }
+  }
+
+  /** The session's subagents in words, the live ones first: profile, session, state, where it runs, cost, steps. */
+  status(): string {
+    const live = [...this.runs.values()];
+    const lines = this.deps.rows().map((row) => {
+      const run = live.find((candidate) => candidate.session.info.session === row.session);
+      const where = run === undefined ? "" : run.background ? ", background" : run.lane !== undefined ? ", foreground (drawn in this session)" : ", foreground";
+      const steps = run !== undefined ? `, ${run.handover.steps.length} steps` : "";
+      return `${row.profile} session ${row.session}: ${row.state}${where}${steps}, $${(row.costUsd ?? 0).toFixed(2)}`;
+    });
+    return lines.length > 0 ? lines.join("\n") : "No subagents in this session.";
+  }
+
   /** The operator's message to a live subagent (C12): taken at its next turn boundary. */
   async steer(session: string, text: string): Promise<void> {
     const run = this.runs.get(session);
@@ -289,7 +370,55 @@ export class Subagents {
       return; // no profiles: no tool
     } else {
       this.registerTool(names);
+      this.registerControls();
     }
+  }
+
+  /** The model's control of its subagents, as the operator's: their state, a message, the background, a stop. */
+  private registerControls(): void {
+    const text = (value: string): { content: { type: "text"; text: string }[]; details: Record<string, never> } => ({ content: [{ type: "text", text: value }], details: {} });
+    this.pi.registerTool({
+      name: "subagent_status",
+      label: "Subagent status",
+      description: "The subagents of this session: profile, session, state, whether they run in the background, steps, cost.",
+      promptSnippet: "List this session's subagents and their state",
+      parameters: Type.Object({}),
+      executionMode: "parallel",
+      execute: async () => text(this.status()),
+    });
+    this.pi.registerTool({
+      name: "subagent_send",
+      label: "Message a subagent",
+      description: "A message to a running subagent, taken at its next step (as the operator's steering). A finished one is continued with subagent { session }.",
+      promptSnippet: "Send a message to a running subagent",
+      parameters: Type.Object({ session: Type.String({ description: "The subagent's session" }), text: Type.String() }),
+      executionMode: "sequential",
+      execute: async (_toolCallId, params) => {
+        await this.send(params.session, params.text);
+        return text(`Sent to subagent session ${params.session}.`);
+      },
+    });
+    this.pi.registerTool({
+      name: "subagent_background",
+      label: "Subagent to the background",
+      description: "Moves a subagent that runs in the foreground into the background: it goes on, its result arrives as a notification.",
+      promptSnippet: "Move a foreground subagent into the background",
+      parameters: Type.Object({ session: Type.Optional(Type.String({ description: "The subagent's session (the one in the foreground when absent)" })) }),
+      executionMode: "sequential",
+      execute: async (_toolCallId, params) => text(`Subagent session ${await this.toBackground(params.session)} moved to the background.`),
+    });
+    this.pi.registerTool({
+      name: "subagent_stop",
+      label: "Stop subagent",
+      description: "Stops a running subagent's run: its result comes as stopped. Its session stays and can be continued.",
+      promptSnippet: "Stop a running subagent",
+      parameters: Type.Object({ session: Type.String({ description: "The subagent's session" }) }),
+      executionMode: "sequential",
+      execute: async (_toolCallId, params) => {
+        await this.stop(params.session);
+        return text(`Stopping subagent session ${params.session}.`);
+      },
+    });
   }
 
   private registerTool(names: string[]): void {
@@ -313,7 +442,11 @@ export class Subagents {
         ),
         continue: Type.Optional(Type.Boolean({ description: "Continue this profile's last session" })),
         session: Type.Optional(Type.String({ description: "Continue this session of the profile" })),
-        background: Type.Optional(Type.Boolean({ description: "Return at once; the result arrives as a notification (the profile's default when absent)" })),
+        background: Type.Optional(
+          Type.Boolean({
+            description: "Return at once; the result arrives as a notification (when absent: in the background, except the session's implementer, which runs as the operator set it)",
+          }),
+        ),
       }),
       executionMode: "sequential",
       ...subagentRenderers,
@@ -329,10 +462,12 @@ export class Subagents {
             throw new Error(params.session !== undefined ? `no session ${params.session} of ${profile.name} here` : `${profile.name} has no session here to continue`);
           } else {
             const plan = params.plan !== undefined ? await readPlan(ctx, params.plan) : undefined;
-            const background = params.background ?? profile.background;
+            // the session's implementer runs as the panel sets it (foreground or not); others by the profile
+            const implementer = profile.name === this.deps.implementer();
+            const background = params.background ?? (implementer ? !this.deps.foreground() : profile.background);
             const live = recorded !== undefined ? this.runs.get(recorded.session) : undefined;
-            // a run this call starts of the implementer, when the session wants it in the foreground
-            const foreground = !background && (live === undefined || live.ended) && profile.name === this.deps.implementer() && this.deps.foreground();
+            // a run this call starts of the implementer, in the foreground: drawn in the session's transcript
+            const foreground = !background && (live === undefined || live.ended) && implementer;
             const running = this.foregroundLane();
             if (foreground && running !== undefined) {
               throw new Error(`subagent ${running.lane.profile} (session ${running.lane.session}) runs in the foreground: one at a time`);
@@ -359,22 +494,30 @@ export class Subagents {
                 details: { handover: run.handover, state: run.state, background: true, ...planned } satisfies SubagentDetails,
               };
             } else {
-              const interrupt = this.deps.interrupts.register(toolCallId);
+              const interrupt = this.deps.interrupts.register(toolCallId, "work");
               const stop = (): void => void run.session.interrupt().catch(() => undefined);
               const aborted = signal !== undefined ? AbortSignal.any([signal, interrupt.signal]) : interrupt.signal;
               aborted.addEventListener("abort", stop, { once: true });
               const offUpdate = run.onChange(update);
               try {
-                const handover = await run.finished(aborted).catch(async (error: unknown) => {
-                  await run.finished(new AbortController().signal); // the stopped run still reports
-                  throw error;
-                });
+                // its end, or its move into the background (the operator's /background, subagent_background)
+                const ended = await Promise.race([
+                  run.finished(aborted).catch(async (error: unknown) => {
+                    await run.finished(new AbortController().signal); // the stopped run still reports
+                    throw error;
+                  }),
+                  run.moved().then(() => undefined),
+                ]);
                 const reason = interrupt.reason();
-                const text = handoverText(handover);
-                if (reason !== undefined) {
-                  throw interruptedError(new Error(`${text}\n\nSubagent stopped.`), reason);
+                if (ended === undefined) {
+                  return {
+                    content: [{ type: "text", text: `Subagent ${profile.name} moved to the background, session ${run.session.info.session}: it goes on, its result arrives as a notification.` }],
+                    details: { handover: run.handover, state: run.state, background: true, ...planned } satisfies SubagentDetails,
+                  };
+                } else if (reason !== undefined) {
+                  throw interruptedError(new Error(`${handoverText(ended)}\n\nSubagent stopped.`), reason);
                 } else {
-                  return { content: [{ type: "text", text }], details: { handover, state: run.state, ...shown, ...planned } satisfies SubagentDetails };
+                  return { content: [{ type: "text", text: handoverText(ended) }], details: { handover: ended, state: run.state, ...shown, ...planned } satisfies SubagentDetails };
                 }
               } finally {
                 offUpdate();
@@ -416,7 +559,7 @@ export class Subagents {
       this.record(run);
       this.runs.delete(session.info.session);
       void session.detach().catch(() => undefined);
-      if (background && !this.closing) {
+      if (run.background && !this.closing) {
         this.notify(profile, handover);
       } else {
         // the tool call returns the handover, or the session ends (its row says stopped)

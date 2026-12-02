@@ -82,6 +82,8 @@ export type HubOps = {
   /** At the full level the answer carries the snapshot; the stream continues after it. */
   agent_attach: { args: { agent: string; level: AttachLevel }; result: { agent: AgentInfo; snapshot?: SnapshotData } };
   agent_detach: { args: { agent: string }; result: Record<string, never> };
+  /** A subagent's agent moved into the background: it outlives its caller from now on. */
+  agent_background: { args: { agent: string }; result: Record<string, never> };
   agent_close: { args: { agent: string }; result: Record<string, never> };
   files_list: { args: { path: string }; result: { path: string; items: FileItem[] } };
   /** The directories in a directory of the hub's machine, for choosing where a session starts: by name, each saying whether it has directories itself. */
@@ -196,6 +198,7 @@ export const HUB_OPS: readonly HubOp[] = [
   "agent_start",
   "agent_attach",
   "agent_detach",
+  "agent_background",
   "agent_close",
   "files_list",
   "dirs_list",

@@ -161,6 +161,14 @@ Stops following an agent; it keeps running. → {}
 |---|---|---|---|
 | `agent` | string | yes | The agent id |
 
+### `agent_background`
+
+Moves a subagent's agent into the background: it outlives its caller. → {}
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `agent` | string | yes | The subagent's agent id |
+
 ### `agent_close`
 
 Stops an agent; its session stays. → {}
@@ -407,7 +415,7 @@ Revokes a paired device; its connections close at once. → HubStatus
 
 ### `agents`
 
-The hub's agents changed (one started or exited).
+The hub's agents changed (one started, exited or moved into the background).
 
 | Field | Type | Required | Description |
 |---|---|---|---|

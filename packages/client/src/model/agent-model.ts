@@ -8,6 +8,7 @@ import type { InteractionRequest } from "#protocol/interactions.ts";
 import { applyDelta, type Delta } from "#protocol/delta.ts";
 import { LANE_ENTRY } from "#protocol/lanes.ts";
 import { initialHarnessState, type HarnessState, type Lane } from "#protocol/state.ts";
+import { afterWarming, assistantNotices, summaryNotice, warmingNotice, type NoticeScan } from "./notices.ts";
 
 /** A pi message as the stream carries it (pi-ai's message shapes). */
 export type Message = { role: string; [key: string]: unknown };
@@ -16,8 +17,14 @@ export type Message = { role: string; [key: string]: unknown };
 export type TranscriptItem =
   | { kind: "message"; key: string; message: Message; lane?: Lane }
   | { kind: "custom"; key: string; customType: string; data: unknown; lane?: Lane }
-  | { kind: "compaction"; key: string; summary: string; tokensBefore?: number; lane?: Lane }
-  | { kind: "branch"; key: string; summary: string; lane?: Lane }
+  | { kind: "compaction"; key: string; summary: string; tokensBefore?: number; usage?: unknown; lane?: Lane }
+  | { kind: "branch"; key: string; summary: string; usage?: unknown; lane?: Lane }
+  /**
+   * A line about what a request cost or lost (notices.ts): derived after an answer, a compaction or a
+   * branch summary; or the session's own (a request that kept the cache warm: `warm`, back-to-back
+   * ones summed into one line).
+   */
+  | { kind: "notice"; key: string; level: "warning" | "dim"; text: string; warm?: { cost: number; note?: string; entry: { provider?: string; model?: string; timestamp?: string; usage?: unknown } }; lane?: Lane }
   /** This client's own, not the session's: tables shown when a session opens (intro.ts). */
   | {
       kind: "local";
@@ -54,9 +61,20 @@ function itemOfEntry(entry: Entry): TranscriptItem | undefined {
         ? undefined
         : { kind: "message", key: entry.id, message: { role: "custom", customType: entry.customType, content: entry.content, display: true, details: entry.details }, ...lane };
     case "compaction":
-      return { kind: "compaction", key: entry.id, summary: String(entry.summary ?? ""), tokensBefore: entry.tokensBefore as number | undefined };
+      return { kind: "compaction", key: entry.id, summary: String(entry.summary ?? ""), tokensBefore: entry.tokensBefore as number | undefined, usage: entry.usage };
     case "branch_summary":
-      return { kind: "branch", key: entry.id, summary: String(entry.summary ?? "") };
+      return { kind: "branch", key: entry.id, summary: String(entry.summary ?? ""), usage: entry.usage };
+    case "usage": {
+      // a request that kept the prompt's cache warm: what it cost
+      if (entry.kind === "cache_warm") {
+        const cost = (entry.usage as { cost?: { total?: number } } | undefined)?.cost?.total ?? 0;
+        const note = typeof entry.note === "string" ? entry.note : undefined;
+        const notice = warmingNotice(cost, note);
+        return { kind: "notice", key: entry.id, ...notice, warm: { cost, ...(note !== undefined ? { note } : {}), entry: { provider: entry.provider as string | undefined, model: entry.model as string | undefined, timestamp: entry.timestamp as string | undefined, usage: entry.usage } } };
+      } else {
+        return undefined; // other usage: not drawn
+      }
+    }
     default:
       return undefined; // model and thinking changes, labels, session info: not drawn
   }
@@ -127,12 +145,66 @@ export class AgentModel {
     // at the start: those put there, and those whose item the session no longer has
     const unplaced = [...this.local].filter(([after]) => after === undefined || !this.basePlace.has(after)).flatMap(([, items]) => items);
     const items: TranscriptItem[] = [...unplaced];
+    this.noticeScan = {};
     for (const item of base) {
-      this.itemPlace.set(item.key, items.length);
       this.noteResult(item);
-      items.push(item, ...(this.local.get(item.key) ?? []));
+      this.place(items, item);
+      items.push(...(this.local.get(item.key) ?? []));
     }
     this.items = items;
+  }
+
+  /** What the notices measure the next answer against (notices.ts), after the last item placed. */
+  private noticeScan: NoticeScan = {};
+
+  /**
+   * A session's item at the end of the transcript, with the notices it brings after it; a request that
+   * kept the cache warm right after another one joins its line.
+   */
+  private place(items: TranscriptItem[], item: TranscriptItem): void {
+    const last = items.at(-1);
+    if (item.kind === "notice" && item.warm !== undefined && last?.kind === "notice" && last.warm !== undefined && last.warm.note === item.warm.note) {
+      const cost = last.warm.cost + item.warm.cost;
+      items[items.length - 1] = { ...last, ...warmingNotice(cost, item.warm.note), warm: { ...last.warm, cost } };
+      this.itemPlace.set(item.key, items.length - 1);
+      this.noticeScan = afterWarming(this.noticeScan, item.warm.entry);
+    } else {
+      this.itemPlace.set(item.key, items.length);
+      items.push(item);
+      for (const [index, notice] of this.noticesAfter(item).entries()) {
+        items.push({ kind: "notice", key: `${item.key}#notice${index}`, ...notice, ...(item.kind !== "local" && item.lane !== undefined ? { lane: item.lane } : {}) });
+      }
+    }
+  }
+
+  /** The notices an item brings (an answer's cache miss or dropped reasoning, a summary's bill); the scan moves on with it. */
+  private noticesAfter(item: TranscriptItem): { level: "warning" | "dim"; text: string }[] {
+    switch (item.kind) {
+      case "message": {
+        if (item.message.role === "assistant" && item.lane === undefined) {
+          const { scan, notices } = assistantNotices(this.noticeScan, item.message);
+          this.noticeScan = scan;
+          return notices;
+        } else {
+          return []; // only the session's own answers are measured (a lane's are its subagent's requests)
+        }
+      }
+      case "compaction":
+      case "branch": {
+        // the context changed on purpose: the next prompt is new, not billed again
+        this.noticeScan = { ...(this.noticeScan.dropped !== undefined ? { dropped: this.noticeScan.dropped } : {}) };
+        const notice = summaryNotice(item.kind, item.usage);
+        return notice !== undefined ? [notice] : [];
+      }
+      case "notice":
+        this.noticeScan = item.warm !== undefined ? afterWarming(this.noticeScan, item.warm.entry) : this.noticeScan;
+        return [];
+      case "custom":
+      case "local":
+        return [];
+      default:
+        throw new Error(`unknown transcript item: ${JSON.stringify(item satisfies never)}`);
+    }
   }
 
   /**
@@ -151,9 +223,8 @@ export class AgentModel {
           items[shownAt] = item;
         } else {
           this.basePlace.set(item.key, base.length);
-          this.itemPlace.set(item.key, items.length);
           base.push(item);
-          items.push(item);
+          this.place(items, item);
         }
         this.noteResult(item);
       }

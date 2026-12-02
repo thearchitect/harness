@@ -51,6 +51,9 @@ import { Shell, type DeviceActions } from "./ui/Shell.tsx";
 import { transcriptPager } from "./ui/Transcript.tsx";
 import { focusList } from "./ui/web-events";
 
+/** How many frames the keyboard waits for a strip that comes over the screen to be drawn. */
+const STRIP_FRAMES = 30;
+
 /** `themeNames`: the themes the home hub has (theme_get), for /settings. */
 type Connected = { client: ClientModel; workbench: Workbench; endpoint: Endpoint; themeNames: string[]; log: ClientLog };
 
@@ -506,7 +509,9 @@ function WorkbenchApp() {
         if (screen?.strips.left === true || screen?.zones.overlays.includes("tabs") === true) {
           focusList("sessions");
         } else {
-          void connected.workbench.act(action).then(() => setTimeout(() => focusList("sessions"), 0));
+          // the strip comes over the screen once it is drawn: the keyboard goes into it then
+          const into = (frames: number): void => void (focusList("sessions") || frames === 0 ? undefined : requestAnimationFrame(() => into(frames - 1)));
+          void connected.workbench.act(action).then(() => into(STRIP_FRAMES));
         }
       } else {
         void connected.workbench.act(action);

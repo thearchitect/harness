@@ -14,17 +14,30 @@ export type TaskState = "running" | "exited" | "failed" | "stopped";
 
 export type TaskInfo = {
   id: string;
-  /** The command line as started (with its name, when given). */
+  /** The short name it was started with, for the operator's lists. */
+  name?: string;
+  /** The command line as started. */
   command: string;
   cwd: string;
   state: TaskState;
   exitCode?: number;
+  /** The signal that ended it, when one did. */
+  signal?: string;
+  /** Who stopped it, when it was stopped. */
+  stoppedBy?: TaskStopper;
   startedAt: number;
   endedAt?: number;
-  /** Byte length of the captured output so far. */
+  /** Byte length of the captured output (stdout and stderr, one stream) so far. */
   outputBytes: number;
+  /** Lines of the output so far (a last line without its newline counts). */
+  outputLines: number;
+  /** The file the whole output goes to. */
+  logPath: string;
   notify: NotifyPolicy;
 };
+
+/** Who stopped a task: the operator (a client), the model (task_stop), the session ending. */
+export type TaskStopper = "operator" | "model" | "session";
 
 export type NotifyPolicy = "wake" | "queue" | "none";
 
@@ -109,8 +122,17 @@ export type HarnessState = {
   model?: ModelRef;
   tasks: TaskInfo[];
   subagents: SubagentInfo[];
+  /** What changed of what the session loaded (instructions, skills, prompts, extensions, settings) since it loaded them. */
+  changed: ChangedResource[];
+  /** A reload asked for during a run: the changed instructions went to the model, the rest reloads when the run ends. */
+  reloadPending: boolean;
 };
 
+export type ResourceKind = "instructions" | "skill" | "prompt" | "extension" | "settings";
+
+/** A file the session loaded that changed since: as shown (relative to the cwd within it), its absolute path, its kind. */
+export type ChangedResource = { path: string; absolute: string; kind: ResourceKind };
+
 export function initialHarnessState(): HarnessState {
-  return { variant: "advanced", madness: false, implementer: "self", foreground: true, mode: "build", tasks: [], subagents: [] };
+  return { variant: "advanced", madness: false, implementer: "self", foreground: true, mode: "build", tasks: [], subagents: [], changed: [], reloadPending: false };
 }

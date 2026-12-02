@@ -3,7 +3,7 @@ name: builder
 description: Implements an agreed plan, on Claude through your Claude Code subscription
 model: claude-code/opus:medium
 mode: inherit
-background: false
+background: true
 notify: wake
 color: warning
 subagents: []

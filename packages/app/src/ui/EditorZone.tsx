@@ -304,6 +304,8 @@ export function EditorZoneView(props: {
   onClosePicker: () => void;
   /** The queued messages back into the field (queue.edit). */
   onEditQueue: () => void;
+  /** The changed line pressed: the session reloads what it loaded. */
+  onReload: () => void;
   /** The picker as the workbench has it now (the zone's is the frame's). */
   currentPicker: () => Picker | undefined;
   onPickerScope: () => void;
@@ -339,6 +341,14 @@ export function EditorZoneView(props: {
           <Spinner />
           {` ${props.aboveEditor.running}`}
         </Text>
+      ) : null}
+      {props.aboveEditor.changed !== undefined ? (
+        // what changed of what the session loaded: it stays until a reload; a press reloads
+        <ListRow label="Reload what changed" onPress={props.onReload}>
+          <T color="warning" lines={1}>
+            {props.aboveEditor.changed}
+          </T>
+        </ListRow>
       ) : null}
       {props.aboveEditor.status.map((line, index) => (
         <T key={`s${index}`} color={STATUS_TONE[line.level]} lines={1}>

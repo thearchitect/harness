@@ -20,7 +20,7 @@ description: Surveys a codebase and reports its structure; changes nothing
 model: openai-codex/sol:medium   # a model reference (extending/models.md); the session's model when absent
 mode: plan                 # plan | build | simple | inherit (the caller's mode)
 tools: { allow: [read, "lsp_*"], deny: [lsp_refactor] }   # names and masks; ctx_* never
-background: false          # the default of a call
+background: true           # the default of a call (the bundled profiles': in the background)
 notify: wake               # what a background run's end does: wake | queue | none
 color: accent              # its mark in its caller's transcript (foreground): accent | warning | success | error | mdHeading | mdLink
 subagents: []              # profiles it may call itself (two levels at most)
@@ -58,6 +58,17 @@ session, `session` a named one. A background call returns at once; its handover 
 message by the profile's `notify`; a background subagent outlives the caller's agent:
 when the session opens again, a finished one reports, a running one is followed again. `/-` stops
 a running call.
+
+Where a call runs: `background` when the call names it; else the session's implementer (the panel's
+`implementer`, not `self`) runs as the panel's `foreground` sets it — in the foreground, drawn in
+the session's transcript, or in the background — and any other profile by its own `background`. A
+call waited for moves into the background on the operator's `/background [session]` or the model's
+`subagent_background`: the call returns at once, the hub keeps the subagent past its caller, its end
+comes by `notify`. While a subagent runs in the foreground, the operator's messages go to it.
+
+The model controls its subagents as the operator does: `subagent_status` (their state, where they
+run, steps, cost), `subagent_send` (a message to a running one, taken at its next step),
+`subagent_background`, `subagent_stop` (its run stops; its session stays and can be continued).
 
 ## The implementer's model
 

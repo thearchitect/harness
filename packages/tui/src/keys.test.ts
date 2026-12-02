@@ -24,10 +24,10 @@ test("without the kitty protocol: ESC letter, control bytes, 0x1f", () => {
   }
   assert.equal(keyNameOf("\x1c"), "ctrl+\\");
   assert.equal(keyNameOf("\x1f"), "ctrl+/");
-  assert.equal(keyNameOf("\x1b[6;3~"), "alt+pageDown");
   assert.equal(keyNameOf("\x1b[1;3A"), "alt+up");
-  assert.equal(keyNameOf("\x1b[5;4~"), "alt+shift+pageUp");
-  assert.equal(keyNameOf("\x1b[6;6~"), "ctrl+shift+pageDown");
+  assert.equal(keyNameOf("\x1b[1;5B"), "ctrl+down");
+  assert.equal(keyNameOf("\x1b[1;4A"), "alt+shift+up");
+  assert.equal(keyNameOf("\x1b[1;6B"), "ctrl+shift+down");
   assert.equal(keyNameOf("\x1b\r"), "alt+enter");
   assert.equal(keyNameOf("\t"), undefined, "Tab is the editor's");
   assert.equal(keyNameOf("\x08"), undefined, "Ctrl+Backspace's byte is editing's");

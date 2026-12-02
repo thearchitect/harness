@@ -47,6 +47,8 @@ export interface ChildAgent {
   call<T = unknown>(record: { type: string; [key: string]: unknown }): Promise<T>;
   /** Stops following the child; it keeps running. */
   detach(): Promise<void>;
+  /** The child outlives this agent from now on (moved into the background). */
+  background(): Promise<void>;
   /** Stops the child's agent (its session stays). */
   close(): Promise<void>;
 }

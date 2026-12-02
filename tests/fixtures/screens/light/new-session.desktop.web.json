@@ -32,6 +32,7 @@
   "mc: 00.0K (00%) · idle │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1"
  ],
  "regions": [
+  "strip │ 0,0 154×800",
   "hubs │ 0,0 153×52",
   "Resize the strip │ 152,0 4×800",
   "new session folder │ 154,0 1126×720"

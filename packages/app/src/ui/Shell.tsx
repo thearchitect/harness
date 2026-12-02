@@ -4,7 +4,7 @@
 // panel over the right edge. A narrow screen hides the strip behind a button that shows it over.
 
 import * as Clipboard from "expo-clipboard";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { PanResponder, Platform, Pressable, TextInput, View } from "react-native";
 import type { AgentModel } from "#client/model/agent-model.ts";
 import { subagentHeading, type Item, type HubRow, type PanelId, type PanelItem, type Screen, type StatusLine, type Tab, type Workbench } from "#client/workbench/workbench.ts";
@@ -16,8 +16,9 @@ import { ComponentView } from "./ComponentView.tsx";
 import { TerminalView } from "./TerminalView.tsx";
 import { LineField } from "./LineField.tsx";
 import { Button, GlyphMark, ListRow, T } from "./primitives.tsx";
+import { TaskView } from "./TaskView.tsx";
 import { Transcript } from "./Transcript.tsx";
-import { focusList, focusMessage, useListKeys } from "./web-events";
+import { focusList, focusMessage, useFocusWithin, useListKeys } from "./web-events";
 
 /** The strip: the hubs block as tall as its rows, then the sessions (two thirds) and the items (a third), divided by rules; each of the two scrolls by itself. */
 function Strip({ screen, workbench, onMenu }: { screen: Screen; workbench: Workbench; onMenu: (menu: Menu) => void }) {
@@ -137,7 +138,15 @@ export function TabsStrip({
   onClose?: (index: number) => void;
 }) {
   const ref = useRef<ComponentRef<typeof View>>(null);
-  useListKeys(ref);
+  // Shift+↑/↓ on a session's row moves it among its hub's
+  useListKeys(ref, focusMessage, (row, delta) => {
+    const target = row + delta;
+    if (onMove !== undefined && row < tabs.length && target >= 0 && target < tabs.length) {
+      onMove(row, target);
+    } else {
+      // `+ new`, an edge, or no moving here
+    }
+  });
   return (
     <View ref={ref} accessibilityRole="tablist" accessibilityLabel="sessions" style={{ paddingVertical: 4 }}>
       {tabs.map((tab: Tab, index) => {
@@ -146,7 +155,11 @@ export function TabsStrip({
             <ListRow
               label={`${tab.title}${tab.unavailable !== undefined ? ` (${tab.unavailable})` : ""}`}
               selected={index === active}
-              onPress={() => onGoto(index)}
+              // a click opens it; the keyboard stays where it was (never in the strip by the mouse)
+              onPress={() => {
+                onGoto(index);
+                focusMessage();
+              }}
               events={{
                 title: `${tab.hub}:${tab.cwd}${tab.unavailable !== undefined ? ` — ${tab.unavailable}` : ""}`,
                 ...(onMenu !== undefined ? { onContextMenu: (x: number, y: number) => onMenu(index, x, y) } : {}),
@@ -199,7 +212,10 @@ export function ItemsStrip({ items, selected, onSelect, onMenu }: { items: Item[
           label={item.label}
           indent={item.depth}
           selected={item.id === selected}
-          onPress={() => onSelect(item.id)}
+          onPress={() => {
+            onSelect(item.id);
+            focusMessage();
+          }}
           events={{ title: `${item.label} — ${item.detail}`, ...(onMenu !== undefined ? { onContextMenu: (x: number, y: number) => onMenu(item, x, y) } : {}) }}
         >
           <GlyphMark glyph={item.glyph} />
@@ -419,20 +435,7 @@ function Main({ screen, workbench, onLoadOlder, device }: { screen: Screen; work
         </View>
       );
     case "task":
-      return (
-        <View style={{ flex: 1, padding: 8, gap: 4 }}>
-          <T bold>{main.task?.command ?? main.taskId}</T>
-          <T color="dim">{`${main.task?.state ?? ""}${main.task?.exitCode !== undefined ? ` · exit ${main.task.exitCode}` : ""} · the editor writes to its input`}</T>
-          <View style={{ flexDirection: "row", gap: 6 }}>
-            <Button label="Stop" tone="error" disabled={main.task?.endedAt !== undefined} onPress={() => void workbench.stopTask(main.taskId)} />
-          </View>
-          <View style={{ flex: 1, overflow: "scroll" as never }}>
-            <T zone="chat" color="toolOutput" selectable>
-              {main.output}
-            </T>
-          </View>
-        </View>
-      );
+      return <TaskView main={main} workbench={workbench} />;
     case "subagent":
       return (
         <View style={{ flex: 1 }}>
@@ -496,6 +499,49 @@ function Resizer({ label, onResize }: { label: string; onResize: (delta: number)
   );
 }
 
+/** The mark in the middle of the strip's edge while the keyboard is in the strip: it points at it (the TUI's VRule's). */
+const STRIP_FOCUS_MARK = [" ", "←", "←", "←", " "];
+
+/**
+ * The strip's column: its right edge in the border color (the theme's blue), marked in its middle, while the keyboard is
+ * in it. The keyboard leaving it takes away a strip that came over the screen (as the TUI's).
+ */
+function StripColumn({ width, overlay, onLeave, children }: { width: number; overlay: boolean; onLeave: () => void; children: ReactNode }) {
+  const theme = useTheme();
+  const ref = useRef<ComponentRef<typeof View>>(null);
+  const focused = useFocusWithin(ref);
+  const was = useRef(focused);
+  useEffect(() => {
+    if (was.current && !focused) {
+      onLeave();
+    } else {
+      // the keyboard came, or stays where it was
+    }
+    was.current = focused;
+  }, [focused, onLeave]);
+  return (
+    <View
+      ref={ref}
+      accessibilityLabel="strip"
+      style={[
+        { width, borderRightWidth: 1, borderColor: focused ? theme.colors.border : theme.colors.borderMuted, backgroundColor: theme.colors.pageBg },
+        overlay ? { position: "absolute", zIndex: 2, top: 0, bottom: 0, left: 0 } : null,
+      ]}
+    >
+      {children}
+      {focused ? (
+        <View accessibilityLabel="strip in focus" pointerEvents="none" style={{ position: "absolute", right: -1, top: 0, bottom: 0, justifyContent: "center" }}>
+          {STRIP_FOCUS_MARK.map((mark, index) => (
+            <T key={index} zone="chat" color="border" style={{ backgroundColor: theme.colors.pageBg, transform: [{ translateX: "50%" as never }] }}>
+              {mark}
+            </T>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 export function Shell(props: {
   screen: Screen;
   workbench: Workbench;
@@ -516,15 +562,15 @@ export function Shell(props: {
   const theme = useTheme();
   const { screen, workbench } = props;
   const overlays = screen.zones.overlays;
-  const column = { borderColor: theme.colors.borderMuted, backgroundColor: theme.colors.pageBg };
   const panes = panesOf(props.panes);
+  const leaveStrip = useMemo(() => () => workbench.closeOverlay("tabs"), [workbench]);
   const [menu, setMenu] = useState<Menu | undefined>(undefined);
   return (
     <View style={{ flex: 1, flexDirection: "row", backgroundColor: theme.colors.pageBg }}>
       {screen.strips.left || overlays.includes("tabs") ? (
-        <View style={[column, { width: panes.left, borderRightWidth: 1 }, overlays.includes("tabs") ? { position: "absolute", zIndex: 2, top: 0, bottom: 0, left: 0 } : null]}>
+        <StripColumn width={panes.left} overlay={overlays.includes("tabs")} onLeave={leaveStrip}>
           <Strip screen={screen} workbench={workbench} onMenu={setMenu} />
-        </View>
+        </StripColumn>
       ) : null}
       {screen.strips.left && !overlays.includes("tabs") ? <Resizer label="Resize the strip" onResize={(delta) => props.onPanes({ ...panes, left: clampPane(panes.left + delta) })} /> : null}
       <View style={{ flex: 1, minWidth: 0 }}>
@@ -556,6 +602,7 @@ export function Shell(props: {
             onNotify={(message) => workbench.notify("info", message)}
             onClosePicker={() => workbench.closePicker()}
             onEditQueue={() => void workbench.act("queue.edit")}
+            onReload={() => void workbench.act("resources.reload")}
             currentPicker={() => workbench.picker}
             onPickerScope={() => workbench.nextPickerScope()}
             onPickerThinking={(value, delta) => workbench.pickerThinking(value, delta)}

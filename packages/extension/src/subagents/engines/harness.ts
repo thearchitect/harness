@@ -149,6 +149,10 @@ class HarnessSubagent implements SubagentSession {
     await this.child.detach();
   }
 
+  async toBackground(): Promise<void> {
+    await this.child.background();
+  }
+
   async close(): Promise<void> {
     this.off();
     await this.child.close();

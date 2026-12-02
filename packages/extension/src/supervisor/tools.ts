@@ -4,12 +4,16 @@
 // `wake` starts a run, or steers the running one (the model reads it before its next step, not after
 // it has finished), `queue` waits for the next run, `none` only updates the task's state. An exit a
 // wait took (task_wait, task_start's wait_for) is told by that call alone.
+//
+// What an exit tells: the task's facts and its log's path always; its output whole when it is short
+// (SHORT_OUTPUT), else none — the log has it, read with `read`, `rg` or task_output.
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Type } from "typebox";
 import type { NotifyPolicy, TaskInfo } from "#protocol/state.ts";
+import { taskResult } from "#protocol/tasks.ts";
 import { scratchWorkspaceRoot } from "../core/authorize.ts";
 import { interruptedError, type Interrupts } from "../core/interrupts.ts";
 import { sessionSecrets } from "../tools/secrets.ts";
@@ -23,6 +27,9 @@ const NOTIFY = Type.Union([Type.Literal("wake"), Type.Literal("queue"), Type.Lit
 
 const DEFAULT_WAIT_S = 600;
 
+/** An output this short is told whole with its exit; a longer one only by its log. */
+export const SHORT_OUTPUT = { bytes: 2048, lines: 40 };
+
 /** The default `notify` from settings.json `harness.tasks.notify`, else `wake`. */
 function defaultNotify(agentDir: string): NotifyPolicy {
   try {
@@ -34,22 +41,30 @@ function defaultNotify(agentDir: string): NotifyPolicy {
   }
 }
 
+/** A task's facts on one line: id, name, result, duration, output size, the command. */
 function describeTask(task: TaskInfo): string {
-  const state = task.endedAt !== undefined ? `${task.state}${task.exitCode !== undefined ? ` (exit ${task.exitCode})` : ""}` : "running";
   const took = ((task.endedAt ?? Date.now()) - task.startedAt) / 1000;
-  return `${task.id} ${state} ${took.toFixed(1)}s, ${task.outputBytes} bytes of output — ${task.command}`;
+  const name = task.name !== undefined ? ` "${task.name}"` : "";
+  return `${task.id}${name} ${taskResult(task, "you")} after ${took.toFixed(1)}s, ${task.outputLines} lines (${task.outputBytes} bytes) of output — ${task.command}`;
 }
 
-function describeOutcome(outcome: WaitOutcome): string {
+/** A task's facts, its log, and its output when short: what an exit or a wait tells. */
+function report(supervisor: Supervisor, task: TaskInfo): string {
+  const whole = task.outputBytes <= SHORT_OUTPUT.bytes && task.outputLines <= SHORT_OUTPUT.lines ? supervisor.wholeOutput(task.id) : undefined;
+  const output = whole === undefined ? "" : whole === "" ? "\nNo output." : `\nOutput:\n${whole}${whole.endsWith("\n") ? "" : "\n"}`;
+  return `${describeTask(task)}\nLog: ${task.logPath}${output}`;
+}
+
+function describeOutcome(supervisor: Supervisor, outcome: WaitOutcome): string {
   switch (outcome.kind) {
     case "exit":
-      return `Task ended: ${describeTask(outcome.task)}`;
+      return `Task ended: ${report(supervisor, outcome.task)}`;
     case "pattern":
-      return `Matched in ${outcome.task.id}: ${outcome.line}`;
+      return `Matched in ${outcome.task.id}: ${outcome.line}\nLog: ${outcome.task.logPath}`;
     case "timeout":
-      return `Still running after the wait: ${describeTask(outcome.task)}`;
+      return `Still running after the wait: ${describeTask(outcome.task)}\nLog: ${outcome.task.logPath}`;
     case "aborted":
-      return `Wait interrupted: ${describeTask(outcome.task)}`;
+      return `Wait ended, the task goes on: ${describeTask(outcome.task)}\nLog: ${outcome.task.logPath}`;
     default:
       throw new Error(`unknown wait outcome: ${JSON.stringify(outcome satisfies never)}`);
   }
@@ -70,8 +85,8 @@ export function registerTaskTools(pi: ExtensionAPI, supervisor: Supervisor, inte
     const notify = event.kind === "exit" && event.awaited ? "none" : event.task.notify;
     const content =
       event.kind === "exit"
-        ? `Background task ended: ${describeTask(event.task)}. Output: task_output id=${event.task.id}.`
-        : `Background task ${event.task.id} printed a watched line: ${event.line}`;
+        ? `Background task ended: ${report(supervisor, event.task)}`
+        : `Background task ${event.task.id} printed a watched line: ${event.line}\nLog: ${event.task.logPath}`;
     switch (notify) {
       case "wake":
         pi.sendMessage({ customType: TASK_MESSAGE_TYPE, content, display: true, details: { task: event.task } }, { triggerTurn: true, deliverAs: "steer" });
@@ -98,10 +113,12 @@ export function registerTaskTools(pi: ExtensionAPI, supervisor: Supervisor, inte
     name: "task_start",
     label: "Start task",
     description:
-      "Start a shell command as a background task: it runs in its own process group with the session's environment and secrets, its output goes to a log file you can read. Returns the task id at once (or after an optional wait).",
-    promptSnippet: "Run a long command in the background (servers, watchers, long builds) and get notified",
+      "Start a shell command as a background task: it runs in its own process group with the session's environment and secrets; its stdout and stderr go together, whole, to its log file. Returns the task id and the log's path at once (or after an optional wait). Its end tells its result and log, and its output when short.",
+    promptSnippet: "Run any command that may take long (builds, test suites, installs, deploys, servers, watchers) as a background task",
     promptGuidelines: [
-      "Use task_start for commands that run long or never end (dev servers, watchers, long builds and test suites); use bash for commands you wait for anyway.",
+      "Run every command that may take longer than about 30 seconds with task_start, never with bash: builds, test suites, installs, deploys, servers, watchers. Bash is for quick commands.",
+      "A task keeps its whole output in its log: never redirect a command's output to a file or through tee to keep it; search the log (task_output grep, rg, read) instead.",
+      "Start what you do not need for your very next step and end your turn: the task's end wakes you (notify wake). Wait (wait_for, task_wait) only when the next step needs its result; the operator's message ends a wait, and the task goes on.",
       "A task's notify decides what its end does: wake starts or joins a run, queue waits for your next run, none says nothing. Stop the tasks you no longer need with task_stop.",
     ],
     parameters: Type.Object({
@@ -133,7 +150,7 @@ export function registerTaskTools(pi: ExtensionAPI, supervisor: Supervisor, inte
       });
       const logPath = supervisor.logPath(task.id) ?? "";
       if (params.wait_for !== undefined) {
-        const interrupt = interrupts.register(toolCallId);
+        const interrupt = interrupts.register(toolCallId, "wait");
         try {
           const outcome = await supervisor.wait(
             task.id,
@@ -144,8 +161,10 @@ export function registerTaskTools(pi: ExtensionAPI, supervisor: Supervisor, inte
             },
             signal !== undefined ? AbortSignal.any([signal, interrupt.signal]) : interrupt.signal,
           );
+          const reason = outcome.kind === "aborted" ? interrupt.reason() : undefined;
+          const ended = reason !== undefined ? `\nThe wait ended: ${reason}` : "";
           return {
-            content: [{ type: "text", text: `Started ${task.id}, log ${logPath}. ${describeOutcome(outcome)}` }],
+            content: [{ type: "text", text: `Started ${task.id}. ${describeOutcome(supervisor, outcome)}${ended}` }],
             details: { task: outcome.task, logPath },
           };
         } catch (error) {
@@ -217,7 +236,7 @@ export function registerTaskTools(pi: ExtensionAPI, supervisor: Supervisor, inte
     }),
     executionMode: "sequential",
     async execute(toolCallId, params, signal) {
-      const interrupt = interrupts.register(toolCallId);
+      const interrupt = interrupts.register(toolCallId, "wait");
       try {
         const outcome = await supervisor.wait(
           params.id,
@@ -225,7 +244,7 @@ export function registerTaskTools(pi: ExtensionAPI, supervisor: Supervisor, inte
           signal !== undefined ? AbortSignal.any([signal, interrupt.signal]) : interrupt.signal,
         );
         const reason = outcome.kind === "aborted" ? interrupt.reason() : undefined;
-        const text = reason !== undefined ? `${describeOutcome(outcome)}. Aborted by user. User-provided abort reason: ${reason}` : describeOutcome(outcome);
+        const text = reason !== undefined ? `${describeOutcome(supervisor, outcome)}\nThe wait ended: ${reason}` : describeOutcome(supervisor, outcome);
         return { content: [{ type: "text", text }], details: { task: outcome.task, outcome: outcome.kind } };
       } finally {
         interrupts.release(toolCallId);
@@ -257,7 +276,7 @@ export function registerTaskTools(pi: ExtensionAPI, supervisor: Supervisor, inte
     }),
     executionMode: "sequential",
     async execute(_toolCallId, params) {
-      const task = supervisor.stop(params.id, params.signal);
+      const task = supervisor.stop(params.id, "model", params.signal);
       return { content: [{ type: "text", text: `Stopping ${describeTask(task)}` }], details: { task } };
     },
   });

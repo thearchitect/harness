@@ -48,6 +48,8 @@ export interface SubagentSession {
   interrupt(): Promise<void>;
   /** Stops following the subagent (a background one keeps running). */
   detach(): Promise<void>;
+  /** The subagent outlives its caller from now on (moved into the background). */
+  toBackground(): Promise<void>;
   /** Ends the subagent's agent. */
   close(): Promise<void>;
 }

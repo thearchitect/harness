@@ -23,6 +23,7 @@ import { withLanes } from "#protocol/lanes.ts";
 import type { Logger } from "#protocol/log.ts";
 import { logSessionEvent } from "./agent-log.ts";
 import { inventory } from "./inventory.ts";
+import { ResourceWatch } from "./resource-watch.ts";
 import { cycleFavorites, modelListing, setFavorite, setModelLevel } from "./favorites.ts";
 
 type Output = (record: object) => void;
@@ -39,6 +40,8 @@ export type HapServerOptions = {
   onNodeFrame(frame: unknown): void;
   /** The agent's log (agent-log.ts). */
   log: Logger;
+  /** pi's agent directory (its settings and instructions are the session's too). */
+  agentDir: string;
 };
 
 export class HapServer {
@@ -55,6 +58,9 @@ export class HapServer {
   private readonly tools = new Map<string, ToolInFlight>();
   private readonly status: Record<string, string> = {};
   private readonly bridge: ComponentBridge;
+  /** What changed of what the session loaded: shown until it reloads. */
+  private readonly resources: ResourceWatch;
+  private readonly agentDir: string;
   /** harness_prompt requests in their order of arrival (each one taken before the next sets its mode). */
   private prompts: Promise<unknown> = Promise.resolve();
 
@@ -69,6 +75,8 @@ export class HapServer {
     this.onNodeFrame = options.onNodeFrame;
     this.output = options.output;
     this.bridge = new ComponentBridge((event) => this.emit(event), getTheme);
+    this.agentDir = options.agentDir;
+    this.resources = new ResourceWatch((changed) => this.controller.resourcesChanged(changed));
   }
 
   private get session(): AgentSession {
@@ -133,6 +141,7 @@ export class HapServer {
         reload: async () => {
           try {
             await session.reload();
+            this.resources.reset(session, this.agentDir);
             this.log.info("resources_reloaded", {});
             this.emit({ type: "harness_session", session: this.view() });
             this.emit({ type: "harness_resources_reloaded" });
@@ -148,6 +157,8 @@ export class HapServer {
         this.output({ type: "extension_error", extensionPath: error.extensionPath, event: error.event, error: error.error });
       },
     });
+    // what this session loaded: its changes are told from here
+    this.resources.reset(session, this.agentDir);
   }
 
   private onSessionEvent(event: AgentSessionEvent): void {
@@ -300,6 +311,12 @@ export class HapServer {
         const turn = this.prompts.then(
           () =>
             new Promise<{ disposition: unknown }>((resolveResponse, reject) => {
+              if (session.isStreaming) {
+                // a message during the run: the model's waits end, it reads the message at once
+                this.controller.operatorWrote();
+              } else {
+                // a new run: nothing waits
+              }
               if (request.mode !== undefined) {
                 this.controller.setNextMode(request.mode);
               } else {
@@ -341,12 +358,12 @@ export class HapServer {
       case "harness_interaction_response":
         return { accepted: this.hub.answer(request.interactionId, request.answer) };
       case "harness_task_stop":
-        return { task: this.controller.supervisor.stop(request.taskId) };
+        return { task: this.controller.supervisor.stop(request.taskId, "operator") };
       case "harness_task_input":
         this.controller.supervisor.input(request.taskId, request.data);
         return {};
       case "harness_task_output":
-        return this.controller.supervisor.output(request.taskId, { offset: request.offset });
+        return this.controller.supervisor.output(request.taskId, { offset: request.offset, limit: request.limit });
       case "harness_subagent_send":
         try {
           await this.controller.steerSubagent(request.session, request.text);
@@ -616,6 +633,7 @@ export class HapServer {
 
   async dispose(): Promise<void> {
     this.unsubscribe?.();
+    this.resources.close();
     this.hub.endAll();
     await this.runtime.dispose();
   }

@@ -1,0 +1,54 @@
+// A background task's screen, as every client shows it: a heading that stays (the task's name and
+// state, then its facts, a label and a value each, the command whole however long) above its output,
+// which scrolls under it. The words are protocol/tasks.ts's, the same the model reads.
+
+import type { TaskInfo } from "#protocol/state.ts";
+import { taskDuration, taskLabel, taskNotifyWords, taskResult, taskSize } from "#protocol/tasks.ts";
+
+/** One fact: its label and its value; `copy`: a value the operator copies (the log's path on the hub's machine). */
+export type TaskFact = { label: string; value: string; copy?: true };
+
+export type TaskHeading = {
+  /** The task's name (else its command's first line) and its id. */
+  title: string;
+  /** Its state, ticking while it runs: `running 1m 12s`, `exited 0 after 3m 05s`. */
+  state: string;
+  running: boolean;
+  failed: boolean;
+  facts: TaskFact[];
+  /** How to get back to the session: `Ctrl/Alt+Shift+↑ back`. */
+  hint: string;
+};
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** A moment as a clock shows it (local, 24 h), with its date when it is not today's: `14:02:11`, `Dec 2 14:02:11`. */
+function clockTime(at: number, now: number): string {
+  const moment = new Date(at);
+  const two = (value: number): string => String(value).padStart(2, "0");
+  const time = `${two(moment.getHours())}:${two(moment.getMinutes())}:${two(moment.getSeconds())}`;
+  return moment.toDateString() === new Date(now).toDateString() ? time : `${MONTHS[moment.getMonth()] ?? ""} ${moment.getDate()} ${time}`;
+}
+
+export function taskHeading(task: TaskInfo, now: number, back: string): TaskHeading {
+  const running = task.endedAt === undefined;
+  const took = taskDuration((task.endedAt ?? now) - task.startedAt);
+  const lines = `${task.outputLines} ${task.outputLines === 1 ? "line" : "lines"}`;
+  return {
+    title: `${taskLabel(task)} · ${task.id}`,
+    state: running ? `running ${took}` : `${taskResult(task)} after ${took}`,
+    running,
+    failed: task.state === "failed" || (task.state === "exited" && (task.exitCode ?? 0) !== 0),
+    facts: [
+      { label: "Command", value: task.command },
+      { label: "Directory", value: task.cwd },
+      { label: "Started", value: clockTime(task.startedAt, now) },
+      { label: running ? "Running" : "Ended", value: running ? `for ${took}` : `${clockTime(task.endedAt ?? now, now)} · after ${took}` },
+      { label: "Result", value: taskResult(task) },
+      { label: "When it ends", value: taskNotifyWords(task) },
+      { label: "Output", value: `${taskSize(task.outputBytes)} · ${lines}` },
+      { label: "Log", value: task.logPath, copy: true },
+    ],
+    hint: running ? `${back} back · the editor writes to its input` : `${back} back`,
+  };
+}
