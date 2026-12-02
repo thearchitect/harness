@@ -500,6 +500,8 @@ export function Shell(props: {
   screen: Screen;
   workbench: Workbench;
   editorText: string;
+  /** The tab the message being written is of (`hub/sessionId`). */
+  editorTab: string;
   onEditorText: (text: string) => void;
   /** The message to send, its paste markers taken back. */
   onSubmit: (text: string) => void;
@@ -544,6 +546,7 @@ export function Shell(props: {
             zone={screen.zones.editor}
             aboveEditor={screen.zones.aboveEditor}
             text={props.editorText}
+            textTab={props.editorTab}
             onText={props.onEditorText}
             onSubmit={props.onSubmit}
             tab={screen.tab !== undefined ? `${screen.tab.hub}/${screen.tab.sessionId}` : ""}

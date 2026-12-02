@@ -290,6 +290,8 @@ export function EditorZoneView(props: {
   /** The tab whose field shows (`hub/sessionId`). */
   tab: string;
   text: string;
+  /** The tab `text` is of: another while the shown tab's text comes. */
+  textTab: string;
   onText: (text: string) => void;
   /** The message to send, its paste markers taken back. */
   onSubmit: (text: string) => void;
@@ -355,6 +357,7 @@ export function EditorZoneView(props: {
               <ChatField
                 tab={props.tab}
                 text={props.text}
+                textTab={props.textTab}
                 onText={props.onText}
                 onSubmit={props.onSubmit}
                 mode={zone.mode}

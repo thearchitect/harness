@@ -43,6 +43,8 @@ export function ChatField(props: {
   /** The tab whose field this is (`hub/sessionId`): its history and its model. */
   tab: string;
   text: string;
+  /** The tab `text` is of: another while the shown tab's text comes (then the tab's own model shows). */
+  textTab: string;
   onText: (text: string) => void;
   /** The message to send, its paste markers taken back. */
   onSubmit: (text: string) => void;
@@ -70,7 +72,11 @@ export function ChatField(props: {
       return made;
     }
   }, [props.tab]);
-  const [value, setValue] = useState<FieldValue>(model.value);
+  // the value shown is its model's: a switch of tab shows the new tab's model at once, never the
+  // last tab's text bound to it
+  const [shown, setShown] = useState<{ model: ChatFieldModel; value: FieldValue }>({ model, value: model.value });
+  const value = shown.model === model ? shown.value : model.value;
+  const setValue = useCallback((next: FieldValue): void => setShown({ model, value: next }), [model]);
   const [completion, setCompletion] = useState<Completion | undefined>(undefined);
   const asked = useRef(0);
   const caret = useRef<number | undefined>(undefined);
@@ -80,13 +86,15 @@ export function ChatField(props: {
   // text from elsewhere (the tab's draft, a prefill, a dropped file's mention) comes into the model;
   // the window's draft is the whole message (pastes' markers taken back): this field's own comes back as it is
   useEffect(() => {
-    if (props.text !== model.expanded()) {
+    if (props.textTab !== props.tab) {
+      setValue({ ...model.value }); // the tab's text is coming: its own model meanwhile
+    } else if (props.text !== model.expanded()) {
       setValue({ ...model.set(props.text) });
       caret.current = props.text.length;
     } else {
       setValue({ ...model.value });
     }
-  }, [props.text, model]);
+  }, [props.text, props.textTab, model]);
 
   useLayoutEffect(() => {
     if (caret.current !== undefined) {

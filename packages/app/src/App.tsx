@@ -166,7 +166,15 @@ function WorkbenchApp() {
   const [connected, setConnected] = useState<Connected | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const [version, setVersion] = useState(0);
-  const [editorText, setEditorText] = useState("");
+  // the message being written, with the tab it is of: on a switch the field never takes one tab's
+  // text as another's while the new tab's comes (`shownTab` below)
+  const [editor, setEditor] = useState<{ tab: string; text: string }>({ tab: "", text: "" });
+  const editorText = editor.text;
+  const shownTabRef = useRef("");
+  const setEditorText = useCallback(
+    (next: string | ((current: string) => string)): void => setEditor((current) => ({ tab: shownTabRef.current, text: typeof next === "function" ? next(current.text) : next })),
+    [],
+  );
   // the message as it is now, for the window's "send" without a field shown
   const editorTextRef = useRef(editorText);
   editorTextRef.current = editorText;
@@ -281,6 +289,7 @@ function WorkbenchApp() {
 
   // each tab has its own message being written: it comes back with the tab, and is kept as it is typed
   const shownTab = screen?.tab !== undefined ? `${screen.tab.hub}/${screen.tab.sessionId}` : "";
+  shownTabRef.current = shownTab;
   useEffect(() => {
     // the tab's draft as its hub has it (begun on another device, maybe); typing here then owns it
     setEditorText(screen?.tab !== undefined ? (connected?.workbench.draftText(screen.tab) ?? "") : "");
@@ -578,7 +587,7 @@ function WorkbenchApp() {
       <T color={error !== undefined ? "error" : "muted"}>{error ?? "connecting…"}</T>
     </View>
   ) : (
-    <Shell screen={screen} workbench={connected.workbench} editorText={editorText} onEditorText={setEditorText} onSubmit={submit} onCompleting={onCompleting} onLoadOlder={loadOlder} device={device} panes={connected.client.ui.get("ui.panes")} onPanes={(panes) => void connected.client.ui.set("ui.panes", panes)} />
+    <Shell screen={screen} workbench={connected.workbench} editorText={editorText} editorTab={editor.tab} onEditorText={setEditorText} onSubmit={submit} onCompleting={onCompleting} onLoadOlder={loadOlder} device={device} panes={connected.client.ui.get("ui.panes")} onPanes={(panes) => void connected.client.ui.set("ui.panes", panes)} />
   );
   // the system's bars and keyboard never cover the screen (native; on web the insets are zero)
   return (
