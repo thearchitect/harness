@@ -1,8 +1,9 @@
 // The live check of the claude-code provider against the real Claude Code of this machine, with its
 // user's login: a session on claude-code/sonnet — Claude calls harness's bash, pi runs it and hands
 // the result back, Claude answers with it; the next prompt goes on in the same Claude session; an
-// abort stops Claude's turn and the session goes on. Not part of `nix flake check` (it needs the
-// subscription and the network):
+// abort stops Claude's turn and the session goes on; thinking comes as text; another model in
+// between cuts Claude's session back to its last turn, and Claude still has the whole conversation.
+// Not part of `nix flake check` (it needs the subscription and the network):
 //
 //   HARNESS_LIVE_CLAUDE=$(command -v claude) node --test tests/live/claude-code.live.ts
 
@@ -76,6 +77,34 @@ async function run(stand: Stand, follow: (model: AgentModel) => void): Promise<v
   await until(model, () => answers(model).at(-1)?.stopReason === "aborted", "the abort");
   await call({ type: "harness_prompt", text: "Reply with the single word: back.", mode: "build" });
   await until(model, () => answers(model).at(-1)?.stopReason === "stop" && /back/i.test(answers(model).at(-1)?.text ?? ""), "the answer after the abort");
+
+  // 4: thinking comes as text (summarized), not as an empty or redacted block
+  // (Claude thinks when it decides to: a question it reasons about, on opus)
+  await call({ type: "harness_set", model: "claude-code/opus:high" });
+  await until(model, () => model.session?.thinkingLevel === "high" && model.session.model?.id.includes("opus") === true, "opus at the high thinking level");
+  const thought = answers(model).length;
+  await call({
+    type: "harness_prompt",
+    text: "Solve carefully, reasoning before answering, without tools: a bat and a ball cost 1.10 in total; the bat costs 1.00 more than the ball. How much is the ball, and how many primes are below 60? Reply with the two numbers only.",
+    mode: "build",
+  });
+  await until(model, () => answers(model).length > thought && answers(model).at(-1)?.stopReason === "stop", "the thought-through answer");
+  const thinking = model.items.findLast((item) => item.kind === "message" && item.message.role === "assistant");
+  const blocks = (thinking?.kind === "message" ? thinking.message.content : []) as { type: string; thinking?: string; redacted?: boolean }[];
+  assert.ok(blocks.some((block) => block.type === "thinking" && (block.thinking ?? "").trim() !== "" && block.redacted !== true), `thinking as text: ${JSON.stringify(blocks).slice(0, 400)}`);
+
+  // 5: another model in between: Claude's session is cut back to its last turn, and still has what came before
+  await call({ type: "set_model", provider: "scenario", modelId: "scripted" });
+  stand.script([{ text: "The other model says: the colour is teal." }]);
+  const between = answers(model).length;
+  await call({ type: "harness_prompt", text: "What colour?", mode: "build" });
+  await until(model, () => answers(model).length > between, "the other model's answer");
+  await call({ type: "harness_set", model: "claude-code/sonnet:low" });
+  await until(model, () => model.session?.model?.provider === "claude-code", "back on Claude Code");
+  const cut = answers(model).length;
+  await call({ type: "harness_prompt", text: "Reply with two words only: the number the bash command printed at the start, then the colour the other model named.", mode: "build" });
+  await until(model, () => answers(model).length > cut && answers(model).at(-1)?.stopReason === "stop", "the answer after the cut");
+  assert.match(answers(model).at(-1)?.text ?? "", /42[\s\S]*teal/i, "Claude has its own turns and the other model's");
 }
 
 const stands: Stand[] = [];
