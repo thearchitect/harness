@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import type { TaskInfo } from "#protocol/state.ts";
 import type { Clock } from "#protocol/clock.ts";
+import { taskResult } from "#protocol/tasks.ts";
+import { shellLaunch, type ShellLaunch } from "../tools/shell.ts";
 import { Supervisor, type TaskEvent } from "./supervisor.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "supervisor-test-"));
@@ -37,8 +39,8 @@ function setup(clock?: Clock) {
   const supervisor = new Supervisor({ publish: (tasks) => published.push(tasks), clock });
   supervisor.onEvent((event) => events.push(event));
   let n = 0;
-  const start = (command: string, watch?: RegExp[]) =>
-    supervisor.start({ command, cwd: dir, notify: "wake", env: process.env, logPath: join(dir, `log-${++n}.log`), watch });
+  const start = (command: string, watch?: RegExp[], shell: ShellLaunch = shellLaunch(dir, dir)) =>
+    supervisor.start({ command, cwd: dir, shell, notify: "wake", env: process.env, logPath: join(dir, `log-${++n}.log`), watch });
   return { supervisor, published, events, start };
 }
 
@@ -55,6 +57,31 @@ describe("the supervisor", () => {
     assert.match(readFileSync(supervisor.logPath(task.id) ?? "", "utf8"), /one\ntwo/);
     assert.deepEqual(events.map((event) => (event.kind === "exit" ? { kind: event.kind, awaited: event.awaited } : event.kind)), [{ kind: "exit", awaited: true }]);
     assert.equal(published.at(-1)?.[0]?.state, "failed");
+  });
+
+  test("a pipeline fails when any of its commands fails: a failure behind a filter, an output cut short", async () => {
+    const { supervisor, start } = setup();
+    const hidden = start("false | cat");
+    const hiddenOutcome = await supervisor.wait(hidden.id, { exit: true, timeoutMs: 10_000 });
+    assert.equal(hiddenOutcome.task.state, "failed");
+    assert.equal(hiddenOutcome.task.exitCode, 1);
+
+    const cut = start("yes | head -1");
+    const cutOutcome = await supervisor.wait(cut.id, { exit: true, timeoutMs: 10_000 });
+    assert.equal(cutOutcome.task.state, "failed");
+    assert.equal(cutOutcome.task.exitCode, 141);
+    assert.equal(taskResult(cutOutcome.task), "failed (exit 141: SIGPIPE, a reader of its pipeline closed early)");
+  });
+
+  test("a task runs in bash's shell: the settings' command prefix runs before it", async () => {
+    const { supervisor, start } = setup();
+    const agentDir = join(dir, "agent");
+    mkdirSync(agentDir, { recursive: true });
+    writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ shellCommandPrefix: "export GREETING=prefixed" }));
+    const task = start("echo $GREETING | cat", undefined, shellLaunch(dir, agentDir));
+    const outcome = await supervisor.wait(task.id, { exit: true, timeoutMs: 10_000 });
+    assert.equal(outcome.task.state, "exited");
+    assert.match(supervisor.output(task.id, { tailLines: 10 }).text, /^prefixed$/m);
   });
 
   test("an exit no wait takes is not awaited", async () => {
@@ -131,7 +158,7 @@ describe("the supervisor", () => {
 
   test("a task tells its name, command, log, size and lines; output comes from an offset, at most a limit", async () => {
     const { supervisor } = setup();
-    const task = supervisor.start({ command: "printf 'one\\ntwo\\nthree'", name: " build ", cwd: tmpdir(), notify: "none", env: process.env, logPath: join(dir, "named.log") });
+    const task = supervisor.start({ command: "printf 'one\\ntwo\\nthree'", name: " build ", cwd: tmpdir(), shell: shellLaunch(dir, dir), notify: "none", env: process.env, logPath: join(dir, "named.log") });
     const outcome = await supervisor.wait(task.id, { exit: true, timeoutMs: 10_000 });
     assert.equal(outcome.task.name, "build");
     assert.equal(outcome.task.command, "printf 'one\\ntwo\\nthree'");

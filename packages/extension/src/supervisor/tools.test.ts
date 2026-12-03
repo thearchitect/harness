@@ -10,6 +10,7 @@ import { after, test } from "node:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { NotifyPolicy } from "#protocol/state.ts";
 import { Interrupts } from "../core/interrupts.ts";
+import { shellLaunch } from "../tools/shell.ts";
 import { Supervisor, type TaskEvent } from "./supervisor.ts";
 import { registerTaskTools, TASK_MESSAGE_TYPE } from "./tools.ts";
 
@@ -31,7 +32,7 @@ function setup() {
   const supervisor = new Supervisor({ publish: () => undefined });
   registerTaskTools(pi, supervisor, new Interrupts(), dir);
   let n = 0;
-  const start = (command: string, notify: NotifyPolicy) => supervisor.start({ command, cwd: dir, notify, env: process.env, logPath: join(dir, `log-${++n}.log`), watch: [] });
+  const start = (command: string, notify: NotifyPolicy) => supervisor.start({ command, cwd: dir, shell: shellLaunch(dir, dir), notify, env: process.env, logPath: join(dir, `log-${++n}.log`), watch: [] });
   // the tools' listener was subscribed first: an exit seen here has been handled there
   const exited = (): Promise<TaskEvent> => new Promise((resolve) => supervisor.onEvent((event) => (event.kind === "exit" ? resolve(event) : undefined)));
   return { sent, tools, supervisor, start, exited };

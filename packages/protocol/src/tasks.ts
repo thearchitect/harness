@@ -3,6 +3,9 @@
 
 import type { TaskInfo } from "./state.ts";
 
+/** A shell's exit when SIGPIPE ended it: under pipefail, a pipeline whose reader (`head`) closed early. */
+const SIGPIPE_EXIT = 141;
+
 /** How a task ended, or that it runs: `exited 0`, `failed (exit 2)`, `stopped by the operator (SIGTERM)`, `killed by SIGKILL`. */
 export function taskResult(task: TaskInfo, you: "you" | "the model" = "the model"): string {
   switch (task.state) {
@@ -11,7 +14,15 @@ export function taskResult(task: TaskInfo, you: "you" | "the model" = "the model
     case "exited":
       return `exited ${task.exitCode ?? 0}`;
     case "failed":
-      return task.signal !== undefined ? `killed by ${task.signal}` : task.exitCode !== undefined ? `failed (exit ${task.exitCode})` : "failed to start";
+      if (task.signal !== undefined) {
+        return `killed by ${task.signal}`;
+      } else if (task.exitCode === SIGPIPE_EXIT) {
+        return `failed (exit ${task.exitCode}: SIGPIPE, a reader of its pipeline closed early)`;
+      } else if (task.exitCode !== undefined) {
+        return `failed (exit ${task.exitCode})`;
+      } else {
+        return "failed to start";
+      }
     case "stopped": {
       const by = task.stoppedBy === "operator" ? "the operator" : task.stoppedBy === "model" ? you : "the session's end";
       const how = task.signal !== undefined ? ` (${task.signal})` : task.exitCode !== undefined ? ` (exit ${task.exitCode})` : "";

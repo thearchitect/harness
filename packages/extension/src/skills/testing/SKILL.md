@@ -1,6 +1,6 @@
 ---
 name: testing
-description: What gets tested and how. Load before proposing, writing, changing or running any test, and before deciding how a change will be verified.
+description: "Read when you design how a change will be verified — before a plan names its tests or checks, and before any test is written, changed or run: which kind of test proves what, and what is not tested."
 ---
 
 # Testing

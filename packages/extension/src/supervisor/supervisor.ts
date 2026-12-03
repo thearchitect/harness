@@ -1,5 +1,6 @@
 // Background tasks of a session: processes the model (or a subagent engine) starts and controls.
-// Each runs in its own process group with the session's environment and secrets; its output goes
+// Each runs in its own process group with the session's environment and secrets, in the session's
+// shell (tools/shell.ts: the same as bash's, with pipefail); its output goes
 // to `<session workspace>/tasks/<id>.log` (the model reads it with `read`) and through a bounded
 // in-memory tail for waits and patterns. The supervisor lives as long as the agent process (a
 // reload keeps it); events drive notifications to the model and the HarnessState of clients.
@@ -10,13 +11,14 @@ import { createWriteStream, existsSync, mkdirSync, readFileSync, type WriteStrea
 import { dirname } from "node:path";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import type { NotifyPolicy, TaskInfo, TaskState, TaskStopper } from "#protocol/state.ts";
+import type { ShellLaunch } from "../tools/shell.ts";
 
-export type Spawner = (command: string, options: { cwd: string; env: Record<string, string | undefined> }) => ChildProcess;
+export type Spawner = (command: string, options: { cwd: string; env: Record<string, string | undefined>; shell: ShellLaunch }) => ChildProcess;
 
-/** The shell pi's bash tool uses (bash, else sh): commands are written for it, whatever $SHELL is. */
+/** The shell bash runs in (its settings', else bash, else sh), its prefix before the command. */
 const shellSpawner: Spawner = (command, options) => {
-  const shell = getShellConfig();
-  return nodeSpawn(shell.shell, [...shell.args, command], {
+  const shell = getShellConfig(options.shell.shellPath);
+  return nodeSpawn(shell.shell, [...shell.args, `${options.shell.commandPrefix}\n${command}`], {
     cwd: options.cwd,
     env: options.env,
     detached: true,
@@ -64,6 +66,7 @@ type Task = {
 export type StartOptions = {
   command: string;
   cwd: string;
+  shell: ShellLaunch;
   name?: string;
   notify: NotifyPolicy;
   env: Record<string, string | undefined>;
@@ -113,7 +116,7 @@ export class Supervisor {
     // a log that cannot be written (its directory gone) loses the file only: the output stays in
     // memory for task_output, and the stream closes, which tells the exit
     log.on("error", () => undefined);
-    const child = this.spawner(options.command, { cwd: options.cwd, env: options.env });
+    const child = this.spawner(options.command, { cwd: options.cwd, env: options.env, shell: options.shell });
     const task: Task = {
       info: {
         id,

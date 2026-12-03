@@ -1,17 +1,18 @@
 // pi's write, edit and bash, re-registered as sequential (a batch holding one of them runs in
 // order, so a dependent call sees the previous call's effect). bash additionally gets a per-call
-// interrupt for "/-", the session's shell settings and the session's secrets in its environment;
+// interrupt for "/-", the session's shell (shell.ts: the settings' shell and prefix, pipefail) and the
+// session's secrets in its environment;
 // a bash call that ran long says so in its result: such commands are background tasks.
 
 import {
   createBashToolDefinition,
   createEditToolDefinition,
   createWriteToolDefinition,
-  SettingsManager,
   type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import { interruptedError, type Interrupts } from "../core/interrupts.ts";
 import { sessionSecrets } from "./secrets.ts";
+import { shellLaunch } from "./shell.ts";
 
 /** A bash call longer than this is told that it should have been a background task. */
 export const LONG_BASH_MS = 60_000;
@@ -36,12 +37,11 @@ export function registerBuiltins(pi: ExtensionAPI, interrupts: Interrupts, agent
       const interrupt = interrupts.register(toolCallId, "work");
       const started = Date.now();
       try {
-        // every project is trusted: its shell settings count
-        const settings = SettingsManager.create(ctx.cwd, agentDir, { projectTrusted: true });
+        const shell = shellLaunch(ctx.cwd, agentDir);
         const secrets = sessionSecrets.env(ctx.sessionManager.getSessionId());
         const sessionBashTool = createBashToolDefinition(ctx.cwd, {
-          commandPrefix: settings.getShellCommandPrefix(),
-          shellPath: settings.getShellPath(),
+          commandPrefix: shell.commandPrefix,
+          shellPath: shell.shellPath,
           spawnHook: (spawn) => ({ ...spawn, env: { ...spawn.env, ...secrets } }),
         });
         const result = await sessionBashTool.execute(

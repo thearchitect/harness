@@ -1291,7 +1291,7 @@
   },
   {
     "name": "task_start",
-    "description": "Start a shell command as a background task: it runs in its own process group with the session's environment and secrets; its stdout and stderr go together, whole, to its log file. Returns the task id and the log's path at once (or after an optional wait). Its end tells its result and log, and its output when short.\n\nCodemode: `tools.task_start(args)` resolves to a string.",
+    "description": "Start a shell command as a background task: it runs in its own process group with the session's environment and secrets; its stdout and stderr go together, whole, to its log file. Returns the task id and the log's path.\n\nCodemode: `tools.task_start(args)` resolves to a string.",
     "parameters": {
       "type": "object",
       "required": [

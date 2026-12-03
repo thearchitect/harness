@@ -242,11 +242,12 @@ guidelines:
     with its own `await`, never in the same `Promise.all`.
 
   output_capture: >-
-    The tools keep a command's whole output themselves: bash gives a `full_output_path` when it cuts
-    its output, a background task writes stdout and stderr together to its log. Never redirect a
-    command's output to a file, through `tee`, or into `grep` or another filter to keep or shorten it;
-    run the command as it is, then search what was kept (`task_output` with `grep`, `rg` or `read` on
-    the log).
+    A command runs as it is: the tools keep its whole output themselves — bash gives a
+    `full_output_path` when it cuts what it shows, a background task writes stdout and stderr
+    together to its log. Output is never cut: no `head`, `tail`, `cut`, `sed -n`, `awk 'NR…'`, no
+    `2>/dev/null`, no redirect to a file and no `tee` — anywhere in the command, the middle of a
+    pipeline included. Selecting by content (an `rg` pattern, a `jq` query) is part of the question,
+    not a cut. What was kept is read with `read`, `rg` or `task_output`.
 
   # Waits end when the work ends: no fixed sleeps that outlive the command they wait for.
   wait_on_completion: >-

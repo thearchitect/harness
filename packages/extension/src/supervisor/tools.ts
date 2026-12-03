@@ -1,6 +1,6 @@
 // The model's tools for background tasks, and the notifications that tell it about them. Tasks
-// follow bash's rules: no gate (a command is a command), sequential execution, the session's
-// secrets in the environment. `notify` decides what a task's exit (or a watched line) does:
+// follow bash's rules: no gate (a command is a command), sequential execution, bash's shell
+// (tools/shell.ts), the session's secrets in the environment. `notify` decides what a task's exit (or a watched line) does:
 // `wake` starts a run, or steers the running one (the model reads it before its next step, not after
 // it has finished), `queue` waits for the next run, `none` only updates the task's state. An exit a
 // wait took (task_wait, task_start's wait_for) is told by that call alone.
@@ -17,6 +17,7 @@ import { taskResult } from "#protocol/tasks.ts";
 import { scratchWorkspaceRoot } from "../core/authorize.ts";
 import { interruptedError, type Interrupts } from "../core/interrupts.ts";
 import { sessionSecrets } from "../tools/secrets.ts";
+import { shellLaunch } from "../tools/shell.ts";
 import type { Supervisor, TaskEvent, WaitOutcome } from "./supervisor.ts";
 
 export const TASK_MESSAGE_TYPE = "harness-task";
@@ -113,11 +114,10 @@ export function registerTaskTools(pi: ExtensionAPI, supervisor: Supervisor, inte
     name: "task_start",
     label: "Start task",
     description:
-      "Start a shell command as a background task: it runs in its own process group with the session's environment and secrets; its stdout and stderr go together, whole, to its log file. Returns the task id and the log's path at once (or after an optional wait). Its end tells its result and log, and its output when short.",
+      "Start a shell command as a background task: it runs in its own process group with the session's environment and secrets; its stdout and stderr go together, whole, to its log file. Returns the task id and the log's path.",
     promptSnippet: "Run any command that may take long (builds, test suites, installs, deploys, servers, watchers) as a background task",
     promptGuidelines: [
       "Run every command that may take longer than about 30 seconds with task_start, never with bash: builds, test suites, installs, deploys, servers, watchers. Bash is for quick commands.",
-      "A task keeps its whole output in its log: never redirect a command's output to a file or through tee to keep it; search the log (task_output grep, rg, read) instead.",
       "Start what you do not need for your very next step and end your turn: the task's end wakes you (notify wake). Wait (wait_for, task_wait) only when the next step needs its result; the operator's message ends a wait, and the task goes on.",
       "A task's notify decides what its end does: wake starts or joins a run, queue waits for your next run, none says nothing. Stop the tasks you no longer need with task_stop.",
     ],
@@ -142,6 +142,7 @@ export function registerTaskTools(pi: ExtensionAPI, supervisor: Supervisor, inte
       const task = supervisor.start({
         command: params.command,
         cwd: resolve(ctx.cwd, params.cwd ?? "."),
+        shell: shellLaunch(ctx.cwd, agentDir),
         name: params.name,
         notify: params.notify ?? defaultNotify(agentDir),
         env: { ...process.env, ...sessionSecrets.env(sessionId) },
