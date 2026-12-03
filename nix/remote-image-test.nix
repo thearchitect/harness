@@ -7,10 +7,14 @@
   image,
 }:
 let
+  # the protocol's version as the sources say it: a device of this harness speaks it
+  protocol = builtins.head (
+    builtins.match ".*export const PROTOCOL_VERSION = ([0-9]+);.*" (builtins.readFile ../packages/protocol/src/version.ts)
+  );
   # a device's hello over the router: the user of the hub that answers, or the refusal
   hello = pkgs.writeText "hello.mjs" ''
     const socket = new WebSocket("ws://127.0.0.1:8080/ws");
-    socket.onopen = () => socket.send(JSON.stringify({ k: "hello", protocol: 1, client: "check", token: process.argv[2] }) + "\n");
+    socket.onopen = () => socket.send(JSON.stringify({ k: "hello", protocol: ${protocol}, client: "check", token: process.argv[2] }) + "\n");
     socket.onmessage = (event) => {
       const frame = JSON.parse(String(event.data));
       console.log(frame.k === "welcome" ? `welcome ''${frame.user}` : `''${frame.k} ''${frame.error?.code ?? ""}`);

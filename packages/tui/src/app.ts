@@ -499,7 +499,10 @@ export class App {
       const line = this.transcript.lineOf(anchor.key);
       if (line !== undefined) {
         this.pendingScroll = undefined;
-        this.scrollToLine(line + anchor.offset, 0);
+        this.scrollToLine(() => {
+          const start = this.transcript.lineOf(anchor.key);
+          return start !== undefined ? start + anchor.offset : undefined;
+        }, 0);
       } else if (agent.cursor !== undefined && !this.loadingOlder) {
         // older than what is loaded: the entries before it come first
         this.loadingOlder = true;
@@ -519,16 +522,22 @@ export class App {
   }
 
   /**
-   * Scrolls the transcript to a line once the scroll view knows the transcript's height: it learns
-   * it when it draws, so a line past the height it knew is tried again after the next frames.
+   * Scrolls the transcript to a place once the scroll view knows the transcript's height: it learns
+   * it when it draws, so a line past the height it knew is tried again after the next frames. The
+   * place is found again at each try: blocks above drawn meanwhile (their estimates replaced) move it.
    */
-  private scrollToLine(line: number, tries: number): void {
-    this.transcriptScroll.scrollTo(line, { disableFollow: true });
-    this.tui.requestRender();
-    if (this.transcriptScroll.scrollTop !== line && tries < SCROLL_TRIES) {
-      setTimeout(() => this.scrollToLine(line, tries + 1), SCROLL_RETRY_MS);
+  private scrollToLine(target: () => number | undefined, tries: number): void {
+    const line = target();
+    if (line === undefined) {
+      return; // the place is gone (another tab, its entries reloaded)
     } else {
-      // there, or the transcript is shorter than the line
+      this.transcriptScroll.scrollTo(line, { disableFollow: true });
+      this.tui.requestRender();
+      if (this.transcriptScroll.scrollTop !== line && tries < SCROLL_TRIES) {
+        setTimeout(() => this.scrollToLine(target, tries + 1), SCROLL_RETRY_MS);
+      } else {
+        // there, or the transcript is shorter than the line
+      }
     }
   }
 
@@ -782,11 +791,14 @@ export class App {
     } else if (search.current === undefined || search.center === this.centered) {
       // nothing to show, or shown
     } else {
-      const line = this.transcript.matchLine(search.current);
-      if (line !== undefined) {
-        this.centered = search.center;
+      const current = search.current;
+      const top = (): number | undefined => {
+        const line = this.transcript.matchLine(current);
         const height = this.transcriptScroll.viewportHeight || this.tui.terminal.rows;
-        const top = Math.max(0, Math.min(line - Math.floor(height / 2), this.transcript.height - height));
+        return line !== undefined ? Math.max(0, Math.min(line - Math.floor(height / 2), this.transcript.height - height)) : undefined;
+      };
+      if (top() !== undefined) {
+        this.centered = search.center;
         this.scrollToLine(top, 0);
       } else {
         // its block is not loaded or drawn yet: the next screen tries again
