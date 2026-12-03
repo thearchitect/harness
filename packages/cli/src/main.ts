@@ -367,7 +367,7 @@ async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
   switch (command) {
     case "hub":
-      if (rest[0] === "device" || rest[0] === "network") {
+      if (rest[0] === "device" || rest[0] === "network" || rest[0] === "agents") {
         await hubAdmin(harnessHome(), rest);
       } else if (rest[0] === "attach") {
         await attachHub(harnessHome());
@@ -409,6 +409,7 @@ async function main(): Promise<void> {
           "harness hub [--config F]                    the user's hub as a service (without a window)",
           "harness hub attach                          stdio to this machine's running hub (what ssh runs)",
           "harness hub device add|list|rename|revoke …  devices paired with the hub",
+          "harness hub agents                          the hub's agents, and whether they work (a restart stops them)",
           "harness hub network [on|off] [--listen h:p] [--proxy] [--url U]   its network access (behind a TLS proxy)",
           "harness hub router --config F               a machine's one address in front of its users' hubs",
           "harness connect <ssh://user@host | link>    another machine's hub, over SSH or by a pairing link",

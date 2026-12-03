@@ -1,18 +1,19 @@
 // The command line of the hub and of a client's hubs:
 //   harness hub device add|list|rename|revoke   the devices paired with this machine's hub
+//   harness hub agents                          its agents, and whether they work (a restart stops them)
 //   harness hub network [on|off] [--listen h:p] [--proxy|--no-proxy] [--url U]   its network access
 //   harness connect <ssh://[user@]host[:port] | https://hub/#pair=<code> | https://hub>   another hub
 //   harness remote list|remove <name>           the hubs this client connects to
 // The hub's commands go to the running hub (they act at once: a revoked device is disconnected);
 // secrets are printed once, never stored in clear.
 
-import { hostname } from "node:os";
+import { homedir, hostname } from "node:os";
 import { parseArgs } from "node:util";
 import { HubConnection } from "#client/connection.ts";
 import { PAIRING_TTL_MS } from "#hub/auth.ts";
 import { socketAlive, socketPath } from "#hub/endpoints/unix.ts";
 import { sshTransport, unixTransport } from "#hub/endpoints/transports.ts";
-import type { HubStatus } from "#protocol/hub.ts";
+import type { AgentInfo, HubStatus } from "#protocol/hub.ts";
 import { addRemote, readRemotes, writeRemotes } from "./remotes.ts";
 
 function print(text: string): void {
@@ -79,6 +80,23 @@ function printStatus(status: HubStatus): void {
   }
 }
 
+/** Whether an agent works: a run, an open question to the operator, or a task of its running. A restart would stop it. */
+function working(agent: AgentInfo): boolean {
+  return agent.summary.status === "running" || agent.summary.status === "waiting" || agent.summary.tasks.running > 0;
+}
+
+/** The hub's agents as lines (state, tasks, directory, title, subagent, session) and a last line counting those that work. */
+export function agentRows(agents: AgentInfo[], home: string): string[] {
+  const at = (cwd: string): string => (home !== "" && (cwd === home || cwd.startsWith(`${home}/`)) ? `~${cwd.slice(home.length)}` : cwd);
+  const rows = agents.map((agent) => {
+    const title = agent.name ?? agent.summary.title;
+    const subagent = agent.subagent !== undefined ? `subagent ${agent.subagent.profile}${agent.subagent.background ? ", background" : ""}` : "";
+    return [agent.summary.status.padEnd(8), `tasks ${agent.summary.tasks.running}`, at(agent.cwd), title, subagent, agent.sessionId].filter((part) => part !== "").join("  ");
+  });
+  const busy = agents.filter(working).length;
+  return [...rows, `${agents.length} ${agents.length === 1 ? "agent" : "agents"}, ${busy} working`];
+}
+
 export async function hubAdmin(home: string, args: string[]): Promise<void> {
   const [subject, verb, ...rest] = args;
   const { values } = parseArgs({
@@ -104,6 +122,11 @@ export async function hubAdmin(home: string, args: string[]): Promise<void> {
       case "device list":
         printStatus(await hub.request("hub_status", {}));
         break;
+      case "agents": {
+        const { agents } = await hub.request("agents_list", {});
+        print(agentRows(agents, homedir()).join("\n"));
+        break;
+      }
       case "device rename":
         await hub.request("device_rename", { name: values.name ?? usage("harness hub device rename --name <device> --to <name>"), to: values.to ?? usage("harness hub device rename --name <device> --to <name>") });
         print("renamed");
@@ -125,7 +148,7 @@ export async function hubAdmin(home: string, args: string[]): Promise<void> {
         break;
       }
       default:
-        usage("harness hub device add|list|rename|revoke, harness hub network [on|off] [--listen h:p] [--proxy|--no-proxy] [--url U]");
+        usage("harness hub device add|list|rename|revoke, harness hub agents, harness hub network [on|off] [--listen h:p] [--proxy|--no-proxy] [--url U]");
     }
   } finally {
     hub.close();

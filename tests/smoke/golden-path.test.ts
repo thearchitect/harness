@@ -71,6 +71,15 @@ describe("the golden path", { skip }, () => {
     await tui.submit();
     await tui.waitForText((text) => text.includes("the first answer"));
 
+    // `harness hub agents`: the session works while its run does, and is idle after it
+    home.script([{ text: "answered after the list", until: "agents listed" }]);
+    await tui.type("a run to list");
+    await tui.submit();
+    await until(async () => / 1 working$/m.test(await tui.command(["hub", "agents"])) && /^running /m.test(await tui.command(["hub", "agents"])), "harness hub agents shows the run");
+    home.open("agents listed");
+    await tui.waitForText((text) => text.includes("answered after the list"));
+    await until(async () => /^1 agent, 0 working$/m.test(await tui.command(["hub", "agents"])), "harness hub agents shows the session idle after its run");
+
     // the browser pairs by a one-time link and shows the same session; its message answers in both
     const web = await tui.web();
     webs.push(web);

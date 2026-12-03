@@ -13,6 +13,7 @@ one hub per machine. To work on another machine, connect to that machine's hub.
 | `harness hub attach` | Joins stdin and stdout to this machine's running hub: what a client elsewhere runs over SSH. It never starts a hub; without one it fails with `harness: no hub runs for user@host (start the service, or open harness there)`. |
 | `harness hub network [on\|off] [--listen h:p] [--proxy\|--no-proxy] [--url U]` | The hub's network access (below). |
 | `harness hub device add [--name N]`, `list`, `rename --name N --to M`, `revoke --name N` | Paired devices: a one-time pairing code (ten minutes), with its link and QR code when the hub knows its address. |
+| `harness hub agents` | The hub's agents: state (`running`, `waiting` for the operator, `idle`, `error`), running tasks, directory, title, subagent, session; and how many work — a run, a question, or a task: what a restart of the hub would stop. |
 | `harness connect <address> [--name N] [--command C]` | Another machine's hub, kept in `~/.harness/client/remotes.json` (0600): `ssh://[user@]host[:port]`, or a pairing link `https://hub/#pair=<code>` (or `https://hub` and the code typed). |
 | `harness remote list`, `remove <name>` | The hubs this client connects to. |
 | `harness logs [--since 1h] [--follow] [--source …] [--agent <id>] [--session <id>] [--json]` | This machine's log, every source merged by time ([Logs](#logs)). |
