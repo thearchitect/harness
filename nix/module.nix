@@ -6,6 +6,9 @@
 #   services.harness.hubs.bob = { listen = "127.0.0.1:8790"; url = "https://bob.example.ts.net"; };
 #
 # The network access set here wins over the user's own (the /hub dialog shows it read-only).
+# The hub and its agents get what a login of the user gets from the system: its PATH (the
+# wrappers, the user's and the system's profiles) and environment.sessionVariables; what a
+# shell's own configuration adds is not the system's and stays out.
 { self }:
 {
   config,
@@ -15,6 +18,18 @@
 }:
 let
   cfg = config.services.harness;
+  # a login's PATH, as NixOS sets it (the default tools of services follow)
+  loginPath = user: [
+    "/run/wrappers"
+    "${config.users.users.${user}.home}/.nix-profile"
+    "/etc/profiles/per-user/${user}"
+    "/nix/var/nix/profiles/default"
+    "/run/current-system/sw"
+  ];
+  # a login's variables (pam_env): a list is joined as a path; PATH is loginPath's
+  loginVariables = lib.mapAttrs (_: value: if builtins.isList value then lib.concatStringsSep ":" value else toString value) (
+    removeAttrs config.environment.sessionVariables [ "PATH" ]
+  );
   hubOptions =
     { name, ... }:
     {
@@ -77,6 +92,8 @@ in
         wantedBy = [ "multi-user.target" ];
         after = [ "network-online.target" ];
         wants = [ "network-online.target" ];
+        path = loginPath user;
+        environment = loginVariables;
         serviceConfig = {
           User = user;
           ExecStart = "${lib.getExe' cfg.package "harness"} hub --config ${configFile user hub}";
