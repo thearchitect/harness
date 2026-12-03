@@ -4,7 +4,7 @@
 
 The records harness adds to pi's RPC between a client and an agent ([behavior](../hap.md)).
 
-Protocol version: 1.
+Protocol version: 2.
 
 ## Requests
 
@@ -51,10 +51,7 @@ Changes the session's harness state; answered with the new HarnessState.
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `variant` | string |  | advanced (PLAN/BUILD) or simple |
 | `madness` | boolean |  | Changes without gates |
-| `implementer` | string |  | self or a subagent profile |
-| `foreground` | boolean |  | The implementer's runs in the foreground draw their transcript in the session's own |
 | `model` | string |  | A model reference (provider/family[:thinking]) to select and follow |
-| `implementerModel` | string \| null |  | The implementer's model reference (provider/family[:thinking]); null: its profile's |
 
 ### `harness_interrupt`
 
@@ -79,7 +76,7 @@ Answers an open interaction; the first answer wins, others get closed: answered.
 
 ### `harness_task_stop`
 
-Stops a background task (its process group).
+Stops a task: a command's process group, a subagent's run.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -87,39 +84,28 @@ Stops a background task (its process group).
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `taskId` | string | yes |  |
 
-### `harness_task_input`
+### `harness_task_send`
 
-Input for a background task.
+The operator's text for a running task.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `type` | `"harness_task_input"` | yes |  |
+| `type` | `"harness_task_send"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `taskId` | string | yes |  |
-| `data` | string | yes | Written to the task's stdin |
+| `text` | string | yes | A command's stdin as given; a subagent's steering |
 
 ### `harness_task_output`
 
-A background task's output from an offset: { text, offset, next, dropped }.
+A command's output from an offset: { text, offset, next, dropped }.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"harness_task_output"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `taskId` | string | yes |  |
-| `offset` | integer | yes | Character offset in the task's output (its `next` continues) |
+| `offset` | integer | yes | Character offset in the command's output (its `next` continues) |
 | `limit` | integer | yes | Characters at most |
-
-### `harness_subagent_send`
-
-Operator steering of a live subagent.
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `type` | `"harness_subagent_send"` | yes |  |
-| `id` | string | yes | Chosen by the client; harness_response carries it back |
-| `session` | string | yes | A live subagent session |
-| `text` | string | yes |  |
 
 ### `harness_complete`
 
@@ -168,7 +154,7 @@ The pointer over a bridged component: a click, a move, the wheel at a cell.
 
 ### `harness_report`
 
-The agent's dependencies report: the bundle, Claude Code, subagent profiles, bundled versions. → { text }
+The agent's dependencies report: the bundle, Claude Code, bundled versions. → { text }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -267,20 +253,11 @@ Keeps the level a model is chosen at in the model lists (the hub's defaults.json
 
 ### `harness_inventory`
 
-What this session loaded (extensions, packages, skills, prompts, themes, MCP servers, subagent profiles, context files, the project's SYSTEM.md and settings), each with where it comes from (harness, user, project, a package), its commands, and what failed to load. → { resources, commands, problems }
+What this session loaded (extensions, packages, skills, prompts, themes, MCP servers, context files, the project's SYSTEM.md and settings), each with where it comes from (harness, user, project, a package), its commands, and what failed to load. → { resources, commands, problems }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"harness_inventory"` | yes |  |
-| `id` | string | yes | Chosen by the client; harness_response carries it back |
-
-### `harness_subagents`
-
-The subagent profiles this session may call, with their resolved models, and the profiles left out. → { profiles, problems }
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `type` | `"harness_subagents"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 
 ## Events
@@ -315,7 +292,7 @@ The whole HarnessState after a change.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"harness_state"` | yes |  |
-| `state` | any | yes | HarnessState: variant, madness, implementer, foreground, mode, model, tasks, subagents |
+| `state` | any | yes | HarnessState: variant, madness, mode, model, tasks |
 
 ### `harness_session`
 
@@ -390,6 +367,6 @@ A record of the foreground subagent's run: its transcript drawn in this session'
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"harness_lane"` | yes |  |
-| `lane` | any | yes | Lane { session, profile, color }: the foreground subagent's |
+| `lane` | any | yes | Lane { session, name }: the foreground subagent's |
 | `record` | any | yes | Its child's record: message_start, message_update, message_end, tool_execution_* |
 | `key` | string |  | An ended message's item in this session's transcript (lane:<session>:<n>) |

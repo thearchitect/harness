@@ -51,6 +51,15 @@ attach long after the call. Draw from the arguments, the result, its `details` a
 put what the drawing needs into `details` (the gate's comment travels this way). harness's own
 renderers live in `packages/extension/src/presentation/`, without side effects at import.
 
+## Tell the model by an event
+
+What the model must learn while it works or waits — an alert, a CI run's end, a mail — is an event
+of the session's journal: `pi.events.emit("harness:event", { source, text, facts?, notify })`, with
+`notify` `wake` (it wakes the model) or `queue` (it comes with its next run). The journal records
+it, the model reads it once, the operator sees it in the transcript; a wrong one comes back on
+`harness:event-rejected` with its reason ([subagents.md](subagents.md#events)). An extension
+sends events only: tasks are the model's.
+
 ## Changes go through the gate
 
 A tool that changes files asks `authorize(ctx, { tool, toolCallId, paths, lines })`

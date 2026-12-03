@@ -137,7 +137,7 @@ async function main(): Promise<void> {
       return;
     } else {
       stopping = true;
-      await controller.supervisor.stopAll("the agent is shutting down");
+      await controller.tasks.stopAll();
       await server?.dispose();
       process.exit(code);
     }

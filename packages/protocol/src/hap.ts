@@ -20,23 +20,21 @@ export type HapRequest =
   | { type: "harness_entries_before"; id: string; cursor: string; limit: number }
   | { type: "harness_prompt"; id: string; text: string; mode?: RunMode; images?: ImageAttachment[] }
   /** `model`: a model reference (model-ref.ts) the session selects and follows. */
-  | { type: "harness_set"; id: string; variant?: Variant; madness?: boolean; implementer?: string; foreground?: boolean; model?: string; implementerModel?: string | null }
+  | { type: "harness_set"; id: string; variant?: Variant; madness?: boolean; model?: string }
   | { type: "harness_interrupt"; id: string; reason: string }
   | { type: "harness_interaction_response"; id: string; interactionId: string; answer: unknown }
   | { type: "harness_task_stop"; id: string; taskId: string }
-  | { type: "harness_task_input"; id: string; taskId: string; data: string }
-  /** The output from `offset` (characters of the whole stream), at most `limit` characters; `next` continues it. */
+  /** The operator's text for a task: a command's stdin as given, a subagent's steering. */
+  | { type: "harness_task_send"; id: string; taskId: string; text: string }
+  /** A command's output from `offset` (characters of the whole stream), at most `limit` characters; `next` continues it. */
   | { type: "harness_task_output"; id: string; taskId: string; offset: number; limit: number }
-  | { type: "harness_subagent_send"; id: string; session: string; text: string }
   | { type: "harness_complete"; id: string; kind: "path" | "file"; prefix: string }
   /** Keys for a bridged component (as the terminal sends them), and the width it is drawn at. */
   | { type: "harness_component_input"; id: string; componentId: string; data: string }
   | { type: "harness_component_resize"; id: string; componentId: string; width: number; rows?: number }
   | { type: "harness_component_mouse"; id: string; componentId: string; event: ComponentMouse }
-  /** The agent's dependencies report (bundle, Claude Code, subagent profiles, bundled versions) → { text }. */
+  /** The agent's dependencies report (bundle, Claude Code, bundled versions) → { text }. */
   | { type: "harness_report"; id: string }
-  /** The subagent profiles this session may call → { profiles, problems }. */
-  | { type: "harness_subagents"; id: string }
   /** What this session loaded and where from, and its commands → Inventory. */
   | { type: "harness_inventory"; id: string }
   /** magic-context's settings of the panel, each with whose it is → MagicContextView. */
@@ -60,7 +58,7 @@ export type HapRequest =
 /** Where a resource of a session comes from: harness's bundle, the user's, the project's, a package (its source). */
 export type InventorySource = { kind: "harness" | "user" | "project" } | { kind: "package"; source: string; name: string };
 
-export type InventoryKind = "extension" | "package" | "skill" | "prompt" | "theme" | "mcp" | "subagent" | "context" | "system" | "settings";
+export type InventoryKind = "extension" | "package" | "skill" | "prompt" | "theme" | "mcp" | "context" | "system" | "settings";
 
 /** Whose a magic-context setting is: the user's file, the project's (it wins), or magic-context's own default. */
 export type MagicContextSource = "user" | "project" | "default";
@@ -107,9 +105,6 @@ export type Inventory = {
 
 export type LoginProvider = { id: string; name: string; authType: "oauth" | "api_key"; configured: boolean; subscription: boolean };
 
-/** A subagent profile as clients list it. */
-export type SubagentProfileView = { name: string; description: string; source: string; model?: string; resolved?: string; mode: string; dir: string };
-
 export type HapRequestType = HapRequest["type"];
 
 export const HAP_REQUEST_TYPES: readonly HapRequestType[] = [
@@ -120,15 +115,13 @@ export const HAP_REQUEST_TYPES: readonly HapRequestType[] = [
   "harness_interrupt",
   "harness_interaction_response",
   "harness_task_stop",
-  "harness_task_input",
+  "harness_task_send",
   "harness_task_output",
-  "harness_subagent_send",
   "harness_complete",
   "harness_component_input",
   "harness_component_resize",
   "harness_component_mouse",
   "harness_report",
-  "harness_subagents",
   "harness_inventory",
   "harness_mc_get",
   "harness_mc_set",

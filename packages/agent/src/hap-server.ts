@@ -346,7 +346,7 @@ export class HapServer {
         return turn;
       }
       case "harness_set":
-        this.controller.set({ variant: request.variant, madness: request.madness, implementer: request.implementer, foreground: request.foreground, implementerModel: request.implementerModel });
+        this.controller.set({ variant: request.variant, madness: request.madness });
         if (request.model !== undefined) {
           await this.controller.setModelRef(request.model);
         } else {
@@ -358,19 +358,17 @@ export class HapServer {
       case "harness_interaction_response":
         return { accepted: this.hub.answer(request.interactionId, request.answer) };
       case "harness_task_stop":
-        return { task: this.controller.supervisor.stop(request.taskId, "operator") };
-      case "harness_task_input":
-        this.controller.supervisor.input(request.taskId, request.data);
+        await this.controller.tasks.stop(request.taskId, "operator");
         return {};
-      case "harness_task_output":
-        return this.controller.supervisor.output(request.taskId, { offset: request.offset, limit: request.limit });
-      case "harness_subagent_send":
+      case "harness_task_send":
         try {
-          await this.controller.steerSubagent(request.session, request.text);
+          await this.controller.tasks.send(request.taskId, request.text);
           return {};
         } catch (error) {
           throw new HarnessError("not_found", error instanceof Error ? error.message : String(error));
         }
+      case "harness_task_output":
+        return this.controller.tasks.output(request.taskId, { offset: request.offset, limit: request.limit });
       case "harness_navigate": {
         const result = await this.session.navigateTree(request.entryId, { summarize: false });
         this.emit({ type: "harness_reload" });
@@ -386,8 +384,6 @@ export class HapServer {
         return {};
       case "harness_report":
         return { text: await this.controller.report() };
-      case "harness_subagents":
-        return this.controller.subagentProfiles();
       case "harness_inventory":
         return inventory(this.session, this.controller);
       case "harness_mc_get":

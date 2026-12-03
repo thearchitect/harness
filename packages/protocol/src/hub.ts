@@ -42,8 +42,8 @@ export type AgentInfo = {
   name?: string;
   /** Agent id of the parent of a subagent. */
   parent?: string;
-  /** A subagent's profile; `background` ones outlive their parent. */
-  subagent?: { profile: string; background: boolean; depth: number };
+  /** A subagent's name; `background` ones outlive their parent. */
+  subagent?: { name: string; background: boolean };
   startedAt: number;
   summary: AgentSummary;
 };
@@ -74,10 +74,12 @@ export type HubOps = {
    */
   session_read: { args: { file: string; cursor?: string; limit?: number }; result: { entries: unknown[]; cursor?: string; mtime: number } };
   agents_list: { args: Record<string, never>; result: { agents: AgentInfo[] } };
-  /** `subagent`: started by an agent for its subagent (the hub sets the parent and the depth). */
   /** A new session's id, at once: its tab opens on it, its agent starts on it (agent_start sessionId). */
   session_new: { args: { cwd: string }; result: { sessionId: string; cwd: string } };
-  /** `sessionId` without `sessionFile`: a new session with that id (session_new's). */
+  /**
+   * `sessionId` without `sessionFile`: a new session with that id (session_new's). `subagent`: started
+   * by an agent for its subagent (the hub sets the parent; a subagent starts none).
+   */
   agent_start: { args: { cwd: string; sessionFile?: string; sessionId?: string; subagent?: SubagentLaunch; background?: boolean }; result: { agent: AgentInfo } };
   /** At the full level the answer carries the snapshot; the stream continues after it. */
   agent_attach: { args: { agent: string; level: AttachLevel }; result: { agent: AgentInfo; snapshot?: SnapshotData } };

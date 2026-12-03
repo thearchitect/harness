@@ -27,9 +27,9 @@
 import { formatSkillsForPrompt, getDocsPath, type NormalizedBuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
 import type { RunMode } from "#protocol/state.ts";
 import { existsSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { yamlModule } from "./yaml.ts";
 
 /** prompt.yaml `sections`, rendered as <name> blocks in this order after <tools> and <rules>. */
 const SECTION_NAMES = ["mode_policies", "engineering_principles", "code_exploration", "harness_docs"] as const;
@@ -62,32 +62,12 @@ const PI_PROMPT_MARKERS = [
 ];
 
 /**
- * pi's own `yaml` (it parses skill frontmatter with it): the extension ships no
- * node_modules and pi's loader aliases only the pi packages, so the module is
- * resolved from pi's CLI entry (process.argv[1]); a checkout with its own
- * node_modules resolves it from the extension directory instead.
- */
-function loadYamlParser(): (text: string) => unknown {
-  const anchors = [process.argv[1], import.meta.url].filter(
-    (anchor): anchor is string => typeof anchor === "string",
-  );
-  for (const anchor of anchors) {
-    try {
-      return (createRequire(anchor)("yaml") as typeof import("yaml")).parse;
-    } catch {
-      // not resolvable from this anchor: try the next one
-    }
-  }
-  throw new Error("harness: cannot resolve the `yaml` module from pi or the extension directory");
-}
-
-/**
  * Reads prompt.yaml next to this file and checks its shape: every expected
  * key present and non-empty. A malformed file fails extension load loudly
  * rather than producing a prompt with silently missing parts.
  */
 function loadPromptConfig(): PromptConfig {
-  const parseYaml = loadYamlParser();
+  const parseYaml = yamlModule().parse;
   const fail = (what: string): never => {
     throw new Error(`harness: prompt.yaml: ${what}`);
   };

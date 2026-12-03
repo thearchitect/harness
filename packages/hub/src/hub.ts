@@ -28,7 +28,7 @@ import { SNAPSHOT_ENTRIES } from "#protocol/hap.ts";
 import { themeColors } from "./themes.ts";
 import { ClientStates, LOCAL_CLIENT } from "./client-states.ts";
 import { transcribe } from "./transcribe.ts";
-import { MAX_SUBAGENT_DEPTH, type SubagentLaunch } from "#protocol/state.ts";
+import type { SubagentLaunch } from "#protocol/state.ts";
 import { compatibleProtocol, PROTOCOL_VERSION } from "#protocol/version.ts";
 import { AgentLink, type AgentRecord } from "./agent-link.ts";
 import { listSessions, readSession, SessionLocks } from "./sessions.ts";
@@ -89,7 +89,7 @@ export type HubConfig = {
 
 type Attachment = { level: AttachLevel; live: boolean };
 
-/** A subagent's start: its parent, its launch (with the depth the hub set), whether it outlives the parent. */
+/** A subagent's start: its parent, its launch, whether it outlives the parent. */
 type ChildStart = { parent: AgentEntry; launch: SubagentLaunch; background: boolean };
 
 type AgentEntry = {
@@ -426,14 +426,11 @@ export class Hub {
           return { agent: await this.startAgent(this.expandHome(cwd), sessionFile ?? (sessionId !== undefined ? { id: sessionId } : undefined)) } as HubOps[K]["result"];
         } else if (parent === undefined) {
           throw new HarnessError("forbidden", "only an agent starts subagents");
+        } else if (parent.info.subagent !== undefined) {
+          throw new HarnessError("forbidden", `a subagent (@${parent.info.subagent.name}) starts no subagents`);
         } else {
-          const depth = (parent.info.subagent?.depth ?? 0) + 1;
-          if (depth > MAX_SUBAGENT_DEPTH) {
-            throw new HarnessError("forbidden", `a subagent of depth ${depth - 1} cannot start subagents`);
-          } else {
-            const child = { parent, launch: { ...subagent, depth }, background: background === true };
-            return { agent: await this.startAgent(this.expandHome(cwd), sessionFile, child) } as HubOps[K]["result"];
-          }
+          const child = { parent, launch: subagent, background: background === true };
+          return { agent: await this.startAgent(this.expandHome(cwd), sessionFile, child) } as HubOps[K]["result"];
         }
       }
       case "agent_attach": {
@@ -831,7 +828,7 @@ export class Hub {
           cwd: session.cwd,
           name: session.sessionName,
           parent: child?.parent.info.id,
-          subagent: child !== undefined ? { profile: child.launch.profile, background: child.background, depth: child.launch.depth } : undefined,
+          subagent: child !== undefined ? { name: child.launch.name, background: child.background } : undefined,
           startedAt: this.clock.now(),
           summary: summary.current,
         },

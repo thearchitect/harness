@@ -90,7 +90,7 @@ describe("the agent model", () => {
 
   test("a foreground subagent's lane: its messages join the session's transcript by their key, its streamed message is the lane's, its tools run as the session's; a snapshot brings both", () => {
     const model = new AgentModel("a1");
-    const lane = { session: "s2", profile: "builder", color: "warning" as const };
+    const lane = { session: "s2", name: "builder" };
     const record = (inner: Record<string, unknown>, key?: string) => ({ type: "harness_lane", lane, record: inner, ...(key !== undefined ? { key } : {}) });
     model.loadSnapshot(snapshot([{ type: "message", id: "p1", message: { role: "assistant", content: [] } }]));
     model.apply(record({ type: "message_start", message: { role: "assistant", content: [] } }));

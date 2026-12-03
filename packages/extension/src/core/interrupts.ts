@@ -1,8 +1,8 @@
 // "/-" (harness_interrupt): stops the long tool calls in flight — bash commands, waits on
-// background tasks, subagent runs — without aborting the run, and records the operator's reason so
+// tasks, a subagent's task in the foreground — without aborting the run, and records the operator's reason so
 // each stopped call can say why. The message itself is steered to the model separately.
 //
-// A wait (task_wait, task_start's wait_for) also ends when the operator writes during the run: the
+// A wait (task_wait, task_start's wait) also ends when the operator writes during the run: the
 // model reads the message at once, and the task goes on (its end is told as usual).
 
 export type Interrupt = { readonly signal: AbortSignal; reason(): string | undefined };

@@ -1,9 +1,32 @@
-// The `harness` engine (plan 12.3): the subagent is a child agent on the same hub — a pi session
-// with harness, the profile's model, tools, role and mode — that this agent follows in full and
-// prompts. Its records become SubagentEvents; its interactions reach the operator on their own.
+// A subagent's session as its agent follows it: a child agent on the same hub — a session with
+// harness like any, started by this agent — whose records become SubagentEvents and whom this
+// agent prompts. Its interactions reach the operator on their own.
 
-import type { ChildAgent, ChildAgents, ChildRecord } from "../../host.ts";
-import type { SubagentEngine, SubagentEvent, SubagentSession, SubagentStart } from "../engine.ts";
+import type { RunMode, Variant } from "#protocol/state.ts";
+import type { ChildAgent, ChildAgents, ChildRecord } from "../host.ts";
+
+export type SubagentEvent =
+  /** The model its run is on, once known. */
+  | { kind: "init"; model?: string }
+  | { kind: "text"; text: string }
+  | { kind: "file"; path: string }
+  | { kind: "waiting"; waiting: boolean }
+  | { kind: "operator"; text: string }
+  | { kind: "usage"; costUsd: number }
+  | { kind: "result"; outcome: "done" | "stopped" | "failed"; text: string; error?: string };
+
+export type SubagentStart = {
+  name: string;
+  cwd: string;
+  variant: Variant;
+  madness: boolean;
+  /** The model reference its runs take from now on; undefined: the one it has. */
+  model?: string;
+  /** Continue this stored session; a new one when absent. */
+  sessionFile?: string;
+  /** Outlives this agent (nothing waits for it). */
+  background: boolean;
+};
 
 type Message = { role?: string; content?: unknown; stopReason?: string; errorMessage?: string; usage?: { cost?: { total?: number } } };
 
@@ -18,32 +41,38 @@ function textOf(message: Message): string {
       : "";
 }
 
-function stepSummary(tool: string, args: unknown): string {
-  const record = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
-  const first = record.path ?? record.command ?? record.file ?? record.query ?? record.url;
-  return typeof first === "string" ? `${tool} ${first.split("\n")[0]?.slice(0, 120)}` : tool;
-}
-
-class HarnessSubagent implements SubagentSession {
+export class SubagentSession {
   private readonly child: ChildAgent;
-  private readonly mode: SubagentStart["mode"];
   private readonly listeners = new Set<(event: SubagentEvent) => void>();
   private readonly off: () => void;
   private finalText = "";
-  private turns = 0;
-  /** Texts the caller sent; other user messages are the operator's steering. */
+  /** Texts the agent sent; other user messages are the operator's steering. */
   private readonly ownMessages: string[] = [];
   private stopping = false;
   private model: string | undefined;
+  /** Events before anyone listens (its task subscribes after the session is made): kept for the first listener. */
+  private early: SubagentEvent[] | undefined = [];
 
-  constructor(child: ChildAgent, mode: SubagentStart["mode"]) {
+  constructor(child: ChildAgent) {
     this.child = child;
-    this.mode = mode;
     this.off = child.onRecord((record) => this.receive(record));
   }
 
-  /** Events before anyone listens (its run subscribes after the session is made): kept for the first listener. */
-  private early: SubagentEvent[] | undefined = [];
+  static async start(children: ChildAgents, start: SubagentStart): Promise<SubagentSession> {
+    const child = await children.start({
+      cwd: start.cwd,
+      sessionFile: start.sessionFile,
+      background: start.background,
+      subagent: { name: start.name, variant: start.variant, madness: start.madness },
+    });
+    if (start.model !== undefined) {
+      // the hub may serve the subagent's agent still running from an earlier task: it takes the model named now
+      await child.call({ type: "harness_set", model: start.model });
+    } else {
+      // the model it has
+    }
+    return new SubagentSession(child);
+  }
 
   private emit(event: SubagentEvent): void {
     if (this.early !== undefined) {
@@ -60,7 +89,6 @@ class HarnessSubagent implements SubagentSession {
       case "message_end": {
         const message = record.message as Message;
         if (message.role === "assistant") {
-          this.turns += 1;
           const text = textOf(message);
           if (text !== "") {
             this.finalText = text;
@@ -99,7 +127,6 @@ class HarnessSubagent implements SubagentSession {
       }
       case "tool_execution_start": {
         const tool = String(record.toolName ?? "");
-        this.emit({ kind: "step", tool, summary: stepSummary(tool, record.args) });
         const path = (record.args as { path?: unknown } | undefined)?.path;
         if ((tool === "write" || tool === "edit") && typeof path === "string") {
           this.emit({ kind: "file", path });
@@ -120,11 +147,11 @@ class HarnessSubagent implements SubagentSession {
         const stopReason = last?.stopReason;
         const outcome = this.stopping || stopReason === "aborted" ? "stopped" : stopReason === "error" ? "failed" : "done";
         this.stopping = false;
-        this.emit({ kind: "result", outcome, text: this.finalText, turns: this.turns, ...(last?.errorMessage !== undefined ? { error: last.errorMessage } : {}) });
+        this.emit({ kind: "result", outcome, text: this.finalText, ...(last?.errorMessage !== undefined ? { error: last.errorMessage } : {}) });
         break;
       }
       default:
-        break; // other records do not change the subagent's story
+        break; // other records do not change the subagent's task
     }
   }
 
@@ -138,72 +165,51 @@ class HarnessSubagent implements SubagentSession {
     return () => this.listeners.delete(listener);
   }
 
+  /** The child's records as they come (pi's events and harness's records). */
   onRecord(listener: (record: ChildRecord) => void): () => void {
     return this.child.onRecord(listener);
   }
 
-  async send(text: string, from: "caller" | "operator"): Promise<void> {
-    if (from === "caller") {
+  /** The agent's task (in its mode), a follow-up, or the operator's steering: the subagent's next message. */
+  async send(text: string, from: "agent" | "operator", mode: RunMode): Promise<void> {
+    if (from === "agent") {
       this.ownMessages.push(text);
     } else {
       // the operator's steering shows as an operator event when the child takes it
     }
-    await this.child.call({ type: "harness_prompt", text, mode: this.mode });
+    await this.child.call({ type: "harness_prompt", text, mode });
   }
 
+  /** Stops the run in flight (its result comes as `stopped`). */
   async interrupt(): Promise<void> {
     this.stopping = true;
     await this.child.call({ type: "abort" });
   }
 
+  /** Stops following the subagent (a background one keeps running). */
   async detach(): Promise<void> {
     this.off();
     await this.child.detach();
   }
 
+  /** The subagent outlives this agent from now on. */
   async toBackground(): Promise<void> {
     await this.child.background();
   }
 
+  /** Ends the subagent's agent. */
   async close(): Promise<void> {
     this.off();
     await this.child.close();
   }
 
-  get info(): SubagentSession["info"] {
-    return { session: this.child.sessionId, sessionFile: this.child.sessionFile, agentId: this.child.agentId, running: this.child.running };
+  get info(): { session: string; sessionFile?: string; agentId: string; running: boolean } {
+    return { session: this.child.sessionId, ...(this.child.sessionFile !== undefined ? { sessionFile: this.child.sessionFile } : {}), agentId: this.child.agentId, running: this.child.running };
   }
 
+  /** The subagent's last answer (a background subagent that finished while nobody followed it). */
   async lastText(): Promise<string> {
     const answer = await this.child.call<{ text?: string | null }>({ type: "get_last_assistant_text" });
     return answer?.text ?? "";
   }
-}
-
-export function harnessEngine(children: ChildAgents): SubagentEngine {
-  return {
-    async start(start: SubagentStart): Promise<SubagentSession> {
-      const child = await children.start({
-        cwd: start.cwd,
-        sessionFile: start.resume?.sessionFile,
-        background: start.background,
-        subagent: {
-          profile: start.profile.name,
-          role: start.profile.role,
-          mode: start.mode,
-          ...(start.model !== undefined ? { model: start.model } : {}),
-          tools: start.profile.tools,
-          subagents: start.profile.subagents,
-          madness: start.madness,
-        },
-      });
-      if (start.model !== undefined) {
-        // the hub may serve the session's agent still running from an earlier call: it takes the model chosen since
-        await child.call({ type: "harness_set", model: start.model });
-      } else {
-        // the session's own model
-      }
-      return new HarnessSubagent(child, start.mode);
-    },
-  };
 }

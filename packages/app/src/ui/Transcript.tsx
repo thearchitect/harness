@@ -13,7 +13,6 @@ import { columnWidths, TABLE_NARROW, TABLE_SHARE } from "#client/workbench/intro
 import { centerMatch, paintSearch } from "./search-marks";
 import { formatDuration } from "#client/spinner.ts";
 import { MODE_TEXT, isRunMode } from "#protocol/modes.ts";
-import { splitPlanMessage, type Plan } from "#protocol/plan.ts";
 import type { Lane } from "#protocol/state.ts";
 import { charWidth, lineHeight, useTheme, type Token } from "../theme/theme.tsx";
 import { onReaderScroll } from "./web-events";
@@ -39,15 +38,12 @@ function textOf(content: unknown): string {
     .join("\n");
 }
 
-/** The plan a `subagent` call handed over (its result's details). */
-function planOf(result: Message | undefined): Plan | undefined {
-  return (result as { details?: { plan?: Plan } } | undefined)?.details?.plan;
-}
-
-/** The most telling argument of a tool call, for its row's title. */
+/** The most telling argument of a tool call, for its row's title (task_start's: its command, or its subagent's `@name`). */
 export function argumentSummary(args: unknown): string {
   const record = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
-  const first = record.path ?? record.command ?? record.pattern ?? record.query ?? record.url ?? record.file ?? record.agent ?? record.code ?? record.description;
+  const command = typeof record.command === "object" && record.command !== null ? (record.command as { command?: unknown }).command : record.command;
+  const subagent = typeof record.subagent === "object" && record.subagent !== null ? `@${String((record.subagent as { name?: unknown }).name ?? "")}` : undefined;
+  const first = record.path ?? command ?? subagent ?? record.pattern ?? record.query ?? record.url ?? record.file ?? record.code ?? record.description;
   return typeof first === "string" ? first.split("\n")[0]?.slice(0, 160) ?? "" : "";
 }
 
@@ -183,7 +179,7 @@ const MarkedRow = memo(function MarkedRow({ row, expanded, current, matching, on
   const style = current
     ? { borderLeftWidth: 3, borderColor: theme.colors.accent, paddingLeft: 4 }
     : lane !== undefined
-      ? { borderLeftWidth: 3, borderColor: theme.colors[lane.color], paddingLeft: 4, marginVertical: -4, paddingVertical: 4 }
+      ? { borderLeftWidth: 3, borderColor: theme.colors.accent, paddingLeft: 4, marginVertical: -4, paddingVertical: 4 }
       : undefined;
   const marks = { ...({ dataSet: { searchKey: ownerOf(row) } } as object), style };
   // a press only where it means something: the row's own buttons work as ever
@@ -255,9 +251,9 @@ export function ToolRow({ call, result, live, expanded, onDownload }: { call: Bl
     .join("\n");
   const lines = text.split("\n");
   const preview = shown ? text : lines.slice(-6).join("\n");
-  // a foreground subagent's transcript is drawn below its call: its handover only opened (or its error)
+  // a foreground subagent's transcript is drawn below its call: its result only opened (or its error)
   const details = ((done ? result : live?.partialResult) as { details?: { foreground?: boolean } } | undefined)?.details;
-  const quiet = call.name === "subagent" && details?.foreground === true && !failed && !shown;
+  const quiet = call.name === "task_start" && details?.foreground === true && !failed && !shown;
   return (
     <View style={{ backgroundColor: theme.colors[background], paddingHorizontal: 8, paddingVertical: 3 }}>
       <Pressable accessibilityRole="button" accessibilityLabel={`${call.name ?? "tool"} ${argumentSummary(call.arguments)}`} accessibilityState={{ expanded: shown }} onPress={() => setOpen(!shown)}>
@@ -281,7 +277,6 @@ export function ToolRow({ call, result, live, expanded, onDownload }: { call: Bl
           {preview}
         </T>
       ) : null}
-      {shown && planOf(result) !== undefined ? <PlanView plan={planOf(result) as Plan} /> : null}
       {shown && text !== "" ? (
         <View style={{ flexDirection: "row" }}>
           <Button label="Copy the output" onPress={() => void Clipboard.setStringAsync(text)} />
@@ -426,13 +421,11 @@ function ItemView({ item }: { item: TranscriptItem }) {
       const message = item.message;
       switch (message.role) {
         case "user": {
-          const { instruction, plan } = splitPlanMessage(textOf(message.content));
           return (
             <View style={{ backgroundColor: theme.colors.userMessageBg, paddingHorizontal: 8, paddingVertical: 4 }}>
               <T zone="chat" color="userMessageText" selectable>
-                {instruction}
+                {textOf(message.content)}
               </T>
-              {plan !== undefined ? <PlanView plan={plan} /> : null}
             </View>
           );
         }
@@ -484,19 +477,6 @@ function ItemView({ item }: { item: TranscriptItem }) {
     default:
       throw new Error(`unknown transcript item: ${JSON.stringify(item satisfies never)}`);
   }
-}
-
-/** A subagent's plan: its path, the plan itself when opened. */
-function PlanView({ plan }: { plan: Plan }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <View>
-      <Pressable accessibilityRole="button" accessibilityLabel={`plan ${plan.path}`} accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}>
-        <T zone="chat" color="muted">{`plan ${plan.path}${open ? "" : ` · ${plan.text.split("\n").length} lines`}`}</T>
-      </Pressable>
-      {open ? <Markdown source={plan.text} /> : null}
-    </View>
-  );
 }
 
 function Summary({ title, text }: { title: string; text: string }) {

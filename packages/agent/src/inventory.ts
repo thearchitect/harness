@@ -1,7 +1,7 @@
 // What a session loaded and where each part comes from (harness_inventory): the library's resources
 // (extensions, packages, skills, prompts, themes, context files, the project's SYSTEM.md and
-// settings), the MCP servers (the bundle's, the user's and the project's mcp.json), the subagent
-// profiles, the commands; and what failed to load. Clients show it when a session opens.
+// settings), the MCP servers (the bundle's, the user's and the project's mcp.json), the commands;
+// and what failed to load. Clients show it when a session opens.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -86,13 +86,6 @@ export function inventory(session: AgentSession, controller: HarnessController):
   }
   for (const name of mcpServersOf(join(cwd, CONFIG_DIR_NAME, "mcp.json"), problems)) {
     add("mcp", name, { kind: "project" });
-  }
-  {
-    const { profiles, problems: left } = controller.subagentProfiles();
-    for (const profile of profiles) {
-      add("subagent", profile.name, profile.source === "bundle" ? { kind: "harness" } : { kind: profile.source === "project" ? "project" : "user" });
-    }
-    problems.push(...left);
   }
   for (const file of loader.getAgentsFiles().agentsFiles) {
     add("context", pathName(file.path, roots), file.path.startsWith(cwd) ? { kind: "project" } : { kind: "user" });

@@ -1,10 +1,10 @@
 /**
  * harness - the extension inside every harness-agent.
  *
- * Modes (PLAN/BUILD per message, or the single SIMPLE mode), madness and the implementer; the
- * change gate (core/authorize.ts) that asks the operator through the `gate` interaction; the
- * system prompt (core/prompt.ts); the run's chip and "… finished" banner; "/-"; the bundled tools
- * (tools/) and MCP servers; background tasks (supervisor/). The extension knows nothing of hubs,
+ * Modes (PLAN/BUILD per message, or the single SIMPLE mode) and madness; the change gate
+ * (core/authorize.ts) that asks the operator through the `gate` interaction; the system prompt
+ * (core/prompt.ts); the run's chip and "… finished" banner; "/-"; the bundled tools (tools/) and
+ * MCP servers; the session's tasks and journal (tasks/). The extension knows nothing of hubs,
  * clients or transports: it talks to the operator through the host (host.ts) and publishes its
  * HarnessState there. How things look is presentation/'s.
  */
@@ -12,31 +12,31 @@
 import type { BeforeAgentStartEventResult, ExtensionAPI, ExtensionContext, ExtensionFactory, InputEventResult, NormalizedBuildSystemPromptOptions, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MAX_SUBAGENT_DEPTH, type ChangedResource, type HarnessState, type Lane, type RunMode, type SubagentLaunch, type Variant } from "#protocol/state.ts";
+import type { ChangedResource, HarnessState, Lane, RunMode, SubagentLaunch, Variant } from "#protocol/state.ts";
 import { INSTRUCTIONS_MESSAGE_TYPE, instructionsMessage } from "./core/instructions.ts";
 import type { ExtensionHost } from "./host.ts";
 import { createAuthorizer, isScratchPath, scratchWorkspaceRoot, type Authorize } from "./core/authorize.ts";
 import { Interrupts } from "./core/interrupts.ts";
 import { effectiveMode, isRunMode, modeOfText, modeSelector } from "#protocol/modes.ts";
 import { assembleSystemPrompt, HARNESS_SRC, systemPromptProblem } from "./core/prompt.ts";
-import { loadDefaults, saveDefault, saveImplementerModel, saveModelLevel, type Defaults } from "./core/settings.ts";
+import { loadDefaults, saveDefault, saveModelLevel, type Defaults } from "./core/settings.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { bundledMcpServers, depsReport, lspToolchain, readManifest } from "./deps.ts";
 import { claudeCommand, preflight } from "./claude/launch.ts";
 import { registerClaudeCode } from "./providers/claude-code/provider.ts";
-import { joinThinking, parseModelRef, resolveModelRef, splitThinking, withThinking, type ThinkingSuffix } from "#protocol/model-ref.ts";
-import type { MagicContextSetting, MagicContextView, ModelChoice, SubagentProfileView } from "#protocol/hap.ts";
+import { joinThinking, resolveModelRef, splitThinking, type ThinkingSuffix } from "#protocol/model-ref.ts";
+import type { MagicContextSetting, MagicContextView, ModelChoice } from "#protocol/hap.ts";
 import { mcCompactionOff, mcPaths, mcRefresh, mcSet, mcView, type McPaths, type ResolveRef } from "./magic-context/config.ts";
 import { entryRenderers, type FinishedEntryData, type ModeEntryData, type SystemPromptEntryData } from "./presentation/modes.ts";
 import { lastModelRef, MODEL_REF_ENTRY, ModelRefs } from "./models/refs.ts";
 import { ENTRY, StateStore } from "./state/store.ts";
-import { declareTools, isToolAllowed, roleSection } from "./subagents/child.ts";
-import { harnessEngine } from "./subagents/engines/harness.ts";
-import { laneBranch } from "./subagents/lanes.ts";
-import { loadRegistry, type Registry } from "./subagents/registry.ts";
-import { Subagents } from "./subagents/tool.ts";
-import { Supervisor } from "./supervisor/supervisor.ts";
-import { registerTaskTools } from "./supervisor/tools.ts";
+import { Commands } from "./tasks/command.ts";
+import { receiveExtensionEvents } from "./tasks/extensions.ts";
+import { Journal } from "./tasks/journal.ts";
+import { laneBranch } from "./tasks/lanes.ts";
+import { Subagents } from "./tasks/subagent.ts";
+import { TaskBook, type TaskEntryData } from "./tasks/tasks.ts";
+import { registerTaskTools } from "./tasks/tools.ts";
 import { registerAskSecret } from "./tools/ask_secret.ts";
 import { registerAskUser } from "./tools/ask_user.ts";
 import { registerBuiltins } from "./tools/builtins.ts";
@@ -45,7 +45,8 @@ import { registerDisplayFile } from "./tools/display_file.ts";
 import { registerLsp } from "./tools/lsp/index.ts";
 import { registerProjectTree } from "./tools/project_tree.ts";
 import { registerSendFile } from "./tools/send_file.ts";
-import { subagentRenderers } from "./presentation/subagent.ts";
+import { taskRenderers } from "./presentation/task.ts";
+import type { TaskStopper } from "#protocol/tasks.ts";
 
 const EXTENSION_DIR = dirname(fileURLToPath(import.meta.url));
 
@@ -56,7 +57,7 @@ const DISABLED_MCP_SERVERS = new Set(["playwright", "chromium-devtools"]);
 export type HarnessController = {
   /** The mode of the next prompt a client sends (harness_prompt names it explicitly). */
   setNextMode(mode: RunMode): void;
-  set(change: { variant?: Variant; madness?: boolean; implementer?: string; foreground?: boolean; implementerModel?: string | null }): void;
+  set(change: { variant?: Variant; madness?: boolean }): void;
   /** Selects the model a reference (plan 6.2) names now; the session follows the reference. */
   setModelRef(ref: string): Promise<{ resolved: string }>;
   /** The session's model chosen in a list: a reference it follows, or an exact model, with its thinking level. */
@@ -74,12 +75,8 @@ export type HarnessController = {
   operatorWrote(): number;
   /** What changed of what the session loaded (the agent watches it): shown above the editor until a reload. */
   resourcesChanged(changed: ChangedResource[]): void;
-  /** The operator's message to a live subagent of this session (C12). */
-  steerSubagent(session: string, text: string): Promise<void>;
-  /** The dependencies report: the bundle, Claude Code, the subagent profiles, bundled versions. */
+  /** The dependencies report: the bundle, Claude Code, bundled versions. */
   report(): Promise<string>;
-  /** The subagent profiles this session may call, with their models resolved, and those left out. */
-  subagentProfiles(): { profiles: SubagentProfileView[]; problems: string[] };
   /** The MCP servers the bundle registers (by name). */
   bundledMcpServers(): string[];
   /** A subagent session's branch from its file (a foreground run's messages in this session's transcript). */
@@ -87,7 +84,17 @@ export type HarnessController = {
   /** The foreground subagent's run in flight: its lane and the message it is writing. */
   laneLive(): { lane: Lane; streaming: unknown } | undefined;
   state(): HarnessState;
-  supervisor: Supervisor;
+  /** The operator's control of the session's tasks. */
+  tasks: TaskControl;
+};
+
+/** What the operator does to a task (a client): stop it, write to it, read a command's output; the agent's end stops them all. */
+export type TaskControl = {
+  stop(id: string, by: TaskStopper): Promise<void>;
+  /** A command's stdin as given; a subagent's steering. */
+  send(id: string, text: string): Promise<void>;
+  output(id: string, query: { offset: number; limit: number }): { text: string; offset: number; next: number; dropped: boolean };
+  stopAll(): Promise<void>;
 };
 
 type Live = { pi: ExtensionAPI; ctx: ExtensionContext | undefined };
@@ -95,41 +102,30 @@ type Live = { pi: ExtensionAPI; ctx: ExtensionContext | undefined };
 export function createHarnessExtension(host: ExtensionHost): { factory: ExtensionFactory; controller: HarnessController } {
   const store = new StateStore((state) => host.publishState(state));
   const interrupts = new Interrupts();
-  const supervisor = new Supervisor({ publish: (tasks) => store.update({ tasks }) });
+  // the session's tasks live as long as the agent process: a reload keeps them
+  const book = new TaskBook((tasks) => store.update({ tasks }));
+  const journal = new Journal();
+  const commands = new Commands({ book, journal });
+  const subagents = new Subagents({
+    book,
+    journal,
+    children: host.children,
+    variant: () => store.current.variant,
+    madness: () => store.current.madness,
+    publishLane: ({ lane, record, key }) => host.publishLane(lane, record, key),
+  });
   const layout = layoutOf(host.dataDir);
   const defaultsPath = layout.defaults;
   let live: Live | undefined;
   let nextMode: RunMode | undefined;
   let modelRefs: ModelRefs | undefined;
-  let subagents: Subagents | undefined;
-  let registry: Registry = { profiles: new Map(), problems: [] };
   const launch = host.subagent;
-  const engine = harnessEngine(host.children);
 
-  /** The session's last choice of a profile's model as an implementer (null: its profile's); undefined: none recorded. */
-  function chosenImplementerModel(ctx: ExtensionContext, profile: string): string | null | undefined {
-    const entry = ctx.sessionManager
-      .getBranch()
-      .findLast((candidate) => candidate.type === "custom" && candidate.customType === ENTRY.implementerModel && (candidate.data as { profile?: unknown } | undefined)?.profile === profile);
-    const model = entry?.type === "custom" ? (entry.data as { model?: unknown }).model : undefined;
-    return typeof model === "string" ? model : model === null ? null : undefined;
-  }
-
-  /** The state with its implementer's model: the session's choice, else the profile's; none for `self`. */
-  function withImplementerModel(state: HarnessState): HarnessState {
-    const { implementerModel: _old, ...rest } = state;
-    const ctx = live?.ctx;
-    const own = registry.profiles.get(state.implementer)?.model;
-    const chosen = state.implementer !== "self" && ctx !== undefined ? chosenImplementerModel(ctx, state.implementer) : undefined;
-    if (state.implementer === "self") {
-      return rest;
-    } else if (typeof chosen === "string") {
-      return { ...rest, implementerModel: { model: withThinking(chosen, own), chosen: true } };
-    } else if (own !== undefined) {
-      return { ...rest, implementerModel: { model: own, chosen: false } };
-    } else {
-      return rest; // a profile without a model: the session's model
-    }
+  /** The tasks the session's records hold as running: followed again, or ended with the agent that ran them. */
+  function restoreTasks(ctx: ExtensionContext): void {
+    const records: TaskEntryData[] = book.restore(ctx);
+    commands.restore(records);
+    void subagents.restore(records, ctx).catch((error: unknown) => ctx.ui.notify(`subagents not followed again: ${error instanceof Error ? error.message : String(error)}`, "warning"));
   }
 
   /** magic-context's files for the session, and how a reference resolves with its catalog. */
@@ -177,14 +173,6 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     set(change) {
       const current = store.current;
       const next: Partial<HarnessState> = {};
-      const implementer = change.implementer ?? current.implementer;
-      if (change.implementerModel !== undefined && implementer === "self") {
-        throw new Error("the session has no implementer: its model is the implementer's");
-      } else if (typeof change.implementerModel === "string" && parseModelRef(change.implementerModel) === undefined) {
-        throw new Error(`not a model reference: "${change.implementerModel}" (provider/<family|id>[:thinking])`);
-      } else {
-        // a change the session can take
-      }
       if (change.variant !== undefined && change.variant !== current.variant) {
         live?.pi.appendEntry(ENTRY.variant, { variant: change.variant });
         rememberDefault("variant", change.variant);
@@ -199,39 +187,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       } else {
         // madness unchanged
       }
-      if (change.implementer !== undefined && change.implementer !== current.implementer) {
-        // the session's own: new sessions start with `self`
-        live?.pi.appendEntry(ENTRY.implementer, { implementer: change.implementer });
-        next.implementer = change.implementer;
-        const ctx = live?.ctx;
-        if (change.implementer !== "self" && ctx !== undefined && chosenImplementerModel(ctx, change.implementer) === undefined) {
-          // the session's first choice of this implementer: the model last chosen for it, fixed in the session
-          const remembered = loadDefaults(defaultsPath).defaults.implementerModels?.[change.implementer];
-          live?.pi.appendEntry(ENTRY.implementerModel, { profile: change.implementer, model: remembered ?? null });
-        } else {
-          // `self`, or the session chose its model before
-        }
-      } else {
-        // implementer unchanged
-      }
-      if (change.implementerModel !== undefined) {
-        live?.pi.appendEntry(ENTRY.implementerModel, { profile: implementer, model: change.implementerModel });
-        try {
-          saveImplementerModel(defaultsPath, implementer, change.implementerModel ?? undefined);
-        } catch (error) {
-          live?.ctx?.ui.notify(`harness: the implementer's model not saved for new sessions: ${error instanceof Error ? error.message : String(error)}`, "error");
-        }
-      } else {
-        // the implementer's model unchanged
-      }
-      if (change.foreground !== undefined && change.foreground !== current.foreground) {
-        live?.pi.appendEntry(ENTRY.foreground, { enabled: change.foreground });
-        rememberDefault("foreground", change.foreground);
-        next.foreground = change.foreground;
-      } else {
-        // foreground unchanged
-      }
-      store.reset(withImplementerModel({ ...current, ...next }));
+      store.reset({ ...current, ...next });
     },
 
     async setModelRef(ref) {
@@ -305,24 +261,12 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       store.update(changed.length === 0 ? { changed, reloadPending: false } : { changed });
     },
 
-    async steerSubagent(session, text) {
-      if (subagents === undefined) {
-        throw new Error("no session yet");
-      } else {
-        await subagents.steer(session, text);
-      }
-    },
-
     async report() {
       const bundle = readManifest();
       const claude = await preflight(claudeCommand());
-      const { profiles, problems } = controller.subagentProfiles();
       return [
         "manifest" in bundle ? `harness ${bundle.manifest.harness}` : `harness (no bundle manifest: ${bundle.problem})`,
         `Claude Code: ${claude.ok ? `${claude.version}, logged in with a Claude subscription` : claude.message}`,
-        "Subagents:",
-        ...profiles.map((profile) => `  ${profile.name} (${profile.source})${profile.model !== undefined ? ` ${profile.model}${profile.resolved !== undefined ? ` → ${profile.resolved}` : ""}` : ""}`),
-        ...problems.map((problem) => `  ✗ ${problem}`),
         ...("manifest" in bundle ? depsReport(bundle.manifest, []).split("\n").slice(1) : []),
       ].join("\n");
     },
@@ -331,38 +275,45 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       return laneBranch(file);
     },
     laneLive() {
-      const foreground = subagents?.foregroundLane();
-      return foreground !== undefined ? { lane: foreground.lane, streaming: foreground.streaming ?? null } : undefined;
+      const foreground = subagents.foreground();
+      return foreground !== undefined ? { lane: foreground.lane.lane, streaming: foreground.lane.streaming ?? null } : undefined;
     },
     bundledMcpServers() {
       const bundle = readManifest();
       return "manifest" in bundle ? Object.keys(bundledMcpServers(bundle.manifest.bin)) : [];
     },
-    subagentProfiles() {
-      const ctx = live?.ctx;
-      const catalog = ctx !== undefined ? ctx.modelRegistry.getAll().map((model) => ({ provider: model.provider, id: model.id })) : [];
-      return {
-        profiles: [...registry.profiles.values()].map((profile) => {
-          const resolved = profile.model !== undefined ? resolveModelRef(profile.model, catalog) : undefined;
-          return {
-            name: profile.name,
-            description: profile.description,
-            source: profile.source,
-            mode: profile.mode,
-            dir: profile.dir,
-            ...(profile.model !== undefined ? { model: profile.model } : {}),
-            ...(resolved?.ok === true ? { resolved: `${resolved.model.provider}/${resolved.model.id}` } : {}),
-          };
-        }),
-        problems: registry.problems,
-      };
-    },
-
     state() {
       return store.current;
     },
 
-    supervisor,
+    tasks: {
+      async stop(id, by) {
+        const task = book.get(id);
+        if (task === undefined) {
+          throw new Error(`no task ${id}`);
+        } else if (task.kind === "command") {
+          commands.stop(id, by);
+        } else {
+          await subagents.stop(id, by);
+        }
+      },
+      async send(id, text) {
+        const task = book.get(id);
+        if (task === undefined) {
+          throw new Error(`no task ${id}`);
+        } else if (task.kind === "command") {
+          commands.send(id, text);
+        } else {
+          await subagents.send(id, text, "operator");
+        }
+      },
+      output(id, query) {
+        return commands.output(id, query);
+      },
+      async stopAll() {
+        await Promise.all([commands.stopAll(), subagents.stopAll()]);
+      },
+    },
   };
 
   const factory: ExtensionFactory = (pi) => {
@@ -375,35 +326,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       mode: () => store.current.mode,
       madness: () => store.current.madness,
       steer,
-      ...(launch !== undefined ? { by: launch.profile } : {}),
-    });
-    const own = new Subagents(pi, {
-      registry: () => registry,
-      engine,
-      interrupts,
-      mode: () => store.current.mode,
-      madness: () => store.current.madness,
-      rows: () => store.current.subagents,
-      publish: (rows) => store.update({ subagents: rows }),
-      implementer: () => store.current.implementer,
-      foreground: () => store.current.foreground,
-      implementerModel: () => (store.current.implementerModel?.chosen === true ? store.current.implementerModel.model : undefined),
-      publishLane: ({ lane, record, key }) => host.publishLane(lane, record, key),
-      ...(launch !== undefined ? { callable: launch.depth < MAX_SUBAGENT_DEPTH ? launch.subagents : [] } : {}),
-    });
-    subagents = own;
-    const loadProfiles = (ctx: ExtensionContext): void => {
-      registry = loadRegistry({ cwd: ctx.cwd, agentDir: layout.agent });
-      for (const problem of registry.problems) {
-        ctx.ui.notify(`subagent profile not loaded: ${problem}`, "warning");
-      }
-    };
-    // briefing skills of the profiles this agent may call
-    pi.on("resources_discover", (_event, ctx) => {
-      loadProfiles(ctx);
-      store.reset(withImplementerModel(store.current));
-      const callable = launch !== undefined ? (launch.depth < MAX_SUBAGENT_DEPTH ? launch.subagents : []) : [...registry.profiles.keys()];
-      return { skillPaths: callable.map((name) => registry.profiles.get(name)?.skillPath).filter((path): path is string => path !== undefined) };
+      ...(launch !== undefined ? { by: launch.name } : {}),
     });
     // toolCallId -> the operator's comment on an approved change: opens the tool's result
     const gateComments = new Map<string, string>();
@@ -417,7 +340,22 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       return decision;
     };
 
-    registerExtensionParts(pi, host, interrupts, supervisor, authorizeWithComment);
+    registerExtensionParts(pi, host, interrupts, authorizeWithComment);
+    registerTaskTools(pi, {
+      book,
+      journal,
+      commands,
+      subagents,
+      interrupts,
+      agentDir: layout.agent,
+      mode: () => store.current.mode,
+      model: (ctx) => store.current.model?.ref ?? (ctx.model !== undefined ? `${ctx.model.provider}/${ctx.model.id}` : undefined),
+      subagent: launch !== undefined,
+    });
+    const offExtensionEvents = receiveExtensionEvents(pi, journal, (message) => {
+      console.error(`[harness] ${message}`);
+      live?.ctx?.ui.notify(`[harness] ${message}`, "warning");
+    });
     // Claude Code on the user's subscription as models of pi (a session's, or a subagent's)
     registerClaudeCode(pi, { runDir: layout.run, bridge: claudeBridgeCommand(), interactions: host.interactions });
 
@@ -442,10 +380,10 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       compactionOffReported = false;
       gateComments.clear();
       interrupts.clear();
-      loadProfiles(ctx);
-      store.reset(withImplementerModel(launch !== undefined ? restoreChildState(store.current, launch) : restoreState(pi, ctx, defaultsPath, store.current)));
-      own.register();
-      void own.restore(ctx);
+      store.reset(launch !== undefined ? restoreChildState(store.current, launch) : restoreState(pi, ctx, defaultsPath, store.current));
+      book.attach(pi);
+      journal.attach(pi, ctx);
+      restoreTasks(ctx);
       // magic-context's models derived from references are derived again (the newest of their families)
       if (launch === undefined) {
         try {
@@ -459,13 +397,13 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       } else {
         // a subagent leaves magic-context's models to its session
       }
-      // the session's model reference resolves again; a new session takes the default reference; a
-      // subagent takes its launch's model at every start (the session's choice for its implementer may have changed)
-      const defaultRef = launch !== undefined ? launch.model : loadDefaults(defaultsPath).defaults.model;
+      // the session's model reference resolves again; a new session takes the default reference (a
+      // subagent's model comes with each of its tasks: its agent sets it)
+      const defaultRef = loadDefaults(defaultsPath).defaults.model;
       const fresh = !ctx.sessionManager.getBranch().some((entry) => entry.type === "message");
-      const take = launch !== undefined ? defaultRef !== undefined && lastModelRef(ctx)?.ref !== defaultRef : fresh && defaultRef !== undefined && lastModelRef(ctx) === undefined;
+      const take = launch === undefined && fresh && defaultRef !== undefined && lastModelRef(ctx) === undefined;
       if (take && defaultRef !== undefined) {
-        // before the session takes its first prompt: a subagent's run is on its launch's model
+        // before the session takes its first prompt
         const outcome = await refs.apply(ctx, defaultRef);
         if (!outcome.ok) {
           ctx.ui.notify(`default model ${defaultRef}: ${outcome.message}`, "warning");
@@ -492,17 +430,24 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     });
 
     pi.on("session_tree", (_event, ctx) => {
-      store.reset(withImplementerModel(launch !== undefined ? restoreChildState(store.current, launch) : restoreState(pi, ctx, defaultsPath, store.current)));
+      store.reset(launch !== undefined ? restoreChildState(store.current, launch) : restoreState(pi, ctx, defaultsPath, store.current));
+      restoreTasks(ctx);
     });
 
     pi.on("session_shutdown", async (event) => {
       live = undefined;
-      await own.stopAll();
-      // background tasks outlive a /reload (the supervisor is the host's); another session does not inherit them
-      if (event.reason === "new" || event.reason === "resume" || event.reason === "fork") {
-        void supervisor.stopAll(`the session changed (${event.reason})`);
+      offExtensionEvents();
+      // tasks outlive a /reload (they are the host's); another session does not inherit them
+      if (event.reason === "reload") {
+        book.detach();
+        journal.detach(true);
+      } else if (event.reason === "new" || event.reason === "resume" || event.reason === "fork") {
+        book.detach();
+        journal.detach(false);
+        void controller.tasks.stopAll();
       } else {
-        // reload: they go on; quit: the host stops them as the agent exits
+        // quit: the subagents waited for stop; the host stops the commands as the agent exits
+        await subagents.stopAll();
       }
     });
 
@@ -512,8 +457,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
         return { action: "continue" };
       } else {
         const marked = modeOfText(event.text, store.current.variant);
-        // a subagent's profile may fix the mode of all its runs
-        const requested = launch?.mode ?? (nextMode !== undefined ? effectiveMode(nextMode, store.current.variant) : marked.mode);
+        const requested = nextMode !== undefined ? effectiveMode(nextMode, store.current.variant) : marked.mode;
         nextMode = undefined;
         // Steering and follow-up messages continue the run in its mode.
         if (event.streamingBehavior === undefined) {
@@ -530,17 +474,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       cycleStart = Date.now();
       baselineCost = totalSessionCost(ctx.sessionManager.getEntries());
       const workspaceRoot = await scratchWorkspaceRoot(ctx);
-      if (launch !== undefined) {
-        declareTools(pi, launch);
-      } else {
-        // a session's own agent declares every tool
-      }
       const { foreignCustomPrompt } = assembleSystemPrompt(event.systemPromptOptions, { activeTools: pi.getActiveTools(), workspaceRoot });
-      if (launch !== undefined) {
-        event.systemPromptOptions.sections.subagent_role = roleSection(launch);
-      } else {
-        // no role
-      }
       if (foreignCustomPrompt) {
         ctx.ui.notify("[harness] SYSTEM.md (or another extension's customPrompt) appended after the harness preamble.", "info");
       } else {
@@ -549,7 +483,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       return {
         message: {
           customType: ENTRY.modeSelector,
-          content: modeSelector(store.current.mode, store.current.implementer),
+          content: modeSelector(store.current.mode, launch !== undefined ? { kind: "subagent", name: launch.name } : { kind: "agent" }),
           display: false,
           details: { mode: store.current.mode } satisfies ModeEntryData,
         },
@@ -605,9 +539,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     });
 
     pi.on("tool_call", async (event, ctx) => {
-      if (launch !== undefined && !isToolAllowed(launch, event.toolName)) {
-        return { block: true, reason: `${event.toolName} is not among the tools of the subagent ${launch.profile}` };
-      } else if (event.toolName === "write" || event.toolName === "edit") {
+      if (event.toolName === "write" || event.toolName === "edit") {
         const path = (event.input as { path?: unknown }).path;
         if (typeof path !== "string" || path === "") {
           return { block: true, reason: `${event.toolName} blocked: File path is required` };
@@ -689,24 +621,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       },
     });
 
-    pi.registerCommand("background", {
-      description: "Move the subagent running in the foreground (or the session named) into the background",
-      handler: async (args, ctx) => {
-        if (subagents === undefined) {
-          ctx.ui.notify("no subagents in this session", "warning");
-        } else {
-          try {
-            const session = await subagents.toBackground(args.trim() !== "" ? args.trim() : undefined);
-            ctx.ui.notify(`subagent ${session} moved to the background: its result arrives as a notification`, "info");
-          } catch (error) {
-            ctx.ui.notify(error instanceof Error ? error.message : String(error), "warning");
-          }
-        }
-      },
-    });
-
     pi.registerCommand("-", {
-      description: "Stop the running bash call (or task wait, or subagent) and steer the message",
+      description: "Stop the running bash call (or task wait, or the subagent in the foreground) and steer the message",
       handler: async (args, ctx) => {
         const text = args.trim();
         if (text === "") {
@@ -723,8 +639,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     pi.registerEntryRenderer<SystemPromptEntryData>(ENTRY.systemPrompt, entryRenderers.systemPrompt);
     pi.registerEntryRenderer(MODEL_REF_ENTRY, entryRenderers.modelRef as never);
 
-    // the subagent tool comes with a session's profiles: a client draws its rows without them
-    pi.registerToolRenderer((toolName, next) => (toolName === "subagent" ? (subagentRenderers as never) : next()));
+    // a subagent's task in the foreground: its transcript is drawn below the call, which shows only the call
+    pi.registerToolRenderer((toolName, next) => (toolName === "task_start" ? (taskRenderers as never) : next()));
   };
 
   return { factory, controller };
@@ -736,7 +652,7 @@ function claudeBridgeCommand(): string[] {
 }
 
 /** The tools, servers, skills and commands of the bundle. */
-function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, interrupts: Interrupts, supervisor: Supervisor, authorize: Authorize): void {
+function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, interrupts: Interrupts, authorize: Authorize): void {
   const bundle = readManifest();
   if ("manifest" in bundle) {
     for (const [name, config] of Object.entries(bundledMcpServers(bundle.manifest.bin))) {
@@ -754,7 +670,6 @@ function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, interrupt
   registerAskSecret(pi, host.interactions);
   registerAskUser(pi, host.interactions);
   registerDisplayFile(pi);
-  registerTaskTools(pi, supervisor, interrupts, layoutOf(host.dataDir).agent);
 
   // `server`: only on a hub its configuration declares a shared server (HARNESS_SERVER from the hub)
   const skills = ["web-research", "testing", ...(process.env.HARNESS_SERVER === "1" ? ["server"] : [])].map((name) => join(EXTENSION_DIR, "skills", name, "SKILL.md"));
@@ -763,9 +678,9 @@ function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, interrupt
   }));
 }
 
-/** A subagent's state: its launch decides madness; it never reads or writes the user's defaults. */
+/** A subagent's state: its agent's variant and madness; it never reads or writes the user's defaults. */
 function restoreChildState(previous: HarnessState, launch: SubagentLaunch): HarnessState {
-  return { ...previous, variant: "advanced", madness: launch.madness, implementer: "self", foreground: false, mode: launch.mode ?? previous.mode };
+  return { ...previous, variant: launch.variant, madness: launch.madness };
 }
 
 /** The session's state as its entries hold it; a new session takes the saved defaults and records them. */
@@ -785,12 +700,6 @@ function restoreState(pi: ExtensionAPI, ctx: ExtensionContext, defaultsPath: str
       ...previous,
       variant: recordedVariant === "simple" ? "simple" : "advanced",
       madness: last<{ enabled?: unknown }>(ENTRY.madness)?.enabled === true,
-      implementer: (() => {
-        const implementer = last<{ implementer?: unknown }>(ENTRY.implementer)?.implementer;
-        return typeof implementer === "string" ? implementer : "self";
-      })(),
-      // no record of it: the built-in default
-      foreground: last<{ enabled?: unknown }>(ENTRY.foreground)?.enabled !== false,
       mode,
     };
   } else {
@@ -802,9 +711,7 @@ function restoreState(pi: ExtensionAPI, ctx: ExtensionContext, defaultsPath: str
     }
     pi.appendEntry(ENTRY.variant, { variant: defaults.variant });
     pi.appendEntry(ENTRY.madness, { enabled: defaults.madness });
-    pi.appendEntry(ENTRY.implementer, { implementer: "self" });
-    pi.appendEntry(ENTRY.foreground, { enabled: defaults.foreground });
-    return { ...previous, variant: defaults.variant, madness: defaults.madness, implementer: "self", foreground: defaults.foreground, mode };
+    return { ...previous, variant: defaults.variant, madness: defaults.madness, mode };
   }
 }
 

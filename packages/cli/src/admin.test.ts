@@ -21,7 +21,7 @@ test("each agent's state, tasks, directory under ~, title, subagent and session;
     [
       agent("a", "/home/u/project", { status: "running" }),
       agent("b", "/srv/other", { tasks: { running: 2, failed: 0 } }, { name: "named" }),
-      agent("c", "/home/u", { status: "waiting" }, { subagent: { profile: "builder", background: true, depth: 1 } }),
+      agent("c", "/home/u", { status: "waiting" }, { subagent: { name: "builder", background: true } }),
       agent("d", "/home/u/idle", {}),
     ],
     "/home/u",
@@ -29,7 +29,7 @@ test("each agent's state, tasks, directory under ~, title, subagent and session;
   assert.deepEqual(rows, [
     "running   tasks 0  ~/project  title a  session-a",
     "idle      tasks 2  /srv/other  named  session-b",
-    "waiting   tasks 0  ~  title c  subagent builder, background  session-c",
+    "waiting   tasks 0  ~  title c  subagent @builder, background  session-c",
     "idle      tasks 0  ~/idle  title d  session-d",
     "4 agents, 3 working",
   ]);

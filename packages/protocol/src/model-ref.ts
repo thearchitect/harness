@@ -46,13 +46,6 @@ export function joinThinking(base: string, thinking: string | undefined): string
   return thinking !== undefined ? `${base}:${thinking}` : base;
 }
 
-/** A reference with `from`'s thinking level where it names none of its own (a profile's level kept). */
-export function withThinking(ref: string, from: string | undefined): string {
-  const own = splitThinking(ref);
-  const inherited = from !== undefined ? splitThinking(from).thinking : undefined;
-  return own.thinking !== undefined || inherited === undefined ? ref : joinThinking(own.base, inherited);
-}
-
 /**
  * The level a model takes of `level` (none: medium): itself where the model has it, else the highest
  * of its levels below it, else its lowest above `off`; undefined for a model without levels to choose.

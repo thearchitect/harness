@@ -6,18 +6,18 @@
 // HARNESS_TEST_MODELS (a JSON array of ids, read when the agent starts) adds models to the
 // provider's catalog, for tests of model references.
 //
-// A turn belongs to an agent: `agent` is a subagent profile's name, or "main" (default) for a
-// session's own agent (a request's system prompt says which subagent it is). Each request plays the
+// A turn belongs to an agent: `agent` is a subagent's name, or "main" (default) for a session's
+// own agent (a request's mode selector says which subagent it is). Each request plays the
 // first turn of its agent's kind nobody played yet,
 // across all agents of the stand (a turn is claimed once, through a directory next to the file), so a
 // session and its subagents run side by side without racing for each other's turns.
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall, getCurrentSystemPrompt, type FauxContentBlock, type Message } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall, type FauxContentBlock, type Message } from "@earendil-works/pi-ai";
 
 export type ScriptedTurn = {
-  /** "main" (default): a session's own agent; otherwise the subagent profile that plays it. */
+  /** "main" (default): a session's own agent; otherwise the name of the subagent that plays it. */
   agent?: string;
   thinking?: string;
   text?: string;
@@ -37,9 +37,18 @@ const GATE_POLL_MS = 20;
 export const SCENARIO_PROVIDER = "scenario";
 export const SCENARIO_MODEL = "scripted";
 
-/** Whose request this is: a subagent's profile (its system prompt says it runs as one), or "main". */
+/** Whose request this is: a subagent's name (its mode selector says it is one), or "main". */
 function role(context: { messages: Message[] }): string {
-  return /You run as the subagent "([^"]+)"/.exec(getCurrentSystemPrompt(context.messages))?.[1] ?? "main";
+  for (const message of [...context.messages].reverse()) {
+    const content = typeof message.content === "string" ? message.content : Array.isArray(message.content) ? message.content.map((block) => (block.type === "text" ? block.text : "")).join("") : "";
+    const name = /<active-mode [^>]*role="subagent" name="([^"]+)"/.exec(content)?.[1];
+    if (name !== undefined) {
+      return name;
+    } else {
+      // not a subagent's selector
+    }
+  }
+  return "main";
 }
 
 /** Claims turn `index` for this process; false when another agent played it. */

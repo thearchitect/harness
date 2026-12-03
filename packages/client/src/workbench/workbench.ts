@@ -1,10 +1,10 @@
 // The workbench every UI draws: the tabs of open sessions (left), the items of the active session
-// (right: the session itself, its background tasks, its subagents), what the main area shows, and
+// (right: the session itself and its tasks: commands and subagents), what the main area shows, and
 // the one glyph each row carries. Each hub keeps its tabs and their drafts (its workspace), shared by
 // all the user's UIs; which tab is active and which item is selected are this client's own.
 
 import { systemClock, type Clock } from "#protocol/clock.ts";
-import type { BridgedComponent, ComponentMouse, Favorite, Inventory, LoginProvider, MagicContextModel, MagicContextSetting, MagicContextSource, MagicContextView, ModelChoice, ModelListing, SubagentProfileView } from "#protocol/hap.ts";
+import type { BridgedComponent, ComponentMouse, Favorite, Inventory, LoginProvider, MagicContextModel, MagicContextSetting, MagicContextSource, MagicContextView, ModelChoice, ModelListing } from "#protocol/hap.ts";
 import { introFingerprint, introItems } from "./intro.ts";
 import type { CompletionSource } from "../input/completion.ts";
 import { clampLevel, familyRefs, joinThinking, splitThinking } from "#protocol/model-ref.ts";
@@ -12,7 +12,7 @@ import { modeOfText } from "#protocol/modes.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import type { AgentSummary, WorkspaceTab } from "#protocol/hub.ts";
 import { RequestError } from "../connection.ts";
-import type { HarnessState, RunMode, SubagentInfo, TaskInfo, Variant } from "#protocol/state.ts";
+import type { HarnessState, RunMode, Variant } from "#protocol/state.ts";
 import type { ActionId } from "../input/actions.ts";
 import { keymapOf, type Keymap } from "../input/policy.ts";
 import type { AgentModel, TranscriptItem } from "../model/agent-model.ts";
@@ -22,7 +22,7 @@ import type { TerminalModel } from "../model/terminal-model.ts";
 import { Prefetch, PREFETCH_RECHECK_MS, prefetchMode, type PrefetchTarget } from "../model/prefetch.ts";
 import { NewSession } from "./new-session.ts";
 import { taskHeading, type TaskHeading } from "./task-view.ts";
-import { taskLabel } from "#protocol/tasks.ts";
+import { taskLabel, type CommandTask, type SubagentTask, type Task } from "#protocol/tasks.ts";
 import { findMatches, matcherOf, startingMatch, type Matcher, type Matches } from "./search.ts";
 import type { ScrollAnchor } from "./view-state.ts";
 import { DEFAULT_VIEW, latestIntros, type TabView, type ViewStateStore, type WindowState } from "./view-state.ts";
@@ -84,10 +84,9 @@ export type ModelRows = {
 
 /**
  * How a model list opens: `refs` the family references too; `current` the level rows start at (the
- * session's, magic-context's, the implementer's); `initial` the row selected; `extra` rows of the
- * caller's own (the implementer's "as in the profile"), without a star or a level.
+ * session's, magic-context's); `initial` the row selected.
  */
-type ModelPickOptions = { refs: boolean; current: string | undefined; initial?: string; extra?: PickerItem[] };
+type ModelPickOptions = { refs: boolean; current: string | undefined; initial?: string };
 
 /** A key and what it does, for a list's hint line: drawn as pi draws key hints (`tab favorites/all`). */
 export type KeyHint = { key: string; does: string };
@@ -140,16 +139,14 @@ export function runningLabel(mode: RunMode): string {
   }
 }
 
-/** The line above a subagent's transcript: its profile, state, model, cost. */
+/** The line above a subagent's transcript: its name and task, state, model. */
 export function subagentHeading(main: Extract<MainZone, { kind: "subagent" }>): string {
   const subagent = main.subagent;
-  const model = subagent?.model;
-  const cost = subagent?.costUsd ?? 0;
+  const model = subagent?.facts.model;
   return [
-    `${subagent?.profile ?? "subagent"} ${main.id.slice(0, 8)}`,
+    `${subagent !== undefined ? taskLabel(subagent) : "subagent"} · ${main.id}`,
     subagent?.state ?? "gone",
     ...(model !== undefined ? [model] : []),
-    ...(cost > 0 ? [`$${cost.toFixed(2)}`] : []),
     "the editor steers it while it runs",
   ]
     .filter((part) => part !== "")
@@ -168,17 +165,18 @@ export function changedLine(state: HarnessState, hint: string): string | undefin
   }
 }
 
-/** A subagent: its row in the session's state and its transcript (its agent's). */
+/** What the main area shows: the session's transcript, the choice of a new session's folder, a command's output, a subagent's transcript. */
 export type MainZone =
   | { kind: "transcript" }
   /** Choosing where a new session starts (Ctrl/Alt+N, + new). */
   | { kind: "newSession"; choice: NewSession }
-  /** A background task: its heading (undefined: the task is gone) above its output. */
-  | { kind: "task"; taskId: string; task: TaskInfo | undefined; heading: TaskHeading | undefined; output: string }
+  /** A command: its heading (undefined: the task is gone) above its output. */
+  | { kind: "task"; taskId: string; task: CommandTask | undefined; heading: TaskHeading | undefined; output: string }
+  /** A subagent's task: the task (undefined: gone) and its agent's transcript. */
   | {
       kind: "subagent";
       id: string;
-      subagent: SubagentInfo | undefined;
+      subagent: SubagentTask | undefined;
       agent: AgentModel | undefined;
     };
 
@@ -272,7 +270,7 @@ export type Screen = {
   restore: number;
 };
 
-export type PanelId = "madness" | "simple" | "name" | "implementer" | "implementer.model" | "foreground" | "subagents" | "dependencies" | "hub" | "logs" | "restart" | "update" | "mc.historian" | "mc.memory" | "mc.dreamer";
+export type PanelId = "madness" | "simple" | "name" | "dependencies" | "hub" | "logs" | "restart" | "update" | "mc.historian" | "mc.memory" | "mc.dreamer";
 
 /**
  * A row of the harness panel (Ctrl+\): a toggle (on/off, its tone when on) keeps the panel open; an
@@ -324,7 +322,7 @@ export type Tab = TabRecord & {
 
 export type ItemKind = "session" | "task" | "subagent";
 
-export type Item = { kind: ItemKind; id: string; label: string; detail: string; glyph: Glyph; depth: number };
+export type Item = { kind: ItemKind; id: string; label: string; detail: string; glyph: Glyph };
 
 export function glyphOf(summary: AgentSummary | undefined, seen: number | undefined, unavailable: string | undefined): Glyph {
   if (unavailable !== undefined) {
@@ -344,34 +342,21 @@ export function glyphOf(summary: AgentSummary | undefined, seen: number | undefi
   }
 }
 
-function taskGlyph(task: TaskInfo, seen: number | undefined): Glyph {
-  if (task.endedAt === undefined) {
-    return "●";
-  } else if ((seen ?? 0) >= task.endedAt) {
-    return " ";
-  } else if (task.state === "failed") {
-    return "✗";
-  } else if (task.state === "exited") {
-    return "✓";
-  } else {
-    return " "; // stopped on purpose
-  }
-}
-
-function subagentGlyph(subagent: SubagentInfo): Glyph {
-  switch (subagent.state) {
+/** A task's glyph, of either kind: running, waiting for the operator, and an end not seen yet (a stop on purpose has none). */
+function taskGlyph(task: Task, seen: number | undefined): Glyph {
+  switch (task.state) {
     case "running":
       return "●";
     case "waiting":
       return "◆";
-    case "failed":
-      return "✗";
     case "done":
-      return "✓";
+      return (seen ?? 0) >= (task.endedAt ?? 0) ? " " : "✓";
+    case "failed":
+      return (seen ?? 0) >= (task.endedAt ?? 0) ? " " : "✗";
     case "stopped":
       return " ";
     default:
-      throw new Error(`unknown subagent state: ${String(subagent.state satisfies never)}`);
+      throw new Error(`unknown task state: ${String(task.state satisfies never)}`);
   }
 }
 
@@ -1183,9 +1168,8 @@ export class Workbench {
       return { kind: "transcript" };
     } else {
       const task = agent.state.tasks.find((candidate) => candidate.id === selected);
-      const subagent = agent.state.subagents.find((candidate) => candidate.session === selected);
-      const childId = subagent?.agentId ?? (selected.startsWith("agent:") ? selected.slice("agent:".length) : undefined);
-      if (subagent !== undefined || childId !== undefined) {
+      if (task?.kind === "subagent") {
+        const childId = task.facts.agentId;
         const child = childId !== undefined ? this.client.agents.get(agentKey(tab.hub, childId)) : undefined;
         if (child !== undefined && !this.client.full.has(agentKey(tab.hub, child.id))) {
           void this.client.follow(tab.hub, child.id).catch(() => undefined);
@@ -1193,17 +1177,16 @@ export class Workbench {
           // followed already, or its agent is gone
         }
         const transcript = child !== undefined ? this.client.full.get(agentKey(tab.hub, child.id)) : undefined;
-        return { kind: "subagent", id: selected, subagent, agent: transcript };
+        return { kind: "subagent", id: selected, subagent: task, agent: transcript };
       } else {
         return { kind: "task", taskId: selected, task, heading: task !== undefined ? taskHeading(task, this.clock.now(), this.keymap().hint("items.prev")) : undefined, output: this.taskOutputs.get(selected)?.text ?? "" };
       }
     }
   }
 
-  /** The agents of a session's subagents on its hub, subagents of subagents included. */
+  /** The agents of a session's subagents on its hub. */
   private descendants(node: string, agentId: string): HubAgent[] {
-    const children = [...this.client.agents.values()].filter((candidate) => candidate.hub === node && candidate.parent === agentId);
-    return children.flatMap((child) => [child, ...this.descendants(node, child.id)]);
+    return [...this.client.agents.values()].filter((candidate) => candidate.hub === node && candidate.parent === agentId);
   }
 
   /**
@@ -1224,7 +1207,7 @@ export class Workbench {
         }
         const request = this.client.full.get(key)?.interactions[0];
         if (request !== undefined) {
-          return { request, from: child.subagent?.profile ?? "subagent" };
+          return { request, from: child.subagent !== undefined ? `@${child.subagent.name}` : "subagent" };
         } else {
           // this one does not ask
         }
@@ -1584,7 +1567,7 @@ export class Workbench {
 
   /**
    * The harness panel: MODE (the active session's switches, kept for new sessions too), SESSION (its
-   * name, its implementer) and HARNESS (the bundle, the hub). The same sections, rows and order in
+   * name) and HARNESS (the bundle, the hub). The same sections, rows and order in
    * every UI. Without a session only HARNESS.
    */
   panel(): PanelSection[] {
@@ -1606,17 +1589,6 @@ export class Workbench {
               title: "session",
               items: [
                 { kind: "text", id: "name", label: "name", value: name, placeholder: tab?.title ?? "" },
-                { kind: "value", id: "implementer", label: "implementer", value: state.implementer },
-                // the implementer's model (the session's choice, else its profile's) and where its runs are drawn; dim with `self`
-                {
-                  kind: "value",
-                  id: "implementer.model",
-                  label: "model",
-                  value: state.implementerModel?.model ?? "",
-                  disabled: state.implementer === "self",
-                  ...(state.implementerModel !== undefined && !state.implementerModel.chosen ? { note: "profile" } : {}),
-                },
-                { kind: "toggle", id: "foreground", label: "foreground", tone: "success", on: state.foreground, disabled: state.implementer === "self" },
               ],
             },
           ]
@@ -1625,13 +1597,8 @@ export class Workbench {
       title: "harness",
       items: [
         ...(this.update !== undefined ? [{ kind: "action" as const, id: "update" as const, label: "update", hint: this.update.hint() }] : []),
-        // the report and the profiles are the session's agent's
-        ...(state !== undefined
-          ? [
-              { kind: "action" as const, id: "dependencies" as const, label: "dependencies", hint: "versions" },
-              { kind: "action" as const, id: "subagents" as const, label: "subagents", hint: "profiles" },
-            ]
-          : []),
+        // the report is the session's agent's
+        ...(state !== undefined ? [{ kind: "action" as const, id: "dependencies" as const, label: "dependencies", hint: "versions" }] : []),
         { kind: "action", id: "hub", label: "hub…", hint: "network, devices" },
         { kind: "action", id: "logs", label: "logs", hint: "hub events" },
         { kind: "action", id: "restart", label: "restart hub", hint: this.panelHub() ?? "" },
@@ -1797,7 +1764,7 @@ export class Workbench {
       return true;
     } else if ((item.kind === "toggle" || item.kind === "value") && item.disabled === true) {
       return true; // it cannot change now: its look says so
-    } else if (item.kind === "action" || id === "mc.historian" || id === "mc.dreamer" || id === "implementer.model") {
+    } else if (item.kind === "action" || id === "mc.historian" || id === "mc.dreamer") {
       // an action, or a model's list: what opens is not under the panel
       await this.commitSessionName();
       this.closeOverlay("panel");
@@ -1837,7 +1804,7 @@ export class Workbench {
     }
   }
 
-  /** A read-only list in the editor's place (a report, the profiles). */
+  /** A read-only list in the editor's place (a report, the hub's log). */
   private showList(id: string, title: string, lines: { label: string; description?: string }[]): void {
     this.openPicker({ id, title, items: lines.map((line, index) => ({ value: String(index), ...line })), choose: () => undefined });
   }
@@ -1892,15 +1859,6 @@ export class Workbench {
     } else if (value === "dependencies") {
       const { text } = await this.client.connection(tab.hub).call<{ text: string }>(tab.agent.id, { type: "harness_report" });
       this.showList("dependencies", `Dependencies (hub ${tab.hub})`, [...text.split("\n"), ...(this.update?.lines() ?? [])].map((label) => ({ label })));
-    } else if (value === "subagents") {
-      const { profiles, problems } = await this.client.connection(tab.hub).call<{ profiles: SubagentProfileView[]; problems: string[] }>(tab.agent.id, { type: "harness_subagents" });
-      this.showList("subagents", "Subagents", [
-        ...profiles.map((profile) => ({
-          label: `${profile.name} · ${profile.mode}${profile.model !== undefined ? ` · ${profile.model}${profile.resolved !== undefined ? ` → ${profile.resolved}` : ""}` : ""}`,
-          description: `${profile.description} (${profile.source}: ${profile.dir})`,
-        })),
-        ...problems.map((problem) => ({ label: `✗ ${problem}` })),
-      ]);
     } else {
       const state = agent.state;
       const variant: Variant = state.variant === "simple" ? "advanced" : "simple";
@@ -1911,41 +1869,6 @@ export class Workbench {
         case "simple":
           await this.client.connection(tab.hub).call(tab.agent.id, { type: "harness_set", variant });
           break;
-        case "foreground":
-          await this.client.connection(tab.hub).call(tab.agent.id, { type: "harness_set", foreground: !state.foreground });
-          break;
-        case "implementer.model": {
-          const api = this.client.connection(tab.hub);
-          const agentId = tab.agent.id;
-          const current = state.implementerModel;
-          const { profiles } = await api.call<{ profiles: SubagentProfileView[] }>(agentId, { type: "harness_subagents" });
-          const own = profiles.find((profile) => profile.name === state.implementer)?.model;
-          const shown = current !== undefined ? splitThinking(current.model) : undefined;
-          const initial = current === undefined || !current.chosen ? "profile" : shown?.base;
-          await this.pickModel(
-            tab,
-            `Model of ${state.implementer}`,
-            {
-              refs: true,
-              current: shown?.thinking,
-              ...(initial !== undefined ? { initial } : {}),
-              extra: [{ value: "profile", label: "as in the profile", description: own ?? "the session's model" }],
-            },
-            async (choice) => {
-              const model = choice === undefined ? null : joinThinking("ref" in choice ? choice.ref : `${choice.provider}/${choice.id}`, choice.thinking);
-              await api.call(agentId, { type: "harness_set", implementerModel: model });
-            },
-          );
-          break;
-        }
-        case "implementer": {
-          // in turn: self, then the profiles this session may call
-          const { profiles } = await this.client.connection(tab.hub).call<{ profiles: SubagentProfileView[] }>(tab.agent.id, { type: "harness_subagents" });
-          const choices = ["self", ...profiles.map((profile) => profile.name)];
-          const next = choices[(choices.indexOf(state.implementer) + 1) % choices.length] ?? "self";
-          await this.client.connection(tab.hub).call(tab.agent.id, { type: "harness_set", implementer: next });
-          break;
-        }
         case "name":
           break; // a field: typing applies it (editSessionName)
         default:
@@ -2244,7 +2167,6 @@ export class Workbench {
       let listing = await api.call<ModelListing>(agentId, { type: "get_available_models" });
       const levels = new Map<string, string[]>([...listing.models, ...listing.favorites].map((model) => [`${model.provider}/${model.id}`, model.thinkingLevels]));
       const families = options.refs ? familyRefs(listing.models) : [];
-      const extra = options.extra ?? [];
 
       // each row's star and level: a model starts at the level a list last set it to, else a favorite at
       // its pinned one, else at the current one; a change of either is kept at once (the session's own level stays)
@@ -2279,7 +2201,6 @@ export class Workbench {
       // references first: they follow the newest model of their family (plan 6.2)
       const familyItem = (ref: string, id: string): PickerItem => ({ value: `ref:${ref}`, label: `${ref} → ${id}`, description: "the newest of the family, now and later" });
       const all = [
-        ...extra,
         ...families.map(({ ref, model }) => familyItem(ref, model.id)),
         ...listing.models.map((model) => ({ value: `${model.provider}/${model.id}`, label: `${model.provider}/${model.id}`, ...(model.name !== undefined ? { description: model.name } : {}) })),
       ];
@@ -2290,7 +2211,7 @@ export class Workbench {
           const name = names.get(`${favorite.provider}/${favorite.id}`);
           return favorite.ref !== undefined ? familyItem(favorite.ref, favorite.id) : { value: valueOf(favorite), label: `${favorite.provider}/${favorite.id}`, ...(name !== undefined ? { description: name } : {}) };
         });
-        return favorites.length > 0 ? [{ title: "Favorites", items: [...extra, ...favorites] }, { title: "All", items: all }] : [{ title: "All", items: all }];
+        return favorites.length > 0 ? [{ title: "Favorites", items: favorites }, { title: "All", items: all }] : [{ title: "All", items: all }];
       };
       const choiceOf = (value: string, row: ModelRow): ModelChoice => {
         const thinking = row.level !== undefined ? { thinking: row.level } : {};
@@ -2324,7 +2245,7 @@ export class Workbench {
           if (listing.favoritesLocked !== undefined) {
             throw new Error(listing.favoritesLocked);
           } else if (row === undefined) {
-            return; // not a model (the profile's own)
+            return; // not a row of a model
           } else {
             listing = await api.call<ModelListing>(agentId, { type: "harness_favorite", choice: choiceOf(value, row), on: !row.favorite });
             mark();
@@ -2418,20 +2339,14 @@ export class Workbench {
     } else {
       const selected = this.selectedItem(tab);
       const agent = this.client.full.get(agentKey(tab.hub, tab.agent.id));
-      // the subagent chosen in the list, or the one running in the foreground: the session's text steers it
-      const foreground = agent?.state.subagents.find((candidate) => candidate.foreground === true && (candidate.state === "running" || candidate.state === "waiting"));
-      const subagent = agent?.state.subagents.find((candidate) => candidate.session === selected) ?? (selected === "session" ? foreground : undefined);
-      const task = agent?.state.tasks.find((candidate) => candidate.id === selected);
-      const nested = selected.startsWith("agent:") ? this.client.agents.get(agentKey(tab.hub, selected.slice("agent:".length))) : undefined;
+      // the task chosen in the list, or the subagent running in the foreground: the session's text goes to it
+      const foreground = agent?.state.tasks.find((candidate) => candidate.kind === "subagent" && candidate.facts.foreground === true && (candidate.state === "running" || candidate.state === "waiting"));
+      const task = agent?.state.tasks.find((candidate) => candidate.id === selected) ?? (selected === "session" ? foreground : undefined);
       const api = this.client.connection(tab.hub);
       try {
-        if (subagent !== undefined) {
-          // the operator's steering of a live subagent (C12), through the session that runs it
-          await api.call(tab.agent.id, { type: "harness_subagent_send", session: subagent.session, text });
-        } else if (nested?.parent !== undefined) {
-          await api.call(nested.parent, { type: "harness_subagent_send", session: nested.sessionId, text });
-        } else if (task !== undefined) {
-          await api.call(tab.agent.id, { type: "harness_task_input", taskId: task.id, data: `${text}\n` });
+        if (task !== undefined) {
+          // a command's input line, a subagent's steering: through the session that runs it
+          await api.call(tab.agent.id, { type: "harness_task_send", taskId: task.id, text: task.kind === "command" ? `${text}\n` : text });
         } else {
           // the draft is sent: the tab keeps an empty one (a window's own session joins the workspace with its first message)
           await api.call(tab.agent.id, { type: "harness_prompt", text, mode });
@@ -2470,47 +2385,22 @@ export class Workbench {
     return (key !== undefined ? tabs.find((tab) => sameTab(tab, key)) : undefined) ?? tabs.find((tab) => tab.hub === this.chosenHub) ?? tabs[0];
   }
 
-  /** The items of a session: itself first, then its tasks and subagents on one level, each the newest first (subagents' own children indented). */
+  /** The items of a session: itself first, then its tasks of both kinds in one list, the newest first. */
   items(tab: Tab, state: HarnessState | undefined): Item[] {
     // the strip's sessions block above names it already: the row is just `session`, in its mode's color
-    const session: Item = { kind: "session", id: "session", label: "session", detail: tab.mode.toUpperCase(), glyph: tab.glyph === "⊘" ? "⊘" : tab.glyph, depth: 0 };
+    const session: Item = { kind: "session", id: "session", label: "session", detail: tab.mode.toUpperCase(), glyph: tab.glyph === "⊘" ? "⊘" : tab.glyph };
     const seen = this.tasksSeen.get(tab.sessionId);
     const now = this.clock.now();
-    // the newest first: the last one started right under `session`
+    // the newest first: the last one started right under `session`; while it runs, how long; after, a
+    // command's exit code (its glyph says the rest, a subagent's alone)
     const tasks: Item[] = newestFirst(state?.tasks ?? []).map((task) => ({
-      kind: "task",
+      kind: task.kind === "command" ? "task" : "subagent",
       id: task.id,
       label: taskLabel(task),
-      detail: task.endedAt !== undefined ? (task.exitCode !== undefined ? String(task.exitCode) : task.state) : duration(now - task.startedAt),
+      detail: task.endedAt === undefined ? duration(now - task.startedAt) : task.kind === "command" && task.facts.exitCode !== undefined ? String(task.facts.exitCode) : "",
       glyph: taskGlyph(task, seen),
-      depth: 0,
     }));
-    // a harness subagent's own agent tells its state live, and its own subagents follow it indented
-    const subagents: Item[] = newestFirst(state?.subagents ?? []).flatMap((subagent) => {
-      const child = subagent.agentId !== undefined ? this.client.agents.get(agentKey(tab.hub, subagent.agentId)) : undefined;
-      const live = child !== undefined && (subagent.state === "running" || subagent.state === "waiting");
-      const row: Item = {
-        kind: "subagent",
-        id: subagent.session,
-        label: `${subagent.profile} ${subagent.session.slice(0, 4)}`,
-        detail: subagent.costUsd !== undefined && subagent.costUsd > 0 ? `${subagent.state} $${subagent.costUsd.toFixed(2)}` : subagent.state,
-        glyph: live && child.summary.waiting > 0 ? "◆" : subagentGlyph(subagent),
-        depth: 0,
-      };
-      const nested: Item[] =
-        child !== undefined
-          ? this.descendants(tab.hub, child.id).map((grandchild) => ({
-              kind: "subagent" as const,
-              id: `agent:${grandchild.id}`,
-              label: `${grandchild.subagent?.profile ?? "subagent"} ${grandchild.sessionId.slice(0, 4)}`,
-              detail: grandchild.summary.status,
-              glyph: glyphOf(grandchild.summary, undefined, undefined),
-              depth: 1,
-            }))
-          : [];
-      return [row, ...nested];
-    });
-    return [session, ...tasks, ...subagents];
+    return [session, ...tasks];
   }
 
   selectedItem(tab: Tab): string {

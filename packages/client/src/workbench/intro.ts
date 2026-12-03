@@ -61,7 +61,7 @@ function fromLabel(from: InventorySource): string {
 
 const FROM_ORDER: InventorySource["kind"][] = ["harness", "user", "project", "package"];
 
-const KIND_ORDER: InventoryKind[] = ["extension", "package", "skill", "prompt", "theme", "mcp", "subagent", "context", "system", "settings"];
+const KIND_ORDER: InventoryKind[] = ["extension", "package", "skill", "prompt", "theme", "mcp", "context", "system", "settings"];
 
 /** The intro's tables; `id` tells their keys from those of the session's other intros. */
 export function introItems(id: string, keymap: Keymap, clientCommands: { name: string; description: string }[], inventory: Inventory): LocalItem[] {

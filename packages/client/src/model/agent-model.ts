@@ -7,6 +7,7 @@ import type { BridgedComponent, HapRecord, SessionView, SnapshotData } from "#pr
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import { applyDelta, type Delta } from "#protocol/delta.ts";
 import { LANE_ENTRY } from "#protocol/lanes.ts";
+import { STATUS_ENTRY } from "#protocol/tasks.ts";
 import { initialHarnessState, type HarnessState, type Lane } from "#protocol/state.ts";
 import { afterWarming, assistantNotices, summaryNotice, warmingNotice, type NoticeScan } from "./notices.ts";
 
@@ -54,8 +55,15 @@ function itemOfEntry(entry: Entry): TranscriptItem | undefined {
     case "message":
       return { kind: "message", key: entry.id, message: entry.message as Message, ...lane };
     case "custom":
-      // a lane's anchor says where the lane's messages go (protocol/lanes.ts): it is not drawn
-      return entry.customType === LANE_ENTRY ? undefined : { kind: "custom", key: entry.id, customType: String(entry.customType), data: entry.data, ...lane };
+      if (entry.customType === LANE_ENTRY) {
+        return undefined; // a lane's anchor says where the lane's messages go (protocol/lanes.ts): it is not drawn
+      } else if (entry.customType === STATUS_ENTRY) {
+        // the operator's /task-status or /event-list: grey, whole, never the model's
+        const data = (entry.data ?? {}) as { command?: unknown; text?: unknown };
+        return { kind: "notice", key: entry.id, level: "dim", text: `${String(data.command ?? "")}\n${String(data.text ?? "")}`, ...lane };
+      } else {
+        return { kind: "custom", key: entry.id, customType: String(entry.customType), data: entry.data, ...lane };
+      }
     case "custom_message":
       return entry.display === false
         ? undefined

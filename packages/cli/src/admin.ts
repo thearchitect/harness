@@ -90,7 +90,7 @@ export function agentRows(agents: AgentInfo[], home: string): string[] {
   const at = (cwd: string): string => (home !== "" && (cwd === home || cwd.startsWith(`${home}/`)) ? `~${cwd.slice(home.length)}` : cwd);
   const rows = agents.map((agent) => {
     const title = agent.name ?? agent.summary.title;
-    const subagent = agent.subagent !== undefined ? `subagent ${agent.subagent.profile}${agent.subagent.background ? ", background" : ""}` : "";
+    const subagent = agent.subagent !== undefined ? `subagent @${agent.subagent.name}${agent.subagent.background ? ", background" : ""}` : "";
     return [agent.summary.status.padEnd(8), `tasks ${agent.summary.tasks.running}`, at(agent.cwd), title, subagent, agent.sessionId].filter((part) => part !== "").join("  ");
   });
   const busy = agents.filter(working).length;

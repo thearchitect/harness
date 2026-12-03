@@ -206,11 +206,10 @@ export class SideStrip implements Component, Focusable {
         break;
       case "item": {
         const item = row.item;
-        const indent = "  ".repeat(item.depth);
         const label = item.kind === "session" ? modeColor(this.content.mode, theme.getColorMode(), "session") : item.label;
         const detail = item.kind !== "session" && item.detail !== "" ? ` ${theme.fg("dim", item.detail)}` : "";
-        const labelWidth = Math.max(4, width - 2 - indent.length - visibleWidth(detail));
-        text = `${glyphColor(theme, item.glyph)} ${indent}${cut(label, labelWidth)}${detail}`;
+        const labelWidth = Math.max(4, width - 2 - visibleWidth(detail));
+        text = `${glyphColor(theme, item.glyph)} ${cut(label, labelWidth)}${detail}`;
         break;
       }
       default:

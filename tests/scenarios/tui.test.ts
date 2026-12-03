@@ -206,16 +206,11 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "the panel lists the subagent profiles and the dependencies in the editor's place",
+      name: "the panel lists the dependencies and the hub's log in the editor's place",
       async run({ clients: { tui } }) {
-        await tui.workbench.choosePanel("subagents");
-        const subagents = tui.screen().zones.editor;
-        assert.ok(subagents.kind === "picker" && subagents.picker.items.some((item) => item.label.startsWith("builder · inherit · claude-code/opus:medium")) && subagents.picker.items.some((item) => item.label.startsWith("explorer · plan")));
-        await tui.act("run.abort");
         await tui.workbench.choosePanel("dependencies");
         const report = tui.screen().zones.editor;
         assert.ok(report.kind === "picker" && report.picker.items.some((item) => item.label.startsWith("Claude Code: ")));
-        assert.ok(report.kind === "picker" && report.picker.items.some((item) => item.label === "Subagents:"));
         await tui.act("run.abort");
         await tui.workbench.choosePanel("logs");
         const logs = tui.screen().zones.editor;
@@ -249,10 +244,10 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "the panel's SESSION: the name field takes typing at once, its cursor moves with the arrows and names the tab without Enter; the implementer is the session's alone",
-      async run({ stand, clients: { tui } }) {
+      name: "the panel's SESSION: the name field takes typing at once, its cursor moves with the arrows and names the tab without Enter",
+      async run({ clients: { tui } }) {
         await tui.act("panel.toggle");
-        await tui.waitForText((screen) => screen.includes("SESSION") && screen.includes("implementer") && screen.includes("restart hub"));
+        await tui.waitForText((screen) => screen.includes("SESSION") && screen.includes("name") && screen.includes("restart hub"));
         await tui.press("\x1b[B"); // simple
         await tui.press("\x1b[B"); // name
         for (const key of "rnamed") {
@@ -269,43 +264,8 @@ export const scenario = defineScenario({
         // the panel's row (the strip's tab shows the name too, further left)
         const row = rows.findIndex((candidate) => /name\s+renamed/.test(candidate));
         assert.deepEqual(tui.terminal.cursor(), { x: (rows[row] ?? "").lastIndexOf("renamed") + 2, y: row }, "the terminal's cursor after `re`");
-        await tui.press("\x1b[B"); // implementer
-        await tui.press(" ");
-        await tui.waitForText(() => tui.screen().agent?.state.implementer !== "self");
-        // an implementer has its model (its profile's until the session chooses) and its foreground switch under it
-        assert.equal(tui.screen().agent?.state.implementer, "builder");
-        await tui.waitForText((screen) => /model\s+claude-code\/opus/.test(screen) && /foreground/.test(screen));
-        assert.deepEqual(tui.screen().agent?.state.implementerModel, { model: "claude-code/opus:medium", chosen: false });
-        await tui.press("\x1b[B"); // model
-        await tui.press("\x1b[B"); // foreground
-        await tui.press(" ");
-        await tui.waitForText(() => tui.screen().agent?.state.foreground === false);
-        assert.equal((JSON.parse(readFileSync(stand.layout.defaults, "utf8")) as Record<string, unknown>).foreground, false);
-        await tui.press(" ");
-        await tui.waitForText(() => tui.screen().agent?.state.foreground === true);
         await tui.press("\x1b");
         assert.deepEqual(tui.screen().zones.overlays, []);
-        const defaults = JSON.parse(readFileSync(stand.layout.defaults, "utf8")) as Record<string, unknown>;
-        assert.equal(defaults.madness, false, "madness is kept for new sessions");
-        assert.equal("implementer" in defaults, false, "the implementer is not");
-        await tui.act("panel.toggle");
-        await tui.press("\x1b[B");
-        await tui.press("\x1b[B");
-        await tui.press("\x1b[B");
-        // in turn through the profiles back to self
-        for (let turn = 0; tui.screen().agent?.state.implementer !== "self"; turn += 1) {
-          assert.ok(turn < 5, "the implementer never came back to self");
-          const before = tui.screen().agent?.state.implementer;
-          await tui.press(" ");
-          await tui.waitForText(() => tui.screen().agent?.state.implementer !== before);
-        }
-        // without an implementer its rows stay, dim, and take nothing
-        const rowsOf = tui.workbench.panel().flatMap((section) => section.items);
-        for (const id of ["implementer.model", "foreground"]) {
-          const item = rowsOf.find((candidate) => candidate.id === id);
-          assert.ok(item !== undefined && (item.kind === "toggle" || item.kind === "value") && item.disabled === true, `${id} is there, disabled`);
-        }
-        await tui.press("\x1b");
       },
     },
     {
@@ -411,7 +371,7 @@ export const scenario = defineScenario({
       name: "the session's tasks: the newest right under session, an ended one with its exit code; the wheel over the strip scrolls its block, not the transcript",
       async run({ stand, clients: { tui } }) {
         const started = Array.from({ length: 24 }, (_, index) => `echo t${index}`);
-        stand.script([{ toolCalls: [...started, "exit 3"].map((command) => ({ name: "task_start", args: { command, notify: "none" } })) }, { text: "started them" }]);
+        stand.script([{ toolCalls: [...started, "exit 3"].map((command) => ({ name: "task_start", args: { command: { command }, notify: "queue" } })) }, { text: "started them" }]);
         await tui.type("start the tasks");
         await tui.submit();
         const tasks = () => tui.screen().items.filter((item) => item.kind === "task");

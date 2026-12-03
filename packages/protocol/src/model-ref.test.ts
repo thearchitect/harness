@@ -1,16 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clampLevel, familyRefs, joinThinking, resolveModelRef, splitThinking, withThinking, type CatalogModel } from "./model-ref.ts";
+import { clampLevel, familyRefs, joinThinking, resolveModelRef, splitThinking, type CatalogModel } from "./model-ref.ts";
 
-test("a thinking suffix: split off, joined, taken from a profile's where a choice names none", () => {
+test("a thinking suffix: split off, joined", () => {
   assert.deepEqual(splitThinking("anthropic/opus:high"), { base: "anthropic/opus", thinking: "high" });
   assert.deepEqual(splitThinking("anthropic/opus"), { base: "anthropic/opus" });
   assert.deepEqual(splitThinking("ollama/qwen:7b"), { base: "ollama/qwen:7b" }, "not a level: part of the id");
   assert.equal(joinThinking("a/b", "low"), "a/b:low");
   assert.equal(joinThinking("a/b", undefined), "a/b");
-  assert.equal(withThinking("claude-code/sonnet", "claude-code/opus:medium"), "claude-code/sonnet:medium");
-  assert.equal(withThinking("claude-code/sonnet:high", "claude-code/opus:medium"), "claude-code/sonnet:high");
-  assert.equal(withThinking("claude-code/sonnet", "claude-code/opus"), "claude-code/sonnet");
 });
 
 test("a level a model takes: its own, else the nearest below, else its lowest above off; none without levels", () => {

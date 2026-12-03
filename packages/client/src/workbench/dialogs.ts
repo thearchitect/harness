@@ -4,7 +4,7 @@
 import type { InteractionRequest } from "#protocol/interactions.ts";
 
 export function interactionTitle(request: InteractionRequest, from?: string): string {
-  const asks = from !== undefined ? `subagent ${from} asks · ` : "";
+  const asks = from !== undefined ? `${from} asks · ` : "";
   switch (request.kind) {
     case "gate":
       return `${asks}${request.payload.title}${request.payload.by !== undefined ? ` — ${request.payload.by}` : ""}`;

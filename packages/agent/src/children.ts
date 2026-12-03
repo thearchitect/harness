@@ -1,6 +1,6 @@
 // The agent as a client of its hub, for its subagents: frames of a HubConnection travel inside
 // `harness_hub` records of the agent's own HAP stream. A child is started with agent_start
-// { subagent } (the hub makes this agent its parent and sets the depth) and followed in full.
+// { subagent } (the hub makes this agent its parent; a subagent starts none) and followed in full.
 
 import { HubConnection } from "#client/connection.ts";
 import type { HubFrame, Transport } from "#protocol/hub.ts";
@@ -64,7 +64,7 @@ export class HubChildren implements ChildAgents {
       cwd: launch.cwd,
       sessionFile: launch.sessionFile,
       background: launch.background,
-      subagent: { ...launch.subagent, depth: 0 },
+      subagent: launch.subagent,
     });
     const listeners = new Set<(record: ChildRecord) => void>();
     // records before anyone listens (the follower subscribes after the start resolves, maybe after a

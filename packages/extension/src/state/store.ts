@@ -1,22 +1,17 @@
 // The session's HarnessState: one owner, published whole after every change. Its durable part
-// (variant, madness, implementer, foreground, the mode of each run) lives in session entries; tasks and
-// subagents are mirrored in from their own modules.
+// (variant, madness, the mode of each run) lives in session entries; the tasks are mirrored in from
+// their book (tasks/tasks.ts).
 
 import { initialHarnessState, type HarnessState } from "#protocol/state.ts";
 
 export const ENTRY = {
   variant: "harness-variant",
   madness: "harness-madness",
-  implementer: "harness-implementer",
-  foreground: "harness-foreground",
-  /** `{ profile, model }`: the implementer's model the session chose (null: its profile's). */
-  implementerModel: "harness-implementer-model",
   mode: "harness-mode",
   finished: "harness-finished",
   systemPrompt: "harness-system-prompt",
   modelRef: "harness-model-ref",
   modeSelector: "harness-active-mode",
-  task: "harness-task",
 } as const;
 
 export class StateStore {

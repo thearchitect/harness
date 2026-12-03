@@ -200,7 +200,7 @@ function Items({ screen, workbench, onMenu }: { screen: Screen; workbench: Workb
   return <ItemsStrip items={screen.items} selected={screen.selected} onSelect={(id) => (tab !== undefined ? workbench.select(tab, id) : undefined)} onMenu={menuOf} />;
 }
 
-/** The items block: `session` first (its mode's color), then its tasks and subagents on the same level; nested ones indented. */
+/** The items block: `session` first (its mode's color), then its tasks, commands and subagents in one list. */
 export function ItemsStrip({ items, selected, onSelect, onMenu }: { items: Item[]; selected: string | undefined; onSelect: (id: string) => void; onMenu?: (item: Item, x: number, y: number) => void }) {
   const ref = useRef<ComponentRef<typeof View>>(null);
   useListKeys(ref);
@@ -210,7 +210,6 @@ export function ItemsStrip({ items, selected, onSelect, onMenu }: { items: Item[
         <ListRow
           key={item.id}
           label={item.label}
-          indent={item.depth}
           selected={item.id === selected}
           onPress={() => {
             onSelect(item.id);
@@ -347,7 +346,7 @@ function Panel({ workbench }: { workbench: Workbench }) {
   );
 }
 
-/** Under the field: the session's gate line (madness, simple, the implementer, its id), then where it runs and what it costs. */
+/** Under the field: the session's gate line (madness, simple, its id), then where it runs and what it costs. */
 function Footer({ screen }: { screen: Screen }) {
   const agent = screen.zones.footer.agent;
   const session = agent?.session;
@@ -367,12 +366,6 @@ function Footer({ screen }: { screen: Screen }) {
           ) : (
             "you shall not pass"
           )}
-          {state.implementer !== "self" ? (
-            <>
-              {" ✻ "}
-              <T color="accent">{`implementer ${state.implementer}`}</T>
-            </>
-          ) : null}
           {screen.zones.footer.account !== undefined ? ` ✻ ${screen.zones.footer.account}` : ""}
           {` ✻ session ${session.sessionId}`}
         </T>

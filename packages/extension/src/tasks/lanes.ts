@@ -1,8 +1,8 @@
-// A foreground run of the implementer: its child's messages are drawn in the caller's transcript
-// as they come. Its records go to the caller's clients (`harness_lane`: the message being written,
+// A subagent's task in the foreground (the operator asked for it): its child's messages are drawn
+// in the caller's transcript as they come. Its records go to the caller's clients (`harness_lane`: the message being written,
 // each message as it ends with its key, its tool calls' progress); each message is anchored after
 // the caller's entry that is last when it comes (`harness-lane` entries, protocol/lanes.ts), so the
-// caller's transcript reads the same later. The caller's instruction stays in its call: the lane
+// caller's transcript reads the same later. The caller's task text stays in its call: the lane
 // begins after it.
 
 import { statSync } from "node:fs";

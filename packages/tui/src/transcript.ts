@@ -27,7 +27,6 @@ import type { Lane } from "#protocol/state.ts";
 import { occurrences } from "#client/workbench/search.ts";
 import type { SearchView } from "#client/workbench/workbench.ts";
 import { paintLine, searchColors, visibleText, withLabel } from "./search-paint.ts";
-import { splitPlanMessage, type Plan } from "#protocol/plan.ts";
 import { customEntryComponent } from "./pi-internals.ts";
 import { IntroTable } from "./intro-table.ts";
 import type { Renderers } from "./presentation.ts";
@@ -564,20 +563,6 @@ export class TranscriptView implements Component {
     return component;
   }
 
-  /** A subagent's plan under the instruction it came with: its path, and the plan itself expanded. */
-  private planBlock(plan: Plan, expanded: boolean): Component {
-    const theme = this.theme();
-    const container = new Container();
-    container.addChild(new Spacer(1));
-    if (expanded) {
-      container.addChild(new Text(theme.fg("muted", `plan ${plan.path}:`), 1, 0));
-      container.addChild(new Markdown(plan.text, 1, 0, this.options.markdownTheme()));
-    } else {
-      container.addChild(new Text(`${theme.fg("muted", "plan ")}${theme.fg("accent", plan.path)}${theme.fg("dim", ` · ${plan.text.split("\n").length} lines, expand to read`)}`, 1, 0));
-    }
-    return container;
-  }
-
   /** The components of a block, made at its first draw. */
   private components(store: BlockStore, block: Block, first: boolean): Component[] {
     const item = block.item;
@@ -663,13 +648,7 @@ export class TranscriptView implements Component {
               // the skill alone
             }
           } else {
-            const { instruction, plan } = splitPlanMessage(text);
-            out.push(new UserMessageComponent(instruction, ...this.md()));
-            if (plan !== undefined) {
-              out.push(this.planBlock(plan, store.expanded));
-            } else {
-              // a message without a plan
-            }
+            out.push(new UserMessageComponent(text, ...this.md()));
           }
         } else {
           // an image-only message
@@ -741,7 +720,7 @@ export class TranscriptView implements Component {
     const lines: string[] = [];
     const lane = block.lane;
     // a lane's lines: its mark in the column the transcript keeps at the left
-    const mark = lane !== undefined ? this.theme().fg(lane.color, "▌") : undefined;
+    const mark = lane !== undefined ? this.theme().fg("accent", "▌") : undefined;
     for (const component of block.components) {
       for (const line of component.render(width)) {
         lines.push(mark !== undefined ? `${mark}${sliceByColumn(line, 1, width - 1)}` : line);

@@ -74,32 +74,34 @@ const STATES: State[] = [
   { name: "panel", action: "panel.toggle", shows: "HARNESS", ready: { tui: tuiRowsAlike, web: webRowsAlike }, leave: "panel.toggle" },
   { name: "terminal", action: "terminal.toggle", shows: "terminal", then: { type: "echo screens-$((40+2))\r", shows: "screens-42", web: undefined }, leave: "terminal.toggle" },
   { name: "search", action: "transcript.search", shows: "search", then: { type: "line", shows: "2 of 2", web: "Search the session" }, leave: "escape" },
-  // the implementer (the builder, on Claude Code) in the foreground: its transcript in the session's, marked in its color
+  // a subagent (on Claude Code) in the foreground: its transcript in the session's, marked on the left
   {
     name: "foreground",
     async setup(tui, home) {
-      await tui.act("panel.toggle");
-      await tui.waitForText((text) => text.includes("implementer"));
-      for (const _row of ["simple", "name", "implementer"]) {
-        await tui.key("down");
-      }
-      await tui.type(" ");
-      await tui.waitForText((text) => text.includes("foreground"));
-      await tui.act("panel.toggle");
       home.claude([{ text: "Reading the plan: two files to change.", toolCalls: [{ name: "bash", args: { command: "echo checks pass" } }] }, { text: "Implemented both parts; the checks pass." }]);
-      home.script([{ toolCalls: [{ name: "subagent", args: { agent: "builder", instruction: "implement the plan" } }] }, { text: "reviewed the builder's work" }]);
+      home.script([
+        { toolCalls: [{ name: "task_start", args: { subagent: { name: "builder", prompt: "implement the plan", model: "claude-code/opus:medium", mode: "build", foreground: true } } }] },
+        { text: "reviewed the builder's work" },
+      ]);
       await tui.type("delegate the plan");
       await tui.submit();
     },
     shows: "reviewed the builder's work",
     leave: undefined,
   },
-  // a background task's screen: its heading stays (name, state, its facts, the command whole), its output under it
+  // a command's screen: its heading stays (name, state, its facts, the command whole), its output
+  // under it; the list holds it and a subagent's task that ended before it, each its own way
   {
     name: "task",
     async setup(tui, home) {
       home.script([
-        { toolCalls: [{ name: "task_start", args: { name: "build", notify: "none", command: "printf 'compiled 3 files\\nall checks pass\\n' && \\\n  echo 'a second line of the command'" } }] },
+        {
+          toolCalls: [
+            { name: "task_start", args: { subagent: { name: "review", prompt: "review the change" }, wait: { timeout_s: 600 } } },
+            { name: "task_start", args: { command: { name: "build", command: "printf 'compiled 3 files\\nall checks pass\\n' && \\\n  echo 'a second line of the command'" }, notify: "queue" } },
+          ],
+        },
+        { agent: "review", text: "the change looks right" },
         { text: "started the build" },
       ]);
       await tui.type("run the build");

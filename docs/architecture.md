@@ -50,7 +50,7 @@ testkit ──► all (tests only)
 |---|---|
 | `protocol` | Types and schemas of HAP and the hub protocol, framing, versions, errors, model references. Isomorphic. |
 | `client` | `HubConnection`, `ClientModel` (hubs, agents, summaries, full transcripts of followed agents), `Workbench` (the screen every UI draws: tabs, items, zones, actions), the keymap. Isomorphic. |
-| `extension` | harness inside pi: modes and the gate, the prompt, interactions through the host, HarnessState, background tasks, tools, model references, presentation (renderers and TUI dialogs). Knows nothing of hubs. |
+| `extension` | harness inside pi: modes and the gate, the prompt, interactions through the host, HarnessState, the session's tasks (commands, subagents) and journal, tools, model references, presentation (renderers and TUI dialogs). Knows nothing of hubs. |
 | `agent` | The pi runtime of a session, the HAP server, the extension UI context, the component bridge. |
 | `hub` | The hub: agents, sessions, locks, endpoints, paired devices, settings, terminals, the event log. |
 | `tui` | The full-screen terminal UI over `Workbench`. |

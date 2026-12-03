@@ -1,101 +1,100 @@
-# Subagents
+# Tasks, events and subagents
 
-A subagent works on an instruction — with the agreed plan handed over whole, when there is one — in
-its own context and returns a handover block. Only the model starts
-one, with the `subagent` tool, and only when the operator asks for it or the active-mode selector
-names an implementer (the prompt's rule; there is no way to start one from the UI).
+There are three roles: the **operator** (the person), an **agent** (a session the operator
+started) and a **subagent** (a session an agent started). A subagent is a session like any — on
+the same hub, with the same system prompt, tools, MCP servers and skills as its agent. What tells
+them apart is the selector that opens each run: a subagent's says `role="subagent"` with its
+name (`<active-mode mode="build" role="subagent" name="legal-xlsx" />`), and the prompt's subagent
+rule says what that means: the agent's request stands for the operator's, its final answer is its
+report, it starts no subagents of its own.
 
-## Profiles
+## Tasks
 
+A session's **tasks** are the work it runs on its own: a **command** (a shell command in its
+process group, in the session's shell — the settings' shell and prefix, with `pipefail`) or a
+**subagent**'s task. They are numbered in one sequence (`t1`, `t2`, …) and listed together in the
+session's items, the newest first: a command by its name (else its command), a subagent's task by
+`@name`; on the right while it runs, how long; after, a command's exit code (the glyph says the
+rest).
+
+```ts
+type Task = {
+  id: string;                         // t1, t2, …
+  kind: "command" | "subagent";
+  name?: string;                      // a subagent's: required, ^[a-z][a-z0-9-]{0,19}$
+  title: string;
+  state: "running" | "waiting" | "done" | "failed" | "stopped";
+  startedAt: number; endedAt?: number;
+  notify: "wake" | "queue";
+  stoppedBy?: "operator" | "model" | "session";
+  facts: CommandFacts | SubagentFacts; // protocol/src/tasks.ts
+};
 ```
-<source>/subagents/<name>/
-  SUBAGENT.md   # frontmatter: the profile; body: the role (the subagent's own instructions)
-  SKILL.md      # the briefing the calling model reads before it delegates (skill subagent-<name>)
+
+A session records each task at every change of its state (`harness-task` entries, the last one
+counts), so its list outlives its agent: a command that ran when its agent ended is `stopped` by
+the session's end; a subagent's task nothing waited for outlives the agent (the hub keeps the
+subagent), is followed again when the session opens, and reports then if it ended meanwhile.
+
+## Events
+
+What the model is told is an **event** of the session's journal: a task's end, a command's
+watched line, an extension's message. Each is recorded (`harness-event`) and reaches the model
+exactly once: by its notification (`wake` starts or joins the model's run, `queue` comes with its
+next run), or, when the model waits for the task, in the answer of that wait alone. The operator
+sees every notification in the transcript.
+
+```ts
+type HarnessEvent = { id: string; at: number; source: string; text: string; facts?: Record<string, string | number | boolean>; task?: Task };
 ```
 
-```yaml
----
-name: explorer
-description: Surveys a codebase and reports its structure; changes nothing
-model: openai-codex/sol:medium   # a model reference (extending/models.md); the session's model when absent
-mode: plan                 # plan | build | simple | inherit (the caller's mode)
-tools: { allow: [read, "lsp_*"], deny: [lsp_refactor] }   # names and masks; ctx_* never
-background: true           # the default of a call (the bundled profiles': in the background)
-notify: wake               # what a background run's end does: wake | queue | none
-color: accent              # its mark in its caller's transcript (foreground): accent | warning | success | error | mdHeading | mdLink
-subagents: []              # profiles it may call itself (two levels at most)
----
+An extension sends events on pi's event bus, never tasks:
+
+```ts
+pi.events.emit("harness:event", { source: "quake-alerts", text: "M6.1 near Tokyo", facts: { magnitude: 6.1 }, notify: "wake" });
 ```
 
-Sources, the first one with a name wins: the project's `.harness/subagents/`,
-`~/.harness/agent/subagents/`, the bundle's (`packages/extension/src/subagents/bundled/`:
-`builder`, `explorer`). A profile with an error is left out and the session says why. Changes
-apply to sessions started after them.
+`source` (the extension's name), `text` and `notify` (`wake` or `queue`) are required, `task` is
+not an extension's field. A wrong event is not recorded: its reason comes back on
+`harness:event-rejected` (`{ event, reason }`) and goes into the agent's log.
 
-`SKILL.md` is a skill as pi documents it ([skills.md](../../pi/coding-agent/docs/skills.md)); its
-description starts with "Only on the operator's explicit request" so the model never takes it as
-an invitation.
+## The model's tools
 
-A profile with `engine:` (of an earlier version) is left out with the reason: every subagent is a
-harness agent, and its model is the `model` field — `claude-code/opus:medium` for Claude through
-Claude Code (the bundled `builder`), [models.md](models.md#claude-code).
+| Tool | What it does |
+|---|---|
+| `task_start` | starts a task: exactly one of `command: { command, cwd?, name?, watch? }` and `subagent: { name, prompt, cwd?, model?, mode?, foreground? }`; `wait?: { timeout_s?, pattern? }`, `notify?` |
+| `task_status` | the tasks, the newest first; with `id`, a task and its events |
+| `task_wait` | waits for a task's end (or a command's line), or the timeout |
+| `task_send` | a command's stdin as given; a subagent's next message |
+| `task_stop` | stops a command's process group or a subagent's run |
+| `task_output` | a command's output from memory (its log has all of it) |
+| `event_list` | the journal in order: `since` (an event's id or a time), `source`, `task` |
 
-## The subagent
+Each answers with a typed object (`structuredContent`: what codemode scripts get) and the same
+object as YAML. The rules of their use are the prompt's (`tool_guidelines.task_start`): a subagent
+only when the operator explicitly asks for one, in the foreground only when the operator asks for
+that; its prompt is the whole task, since it sees nothing of the conversation.
 
-A child agent on the same hub — a pi session with harness, the profile's role as a prompt section,
-its tools (declared and enforced), its mode and model. Its interactions reach the operator signed
-with its name; the TUI shows its session when its row is selected, and the editor steers it.
+A subagent's task takes the agent's model and mode unless it names its own (`model`: a reference,
+[models.md](models.md); a subagent on Claude Code: `claude-code/opus:medium`); its variant and
+madness are the agent's. A later task of the same `name` goes to the same session, which continues
+it; the same name while its task runs is refused (write to it with `task_send`). Its report is its
+last answer (`facts.report`), with its model, mode, cost and the files it changed.
 
-## Calls
+## The operator's commands
 
-`subagent { agent, instruction, plan?, continue?, session?, background? }`. `instruction` says what to
-do now; `plan` is the path of the agreed markdown plan (in the project or the session workspace, at
-most 256 KB). The first message of a session carries the plan whole after the instruction, in a
-`<plan path="…">` block; a later call with the same plan carries only the instruction, or the plan's
-changes as a diff (`<plan-update>`) when it changed. The call's row shows the plan's path and, expanded,
-the plan; the handover block and the subagent's row name it. `continue` resumes the profile's last
-session, `session` a named one. A background call returns at once; its handover block arrives as a
-message by the profile's `notify`; a background subagent outlives the caller's agent:
-when the session opens again, a finished one reports, a running one is followed again. `/-` stops
-a running call.
-
-Where a call runs: `background` when the call names it; else the session's implementer (the panel's
-`implementer`, not `self`) runs as the panel's `foreground` sets it — in the foreground, drawn in
-the session's transcript, or in the background — and any other profile by its own `background`. A
-call waited for moves into the background on the operator's `/background [session]` or the model's
-`subagent_background`: the call returns at once, the hub keeps the subagent past its caller, its end
-comes by `notify`. While a subagent runs in the foreground, the operator's messages go to it.
-
-The model controls its subagents as the operator does: `subagent_status` (their state, where they
-run, steps, cost), `subagent_send` (a message to a running one, taken at its next step),
-`subagent_background`, `subagent_stop` (its run stops; its session stays and can be continued).
-
-## The implementer's model
-
-Under `implementer` the panel's SESSION has `model`: the model the implementer's runs take, its
-profile's (noted `profile`) until the session chooses another in the model list (with its thinking
-level; "as in the profile" goes back). The choice is the session's, kept in its entries
-(`harness-implementer-model`), and remembered by profile for new sessions (`implementerModels` in
-`defaults.json`, taken when a session first chooses that implementer). It applies to every run of
-the implementer, a continued session's too; a reference without a level takes the profile's. With
-`self` the row, like `foreground`, is there and dim.
+`/task-status` (every task with its events) and `/event-list` (the journal) print the same objects
+whole, grey in the transcript (a `harness-status` entry: never in the model's context).
+`/background [t3]` moves the tasks the model waits for into the background: the wait ends, the
+task goes on, its end is told by its event. `/-` stops a subagent in the foreground.
 
 ## Foreground
 
-When the session has an implementer, the panel's SESSION has a `foreground` switch under it (on by
-default; the session's, kept in its entries, and the default of new sessions, as madness and simple
-are). A call of the implementer that runs synchronously and starts its run while the switch is on
-runs in the foreground: its transcript is drawn in the session's own, every line of its blocks
-marked `▌` in the profile's `color`. Its messages are its child session's own; the caller's session
-anchors them (`harness-lane` entries, `protocol/src/lanes.ts`): each message comes after the
-session's entry that was last when it came, so the session reads the same live (`harness_lane`
-records: the child's records with each ended message's key), in a snapshot and its pages, and in
-the hub's `session_read` of the stored session. A fork or another branch of the session takes its
-anchors along or leaves them. The caller's instruction stays in the call's row, which shows
-only the call (the handover expanded, an error always); the operator's steering is in the lane. While
-it runs, the session's editor steers it. Its row in the list opens its transcript alone, as any
-subagent's.
-
-A background run is always in its own window, and so is a run with the switch off; the switch
-changes the runs started after it. One run at a time is in the foreground: the calls of one message
-run one after the other.
+A subagent's task started with `foreground: true` (the operator asked for it) has its transcript
+drawn in the session's own, every line marked `▌`; the call waits for its end and shows only the
+call, its result opened on demand. Its messages are its child session's own; the session anchors
+them (`harness-lane` entries, `protocol/src/lanes.ts`): each message comes after the session's
+entry that was last when it came, so the session reads the same live (`harness_lane` records),
+in a snapshot and its pages, and in the hub's `session_read` of the stored session. While it runs,
+the session's editor steers it; `/background` moves it out of the foreground. One task at a time
+is in the foreground.

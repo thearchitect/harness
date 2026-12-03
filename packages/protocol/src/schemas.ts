@@ -72,16 +72,11 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
       subagent: Opt(
         Obj(
           {
-            profile: Str(),
-            role: Str("An extra system prompt section of the child"),
-            mode: Opt(Mode),
-            model: Opt(Str("A model reference")),
-            tools: Type.Object({ allow: Opt(Type.Array(Str())), deny: Opt(Type.Array(Str())) }),
-            subagents: Type.Array(Str(), { description: "Profiles the child may call" }),
+            name: Str("Its name in the agent's session"),
+            variant: Str("The agent's variant: advanced or simple"),
             madness: Type.Boolean(),
-            depth: Type.Integer({ description: "Set by the hub from the chain of parents" }),
           },
-          "How the child runs as a subagent; only an agent's own connection may start one",
+          "How the child runs as a subagent; only the connection of an agent that is no subagent itself may start one",
         ),
       ),
       background: Opt(Type.Boolean({ description: "A subagent that outlives its parent" })),
@@ -192,19 +187,15 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
     {
       variant: Opt(Str("advanced (PLAN/BUILD) or simple")),
       madness: Opt(Type.Boolean({ description: "Changes without gates" })),
-      implementer: Opt(Str("self or a subagent profile")),
-      foreground: Opt(Type.Boolean({ description: "The implementer's runs in the foreground draw their transcript in the session's own" })),
       model: Opt(Str("A model reference (provider/family[:thinking]) to select and follow")),
-      implementerModel: Opt(Type.Union([Str(), Type.Null()], { description: "The implementer's model reference (provider/family[:thinking]); null: its profile's" })),
     },
     "Changes the session's harness state; answered with the new HarnessState.",
   ),
   harness_interrupt: Request("harness_interrupt", { reason: Str("Steered to the model") }, "\"/-\": stops the long calls in flight and steers the reason."),
   harness_interaction_response: Request("harness_interaction_response", { interactionId: Str(), answer: Any("The answer of the interaction's kind") }, "Answers an open interaction; the first answer wins, others get closed: answered."),
-  harness_task_stop: Request("harness_task_stop", { taskId: Str() }, "Stops a background task (its process group)."),
-  harness_task_input: Request("harness_task_input", { taskId: Str(), data: Str("Written to the task's stdin") }, "Input for a background task."),
-  harness_task_output: Request("harness_task_output", { taskId: Str(), offset: Int("Character offset in the task's output (its `next` continues)"), limit: Int("Characters at most") }, "A background task's output from an offset: { text, offset, next, dropped }."),
-  harness_subagent_send: Request("harness_subagent_send", { session: Str("A live subagent session"), text: Str() }, "Operator steering of a live subagent."),
+  harness_task_stop: Request("harness_task_stop", { taskId: Str() }, "Stops a task: a command's process group, a subagent's run."),
+  harness_task_send: Request("harness_task_send", { taskId: Str(), text: Str("A command's stdin as given; a subagent's steering") }, "The operator's text for a running task."),
+  harness_task_output: Request("harness_task_output", { taskId: Str(), offset: Int("Character offset in the command's output (its `next` continues)"), limit: Int("Characters at most") }, "A command's output from an offset: { text, offset, next, dropped }."),
   harness_complete: Request("harness_complete", { kind: Type.Union([Type.Literal("path"), Type.Literal("file")]), prefix: Str() }, "Completions of paths on the agent's machine."),
   harness_component_input: Request("harness_component_input", { componentId: Str(), data: Str("Keys as the terminal sends them") }, "Keys for a bridged component."),
   harness_component_resize: Request(
@@ -226,7 +217,7 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
     },
     "The pointer over a bridged component: a click, a move, the wheel at a cell.",
   ),
-  harness_report: Request("harness_report", {}, "The agent's dependencies report: the bundle, Claude Code, subagent profiles, bundled versions. → { text }"),
+  harness_report: Request("harness_report", {}, "The agent's dependencies report: the bundle, Claude Code, bundled versions. → { text }"),
   harness_login_providers: Request("harness_login_providers", {}, "Providers one can log in to on the agent's machine. → { providers }"),
   harness_login: Request(
     "harness_login",
@@ -260,8 +251,7 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
     { choice: Any("ModelChoice: the reference or exact model, with the thinking level a list sets it to") },
     "Keeps the level a model is chosen at in the model lists (the hub's defaults.json, modelLevels), and a favorite's pinned level with it (unless the project's settings set the favorites); the session's own level stays. → ModelListing",
   ),
-  harness_inventory: Request("harness_inventory", {}, "What this session loaded (extensions, packages, skills, prompts, themes, MCP servers, subagent profiles, context files, the project's SYSTEM.md and settings), each with where it comes from (harness, user, project, a package), its commands, and what failed to load. → { resources, commands, problems }"),
-  harness_subagents: Request("harness_subagents", {}, "The subagent profiles this session may call, with their resolved models, and the profiles left out. → { profiles, problems }"),
+  harness_inventory: Request("harness_inventory", {}, "What this session loaded (extensions, packages, skills, prompts, themes, MCP servers, context files, the project's SYSTEM.md and settings), each with where it comes from (harness, user, project, a package), its commands, and what failed to load. → { resources, commands, problems }"),
 };
 
 /* ----- hub → client ----- */
@@ -300,7 +290,7 @@ export const HUB_EVENT_SCHEMAS = {
 export const HAP_EVENT_SCHEMAS = {
   harness_hello: Obj({ type: Type.Literal("harness_hello"), protocol: Type.Integer(), harness: Str(), session: Any("SessionView") }, "The agent is ready (hub only)."),
   harness_response: Obj({ type: Type.Literal("harness_response"), id: Str(), ok: Type.Boolean(), data: Opt(Any("The result")), error: Opt(Any("{ code, message }")) }, "The answer to a harness request."),
-  harness_state: Obj({ type: Type.Literal("harness_state"), state: Any("HarnessState: variant, madness, implementer, foreground, mode, model, tasks, subagents") }, "The whole HarnessState after a change."),
+  harness_state: Obj({ type: Type.Literal("harness_state"), state: Any("HarnessState: variant, madness, mode, model, tasks") }, "The whole HarnessState after a change."),
   harness_session: Obj({ type: Type.Literal("harness_session"), session: Any("SessionView: id, file, name, cwd, model, thinking, activity, queue, usage") }, "pi's view of the session changed."),
   harness_interaction_request: Obj({ type: Type.Literal("harness_interaction_request"), request: Any("InteractionRequest: id, kind, payload, toolCallId?, openedAt") }, "An interaction opens for the operator."),
   harness_interaction_closed: Obj({ type: Type.Literal("harness_interaction_closed"), interactionId: Str(), reason: Str("answered, cancelled, expired or ended") }, "An interaction closed."),
@@ -311,7 +301,7 @@ export const HAP_EVENT_SCHEMAS = {
   harness_lane: Obj(
     {
       type: Type.Literal("harness_lane"),
-      lane: Any("Lane { session, profile, color }: the foreground subagent's"),
+      lane: Any("Lane { session, name }: the foreground subagent's"),
       record: Any("Its child's record: message_start, message_update, message_end, tool_execution_*"),
       key: Opt(Str("An ended message's item in this session's transcript (lane:<session>:<n>)")),
     },

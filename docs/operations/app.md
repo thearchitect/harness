@@ -28,7 +28,7 @@ messages queued for the run (`⤤ steer:`, `⤤ next:`); the run going on, in it
 turning spinner and `PLANNING` in PLAN, `BUILDING` in BUILD, `WORKING` otherwise; the window's own lines (fresh
 notices, a session starting or unavailable, other sessions waiting for you); the extensions'
 widgets, next to the field. Under the field three lines: the session's gate (`✻ you shall not
-pass` or `✻ this is madness`, `simple`, the implementer), the `user@host` its hub and agents run
+pass` or `✻ this is madness`, `simple`), the `user@host` its hub and agents run
 as, and its id; where it runs, its model,
 thinking, context and cost; the extensions' statuses (magic-context's `mc:`, usage limits).
 
@@ -66,7 +66,7 @@ The same in the TUI and the app:
   `inprocess` in the window that holds it — then other machines' ones, `+ add` to pair a hub; one
   glyph each: `⊘` offline, `◆` a session waits for you, `●` something works), the chosen hub's
   sessions (`+ new` last) and the active session's items (`session` first in its mode's color,
-  then its tasks and subagents). Choosing a hub shows its sessions and opens its last active one; new sessions start
+  then its tasks in one list, the newest first: commands by name, subagents as `@name`). Choosing a hub shows its sessions and opens its last active one; new sessions start
   there and the panel's HARNESS rows act on it.
 - `Ctrl/Alt+S` takes the keyboard into the strip (over the screen when it is too narrow for it): one
   cursor walks all three blocks with `↑`/`↓`, `Enter` (or `Space`) opens, `Esc` goes back to the
@@ -82,9 +82,8 @@ The same in the TUI and the app:
   here) opens a new session in it.
 - `Ctrl+\` opens the harness panel on the right: MODE (madness, simple — switches that keep the
   panel open; new sessions start with the last choice), SESSION (its name — a field that takes
-  typing as soon as it is selected and names the session as you type, no Enter; the implementer —
-  `self` or a subagent profile in turn, for this session only), MAGIC CONTEXT and HARNESS (update,
-  dependencies, subagents, logs, restart hub — actions that close it). `↑`/`↓`, `Space`/`Enter`
+  typing as soon as it is selected and names the session as you type, no Enter), MAGIC CONTEXT and
+  HARNESS (update, dependencies, logs, restart hub — actions that close it). `↑`/`↓`, `Space`/`Enter`
   apply, `Esc` or `Ctrl+\` close (a name being typed applies); a click applies a row. A row that
   cannot change now is never hidden: it is dim and its keys and clicks do nothing.
 - MAGIC CONTEXT sets magic-context in `~/.config/cortexkit/magic-context.jsonc` on the session's

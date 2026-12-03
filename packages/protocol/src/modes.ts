@@ -30,12 +30,18 @@ export function effectiveMode(requested: RunMode, variant: Variant): RunMode {
   }
 }
 
-/** The selector message that opens each run: the system prompt applies the named mode policy. */
-export function modeSelector(mode: RunMode, implementer: string): string {
-  if (implementer !== "self" && mode !== "plan") {
-    return `<active-mode mode="${mode}" implementer="${implementer}" />`;
-  } else {
-    return `<active-mode mode="${mode}" />`;
+/** Who a session is: the operator's (an agent), or an agent's (a subagent, by its name). */
+export type SessionRole = { kind: "agent" } | { kind: "subagent"; name: string };
+
+/** The selector message that opens each run: the system prompt applies the named mode policy, a subagent's role with it. */
+export function modeSelector(mode: RunMode, role: SessionRole): string {
+  switch (role.kind) {
+    case "agent":
+      return `<active-mode mode="${mode}" />`;
+    case "subagent":
+      return `<active-mode mode="${mode}" role="subagent" name="${role.name}" />`;
+    default:
+      throw new Error(`unknown session role: ${JSON.stringify(role satisfies never)}`);
   }
 }
 

@@ -28,21 +28,21 @@ time it is used, and an exact choice ends following it alike everywhere:
 - **favorites** (pi's `enabledModels`): a reference is written as such (`anthropic/opus:high`) and
   resolved by these rules, not pi's fuzzy match; Ctrl+P cycles through the favorites with the
   session following a reference where the favorite is one;
-- **a subagent:** its profile's `model`, or the session's choice for its implementer
-  ([subagents.md](subagents.md#the-implementers-model)), taken at each of its runs;
+- **a subagent:** the `model` its task names, else its agent's
+  ([subagents.md](subagents.md#the-models-tools)), taken at each of its tasks;
 - **magic-context's historian and dreamer:** their file holds exact models only (its own format,
   shared with pi and OpenCode); the reference is harness's (`~/.harness/hub/model-refs.json`),
   derived again when an agent starts, and dropped when the file holds another model (chosen there).
 
 ## The model list
 
-Ctrl+L (`/model`), and the panel's model rows (the implementer's, the historian's, the dreamer's),
+Ctrl+L (`/model`), and the panel's model rows (the historian's, the dreamer's),
 open one list in both clients: Favorites and All (Tab), the catalog's references first in All
 (`anthropic/opus → claude-opus-5-5`). Every row has a star and a thinking level:
 
 - **←/→** change the selected row's level, within the levels its model has (pi-ai's
   `getSupportedThinkingLevels`; `—` for a model without levels). A favorite starts at its pinned
-  level, any other row at the current level (the session's, magic-context's, the implementer's) as
+  level, any other row at the current level (the session's, magic-context's) as
   the model takes it. Enter chooses the model with the level shown.
 - **Space** (or a click on the star) adds the row to the favorites with its level pinned, or takes
   it out; a row taken out of Favorites keeps its place until the list changes. pi's glob patterns

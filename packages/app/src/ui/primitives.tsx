@@ -167,7 +167,7 @@ export function Rule() {
 }
 
 /** A row of a list: a hover background, the selected one in selectedBg. */
-export function ListRow(props: { selected?: boolean; onPress?: () => void; children: ReactNode; label: string; indent?: number; events?: RowEvents }) {
+export function ListRow(props: { selected?: boolean; onPress?: () => void; children: ReactNode; label: string; events?: RowEvents }) {
   const theme = useTheme();
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
@@ -190,7 +190,7 @@ export function ListRow(props: { selected?: boolean; onPress?: () => void; child
         flexDirection: "row",
         alignItems: "center",
         paddingHorizontal: 6,
-        paddingLeft: 4 + (props.indent ?? 0) * 12,
+        paddingLeft: 4,
         minHeight: 22,
         // the keyboard's row: a mark on the left, as the TUI's panel marks it
         borderLeftWidth: 2,

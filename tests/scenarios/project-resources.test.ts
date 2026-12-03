@@ -1,5 +1,5 @@
 // Every project is trusted: its own resources in `.harness/` — a skill, an extension, its MCP
-// servers, a subagent profile — load in its sessions without a question and without any store of
+// servers — load in its sessions without a question and without any store of
 // decisions. `.pi/` is not harness's: what lies there is not read.
 
 import assert from "node:assert/strict";
@@ -23,14 +23,12 @@ export const scenario = defineScenario({
         "",
       ].join("\n"),
       ".harness/mcp.json": JSON.stringify({ mcpServers: { projectprobe: { description: "The project's MCP server", command: process.execPath, args: [MCP_PROBE_PATH] } } }),
-      ".harness/subagents/project-helper/SUBAGENT.md": "---\nname: project-helper\ndescription: The project's own helper\n---\n\nHelp with the project.\n",
-      ".harness/subagents/project-helper/SKILL.md": skill("subagent-project-helper", "How to brief the project's helper"),
     },
   },
   clients: { tui: { kind: "tui", columns: 140, rows: 40 } },
   steps: [
     {
-      name: "the session sees the project's skill and subagent, not what lies in .pi/; nothing asks",
+      name: "the session sees the project's skill, not what lies in .pi/; nothing asks",
       async run({ stand, clients: { tui } }) {
         stand.script([{ text: "seen" }]);
         await tui.type("what do you have");
@@ -38,7 +36,6 @@ export const scenario = defineScenario({
         await tui.waitForText((text) => text.includes("seen"), 30_000);
         const request = JSON.stringify(stand.requests().at(-1));
         assert.match(request, /project-skill/);
-        assert.match(request, /subagent-project-helper/);
         assert.doesNotMatch(request, /pi-skill/);
         assert.equal(tui.screen().zones.editor.kind, "editor", "no question of trust");
         assert.ok(!existsSync(join(stand.dataDir, "agent", "trust.json")), "no store of trust decisions");

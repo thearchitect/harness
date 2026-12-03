@@ -438,6 +438,24 @@
     }
   },
   {
+    "name": "event_list",
+    "description": "The session's journal in order: tasks' events and extensions'. `since`: from an event on (its id, e12, or an ISO time); `source`: task or an extension's name; `task`: a task's id.\n\nCodemode: `tools.event_list(args)` resolves to `{ events }`.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "since": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  {
     "name": "lsp_call_hierarchy",
     "description": "Callers (incoming, across the whole repository) or callees (outgoing) of the function or method at { file, line, name }, with the call sites.\n\nCodemode: `tools.lsp_call_hierarchy(args)` resolves to `{ entries }`.",
     "parameters": {
@@ -1144,130 +1162,8 @@
     }
   },
   {
-    "name": "subagent",
-    "description": "Delegate a task to a subagent: it works in its own context on your instruction and, when given, the agreed markdown plan, and returns a handover block (its report, changed files, cost). Profiles: builder — Implements an agreed plan, on Claude through your Claude Code subscription; explorer — Surveys a codebase and reports its structure, contracts and conventions; changes nothing.\n\nCodemode: `tools.subagent(args)` resolves to a string.",
-    "parameters": {
-      "type": "object",
-      "required": [
-        "agent",
-        "instruction"
-      ],
-      "properties": {
-        "agent": {
-          "anyOf": [
-            {
-              "type": "string",
-              "const": "builder"
-            },
-            {
-              "type": "string",
-              "const": "explorer"
-            }
-          ],
-          "description": "The subagent profile"
-        },
-        "instruction": {
-          "type": "string",
-          "description": "What to do now: the subagent sees nothing of this conversation. With a plan: which of its parts to do, what not to touch, the checks, the report; without: a self-contained task. When continuing: what to do next and what you found since it stopped."
-        },
-        "plan": {
-          "type": "string",
-          "description": "Path of the agreed markdown plan (in the project or the session workspace, at most 256 KB): handed over whole the first time, its changes later"
-        },
-        "continue": {
-          "type": "boolean",
-          "description": "Continue this profile's last session"
-        },
-        "session": {
-          "type": "string",
-          "description": "Continue this session of the profile"
-        },
-        "background": {
-          "type": "boolean",
-          "description": "Return at once; the result arrives as a notification (when absent: in the background, except the session's implementer, which runs as the operator set it)"
-        }
-      }
-    }
-  },
-  {
-    "name": "subagent_background",
-    "description": "Moves a subagent that runs in the foreground into the background: it goes on, its result arrives as a notification.\n\nCodemode: `tools.subagent_background(args)` resolves to a string.",
-    "parameters": {
-      "type": "object",
-      "properties": {
-        "session": {
-          "type": "string",
-          "description": "The subagent's session (the one in the foreground when absent)"
-        }
-      }
-    }
-  },
-  {
-    "name": "subagent_send",
-    "description": "A message to a running subagent, taken at its next step (as the operator's steering). A finished one is continued with subagent { session }.\n\nCodemode: `tools.subagent_send(args)` resolves to a string.",
-    "parameters": {
-      "type": "object",
-      "required": [
-        "session",
-        "text"
-      ],
-      "properties": {
-        "session": {
-          "type": "string",
-          "description": "The subagent's session"
-        },
-        "text": {
-          "type": "string"
-        }
-      }
-    }
-  },
-  {
-    "name": "subagent_status",
-    "description": "The subagents of this session: profile, session, state, whether they run in the background, steps, cost.\n\nCodemode: `tools.subagent_status(args)` resolves to a string.",
-    "parameters": {
-      "type": "object",
-      "properties": {}
-    }
-  },
-  {
-    "name": "subagent_stop",
-    "description": "Stops a running subagent's run: its result comes as stopped. Its session stays and can be continued.\n\nCodemode: `tools.subagent_stop(args)` resolves to a string.",
-    "parameters": {
-      "type": "object",
-      "required": [
-        "session"
-      ],
-      "properties": {
-        "session": {
-          "type": "string",
-          "description": "The subagent's session"
-        }
-      }
-    }
-  },
-  {
-    "name": "task_input",
-    "description": "Write text to a background task's stdin (add \\n for a line).\n\nCodemode: `tools.task_input(args)` resolves to a string.",
-    "parameters": {
-      "type": "object",
-      "required": [
-        "id",
-        "text"
-      ],
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "text": {
-          "type": "string"
-        }
-      }
-    }
-  },
-  {
     "name": "task_output",
-    "description": "A background task's recent output: from a character offset (the `next` of the previous call continues), the last lines, or the lines matching a pattern. The whole output is in the task's log file.\n\nCodemode: `tools.task_output(args)` resolves to a string.",
+    "description": "A command's recent output: from a character offset (the `next` of the previous call continues), the last lines, or the lines matching a pattern. The whole output is in its log file. A subagent's result is its report (task_status).\n\nCodemode: `tools.task_output(args)` resolves to a string.",
     "parameters": {
       "type": "object",
       "required": [
@@ -1290,25 +1186,115 @@
     }
   },
   {
-    "name": "task_start",
-    "description": "Start a shell command as a background task: it runs in its own process group with the session's environment and secrets; its stdout and stderr go together, whole, to its log file. Returns the task id and the log's path.\n\nCodemode: `tools.task_start(args)` resolves to a string.",
+    "name": "task_send",
+    "description": "Text for a running task: a command's stdin as given (add \\n for a line), a subagent's next message.\n\nCodemode: `tools.task_send(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, facts } }`.",
     "parameters": {
       "type": "object",
       "required": [
-        "command"
+        "id",
+        "text"
       ],
       "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  {
+    "name": "task_start",
+    "description": "Start a task: `command` (a shell command in its own process group with the session's environment and secrets; stdout and stderr go together, whole, to its log file) or `subagent` (a task for a named subagent: a session like yours, on the same hub, that sees nothing of this conversation). Exactly one of the two. Returns the task; with `wait` (or a subagent in the `foreground`), after its end.\n\nCodemode: `tools.task_start(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, facts }, wait?, line?, event?: { id, at, source, text, facts?, task? } }`.",
+    "parameters": {
+      "type": "object",
+      "properties": {
         "command": {
-          "type": "string",
-          "description": "The shell command"
+          "type": "object",
+          "required": [
+            "command"
+          ],
+          "properties": {
+            "command": {
+              "type": "string",
+              "description": "The shell command"
+            },
+            "cwd": {
+              "type": "string",
+              "description": "Working directory, relative to the session cwd"
+            },
+            "name": {
+              "type": "string",
+              "description": "A short name shown to the operator"
+            },
+            "watch": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Regular expressions: a matching output line is an event, once each"
+            }
+          }
         },
-        "cwd": {
-          "type": "string",
-          "description": "Working directory, relative to the session cwd"
+        "subagent": {
+          "type": "object",
+          "required": [
+            "name",
+            "prompt"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "The subagent's short name (lowercase letters, digits, dashes; at most 20): the operator sees @name; a later task of the same name continues its session"
+            },
+            "prompt": {
+              "type": "string",
+              "description": "The whole task: the subagent sees nothing of this conversation"
+            },
+            "cwd": {
+              "type": "string",
+              "description": "Its working directory, relative to the session cwd"
+            },
+            "model": {
+              "type": "string",
+              "description": "A model reference (provider/family[:thinking]); yours when absent"
+            },
+            "mode": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "plan"
+                },
+                {
+                  "type": "string",
+                  "const": "build"
+                },
+                {
+                  "type": "string",
+                  "const": "simple"
+                }
+              ]
+            },
+            "foreground": {
+              "type": "boolean",
+              "description": "Only when the operator asks for it: its transcript is drawn in this session's, and the call waits for its end"
+            }
+          }
         },
-        "name": {
-          "type": "string",
-          "description": "A short name shown to the operator"
+        "wait": {
+          "type": "object",
+          "properties": {
+            "timeout_s": {
+              "type": "number",
+              "description": "The longest wait, in seconds (600 when absent)"
+            },
+            "pattern": {
+              "type": "string",
+              "description": "A command's output line to wait for (a regular expression)"
+            }
+          },
+          "description": "Wait for the task's end (or a command's line), or the timeout, whichever comes first"
         },
         "notify": {
           "anyOf": [
@@ -1319,54 +1305,29 @@
             {
               "type": "string",
               "const": "queue"
-            },
-            {
-              "type": "string",
-              "const": "none"
             }
           ],
-          "description": "What the task's exit (or a watched line) does: wake starts or joins a run, queue waits for your next run, none only updates its state"
-        },
-        "watch": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Regular expressions: a matching output line notifies once each"
-        },
-        "wait_for": {
-          "type": "object",
-          "properties": {
-            "exit": {
-              "type": "boolean"
-            },
-            "pattern": {
-              "type": "string"
-            },
-            "timeout_s": {
-              "type": "number"
-            }
-          },
-          "description": "Wait before returning: for exit, a matching line, or the timeout (whichever comes first)"
+          "description": "What the task's end (or a watched line) does: wake starts or joins your run, queue comes with your next run"
         }
       }
     }
   },
   {
     "name": "task_status",
-    "description": "The background tasks of this session (or one of them): state, exit code, duration, output size.\n\nCodemode: `tools.task_status(args)` resolves to a string.",
+    "description": "The session's tasks, the newest first; with `id`, that task and its events.\n\nCodemode: `tools.task_status(args)` resolves to `{ tasks?, task?: { id, kind, name?, title, state, result, started, seconds, facts }, events? }`.",
     "parameters": {
       "type": "object",
       "properties": {
         "id": {
-          "type": "string"
+          "type": "string",
+          "description": "A task's id (t3)"
         }
       }
     }
   },
   {
     "name": "task_stop",
-    "description": "Stop a background task: the signal (default SIGTERM) to its process group, SIGKILL after 5 s.\n\nCodemode: `tools.task_stop(args)` resolves to a string.",
+    "description": "Stop a running task: a command's process group (SIGTERM, SIGKILL after 5 s), a subagent's run. Its end comes as its event.\n\nCodemode: `tools.task_stop(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, facts } }`.",
     "parameters": {
       "type": "object",
       "required": [
@@ -1375,33 +1336,13 @@
       "properties": {
         "id": {
           "type": "string"
-        },
-        "signal": {
-          "anyOf": [
-            {
-              "type": "string",
-              "const": "SIGTERM"
-            },
-            {
-              "type": "string",
-              "const": "SIGINT"
-            },
-            {
-              "type": "string",
-              "const": "SIGKILL"
-            },
-            {
-              "type": "string",
-              "const": "SIGHUP"
-            }
-          ]
         }
       }
     }
   },
   {
     "name": "task_wait",
-    "description": "Wait for a background task: for its exit, a matching output line, or the timeout — whichever comes first. \"/-\" from the operator interrupts the wait.\n\nCodemode: `tools.task_wait(args)` resolves to a string.",
+    "description": "Wait for a task's end (or a command's output line), or the timeout, whichever comes first. The operator's message ends the wait; the task goes on.\n\nCodemode: `tools.task_wait(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, facts }, wait?, line?, event?: { id, at, source, text, facts?, task? } }`.",
     "parameters": {
       "type": "object",
       "required": [
@@ -1412,17 +1353,13 @@
         "id": {
           "type": "string"
         },
-        "exit": {
-          "type": "boolean",
-          "description": "Return when the task exits (default true)"
-        },
-        "pattern": {
-          "type": "string",
-          "description": "Return on the first output line matching this regular expression"
-        },
         "timeout_s": {
           "type": "number",
           "description": "The longest wait, in seconds"
+        },
+        "pattern": {
+          "type": "string",
+          "description": "A command's output line to wait for (a regular expression)"
         }
       }
     }

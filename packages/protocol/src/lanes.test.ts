@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LANE_ENTRY, laneKey, withLanes, type LaneAnchor } from "./lanes.ts";
 
-const lane = { session: "s2", profile: "builder", color: "warning" as const };
+const lane = { session: "s2", name: "builder" };
 const file = "/child.jsonl";
 const anchor = (data: LaneAnchor) => ({ id: `a${JSON.stringify(data).length}${Math.random()}`, type: "custom", customType: LANE_ENTRY, data });
 

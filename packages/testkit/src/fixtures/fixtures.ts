@@ -136,10 +136,10 @@ export const HUBS: HubRow[] = [
 ];
 
 export const ITEMS: Item[] = [
-  { kind: "session", id: "session", label: "harness", detail: "BUILD", glyph: "●", depth: 0 },
-  { kind: "task", id: "t1", label: "npm run dev", detail: "12m", glyph: "●", depth: 0 },
-  { kind: "task", id: "t2", label: "npm test", detail: "exit 0", glyph: "✓", depth: 0 },
-  { kind: "task", id: "t3", label: "cargo build --release", detail: "exit 101", glyph: "✗", depth: 0 },
-  { kind: "subagent", id: "a1b2", label: "builder a1b2", detail: "waiting", glyph: "◆", depth: 0 },
-  { kind: "subagent", id: "c3d4", label: "explorer c3d4", detail: "running", glyph: "●", depth: 1 },
+  { kind: "session", id: "session", label: "harness", detail: "BUILD", glyph: "●" },
+  { kind: "subagent", id: "t5", label: "@review", detail: "2m", glyph: "◆" },
+  { kind: "task", id: "t4", label: "npm run dev", detail: "12m", glyph: "●" },
+  { kind: "subagent", id: "t3", label: "@legal-xlsx", detail: "", glyph: "✓" },
+  { kind: "task", id: "t2", label: "npm test", detail: "0", glyph: "✓" },
+  { kind: "task", id: "t1", label: "cargo build --release", detail: "101", glyph: "✗" },
 ];

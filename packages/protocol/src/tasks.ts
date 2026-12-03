@@ -1,31 +1,119 @@
-// A background task's facts in words, the same for the model (its tools' results and
-// notifications) and for the operator (the task's screen in every client).
+// A session's tasks and the events of its journal: the same types for the model (its tools' results
+// and notifications), the agent and every client.
+//
+// A task is a piece of the session's work that runs on its own: a command (a shell command in its
+// process group) or a subagent (a task given to a session the agent started). An event is what
+// the model is told: a task's end, a watched line of a command, an extension's message. The
+// session records both (`harness-task`: a task at each change, the last one counts; `harness-event`:
+// each event as it comes), and every event reaches the model exactly once.
 
-import type { TaskInfo } from "./state.ts";
+import type { RunMode } from "./state.ts";
+
+export type TaskState = "running" | "waiting" | "done" | "failed" | "stopped";
+
+/** What a task's end (or a watched line) does: wakes the model, or waits for its next run. */
+export type NotifyPolicy = "wake" | "queue";
+
+export function isNotifyPolicy(value: unknown): value is NotifyPolicy {
+  return value === "wake" || value === "queue";
+}
+
+/** Who stopped a task: the operator (a client), the model (task_stop), the session ending. */
+export type TaskStopper = "operator" | "model" | "session";
+
+export type CommandFacts = {
+  /** The command line as started. */
+  command: string;
+  cwd: string;
+  /** The file the whole output goes to. */
+  log: string;
+  /** Byte length of the output (stdout and stderr, one stream) so far. */
+  outputBytes: number;
+  /** Lines of the output so far (a last line without its newline counts). */
+  outputLines: number;
+  exitCode?: number;
+  /** The signal that ended it, when one did. */
+  signal?: string;
+};
+
+export type SubagentFacts = {
+  /** The subagent's session (its id). */
+  session: string;
+  /** The subagent's agent on the hub while it is followed (clients attach to it). */
+  agentId?: string;
+  /** The model its run is on (provider/id), once known. */
+  model?: string;
+  mode: RunMode;
+  costUsd: number;
+  /** Files it wrote or edited. */
+  files: string[];
+  /** Its last answer: the report to the agent. */
+  report?: string;
+  /** Its transcript is drawn in the agent's (the operator asked for it). */
+  foreground?: true;
+};
+
+type TaskBase = {
+  /** `t1`, `t2`, …: the session's tasks of every kind in one sequence. */
+  id: string;
+  title: string;
+  state: TaskState;
+  startedAt: number;
+  endedAt?: number;
+  notify: NotifyPolicy;
+  stoppedBy?: TaskStopper;
+};
+
+export type CommandTask = TaskBase & { kind: "command"; name?: string; facts: CommandFacts };
+
+/** `name`: the subagent's, which a later task of the same name continues. */
+export type SubagentTask = TaskBase & { kind: "subagent"; name: string; facts: SubagentFacts };
+
+export type Task = CommandTask | SubagentTask;
+
+export type TaskKind = Task["kind"];
+
+/**
+ * An event of the session's journal. `source`: "task" for a task's own, else the extension that
+ * sent it; `task`: the task as it was then, for a task's event.
+ */
+export type HarnessEvent = {
+  /** `e1`, `e2`, …: the session's events in one sequence. */
+  id: string;
+  at: number;
+  source: string;
+  text: string;
+  facts?: Record<string, string | number | boolean>;
+  task?: Task;
+};
+
+/** A subagent's name: short, lowercase, what the operator's list shows after `@`. */
+export const SUBAGENT_NAME = /^[a-z][a-z0-9-]{0,19}$/;
+
+/** The custom entry of the operator's /task-status and /event-list: drawn grey by every client, never in the model's context. */
+export const STATUS_ENTRY = "harness-status";
+
+/** The channel of pi's event bus extensions send events on, and the one that tells a rejected event's reason. */
+export const EVENT_CHANNEL = "harness:event";
+export const EVENT_REJECTED_CHANNEL = "harness:event-rejected";
 
 /** A shell's exit when SIGPIPE ended it: under pipefail, a pipeline whose reader (`head`) closed early. */
 const SIGPIPE_EXIT = 141;
 
-/** How a task ended, or that it runs: `exited 0`, `failed (exit 2)`, `stopped by the operator (SIGTERM)`, `killed by SIGKILL`. */
-export function taskResult(task: TaskInfo, you: "you" | "the model" = "the model"): string {
+/** How a task ended, or that it runs: `running`, `done`, `failed (exit 2)`, `stopped by the operator (SIGTERM)`. */
+export function taskResult(task: Task, you: "you" | "the model" = "the model"): string {
   switch (task.state) {
     case "running":
       return "running";
-    case "exited":
-      return `exited ${task.exitCode ?? 0}`;
+    case "waiting":
+      return "waiting for the operator";
+    case "done":
+      return task.kind === "command" ? `done (exit ${task.facts.exitCode ?? 0})` : "done";
     case "failed":
-      if (task.signal !== undefined) {
-        return `killed by ${task.signal}`;
-      } else if (task.exitCode === SIGPIPE_EXIT) {
-        return `failed (exit ${task.exitCode}: SIGPIPE, a reader of its pipeline closed early)`;
-      } else if (task.exitCode !== undefined) {
-        return `failed (exit ${task.exitCode})`;
-      } else {
-        return "failed to start";
-      }
+      return task.kind === "command" ? commandFailure(task.facts) : "failed";
     case "stopped": {
       const by = task.stoppedBy === "operator" ? "the operator" : task.stoppedBy === "model" ? you : "the session's end";
-      const how = task.signal !== undefined ? ` (${task.signal})` : task.exitCode !== undefined ? ` (exit ${task.exitCode})` : "";
+      const how = task.kind === "command" && task.facts.signal !== undefined ? ` (${task.facts.signal})` : task.kind === "command" && task.facts.exitCode !== undefined ? ` (exit ${task.facts.exitCode})` : "";
       return `stopped by ${by}${how}`;
     }
     default:
@@ -33,15 +121,40 @@ export function taskResult(task: TaskInfo, you: "you" | "the model" = "the model
   }
 }
 
+function commandFailure(facts: CommandFacts): string {
+  if (facts.signal !== undefined) {
+    return `killed by ${facts.signal}`;
+  } else if (facts.exitCode === SIGPIPE_EXIT) {
+    return `failed (exit ${facts.exitCode}: SIGPIPE, a reader of its pipeline closed early)`;
+  } else if (facts.exitCode !== undefined) {
+    return `failed (exit ${facts.exitCode})`;
+  } else {
+    return "failed to start";
+  }
+}
+
+/** Whether a task has ended. */
+export function taskEnded(task: Task): boolean {
+  switch (task.state) {
+    case "running":
+    case "waiting":
+      return false;
+    case "done":
+    case "failed":
+    case "stopped":
+      return true;
+    default:
+      throw new Error(`unknown task state: ${String(task.state satisfies never)}`);
+  }
+}
+
 /** What a task's end does, in words. */
-export function taskNotifyWords(task: TaskInfo): string {
+export function taskNotifyWords(task: Task): string {
   switch (task.notify) {
     case "wake":
       return "wakes the model";
     case "queue":
       return "told at the model's next run";
-    case "none":
-      return "nobody is told";
     default:
       throw new Error(`unknown notify policy: ${String(task.notify satisfies never)}`);
   }
@@ -64,7 +177,51 @@ export function taskSize(bytes: number): string {
   return bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-/** The task's name for lists: its name, else its command's first line. */
-export function taskLabel(task: TaskInfo): string {
-  return task.name ?? task.command.split("\n")[0] ?? task.command;
+/** The task's name for lists: a command's name, else its command's first line; a subagent's `@name`. */
+export function taskLabel(task: Task): string {
+  switch (task.kind) {
+    case "command":
+      return task.name ?? task.facts.command.split("\n")[0] ?? task.facts.command;
+    case "subagent":
+      return `@${task.name}`;
+    default:
+      throw new Error(`unknown task kind: ${JSON.stringify(task satisfies never)}`);
+  }
+}
+
+/** A task as the model reads it: its times in ISO and seconds, without what only clients use. */
+export function taskForModel(task: Task, now: number): Record<string, unknown> {
+  const seconds = Math.round(((task.endedAt ?? now) - task.startedAt) / 1000);
+  const common = {
+    id: task.id,
+    kind: task.kind,
+    ...(task.name !== undefined ? { name: task.name } : {}),
+    title: task.title,
+    state: task.state,
+    result: taskResult(task, "you"),
+    started: new Date(task.startedAt).toISOString(),
+    seconds,
+  };
+  switch (task.kind) {
+    case "command":
+      return { ...common, facts: task.facts };
+    case "subagent": {
+      const { agentId: _agent, foreground: _foreground, ...facts } = task.facts;
+      return { ...common, facts };
+    }
+    default:
+      throw new Error(`unknown task kind: ${JSON.stringify(task satisfies never)}`);
+  }
+}
+
+/** An event as the model reads it: its time in ISO, its task as the model reads it. */
+export function eventForModel(event: HarnessEvent, now: number): Record<string, unknown> {
+  return {
+    id: event.id,
+    at: new Date(event.at).toISOString(),
+    source: event.source,
+    text: event.text,
+    ...(event.facts !== undefined ? { facts: event.facts } : {}),
+    ...(event.task !== undefined ? { task: taskForModel(event.task, now) } : {}),
+  };
 }

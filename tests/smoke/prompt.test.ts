@@ -1,7 +1,7 @@
 // What a built bundle sends to models (HARNESS_BUNDLE: its directory; skipped without it): the
 // system prompt and the tools of a session's agent against golden files (tests/fixtures/), the
-// invariants behind them, and the same prompt and tools reaching Claude Code for the builder (a
-// claude-code model). A change of the
+// invariants behind them, and the same prompt and tools reaching Claude Code for a subagent on a
+// claude-code model. A change of the
 // prompt or of a tool's schema fails here until the golden files are written again on purpose:
 //
 //   HARNESS_BUNDLE=$(readlink -f result) HARNESS_UPDATE_GOLDEN=1 nix/check.sh tests/smoke/prompt.test.ts
@@ -66,14 +66,14 @@ describe("what the bundle sends to models", { skip }, () => {
     }
   });
 
-  test("the session's system prompt and tools; the MCP server reached through codemode; the builder's prompt and tools in Claude Code", async () => {
+  test("the session's system prompt and tools; the MCP server reached through codemode; a subagent's prompt and tools in Claude Code", async () => {
     const stand = await createStand({ bundle: bundle ?? "", mcpProbe: true });
     stands.push(stand);
     writeFileSync(join(stand.project, "AGENTS.md"), "Project rule: run the local checks.\n");
     stand.script([
       { toolCalls: [{ name: "codemode", args: { code: 'const r = await tools.mcp__probe__echo({ text: "hi" }); text(r.content[0].text);' } }] },
       // waited for: its result comes back in the call
-      { toolCalls: [{ name: "subagent", args: { agent: "builder", instruction: "Do it.", background: false } }] },
+      { toolCalls: [{ name: "task_start", args: { subagent: { name: "builder", prompt: "Do it.", model: "claude-code/opus:medium" }, wait: { timeout_s: 600 } } }] },
       { text: "done" },
     ]);
     stand.claude([{ toolCalls: [{ name: "bash", args: { command: "echo from claude" } }] }, { text: "built" }]);
@@ -81,7 +81,7 @@ describe("what the bundle sends to models", { skip }, () => {
     const { agent } = await client.request("agent_start", { cwd: stand.project });
     await client.request("agent_attach", { agent: agent.id, level: "full" });
     const codemode = nextRecord(client, agent.id, (record) => record.type === "tool_execution_end" && (record as { toolName?: string }).toolName === "codemode");
-    const subagent = nextRecord(client, agent.id, (record) => record.type === "tool_execution_end" && (record as { toolName?: string }).toolName === "subagent");
+    const subagent = nextRecord(client, agent.id, (record) => record.type === "tool_execution_end" && (record as { toolName?: string }).toolName === "task_start");
     await client.call(agent.id, { type: "harness_prompt", text: "check", mode: "build" });
     assert.match(JSON.stringify((await codemode).result), /echo: hi/, "the MCP server's tool through codemode");
     assert.match(JSON.stringify((await subagent).result), /built/);
@@ -104,7 +104,7 @@ describe("what the bundle sends to models", { skip }, () => {
       const name = /^- ([a-z0-9_]+):/.exec(line)?.[1];
       assert.ok(name === undefined || declared.includes(name), `${name} listed but not declared`);
     }
-    for (const name of ["read", "bash", "edit", "write", "codemode", "subagent", "ask_user", "ctx_search", "ctx_reduce", "web_search", "ollama_web_search"]) {
+    for (const name of ["read", "bash", "edit", "write", "codemode", "task_start", "task_status", "event_list", "ask_user", "ctx_search", "ctx_reduce", "web_search", "ollama_web_search"]) {
       assert.ok(declared.includes(name), `${name} among ${declared.join(", ")}`);
     }
     // skills and documents the prompt points at exist
@@ -117,21 +117,20 @@ describe("what the bundle sends to models", { skip }, () => {
     golden("system-prompt.golden.md", normalized(prompt, stand));
     golden("tools.golden.json", `${normalized(JSON.stringify(tools.map(({ name, description, parameters }) => ({ name, description, parameters })).sort((a, b) => a.name.localeCompare(b.name)), null, 2), stand)}\n`);
 
-    // the builder on Claude Code: harness's prompt in place of Claude's (with the note on its tools'
-    // names), its declared tools through the bridge, loaded upfront; its bash call run by pi
+    // a subagent on Claude Code: harness's prompt in place of Claude's, the agent's own (with the note
+    // on its tools' names), its declared tools through the bridge, loaded upfront; its bash call run by pi
     const start = stand.claudeStarts().at(-1);
     assert.ok(start !== undefined, "Claude started");
     const claudePrompt = start.argv[start.argv.indexOf("--system-prompt") + 1] ?? "";
     assert.ok(!start.argv.includes("--append-system-prompt"));
     assert.match(claudePrompt, /Project rule: run the local checks\./);
-    assert.match(claudePrompt, /<subagent_role>/);
-    assert.match(claudePrompt, /<mode_policies>[\s\S]*<engineering_principles>[\s\S]*<code_exploration>/);
+    assert.match(claudePrompt, /<mode_policies>[\s\S]*# The Subagent Rule[\s\S]*<engineering_principles>[\s\S]*<code_exploration>/);
+    assert.ok(normalized(claudePrompt, stand).includes(normalized(section(prompt, "mode_policies"), stand)), "the agent's mode policies, the same text but its own session workspace");
     assert.match(claudePrompt, /are yours as `mcp__harness__<name>`/);
     // what the model was given: the tools in its request (none deferred to a tool search), pi's result
     const requests = stand.claudeRequests();
     const offered = (requests[0]?.tools ?? []).map((tool) => tool.name);
-    assert.ok(!offered.some((name) => name.startsWith("mcp__harness__ctx_") || name === "mcp__harness__subagent"), offered.join(", "));
-    for (const name of ["read", "bash", "edit", "write"]) {
+    for (const name of ["read", "bash", "edit", "write", "task_start"]) {
       assert.ok(offered.includes(`mcp__harness__${name}`), `Claude gets ${name}, loaded upfront: ${offered.join(", ")}`);
     }
     assert.match(JSON.stringify(requests.at(-1)?.messages.at(-1)), /from claude/, "pi ran Claude's call");

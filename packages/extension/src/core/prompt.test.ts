@@ -1,29 +1,20 @@
-// The prompt's contracts: the rule on calling subagents (S5) and the implementer rule are in every
-// assembled prompt (the prompt does not change with the mode); the bundled briefings say when they
-// apply; harness's sections come before other extensions'.
+// The prompt's contracts: the rule on starting subagents (only on the operator's word) and the
+// subagent rule (what a subagent's session is) are in every assembled prompt, an agent's and a
+// subagent's alike (the prompt does not change with the mode or the role); harness's sections come
+// before other extensions'.
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { test } from "node:test";
 import type { NormalizedBuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
-import { BUNDLED_DIR } from "../subagents/registry.ts";
 import { assembleSystemPrompt } from "./prompt.ts";
 
-test("every assembled prompt carries the subagent rule and the implementer rule", () => {
-  const options = runOptions({ selectedTools: ["read", "subagent"] });
-  assembleSystemPrompt(options, { activeTools: ["read", "subagent"], workspaceRoot: "/w" });
-  assert.match(options.sections.rules ?? "", /Call `subagent` only when the operator explicitly asks for it in this conversation/);
-  assert.match(options.sections.rules ?? "", /Never launch a subagent on your own initiative/);
-  assert.match(options.sections.rules ?? "", /read the profile's briefing skill/);
-  assert.match(options.sections.mode_policies ?? "", /implementer="<profile>"/);
-});
-
-test("the bundled briefings begin with when they apply", () => {
-  for (const name of ["builder", "explorer"]) {
-    const description = /description: (.*)/.exec(readFileSync(join(BUNDLED_DIR, name, "SKILL.md"), "utf8"))?.[1] ?? "";
-    assert.match(description, /^Only on the operator's explicit request/, name);
-  }
+test("every assembled prompt carries the rule on starting subagents and the subagent rule", () => {
+  const options = runOptions({ selectedTools: ["read", "task_start"] });
+  assembleSystemPrompt(options, { activeTools: ["read", "task_start"], workspaceRoot: "/w" });
+  assert.match(options.sections.rules ?? "", /Start a subagent only when the operator explicitly asks for it in this conversation, never on your own\s+initiative/);
+  assert.match(options.sections.rules ?? "", /in the foreground only when the operator asks for that/);
+  assert.match(options.sections.mode_policies ?? "", /A selector with `role="subagent"` says this session is a subagent/);
+  assert.match(options.sections.mode_policies ?? "", /You start no subagents of your own/);
 });
 
 function runOptions(overrides: Partial<NormalizedBuildSystemPromptOptions> = {}): NormalizedBuildSystemPromptOptions {

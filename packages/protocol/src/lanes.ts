@@ -8,9 +8,6 @@
 
 import type { Lane } from "./state.ts";
 
-/** The custom entry that records every change of a subagent's row (its data: SubagentInfo and more). */
-export const SUBAGENT_ENTRY = "harness-subagent";
-
 /** The custom entry that anchors a foreground run's messages in its caller's transcript. */
 export const LANE_ENTRY = "harness-lane";
 
