@@ -94,7 +94,8 @@ the keys harness expects (`--json`: one JSON object a line). `harness keys --che
 of them in turn (`Press: Ctrl+N — New session`), tells what came (`ok`, `got <another key>`, `nothing`) and
 ends with the count of those not as expected (its exit code 1 then); `--wait <seconds>` is how
 long it waits for each (5), `--skip <key>,<key>` leaves keys out (those the OS keeps), `--json`
-gives each result as a line. How to set a terminal up when a
+gives each result as a line, `--out <file>` writes the results to a file as well (the terminal's
+output stays the terminal's: redirected, its modes would not reach it). How to set a terminal up when a
 key does not arrive: [environment.md](environment.md).
 
 ## The help: Ctrl+H

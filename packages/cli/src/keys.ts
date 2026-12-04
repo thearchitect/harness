@@ -4,7 +4,7 @@
 // The terminal is put in the window's modes (the kitty protocol, bracketed paste), so what arrives
 // here is what arrives in a window on the same stack.
 
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { isKeyRelease, parseKey, ProcessTerminal } from "@earendil-works/pi-tui";
 import { editingKeys } from "#client/input/editing.ts";
@@ -57,7 +57,7 @@ function listLine(row: KeyRow): string {
 }
 
 export async function keysCommand(home: string, args: string[]): Promise<void> {
-  const { values } = parseArgs({ args, options: { list: { type: "boolean" }, check: { type: "boolean" }, json: { type: "boolean" }, wait: { type: "string" }, skip: { type: "string" } }, strict: true });
+  const { values } = parseArgs({ args, options: { list: { type: "boolean" }, check: { type: "boolean" }, json: { type: "boolean" }, wait: { type: "string" }, skip: { type: "string" }, out: { type: "string" } }, strict: true });
   const keymap = clientKeymap(home);
   if (values.list === true) {
     for (const row of keymap.keyList()) {
@@ -66,7 +66,14 @@ export async function keysCommand(home: string, args: string[]): Promise<void> {
   } else if (values.check === true) {
     // keys the OS keeps for itself (a Mac's Ctrl+arrows) are not asked for
     const skip = new Set((values.skip ?? "").split(",").filter((key) => key !== ""));
-    const failed = await check(keymap, skip, values.json === true, Number(values.wait ?? CHECK_WAIT_MS / 1000) * 1000);
+    // the results to a file of their own as well: the terminal (stdout) stays the terminal, its modes on
+    const out = values.out;
+    if (out !== undefined) {
+      writeFileSync(out, "");
+    } else {
+      // the terminal alone
+    }
+    const failed = await check(keymap, skip, values.json === true, Number(values.wait ?? CHECK_WAIT_MS / 1000) * 1000, out);
     process.exitCode = failed > 0 ? 1 : 0;
   } else {
     await monitor(keymap, values.json === true);
@@ -97,10 +104,18 @@ export function checked(expected: { key: string; label: string; description: str
  * Asks for every key in turn and tells what came; the failed ones are counted. A key not pressed
  * within `waitMs` counts as nothing arriving (a machine pressing them goes at its own pace).
  */
-function check(keymap: Keymap, skip: ReadonlySet<string>, json: boolean, waitMs: number): Promise<number> {
+function check(keymap: Keymap, skip: ReadonlySet<string>, json: boolean, waitMs: number, out: string | undefined): Promise<number> {
   return new Promise((resolve) => {
     const terminal = new ProcessTerminal();
-    const say = (line: string): void => void process.stdout.write(`${line}\r\n`);
+    // a result: on the terminal, and in `out` when given
+    const say = (line: string): void => {
+      process.stdout.write(`${line}\r\n`);
+      if (out !== undefined) {
+        appendFileSync(out, `${line}\n`);
+      } else {
+        // the terminal alone
+      }
+    };
     const queue = keysToCheck(keymap, skip);
     const results: Checked[] = [];
     let timer: NodeJS.Timeout | undefined;

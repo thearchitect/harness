@@ -68,10 +68,11 @@ keybind = alt+KeyN=esc:n
 keybind = ctrl+Slash=text:\x1f
 keybind = ctrl+Backslash=text:\x1c
 keybind = alt+Slash=esc:/
-keybind = alt+Backslash=esc:\\
+keybind = alt+Backslash=esc:\
 ```
 
-A Ctrl letter's byte is its position in the alphabet (`\x01` A … `\x1a` Z). A multiplexer's own
+A Ctrl letter's byte is its position in the alphabet (`\x01` A … `\x1a` Z). `text:` takes escapes
+(`\x1c`), `esc:` sends its text as written (`esc:\` is ESC and one backslash). A multiplexer's own
 Ctrl+Shift keys in another layout: `keybind = ctrl+shift+KeyT=csi:116;6u` (the key's code, 6 =
 Ctrl+Shift), so it sees `t`.
 
@@ -114,7 +115,7 @@ On a Mac ⌘ counts as Ctrl, ⌘↑/⌘↓ are the transcript's ends, ⌘V paste
 
 ## Checking a stack by itself
 
-`harness keys --check --json --wait <seconds>` takes the keys in the order of
+`harness keys --check --json --wait <seconds> --out <file>` takes the keys in the order of
 `harness keys --list --json`: a script presses them there, for each layout, and reads the results.
 
 - **macOS**: System Events presses keys by their code (`osascript -e 'tell application "System
