@@ -37,14 +37,32 @@ stdenvNoCC.mkDerivation {
     export HOME=$TMPDIR/home
     mkdir -p $HOME
     # the inputs the development shell gives (flake.nix), and the bundle itself (the smoke tests)
-    HARNESS_CHECK_INSIDE=1 \
+    if ! HARNESS_CHECK_INSIDE=1 \
       HARNESS_NPM_MODULES=${bundle.passthru.npmTools}/node_modules \
       HARNESS_APP_MODULES=${bundle.passthru.appModules}/node_modules \
       HARNESS_MANIFEST=${bundle.passthru.manifest} \
       HARNESS_APP_WEB=${bundle.passthru.appWeb} \
       HARNESS_BUNDLE=${bundle} \
       HARNESS_TEST_CLAUDE=${claudeCode}/bin/claude \
-      bash nix/check.sh
+      bash nix/check.sh; then
+      # each failed scenario's report and log into the build's log: the build directory goes with the
+      # build, and a failure is read from its report, never found again by a rerun
+      find .test-reports -name report.md -print0 2>&1 | while IFS= read -r -d "" report; do
+        if grep -q ': failed at' "$report"; then
+          echo "=== $report"
+          cat "$report"
+          if [ -f "$(dirname "$report")/log.txt" ]; then
+            echo "=== $(dirname "$report")/log.txt"
+            cat "$(dirname "$report")/log.txt"
+          else
+            echo "=== no log.txt beside it"
+          fi
+        else
+          : # a scenario that passed
+        fi
+      done
+      exit 1
+    fi
     runHook postBuild
   '';
   installPhase = ''
