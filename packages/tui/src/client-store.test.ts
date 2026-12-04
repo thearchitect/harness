@@ -19,5 +19,5 @@ test("two TUI windows of a machine: one's change of a setting reaches the other"
   await Promise.race([seen, new Promise((_, reject) => (timer = setTimeout(() => reject(new Error("the other window never saw it")), 5000)))]);
   clearTimeout(timer);
   await second.set("ui.font.chat", { family: "terminus", size: 14 });
-  assert.deepEqual(await tuiClientStore(home).read("settings"), { "ui.theme": "light", "ui.font.chat": { family: "terminus", size: 14 } });
+  assert.deepEqual(await tuiClientStore(home).read("settings"), { version: 1, "ui.theme": "light", "ui.font.chat": { family: "terminus", size: 14 } }, "in the document's current format");
 });

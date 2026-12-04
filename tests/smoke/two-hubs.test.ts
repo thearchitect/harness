@@ -11,6 +11,8 @@ import { layoutOf } from "#protocol/layout.ts";
 import { ProductTui } from "#testkit/drivers/product.ts";
 import { WebDriver } from "#testkit/drivers/web.ts";
 import { createStandHome, type StandHome } from "#testkit/stand/stand.ts";
+import { decode } from "#protocol/documents/document.ts";
+import { REMOTES } from "#protocol/documents/kinds.ts";
 
 const bundle = process.env.HARNESS_BUNDLE;
 const skip = bundle === undefined || bundle === "" ? "HARNESS_BUNDLE is not set (nix/check.nix sets it)" : (WebDriver.available() ?? false);
@@ -77,9 +79,11 @@ describe("two hubs in one client", { skip }, () => {
     // the token is this client's, at the hub that served it
     const clients = layoutOf(first.dataDir).clients;
     const stores = existsSync(clients) ? readdirSync(clients) : [];
+    // the `remotes` document, read through its format
     const remotes = stores.flatMap((client) => {
       const file = join(clients, client, "remotes.json");
-      return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { name: string; token: string }[]) : [];
+      const decoded = existsSync(file) ? decode(REMOTES, JSON.parse(readFileSync(file, "utf8"))) : undefined;
+      return decoded?.ok === true ? decoded.value.remotes : [];
     });
     assert.deepEqual(
       remotes.map((remote) => remote.name),
