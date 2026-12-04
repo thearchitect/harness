@@ -67,8 +67,20 @@ function PickerBlock({
   onDefault: (value: string) => void;
 }) {
   const theme = useTheme();
-  const [filter, setFilter] = useState("");
-  const [selected, setSelected] = useState(Math.max(0, picker.items.findIndex((item) => item.value === picker.initial)));
+  // the filter and the selection as the keys left them, read by the keys at once (a frame drawn
+  // between two keys is not waited for); the state draws them
+  const [filter, setFilterState] = useState("");
+  const [selected, setSelectedState] = useState(Math.max(0, picker.items.findIndex((item) => item.value === picker.initial)));
+  const filterNow = useRef(filter);
+  const selectedNow = useRef(selected);
+  const setFilter = (value: string): void => {
+    filterNow.current = value;
+    setFilterState(value);
+  };
+  const setSelected = (value: number): void => {
+    selectedNow.current = value;
+    setSelectedState(value);
+  };
   const models = picker.models;
   // a click on a star or an arrow leaves the keyboard in the filter: Enter still chooses
   const field = useRef<ComponentRef<typeof TextInput>>(null);
@@ -82,8 +94,8 @@ function PickerBlock({
   // the rows as they are now (another scope may not be drawn yet), the selection kept within them
   const liveRows = (): { rows: PickerItem[]; at: number } => {
     const live = current();
-    const rows = live !== undefined && live.id === picker.id ? pickerRows(live, filter) : items;
-    return { rows, at: Math.min(selected, Math.max(0, rows.length - 1)) };
+    const rows = pickerRows(live !== undefined && live.id === picker.id ? live : picker, filterNow.current);
+    return { rows, at: Math.min(selectedNow.current, Math.max(0, rows.length - 1)) };
   };
   const onKeyPress = (event: KeyEvent): void => {
     const key = event.nativeEvent.key;

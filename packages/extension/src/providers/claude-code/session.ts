@@ -126,6 +126,11 @@ export class ClaudeCodeSession {
   private checkpoints: Checkpoint[] = [];
   private lastEntry: string | undefined;
   private turnEnd: number | undefined;
+  /**
+   * Claude's turn after its answer: pi has the answer (message_stop), Claude's session has the turn's
+   * end only with its result. The next request waits for it: where it can cut back to is known then.
+   */
+  private settling: { done: Promise<void>; resolve: () => void } | undefined;
   private idle: unknown;
   /** Lines are read one after another, in the order they came. */
   private reading: Promise<void> = Promise.resolve();
@@ -196,6 +201,8 @@ export class ClaudeCodeSession {
       options?.signal?.addEventListener("abort", onAbort, { once: true });
 
       this.setTools(payload.tools);
+      // the previous turn's end in Claude's session (its result, or its process gone) before deciding where this one goes
+      await this.settling?.done;
       const input = await this.prepare(messages, launch);
       if (this.turn !== turn) {
         return; // stopped while Claude started: nothing went to it
@@ -340,6 +347,11 @@ export class ClaudeCodeSession {
     process_.onLine((line) => void this.read(() => this.receive(line)));
     process_.onExit((exit) => {
       this.answerPending("Claude Code exited");
+      if (this.process === process_) {
+        this.settled(); // no result comes from it any more
+      } else {
+        // replaced: closeProcess settled its turn
+      }
       const turn = this.turn;
       if (turn !== undefined && this.process === process_ && turn.forked && exit.stderr.includes(REFUSED_CUT)) {
         // more than one turn would go with the cut: a new session with the whole context
@@ -478,6 +490,7 @@ export class ClaudeCodeSession {
         }
         this.turnEnd = undefined;
         this.lastEntry = undefined;
+        this.settled();
         break;
       default:
         break; // stream events, control answers, rate limit events
@@ -611,8 +624,17 @@ export class ClaudeCodeSession {
         message.stopReason = reason;
         message.endTurn = reason === "stop";
         this.synced = [...(this.synced ?? []), fingerprint(message)];
-        // Claude's turn ends with it: a point to cut back to once its result comes
+        // Claude's turn ends with it: a point to cut back to once its result comes (the next request waits
+        // for that); a tool call's stop is no end, Claude waits for its result
         this.turnEnd = reason === "stop" ? this.synced.length : undefined;
+        if (reason === "stop") {
+          this.settled();
+          let resolve = (): void => undefined;
+          const done = new Promise<void>((settle) => (resolve = settle));
+          this.settling = { done, resolve };
+        } else {
+          // Claude's turn goes on with the tool's result
+        }
         turn.finish();
         stream.push({ type: "done", reason, message });
         stream.end(message);
@@ -698,8 +720,16 @@ export class ClaudeCodeSession {
     this.queue.length = 0;
     this.turnEnd = undefined;
     this.lastEntry = undefined;
+    this.settled();
     this.answerPending("Claude Code restarted");
     await current?.close();
+  }
+
+  /** Claude's turn has its end in its session (or never will): a request waiting for it goes on. */
+  private settled(): void {
+    const settling = this.settling;
+    this.settling = undefined;
+    settling?.resolve();
   }
 
   /** Ends its process and bridge (the session closes). */

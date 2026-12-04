@@ -1,6 +1,11 @@
 // A subagent's session as its agent follows it: a child agent on the same hub — a session with
 // harness like any, started by this agent — whose records become SubagentEvents and whom this
 // agent prompts. Its interactions reach the operator on their own.
+//
+// Whether it runs has one source: the child's snapshot when it is followed, then its stream — a run
+// begins with agent_start and is over with agent_settled (pi is idle from then on; agent_end comes
+// before it, once per attempt of a run that retries). A run's result is told at its settle, from its
+// last agent_end; a settle of a run that was over when the following began tells nothing.
 
 import type { RunMode, Variant } from "#protocol/state.ts";
 import type { ChildAgent, ChildAgents, ChildRecord } from "../host.ts";
@@ -52,9 +57,14 @@ export class SubagentSession {
   private model: string | undefined;
   /** Events before anyone listens (its task subscribes after the session is made): kept for the first listener. */
   private early: SubagentEvent[] | undefined = [];
+  /** Whether a run of the child is in flight (see the head of the file). */
+  private running: boolean;
+  /** The run's last agent_end, told at its settle. */
+  private ending: { outcome: "done" | "stopped" | "failed"; error?: string } | undefined;
 
   constructor(child: ChildAgent) {
     this.child = child;
+    this.running = child.running;
     this.off = child.onRecord((record) => this.receive(record));
   }
 
@@ -141,15 +151,30 @@ export class SubagentSession {
       case "harness_interaction_closed":
         this.emit({ kind: "waiting", waiting: false });
         break;
+      case "agent_start":
+        this.running = true;
+        break;
       case "agent_end": {
+        // an attempt's end: the run is over at its settle (a retry may follow)
         const messages = (record.messages as Message[] | undefined) ?? [];
         const last = messages.findLast((message) => message.role === "assistant");
         const stopReason = last?.stopReason;
         const outcome = this.stopping || stopReason === "aborted" ? "stopped" : stopReason === "error" ? "failed" : "done";
-        this.stopping = false;
-        this.emit({ kind: "result", outcome, text: this.finalText, ...(last?.errorMessage !== undefined ? { error: last.errorMessage } : {}) });
+        this.ending = { outcome, ...(last?.errorMessage !== undefined ? { error: last.errorMessage } : {}) };
         break;
       }
+      case "agent_settled":
+        if (this.running) {
+          // its end before the following began has no agent_end here: as stopped if it was being stopped, else done
+          const ending = this.ending ?? { outcome: this.stopping || record.aborted === true ? ("stopped" as const) : ("done" as const) };
+          this.running = false;
+          this.ending = undefined;
+          this.stopping = false;
+          this.emit({ kind: "result", outcome: ending.outcome, text: this.finalText, ...(ending.error !== undefined ? { error: ending.error } : {}) });
+        } else {
+          // the settle of a run that was over when the following began: its end was read from the snapshot
+        }
+        break;
       default:
         break; // other records do not change the subagent's task
     }
@@ -204,7 +229,7 @@ export class SubagentSession {
   }
 
   get info(): { session: string; sessionFile?: string; agentId: string; running: boolean } {
-    return { session: this.child.sessionId, ...(this.child.sessionFile !== undefined ? { sessionFile: this.child.sessionFile } : {}), agentId: this.child.agentId, running: this.child.running };
+    return { session: this.child.sessionId, ...(this.child.sessionFile !== undefined ? { sessionFile: this.child.sessionFile } : {}), agentId: this.child.agentId, running: this.running };
   }
 
   /** The subagent's last answer (a background subagent that finished while nobody followed it). */
