@@ -9,7 +9,7 @@ import { hostname } from "node:os";
 import type { HubConnection } from "#client/connection.ts";
 import { ClientLog } from "#client/model/client-log.ts";
 import { ClientModel } from "#client/model/client-model.ts";
-import { ClientSettings, type ClientStore } from "#client/settings/client-settings.ts";
+import { ClientSettings, memoryClientStore, type ClientStore } from "#client/settings/client-settings.ts";
 import type { ViewStateStore } from "#client/workbench/view-state.ts";
 import { Workbench, type UpdateHook } from "#client/workbench/workbench.ts";
 import { LogFiles, sweepLogs } from "#hub/log-files.ts";
@@ -21,6 +21,7 @@ import { copyToClipboard } from "#tui/pi-internals.ts";
 import { loadRenderers } from "#tui/presentation.ts";
 import { redeemPairing } from "./admin.ts";
 import { addRemote, type Remote } from "./remotes.ts";
+import type { DocumentProblem } from "#protocol/documents/document.ts";
 
 /** This machine's hub, as every window names it. */
 export const LOCAL_HUB = "local";
@@ -78,7 +79,18 @@ export type HarnessWindow = {
 };
 
 export async function startWindow(options: WindowOptions): Promise<HarnessWindow> {
-  const ui = new ClientSettings(options.store);
+  // what goes wrong with this window's files is told in it (the client's notifications, once it is up)
+  const early: DocumentProblem[] = [];
+  let tell: ((problem: DocumentProblem) => void) | undefined;
+  const store = options.store ?? memoryClientStore();
+  store.problem = (problem) => {
+    if (tell !== undefined) {
+      tell(problem);
+    } else {
+      early.push(problem); // told when the workbench is up
+    }
+  };
+  const ui = new ClientSettings(store);
   await ui.load();
   const client = new ClientModel(ui);
   const copyText = options.copyText ?? copyToClipboard;
@@ -118,13 +130,17 @@ export async function startWindow(options: WindowOptions): Promise<HarnessWindow
       const name = new URL(url).hostname;
       const { token } = await redeemPairing(url, code, hostname());
       const remote: Remote = { name, url, token };
-      addRemote(options.home, remote);
+      addRemote(options.home, (problem) => tell?.(problem), remote);
       await client.addEndpoint(() => options.connectRemote(remote), { home: false, name });
     },
     themes: () => clientThemes(options.home),
     ...(options.viewStore !== undefined ? { viewStore: options.viewStore } : {}),
     ...(options.update !== undefined ? { update: options.update } : {}),
   });
+  tell = (problem) => client.reportProblem(undefined, problem);
+  for (const problem of early.splice(0)) {
+    tell(problem);
+  }
   const renderers = await loadRenderers(options.cwd, options.extensions);
   // the window as it was left: each tab's scroll and expanded output, the active tab, the hub
   await workbench.restoreViews();

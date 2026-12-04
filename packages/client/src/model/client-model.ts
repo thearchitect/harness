@@ -288,7 +288,7 @@ export class ClientModel {
         const known = this.hubStatus.get(node)?.problems?.length ?? 0;
         this.hubStatus.set(node, event.status);
         for (const problem of (event.status.problems ?? []).slice(known)) {
-          this.onDocumentProblem?.(node, problem);
+          this.reportProblem(node, problem);
         }
         break;
       }
@@ -336,8 +336,27 @@ export class ClientModel {
 
   /** Who hears that a session's prompt editor closed with the draft's text (the workbench). */
   onEditorClosed: ((hub: string, session: string, text: string) => void) | undefined;
-  /** A problem of a hub's or this client's files (store/document-file.ts): the operator is told. */
-  onDocumentProblem: ((hub: string | undefined, problem: DocumentProblem) => void) | undefined;
+  /** Where the problems of a hub's or this client's files go (store/document-file.ts): the window's notifications. */
+  private problemListener: ((hub: string | undefined, problem: DocumentProblem) => void) | undefined;
+  /** Problems that came before anything listened (a hub's, found as the window connects). */
+  private readonly unheard: [string | undefined, DocumentProblem][] = [];
+
+  /** A problem of a hub's (its name) or this client's files (undefined): told now, or when something listens. */
+  reportProblem(hub: string | undefined, problem: DocumentProblem): void {
+    if (this.problemListener !== undefined) {
+      this.problemListener(hub, problem);
+    } else {
+      this.unheard.push([hub, problem]);
+    }
+  }
+
+  /** The problems from now on, and those that came before. */
+  onDocumentProblem(listener: (hub: string | undefined, problem: DocumentProblem) => void): void {
+    this.problemListener = listener;
+    for (const [hub, problem] of this.unheard.splice(0)) {
+      listener(hub, problem);
+    }
+  }
 
   private onHap(node: string, agent: string, record: HapRecord): void {
     const model = this.full.get(agentKey(node, agent));

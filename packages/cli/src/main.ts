@@ -36,7 +36,7 @@ import { networkOf } from "#hub/network.ts";
 import { readRouterConfig, startRouter } from "#hub/router.ts";
 import { listenUnix, socketAlive, socketPath } from "#hub/endpoints/unix.ts";
 import { sshTransport } from "#hub/endpoints/transports.ts";
-import { connect, hubAdmin, remoteAdmin } from "./admin.ts";
+import { connect, hubAdmin, remoteAdmin, toldOnStderr } from "./admin.ts";
 import { claudeBridge } from "./claude-bridge.ts";
 import { keysCommand } from "./keys.ts";
 import { canExecUpdate, checkUpdates, detectInstall, execUpdate, updateHint, updateLines, type Install, type UpdateState } from "./update.ts";
@@ -327,6 +327,8 @@ async function runTui(args: string[]): Promise<void> {
 
   // What this start opens: the session asked for; the latest of this directory; a new one in the
   // directory given; else the window as it was, or choosing a new session's folder without tabs.
+  // the window's own files (its settings, its view, its hubs), one store
+  const store = tuiClientStore(home);
   const start: WindowStart =
     values.session !== undefined ? { kind: "session", id: values.session } : values.continue === true ? { kind: "continue" } : positionals.length > 0 ? { kind: "new" } : { kind: "as-left" };
   window = await startWindow({
@@ -334,11 +336,11 @@ async function runTui(args: string[]): Promise<void> {
     cwd,
     version: harnessVersion(),
     connectLocal: open,
-    remotes: readRemotes(home),
+    remotes: readRemotes(home, toldOnStderr),
     connectRemote: openRemote,
     start,
     ...(values.model !== undefined ? { model: values.model } : {}),
-    store: tuiClientStore(home),
+    store,
     extensions: piExtensions(),
     holdsHome: () => local.hub !== undefined,
     update: {
@@ -347,7 +349,7 @@ async function runTui(args: string[]): Promise<void> {
       canRun: () => updateState.kind === "available" && install.kind === "profile" && canExecUpdate(),
       run: async () => upgrade?.(),
     },
-    viewStore: viewStoreOf(tuiClientStore(home)),
+    viewStore: viewStoreOf(store),
     ownLog: true,
     onQuit: () => void quit(false),
     onProblem: (message) => process.stderr.write(`${message}\n`),

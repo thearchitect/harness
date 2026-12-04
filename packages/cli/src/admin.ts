@@ -14,7 +14,13 @@ import { PAIRING_TTL_MS } from "#hub/auth.ts";
 import { socketAlive, socketPath } from "#hub/endpoints/unix.ts";
 import { sshTransport, unixTransport } from "#hub/endpoints/transports.ts";
 import type { AgentInfo, HubStatus } from "#protocol/hub.ts";
-import { addRemote, readRemotes, writeRemotes } from "./remotes.ts";
+import { problemText, type DocumentProblem } from "#protocol/documents/document.ts";
+import { addRemote, readRemotes, updateRemotes } from "./remotes.ts";
+
+/** A problem of a file a command reads: the command's error output. */
+export function toldOnStderr(problem: DocumentProblem): void {
+  process.stderr.write(`harness: ${problemText(problem)}\n`);
+}
 
 function print(text: string): void {
   process.stdout.write(`${text}\n`);
@@ -172,7 +178,7 @@ export async function connect(home: string, args: string[]): Promise<void> {
     const connection = await HubConnection.open(await sshTransport(target, true), "cli");
     const name = values.name ?? url.hostname;
     connection.close();
-    addRemote(home, { name, ...target });
+    addRemote(home, toldOnStderr, { name, ...target });
     print(`hub ${name} added: ${ssh} over SSH (harness ${connection.welcome?.harness ?? "?"} there)`);
   } else if (url.protocol === "https:" || url.protocol === "http:") {
     const fragment = new URLSearchParams(url.hash.slice(1));
@@ -183,7 +189,7 @@ export async function connect(home: string, args: string[]): Promise<void> {
       const base = `${url.protocol === "https:" ? "wss" : "ws"}://${url.host}`;
       const { device, token } = await redeemPairing(base, code, hostname());
       const name = values.name ?? url.hostname;
-      addRemote(home, { name, url: base, token });
+      addRemote(home, toldOnStderr, { name, url: base, token });
       print(`hub ${name} added: this device is ${device} there`);
     }
   } else {
@@ -193,10 +199,10 @@ export async function connect(home: string, args: string[]): Promise<void> {
 
 export async function remoteAdmin(home: string, args: string[]): Promise<void> {
   const [verb, name] = args;
-  const remotes = readRemotes(home);
+  const remotes = readRemotes(home, toldOnStderr);
   switch (verb) {
     case "remove":
-      writeRemotes(home, remotes.filter((remote) => remote.name !== name));
+      updateRemotes(home, toldOnStderr, (current) => current.filter((remote) => remote.name !== name));
       print(`remote ${name ?? ""} removed`);
       break;
     case "list":

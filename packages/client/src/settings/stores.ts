@@ -3,7 +3,8 @@
 // keep each other's tabs.
 
 import { RequestError } from "../connection.ts";
-import { mergeWindowStates, windowState, type ViewStateStore } from "../workbench/view-state.ts";
+import { mergeWindowStates, type ViewStateStore } from "../workbench/view-state.ts";
+import { loadClientFile, updateClientFile } from "./client-documents.ts";
 import type { ClientStore } from "./client-settings.ts";
 import type { HubOps } from "#protocol/hub.ts";
 
@@ -37,9 +38,9 @@ export function hubClientStore(request: StateRequest): ClientStore {
 /** A window's view in its client's store (`window`). */
 export function viewStoreOf(store: ClientStore): ViewStateStore {
   return {
-    load: async () => windowState(await store.read("window")),
+    load: async () => await loadClientFile(store, "window"),
     save: async (state) => {
-      await store.update("window", (current) => mergeWindowStates(windowState(current), state));
+      await updateClientFile(store, "window", (current) => mergeWindowStates(current, state));
     },
   };
 }

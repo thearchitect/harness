@@ -22,34 +22,53 @@ import * as SecureStore from "expo-secure-store";
  */
 export function clientStore(_request: StateRequest): ClientStore {
   const fileOf = (file: ClientFile): File => new File(Paths.document, `client-${file}.json`);
+  const pendingOf = (file: ClientFile): File => new File(Paths.document, `client-${file}.json.next`);
+  // a value that does not parse is none, and told (the readers decode what parses: client-documents.ts)
+  const parse = (file: ClientFile, text: string): unknown => {
+    try {
+      return JSON.parse(text) as unknown;
+    } catch (error) {
+      store.problem?.({ kind: `client ${file}`, path: `the app's ${file}`, problem: "unparsable", detail: `not JSON: ${(error as Error).message}`, restored: "initial" });
+      return undefined;
+    }
+  };
   const read = async (file: ClientFile): Promise<unknown> => {
     if (file === "remotes") {
       const stored = await SecureStore.getItemAsync(REMOTES_KEY);
-      return stored !== null ? (JSON.parse(stored) as unknown) : undefined;
+      return stored !== null ? parse(file, stored) : undefined;
     } else {
-      const stored = fileOf(file);
-      return stored.exists ? (JSON.parse(await stored.text()) as unknown) : undefined;
+      // a write cut short before its move: the file it was to become
+      const stored = fileOf(file).exists ? fileOf(file) : pendingOf(file);
+      return stored.exists ? parse(file, await stored.text()) : undefined;
     }
   };
-  return {
+  const store: ClientStore = {
     read,
-    // one app on a device: nobody else writes meanwhile
+    // one app on a device: nobody else writes meanwhile; a file is written beside and moved in place
     update: async (file, change) => {
       const next = change(await read(file));
       if (file === "remotes") {
         await SecureStore.setItemAsync(REMOTES_KEY, JSON.stringify(next ?? []));
       } else {
-        const stored = fileOf(file);
-        if (!stored.exists) {
-          stored.create();
+        const pending = pendingOf(file);
+        if (!pending.exists) {
+          pending.create();
         } else {
-          // written over
+          // a write cut short before: written over
         }
-        await stored.write(JSON.stringify(next ?? null));
+        await pending.write(JSON.stringify(next ?? null));
+        const stored = fileOf(file);
+        if (stored.exists) {
+          stored.delete();
+        } else {
+          // the first write
+        }
+        pending.move(stored);
       }
       return next;
     },
   };
+  return store;
 }
 
 const REMOTES_KEY = "harness.remotes";

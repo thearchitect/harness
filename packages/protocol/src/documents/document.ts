@@ -110,9 +110,10 @@ export type DocumentProblem = {
   kept?: string;
 };
 
-/** How a problem reads in a notification. */
+/** How a problem reads in a notification (one line: what was done first; the full paths are in the log). */
 export function problemText(problem: DocumentProblem): string {
+  const name = (path: string): string => path.split("/").at(-1) ?? path;
   const done = problem.restored === "backup" ? "its last good copy restored" : problem.restored === "initial" ? "started anew" : "read-only";
-  const kept = problem.kept !== undefined ? `; the file kept as ${problem.kept}` : "";
-  return `${problem.path}: ${problem.detail} — ${done}${kept}`;
+  const kept = problem.kept !== undefined ? `; the broken file kept as ${name(problem.kept)}` : "";
+  return `${name(problem.path)}: ${done} — ${problem.detail}${kept}`;
 }

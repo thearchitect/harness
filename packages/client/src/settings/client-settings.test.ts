@@ -11,7 +11,7 @@ describe("a client's settings", () => {
     assert.equal(settings.get("ui.theme"), "light");
     await store.update("settings", (current) => ({ ...(current as object), "ui.font.chat": { family: "terminus", size: 14 } }));
     await settings.set("ui.theme", "dark");
-    assert.deepEqual(await store.read("settings"), { "ui.theme": "dark", "ui.font.chat": { family: "terminus", size: 14 } }, "another writer's key kept");
+    assert.deepEqual(await store.read("settings"), { version: 1, "ui.theme": "dark", "ui.font.chat": { family: "terminus", size: 14 } }, "another writer's key kept, in the current format");
     await settings.set("ui.theme", undefined);
     assert.deepEqual(settings.values, { "ui.font.chat": { family: "terminus", size: 14 } });
   });
@@ -35,8 +35,8 @@ describe("a client's settings", () => {
   test("a window's view in the store, merged by tab with another window's", async () => {
     const store = memoryClientStore();
     const views = viewStoreOf(store);
-    await views.save({ version: 2, tabs: { "local/a": { scroll: "follow", expanded: false } }, active: { hub: "local", sessionId: "a" } } as never);
-    await views.save({ version: 2, tabs: { "local/b": { scroll: "follow", expanded: true } }, active: { hub: "local", sessionId: "b" } } as never);
+    await views.save({ tabs: { "local/a": { scroll: "follow", expanded: false, selected: "session" } }, active: { hub: "local", sessionId: "a" } });
+    await views.save({ tabs: { "local/b": { scroll: "follow", expanded: true, selected: "session" } }, active: { hub: "local", sessionId: "b" } });
     const loaded = await views.load();
     assert.deepEqual(Object.keys(loaded?.tabs ?? {}).sort(), ["local/a", "local/b"]);
   });

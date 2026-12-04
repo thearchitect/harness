@@ -60,6 +60,8 @@ type Connected = { client: ClientModel; workbench: Workbench; endpoint: Endpoint
 async function connect(endpoint: Endpoint): Promise<Connected> {
   // this client's store: a phone's files, or the hub that served this page (once connected)
   const store = clientStore((op, args) => client.homeRequest(op, args));
+  // its files' problems in the window's notifications (the workbench takes them once it is up)
+  store.problem = (problem) => client.reportProblem(undefined, problem);
   const client: ClientModel = new ClientModel(new ClientSettings(store));
   // the app's log: kept on this device (IndexedDB, a phone's files) and on its hub
   const logs = logStore();

@@ -1,10 +1,13 @@
 // Where the TUI keeps its own (client-settings.ts): this machine's ~/.harness/client/ — the interface
 // settings, the window's view and the other hubs, shared by every TUI window of the machine. Writes
-// go under the file's lock on the file as it is then; another window's write reaches this one.
+// go under the file's lock on the file as it is then, atomically with its last good copy kept
+// (store/json-file.ts); another window's write reaches this one. The files are documents its
+// readers decode (client-documents.ts).
 
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, watch, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, watch } from "node:fs";
 import { dirname } from "node:path";
 import type { ClientFile, ClientStore } from "#client/settings/client-settings.ts";
+import { JsonFile } from "#store/json-file.ts";
 import { withFileLock } from "#store/lock.ts";
 import { layoutOf } from "#protocol/layout.ts";
 
@@ -22,32 +25,19 @@ function pathOf(home: string, file: ClientFile): string {
   }
 }
 
-function read(path: string): unknown {
-  try {
-    return JSON.parse(readFileSync(path, "utf8")) as unknown;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return undefined; // nothing kept yet
-    } else {
-      throw new Error(`${path}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-}
-
 /** How often a window looks at a watched file itself (its watcher may miss a change). */
 const WATCH_LOOK_MS = 1_000;
 
 export function tuiClientStore(home: string): ClientStore {
-  return {
-    read: async (file) => read(pathOf(home, file)),
+  const store: ClientStore = {
+    read: async (file) => jsonFile(file).read(),
     update: async (file, change) => {
       const path = pathOf(home, file);
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
       return withFileLock(`${path}.lock`, () => {
-        const next = change(read(path));
-        const temp = `${path}.${process.pid}.tmp`;
-        writeFileSync(temp, `${JSON.stringify(next ?? null, null, 2)}\n`, { mode: 0o600 });
-        renameSync(temp, path);
+        const json = jsonFile(file);
+        const next = change(json.read());
+        json.write(next);
         return next;
       });
     },
@@ -88,4 +78,6 @@ export function tuiClientStore(home: string): ClientStore {
       };
     },
   };
+  const jsonFile = (file: ClientFile): JsonFile => new JsonFile(`client ${file}`, pathOf(home, file), (problem) => store.problem?.(problem));
+  return store;
 }

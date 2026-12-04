@@ -12,7 +12,7 @@ import type { ClientModel } from "#client/model/client-model.ts";
 import type { ClientLog } from "#client/model/client-log.ts";
 import type { Screen, Workbench } from "#client/workbench/workbench.ts";
 import type { ViewStateStore } from "#client/workbench/view-state.ts";
-import { memoryClientStore } from "#client/settings/client-settings.ts";
+import { memoryClientStore, type ClientStore } from "#client/settings/client-settings.ts";
 import type { App } from "#tui/app.ts";
 import { LOCAL_HUB, startWindow } from "#cli/window.ts";
 import { gridHtml, screenshot } from "../capture/rasterize.ts";
@@ -24,6 +24,8 @@ export type TuiDriverOptions = {
   cwd: string;
   /** Where the window keeps its state: given, it is restored at the start (a TUI started again). */
   viewStore?: ViewStateStore;
+  /** Where the window keeps its own files (settings, view, hubs); a store in memory by default. */
+  store?: ClientStore;
 };
 
 export class TuiDriver {
@@ -65,7 +67,7 @@ export class TuiDriver {
       connectRemote: () => Promise.reject(new Error("a test window has no remote hubs")),
       start: { kind: "as-left" },
       // the dark theme: the virtual terminal reports no colors of its own
-      store: memoryClientStore({ settings: { "ui.theme": "dark" } }),
+      store: options.store ?? memoryClientStore({ settings: { "ui.theme": "dark" } }),
       extensions: [],
       holdsHome: () => false,
       ...(options.viewStore !== undefined ? { viewStore: options.viewStore } : {}),

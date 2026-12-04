@@ -618,7 +618,7 @@ export class Workbench {
     // a window's own session joins the workspace once its transcript has a message
     client.onChange(() => this.joinTalked());
     client.onEditorClosed = (hub, session, text) => this.editorClosed(hub, session, text);
-    client.onDocumentProblem = (hub, problem) => this.notify(problem.problem === "newer" ? "warning" : "error", `${hub !== undefined ? `hub ${hub}: ` : ""}${problemText(problem)}`);
+    client.onDocumentProblem((hub, problem) => this.notify(problem.problem === "newer" ? "warning" : "error", `${hub !== undefined ? `hub ${hub}: ` : ""}${problemText(problem)}`));
   }
 
   private readonly prefetch: Prefetch | undefined;
@@ -669,7 +669,6 @@ export class Workbench {
     const active = this.activeTab();
     const hub = this.chosenHub;
     return {
-      version: 2,
       tabs: Object.fromEntries(tabs.filter((tab) => !tab.draft).flatMap((tab) => (this.views.has(`${tab.hub}/${tab.sessionId}`) ? [[`${tab.hub}/${tab.sessionId}`, this.view(tab)]] : []))),
       ...(active !== undefined && !active.draft ? { active: { hub: active.hub, sessionId: active.sessionId } } : {}),
       ...(hub !== undefined ? { hub } : {}),

@@ -4,6 +4,9 @@
 // lock, the web localStorage, the phones a file). The tabs and their drafts are the hub's
 // (its workspace).
 
+import type { DocumentValue } from "#protocol/documents/document.ts";
+import type { WINDOW } from "#protocol/documents/kinds.ts";
+
 /** Where a tab's transcript is: following its end, or a transcript entry's line at the top. */
 export type ScrollAnchor = "follow" | { key: string; offset: number };
 
@@ -19,13 +22,8 @@ export type TabView = {
   terminal?: boolean;
 };
 
-export type WindowState = {
-  version: 2;
-  /** By `hub/sessionId`. */
-  tabs: Record<string, TabView>;
-  active?: { hub: string; sessionId: string };
-  hub?: string;
-};
+/** By `hub/sessionId` its tab's view, the active tab, the hub chosen: the `window` document (protocol/documents/kinds.ts). */
+export type WindowState = DocumentValue<typeof WINDOW>;
 
 /** Where a UI keeps its window's state. */
 export type ViewStateStore = {
@@ -34,16 +32,6 @@ export type ViewStateStore = {
 };
 
 export const DEFAULT_VIEW: TabView = { scroll: "follow", expanded: false, selected: "session" };
-
-/** The state as read: a stored value of another shape counts as none. */
-export function windowState(value: unknown): WindowState | undefined {
-  const state = value as Partial<WindowState> | null | undefined;
-  if (typeof state !== "object" || state === null || state.version !== 2 || typeof state.tabs !== "object" || state.tabs === null) {
-    return undefined;
-  } else {
-    return state as WindowState;
-  }
-}
 
 /**
  * Two windows' states in one store: the tabs merged by key (each window's own win), the active tab
