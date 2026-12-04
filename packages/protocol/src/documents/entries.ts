@@ -1,0 +1,93 @@
+// harness's entries in a session (pi's custom entries, never the model's) and the details of its
+// tools' results that clients read, as formats (document.ts): each with its version (`v` in its
+// data; none is 0, the formats before versions) and the migrations from every format harness ever
+// released. A session file is only appended to: an entry is migrated when read, never rewritten.
+// What does not decode is no state of the session (a client shows it as an unknown entry).
+
+import { Type, type Static, type TSchema } from "typebox";
+import { ADOPT, schemaError, type Migration } from "./document.ts";
+
+export type EntryDef<S extends TSchema = TSchema> = {
+  type: string;
+  version: number;
+  /** What its readers rely on (more fields may be there). */
+  schema: S;
+  migrations: Record<number, Migration>;
+};
+
+function defineEntry<S extends TSchema>(def: EntryDef<S>): EntryDef<S> {
+  for (let version = 1; version <= def.version; version += 1) {
+    if (def.migrations[version] === undefined) {
+      throw new Error(`entry ${def.type}: no migration to version ${version}`);
+    } else {
+      // declared
+    }
+  }
+  return def;
+}
+
+const Obj = Type.Object;
+const Opt = Type.Optional;
+const Str = Type.String;
+const Num = Type.Number;
+const Bool = Type.Boolean;
+
+const TaskShape = Obj({ id: Str(), kind: Str(), state: Str(), startedAt: Num() });
+
+/** The custom entries harness writes, by their customType. */
+export const ENTRY_TYPES = {
+  variant: defineEntry({ type: "harness-variant", version: 1, schema: Obj({ variant: Str() }), migrations: { 1: ADOPT } }),
+  madness: defineEntry({ type: "harness-madness", version: 1, schema: Obj({ enabled: Bool() }), migrations: { 1: ADOPT } }),
+  mode: defineEntry({ type: "harness-mode", version: 1, schema: Obj({ mode: Str() }), migrations: { 1: ADOPT } }),
+  finished: defineEntry({ type: "harness-finished", version: 1, schema: Obj({ mode: Str() }), migrations: { 1: ADOPT } }),
+  systemPrompt: defineEntry({ type: "harness-system-prompt", version: 1, schema: Obj({ text: Str(), model: Str() }), migrations: { 1: ADOPT } }),
+  modelRef: defineEntry({ type: "harness-model-ref", version: 1, schema: Obj({ ref: Opt(Str()), resolved: Opt(Str()), previous: Opt(Str()) }), migrations: { 1: ADOPT } }),
+  task: defineEntry({ type: "harness-task", version: 1, schema: Obj({ task: TaskShape }), migrations: { 1: ADOPT } }),
+  status: defineEntry({ type: "harness-status", version: 1, schema: Obj({ command: Str(), text: Str() }), migrations: { 1: ADOPT } }),
+  lane: defineEntry({ type: "harness-lane", version: 1, schema: Obj({ lane: Type.Unknown(), file: Str(), at: Num() }), migrations: { 1: ADOPT } }),
+  inventory: defineEntry({ type: "harness-inventory", version: 1, schema: Obj({ inventory: Obj({}), shown: Str() }), migrations: { 1: ADOPT } }),
+  event: defineEntry({ type: "harness-event", version: 1, schema: Obj({ id: Str(), at: Num(), source: Str(), text: Str() }), migrations: { 1: ADOPT } }),
+  claudeCode: defineEntry({ type: "harness-claude-code", version: 1, schema: Obj({ session: Str(), count: Num(), digest: Str() }), migrations: { 1: ADOPT } }),
+} as const;
+
+/** The details of harness's tools' results that clients read, by tool ("*": any tool's result). */
+export const DETAIL_TYPES = {
+  displayFile: defineEntry({ type: "display_file", version: 1, schema: Obj({ kind: Type.Union([Type.Literal("text"), Type.Literal("image")]), path: Str() }), migrations: { 1: ADOPT } }),
+  sendFile: defineEntry({ type: "send_file", version: 1, schema: Obj({ path: Str(), name: Str() }), migrations: { 1: ADOPT } }),
+  taskStart: defineEntry({ type: "task_start", version: 1, schema: Obj({ foreground: Opt(Bool()) }), migrations: { 1: ADOPT } }),
+  gate: defineEntry({ type: "*", version: 1, schema: Obj({ gateComment: Opt(Str()) }), migrations: { 1: ADOPT } }),
+} as const;
+
+export type EntryRead<T> = { ok: true; value: T } | { ok: false; problem: "newer" | "invalid"; detail: string };
+
+/** An entry's data (or a result's details) in its current format, migrated from an earlier one. */
+export function readEntry<S extends TSchema>(def: EntryDef<S>, data: unknown): EntryRead<Static<S>> {
+  const object = typeof data === "object" && data !== null && !Array.isArray(data) ? (data as Record<string, unknown>) : undefined;
+  const version = object?.v ?? 0;
+  if (object === undefined) {
+    return { ok: false, problem: "invalid", detail: `${def.type}: not an object` };
+  } else if (typeof version !== "number" || !Number.isInteger(version) || version < 0) {
+    return { ok: false, problem: "invalid", detail: `${def.type}: version ${JSON.stringify(version)}` };
+  } else if (version > def.version) {
+    return { ok: false, problem: "newer", detail: `${def.type}: format ${version} is newer than this harness's ${def.version}` };
+  } else {
+    const { v: _v, ...rest } = object;
+    let value: Record<string, unknown> = rest;
+    for (let next = version + 1; next <= def.version; next += 1) {
+      value = (def.migrations[next] as Migration)(value);
+    }
+    const error = schemaError(def.schema, value);
+    return error !== undefined ? { ok: false, problem: "invalid", detail: `${def.type} (format ${version}): ${error}` } : { ok: true, value: value as Static<S> };
+  }
+}
+
+/** The data read, or undefined when it does not decode (no state of the session). */
+export function entryValue<S extends TSchema, T = Static<S>>(def: EntryDef<S>, data: unknown): T | undefined {
+  const read = readEntry(def, data);
+  return read.ok ? (read.value as T) : undefined;
+}
+
+/** An entry's data (a result's details) as it is written: its format's version with it. */
+export function writeEntry<T extends object>(def: EntryDef, value: T): T & { v: number } {
+  return { ...value, v: def.version };
+}

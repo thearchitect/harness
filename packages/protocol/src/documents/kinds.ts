@@ -1,0 +1,170 @@
+// Every document harness keeps, by kind: its current format's schema and its migrations
+// (document.ts). One declaration per document; a format changes here only, with its migration and a
+// fixture of it (tests/fixtures/documents/<kind>/v<N>.json). The files they live in:
+// docs/operations/data.md.
+
+import { Type } from "typebox";
+import { ADOPT, defineDocument, type DocumentDef } from "./document.ts";
+
+const Obj = Type.Object;
+const Opt = Type.Optional;
+const Str = Type.String;
+const Num = Type.Number;
+const Bool = Type.Boolean;
+const Unknown = Type.Unknown;
+
+function record(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+/** ~/.harness/home.json: the version of the home's layout (store/home.ts migrates the layout itself). */
+export const HOME = defineDocument({
+  kind: "home",
+  version: 1,
+  schema: Obj({}),
+  migrations: { 1: ADOPT },
+  initial: () => ({}),
+});
+
+/** hub/settings.json: the hub's own settings, flat dotted keys ("log.level"). */
+export const HUB_SETTINGS = defineDocument({
+  kind: "hub-settings",
+  version: 1,
+  schema: Type.Record(Str(), Unknown()),
+  migrations: { 1: ADOPT },
+  initial: () => ({}),
+});
+
+const WorkspaceTab = Obj({
+  sessionId: Str(),
+  sessionFile: Str(),
+  cwd: Str(),
+  seen: Opt(Num()),
+  draft: Opt(Obj({ text: Str(), at: Num() })),
+});
+
+/** hub/workspace.json: the open tabs, their order, drafts and what was seen, with its revision. */
+export const WORKSPACE = defineDocument({
+  kind: "workspace",
+  version: 1,
+  schema: Obj({ revision: Num(), tabs: Type.Array(WorkspaceTab) }),
+  // the formats before versions: a tab without its session was skipped, a missing revision was 0
+  migrations: {
+    1: (previous) => ({
+      revision: typeof previous.revision === "number" ? previous.revision : 0,
+      tabs: Array.isArray(previous.tabs) ? previous.tabs.filter((tab) => typeof record(tab).sessionId === "string") : [],
+    }),
+  },
+  initial: () => ({ revision: 0, tabs: [] }),
+});
+
+/** hub/devices.json: the paired devices, by name, with their tokens' hashes. */
+export const DEVICES = defineDocument({
+  kind: "devices",
+  version: 1,
+  schema: Obj({ devices: Type.Array(Obj({ name: Str(), tokenHash: Str(), created: Num(), lastSeen: Opt(Num()), address: Opt(Str()) })) }),
+  migrations: { 1: ADOPT },
+  initial: () => ({ devices: [] }),
+  wrap: (raw) => ({ devices: raw }),
+});
+
+/** hub/pairings.json: the pairing codes made (their hashes) until they expire. */
+export const PAIRINGS = defineDocument({
+  kind: "pairings",
+  version: 1,
+  schema: Obj({ pairings: Type.Array(Obj({ id: Str(), codeHash: Str(), expires: Num(), name: Opt(Str()), used: Opt(Str()) })) }),
+  migrations: { 1: ADOPT },
+  initial: () => ({ pairings: [] }),
+  wrap: (raw) => ({ pairings: raw }),
+});
+
+/** hub/defaults.json: what new sessions start with, and the level each model list set a model to. */
+export const DEFAULTS = defineDocument({
+  kind: "defaults",
+  version: 1,
+  schema: Obj({
+    variant: Type.Union([Type.Literal("advanced"), Type.Literal("simple")]),
+    madness: Bool(),
+    model: Opt(Type.String({ pattern: "/" })),
+    modelLevels: Opt(Type.Record(Type.String({ pattern: "/" }), Type.String({ minLength: 1 }))),
+  }),
+  // the formats before versions: a missing variant or madness was the built-in one
+  migrations: { 1: (previous) => ({ variant: "advanced", madness: false, ...previous }) },
+  initial: () => ({ variant: "advanced" as const, madness: false }),
+});
+
+const RefRecord = Obj({ ref: Str(), resolved: Str(), thinking: Opt(Str()) });
+
+/** hub/model-refs.json: the references behind magic-context's models (its file holds their exact models). */
+export const MODEL_REFS = defineDocument({
+  kind: "model-refs",
+  version: 1,
+  schema: Obj({ historian: Opt(RefRecord), dreamer: Opt(RefRecord) }),
+  migrations: { 1: ADOPT },
+  initial: () => ({}),
+});
+
+const NetworkSettings = Obj({ enabled: Bool(), listen: Str(), proxy: Bool(), url: Opt(Str()) });
+
+/** hub/config.json or a service's --config: written by the operator or a system (the NixOS module): read, never rewritten. */
+export const HUB_CONFIG = defineDocument({
+  kind: "hub-config",
+  version: 1,
+  schema: Obj({ network: Opt(Type.Partial(NetworkSettings)), route: Opt(Str()), idleMarker: Opt(Str()), server: Opt(Bool()) }),
+  migrations: { 1: ADOPT },
+  initial: () => ({}),
+});
+
+/** A router's --config: written by the machine's system (the Fly image): read, never rewritten. */
+export const ROUTER_CONFIG = defineDocument({
+  kind: "router-config",
+  version: 1,
+  schema: Obj({
+    listen: Str(),
+    proxy: Bool(),
+    routes: Type.Record(Str(), Str()),
+    sleep: Opt(Obj({ minutes: Num(), markers: Type.Record(Str(), Str()) })),
+  }),
+  migrations: { 1: ADOPT },
+  initial: () => ({ listen: "", proxy: false, routes: {} }),
+});
+
+/** A client's interface settings (`settings` of its store): flat dotted keys ("ui.theme"). */
+export const CLIENT_SETTINGS = defineDocument({
+  kind: "client-settings",
+  version: 1,
+  schema: Type.Record(Str(), Unknown()),
+  migrations: { 1: ADOPT },
+  initial: () => ({}),
+});
+
+const ScrollAnchor = Type.Union([Type.Literal("follow"), Obj({ key: Str(), offset: Num() })]);
+const TabView = Obj({ scroll: ScrollAnchor, expanded: Bool(), open: Opt(Type.Array(Str())), selected: Str(), terminal: Opt(Bool()) });
+
+/**
+ * A window's view (`window` of its client's store): per tab where it was scrolled and what it
+ * showed, the active tab, the hub chosen. Formats 0 and 1 were views of earlier windows: a view, not
+ * data — they start anew.
+ */
+export const WINDOW = defineDocument({
+  kind: "window",
+  version: 2,
+  schema: Obj({ tabs: Type.Record(Str(), TabView), active: Opt(Obj({ hub: Str(), sessionId: Str() })), hub: Opt(Str()) }),
+  migrations: { 1: () => ({ tabs: {} }), 2: () => ({ tabs: {} }) },
+  initial: () => ({ tabs: {} }),
+});
+
+const Remote = Type.Union([Obj({ name: Str(), url: Str(), token: Str() }), Obj({ name: Str(), ssh: Str(), command: Opt(Str()) })]);
+
+/** A client's other hubs (`remotes` of its store): over the network with its token there, or over SSH (a TUI's). */
+export const REMOTES = defineDocument({
+  kind: "remotes",
+  version: 1,
+  schema: Obj({ remotes: Type.Array(Remote) }),
+  migrations: { 1: ADOPT },
+  initial: () => ({ remotes: [] }),
+  wrap: (raw) => ({ remotes: raw }),
+});
+
+/** Every document, by kind: the tests check each against its fixtures, `harness doctor` checks the files. */
+export const DOCUMENTS: readonly DocumentDef[] = [HOME, HUB_SETTINGS, WORKSPACE, DEVICES, PAIRINGS, DEFAULTS, MODEL_REFS, HUB_CONFIG, ROUTER_CONFIG, CLIENT_SETTINGS, WINDOW, REMOTES];

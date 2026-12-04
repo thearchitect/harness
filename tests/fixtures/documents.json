@@ -1,0 +1,58 @@
+{
+  "home": {
+    "0": {},
+    "1": { "version": 1 }
+  },
+  "hub-settings": {
+    "0": { "log.level": "debug", "log.retentionDays": 3, "attachments.retentionDays": 7, "hub.network": { "enabled": false, "listen": "127.0.0.1:8790", "proxy": false } },
+    "1": { "version": 1, "log.level": "info" }
+  },
+  "workspace": {
+    "0": {
+      "revision": 41,
+      "tabs": [
+        { "sessionId": "01a23fca-a58f-714f-8b22-cb7286031ab1", "sessionFile": "/home/u/.harness/hub/sessions/--home-u-p--/2026-12-04T05-42-05-000Z_01a23fca.jsonl", "cwd": "/home/u/p", "seen": 1796391756335, "draft": { "text": "next", "at": 1796391756335 } },
+        { "sessionFile": "/lost.jsonl", "cwd": "/home/u/p" },
+        { "sessionId": "01a2318e-31a8-7470-9e71-f4e47e33ea79", "sessionFile": "/home/u/.harness/hub/sessions/--home-u-q--/s.jsonl", "cwd": "/home/u/q" }
+      ]
+    },
+    "1": { "version": 1, "revision": 3, "tabs": [{ "sessionId": "s1", "sessionFile": "/s1.jsonl", "cwd": "/p" }] }
+  },
+  "devices": {
+    "0": [{ "name": "phone", "tokenHash": "3f2a", "created": 1796391756335, "lastSeen": 1796391756335, "address": "10.0.0.2" }],
+    "1": { "version": 1, "devices": [{ "name": "laptop", "tokenHash": "ab12", "created": 1 }] }
+  },
+  "pairings": {
+    "0": [{ "id": "p1", "codeHash": "c0de", "expires": 1796391756335, "name": "phone", "used": "phone" }],
+    "1": { "version": 1, "pairings": [] }
+  },
+  "defaults": {
+    "0": { "variant": "simple", "madness": true, "model": "anthropic/opus:medium", "modelLevels": { "anthropic/opus": "high" } },
+    "1": { "version": 1, "variant": "advanced", "madness": false }
+  },
+  "model-refs": {
+    "0": { "historian": { "ref": "anthropic/sonnet", "resolved": "anthropic/claude-sonnet-5", "thinking": "low" } },
+    "1": { "version": 1 }
+  },
+  "hub-config": {
+    "0": { "network": { "enabled": true, "listen": "127.0.0.1:8791", "proxy": true, "url": "https://h.example" }, "route": "artem", "idleMarker": "/data/idle/artem", "server": true },
+    "1": { "version": 1 }
+  },
+  "router-config": {
+    "0": { "listen": "0.0.0.0:8080", "proxy": true, "routes": { "artem": "127.0.0.1:8791" }, "sleep": { "minutes": 15, "markers": { "artem": "/data/idle/artem" } } },
+    "1": { "version": 1, "listen": "127.0.0.1:8080", "proxy": false, "routes": { "a": "127.0.0.1:8791" } }
+  },
+  "client-settings": {
+    "0": { "ui.theme": "dark", "keys.tabs.new": "t" },
+    "1": { "version": 1 }
+  },
+  "window": {
+    "0": { "tabs": { "local/s1": { "scroll": "follow", "expanded": false, "selected": "session" } } },
+    "1": { "version": 1, "tabs": {} },
+    "2": { "version": 2, "tabs": { "local/s1": { "scroll": { "key": "m3", "offset": 2 }, "expanded": true, "open": ["m4"], "selected": "t1", "terminal": true } }, "active": { "hub": "local", "sessionId": "s1" }, "hub": "local" }
+  },
+  "remotes": {
+    "0": [{ "name": "remote", "url": "wss://h.example", "token": "artem.t0k" }, { "name": "workstation", "ssh": "workstation" }],
+    "1": { "version": 1, "remotes": [] }
+  }
+}

@@ -1,0 +1,79 @@
+// Every format harness released stays readable: each document's and entry's fixtures of every
+// version (tests/fixtures/documents.json, entries.json) decode to the current format, which encodes
+// and decodes to itself; a version has its migration and its fixture; a newer format and a value of
+// the wrong shape are told, never read.
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { decode, encode } from "./document.ts";
+import { DETAIL_TYPES, ENTRY_TYPES, readEntry, writeEntry, type EntryDef } from "./entries.ts";
+import { DOCUMENTS, WORKSPACE, REMOTES, WINDOW } from "./kinds.ts";
+
+const fixtures = (name: string): Record<string, Record<string, unknown>> => JSON.parse(readFileSync(new URL(`../../../../tests/fixtures/${name}`, import.meta.url), "utf8")) as Record<string, Record<string, unknown>>;
+
+test("every document: a fixture of every format from 0 to its current, each decoding to the current format and back", () => {
+  const all = fixtures("documents.json");
+  assert.deepEqual(Object.keys(all).sort(), DOCUMENTS.map((def) => def.kind).sort(), "a fixture set for every kind, none for an unknown one");
+  for (const def of DOCUMENTS) {
+    const versions = all[def.kind] ?? {};
+    for (let version = 0; version <= def.version; version += 1) {
+      assert.ok(String(version) in versions, `${def.kind}: no fixture of format ${version}`);
+    }
+    for (const [version, raw] of Object.entries(versions)) {
+      const decoded = decode(def, raw);
+      assert.ok(decoded.ok, `${def.kind} format ${version}: ${decoded.ok ? "" : decoded.detail}`);
+      assert.equal(decoded.from, Number(version));
+      const again = decode(def, JSON.parse(JSON.stringify(encode(def, decoded.value))));
+      assert.ok(again.ok && again.from === def.version);
+      assert.deepEqual(again.value, decoded.value, `${def.kind} format ${version}: the same after a write`);
+    }
+    const initial = decode(def, encode(def, def.initial()));
+    assert.ok(initial.ok, `${def.kind}: its initial state is of its format`);
+  }
+});
+
+test("the formats before versions: a workspace's tab without its session goes, a list becomes its document", () => {
+  const workspace = decode(WORKSPACE, { tabs: [{ sessionId: "a", sessionFile: "/a", cwd: "/" }, { cwd: "/" }] });
+  assert.ok(workspace.ok);
+  assert.deepEqual(workspace.value, { revision: 0, tabs: [{ sessionId: "a", sessionFile: "/a", cwd: "/" }] });
+  const remotes = decode(REMOTES, [{ name: "w", ssh: "w" }]);
+  assert.ok(remotes.ok);
+  assert.deepEqual(remotes.value, { remotes: [{ name: "w", ssh: "w" }] });
+  const window = decode(WINDOW, { version: 1, tabs: { x: "anything" } });
+  assert.ok(window.ok);
+  assert.deepEqual(window.value, { tabs: {} }, "an earlier window's view starts anew");
+});
+
+test("a newer format is not read; a value of the wrong shape says what and where", () => {
+  const newer = decode(WORKSPACE, { version: WORKSPACE.version + 1, revision: 1, tabs: [] });
+  assert.equal(newer.ok, false);
+  assert.equal(newer.ok ? "" : newer.problem, "newer");
+  const wrong = decode(WORKSPACE, { version: 1, revision: "x", tabs: [] });
+  assert.equal(wrong.ok, false);
+  assert.match(wrong.ok ? "" : wrong.detail, /revision/);
+  const notObject = decode(WORKSPACE, "text");
+  assert.equal(notObject.ok ? "" : notObject.problem, "invalid");
+  assert.throws(() => encode(WORKSPACE, { revision: "x" } as never), /workspace/);
+});
+
+test("every entry and result detail: a fixture of every format, each read in the current one; written with its version", () => {
+  const all = fixtures("entries.json");
+  const defs: EntryDef[] = [...Object.values(ENTRY_TYPES), ...Object.values(DETAIL_TYPES)];
+  assert.deepEqual(Object.keys(all).sort(), defs.map((def) => def.type).sort());
+  for (const def of defs) {
+    const versions = all[def.type] ?? {};
+    for (let version = 0; version <= def.version; version += 1) {
+      assert.ok(String(version) in versions, `${def.type}: no fixture of format ${version}`);
+    }
+    for (const [version, data] of Object.entries(versions)) {
+      const read = readEntry(def, data);
+      assert.ok(read.ok, `${def.type} format ${version}: ${read.ok ? "" : read.detail}`);
+      assert.ok(!("v" in (read.value as object)), "the version is the format's, not the value's");
+      const again = readEntry(def, writeEntry(def, read.value as object));
+      assert.deepEqual(again.ok ? again.value : undefined, read.value);
+    }
+  }
+  const newer = readEntry(ENTRY_TYPES.task, { v: 99, task: {} });
+  assert.equal(newer.ok ? "" : newer.problem, "newer");
+});

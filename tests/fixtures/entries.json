@@ -1,0 +1,27 @@
+{
+  "harness-variant": { "0": { "variant": "simple" }, "1": { "v": 1, "variant": "advanced" } },
+  "harness-madness": { "0": { "enabled": true }, "1": { "v": 1, "enabled": false } },
+  "harness-mode": { "0": { "mode": "build" }, "1": { "v": 1, "mode": "plan" } },
+  "harness-finished": { "0": { "mode": "build", "model": "anthropic/claude-opus-5-5", "effort": "medium", "finishedAt": 1796391756335, "durationMs": 1200, "costUsd": 0.5 }, "1": { "v": 1, "mode": "plan", "interrupted": true } },
+  "harness-system-prompt": { "0": { "text": "You are…", "model": "anthropic/claude-opus-5-5" }, "1": { "v": 1, "text": "x", "model": "m" } },
+  "harness-model-ref": { "0": { "ref": "anthropic/opus:medium", "resolved": "anthropic/claude-opus-5-5", "previous": "anthropic/claude-opus-5" }, "1": { "v": 1 } },
+  "harness-task": {
+    "0": { "task": { "id": "t1", "kind": "command", "title": "echo a", "state": "done", "result": "done (exit 0)", "startedAt": 1, "endedAt": 2, "notify": "queue", "facts": { "command": "echo a", "cwd": "/p", "log": "/l", "outputBytes": 2, "outputLines": 1, "exitCode": 0 } } },
+    "1": { "v": 1, "task": { "id": "t2", "kind": "subagent", "name": "scout", "title": "look", "state": "running", "startedAt": 3, "notify": "wake" }, "resume": { "sessionFile": "/s.jsonl", "background": true } }
+  },
+  "harness-status": { "0": { "command": "/task-status", "text": "tasks: []" }, "1": { "v": 1, "command": "/event-list", "text": "events: []" } },
+  "harness-lane": { "0": { "lane": { "task": "t2", "name": "scout" }, "file": "/s.jsonl", "at": 3, "after": null }, "1": { "v": 1, "lane": { "task": "t2" }, "file": "/s.jsonl", "at": 9, "end": true } },
+  "harness-inventory": {
+    "0": { "inventory": { "resources": [], "commands": [], "problems": [] }, "shown": "full" },
+    "1": { "v": 1, "inventory": { "resources": [], "commands": [], "problems": [] }, "shown": "changes", "added": [], "removed": [] }
+  },
+  "harness-event": { "0": { "id": "e1", "at": 1, "source": "task", "text": "t1 done", "facts": { "exitCode": 0 } }, "1": { "v": 1, "id": "e2", "at": 2, "source": "ext", "text": "hi" } },
+  "harness-claude-code": { "0": { "session": "c1", "count": 4, "digest": "ab" }, "1": { "v": 1, "session": "c2", "count": 1, "digest": "cd" } },
+  "display_file": {
+    "0": { "kind": "text", "path": "/p/a.md", "text": "# A", "markdown": true, "firstLine": 1, "lastLine": 1, "totalLines": 1 },
+    "1": { "v": 1, "kind": "image", "path": "/p/a.png", "data": "iVBOR", "mimeType": "image/png", "originalWidth": 1, "originalHeight": 1 }
+  },
+  "send_file": { "0": { "path": "/p/a.zip", "name": "a.zip", "size": 10 }, "1": { "v": 1, "path": "/p/b.zip", "name": "b.zip" } },
+  "task_start": { "0": { "foreground": true }, "1": { "v": 1 } },
+  "*": { "0": { "gateComment": "not that file" }, "1": { "v": 1 } }
+}
