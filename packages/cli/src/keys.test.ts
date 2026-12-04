@@ -20,6 +20,7 @@ test("the check: every key once, in the list's order, typing left out; a key jud
   assert.ok(keys.includes("ctrl+home") && keys.includes("ctrl+space"));
   assert.ok(!keys.includes("type"));
   assert.equal(new Set(keys).size, keys.length, "once each");
+  assert.ok(!keysToCheck(DEFAULT_KEYMAP, new Set(["ctrl+up"])).some((entry) => entry.key === "ctrl+up"), "a key skipped");
   const asked = { key: "ctrl+n", label: "Ctrl+N", description: "New session" };
   assert.equal(checked(asked, "ctrl+n").ok, true);
   assert.deepEqual(checked(asked, "alt+b"), { ...asked, got: "alt+b", ok: false });

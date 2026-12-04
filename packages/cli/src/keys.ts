@@ -57,14 +57,16 @@ function listLine(row: KeyRow): string {
 }
 
 export async function keysCommand(home: string, args: string[]): Promise<void> {
-  const { values } = parseArgs({ args, options: { list: { type: "boolean" }, check: { type: "boolean" }, json: { type: "boolean" }, wait: { type: "string" } }, strict: true });
+  const { values } = parseArgs({ args, options: { list: { type: "boolean" }, check: { type: "boolean" }, json: { type: "boolean" }, wait: { type: "string" }, skip: { type: "string" } }, strict: true });
   const keymap = clientKeymap(home);
   if (values.list === true) {
     for (const row of keymap.keyList()) {
       process.stdout.write(`${values.json === true ? JSON.stringify(row) : listLine(row)}\n`);
     }
   } else if (values.check === true) {
-    const failed = await check(keymap, values.json === true, Number(values.wait ?? CHECK_WAIT_MS / 1000) * 1000);
+    // keys the OS keeps for itself (a Mac's Ctrl+arrows) are not asked for
+    const skip = new Set((values.skip ?? "").split(",").filter((key) => key !== ""));
+    const failed = await check(keymap, skip, values.json === true, Number(values.wait ?? CHECK_WAIT_MS / 1000) * 1000);
     process.exitCode = failed > 0 ? 1 : 0;
   } else {
     await monitor(keymap, values.json === true);
@@ -77,9 +79,9 @@ const CHECK_WAIT_MS = 5000;
 /** One key of the check: what was asked for, what came (undefined: nothing in time). */
 export type Checked = { key: string; label: string; description: string; got: string | undefined; ok: boolean };
 
-/** Every key the list names, once each, in its order (typing is no key). */
-export function keysToCheck(keymap: Keymap): { key: string; label: string; description: string }[] {
-  const seen = new Set<string>();
+/** Every key the list names, once each, in its order (typing is no key), but those skipped. */
+export function keysToCheck(keymap: Keymap, skip: ReadonlySet<string> = new Set()): { key: string; label: string; description: string }[] {
+  const seen = new Set<string>(skip);
   return keymap
     .keyList()
     .flatMap((row) => row.keys.map((key) => ({ key, label: keyLabel(key), description: row.description })))
@@ -95,11 +97,11 @@ export function checked(expected: { key: string; label: string; description: str
  * Asks for every key in turn and tells what came; the failed ones are counted. A key not pressed
  * within `waitMs` counts as nothing arriving (a machine pressing them goes at its own pace).
  */
-function check(keymap: Keymap, json: boolean, waitMs: number): Promise<number> {
+function check(keymap: Keymap, skip: ReadonlySet<string>, json: boolean, waitMs: number): Promise<number> {
   return new Promise((resolve) => {
     const terminal = new ProcessTerminal();
     const say = (line: string): void => void process.stdout.write(`${line}\r\n`);
-    const queue = keysToCheck(keymap);
+    const queue = keysToCheck(keymap, skip);
     const results: Checked[] = [];
     let timer: NodeJS.Timeout | undefined;
     const next = (got: string | undefined): void => {

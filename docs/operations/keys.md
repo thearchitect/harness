@@ -93,7 +93,8 @@ window on the same stack (terminal, multiplexer). Ctrl+C twice ends it. `harness
 the keys harness expects (`--json`: one JSON object a line). `harness keys --check` asks for each
 of them in turn (`Press: Ctrl+N — New session`), tells what came (`ok`, `got <another key>`, `nothing`) and
 ends with the count of those not as expected (its exit code 1 then); `--wait <seconds>` is how
-long it waits for each (5), `--json` gives each result as a line. How to set a terminal up when a
+long it waits for each (5), `--skip <key>,<key>` leaves keys out (those the OS keeps), `--json`
+gives each result as a line. How to set a terminal up when a
 key does not arrive: [environment.md](environment.md).
 
 ## The help: Ctrl+H

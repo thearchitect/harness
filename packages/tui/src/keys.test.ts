@@ -33,7 +33,7 @@ test("without the kitty protocol: ESC letter, control bytes, 0x1f", () => {
   assert.equal(keyNameOf("\x1b[1;5H"), "ctrl+home");
   assert.equal(keyNameOf("\x1b[1;3F"), "alt+end");
   assert.equal(keyNameOf("\t"), undefined, "Tab is the editor's");
-  assert.equal(keyNameOf("\x08"), undefined, "Ctrl+Backspace's byte is editing's");
+  assert.equal(keyNameOf("\x08"), "ctrl+h", "Ctrl+H's byte (Ctrl+Backspace's without the protocol): the help");
 });
 
 test("with it: CSI u, a Russian layout's keys by their base", () => {
