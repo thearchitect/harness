@@ -10,14 +10,14 @@
 // such a process, which never listens again). A hub that is a service (`harness hub`) is never
 // replaced: its clients wait for its supervisor to start it again.
 
-import { mkdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import type { Server } from "node:net";
 import type { HubHost, Transport } from "#protocol/hub.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { listenUnix, socketAlive, socketPath } from "./endpoints/unix.ts";
 import { inProcessTransport, unixTransport } from "./endpoints/transports.ts";
 import { Hub, type HubConfig } from "./hub.ts";
-import { createLock, lockIdentity, removeLock } from "./lockfile.ts";
+import { createLock, lockIdentity, lockNonce, removeLock } from "./lockfile.ts";
 
 /**
  * How long a holder has to listen after it takes the lock: a lock older than this whose socket does
@@ -77,7 +77,7 @@ export class LocalHub {
   /** The abandoned lock this process took over, until the hub it holds logs it. */
   private takenOver: { pid: number; ageMs: number } | undefined;
   /** The lock this process made (its identity): given up only if it is still that one. */
-  private ownLock: number | undefined;
+  private ownLock: string | undefined;
   private held: { hub: Hub; server: Server } | undefined;
   /** The host of the hub this process last connected to (a service is waited for, never replaced). */
   private lastHost: HubHost | undefined;
@@ -130,15 +130,17 @@ export class LocalHub {
    */
   private acquire(silent: boolean): boolean {
     mkdirSync(layoutOf(this.options.home).run, { recursive: true, mode: 0o700 });
-    const made = createLock(this.lock, String(process.pid));
-    if (made !== undefined) {
-      this.ownLock = made;
+    // its PID, then its nonce (the lock's identity)
+    const content = `${process.pid} ${lockNonce()}`;
+    if (createLock(this.lock, content)) {
+      this.ownLock = content;
       return true;
     } else {
       // judged as it is now, and taken away only if it is still that one (lockfile.ts)
       const identity = lockIdentity(this.lock);
-      const owner = identity !== undefined ? Number.parseInt(readFileSync(this.lock, "utf8"), 10) : Number.NaN;
-      const age = identity !== undefined ? Date.now() - statSync(this.lock).mtimeMs : 0;
+      const owner = identity !== undefined ? Number.parseInt(identity, 10) : Number.NaN;
+      // gone between the two reads: as young (its place is tried again below)
+      const age = identity !== undefined && existsSync(this.lock) ? Date.now() - statSync(this.lock).mtimeMs : 0;
       if (identity === undefined) {
         return this.acquire(silent); // gone meanwhile: the place is free again
       } else if (!Number.isInteger(owner) || owner === process.pid || !alive(owner)) {

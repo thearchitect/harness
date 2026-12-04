@@ -5,7 +5,7 @@
 
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createLock, lockIdentity, removeLock } from "./lockfile.ts";
+import { createLock, lockIdentity, lockNonce, removeLock } from "./lockfile.ts";
 import { branchPage } from "#protocol/entries.ts";
 import { withLanes } from "#protocol/lanes.ts";
 import { readdir } from "node:fs/promises";
@@ -105,7 +105,7 @@ function readBranch(path: string, mtime: number): { id: string }[] {
 export class SessionLocks {
   private readonly dir: string;
   /** The sessions' locks this process made, by their identity (lockfile.ts). */
-  private readonly held = new Map<string, number>();
+  private readonly held = new Map<string, string>();
   /** An earlier hub's lock taken over: told to the hub's log. */
   private readonly stale: (sessionId: string, pid: number) => void;
 
@@ -122,9 +122,9 @@ export class SessionLocks {
   /** Takes the session's lock for this process, or throws `session_locked` when this process has it already. */
   acquire(sessionId: string): void {
     const path = this.path(sessionId);
-    const made = createLock(path, JSON.stringify({ pid: process.pid, since: Date.now() }));
-    if (made !== undefined) {
-      this.held.set(sessionId, made);
+    const content = JSON.stringify({ pid: process.pid, since: Date.now(), nonce: lockNonce() });
+    if (createLock(path, content)) {
+      this.held.set(sessionId, content);
     } else {
       // judged as it is now, and taken away only if it is still that one
       const identity = lockIdentity(path);

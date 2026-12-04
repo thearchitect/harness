@@ -2,23 +2,29 @@
 // taken away only when they are still the one judged abandoned.
 //
 // A lock is written beside its place and linked into it (link fails when the place is taken): a
-// reader never finds it empty or half written. A lock judged abandoned is moved aside, then
-// compared by its inode with the one judged: another process's lock made in between is put back,
-// never removed.
+// reader never finds it empty or half written. Its content is its identity: each lock carries a
+// nonce of its own (an inode number is no identity: a filesystem gives a freed one to the next
+// file). A lock judged abandoned is moved aside, then compared with the one judged: another
+// process's lock made in between is put back, never removed.
 
-import { linkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { linkSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 
-/** Makes the lock at `path` with `content`: its identity (given up with removeLock), undefined when the place is taken. */
-export function createLock(path: string, content: string): number | undefined {
+/** A nonce for a lock's content: no two locks are alike. */
+export function lockNonce(): string {
+  return randomBytes(8).toString("hex");
+}
+
+/** Makes the lock at `path` with `content` (which carries a lockNonce): true when made, false when the place is taken. */
+export function createLock(path: string, content: string): boolean {
   const written = `${path}.${process.pid}.${randomBytes(4).toString("hex")}`;
   writeFileSync(written, content, { mode: 0o600 });
   try {
     linkSync(written, path);
-    return statSync(written).ino;
+    return true;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "EEXIST") {
-      return undefined;
+      return false;
     } else {
       throw error;
     }
@@ -27,17 +33,17 @@ export function createLock(path: string, content: string): number | undefined {
   }
 }
 
-/** The lock's identity, for judging it and taking away only that one; undefined when there is none. */
-export function lockIdentity(path: string): number | undefined {
+/** The lock's content, which is its identity; undefined when there is none. */
+export function lockIdentity(path: string): string | undefined {
   try {
-    return statSync(path).ino;
+    return readFileSync(path, "utf8");
   } catch {
-    return undefined; // gone meanwhile
+    return undefined; // gone meanwhile, or unreadable
   }
 }
 
-/** Takes away the lock at `path` when it is still the one judged (`identity`); another one stays. */
-export function removeLock(path: string, identity: number): void {
+/** Takes away the lock at `path` when it is still the one judged (`identity`: its content); another one stays. */
+export function removeLock(path: string, identity: string): void {
   const aside = `${path}.abandoned.${process.pid}.${randomBytes(4).toString("hex")}`;
   try {
     renameSync(path, aside);
