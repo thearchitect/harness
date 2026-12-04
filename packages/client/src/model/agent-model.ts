@@ -289,6 +289,16 @@ export class AgentModel {
   }
 
   /**
+   * A session read from its file without its agent: its state and view as its entries tell them
+   * (protocol/stored-view.ts); its agent's snapshot replaces them.
+   */
+  setStored(state: HarnessState, session: SessionView): void {
+    this.state = state;
+    this.session = session;
+    this.changed();
+  }
+
+  /**
    * The newest entries of the branch (a snapshot's, a page read from the file). The items loaded
    * before them stay when the branch still has them (the entries before an entry of a branch are its
    * ancestors), and items already known keep their objects: nothing of them is drawn again.

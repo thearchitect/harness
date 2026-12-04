@@ -9,7 +9,7 @@
  * HarnessState there. How things look is presentation/'s.
  */
 
-import type { BeforeAgentStartEventResult, ExtensionAPI, ExtensionContext, ExtensionFactory, InputEventResult, NormalizedBuildSystemPromptOptions, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { BeforeAgentStartEventResult, ExtensionAPI, ExtensionContext, ExtensionFactory, InputEventResult, NormalizedBuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ChangedResource, HarnessState, Lane, RunMode, SubagentLaunch, Variant } from "#protocol/state.ts";
@@ -17,7 +17,7 @@ import { INSTRUCTIONS_MESSAGE_TYPE, instructionsMessage } from "./core/instructi
 import type { ExtensionHost } from "./host.ts";
 import { createAuthorizer, isScratchPath, scratchWorkspaceRoot, type Authorize } from "./core/authorize.ts";
 import { Interrupts } from "./core/interrupts.ts";
-import { effectiveMode, isRunMode, modeOfText, modeSelector } from "#protocol/modes.ts";
+import { effectiveMode, modeOfText, modeSelector } from "#protocol/modes.ts";
 import { assembleSystemPrompt, HARNESS_SRC, systemPromptProblem } from "./core/prompt.ts";
 import { loadDefaults, saveDefault, saveModelLevel, type Defaults } from "./core/settings.ts";
 import { layoutOf } from "#protocol/layout.ts";
@@ -28,14 +28,16 @@ import { joinThinking, resolveModelRef, splitThinking, type ThinkingSuffix } fro
 import type { MagicContextSetting, MagicContextView, ModelChoice } from "#protocol/hap.ts";
 import { mcCompactionOff, mcPaths, mcRefresh, mcSet, mcView, type McPaths, type ResolveRef } from "./magic-context/config.ts";
 import { entryRenderers, type FinishedEntryData, type ModeEntryData, type SystemPromptEntryData } from "./presentation/modes.ts";
-import { lastModelRef, MODEL_REF_ENTRY, ModelRefs } from "./models/refs.ts";
-import { ENTRY, StateStore } from "./state/store.ts";
+import { lastModelRef, ModelRefs } from "./models/refs.ts";
+import { StateStore } from "./state/store.ts";
+import { ENTRY, type TaskEntryData } from "#protocol/entry-types.ts";
+import { sessionCost, storedState } from "#protocol/stored-view.ts";
 import { Commands } from "./tasks/command.ts";
 import { receiveExtensionEvents } from "./tasks/extensions.ts";
 import { Journal } from "./tasks/journal.ts";
 import { laneBranch } from "./tasks/lanes.ts";
 import { Subagents } from "./tasks/subagent.ts";
-import { TaskBook, type TaskEntryData } from "./tasks/tasks.ts";
+import { TaskBook } from "./tasks/tasks.ts";
 import { registerTaskTools } from "./tasks/tools.ts";
 import { registerAskSecret } from "./tools/ask_secret.ts";
 import { registerAskUser } from "./tools/ask_user.ts";
@@ -492,7 +494,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
 
     pi.on("before_agent_start", async (event, ctx): Promise<BeforeAgentStartEventResult> => {
       cycleStart = Date.now();
-      baselineCost = totalSessionCost(ctx.sessionManager.getEntries());
+      baselineCost = sessionCost(ctx.sessionManager.getEntries());
       const workspaceRoot = await scratchWorkspaceRoot(ctx);
       const { foreignCustomPrompt } = assembleSystemPrompt(event.systemPromptOptions, { activeTools: pi.getActiveTools(), workspaceRoot });
       if (foreignCustomPrompt) {
@@ -540,7 +542,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       if (ctx.isIdle()) {
         const now = Date.now();
         const durationMs = cycleStart !== undefined ? now - cycleStart : undefined;
-        const costUsd = durationMs !== undefined ? totalSessionCost(ctx.sessionManager.getEntries()) - baselineCost : undefined;
+        const costUsd = durationMs !== undefined ? sessionCost(ctx.sessionManager.getEntries()) - baselineCost : undefined;
         const leaf = ctx.sessionManager.getLeafEntry();
         const interrupted =
           leaf?.type === "message" && leaf.message.role === "assistant" && (leaf.message.stopReason === "aborted" || leaf.message.stopReason === "error");
@@ -657,7 +659,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     pi.registerEntryRenderer<ModeEntryData>(ENTRY.mode, entryRenderers.mode);
     pi.registerEntryRenderer<FinishedEntryData>(ENTRY.finished, entryRenderers.finished);
     pi.registerEntryRenderer<SystemPromptEntryData>(ENTRY.systemPrompt, entryRenderers.systemPrompt);
-    pi.registerEntryRenderer(MODEL_REF_ENTRY, entryRenderers.modelRef as never);
+    pi.registerEntryRenderer(ENTRY.modelRef, entryRenderers.modelRef as never);
 
     // a subagent's task in the foreground: its transcript is drawn below the call, which shows only the call
     pi.registerToolRenderer((toolName, next) => (toolName === "task_start" ? (taskRenderers as never) : next()));
@@ -706,22 +708,12 @@ function restoreChildState(previous: HarnessState, launch: SubagentLaunch): Harn
 /** The session's state as its entries hold it; a new session takes the saved defaults and records them. */
 function restoreState(pi: ExtensionAPI, ctx: ExtensionContext, defaultsPath: string, previous: HarnessState): HarnessState {
   const branch = ctx.sessionManager.getBranch();
-  const last = <T>(type: string): T | undefined => {
-    const entry = branch.findLast((candidate) => candidate.type === "custom" && candidate.customType === type);
-    return entry?.type === "custom" ? (entry.data as T | undefined) : undefined;
-  };
-  const recordedVariant = last<{ variant?: unknown }>(ENTRY.variant)?.variant;
-  const existing = branch.some((entry) => entry.type === "message") || recordedVariant !== undefined;
-  const lastMode = last<{ mode?: unknown }>(ENTRY.mode)?.mode;
-  const mode: RunMode = isRunMode(lastMode) ? lastMode : "plan";
+  const recorded = branch.some((entry) => entry.type === "message" || (entry.type === "custom" && entry.customType === ENTRY.variant));
+  // the same reading a client makes of a session without its agent (protocol/stored-view.ts)
+  const { variant, madness, mode } = storedState(branch);
 
-  if (existing) {
-    return {
-      ...previous,
-      variant: recordedVariant === "simple" ? "simple" : "advanced",
-      madness: last<{ enabled?: unknown }>(ENTRY.madness)?.enabled === true,
-      mode,
-    };
+  if (recorded) {
+    return { ...previous, variant, madness, mode };
   } else {
     const { defaults, problem } = loadDefaults(defaultsPath);
     if (problem !== undefined) {
@@ -733,25 +725,4 @@ function restoreState(pi: ExtensionAPI, ctx: ExtensionContext, defaultsPath: str
     pi.appendEntry(ENTRY.madness, { enabled: defaults.madness });
     return { ...previous, variant: defaults.variant, madness: defaults.madness, mode };
   }
-}
-
-function totalSessionCost(entries: SessionEntry[]): number {
-  let cost = 0;
-  for (const entry of entries) {
-    if (entry.type === "message") {
-      const message = entry.message;
-      if (message.role === "assistant") {
-        cost += message.usage.cost.total;
-      } else if (message.role === "toolResult" && message.usage !== undefined) {
-        cost += message.usage.cost.total;
-      } else {
-        // user and custom messages cost nothing
-      }
-    } else if ((entry.type === "branch_summary" || entry.type === "compaction") && entry.usage !== undefined) {
-      cost += entry.usage.cost.total;
-    } else {
-      // other entries cost nothing
-    }
-  }
-  return cost;
 }

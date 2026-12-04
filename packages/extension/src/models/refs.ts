@@ -6,11 +6,10 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { joinThinking, resolveModelRef, splitThinking, type ThinkingSuffix } from "#protocol/model-ref.ts";
 import type { ModelRef } from "#protocol/state.ts";
+import { ENTRY, type ModelRefEntry } from "#protocol/entry-types.ts";
 
-export const MODEL_REF_ENTRY = "harness-model-ref";
-
-/** `ref` undefined: the user chose an exact model; the session follows no reference. `previous`: the model the reference named before it resolved again. */
-export type ModelRefEntry = { ref?: string; resolved?: string; previous?: string };
+/** The session's model reference entries: `ref` undefined, the user chose an exact model. */
+const MODEL_REF_ENTRY = ENTRY.modelRef;
 
 export type ModelRefOutcome = { ok: true; resolved: string; changed: boolean } | { ok: false; message: string };
 

@@ -1,0 +1,104 @@
+// A session read from its file, without its agent (the hub's session_read): its HarnessState and
+// its view as far as its entries tell them, so a tab shows its tasks, its mode and its footer before
+// its agent starts. The agent's own snapshot replaces them when it comes.
+
+import { ENTRY, type ModelRefEntry, type TaskEntryData } from "./entry-types.ts";
+import type { SessionView } from "./hap.ts";
+import { isRunMode } from "./modes.ts";
+import { initialHarnessState, type HarnessState } from "./state.ts";
+import { taskEnded, type Task } from "./tasks.ts";
+
+/** An entry as a session file holds it (pi's SessionEntry): its fields are read by name. */
+export type StoredEntry = { type: string };
+
+type Cost = { cost?: { total?: number } };
+
+/** An entry's field, as the file holds it. */
+function field(entry: StoredEntry | undefined, name: string): unknown {
+  return entry !== undefined ? (entry as unknown as Record<string, unknown>)[name] : undefined;
+}
+
+/**
+ * What a session's entries cost: the answers, the tools' own requests, the summaries of branches and
+ * compactions.
+ */
+export function sessionCost(entries: readonly StoredEntry[]): number {
+  let cost = 0;
+  for (const entry of entries) {
+    if (entry.type === "message") {
+      const message = field(entry, "message") as { role?: string; usage?: Cost } | undefined;
+      if (message?.role === "assistant" || (message?.role === "toolResult" && message.usage !== undefined)) {
+        cost += message.usage?.cost?.total ?? 0;
+      } else {
+        // user and custom messages cost nothing
+      }
+    } else if ((entry.type === "branch_summary" || entry.type === "compaction") && field(entry, "usage") !== undefined) {
+      cost += (field(entry, "usage") as Cost).cost?.total ?? 0;
+    } else {
+      // other entries cost nothing
+    }
+  }
+  return cost;
+}
+
+/** The data of the last custom entry of a type. */
+function lastData<T>(entries: readonly StoredEntry[], type: string): T | undefined {
+  const entry = entries.findLast((candidate) => candidate.type === "custom" && field(candidate, "customType") === type);
+  return field(entry, "data") as T | undefined;
+}
+
+/**
+ * The session's HarnessState from its entries: variant, madness, the mode of its last run, the
+ * reference it follows, its tasks (each by its last record, the newest first). A command recorded as
+ * running ended with the agent that ran it: shown stopped by the session, as its agent records it
+ * when it starts again; a subagent goes on (its agent follows it again).
+ */
+export function storedState(entries: readonly StoredEntry[]): HarnessState {
+  const initial = initialHarnessState();
+  const mode = lastData<{ mode?: unknown }>(entries, ENTRY.mode)?.mode;
+  const ref = lastData<ModelRefEntry>(entries, ENTRY.modelRef);
+  const tasks = new Map<string, Task>();
+  for (const entry of entries) {
+    if (entry.type === "custom" && field(entry, "customType") === ENTRY.task && field(entry, "data") !== undefined) {
+      const { task } = field(entry, "data") as TaskEntryData;
+      tasks.set(task.id, task.kind === "command" && !taskEnded(task) ? { ...task, state: "stopped", stoppedBy: "session" } : task);
+    } else {
+      // not a task's record
+    }
+  }
+  return {
+    ...initial,
+    variant: lastData<{ variant?: unknown }>(entries, ENTRY.variant)?.variant === "simple" ? "simple" : "advanced",
+    madness: lastData<{ enabled?: unknown }>(entries, ENTRY.madness)?.enabled === true,
+    mode: isRunMode(mode) ? mode : "plan",
+    ...(ref?.ref !== undefined && ref.resolved !== undefined ? { model: { ref: ref.ref, resolved: ref.resolved } } : {}),
+    tasks: [...tasks.values()].sort((a, b) => b.startedAt - a.startedAt || Number(b.id.slice(1)) - Number(a.id.slice(1))),
+  };
+}
+
+/**
+ * The session's view from its entries: its model and thinking level (the last changes of them), its
+ * name, what it cost and the context its last answer took; idle, nothing queued. How full the
+ * context is needs the model's window, which only the agent knows: not said.
+ */
+export function storedSession(entries: readonly StoredEntry[], session: { sessionId: string; cwd: string; sessionFile?: string }): SessionView {
+  const model = entries.findLast((entry) => entry.type === "model_change");
+  const thinking = entries.findLast((entry) => entry.type === "thinking_level_change");
+  const name = entries.findLast((entry) => entry.type === "session_info");
+  const answer = entries.findLast((entry) => entry.type === "message" && (field(entry, "message") as { role?: string } | undefined)?.role === "assistant");
+  const tokens = (field(answer, "message") as { usage?: { totalTokens?: number } } | undefined)?.usage?.totalTokens;
+  const named = field(name, "name");
+  const sessionName = typeof named === "string" && named.trim() !== "" ? named.trim() : undefined;
+  const level = field(thinking, "thinkingLevel");
+  return {
+    sessionId: session.sessionId,
+    ...(session.sessionFile !== undefined ? { sessionFile: session.sessionFile } : {}),
+    ...(sessionName !== undefined ? { sessionName } : {}),
+    cwd: session.cwd,
+    ...(model !== undefined ? { model: { provider: String(field(model, "provider")), id: String(field(model, "modelId")) } } : {}),
+    thinkingLevel: typeof level === "string" ? level : "off",
+    activity: "idle",
+    queue: { steering: [], followUp: [] },
+    usage: { costUsd: sessionCost(entries), ...(tokens !== undefined ? { contextTokens: tokens } : {}) },
+  };
+}

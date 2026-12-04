@@ -579,7 +579,21 @@ export class Workbench {
     this.copyText = options.copyText ?? (() => this.notify("warning", "this client cannot copy"));
     this.viewStore = options.viewStore;
     if (options.prefetch !== false) {
-      const prefetch = new Prefetch(client, () => this.prefetchTargets(), () => this.clock.now());
+      const prefetch = new Prefetch(
+        client,
+        () => this.prefetchTargets(),
+        () => this.clock.now(),
+        (target) => {
+          // a tab's file is gone: the tab goes, unless it holds a draft (its file was never
+          // written: its agent starts it with its own id); a session of a hub's list is only left out
+          const tab = this.tabs().find((candidate) => candidate.hub === target.hub && candidate.sessionId === target.sessionId);
+          if (tab !== undefined && this.draftText(tab) === "") {
+            void this.removeGoneTab(tab).catch((error: unknown) => this.notify("error", error instanceof Error ? error.message : String(error)));
+          } else {
+            // not a tab of this window, or a session not written yet
+          }
+        },
+      );
       this.prefetch = prefetch;
       // a pass when the window's sessions change, and at most once a minute for the lists' changes
       client.onChange(() => {
@@ -615,7 +629,7 @@ export class Workbench {
     return this.tabs()
       .filter((tab) => tab.unavailable === undefined)
       .sort((a, b) => used(b) - used(a))
-      .map((tab) => ({ hub: tab.hub, agent: tab.agent?.id, file: tab.sessionFile ?? tab.agent?.sessionFile }));
+      .map((tab) => ({ hub: tab.hub, sessionId: tab.sessionId, cwd: tab.cwd, agent: tab.agent?.id, file: tab.sessionFile ?? tab.agent?.sessionFile }));
   }
 
   /** Stops loading ahead (the window closes). */
@@ -2127,28 +2141,31 @@ export class Workbench {
     }
   }
 
+  /** Ctrl+O, /open: the sessions of the chosen hub (the one whose tabs the strip shows), the newest first. */
   async openSessionPicker(): Promise<void> {
-    const nodes = [...this.client.connections.keys()];
-    const lists = await Promise.all(nodes.map(async (node) => ({ node, sessions: await this.client.sessions(node).catch(() => []) })));
-    const all = lists.flatMap(({ node, sessions }) => sessions.map((session) => ({ node, session }))).sort((a, b) => b.session.modified - a.session.modified);
-    this.openPicker({
-      id: "sessions",
-      title: "Open a session",
-      items: all.slice(0, 300).map(({ node, session }) => ({
-        value: `${node}\u0000${session.id}`,
-        label: `${node}/${session.name ?? session.firstMessage?.split("\n")[0]?.slice(0, 60) ?? session.id.slice(0, 8)}`,
-        description: `${session.agent !== undefined ? "running · " : ""}${session.cwd} · ${new Date(session.modified).toLocaleString()}`,
-      })),
-      choose: async (value) => {
-        const [node, id] = value.split("\u0000");
-        const found = all.find((candidate) => candidate.node === node && candidate.session.id === id);
-        if (found !== undefined) {
-          await this.openSession(found.node, found.session);
-        } else {
-          // the list changed meanwhile
-        }
-      },
-    });
+    const hub = this.hub();
+    if (hub === undefined || !this.client.connections.has(hub)) {
+      this.notify("warning", `no hub to open a session from: ${hub ?? "none"} is offline`);
+    } else {
+      const sessions = [...(await this.client.sessions(hub))].sort((a, b) => b.modified - a.modified);
+      this.openPicker({
+        id: "sessions",
+        title: `Open a session on ${hub}`,
+        items: sessions.slice(0, 300).map((session) => ({
+          value: session.id,
+          label: session.name ?? session.firstMessage?.split("\n")[0]?.slice(0, 60) ?? session.id.slice(0, 8),
+          description: `${session.agent !== undefined ? "running · " : ""}${session.cwd} · ${new Date(session.modified).toLocaleString()}`,
+        })),
+        choose: async (value) => {
+          const found = sessions.find((candidate) => candidate.id === value);
+          if (found !== undefined) {
+            await this.openSession(hub, found);
+          } else {
+            // the list changed meanwhile
+          }
+        },
+      });
+    }
   }
 
   async openModelPicker(): Promise<void> {
@@ -2720,6 +2737,12 @@ export class Workbench {
     }
   }
 
+  /** A tab whose session file is gone (removed on its hub): out of the workspace, and said. */
+  private async removeGoneTab(tab: Tab): Promise<void> {
+    await this.updateTabs(tab.hub, (records) => records.filter((record) => record.sessionId !== tab.sessionId));
+    this.notify("warning", `tab ${tab.title}: its session file is gone, the tab was removed`);
+  }
+
   private async startAgent(tab: Tab, key: string): Promise<void> {
     this.client.changed();
     this.client.log.info("tab_start", { hub: tab.hub, session: tab.sessionId, file: tab.sessionFile, cwd: tab.cwd });
@@ -2732,8 +2755,7 @@ export class Workbench {
         // its file was never written (a draft, no message): the session starts with its own id
         await this.startOn(tab, { cwd: tab.cwd, sessionId: tab.sessionId }).catch((again: unknown) => this.notify("error", `tab ${tab.title}: ${again instanceof Error ? again.message : String(again)}`));
       } else if (error instanceof RequestError && error.code === "not_found") {
-        await this.updateTabs(tab.hub, (records) => records.filter((record) => record.sessionId !== tab.sessionId));
-        this.notify("warning", `tab ${tab.title}: its session file is gone, the tab was removed`);
+        await this.removeGoneTab(tab);
       } else {
         this.notify("error", `tab ${tab.title}: ${error instanceof Error ? error.message : String(error)}`);
       }

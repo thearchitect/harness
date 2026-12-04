@@ -6,14 +6,7 @@
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { taskEnded, type Task } from "#protocol/tasks.ts";
-
-export const TASK_ENTRY = "harness-task";
-
-/** What a subagent task's record keeps beyond the task: how its session is followed again. */
-export type TaskResume = { sessionFile?: string; background: boolean };
-
-/** A task's record in the session. */
-export type TaskEntryData = { task: Task; resume?: TaskResume };
+import { ENTRY, type TaskEntryData, type TaskResume } from "#protocol/entry-types.ts";
 
 function taskNumber(task: Task): number {
   return Number(task.id.slice(1)) || 0;
@@ -72,7 +65,7 @@ export class TaskBook {
     }
     this.tasks.set(task.id, task);
     const kept = this.resumes.get(task.id);
-    this.pi?.appendEntry<TaskEntryData>(TASK_ENTRY, { task, ...(kept !== undefined ? { resume: kept } : {}) });
+    this.pi?.appendEntry<TaskEntryData>(ENTRY.task, { task, ...(kept !== undefined ? { resume: kept } : {}) });
     this.publish(this.list());
   }
 
@@ -92,7 +85,7 @@ export class TaskBook {
     this.resumes.clear();
     this.counter = 0;
     for (const entry of ctx.sessionManager.getBranch()) {
-      if (entry.type === "custom" && entry.customType === TASK_ENTRY && entry.data !== undefined) {
+      if (entry.type === "custom" && entry.customType === ENTRY.task && entry.data !== undefined) {
         const data = entry.data as TaskEntryData;
         this.tasks.set(data.task.id, data.task);
         if (data.resume !== undefined) {

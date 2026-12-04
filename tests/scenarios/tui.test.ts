@@ -432,6 +432,9 @@ export const scenario = defineScenario({
         await tui.workbench.newTab(tui.client.home ?? "", stand.project);
         await shown("echo beta-output", "beta-output");
         assert.ok(!output().includes("alpha-output"), `the other session's output is not shown:\n${output()}`);
+        // the strip: the task's exit code at its right edge, whatever the length of its name
+        const strip = tui.text().split("\n").map((line) => line.split("│")[0] ?? "").find((column) => column.includes("echo beta")) ?? "";
+        assert.match(strip, /echo beta\S* +0$/, `the code at the right edge: "${strip}"`);
         await tui.press("\x1b[1;4A"); // Alt+Shift+↑: back to the session
         await tui.waitForText(() => tui.screen().selected === "session");
 

@@ -104,9 +104,71 @@ test("drafts are the hub's: shared by windows, joining and leaving the workspace
   third.stop();
   await closeAgents(stand);
   rmSync(file);
+  // read ahead or opened, whichever comes first: the tab goes
   const fourth = await start();
-  await fourth.workbench.activate(fourth.workbench.tabs().findIndex((tab) => tab.sessionId === talked.sessionId));
   await fourth.waitForText((screen) => screen.includes("its session file is gone, the tab was removed"));
   assert.ok(!shared(fourth).some((tab) => tab.sessionId === talked.sessionId));
   assert.ok(!fourth.text().includes("starting…"));
+});
+
+test("a tab without an agent shows its tasks, its mode and its footer from its file before it is opened; a tab whose file is gone goes as the window reads ahead", async () => {
+  const stand = await createStand();
+  stands.push(stand);
+  // one machine's windows: the active tab they keep is the other session's
+  const store = viewStoreOf(tuiClientStore(mkdtempSync(join(tmpdir(), "ws-"))));
+  const start = async (): Promise<TuiDriver> => {
+    const driver = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui", undefined, ["component-bridge"]), {
+      cwd: stand.project,
+      viewStore: store,
+    });
+    drivers.push(driver);
+    return driver;
+  };
+  const first = await start();
+  const hub = first.client.home ?? "";
+  const shared = (tui: TuiDriver) => tui.client.workspaces.get(hub)?.tabs ?? [];
+
+  // a session that built and ran a task; then another one, the active one
+  stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "echo stored" }, notify: "queue" } }] }, { text: "started it" }]);
+  await first.type("!run it");
+  await first.submit();
+  await first.waitForText(() => first.screen().agent?.running === false && first.screen().items.some((item) => item.kind === "task" && item.detail === "0"), 30_000);
+  const built = first.workbench.activeTab();
+  assert.ok(built !== undefined);
+  stand.script([{ text: "answered" }]);
+  const other = await first.workbench.newTab(hub, stand.project);
+  assert.ok(other !== undefined);
+  await first.type("hello");
+  await first.submit();
+  await first.waitForText((screen) => screen.includes("answered"));
+  await first.waitForText(() => shared(first).some((tab) => tab.sessionId === other.sessionId));
+  await first.app.keepWindow();
+  first.stop();
+  await closeAgents(stand);
+
+  // another window: the first session, not opened, as its file tells it
+  const second = await start();
+  const tab = (): typeof built | undefined => second.workbench.tabs().find((candidate) => candidate.sessionId === built.sessionId);
+  const stored = () => {
+    const found = tab();
+    return found !== undefined ? second.client.storedModel(found.hub, found.sessionFile) : undefined;
+  };
+  await second.waitForText(() => stored()?.state.tasks.length === 1, 30_000);
+  const model = stored();
+  assert.equal(model?.state.mode, "build");
+  assert.equal(model?.state.tasks[0]?.state, "done");
+  assert.equal(model?.session?.model?.id, "scripted");
+  assert.ok(model?.session?.usage.costUsd !== undefined);
+  assert.equal(tab()?.agent, undefined, "its agent was not started");
+
+  // its file gone: the window's reading ahead removes the tab, and says so
+  const file = tab()?.sessionFile ?? "";
+  await second.app.keepWindow();
+  second.stop();
+  await closeAgents(stand);
+  rmSync(file);
+  const third = await start();
+  await third.waitForText((screen) => screen.includes("its session file is gone, the tab was removed"), 30_000);
+  assert.ok(!shared(third).some((candidate) => candidate.sessionId === built.sessionId));
+  assert.ok(shared(third).some((candidate) => candidate.sessionId === other.sessionId), "the other tab stays");
 });

@@ -10,6 +10,7 @@ export type HubAgent = AgentInfo & { hub: string };
 import { errorFields, Logger } from "#protocol/log.ts";
 import { RequestError, type HubConnection } from "../connection.ts";
 import { AgentModel } from "./agent-model.ts";
+import { storedSession, storedState, type StoredEntry } from "#protocol/stored-view.ts";
 import { TerminalModel } from "./terminal-model.ts";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import { ClientSettings } from "../settings/client-settings.ts";
@@ -437,9 +438,10 @@ export class ClientModel {
 
   /**
    * Reads a stored session whole, page by page, unless what was read is current (its file's mtime);
-   * a changed file is read again into the same model (the items it had stay).
+   * a changed file is read again into the same model (the items it had stay). Its state and view
+   * come from its entries (protocol/stored-view.ts) as the pages arrive. `session`: its id and folder.
    */
-  async readStored(node: string, file: string, now: number): Promise<void> {
+  async readStored(node: string, file: string, now: number, session: { sessionId: string; cwd: string }): Promise<void> {
     const key = storedKey(node, file);
     const known = this.stored.get(key);
     const api = this.connection(node);
@@ -448,11 +450,16 @@ export class ClientModel {
       known.checked = now;
     } else {
       const model = known?.model ?? new AgentModel("");
+      let entries = newest.entries as StoredEntry[];
+      const derive = (): void => model.setStored(storedState(entries), storedSession(entries, { ...session, sessionFile: file }));
       model.loadNewest(newest.entries, newest.cursor);
+      derive();
       this.stored.set(key, { model, mtime: newest.mtime, checked: now });
       while (model.cursor !== undefined && this.stored.get(key)?.model === model) {
         const older = await api.request("session_read", { file, cursor: model.cursor, limit: SNAPSHOT_ENTRIES });
         model.prepend(older.entries, older.cursor);
+        entries = [...(older.entries as StoredEntry[]), ...entries];
+        derive();
       }
       this.changed();
     }

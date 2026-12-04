@@ -59,3 +59,38 @@ test("tabs find their agents on a hub the client names otherwise", async () => {
     [],
   );
 });
+
+test("Ctrl+O lists the sessions of the chosen hub alone, without the hub's name in them", async () => {
+  const own = await createStand({ name: "default" });
+  const other = await createStand({ name: "default" });
+  stands.push(own, other);
+  const client = new ClientModel();
+  clients.push(client);
+  await client.addEndpoint(() => own.connect("unix"), { home: true, name: "local" });
+  await client.addEndpoint(() => other.connect("unix"), { home: false, name: "far" });
+  const workbench = new Workbench(client, { cwd: own.project, prefetch: false });
+
+  // a session on each hub, with its first message
+  for (const [hub, stand, text] of [
+    ["local", own, "near question"],
+    ["far", other, "far question"],
+  ] as const) {
+    stand.script([{ text: "ok" }]);
+    const tab = await workbench.newTab(hub, stand.project);
+    await workbench.prompt(text, "plan");
+    const key = `${hub}/${tab?.agent?.id ?? ""}`;
+    await until(() => JSON.stringify(client.full.get(key)?.items ?? []).includes("ok"), `${hub}'s answer`);
+  }
+
+  const listed = async (hub: string): Promise<string[]> => {
+    await workbench.chooseHub(hub);
+    await workbench.act("tabs.open");
+    const picker = workbench.picker;
+    assert.equal(picker?.title, `Open a session on ${hub}`);
+    const labels = picker.items.map((item) => item.label);
+    workbench.dismiss();
+    return labels;
+  };
+  assert.deepEqual(await listed("local"), ["near question"]);
+  assert.deepEqual(await listed("far"), ["far question"]);
+});

@@ -13,7 +13,8 @@ import type { ChildAgents } from "../host.ts";
 import type { Journal } from "./journal.ts";
 import { ForegroundLane, type LanePublish } from "./lanes.ts";
 import { SubagentSession } from "./subagent-session.ts";
-import type { TaskBook, TaskEntryData } from "./tasks.ts";
+import type { TaskEntryData } from "#protocol/entry-types.ts";
+import type { TaskBook } from "./tasks.ts";
 
 export type SubagentStartOptions = {
   name: string;

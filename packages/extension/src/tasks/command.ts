@@ -13,7 +13,8 @@ import { systemClock, type Clock } from "#protocol/clock.ts";
 import { taskLabel, taskResult, type CommandTask, type HarnessEvent, type NotifyPolicy, type TaskStopper } from "#protocol/tasks.ts";
 import type { ShellLaunch } from "../tools/shell.ts";
 import type { Journal } from "./journal.ts";
-import type { TaskBook, TaskEntryData } from "./tasks.ts";
+import type { TaskEntryData } from "#protocol/entry-types.ts";
+import type { TaskBook } from "./tasks.ts";
 
 export type Spawner = (command: string, options: { cwd: string; env: Record<string, string | undefined>; shell: ShellLaunch }) => ChildProcess;
 

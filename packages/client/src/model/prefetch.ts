@@ -6,12 +6,13 @@
 // changed (checked when the lists are read, at most once a minute). `ui.prefetch`: `all` (default),
 // `tabs` (the window's tabs only), `off`.
 
+import { RequestError } from "../connection.ts";
 import { storedKey, type ClientModel } from "./client-model.ts";
 
 export type PrefetchMode = "all" | "tabs" | "off";
 
-/** A session to load: the hub, its running agent (if any), its file. */
-export type PrefetchTarget = { hub: string; agent: string | undefined; file: string | undefined };
+/** A session to load: the hub, its id and folder, its running agent (if any), its file. */
+export type PrefetchTarget = { hub: string; sessionId: string; cwd: string; agent: string | undefined; file: string | undefined };
 
 /** How often stored sessions are checked for changes. */
 export const PREFETCH_RECHECK_MS = 60_000;
@@ -26,6 +27,8 @@ export class Prefetch {
   /** The window's tabs as targets, the active one first, then by use. */
   private readonly tabs: () => PrefetchTarget[];
   private readonly now: () => number;
+  /** A session whose file the hub no longer has (`not_found`). */
+  private readonly gone: (target: PrefetchTarget) => void;
   private running = false;
   private again = false;
   /** Sessions this pass loaded (for the log). */
@@ -33,10 +36,11 @@ export class Prefetch {
   private listedAt = 0;
   private stopped = false;
 
-  constructor(client: ClientModel, tabs: () => PrefetchTarget[], now: () => number) {
+  constructor(client: ClientModel, tabs: () => PrefetchTarget[], now: () => number, gone: (target: PrefetchTarget) => void) {
     this.client = client;
     this.tabs = tabs;
     this.now = now;
+    this.gone = gone;
   }
 
   /** Something changed (a tab, a connection, the active tab): a pass runs, or another after the current one. */
@@ -98,15 +102,20 @@ export class Prefetch {
     return lists
       .flat()
       .sort((a, b) => b.session.modified - a.session.modified)
-      .map(({ hub, session }) => ({ hub, agent: session.agent, file: session.path }));
+      .map(({ hub, session }) => ({ hub, sessionId: session.id, cwd: session.cwd, agent: session.agent, file: session.path }));
   }
 
-  /** One session: a failure is its own (logged), the pass goes on with the others. */
+  /** One session: a failure is its own (logged; a file gone is told), the pass goes on with the others. */
   private async loadOne(target: PrefetchTarget): Promise<void> {
     try {
       await this.load(target);
     } catch (error) {
       this.client.log.warn("prefetch_failed", { hub: target.hub, agent: target.agent, file: target.file, error: error instanceof Error ? error.message : String(error) });
+      if (error instanceof RequestError && error.code === "not_found" && target.agent === undefined) {
+        this.gone(target);
+      } else {
+        // another failure: the next pass tries again
+      }
     }
   }
 
@@ -121,7 +130,7 @@ export class Prefetch {
       const known = this.client.stored.get(storedKey(target.hub, target.file));
       if (known === undefined || this.now() - known.checked >= PREFETCH_RECHECK_MS) {
         this.loaded += 1;
-        await this.client.readStored(target.hub, target.file, this.now());
+        await this.client.readStored(target.hub, target.file, this.now(), { sessionId: target.sessionId, cwd: target.cwd });
       } else {
         // read a moment ago
       }

@@ -208,8 +208,9 @@ export class SideStrip implements Component, Focusable {
         const item = row.item;
         const label = item.kind === "session" ? modeColor(this.content.mode, theme.getColorMode(), "session") : item.label;
         const detail = item.kind !== "session" && item.detail !== "" ? ` ${theme.fg("dim", item.detail)}` : "";
+        // the name cut or padded to its width: the detail (a task's exit code, its state) at the right edge
         const labelWidth = Math.max(4, width - 2 - visibleWidth(detail));
-        text = `${glyphColor(theme, item.glyph)} ${cut(label, labelWidth)}${detail}`;
+        text = `${glyphColor(theme, item.glyph)} ${detail !== "" ? pad(cut(label, labelWidth), labelWidth) : cut(label, labelWidth)}${detail}`;
         break;
       }
       default:
