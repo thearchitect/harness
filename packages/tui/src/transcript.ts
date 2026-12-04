@@ -510,18 +510,23 @@ export class TranscriptView implements Component {
       } else {
         components.unshift(this.assistant(message));
       }
+      // the calls of the message being written, and only those: a block kept from an earlier message
+      // (its end came while another view was shown) keeps none of that message's calls
       const drawn = new Map(components.slice(1).map((component) => [(component as unknown as { toolCallId?: string }).toolCallId, component as ToolExecutionComponent]));
+      const calls: Component[] = [];
       for (const block of (message.content as ToolCall[] | undefined) ?? []) {
+        const component = block.type === "toolCall" && block.id !== undefined ? drawn.get(block.id) : undefined;
         if (block.type !== "toolCall" || block.id === undefined || store.tools.has(block.id)) {
           // text and thinking are in the message component; a call settled is drawn with its item
-        } else if (drawn.has(block.id)) {
+        } else if (component !== undefined) {
           // its arguments so far, as the model writes them (pi's interactive mode does the same)
-          drawn.get(block.id)?.updateArgs(block.arguments);
+          component.updateArgs(block.arguments);
+          calls.push(component);
         } else {
-          components.push(this.toolComponent(store, block.name, block.id, block.arguments));
+          calls.push(this.toolComponent(store, block.name, block.id, block.arguments));
         }
       }
-      live.components = components;
+      live.components = [components[0] as Component, ...calls];
       live.lines = undefined;
       store.live = live;
     }

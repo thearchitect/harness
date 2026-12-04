@@ -14,7 +14,18 @@
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall, type FauxContentBlock, type Message } from "@earendil-works/pi-ai";
+import {
+  createAssistantMessageEventStream,
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxText,
+  fauxThinking,
+  fauxToolCall,
+  type AssistantMessageEventStream,
+  type FauxContentBlock,
+  type Message,
+  type Provider,
+} from "@earendil-works/pi-ai";
 
 export type ScriptedTurn = {
   /** "main" (default): a session's own agent; otherwise the name of the subagent that plays it. */
@@ -24,6 +35,8 @@ export type ScriptedTurn = {
   toolCalls?: { name: string; args: Record<string, unknown> }[];
   /** Answers once the test opens this gate (`StandHome.open`): the turn stays in progress while the test acts. */
   until?: string;
+  /** Writes its message (text, calls), then holds its end until the test opens this gate: the message stays being written. */
+  pause?: string;
 };
 
 /** A gate's file: it exists once the test opened it. */
@@ -107,13 +120,12 @@ export default function scenarioModel(pi: ExtensionAPI): void {
         return fauxAssistantMessage("(no scripted turn)");
       } else {
         if (turn.until !== undefined && scenarioPath !== undefined) {
-          const gate = gatePath(scenarioPath, turn.until);
-          while (!existsSync(gate)) {
-            await new Promise((resolve) => setTimeout(resolve, GATE_POLL_MS));
-          }
+          await opened(gatePath(scenarioPath, turn.until));
         } else {
           // answers at once
         }
+        // its message's end held until its gate opens (the stream below)
+        pausing = turn.pause !== undefined && scenarioPath !== undefined ? gatePath(scenarioPath, turn.pause) : undefined;
         const blocks: FauxContentBlock[] = [
           ...(turn.thinking !== undefined ? [fauxThinking(turn.thinking)] : []),
           ...(turn.text !== undefined ? [fauxText(turn.text)] : []),
@@ -123,5 +135,39 @@ export default function scenarioModel(pi: ExtensionAPI): void {
       }
     }),
   );
-  pi.registerProvider(faux.provider);
+  // the faux provider's streams, a turn's end held while its `pause` gate is closed
+  const held = (inner: AssistantMessageEventStream): AssistantMessageEventStream => {
+    const outer = createAssistantMessageEventStream();
+    void (async () => {
+      for await (const event of inner) {
+        if ((event.type === "done" || event.type === "error") && pausing !== undefined) {
+          const gate = pausing;
+          pausing = undefined;
+          await opened(gate);
+        } else {
+          // written as it comes
+        }
+        outer.push(event);
+      }
+      outer.end(await inner.result());
+    })();
+    return outer;
+  };
+  const provider: Provider = {
+    ...faux.provider,
+    getModels: () => faux.provider.getModels(),
+    stream: (model, context, options) => held(faux.provider.stream(model, context, options)),
+    streamSimple: (model, context, options) => held(faux.provider.streamSimple(model, context, options)),
+  };
+  pi.registerProvider(provider);
+}
+
+/** The gate of the turn being written whose end is held (ScriptedTurn.pause). */
+let pausing: string | undefined;
+
+/** Resolves once the test opened the gate (its file exists). */
+async function opened(gate: string): Promise<void> {
+  while (!existsSync(gate)) {
+    await new Promise((resolve) => setTimeout(resolve, GATE_POLL_MS));
+  }
 }
