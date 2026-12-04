@@ -57,8 +57,9 @@ test("a running task's time goes on by the workbench's tick, not by the hub's re
   off();
   assert.ok(drawn >= Math.floor(5_000 / CLOCK_TICK_MS) - 1, `drawn again at each tick (${drawn})`);
   assert.notEqual(taskRow(), before, "its time moved on");
-  // five seconds on the clock, less the moment the task started after it was read
-  assert.match(taskRow() ?? "", /^[4-5]s$/);
+  // its time by the workbench's clock, from when the hub started it
+  const startedAt = workbench.screen(120, { mode: "build" }).agent?.state.tasks.find((task) => task.name === "long one")?.startedAt ?? 0;
+  assert.equal(taskRow(), `${Math.max(0, Math.round((clock.now() - startedAt) / 1000))}s`);
 
   // the task stopped: nothing goes by time, no tick is set
   const task = workbench.screen(120, { mode: "build" }).agent?.state.tasks.find((candidate) => candidate.name === "long one");
