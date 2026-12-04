@@ -15,6 +15,10 @@ import { uuidv7 } from "@earendil-works/pi-ai";
 /** The library's rule for a session id (assertValidSessionId). */
 const SESSION_ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 import type { AgentInfo, AttachLevel, ClientFrame, HubEvent, HubFrame, HubHost, HubOp, HubOps, HubStatus, NetworkSettings } from "#protocol/hub.ts";
+import type { DocumentProblem } from "#protocol/documents/document.ts";
+import { guardPiFiles } from "#store/pi-files.ts";
+import { layoutOf } from "#protocol/layout.ts";
+import { guardSessionFile } from "#store/session-files.ts";
 import { HubAuth } from "./auth.ts";
 import { HubNetwork, pairingLink, qrModules } from "./network.ts";
 import { Workspace } from "./workspace.ts";
@@ -167,13 +171,14 @@ export class Hub {
     );
     this.scheduleUnload();
     this.locks = new SessionLocks(config.dataDir, (session, pid) => this.telemetry.log({ event: "session_lock_stale", session, pid }));
-    this.settings = new SettingsStore(config.dataDir);
-    this.auth = new HubAuth(config.dataDir, config.route);
+    const report = (problem: DocumentProblem): void => this.documentProblem(problem);
+    this.settings = new SettingsStore(config.dataDir, report);
+    this.auth = new HubAuth(config.dataDir, report, config.route);
     this.network = new HubNetwork(this, this.auth, config.network);
     this.settings.onChange(() => void this.network.apply());
-    this.clientStates = new ClientStates(config.dataDir);
+    this.clientStates = new ClientStates(config.dataDir, report);
     void this.network.apply();
-    this.workspace = new Workspace(config.dataDir);
+    this.workspace = new Workspace(config.dataDir, report);
     this.workspace.onChange((workspace) => this.broadcast({ ev: "workspace", workspace }));
     this.attachments = new Attachments(config.dataDir);
     this.scheduleSweep(0);
@@ -239,7 +244,17 @@ export class Hub {
       network: { ...this.network.settings(), ...this.network.status() },
       devices: this.auth.devices().map((device) => ({ ...device, connected: connected.has(device.name) })),
       pairings: this.auth.pairings(this.clock.now()),
+      ...(this.problems.length > 0 ? { problems: [...this.problems] } : {}),
     };
+  }
+
+  /** The problems of the hub's documents since it started (store/document-file.ts): told to every client and logged. */
+  private readonly problems: DocumentProblem[] = [];
+
+  private documentProblem(problem: DocumentProblem): void {
+    this.problems.push(problem);
+    this.telemetry.log({ event: "document_problem", ...problem });
+    this.devicesChanged();
   }
 
   /** Tells every client what the /hub dialog shows changed. */
@@ -773,6 +788,14 @@ export class Hub {
         return this.launchAgent(cwd, session, child);
       }
     } else {
+      // pi's files whole before its agent reads them; a session of pi's earlier format kept before pi rewrites it
+      const report = (problem: DocumentProblem): void => this.documentProblem(problem);
+      guardPiFiles(layoutOf(this.config.dataDir).agent, report);
+      if (sessionFile !== undefined) {
+        guardSessionFile(sessionFile, report);
+      } else {
+        // a new session: pi writes it
+      }
       this.counter += 1;
       const id = `a${this.counter}-${randomUUID().slice(0, 4)}`;
       const link = new AgentLink({

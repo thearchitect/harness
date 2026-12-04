@@ -3,41 +3,32 @@
 // shared by every device: begun on one, finished on another). A session belongs here once it
 // differs from a new one — a message, a draft, a name — and leaves when it is closed, or when it
 // has no message and its draft is wiped (it is its window's alone again). Changes carry the
-// revision they were made on (a stale one is refused: the client applies its change again).
+// revision they were made on (a stale one is refused: the client applies its change again). Kept as
+// a document (protocol/documents): one process writes it, the hub.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync } from "node:fs";
+import type { DocumentProblem } from "#protocol/documents/document.ts";
+import { WORKSPACE } from "#protocol/documents/kinds.ts";
 import { HarnessError } from "#protocol/errors.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import type { WorkspaceData, WorkspaceTab } from "#protocol/hub.ts";
+import { DocumentFile } from "#store/document-file.ts";
 
 export class Workspace {
-  private readonly path: string;
+  private readonly file: DocumentFile<typeof WORKSPACE.schema>;
   private readonly listeners = new Set<(workspace: WorkspaceData) => void>();
 
-  constructor(dataDir: string) {
-    this.path = layoutOf(dataDir).workspace;
+  constructor(dataDir: string, report: (problem: DocumentProblem) => void) {
+    this.file = new DocumentFile(WORKSPACE, layoutOf(dataDir).workspace, { report });
   }
 
   read(): WorkspaceData {
-    try {
-      const data = JSON.parse(readFileSync(this.path, "utf8")) as Partial<WorkspaceData>;
-      return { revision: typeof data.revision === "number" ? data.revision : 0, tabs: Array.isArray(data.tabs) ? data.tabs.filter((tab) => typeof tab?.sessionId === "string") : [] };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        return { revision: 0, tabs: [] };
-      } else {
-        throw new Error(`${this.path}: ${error instanceof Error ? error.message : String(error)}`);
-      }
-    }
+    return this.file.read();
   }
 
   private write(tabs: WorkspaceTab[]): WorkspaceData {
     const next = { revision: this.read().revision + 1, tabs };
-    mkdirSync(dirname(this.path), { recursive: true });
-    const temp = `${this.path}.${process.pid}.tmp`;
-    writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
-    renameSync(temp, this.path);
+    this.file.write(next);
     for (const listener of this.listeners) {
       listener(next);
     }

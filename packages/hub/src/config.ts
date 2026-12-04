@@ -1,9 +1,12 @@
 // A hub service's configuration (~/.harness/hub/config.json, or the file the NixOS module and the
-// Fly image give with --config). Missing file: everything from the user's settings.
+// Fly image give with --config). Missing file: everything from the user's settings. A document
+// (protocol/documents) harness only reads: a system writes it.
 
-import { readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { HUB_CONFIG } from "#protocol/documents/kinds.ts";
 import type { NetworkSettings } from "#protocol/hub.ts";
 import { layoutOf } from "#protocol/layout.ts";
+import { DocumentFile } from "#store/document-file.ts";
 
 export type HubFileConfig = {
   /**
@@ -27,14 +30,16 @@ export type HubFileConfig = {
 /** `path`: an explicit file (the NixOS module's); otherwise ~/.harness/hub/config.json. */
 export function readHubConfig(home: string, path?: string): HubFileConfig {
   const file = path ?? layoutOf(home).hubConfig;
-  try {
-    return JSON.parse(readFileSync(file, "utf8")) as HubFileConfig;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT" && path === undefined) {
-      return {};
-    } else {
-      throw new Error(`${file}: ${error instanceof Error ? error.message : String(error)}`);
-    }
+  if (path !== undefined && !existsSync(path)) {
+    throw new Error(`${path}: no such configuration`);
+  } else {
+    // a newer format is refused at once: a service never runs on a configuration it does not understand
+    return new DocumentFile(HUB_CONFIG, file, {
+      shared: true,
+      report: (problem) => {
+        throw new Error(`${problem.path}: ${problem.detail}`);
+      },
+    }).read();
   }
 }
 

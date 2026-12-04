@@ -11,9 +11,12 @@ import { test } from "node:test";
 import { Attachments } from "./attachments.ts";
 import { Workspace } from "./workspace.ts";
 
+/** The files of these tests are whole: nothing to tell. */
+const untold = (): never => assert.fail("no document problem expected");
+
 test("a session joins the workspace with a draft or a difference, and leaves wiped back to a new one", () => {
   const dir = mkdtempSync(join(tmpdir(), "ws-"));
-  const workspace = new Workspace(dir);
+  const workspace = new Workspace(dir, untold);
   const events: number[] = [];
   workspace.onChange((data) => events.push(data.revision));
   const tab = { sessionId: "s1", sessionFile: join(dir, "s1.jsonl"), cwd: "/p" };
@@ -30,7 +33,7 @@ test("a session joins the workspace with a draft or a difference, and leaves wip
 
 test("tabs are arranged on the revision they were read at; drafts stay; a replaced session keeps its draft", () => {
   const dir = mkdtempSync(join(tmpdir(), "ws-"));
-  const workspace = new Workspace(dir);
+  const workspace = new Workspace(dir, untold);
   workspace.setDraft({ sessionId: "a", sessionFile: "/x/a", cwd: "/p" }, "draft a", false, 1);
   const read = workspace.setDraft({ sessionId: "b", sessionFile: "/x/b", cwd: "/p" }, "draft b", false, 2);
   const swapped = workspace.setTabs([...read.tabs].reverse().map(({ draft: _draft, ...tab }) => ({ ...tab, seen: 9 })), read.revision);

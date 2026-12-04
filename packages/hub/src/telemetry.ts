@@ -5,6 +5,7 @@
 // `log.retentionDays`, at its start and every hour.
 
 import { join } from "node:path";
+import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { LOG_RETENTION_DAYS, type LogLevel, type LogRecord } from "#protocol/log.ts";
 import { formatLogRecord, LogFiles, readLogs, sweepLogs } from "./log-files.ts";
 
@@ -16,6 +17,8 @@ export type TelemetryEvent =
   | { event: "hub_lock_stale"; pid: number; ageMs: number }
   /** A session's lock of an earlier hub of this home, taken over (sessions.ts). */
   | { event: "session_lock_stale"; session: string; pid: number }
+  /** A document of the hub that did not decode (set aside, restored or started anew) or of a newer format (store/document-file.ts). */
+  | ({ event: "document_problem" } & DocumentProblem)
   | { event: "connect"; connection: string; client: string; device?: string }
   | { event: "disconnect"; connection: string }
   | { event: "refused"; connection: string; code: string }
@@ -48,6 +51,8 @@ export type TelemetryEvent =
 
 /** Events that tell of something going wrong. */
 const WARN = new Set(["refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale"]);
+/** Events that tell of something lost or refused: the operator acts. */
+const ERROR = new Set(["document_problem"]);
 
 /** Strings longer than this are logged by their length (a file's base64, a screen). */
 const LONG = 4000;
@@ -87,7 +92,7 @@ export class Telemetry {
     // a revision conflict is the protocol's normal answer to two writers: the client applies its change again
     const expected = error?.startsWith("conflict:") === true;
     const failed = (name === "op" || name === "agent_exit" || name === "agent_refused") && error !== undefined;
-    this.files.log(failed && !expected ? "error" : failed || WARN.has(name) ? "warn" : "info", name, fields);
+    this.files.log((failed && !expected) || ERROR.has(name) ? "error" : failed || WARN.has(name) ? "warn" : "info", name, fields);
   }
 
   /** A debug record (the level decides whether it is written). */

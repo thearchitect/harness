@@ -11,6 +11,7 @@ import { clampLevel, familyRefs, joinThinking, splitThinking } from "#protocol/m
 import { modeOfText } from "#protocol/modes.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import type { AgentSummary, WorkspaceTab } from "#protocol/hub.ts";
+import { problemText } from "#protocol/documents/document.ts";
 import { RequestError } from "../connection.ts";
 import type { HarnessState, RunMode, Variant } from "#protocol/state.ts";
 import type { ActionId } from "../input/actions.ts";
@@ -617,6 +618,7 @@ export class Workbench {
     // a window's own session joins the workspace once its transcript has a message
     client.onChange(() => this.joinTalked());
     client.onEditorClosed = (hub, session, text) => this.editorClosed(hub, session, text);
+    client.onDocumentProblem = (hub, problem) => this.notify(problem.problem === "newer" ? "warning" : "error", `${hub !== undefined ? `hub ${hub}: ` : ""}${problemText(problem)}`);
   }
 
   private readonly prefetch: Prefetch | undefined;

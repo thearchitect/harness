@@ -9,6 +9,7 @@ import type { AgentInfo, AgentSummary, HubEvent, HubOp, HubOps, HubStatus, Sessi
 export type HubAgent = AgentInfo & { hub: string };
 import { errorFields, Logger } from "#protocol/log.ts";
 import { RequestError, type HubConnection } from "../connection.ts";
+import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { AgentModel } from "./agent-model.ts";
 import { storedSession, storedState, type StoredEntry } from "#protocol/stored-view.ts";
 import { TerminalModel } from "./terminal-model.ts";
@@ -199,6 +200,8 @@ export class ClientModel {
     this.connections.set(api.hub, api);
     this.offline.delete(api.hub);
     this.workspaces.set(api.hub, await api.request("workspace_get", {}));
+    // what went wrong with its files before this client came is told as what comes after
+    this.onEvent(api.hub, { ev: "hub", status: await api.request("hub_status", {}) });
     const { agents } = await api.request("agents_list", {});
     for (const agent of agents) {
       this.noteAgent(api.hub, agent);
@@ -280,9 +283,15 @@ export class ClientModel {
       case "terminal_exit":
         this.terminals.get(`${node}\u0000${event.session}`)?.exited(event.code);
         return;
-      case "hub":
+      case "hub": {
+        // the hub's file problems told once each: those after the ones known
+        const known = this.hubStatus.get(node)?.problems?.length ?? 0;
         this.hubStatus.set(node, event.status);
+        for (const problem of (event.status.problems ?? []).slice(known)) {
+          this.onDocumentProblem?.(node, problem);
+        }
         break;
+      }
       case "workspace":
         if (event.workspace.revision >= (this.workspaces.get(node)?.revision ?? -1)) {
           this.workspaces.set(node, event.workspace);
@@ -327,6 +336,8 @@ export class ClientModel {
 
   /** Who hears that a session's prompt editor closed with the draft's text (the workbench). */
   onEditorClosed: ((hub: string, session: string, text: string) => void) | undefined;
+  /** A problem of a hub's or this client's files (store/document-file.ts): the operator is told. */
+  onDocumentProblem: ((hub: string | undefined, problem: DocumentProblem) => void) | undefined;
 
   private onHap(node: string, agent: string, record: HapRecord): void {
     const model = this.full.get(agentKey(node, agent));

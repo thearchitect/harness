@@ -14,7 +14,9 @@
 // router's `asleep` resolves (`harness hub router` then exits 0, its supervisor ends the machine).
 
 import { randomUUID } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { ROUTER_CONFIG } from "#protocol/documents/kinds.ts";
+import { DocumentFile } from "#store/document-file.ts";
 import { createServer, request as httpRequest, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
@@ -43,7 +45,18 @@ const BODY_LIMIT = 1024;
 const MAX_PAYLOAD = 64 * 1024 * 1024;
 
 export function readRouterConfig(path: string): RouterConfig {
-  const config = JSON.parse(readFileSync(path, "utf8")) as RouterConfig;
+  // a document harness only reads (a system writes it); a newer format is refused at once
+  if (!existsSync(path)) {
+    throw new Error(`${path}: no such configuration`);
+  } else {
+    // read below
+  }
+  const config: RouterConfig = new DocumentFile(ROUTER_CONFIG, path, {
+    shared: true,
+    report: (problem) => {
+      throw new Error(`${problem.path}: ${problem.detail}`);
+    },
+  }).read();
   const problem = networkProblem({ enabled: true, listen: config.listen, proxy: config.proxy === true });
   if (problem !== undefined) {
     throw new Error(`${path}: ${problem}`);

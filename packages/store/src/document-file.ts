@@ -6,10 +6,11 @@
 // (`<name>.corrupt-<time>`), its last good copy restored or its initial state taken, and the
 // problem reported; never silently reset.
 
-import { existsSync, linkSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
+import { dirname } from "node:path";
 import type { Static, TSchema } from "typebox";
 import { decode, encode, type DocumentDef, type DocumentProblem } from "#protocol/documents/document.ts";
-import { copyAtomic, jsonText, writeAtomic } from "./atomic.ts";
+import { copyAtomic, jsonText, keepLastGood, setAside, writeAtomic } from "./atomic.ts";
 import { withFileLock } from "./lock.ts";
 
 export type DocumentFileOptions = {
@@ -22,11 +23,6 @@ export type DocumentFileOptions = {
 
 /** A write to a document of a newer format than this harness's. */
 export class DocumentReadOnly extends Error {}
-
-/** The time in a set-aside file's name: sortable, no colons. */
-function stamp(now: Date): string {
-  return now.toISOString().replace(/[:.]/g, "-");
-}
 
 export class DocumentFile<S extends TSchema> {
   readonly def: DocumentDef<S>;
@@ -90,37 +86,19 @@ export class DocumentFile<S extends TSchema> {
       throw new Error(`${this.path}: a shared file is not written by harness`);
     } else {
       const text = jsonText(encode(this.def, value));
-      this.keepBackup();
+      keepLastGood(this.path);
       writeAtomic(this.path, text, this.options.mode);
     }
   }
 
   /** Reads, changes and writes the document as one step under its lock (several processes write it). */
   update(change: (current: Static<S>) => Static<S>): Static<S> {
+    mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
     return withFileLock(`${this.path}.lock`, () => {
       const next = change(this.read());
       this.write(next);
       return next;
     });
-  }
-
-  /** The file as it is becomes the last good copy: a hard link (no copy), or a copy where links are refused. */
-  private keepBackup(): void {
-    const backup = `${this.path}.bak`;
-    if (!existsSync(this.path)) {
-      return; // nothing written yet
-    } else {
-      rmSync(backup, { force: true });
-      try {
-        linkSync(this.path, backup);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "EPERM" || (error as NodeJS.ErrnoException).code === "EXDEV" || (error as NodeJS.ErrnoException).code === "ENOTSUP") {
-          copyAtomic(this.path, backup);
-        } else {
-          throw error;
-        }
-      }
-    }
   }
 
   /** A file that does not decode: set aside, its last good copy restored or its initial state taken, and told. */
@@ -129,8 +107,7 @@ export class DocumentFile<S extends TSchema> {
       // not harness's to set aside: whoever writes it fixes it
       throw new Error(`${this.path}: ${detail}`);
     } else {
-      const kept = `${this.path}.corrupt-${stamp(new Date())}`;
-      renameSync(this.path, kept);
+      const kept = setAside(this.path);
       const backup = this.fromBackup();
       if (backup !== undefined) {
         writeAtomic(this.path, jsonText(encode(this.def, backup)), this.options.mode);

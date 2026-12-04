@@ -9,7 +9,7 @@ import { ClientStates } from "./client-states.ts";
 
 test("a web client's store: its own files, a stale revision refused, kept on rename, gone on revoke", () => {
   const home = mkdtempSync(join(tmpdir(), "client-states-"));
-  const states = new ClientStates(home);
+  const states = new ClientStates(home, () => assert.fail("no document problem expected"));
   const empty = states.read("phone", "settings");
   assert.equal(empty.value, undefined);
 

@@ -3,6 +3,7 @@
 // an id and get one response; HAP records of attached agents travel in `hap` frames addressed by
 // agent id.
 
+import type { DocumentProblem } from "./documents/document.ts";
 import type { ProtocolError } from "./errors.ts";
 import type { HapRecord, SnapshotData } from "./hap.ts";
 import type { LogRecord } from "./log.ts";
@@ -183,6 +184,8 @@ export type HubStatus = {
   };
   devices: (DeviceInfo & { connected: boolean })[];
   pairings: PairingInfo[];
+  /** What went wrong with the hub's files since it started (a broken one set aside, a newer format): docs/operations/data.md. */
+  problems?: DocumentProblem[];
 };
 
 /** A directory in dirs_list: `hasChildren` when it holds directories itself (it opens with →). */

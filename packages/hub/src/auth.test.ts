@@ -7,11 +7,14 @@ import { FAILURES_PER_ADDRESS, FAILURES_PER_CODE, HubAuth, PAIRING_TTL_MS, route
 import { parseListen } from "./config.ts";
 import { networkProblem } from "./network.ts";
 
+/** The files of these tests are whole: nothing to tell. */
+const untold = (): never => assert.fail("no document problem expected");
+
 const NOW = 1_000_000;
 
 test("devices: tokens are shown once and kept as hashes; names stay unique; a revoked device is unknown", () => {
   const home = mkdtempSync(join(tmpdir(), "auth-"));
-  const auth = new HubAuth(home);
+  const auth = new HubAuth(home, untold);
   const { device, token } = auth.addDevice("Chrome on macOS", NOW);
 
   assert.equal(device, "Chrome on macOS");
@@ -33,7 +36,7 @@ test("devices: tokens are shown once and kept as hashes; names stay unique; a re
 
 test("pairing codes: once, within their time, typed loosely; the device appears only when one is redeemed", () => {
   const home = mkdtempSync(join(tmpdir(), "auth-"));
-  const auth = new HubAuth(home);
+  const auth = new HubAuth(home, untold);
   const { id, code } = auth.addPairing("phone", NOW);
   assert.match(code, /^[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$/);
   assert.deepEqual(auth.devices(), []);
@@ -54,7 +57,7 @@ test("pairing codes: once, within their time, typed loosely; the device appears 
 });
 
 test("guessing is bounded: by address, and the open codes go after too many wrong ones", () => {
-  const auth = new HubAuth(mkdtempSync(join(tmpdir(), "auth-")));
+  const auth = new HubAuth(mkdtempSync(join(tmpdir(), "auth-")), untold);
   for (let n = 0; n < FAILURES_PER_ADDRESS - 1; n += 1) {
     assert.throws(() => auth.redeemPairing("WRONG-WRONG-WRONG", NOW, "attacker"), /unknown pairing code/);
   }
@@ -64,7 +67,7 @@ test("guessing is bounded: by address, and the open codes go after too many wron
   assert.equal(auth.redeemPairing(open.code, NOW, "someone else").device, "phone");
   assert.throws(() => auth.redeemPairing("x", NOW + PAIRING_TTL_MS, "attacker"), /unknown pairing code/, "the address may try again later");
 
-  const auth2 = new HubAuth(mkdtempSync(join(tmpdir(), "auth-")));
+  const auth2 = new HubAuth(mkdtempSync(join(tmpdir(), "auth-")), untold);
   const target = auth2.addPairing("tablet", NOW);
   for (let n = 0; n < FAILURES_PER_CODE; n += 1) {
     assert.throws(() => auth2.redeemPairing("WRONG-WRONG-WRONG", NOW, `address ${n}`), /unknown pairing code/);
@@ -74,20 +77,20 @@ test("guessing is bounded: by address, and the open codes go after too many wron
 
 test("behind a router: a hub's tokens and codes start with its route; another route's never match; a code typed loosely still does", () => {
   const home = mkdtempSync(join(tmpdir(), "auth-"));
-  const artem = new HubAuth(home, "artem");
+  const artem = new HubAuth(home, untold, "artem");
   const code = artem.addPairing("laptop", NOW).code;
   assert.match(code, /^artem\.[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$/);
   assert.equal(routeOf(` ${code.toUpperCase()}`), "artem", "the route as typed, in any case");
 
   const forged = code.replace(/^artem\./, "oksana.");
-  assert.throws(() => new HubAuth(home, "oksana").redeemPairing(forged, NOW, "a"), /unknown pairing code/, "the route is part of the code");
+  assert.throws(() => new HubAuth(home, untold, "oksana").redeemPairing(forged, NOW, "a"), /unknown pairing code/, "the route is part of the code");
   const { token } = artem.redeemPairing(code.toLowerCase().replace(/-/g, " "), NOW, "a");
   assert.equal(routeOf(token), "artem");
   assert.equal(artem.deviceOfToken(token, NOW, "a"), "laptop");
   assert.throws(() => artem.deviceOfToken(token.replace(/^artem\./, "oksana."), NOW, "a"), /unknown device token/);
 
-  assert.equal(routeOf(new HubAuth(mkdtempSync(join(tmpdir(), "auth-"))).addPairing(undefined, NOW).code), undefined, "a hub without a route: its credentials name none");
-  assert.throws(() => new HubAuth(home, "Artem!"), /a-z, 0-9 and -/);
+  assert.equal(routeOf(new HubAuth(mkdtempSync(join(tmpdir(), "auth-")), untold).addPairing(undefined, NOW).code), undefined, "a hub without a route: its credentials name none");
+  assert.throws(() => new HubAuth(home, untold, "Artem!"), /a-z, 0-9 and -/);
 });
 
 test("listen addresses; off loopback only behind a proxy", () => {

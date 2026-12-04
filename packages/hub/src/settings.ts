@@ -1,46 +1,38 @@
 // The hub's own settings (its log, the retention of its files, its network access), in
-// ~/.harness/hub/settings.json, apart from the agents' (~/.harness/agent/settings.json, which agents
-// write themselves). A client's interface settings are its own store's, never the hub's.
+// ~/.harness/hub/settings.json (a document: protocol/documents), apart from the agents'
+// (~/.harness/agent/settings.json, which agents write themselves). A client's interface settings are
+// its own store's, never the hub's.
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import type { DocumentProblem } from "#protocol/documents/document.ts";
+import { HUB_SETTINGS } from "#protocol/documents/kinds.ts";
 import { layoutOf } from "#protocol/layout.ts";
+import { DocumentFile } from "#store/document-file.ts";
 
 export type Settings = Record<string, unknown>;
 
 export class SettingsStore {
-  private readonly path: string;
+  private readonly file: DocumentFile<typeof HUB_SETTINGS.schema>;
   private readonly listeners = new Set<(settings: Settings) => void>();
 
-  constructor(dataDir: string) {
-    this.path = layoutOf(dataDir).hubSettings;
+  constructor(dataDir: string, report: (problem: DocumentProblem) => void) {
+    this.file = new DocumentFile(HUB_SETTINGS, layoutOf(dataDir).hubSettings, { report });
   }
 
   read(): Settings {
-    try {
-      const data = JSON.parse(readFileSync(this.path, "utf8")) as unknown;
-      return typeof data === "object" && data !== null && !Array.isArray(data) ? (data as Settings) : {};
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        return {};
-      } else {
-        throw new Error(`${this.path}: ${error instanceof Error ? error.message : String(error)}`);
-      }
-    }
+    return this.file.read();
   }
 
-  /** Sets one key (dotted keys are flat: "ui.theme"), replacing the file atomically. */
+  /** Sets one key (dotted keys are flat: "ui.theme"); undefined removes it. */
   set(key: string, value: unknown): Settings {
-    const next = { ...this.read(), [key]: value };
-    if (value === undefined) {
-      delete next[key];
-    } else {
-      // set above
-    }
-    mkdirSync(dirname(this.path), { recursive: true });
-    const temp = `${this.path}.${process.pid}.tmp`;
-    writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`);
-    renameSync(temp, this.path);
+    const next = this.file.update((current) => {
+      const changed = { ...current, [key]: value };
+      if (value === undefined) {
+        delete changed[key];
+      } else {
+        // set above
+      }
+      return changed;
+    });
     for (const listener of this.listeners) {
       listener(next);
     }

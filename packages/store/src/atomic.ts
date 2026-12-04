@@ -3,7 +3,7 @@
 // directory is synced so the rename itself is kept. A reader sees the file before or after, never
 // half of it. Every file harness writes goes through here (tests/store-only.test.ts).
 
-import { closeSync, copyFileSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 
@@ -65,6 +65,33 @@ export function copyAtomic(from: string, to: string): void {
   }
   renameSync(temporary, to);
   syncDirectory(dir);
+}
+
+/** The file as it is becomes its last good copy (`<path>.bak`): a hard link (no copy), or a copy where links are refused. */
+export function keepLastGood(path: string): void {
+  const backup = `${path}.bak`;
+  if (!existsSync(path)) {
+    return; // nothing written yet
+  } else {
+    rmSync(backup, { force: true });
+    try {
+      linkSync(path, backup);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "EPERM" || code === "EXDEV" || code === "ENOTSUP") {
+        copyAtomic(path, backup);
+      } else {
+        throw error;
+      }
+    }
+  }
+}
+
+/** A broken file moved out of the way, kept for the operator: `<path>.corrupt-<time>`. */
+export function setAside(path: string): string {
+  const kept = `${path}.corrupt-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+  renameSync(path, kept);
+  return kept;
 }
 
 /** JSON as harness writes it: two spaces, a newline at the end. */

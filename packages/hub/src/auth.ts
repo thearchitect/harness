@@ -13,8 +13,10 @@
 // hashed and compared: a credential of another route never matches.
 
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { DocumentProblem } from "#protocol/documents/document.ts";
+import { DEVICES, PAIRINGS } from "#protocol/documents/kinds.ts";
+import { DocumentFile } from "#store/document-file.ts";
 import { HarnessError } from "#protocol/errors.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import type { DeviceInfo, PairingInfo } from "#protocol/hub.ts";
@@ -91,7 +93,8 @@ export function deviceName(name: string): string {
 }
 
 export class HubAuth {
-  private readonly dir: string;
+  private readonly devicesFile: DocumentFile<typeof DEVICES.schema>;
+  private readonly pairingsFile: DocumentFile<typeof PAIRINGS.schema>;
   /** The first part of every credential, behind a router. */
   private readonly route: string | undefined;
   /** Wrong codes per address, with when the first of them came. */
@@ -99,8 +102,10 @@ export class HubAuth {
   /** Wrong codes in all since the open codes were made. */
   private failuresWhileOpen = 0;
 
-  constructor(dataDir: string, route?: string) {
-    this.dir = layoutOf(dataDir).hub;
+  constructor(dataDir: string, report: (problem: DocumentProblem) => void, route?: string) {
+    const dir = layoutOf(dataDir).hub;
+    this.devicesFile = new DocumentFile(DEVICES, join(dir, "devices.json"), { report });
+    this.pairingsFile = new DocumentFile(PAIRINGS, join(dir, "pairings.json"), { report });
     this.route = route !== undefined ? routeName(route) : undefined;
   }
 
@@ -110,23 +115,15 @@ export class HubAuth {
   }
 
   private read<K extends keyof HubData>(key: K): HubData[K] {
-    try {
-      return JSON.parse(readFileSync(join(this.dir, `${key}.json`), "utf8")) as HubData[K];
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        return [] as HubData[K];
-      } else {
-        throw error;
-      }
-    }
+    return key === "devices" ? (this.devicesFile.read().devices as HubData[K]) : (this.pairingsFile.read().pairings as HubData[K]);
   }
 
   private write<K extends keyof HubData>(key: K, value: HubData[K]): void {
-    mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    const path = join(this.dir, `${key}.json`);
-    const temp = `${path}.${process.pid}.tmp`;
-    writeFileSync(temp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-    renameSync(temp, path);
+    if (key === "devices") {
+      this.devicesFile.write({ devices: value as HubData["devices"] });
+    } else {
+      this.pairingsFile.write({ pairings: value as HubData["pairings"] });
+    }
   }
 
   devices(): DeviceInfo[] {
