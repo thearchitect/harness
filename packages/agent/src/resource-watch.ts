@@ -88,10 +88,10 @@ export class ResourceWatch {
       if (existsSync(dir)) {
         try {
           this.watchers.push(
-            watch(dir, (_event, name) => {
-              // a system may not name the file (macOS coalesces): every watched file of the directory is read again
-              const touched = name !== null ? paths.filter((path) => basename(path) === name) : paths;
-              this.check(touched.length > 0 ? touched : name === null ? paths : []);
+            watch(dir, () => {
+              // a system names either file of a rename (the temporary one written, or the one replaced) or none
+              // (macOS coalesces): every event reads the directory's watched files again, by their content
+              this.check(paths);
             }),
           );
         } catch {
