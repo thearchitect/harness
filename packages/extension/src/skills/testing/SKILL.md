@@ -64,6 +64,19 @@ Every part of the system is of one of these types, by what it is and who depends
 - A timeout in a test is only a guard against hanging: reaching it is a failure, never the expected path, and no verdict depends on its value.
 - Every other source of nondeterminism is pinned the same way: seeded randomness, no reliance on map iteration or scheduling order, no state shared between tests.
 
+### Races Are Found by Reading
+
+A test that fails sometimes most often shows a race in the code under test, not in the test. Reruns do not find races and do not prove them gone: a run under another load meets another order. The race is found by reading the code along the order of its events, against these rules for the code itself:
+
+- Completion is told once everything it promises holds: a done event, a resolved promise, an exit fires after the state the next step reads (a log closed, a checkpoint recorded, a record written), never before it.
+- Subscribe before starting: every listener is attached before the work whose events it follows can emit; events that may come earlier are kept for the first listener.
+- One fact, one source: whether something runs, ended or is ready is decided in one place; a snapshot and a stream that tell the same fact at different moments are joined into one state, not read side by side.
+- After an `await`, the state is read again: what another actor may change in between (the active item, a flag, a list) is not trusted from before the await, and what the operator does meanwhile acts on the state as it is then.
+- Input acts on the current state, not on the last frame drawn: a key handler reads the model and the field as the previous keys left them.
+- Only the platform's guarantees are relied on: a file watcher may name either file of a rename or none, a timer may fire late, events of two sources come in any order.
+
+A race's fix comes with a test that sets the order of events explicitly — a scripted process, a fake child, held frames, a manual clock — and fails without the fix; reruns are a later check, never the proof.
+
 ### Test Instrumentation
 
 The test harness:
