@@ -1,12 +1,12 @@
 // Where the app connects on web: the server that served it — a hub (its /ws endpoint; a paired
 // browser's token is an HttpOnly cookie the browser sends by itself and this page never sees) or
-// `harness web-app` on this machine (a one-time token in the address's fragment). A pairing link
+// `harness app` on this machine (a one-time token in the address's fragment). A pairing link
 // (`#pair=<code>`, the hub's QR code) carries a one-time code, exchanged at the hub (POST /pair)
 // for this browser's cookie; the code leaves the address at once.
 
 import { pairingBody, redeemPairing } from "./pairing.ts";
 
-/** `token`: a window token of `harness web-app`; a hub's page has none (its cookie stands for it). */
+/** `token`: a window token of `harness app`; a hub's page has none (its cookie stands for it). */
 export type Endpoint = { url: string; token?: string; local: boolean };
 
 /** What the address brought: an endpoint to connect to, or a pairing link to pair with first. */

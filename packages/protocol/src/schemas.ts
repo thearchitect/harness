@@ -135,7 +135,7 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
   settings_get: Obj({}, "The hub's own settings (log.level, log.retentionDays, attachments.retentionDays). → { settings }"),
   client_state_get: Obj(
     { file: Type.Union([Type.Literal("settings"), Type.Literal("window"), Type.Literal("remotes")], { description: "A file of the client's store" }) },
-    "A file of the store of the web client on this connection, which the hub serves (one store per paired device; `local` for this machine's web-app window). → { value, revision }",
+    "A file of the store of the web client on this connection, which the hub serves (one store per paired device; `local` for this machine's `harness app` window). → { value, revision }",
   ),
   client_state_set: Obj(
     {

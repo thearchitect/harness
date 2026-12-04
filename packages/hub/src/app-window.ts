@@ -1,4 +1,4 @@
-// `harness web-app`'s server (plan 10.6): the app's web build and its /ws endpoint on
+// `harness app`'s server (plan 10.6): the app's web build and its /ws endpoint on
 // 127.0.0.1, for one window on this machine. The page proves itself with the token in its address's
 // fragment (never sent in a request line); each of its connections is relayed to this user's hub —
 // the hub running under its socket, or one inside this process — as a local client.
@@ -10,7 +10,7 @@ import { decodeRecord, encodeRecord } from "#protocol/framing.ts";
 import type { ClientFrame, HubFrame, Transport } from "#protocol/hub.ts";
 import { serveStatic } from "./endpoints/static.ts";
 
-export type WebApp = { url: string; server: Server; close(): void };
+export type AppWindow = { url: string; server: Server; close(): void };
 
 function sameToken(given: unknown, token: string): boolean {
   if (typeof given !== "string" || given.length !== token.length) {
@@ -20,7 +20,7 @@ function sameToken(given: unknown, token: string): boolean {
   }
 }
 
-export async function startWebApp(options: { staticDir: string; open: () => Promise<Transport> }): Promise<WebApp> {
+export async function startAppWindow(options: { staticDir: string; open: () => Promise<Transport> }): Promise<AppWindow> {
   const token = randomBytes(24).toString("base64url");
   const server = createServer(serveStatic(options.staticDir));
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 });

@@ -18,7 +18,7 @@ import type { InteractionRequest } from "#protocol/interactions.ts";
 import { SideStrip, type StripActions } from "#tui/columns.ts";
 import { getTheme } from "#tui/pi-internals.ts";
 import { appWebDir } from "#hub/endpoints/static.ts";
-import { startWebApp } from "#hub/webapp.ts";
+import { startAppWindow } from "#hub/app-window.ts";
 import { bundledBrowser, gridHtml, screenshot } from "../capture/rasterize.ts";
 import { VirtualTerminal } from "../drivers/terminal.ts";
 import { INTERACTIONS, ITEMS, HUBS, TABS } from "../fixtures/fixtures.ts";
@@ -106,7 +106,7 @@ async function draw(exhibit: Exhibit): Promise<VirtualTerminal> {
 export type GalleryResult = { dir: string; index: string; exhibits: string[]; changed?: string[]; web: boolean };
 
 /**
- * The app's side: its gallery route on `harness web-app`'s server, one page per fixture, the exhibit's
+ * The app's side: its gallery route on `harness app`'s server, one page per fixture, the exhibit's
  * element captured. Undefined when this machine has no web build or browser (the TUI side still runs).
  */
 async function webGallery(): Promise<{ shoot(name: string): Promise<Buffer>; close(): Promise<void> } | undefined> {
@@ -115,7 +115,7 @@ async function webGallery(): Promise<{ shoot(name: string): Promise<Buffer>; clo
   if (staticDir === undefined || executablePath === undefined) {
     return undefined;
   } else {
-    const app = await startWebApp({ staticDir, open: () => Promise.reject(new Error("the gallery connects to no node")) });
+    const app = await startAppWindow({ staticDir, open: () => Promise.reject(new Error("the gallery connects to no node")) });
     const origin = new URL(app.url).origin;
     const { chromium } = await import("playwright-core");
     const browser = await chromium.launch({ executablePath, args: ["--no-sandbox", "--font-render-hinting=none", "--force-color-profile=srgb"] });

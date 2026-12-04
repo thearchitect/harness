@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { createConnection } from "node:net";
 import { hostname } from "node:os";
 import { appWebDir } from "#hub/endpoints/static.ts";
-import { startWebApp } from "#hub/webapp.ts";
+import { startAppWindow } from "#hub/app-window.ts";
 import type { Transport } from "#protocol/hub.ts";
 import { parseArgs } from "node:util";
 import { sessionDirectory } from "./args.ts";
@@ -203,26 +203,26 @@ function refuse(problem: string): never {
 }
 
 /**
- * `harness web-app`: the app's web build in a window of the bundled browser (an app window: no tabs,
+ * `harness app`: the app's web build in a window of the bundled browser (an app window: no tabs,
  * no address bar), served on 127.0.0.1 with a token only this window has, connected to this user's
  * hub. Closing the window ends it; a hub inside this process stops its agents with it.
  */
-async function runWebApp(): Promise<void> {
+async function runApp(): Promise<void> {
   const home = harnessHome();
   await openHome(home);
   process.env[AGENT_DIR_ENV] = layoutOf(home).agent;
   const staticDir = appWebDir();
   const browser = process.env.HARNESS_BROWSER ?? manifestBin("browser");
   if (staticDir === undefined) {
-    process.stderr.write("harness web-app: this bundle has no web build of the app (share/harness/app-web)\n");
+    process.stderr.write("harness app: this bundle has no web build of the app (share/harness/app-web)\n");
     process.exit(1);
   } else if (browser === undefined) {
-    process.stderr.write("harness web-app: no browser (the bundle's, or HARNESS_BROWSER)\n");
+    process.stderr.write("harness app: no browser (the bundle's, or HARNESS_BROWSER)\n");
     process.exit(1);
   } else {
     const local = new LocalHub({ home, name: DEFAULT_HUB, harnessVersion: harnessVersion(), hub: hubAccount() });
     // the hub this window would use: another version's is refused before the window opens
-    const probe = await HubConnection.open(await local.transport(), "web-app", undefined, []);
+    const probe = await HubConnection.open(await local.transport(), "app", undefined, []);
     const problem = probe.welcome !== undefined ? versionProblem(harnessVersion(), probe.welcome) : undefined;
     probe.close();
     if (problem !== undefined) {
@@ -230,8 +230,8 @@ async function runWebApp(): Promise<void> {
     } else {
       // this version's hub
     }
-    const app = await startWebApp({ staticDir, open: () => local.transport() });
-    const profile = mkdtempSync(join(tmpdir(), "harness-web-app-"));
+    const app = await startAppWindow({ staticDir, open: () => local.transport() });
+    const profile = mkdtempSync(join(tmpdir(), "harness-app-"));
     const window = spawn(browser, [`--app=${app.url}`, `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--class=harness", "--window-size=1400,900"], { stdio: "ignore" });
     const end = async (code: number): Promise<void> => {
       app.close();
@@ -241,7 +241,7 @@ async function runWebApp(): Promise<void> {
     };
     window.on("exit", () => void end(0));
     window.on("error", (error) => {
-      process.stderr.write(`harness web-app: ${error.message}\n`);
+      process.stderr.write(`harness app: ${error.message}\n`);
       void end(1);
     });
     process.on("SIGTERM", () => window.kill());
@@ -400,8 +400,8 @@ async function main(): Promise<void> {
       await openHome(harnessHome());
       await remoteAdmin(harnessHome(), rest);
       break;
-    case "web-app":
-      await runWebApp();
+    case "app":
+      await runApp();
       break;
     case "logs":
       await openHome(harnessHome());
@@ -435,7 +435,7 @@ async function main(): Promise<void> {
           "harness hub router --config F               a machine's one address in front of its users' hubs",
           "harness connect <ssh://user@host | link>    another machine's hub, over SSH or by a pairing link",
           "harness remote list|remove <name>           other machines' hubs this client connects to",
-          "harness web-app                             the app in a window, on this user's hub",
+          "harness app                                 the app in a window, on this user's hub",
           "harness keys [--list|--check [--wait s] [--skip k,…] [--out f]] [--json]  what harness receives from this terminal, key by key; --list: the keys it expects; --check: each asked for in turn, what came told",
           "harness doctor [--project dir] [--fix] [--all] [--json]  the state of what harness keeps: its files by format, broken ones set aside, sessions, left-over locks; --fix restores last good copies",
           "harness claude-bridge mcp                   run by Claude Code for harness (claude-code models)",

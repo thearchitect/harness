@@ -1,5 +1,5 @@
 // The app's web build over HTTP: files of its directory, and index.html for any other path (the app
-// reads its own address). Hubs and `harness web-app` serve it.
+// reads its own address). Hubs and `harness app` serve it.
 
 import { createReadStream, existsSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";

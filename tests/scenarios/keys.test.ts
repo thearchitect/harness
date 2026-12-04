@@ -107,7 +107,7 @@ export const scenario = defineScenario({
         if (unavailable !== undefined) {
           return; // no browser outside the bundle
         } else {
-          // this machine's web-app window: the hub keeps its store as `local`
+          // this machine's `harness app` window: the hub keeps its store as `local`
           const hub = await stand.connect();
           const { revision } = await hub.request("client_state_get", { file: "settings" });
           await hub.request("client_state_set", { file: "settings", value: { "keys.tabs.new": "t" }, ifRevision: revision });

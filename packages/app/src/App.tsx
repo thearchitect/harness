@@ -1,4 +1,4 @@
-// The app: pairs with a hub (or takes the local token of `harness web-app`), connects, and draws the
+// The app: pairs with a hub (or takes the local token of `harness app`), connects, and draws the
 // workbench — the same model, zones and actions as the TUI — in the user's theme and fonts.
 
 import * as Clipboard from "expo-clipboard";

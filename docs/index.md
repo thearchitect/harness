@@ -23,7 +23,7 @@ commands), harness's documents say what holds here.
 | Talk to an agent (records, snapshot and stream) | [protocol/hap.md](protocol/hap.md), [reference](protocol/reference/hap.md) |
 | Talk to a hub | [protocol/hub.md](protocol/hub.md), [reference](protocol/reference/hub.md) |
 | Run a hub, pair devices | [operations/hub.md](operations/hub.md) |
-| Open the app (`harness web-app`, a hub's address), its settings | [operations/app.md](operations/app.md) |
+| Open the app (`harness app`, a hub's address), its settings | [operations/app.md](operations/app.md) |
 | NixOS | [operations/nixos.md](operations/nixos.md) |
 | Fly.io | [operations/fly.md](operations/fly.md) |
 | Settings and files in `~/.harness` | [operations/settings.md](operations/settings.md) |

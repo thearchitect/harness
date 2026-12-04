@@ -54,7 +54,7 @@ export const PROFILES: Profile[] = [
     elsewhere: {},
   },
   {
-    name: "the app's window (harness web-app)",
+    name: "the app's window (harness app)",
     lost: (key) => ["ctrl+n", "ctrl+t"].includes(key),
     elsewhere: {},
   },

@@ -26,7 +26,7 @@ it was used or expired.
 
 ## The hub inside a window
 
-The first window of a user (`harness`, `harness web-app`) that finds no hub holds one: the hub
+The first window of a user (`harness`, `harness app`) that finds no hub holds one: the hub
 runs inside that window's process and listens on `~/.harness/run/hub.sock` for the user's
 other windows. Agents live as long as their hub: quitting the holding window stops its agents and
 their background tasks, so `Ctrl+Q` there asks first while agents work or other windows use it.

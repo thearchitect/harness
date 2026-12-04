@@ -1,6 +1,6 @@
 // The stores of the web clients this hub serves (`hub/clients/<client>/<file>.json`): a web client
 // keeps its interface settings, its window's view and its other hubs at the hub that served it, one
-// store per paired device (`local` for this machine's `harness web-app` window). Only the client on
+// store per paired device (`local` for this machine's `harness app` window). Only the client on
 // the connection reaches its own; revoking a device removes its store. Each file is the client's
 // document (it decodes it: protocol/documents); the hub keeps it whole, with its last good copy.
 
@@ -12,7 +12,7 @@ import { layoutOf } from "#protocol/layout.ts";
 import { settingRevision } from "#protocol/settings.ts";
 import { JsonFile } from "#store/json-file.ts";
 
-/** The store of a connection without a paired device: this machine's web-app window. */
+/** The store of a connection without a paired device: this machine's `harness app` window. */
 export const LOCAL_CLIENT = "local";
 
 export class ClientStates {

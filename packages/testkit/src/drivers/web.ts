@@ -1,4 +1,4 @@
-// The app's web build as a test client: `harness web-app`'s server on the stand's hub, the bundle's
+// The app's web build as a test client: `harness app`'s server on the stand's hub, the bundle's
 // browser driven by Playwright. Verdicts read what a user's assistive technology reads — roles and
 // accessible names (ARIA) — and the screen state the page publishes; screenshots are for looking.
 
@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import type { Transport } from "#protocol/hub.ts";
-import { startWebApp, type WebApp } from "#hub/webapp.ts";
+import { startAppWindow, type AppWindow } from "#hub/app-window.ts";
 import { appWebDir } from "#hub/endpoints/static.ts";
 import { bundledBrowser } from "../capture/rasterize.ts";
 
@@ -31,9 +31,9 @@ export class WebDriver {
   readonly page: Page;
   private readonly browser: Browser;
   /** The web server this driver started (a stand's); undefined when a hub serves the app (the product). */
-  private readonly app: WebApp | undefined;
+  private readonly app: AppWindow | undefined;
 
-  private constructor(browser: Browser, page: Page, app: WebApp | undefined) {
+  private constructor(browser: Browser, page: Page, app: AppWindow | undefined) {
     this.browser = browser;
     this.page = page;
     this.app = app;
@@ -50,7 +50,7 @@ export class WebDriver {
     if (staticDir === undefined) {
       throw new Error(`the web driver needs ${WebDriver.available()}`);
     } else {
-      const app = await startWebApp({ staticDir, open });
+      const app = await startAppWindow({ staticDir, open });
       try {
         return await WebDriver.launch(app.url, app, options);
       } catch (error) {
@@ -65,7 +65,7 @@ export class WebDriver {
     return WebDriver.launch(url, undefined, options);
   }
 
-  private static async launch(url: string, app: WebApp | undefined, options: WebDriverOptions): Promise<WebDriver> {
+  private static async launch(url: string, app: AppWindow | undefined, options: WebDriverOptions): Promise<WebDriver> {
     const executablePath = bundledBrowser();
     if (executablePath === undefined) {
       throw new Error(`the web driver needs ${WebDriver.available()}`);

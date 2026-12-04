@@ -138,7 +138,7 @@ Deliberately postponed:
   Service Extension and the Android FCM data-message handler decrypt; the relay, Apple and Google
   see only ciphertext.
 - Native desktop on React Native (Linux, macOS, Windows) once the desktop platforms of RN mature;
-  until then the desktop runs the web build in a native window (`harness web-app`).
+  until then the desktop runs the web build in a native window (`harness app`).
 
 Waiting on upstream:
 

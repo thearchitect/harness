@@ -10,7 +10,7 @@ builds are not published yet.
 
 ## Opening it
 
-- **On this machine**: `harness web-app` opens the app in a window of the bundled browser, on
+- **On this machine**: `harness app` opens the app in a window of the bundled browser, on
   this user's hub (the running one, or one inside the process). The window's address carries a
   one-time token in its fragment; closing the window ends the command.
 - **Over the network**: a hub with network access ([hub.md](hub.md)) serves the web build on its

@@ -1,4 +1,4 @@
-// The user's hub on this machine, as a client process (a TUI, `harness web-app`) reaches it: the
+// The user's hub on this machine, as a client process (a TUI, `harness app`) reaches it: the
 // hub under its socket (a service, or another window holding it), or a hub inside this process.
 //
 // The first client finds no hub and holds one: it runs it in its own process and listens on the

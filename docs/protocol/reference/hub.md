@@ -357,7 +357,7 @@ No fields.
 
 ### `client_state_get`
 
-A file of the store of the web client on this connection, which the hub serves (one store per paired device; `local` for this machine's web-app window). → { value, revision }
+A file of the store of the web client on this connection, which the hub serves (one store per paired device; `local` for this machine's `harness app` window). → { value, revision }
 
 | Field | Type | Required | Description |
 |---|---|---|---|

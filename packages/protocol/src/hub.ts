@@ -194,7 +194,7 @@ export type HubStatus = {
 /** A directory in dirs_list: `hasChildren` when it holds directories itself (it opens with →). */
 export type DirItem = { name: string; path: string; hasChildren: boolean };
 
-/** Who runs a hub: a client process (a TUI or web-app window holds it) or a service (`harness hub`). */
+/** Who runs a hub: a client process (a TUI or `harness app` window holds it) or a service (`harness hub`). */
 export type HubHost = "client" | "service";
 
 /** A resolved theme: `appearance`, pi's color tokens and the page colors, all hex. */

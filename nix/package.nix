@@ -95,7 +95,7 @@ let
     '';
   };
 
-  # The app (Expo + React Native): its web build is served by hubs and `harness web-app`.
+  # The app (Expo + React Native): its web build is served by hubs and `harness app`.
   appBuild = callPackage ./app.nix { inherit harnessVersion nodejs; };
 
   # pi, the bundled pi packages and the npm-distributed MCP servers, from one
@@ -540,7 +540,7 @@ stdenvNoCC.mkDerivation {
     ln -s ${nodeModules}/.bin/playwright-mcp $out/bin/playwright-mcp
     ln -s ${chromeDevtoolsMcpCli}/bin/chrome-devtools-mcp $out/bin/chrome-devtools-mcp
     ln -s ${manifest} $out/share/harness/manifest.json
-    # the app's web build (hubs and `harness web-app` serve it)
+    # the app's web build (hubs and `harness app` serve it)
     ln -s ${appBuild.web} $out/share/harness/app-web
   ''
   + lib.concatMapStrings (

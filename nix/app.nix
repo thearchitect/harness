@@ -1,5 +1,5 @@
 # The app (packages/app, Expo + React Native): its own node_modules from its lockfile (Metro needs
-# them, plan A17), and the web build that hubs and `harness web-app` serve. iOS and Android builds
+# them, plan A17), and the web build that hubs and `harness app` serve. iOS and Android builds
 # come later (plan 10.7, stage 11).
 {
   lib,

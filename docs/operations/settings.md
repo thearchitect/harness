@@ -67,7 +67,7 @@ window's state, its other hubs with their credentials. One store per client:
   windows under each file's lock; one window's change reaches the others at once;
 - a phone app: files of its own documents (its hubs' tokens in the system's keychain);
 - the web client: at the hub that served its page, `hub/clients/<device>/` (`local` for this
-  machine's `harness web-app` window), through `client_state_get`/`client_state_set` — never the
+  machine's `harness app` window), through `client_state_get`/`client_state_set` — never the
   browser's storage. Revoking the device removes it, renaming it keeps it.
 
 ## Interface settings
