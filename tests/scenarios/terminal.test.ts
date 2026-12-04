@@ -5,13 +5,15 @@
 // it; when the shell exits, Enter starts another.
 
 import assert from "node:assert/strict";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { after, test } from "node:test";
 import { setKittyProtocolActive } from "@earendil-works/pi-tui";
 import { HubConnection } from "#client/connection.ts";
 import { inProcessTransport } from "#hub/endpoints/transports.ts";
 import { TuiDriver } from "#testkit/drivers/tui.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
+import { until } from "#testkit/wait.ts";
 
 const CTRL_SLASH = "\x1b[47;5u";
 const ALT_SLASH = "\x1b/";
@@ -72,11 +74,14 @@ test("the session's terminal: shown and hidden by its key, the shell runs on, Ta
   assert.equal(tui.workbench.tabs().length, tabs);
   assert.equal(tui.screen().input, "editor");
 
-  // hidden, the shell runs on
-  await tui.type("sleep 1; echo done-$((20+1))\r");
+  // hidden, the shell runs on: it waits for the test's signal (given once it is hidden) and marks its output
+  const go = join(stand.project, "terminal-go");
+  const ran = join(stand.project, "terminal-ran");
+  await tui.type(`while [ ! -e ${go} ]; do sleep 0.05; done; echo done-$((20+1)); touch ${ran}\r`);
   await tui.press(CTRL_SLASH);
   await tui.waitForText((text) => !framed(text));
-  await new Promise((resolve) => setTimeout(resolve, 1500));
+  writeFileSync(go, "");
+  await until(() => existsSync(ran), "the hidden terminal's shell ran on");
   await tui.press(ALT_SLASH.replace("\x1b/", "\x1b[47;3u"));
   await tui.waitForText((text) => framed(text) && text.includes("done-21"));
 

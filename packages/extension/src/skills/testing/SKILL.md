@@ -61,7 +61,9 @@ Every part of the system is of one of these types, by what it is and who depends
 - Time is an input. Logic that depends on time — TTLs, debounce, retries and backoff, deadlines, schedules — takes its clock as a dependency; the test injects a fake clock and advances it explicitly, so a thirty-second wait is checked instantly and identically on every run.
 - Asynchronous code exposes its completion: a returned promise or future, a done channel, a flush or drain hook. When the code under test offers no such point, add one to the code instead of guessing its timing in the test.
 - Deferred consistency is tested at the moment the system signals convergence, not after a guessed delay.
-- A timeout in a test is only a guard against hanging: reaching it is a failure, never the expected path, and no verdict depends on its value.
+- A wait is for a condition that is looked at until it holds, with a guard that fails naming what was awaited; a wait without a guard is as wrong as a fixed pause.
+- Absence is proven by an event the system emits after the point where the unwanted effect would have appeared — the answer to the very action that could cause it, a state its code sets once it decided. Neither a pause nor the answer to an unrelated request proves it: requests may be handled concurrently.
+- A timeout in a test is only a guard against hanging: reaching it is a failure, never the expected path, and no verdict depends on its value. Every test has one, set by the test runner, so a hung test fails with its name instead of holding the whole run.
 - Every other source of nondeterminism is pinned the same way: seeded randomness, no reliance on map iteration or scheduling order, no state shared between tests.
 
 ### Races Are Found by Reading
@@ -73,7 +75,8 @@ A test that fails sometimes most often shows a race in the code under test, not 
 - One fact, one source: whether something runs, ended or is ready is decided in one place; a snapshot and a stream that tell the same fact at different moments are joined into one state, not read side by side.
 - After an `await`, the state is read again: what another actor may change in between (the active item, a flag, a list) is not trusted from before the await, and what the operator does meanwhile acts on the state as it is then.
 - Input acts on the current state, not on the last frame drawn: a key handler reads the model and the field as the previous keys left them.
-- Only the platform's guarantees are relied on: a file watcher may name either file of a rename or none, a timer may fire late, events of two sources come in any order.
+- Only the platform's guarantees are relied on: a file watcher may name either file of a rename or none, and starts late — what changed before it runs is never told, so the watched state is compared once the watch runs; a timer may fire late; events of two sources come in any order.
+- Every end is told on every path: a process that dies, a stream that closed early, a peer that went away end their task with an event, never leave it running forever.
 
 A race's fix comes with a test that sets the order of events explicitly — a scripted process, a fake child, held frames, a manual clock — and fails without the fix; reruns are a later check, never the proof.
 

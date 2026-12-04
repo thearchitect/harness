@@ -14,6 +14,7 @@ import { shellLaunch, type ShellLaunch } from "../tools/shell.ts";
 import { Commands, type OpenLog } from "./command.ts";
 import type { Delivery, Journal } from "./journal.ts";
 import { TaskBook } from "./tasks.ts";
+import { gone, until } from "#testkit/wait.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "commands-test-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -177,18 +178,7 @@ describe("command tasks", () => {
     commands.stop(task.id, "model");
     await commands.wait(task.id, { timeoutMs: 10_000 });
     // the orphaned child is reaped by init a moment after the group signal
-    const alive = (): boolean => {
-      try {
-        process.kill(child, 0);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    for (let attempt = 0; attempt < 50 && alive(); attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    assert.equal(alive(), false);
+    await until(() => gone(child), `the group's child ${child} gone`);
   });
 
   test("text goes to the command's stdin as given; an ended one refuses it", async () => {

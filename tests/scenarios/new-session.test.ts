@@ -7,6 +7,7 @@ import { after, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
+import { until } from "#testkit/wait.ts";
 
 const stands: Stand[] = [];
 const clients: ClientModel[] = [];
@@ -18,13 +19,6 @@ after(async () => {
     await stand.down();
   }
 });
-
-async function until(check: () => boolean, what: string): Promise<void> {
-  for (let tries = 0; !check(); tries += 1) {
-    assert.ok(tries < 400, what);
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-}
 
 test("a new session's tab is there before its agent; a message sent at once is answered", async () => {
   const stand = await createStand();

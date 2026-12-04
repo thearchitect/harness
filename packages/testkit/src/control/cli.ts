@@ -41,7 +41,7 @@ function runTests(suite: string, name: string | undefined, shots: string | undef
     return 1;
   } else {
     const env = { ...process.env, HARNESS_TEST_RUN: run, ...(shots !== undefined ? { HARNESS_TEST_SHOTS: shots } : {}) };
-    const result = spawnSync("node", ["--test", "--test-concurrency=4", "--test-reporter=dot", ...files], { cwd: ROOT, env, stdio: "inherit" });
+    const result = spawnSync("node", ["--test", "--test-concurrency=4", "--test-timeout=300000", "--test-reporter=dot", ...files], { cwd: ROOT, env, stdio: "inherit" });
     const runDir = join(reportsRoot(), run);
     const reports = existsSync(runDir) ? readdirSync(runDir).map((scenario) => join(runDir, scenario, "report.md")).filter((path) => existsSync(path)) : [];
     for (const report of reports) {

@@ -20,6 +20,7 @@ import { Facade, type Place } from "../facade.ts";
 import { readPlan, runRefactor, writePlan, type Operation } from "../refactor.ts";
 import type { Toolchain } from "../profile.ts";
 import { Workspace } from "../workspace.ts";
+import { gone, until } from "#testkit/wait.ts";
 
 const execFileAsync = promisify(execFile);
 const noLock: LockPaths = (_paths, fn) => fn();
@@ -182,14 +183,13 @@ describe("TypeScript", { skip }, () => {
     for (const pid of before) {
       process.kill(pid, "SIGKILL");
     }
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await until(() => before.every(gone), "the killed servers gone");
     assert.ok((await env.facade.references({ file: "packages/core/src/index.ts", line: 3, name: "salute" }, true)).length > 0);
   });
 
   test("closing the workspace leaves no server running", async () => {
     await env.facade.workspace.close();
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    assert.deepEqual(await children(), []);
+    await until(async () => (await children()).length === 0, "no server left running");
   });
 });
 

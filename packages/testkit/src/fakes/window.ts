@@ -1,6 +1,6 @@
 // A client window for tests of the local hub (local.ts): it connects to the user's hub or holds
 // one, as the TUI does, and reconnects after a loss. It reports every welcome on stdout as a JSON
-// line ({ pid, host, holding }) and takes commands on stdin: `restart` (hub_restart), `quit` (closes
+// line ({ pid, host, holding }), every attempt that failed as { error }, and takes commands on stdin: `restart` (hub_restart), `quit` (closes
 // the hub it holds and exits).
 //
 //   node window.ts <home> <harness version> [election ms]
@@ -19,7 +19,12 @@ function report(line: object): void {
 }
 
 const open = async (): Promise<HubConnection> => {
-  const connection = await HubConnection.open(await local.transport(), "test-window", undefined, []);
+  // every attempt that fails is told too (a reconnect's): the test waits for it, not for time
+  const transport = await local.transport().catch((error: unknown) => {
+    report({ error: error instanceof Error ? error.message : String(error) });
+    throw error;
+  });
+  const connection = await HubConnection.open(transport, "test-window", undefined, []);
   const welcome = connection.welcome;
   if (welcome !== undefined) {
     local.observe(welcome.host);

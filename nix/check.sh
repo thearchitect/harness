@@ -38,4 +38,5 @@ if [[ $# -gt 0 ]]; then
 else
   tests=('packages/**/*.test.ts' 'tests/**/*.test.ts')
 fi
-node --test --test-concurrency=4 "${tests[@]}"
+# every test has a guard against hanging: a test that hangs fails with its name instead of holding the run
+node --test --test-concurrency=4 --test-timeout=300000 "${tests[@]}"

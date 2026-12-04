@@ -9,23 +9,12 @@ import { join } from "node:path";
 import { test } from "node:test";
 import xterm from "@xterm/headless";
 import { Terminals } from "./terminals.ts";
+import { until as untilFact } from "#testkit/wait.ts";
 
 type Event = { ev: string; session: string; data?: string; code?: number };
 
-function until(condition: () => boolean, timeoutMs = 10_000): Promise<void> {
-  const started = Date.now();
-  return new Promise((resolve, reject) => {
-    const check = (): void => {
-      if (condition()) {
-        resolve();
-      } else if (Date.now() - started > timeoutMs) {
-        reject(new Error("timed out"));
-      } else {
-        setTimeout(check, 20);
-      }
-    };
-    check();
-  });
+function until(condition: () => boolean): Promise<void> {
+  return untilFact(condition, "the terminals' output");
 }
 
 /** What a screen (with the stream after it) shows, as text. */

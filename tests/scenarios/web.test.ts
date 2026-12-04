@@ -12,6 +12,7 @@ import { test } from "node:test";
 import { WebDriver } from "#testkit/drivers/web.ts";
 import { readLogs } from "#hub/log-files.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
+import { until } from "#testkit/wait.ts";
 
 const unavailable = WebDriver.available();
 
@@ -22,8 +23,10 @@ export const scenario = defineScenario({
     {
       name: "the TUI's new session is its window's alone until its first message; then the web shows it too",
       async run({ stand, clients: { web, tui } }) {
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        assert.equal((await web.screen()).tabs.length, 0, "a session without a message stays in its window");
+        // the TUI's session has its agent: whether it joins the workspace is decided; the hub's workspace is the source
+        await until(() => tui.workbench.activeTab()?.agent !== undefined, "the TUI's new session has its agent");
+        assert.deepEqual((await tui.client.homeRequest("workspace_get", {})).tabs, [], "a session without a message stays in its window");
+        assert.equal((await web.screen()).tabs.length, 0);
         stand.script([{ text: "hello from the tui" }]);
         await tui.type("hello");
         await tui.submit();
@@ -60,10 +63,7 @@ export const scenario = defineScenario({
         await queue.waitFor();
         await queue.click();
         const field = web.page.getByRole("textbox", { name: "Message" });
-        for (let tries = 0; (await field.inputValue()) !== "take this back"; tries += 1) {
-          assert.ok(tries < 200, `the field has ${JSON.stringify(await field.inputValue())}`);
-          await web.page.waitForTimeout(25);
-        }
+        await until(async () => (await field.inputValue()) === "take this back", "the queued message back in the field");
         await queue.waitFor({ state: "detached" });
         writeFileSync(go, "");
         await web.page.getByText("waited in the web").waitFor({ timeout: 15_000 });
@@ -166,16 +166,11 @@ export const scenario = defineScenario({
         await web.page.mouse.down();
         await web.page.mouse.move(box.x + 82, box.y + 200, { steps: 4 });
         await web.page.mouse.up();
-        for (let tries = 0; ; tries += 1) {
+        // 154 by default, 80 more (the drag's earlier steps may be kept first)
+        await until(() => {
           const panes = kept()["ui.panes"] as { left?: number } | undefined;
-          // 154 by default, 80 more (the drag's earlier steps may be kept first)
-          if (panes?.left !== undefined && panes.left >= 214 && panes.left <= 254) {
-            break;
-          } else {
-            assert.ok(tries < 100, `the strip's width was not kept: ${String(panes?.left)}`);
-            await web.page.waitForTimeout(50);
-          }
-        }
+          return panes?.left !== undefined && panes.left >= 214 && panes.left <= 254;
+        }, "the strip's width kept");
       },
     },
     {
@@ -259,15 +254,8 @@ export const scenario = defineScenario({
         await web.type("hello sub");
         await web.submit();
         await web.page.getByText("in sub").waitFor({ timeout: 15_000 });
-        for (let tries = 0; ; tries += 1) {
-          const { tabs } = await tui.client.homeRequest("workspace_get", {});
-          if (tabs.some((tab) => tab.cwd === join(stand.project, "sub"))) {
-            break; // the session runs in the chosen folder, among the user's tabs
-          } else {
-            assert.ok(tries < 100, `the session in sub never joined the user's tabs: ${JSON.stringify(tabs)}`);
-            await web.page.waitForTimeout(50);
-          }
-        }
+        // the session runs in the chosen folder, among the user's tabs
+        await until(async () => (await tui.client.homeRequest("workspace_get", {})).tabs.some((tab) => tab.cwd === join(stand.project, "sub")), "the session in sub among the user's tabs");
         const titles = (await web.screen()).tabs.map((tab) => tab.title);
         const strip = web.page.getByRole("tablist", { name: "sessions" });
         const rows = strip.getByRole("button").filter({ hasNotText: "+ new" });
@@ -458,7 +446,7 @@ export const scenario = defineScenario({
     },
     {
       name: "each tab keeps its message being written; the page opened again has it and its active tab",
-      async run({ stand, clients: { web } }) {
+      async run({ stand, clients: { web, tui } }) {
         // a second tab to switch to
         stand.script([{ text: "second one" }]);
         await web.page.getByRole("button", { name: "New session" }).first().click();
@@ -486,8 +474,11 @@ export const scenario = defineScenario({
         await web.waitForScreen((screen) => screen.active === 0);
         assert.equal(await field.inputValue(), "draft of the first");
 
-        // kept within half a second; the page opened again
-        await web.page.waitForTimeout(800);
+        // kept at the hub (the drafts go there a moment after typing); the page opened again
+        await until(async () => {
+          const drafts = (await tui.client.homeRequest("workspace_get", {})).tabs.map((tab) => tab.draft?.text);
+          return drafts.includes("draft of the first") && drafts.includes("draft of the last");
+        }, "both drafts kept at the hub");
         await web.page.reload();
         await web.waitForScreen((screen) => screen.tabs.length === count && screen.active === 0);
         await web.page.waitForFunction(() => (document.querySelector('[aria-label="Message"]') as HTMLTextAreaElement | null)?.value === "draft of the first");
@@ -496,15 +487,11 @@ export const scenario = defineScenario({
     {
       name: "the app's log reaches its hub (with the device's own copy in IndexedDB)",
       async run({ stand, clients: { web } }) {
-        for (let tries = 0; ; tries += 1) {
+        // its requests and its actions
+        await until(() => {
           const records = readLogs(stand.layout.log, { sources: ["app"] });
-          if (records.some((record) => record.event === "res" && typeof record.req === "string") && records.some((record) => record.event === "action")) {
-            break; // its requests and its actions
-          } else {
-            assert.ok(tries < 100, `the app's log did not reach the hub: ${records.length} records`);
-            await web.page.waitForTimeout(100);
-          }
-        }
+          return records.some((record) => record.event === "res" && typeof record.req === "string") && records.some((record) => record.event === "action");
+        }, "the app's log at the hub");
         const kept = await web.page.evaluate(
           () =>
             new Promise<number>((resolve) => {

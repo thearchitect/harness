@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import type { TuiDriver } from "#testkit/drivers/tui.ts";
 import { WebDriver } from "#testkit/drivers/web.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
+import { until } from "#testkit/wait.ts";
 
 const unavailable = WebDriver.available();
 
@@ -32,16 +33,22 @@ const CASES: Case[] = [
 
 /** Waits until the hub keeps `text` as the session's draft (drafts go to the hub a moment after typing). */
 async function hubDraft(tui: TuiDriver, sessionId: string, text: string): Promise<void> {
-  for (let tries = 0; ; tries += 1) {
+  await until(async () => {
     const { tabs } = await tui.client.homeRequest("workspace_get", {});
-    const draft = tabs.find((tab) => tab.sessionId === sessionId)?.draft?.text;
-    if (draft === text) {
-      return;
-    } else {
-      assert.ok(tries < 200, `the hub's draft of ${sessionId}: ${JSON.stringify(draft)}`);
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-  }
+    return tabs.find((tab) => tab.sessionId === sessionId)?.draft?.text === text;
+  }, `the hub's draft of ${sessionId} is ${JSON.stringify(text)}`);
+}
+
+/** The completion's asks answered, and what they offer drawn: a TUI's frame. */
+async function completedTui(tui: TuiDriver): Promise<void> {
+  await until(() => tui.workbench.completionsAnswered(), "the completion's answers");
+  await tui.settle();
+}
+
+/** The completion's asks answered, and what they offer drawn: the page's next two frames. */
+async function completedWeb(web: WebDriver): Promise<void> {
+  await until(async () => (await web.screen()).completionsAnswered, "the completion's answers");
+  await web.page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
 const TUI_KEYS: Record<string, string> = {
@@ -64,15 +71,13 @@ async function inTui(tui: TuiDriver, steps: Step[]): Promise<void> {
     } else if ("type" in step) {
       await tui.type(step.type);
       // a completion it opens comes from the hub
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      await tui.settle();
+      await completedTui(tui);
     } else if ("paste" in step) {
       await tui.press(`\x1b[200~${step.paste}\x1b[201~`);
     } else {
       await tui.press(TUI_KEYS[step.key] ?? "");
       // completion answers asynchronously (the hub's files)
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      await tui.settle();
+      await completedTui(tui);
     }
   }
 }
@@ -85,7 +90,7 @@ async function inWeb(web: WebDriver, steps: Step[]): Promise<void> {
       await web.key("ctrl+enter");
     } else if ("type" in step) {
       await web.keys(step.type);
-      await web.page.waitForTimeout(200);
+      await completedWeb(web);
     } else if ("paste" in step) {
       await field.evaluate((node, text) => {
         const data = new DataTransfer();
@@ -94,7 +99,7 @@ async function inWeb(web: WebDriver, steps: Step[]): Promise<void> {
       }, step.paste);
     } else {
       await web.key(step.key);
-      await web.page.waitForTimeout(150);
+      await completedWeb(web);
     }
   }
 }

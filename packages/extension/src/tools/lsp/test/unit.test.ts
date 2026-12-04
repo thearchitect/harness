@@ -4,7 +4,7 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
@@ -123,8 +123,10 @@ describe("planEdit / commitChanges", () => {
       const a = join(dir, "a.ts");
       await writeFile(a, "one\n");
       const basis = await stampFiles([a]);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      await writeFile(a, "one!\n");
+      // changed: its time set a second on, whatever the filesystem's resolution (the same size, the content changed)
+      await writeFile(a, "two\n");
+      const later = new Date(Number(basis.get(a)?.mtimeNs ?? 0n) / 1e6 + 1000);
+      await utimes(a, later, later);
       await assert.rejects(planEdit({ changes: { [pathToFileURL(a).href]: [] } }, basis), /changed after the language server computed the edit/);
     } finally {
       await rm(dir, { recursive: true, force: true });

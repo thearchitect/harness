@@ -31,7 +31,7 @@ export class LoginCallback {
   private readonly isLocal: (node: string | undefined) => boolean;
   private readonly answer: (interactionId: string, answer: LoginAnswer) => Promise<void>;
   private readonly notify: (message: string) => void;
-  private server: { port: number; server: Server } | undefined;
+  private server: { port: number; server: Server; listening: Promise<void> } | undefined;
   /** The step whose field takes the address (the latest one with a line to enter). */
   private target: LoginRequest | undefined;
 
@@ -66,14 +66,24 @@ export class LoginCallback {
             this.notify("the browser came back before the login asked for it: paste the address it ended on");
           }
         });
-        server.on("error", () => {
-          this.notify(`port ${callback.port} is busy on this machine: paste the address the browser ends on`);
-          this.server = undefined;
+        // listening, or not able to: either way the callback's state is known (ready())
+        const listening = new Promise<void>((resolve) => {
+          server.once("listening", () => resolve());
+          server.on("error", () => {
+            this.notify(`port ${callback.port} is busy on this machine: paste the address the browser ends on`);
+            this.server = undefined;
+            resolve();
+          });
         });
         server.listen(callback.port, callback.host === "localhost" ? "127.0.0.1" : callback.host);
-        this.server = { port: callback.port, server };
+        this.server = { port: callback.port, server, listening };
       }
     }
+  }
+
+  /** Resolves once the callback followed last listens (or found its port busy); at once when none is followed. */
+  ready(): Promise<void> {
+    return this.server?.listening ?? Promise.resolve();
   }
 
   stop(): void {

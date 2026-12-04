@@ -33,6 +33,11 @@ export class ManualClock implements Clock {
     this.timers = this.timers.filter((timer) => timer.id !== handle);
   }
 
+  /** Whether a timer is set to fire at `due`: a test waits for code that sets its next timer after async work. */
+  scheduled(due: number): boolean {
+    return this.timers.some((timer) => timer.due === due);
+  }
+
   advance(ms: number): void {
     const target = this.current + ms;
     for (;;) {

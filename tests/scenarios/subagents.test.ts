@@ -17,6 +17,7 @@ import type { AgentInfo } from "#protocol/hub.ts";
 import { STATUS_ENTRY } from "#protocol/tasks.ts";
 import type { RawDriver } from "#testkit/drivers/raw.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
+import { untilValue } from "#testkit/wait.ts";
 
 function until(model: AgentModel, condition: () => boolean): Promise<void> {
   return new Promise((resolve) => {
@@ -51,17 +52,7 @@ async function session(raw: RawDriver, cwd: string, sessionFile?: string): Promi
 
 /** The agent's subagent that waits for the operator. */
 function askingChild(raw: RawDriver, parent: string): Promise<AgentInfo> {
-  return new Promise((resolve) => {
-    const check = (): void => {
-      const child = [...raw.client.agents.values()].find((agent) => agent.parent === parent && agent.summary.waiting > 0);
-      if (child !== undefined) {
-        resolve(child);
-      } else {
-        setTimeout(check, 20);
-      }
-    };
-    check();
-  });
+  return untilValue(() => [...raw.client.agents.values()].find((agent) => agent.parent === parent && agent.summary.waiting > 0), `a subagent of ${parent} waiting for the operator`);
 }
 
 const subagent = (name: string, prompt: string, more: Record<string, unknown> = {}) => ({ name: "task_start", args: { subagent: { name, prompt, mode: "build" }, wait: { timeout_s: 600 }, ...more } });

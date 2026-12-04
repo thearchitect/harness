@@ -1085,17 +1085,37 @@ export class Workbench {
    * and paths from its hub (in the session's directory), whatever machine this client is on.
    */
   completionSource(): CompletionSource {
-    return {
-      commands: () => this.commands(),
-      files: async (prefix) => {
-        const tab = this.activeTab();
-        if (tab?.agent === undefined) {
-          return []; // no session to complete in
-        } else {
-          return (await this.client.connection(tab.hub).call<{ items: string[] }>(tab.agent.id, { type: "harness_complete", kind: "file", prefix }).catch(() => ({ items: [] }))).items;
-        }
-      },
+    // each ask counted while it is answered: the completion's own completion point (tests wait for it)
+    const counted = async <T>(asked: Promise<T>): Promise<T> => {
+      this.completionsAsked += 1;
+      try {
+        return await asked;
+      } finally {
+        this.completionsAsked -= 1;
+      }
     };
+    return {
+      commands: () => counted(this.commands()),
+      files: (prefix) =>
+        counted(
+          (async () => {
+            const tab = this.activeTab();
+            if (tab?.agent === undefined) {
+              return []; // no session to complete in
+            } else {
+              return (await this.client.connection(tab.hub).call<{ items: string[] }>(tab.agent.id, { type: "harness_complete", kind: "file", prefix }).catch(() => ({ items: [] }))).items;
+            }
+          })(),
+        ),
+    };
+  }
+
+  /** The completion's asks not answered yet (the session's commands, its hub's paths). */
+  private completionsAsked = 0;
+
+  /** Whether every ask of the chat's completion has its answer: what it offers is known (its UI draws it next). */
+  completionsAnswered(): boolean {
+    return this.completionsAsked === 0;
   }
 
   /** Puts text into the editor of every UI drawing this workbench. */

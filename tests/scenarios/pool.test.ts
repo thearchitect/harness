@@ -7,6 +7,7 @@ import { after, test } from "node:test";
 import { ManualClock } from "#protocol/clock.ts";
 import { IDLE_UNLOAD_MS } from "#hub/hub.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
+import { until } from "#testkit/wait.ts";
 
 const stands: Stand[] = [];
 after(async () => {
@@ -16,19 +17,12 @@ after(async () => {
 });
 
 function agentsGone(stand: Stand, count: number): Promise<void> {
-  return new Promise((resolve) => {
-    const check = async (): Promise<void> => {
-      const client = await stand.connect();
-      const { agents } = await client.request("agents_list", {});
-      client.close();
-      if (agents.length === count) {
-        resolve();
-      } else {
-        setTimeout(() => void check(), 50);
-      }
-    };
-    void check();
-  });
+  return until(async () => {
+    const client = await stand.connect();
+    const { agents } = await client.request("agents_list", {});
+    client.close();
+    return agents.length === count;
+  }, `${count} agents left on the hub`);
 }
 
 test("idle agents are unloaded; followed ones stay", { timeout: 60_000 }, async () => {
@@ -40,10 +34,10 @@ test("idle agents are unloaded; followed ones stay", { timeout: 60_000 }, async 
   const followed = (await client.request("agent_start", { cwd: stand.project })).agent;
   await client.request("agent_attach", { agent: followed.id, level: "full" });
 
-  // the checks run every minute: step past the idle time one check at a time
+  // the checks run every minute: step past the idle time one check at a time, each one done (its next set) before the next minute
   for (let passed = 0; passed <= IDLE_UNLOAD_MS + 120_000; passed += 60_000) {
     clock.advance(60_000);
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await until(() => clock.scheduled(clock.now() + 60_000), "the idle check done and the next one set");
   }
   await agentsGone(stand, 1);
   const { agents } = await client.request("agents_list", {});

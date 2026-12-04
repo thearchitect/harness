@@ -56,7 +56,7 @@ test("a remote hub's login: the browser's address reaches the step's field; a lo
 
   callback.follow(step(port, false), "far");
   callback.follow(step(port, true), "far");
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await callback.ready();
   const response = await fetch(`http://127.0.0.1:${port}/callback?code=abc&state=s`);
   assert.match(await response.text(), /Signed in/);
   assert.deepEqual(answers, [{ id: "l2", answer: { value: `http://127.0.0.1:${port}/callback?code=abc&state=s` } }]);

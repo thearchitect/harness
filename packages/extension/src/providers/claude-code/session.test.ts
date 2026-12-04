@@ -15,6 +15,7 @@ import { ANTHROPIC_MODELS } from "@earendil-works/pi-ai/providers/anthropic.mode
 import type { Api, AssistantMessage, Message, Model, TranscriptContext } from "@earendil-works/pi-ai";
 import { ManualClock } from "#protocol/clock.ts";
 import { createStandHome } from "#testkit/stand/stand.ts";
+import { gone, until } from "#testkit/wait.ts";
 import type { Interactions } from "../../host.ts";
 import { CLAUDE_CODE_API, CLAUDE_CODE_PROVIDER } from "./provider.ts";
 import { ClaudeCodeSession, IDLE_STOP_MS } from "./session.ts";
@@ -32,15 +33,8 @@ function context(messages: Message[]): TranscriptContext {
 }
 
 /** Resolves when the process has exited. */
-async function gone(pid: number): Promise<void> {
-  for (;;) {
-    try {
-      process.kill(pid, 0);
-    } catch {
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
+function exited(pid: number): Promise<void> {
+  return until(() => gone(pid), `process ${pid} exits`);
 }
 
 test("idle, Claude's process stops; the next request resumes its session as it was", async () => {
@@ -59,7 +53,7 @@ test("idle, Claude's process stops; the next request resumes its session as it w
     clock.advance(IDLE_STOP_MS - 1);
     assert.doesNotThrow(() => process.kill(start.pid, 0), "not yet idle long enough");
     clock.advance(1);
-    await gone(start.pid);
+    await exited(start.pid);
 
     const two: Message = { role: "user", content: "two", timestamp: 3 };
     const second = await session.stream(model, context([one, first as AssistantMessage, two]), undefined).result();

@@ -11,6 +11,7 @@ import { inProcessTransport } from "#hub/endpoints/transports.ts";
 import { readLogs } from "#hub/log-files.ts";
 import { TuiDriver } from "#testkit/drivers/tui.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
+import { until } from "#testkit/wait.ts";
 
 const stands: Stand[] = [];
 const drivers: TuiDriver[] = [];
@@ -35,11 +36,8 @@ test("one request id from the TUI through the hub to the agent; the answer in th
   await tui.flushLog();
 
   const root = stand.layout.log;
-  let records = readLogs(root);
-  for (let tries = 0; !records.some((record) => record.source === "agent" && record.event === "answer") && tries < 100; tries += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    records = readLogs(root);
-  }
+  await until(() => readLogs(root).some((record) => record.source === "agent" && record.event === "answer"), "the agent's answer in the log");
+  const records = readLogs(root);
   const sent = records.find((record) => record.source === "tui" && record.event === "res" && record.op === "harness_prompt");
   assert.ok(sent !== undefined, `the TUI's record of the prompt: ${records.map((record) => `${record.source}:${record.event}:${String(record.op ?? record.type ?? "")}`).join(" ")}`);
   const req = String(sent.req);

@@ -17,6 +17,7 @@ import { quitQuestion, versionProblem } from "#hub/local.ts";
 import { Hub } from "#hub/hub.ts";
 import { readLogs } from "#hub/log-files.ts";
 import { layoutOf } from "#protocol/layout.ts";
+import { until } from "#testkit/wait.ts";
 
 const WINDOW = fileURLToPath(new URL("../../packages/testkit/src/fakes/window.ts", import.meta.url));
 
@@ -26,7 +27,6 @@ class Window {
   readonly process: ChildProcess;
   readonly welcomes: Welcome[] = [];
   readonly errors: string[] = [];
-  private readonly waiters: (() => void)[] = [];
 
   constructor(home: string, version = "test", electionMs?: number) {
     this.process = spawn(process.execPath, [WINDOW, home, version, ...(electionMs !== undefined ? [String(electionMs)] : [])], { stdio: ["pipe", "pipe", "inherit"] });
@@ -38,22 +38,12 @@ class Window {
         // an error of a connection attempt: the window tries again
         this.errors.push(reported.error ?? line);
       }
-      for (const waiter of this.waiters.splice(0)) {
-        waiter();
-      }
     });
   }
 
   /** The welcome after `count` earlier ones. */
   async welcome(count: number): Promise<Welcome> {
-    const deadline = Date.now() + 20_000;
-    while (this.welcomes.length <= count) {
-      assert.ok(Date.now() < deadline, `window ${this.process.pid}: no welcome after ${count}`);
-      await new Promise<void>((resolve) => {
-        this.waiters.push(resolve);
-        setTimeout(resolve, 500);
-      });
-    }
+    await until(() => this.welcomes.length > count, `window ${this.process.pid}: a welcome after ${count}`);
     return this.welcomes[count] ?? {};
   }
 
@@ -180,8 +170,10 @@ test("a service is waited for, never replaced: its clients come back to it", asy
   const a = open(dir);
   const first = await a.welcome(0);
   assert.deepEqual([first.host, first.holding], ["service", false]);
+  const tried = a.errors.length;
   await service.close();
-  await new Promise((resolve) => setTimeout(resolve, 1500));
+  // the window tried again and decided: it found no hub, and held none
+  await until(() => a.errors.length > tried, "the window's attempt while the service is down");
   assert.equal(a.welcomes.length, 1, "no hub held while the service is down");
   const again = await start();
   const back = await a.welcome(1);

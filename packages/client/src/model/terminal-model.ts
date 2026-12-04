@@ -155,6 +155,11 @@ export class TerminalModel {
     this.term.write(data, () => this.changed());
   }
 
+  /** Resolves once everything written to it so far is drawn (the terminal parses writes in order, later). */
+  written(): Promise<void> {
+    return new Promise((resolve) => this.term.write("", resolve));
+  }
+
   exited(code: number): void {
     this.state = "exited";
     this.exitCode = code;

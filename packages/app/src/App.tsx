@@ -330,8 +330,10 @@ function WorkbenchApp() {
       status: (screen?.zones.aboveEditor.status ?? []).map((line) => line.text),
       running: screen?.zones.aboveEditor.running,
       extensionStatus: screen?.zones.extensionStatus,
+      // read when asked, not when drawn: the completion's asks are answered between frames
+      completionsAnswered: connected?.workbench.completionsAnswered() ?? true,
     });
-  }, [screen]);
+  }, [screen, connected]);
 
   // attention: the sessions that wait for the operator
   const waiting = screen?.tabs.filter((tab) => tab.glyph === "◆").length ?? 0;

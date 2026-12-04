@@ -19,6 +19,7 @@ import type { AgentModel } from "#client/model/agent-model.ts";
 import type { RawDriver } from "#testkit/drivers/raw.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
 import type { ClaudeBlock, ClaudeRequest } from "#testkit/stand/stand.ts";
+import { gone, until as untilFact } from "#testkit/wait.ts";
 
 function until(model: AgentModel, condition: () => boolean): Promise<void> {
   return new Promise((resolve) => {
@@ -52,22 +53,13 @@ async function prompt(raw: RawDriver, agent: { id: string; model: AgentModel }, 
 }
 
 /** Resolves when the condition (on something outside the model: the stand's files) holds. */
-async function poll(condition: () => boolean): Promise<void> {
-  while (!condition()) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
+function poll(condition: () => boolean): Promise<void> {
+  return untilFact(condition, "a fact of the stand's files");
 }
 
 /** Resolves when the process has exited. */
-async function gone(pid: number): Promise<void> {
-  for (;;) {
-    try {
-      process.kill(pid, 0);
-    } catch {
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
+function exited(pid: number): Promise<void> {
+  return untilFact(() => gone(pid), `process ${pid} exits`);
 }
 
 /** A 1×1 PNG. */
@@ -164,7 +156,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw }, memo }) {
         const agent = memo.agent as { id: string; model: AgentModel; sessionFile?: string };
         await raw.api.request("agent_close", { agent: agent.id });
-        await gone(memo.pid as number);
+        await exited(memo.pid as number);
 
         stand.claude([{ text: "resumed answer" }]);
         const again = await open(raw, stand.project, agent.sessionFile);

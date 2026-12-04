@@ -10,6 +10,7 @@ import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { getCurrentSystemPrompt, getCurrentTools, type Message } from "@earendil-works/pi-ai";
 import { createStand, nextRecord, type Stand } from "#testkit/stand/stand.ts";
+import { until } from "#testkit/wait.ts";
 
 const bundle = process.env.HARNESS_BUNDLE;
 const skip = bundle === undefined || bundle === "" ? "HARNESS_BUNDLE is not set (nix/check.nix sets it)" : false;
@@ -25,13 +26,6 @@ function said(stand: Stand): string {
     .filter((line) => line.includes('"customType":"ctx-'))
     .join("\n")
     .slice(-4000);
-}
-
-async function until(check: () => boolean, what: string, ms = 30_000): Promise<void> {
-  for (const started = Date.now(); !check(); ) {
-    assert.ok(Date.now() - started < ms, what);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
 }
 
 describe("magic-context in the bundle", { skip }, () => {

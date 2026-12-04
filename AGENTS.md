@@ -34,6 +34,11 @@ The development loop is local; CI is a second check, never the first.
 - A test that fails sometimes is fixed by its cause (an event waited for,
   never a time); repeated local runs under load show it (`nix build --rebuild`
   of the tests, three times) before the push.
+- A test waits for a condition (`#testkit/wait.ts` `until`) or an event of
+  the code under test, never for a duration; absence is proven by the event
+  of the decision, not by a pause or another request's answer; every test has
+  a guard against hanging (`--test-timeout`). `tests/no-sleeps.test.ts` checks
+  it (`docs/extending/testkit.md`).
 - Commits that arrive during the work (other agents', the operator's, local
   or on `origin`) are worked on top of: the work goes on in this checkout,
   rebased onto them, never moved to a separate worktree; they are pushed with

@@ -23,6 +23,8 @@ export type WebScreen = {
   input: string;
   overlays: string[];
   status: string[];
+  /** Whether the chat's completion has every answer it asked for (Workbench.completionsAnswered). */
+  completionsAnswered: boolean;
 };
 
 export class WebDriver {

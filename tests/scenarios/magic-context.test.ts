@@ -10,6 +10,7 @@ import { after, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
 import { Workbench, type PanelItem } from "#client/workbench/workbench.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
+import { until } from "#testkit/wait.ts";
 
 const stands: Stand[] = [];
 const clients: ClientModel[] = [];
@@ -21,13 +22,6 @@ after(async () => {
     await stand.down();
   }
 });
-
-async function until(check: () => boolean, what: string): Promise<void> {
-  for (let tries = 0; !check(); tries += 1) {
-    assert.ok(tries < 600, what);
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-}
 
 function rows(workbench: Workbench): PanelItem[] {
   return workbench.panel().find((section) => section.title === "magic context")?.items ?? [];

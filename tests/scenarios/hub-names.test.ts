@@ -8,6 +8,7 @@ import { after, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
+import { until } from "#testkit/wait.ts";
 import { Logger, type LogRecord } from "#protocol/log.ts";
 
 const stands: Stand[] = [];
@@ -20,13 +21,6 @@ after(async () => {
     await stand.down();
   }
 });
-
-async function until(check: () => boolean, what: string): Promise<void> {
-  for (let tries = 0; !check(); tries += 1) {
-    assert.ok(tries < 200, what);
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-}
 
 test("tabs find their agents on a hub the client names otherwise", async () => {
   const stand = await createStand({ name: "default" });

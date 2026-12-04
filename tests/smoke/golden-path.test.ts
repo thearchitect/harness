@@ -15,6 +15,7 @@ import { ProductTui } from "#testkit/drivers/product.ts";
 import type { WebDriver } from "#testkit/drivers/web.ts";
 import { WebDriver as Web } from "#testkit/drivers/web.ts";
 import { createStandHome, type StandHome } from "#testkit/stand/stand.ts";
+import { until } from "#testkit/wait.ts";
 
 const bundle = process.env.HARNESS_BUNDLE;
 const skip = bundle === undefined || bundle === "" ? "HARNESS_BUNDLE is not set (nix/check.nix sets it)" : (Web.available() ?? false);
@@ -26,14 +27,6 @@ async function sharedTabs(tui: ProductTui): Promise<{ sessionId: string; draft?:
     return (await hub.request("workspace_get", {})).tabs;
   } finally {
     hub.close();
-  }
-}
-
-async function until(check: () => Promise<boolean>, what: string, timeoutMs = 20_000): Promise<void> {
-  const started = Date.now();
-  while (!(await check())) {
-    assert.ok(Date.now() - started < timeoutMs, what);
-    await new Promise((resolve) => setTimeout(resolve, 100));
   }
 }
 

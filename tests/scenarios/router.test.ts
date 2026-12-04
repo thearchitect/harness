@@ -19,6 +19,7 @@ import { ManualClock } from "#protocol/clock.ts";
 import { decodeRecord, encodeRecord } from "#protocol/framing.ts";
 import type { HubFrame, Transport } from "#protocol/hub.ts";
 import { createStand, nextRecord, type Stand, type StandOptions } from "#testkit/stand/stand.ts";
+import { until } from "#testkit/wait.ts";
 
 const MINUTE = 60_000;
 
@@ -53,18 +54,6 @@ function browserTransport(url: string, headers: Record<string, string>): Promise
     });
     socket.on("error", reject);
   });
-}
-
-/** Waits for a fact the code under test exposes no event for; the timeout only guards against a hang. */
-async function until(fact: () => boolean, what: string): Promise<void> {
-  const deadline = Date.now() + 20_000;
-  while (!fact()) {
-    if (Date.now() > deadline) {
-      throw new Error(`timed out waiting for ${what}`);
-    } else {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-  }
 }
 
 type Machine = { stands: Record<"artem" | "oksana", Stand>; locals: Record<"artem" | "oksana", HubConnection>; router: Router; base: string; events: { event: string; [key: string]: unknown }[] };

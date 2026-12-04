@@ -27,7 +27,28 @@ emulated Messages API (`fakes/anthropic-api.ts`), never Anthropic's: `stand.clau
 was given, `stand.claudeStarts()` how harness started Claude. Drivers act by the keymap's action ids (`tui.act("model.select")`), type text and
 keys, and expose the client's `Workbench` screen — a scenario's verdict is the screen's meaning
 (zones, glyphs, text); how the screens look is the screens' suite (below). Steps wait for events;
-a step that hangs fails after 45 s with a report.
+a step that hangs fails after its guard with a report.
+
+## Waiting
+
+A test waits for a condition or an event, never for a duration (`tests/no-sleeps.test.ts` checks
+it):
+
+- `until(condition, what)` (`packages/testkit/src/wait.ts`): looks at a condition on what the test
+  observes (a model's state, a file, a process, a page's state) until it holds; fails after its
+  guard naming `what`. `untilValue` gives the value found; `gone(pid)` tells a process exited.
+- An event of the code under test: a returned promise, a listener, a state it sets once done
+  (`Workbench.completionsAnswered`, `TerminalModel.written`, `LoginCallback.ready`). Where the code
+  has none, it gets one; the test never guesses its timing.
+- Absence ("nothing happened") is proven by the event of the decision: the answer to the action
+  that could have caused it, the state the code sets once it decided (a hub's workspace after the
+  window's action, a window's report of its failed attempt). An answer to another request proves
+  nothing: requests are handled concurrently.
+- A manual clock is moved and then the work it started is awaited (`ManualClock.scheduled`: the
+  next timer set), not a tick.
+
+Every test has a guard against hanging (`--test-timeout` in `nix/check.sh` and `harness-test`): a
+hung test fails with its name, the run goes on.
 
 ## Reports and screens
 

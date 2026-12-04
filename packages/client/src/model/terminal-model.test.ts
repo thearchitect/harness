@@ -7,10 +7,6 @@ import { test } from "node:test";
 import type { HubApi } from "./client-model.ts";
 import { TerminalModel } from "./terminal-model.ts";
 
-function flushed(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 20));
-}
-
 test("the screen and the stream, the cursor, the client's own history", async () => {
   const requests: { op: string; args: unknown }[] = [];
   const api = {
@@ -21,12 +17,12 @@ test("the screen and the stream, the cursor, the client's own history", async ()
   } as unknown as HubApi;
   const model = new TerminalModel("n", "s", "/w", () => api, () => undefined);
   await model.open(20, 4);
-  await flushed();
+  await model.written();
   assert.equal(model.state, "open");
   assert.deepEqual(requests[0], { op: "terminal_open", args: { session: "s", cwd: "/w", cols: 20, rows: 4 } });
 
   model.output("echo hi\r\nhi\r\n$ ");
-  await flushed();
+  await model.written();
   const plain = (lines: string[]): string[] => lines.map((line) => line.replace(/\x1b\[[0-9;]*m/g, "").trimEnd());
   const view = model.view("|");
   assert.deepEqual(plain(view.lines), ["red line", "$ echo hi", "hi", "$ |"]);
@@ -35,7 +31,7 @@ test("the screen and the stream, the cursor, the client's own history", async ()
 
   // the history: up a line shows the one above, typing comes back down
   model.output("a\r\nb\r\nc\r\n");
-  await flushed();
+  await model.written();
   assert.equal(model.scroll(2), true);
   assert.equal(plain(model.view().lines)[0], "$ echo hi");
   assert.equal(model.view().cursor, undefined);
