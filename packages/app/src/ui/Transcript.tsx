@@ -11,7 +11,7 @@ import type { ScrollAnchor } from "#client/workbench/view-state.ts";
 import type { SearchView } from "#client/workbench/workbench.ts";
 import { columnWidths, TABLE_NARROW, TABLE_SHARE } from "#client/model/tables.ts";
 import { centerMatch, paintSearch } from "./search-marks";
-import { formatDuration } from "#client/spinner.ts";
+import { CLOCK_TICK_MS, formatDuration } from "#client/spinner.ts";
 import { MODE_TEXT, isRunMode } from "#protocol/modes.ts";
 import type { Lane } from "#protocol/state.ts";
 import { charWidth, lineHeight, useTheme, type Token } from "../theme/theme.tsx";
@@ -313,7 +313,7 @@ function ToolTime({ live, result }: { live: ToolRun | undefined; result: Message
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (running) {
-      const timer = setInterval(() => setNow(Date.now()), 1000);
+      const timer = setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);
       return () => clearInterval(timer);
     } else {
       return undefined; // nothing to count

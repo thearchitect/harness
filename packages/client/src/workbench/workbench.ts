@@ -4,6 +4,7 @@
 // all the user's UIs; which tab is active and which item is selected are this client's own.
 
 import { systemClock, type Clock } from "#protocol/clock.ts";
+import { CLOCK_TICK_MS } from "../spinner.ts";
 import type { BridgedComponent, ComponentMouse, Favorite, LoginProvider, MagicContextModel, MagicContextSetting, MagicContextSource, MagicContextView, ModelChoice, ModelListing } from "#protocol/hap.ts";
 import { helpItems } from "./help.ts";
 import type { CompletionSource } from "../input/completion.ts";
@@ -833,6 +834,20 @@ export class Workbench {
     return agent?.running === true ? agent.state.mode : modeOfText(text, agent?.state.variant ?? "advanced").mode;
   }
 
+  /** The tick that draws the screen again while something on it goes by time (CLOCK_TICK_MS). */
+  private tick: unknown;
+
+  private tickWhile(ticking: boolean): void {
+    if (ticking && this.tick === undefined) {
+      this.tick = this.clock.setTimeout(() => {
+        this.tick = undefined;
+        this.client.changed();
+      }, CLOCK_TICK_MS);
+    } else {
+      // ticking already (the screen drawn at the tick asks for the next), or nothing goes by time
+    }
+  }
+
   screen(width: number, editor: { mode: RunMode }): Screen {
     const tab = this.activeTab();
     // a tab whose agent is not up yet shows what was read from its file
@@ -844,6 +859,8 @@ export class Workbench {
       // followed already, or nothing to follow
     }
     const items = tab !== undefined ? this.items(tab, agent?.state) : [];
+    // what goes by time (a run, a tool, a task) moves on by itself: the screen is drawn again a tick later
+    this.tickWhile(agent?.running === true || (agent?.state.tasks ?? []).some((task) => task.endedAt === undefined));
     const selected = tab !== undefined ? this.selectedItem(tab) : "session";
     const choice = this.newSessionChoice;
     const main: MainZone = choice !== undefined ? { kind: "newSession", choice } : this.mainZone(selected, agent, tab);

@@ -1,0 +1,70 @@
+// What goes by time moves on by itself: while a task of the session runs, the screen is drawn again
+// every CLOCK_TICK_MS by the workbench's clock, with no record from the hub, so the task's time in
+// the strip goes on; once nothing goes by time, no tick is set.
+
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { CLOCK_TICK_MS } from "#client/spinner.ts";
+import { ClientModel } from "#client/model/client-model.ts";
+import { Workbench } from "#client/workbench/workbench.ts";
+import { ManualClock } from "#protocol/clock.ts";
+import { until } from "#testkit/wait.ts";
+import { createStand, type Stand } from "#testkit/stand/stand.ts";
+
+const stands: Stand[] = [];
+const clients: ClientModel[] = [];
+after(async () => {
+  for (const client of clients) {
+    client.dispose();
+  }
+  for (const stand of stands) {
+    await stand.down();
+  }
+});
+
+test("a running task's time goes on by the workbench's tick, not by the hub's records", async () => {
+  const stand = await createStand();
+  stands.push(stand);
+  const client = new ClientModel();
+  clients.push(client);
+  await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" });
+  const clock = new ManualClock(Date.now());
+  const workbench = new Workbench(client, { cwd: stand.project, prefetch: false, clock });
+  await workbench.newTab("local", stand.project);
+
+  stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "long one" }, notify: "queue" } }] }, { text: "started" }]);
+  await workbench.prompt("start it", "build");
+  const taskRow = (): string | undefined => workbench.screen(120, { mode: "build" }).items.find((item) => item.label === "long one")?.detail;
+  let seen = "";
+  await until(() => {
+    const screen = workbench.screen(120, { mode: "build" });
+    seen = `${JSON.stringify(screen.items.map((item) => [item.label, item.detail]))}, running ${String(screen.agent?.running)}`;
+    return taskRow() !== undefined && screen.agent?.running === false;
+  }, "the task runs, the run is over").catch((error: unknown) => {
+    throw new Error(`${String(error)}: ${seen}`);
+  });
+
+  // the hub says nothing more; the tick draws the screen again, and the time goes on
+  const before = taskRow();
+  let drawn = 0;
+  // as a window does: each change draws the screen again
+  const off = client.onChange(() => {
+    drawn += 1;
+    workbench.screen(120, { mode: "build" });
+  });
+  assert.ok(clock.scheduled(clock.now() + CLOCK_TICK_MS), "a tick is set while the task runs");
+  clock.advance(5_000);
+  off();
+  assert.ok(drawn >= Math.floor(5_000 / CLOCK_TICK_MS) - 1, `drawn again at each tick (${drawn})`);
+  assert.notEqual(taskRow(), before, "its time moved on");
+  // five seconds on the clock, less the moment the task started after it was read
+  assert.match(taskRow() ?? "", /^[4-5]s$/);
+
+  // the task stopped: nothing goes by time, no tick is set
+  const task = workbench.screen(120, { mode: "build" }).agent?.state.tasks.find((candidate) => candidate.name === "long one");
+  await workbench.stopTask(task?.id ?? "");
+  await until(() => workbench.screen(120, { mode: "build" }).agent?.state.tasks.every((candidate) => candidate.endedAt !== undefined) === true, "the task ends");
+  clock.advance(CLOCK_TICK_MS);
+  workbench.screen(120, { mode: "build" });
+  assert.equal(clock.scheduled(clock.now() + CLOCK_TICK_MS), false, "no tick once nothing goes by time");
+});

@@ -6,6 +6,14 @@ export const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", 
 /** A frame lasts this long. */
 export const SPINNER_MS = 80;
 
+/**
+ * How often what goes by time is drawn again (a run's, a tool's, a task's time). Not a round number:
+ * against the tenths of a second and the seconds it shows, 145 ms is far from every ratio of small
+ * numbers (1.45 and 6.9; no multiple up to 8 comes within 0.1 of a whole), so the figures move on
+ * without a rhythm one notices, and a second is never shown more than 145 ms late.
+ */
+export const CLOCK_TICK_MS = 145;
+
 export function spinnerFrame(now: number): string {
   return SPINNER_FRAMES[Math.floor(now / SPINNER_MS) % SPINNER_FRAMES.length] ?? SPINNER_FRAMES[0];
 }
