@@ -48,6 +48,11 @@ test("an instruction file replaced by a rename is told changed; back as it was, 
 
     replace(join(project, "AGENTS.md"), "Rule: the second.");
     await next((changed) => changed.some((resource) => resource.path === "AGENTS.md" && resource.kind === "instructions"));
+    // one file, whatever names a case-insensitive filesystem opens it by
+    assert.deepEqual(
+      (told.at(-1) ?? []).map((resource) => resource.path),
+      ["AGENTS.md"],
+    );
 
     replace(join(project, "AGENTS.md"), "Rule: the first.");
     await next((changed) => changed.length === 0);

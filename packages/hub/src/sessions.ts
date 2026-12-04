@@ -5,6 +5,7 @@
 
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createLock, lockIdentity, removeLock } from "./lockfile.ts";
 import { branchPage } from "#protocol/entries.ts";
 import { withLanes } from "#protocol/lanes.ts";
 import { readdir } from "node:fs/promises";
@@ -103,7 +104,8 @@ function readBranch(path: string, mtime: number): { id: string }[] {
 
 export class SessionLocks {
   private readonly dir: string;
-  private readonly held = new Set<string>();
+  /** The sessions' locks this process made, by their identity (lockfile.ts). */
+  private readonly held = new Map<string, number>();
   /** An earlier hub's lock taken over: told to the hub's log. */
   private readonly stale: (sessionId: string, pid: number) => void;
 
@@ -120,42 +122,43 @@ export class SessionLocks {
   /** Takes the session's lock for this process, or throws `session_locked` when this process has it already. */
   acquire(sessionId: string): void {
     const path = this.path(sessionId);
-    const content = JSON.stringify({ pid: process.pid, since: Date.now() });
-    try {
-      writeFileSync(path, content, { flag: "wx" });
-      this.held.add(sessionId);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-        throw error;
+    const made = createLock(path, JSON.stringify({ pid: process.pid, since: Date.now() }));
+    if (made !== undefined) {
+      this.held.set(sessionId, made);
+    } else {
+      // judged as it is now, and taken away only if it is still that one
+      const identity = lockIdentity(path);
+      const holder = this.holder(sessionId);
+      if (identity === undefined) {
+        this.acquire(sessionId); // gone meanwhile: free again
+      } else if (holder === process.pid && this.held.has(sessionId)) {
+        throw new HarnessError("session_locked", `session ${sessionId} already has an agent on this node`);
       } else {
-        const holder = this.holder(sessionId);
-        if (holder === process.pid && this.held.has(sessionId)) {
-          throw new HarnessError("session_locked", `session ${sessionId} already has an agent on this node`);
+        // an earlier hub's: this home has one hub, and it is this process now (the earlier one is
+        // gone, or lives on without listening and lost the hub's lock)
+        if (holder !== undefined && holder !== process.pid) {
+          this.stale(sessionId, holder);
         } else {
-          // an earlier hub's: this home has one hub, and it is this process now (the earlier one is
-          // gone, or lives on without listening and lost the hub's lock)
-          if (holder !== undefined && holder !== process.pid) {
-            this.stale(sessionId, holder);
-          } else {
-            // unreadable, or this process's from before a hub_restart
-          }
-          rmSync(path, { force: true });
-          this.acquire(sessionId);
+          // unreadable, or this process's from before a hub_restart
         }
+        removeLock(path, identity);
+        this.acquire(sessionId);
       }
     }
   }
 
   release(sessionId: string): void {
-    if (this.held.delete(sessionId)) {
-      rmSync(this.path(sessionId), { force: true });
+    const own = this.held.get(sessionId);
+    if (own !== undefined) {
+      this.held.delete(sessionId);
+      removeLock(this.path(sessionId), own);
     } else {
       // not ours
     }
   }
 
   releaseAll(): void {
-    for (const sessionId of [...this.held]) {
+    for (const sessionId of [...this.held.keys()]) {
       this.release(sessionId);
     }
   }

@@ -8,7 +8,7 @@
 // content too: an AGENTS.md that appears or goes counts); a write that leaves it as it was does not.
 
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
-import { existsSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import type { ChangedResource, ResourceKind } from "#protocol/state.ts";
 
@@ -17,9 +17,14 @@ const INSTRUCTION_NAMES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAU
 
 type Watched = { kind: ResourceKind; content: string | undefined };
 
+/**
+ * A file's content, undefined when there is no file of exactly that name: on a case-insensitive
+ * filesystem AGENTS.MD opens AGENTS.md, which is one file, not two.
+ */
 function contentOf(path: string): string | undefined {
   try {
-    return existsSync(path) && statSync(path).isFile() ? readFileSync(path, "utf8") : undefined;
+    const named = existsSync(path) && readdirSync(dirname(path)).includes(basename(path));
+    return named && statSync(path).isFile() ? readFileSync(path, "utf8") : undefined;
   } catch {
     return undefined; // unreadable: as if absent
   }
