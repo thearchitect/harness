@@ -858,22 +858,34 @@ export class TranscriptView implements Component {
       // the blocks in sight (and a screen around) drawn; those above that change height keep the view in place
       const window = this.window();
       const height = Math.max(1, window.height);
-      const total = store.lines.length;
-      const top = window.followingEnd ? Math.max(0, total - height) : window.top;
-      const from = this.blockAt(store, Math.max(0, top - height));
-      const firstSeen = this.blockAt(store, top);
       let shift = 0;
-      for (let index = from; index < store.blocks.length && (store.starts[index] ?? 0) <= top + 2 * height + shift; index += 1) {
-        const block = store.blocks[index];
-        if (block !== undefined && (block.lines === undefined || block.width !== width)) {
-          const delta = this.place(store, index, width);
-          if (index < firstSeen && !window.followingEnd) {
-            shift += delta;
+      if (window.followingEnd) {
+        // from the end upward, by the lines as they are drawn: a block drawn at another height than
+        // its estimate moves what is in sight, so the screens at the end are counted after each
+        for (let index = store.blocks.length - 1; index >= 0 && (index === store.blocks.length - 1 || (store.starts[index + 1] ?? 0) > store.lines.length - 2 * height); index -= 1) {
+          const block = store.blocks[index];
+          if (block !== undefined && (block.lines === undefined || block.width !== width)) {
+            this.place(store, index, width);
           } else {
-            // in sight or below: the view shows it as it is now
+            // drawn at this width
           }
-        } else {
-          // drawn at this width
+        }
+      } else {
+        const top = window.top;
+        const from = this.blockAt(store, Math.max(0, top - height));
+        const firstSeen = this.blockAt(store, top);
+        for (let index = from; index < store.blocks.length && (store.starts[index] ?? 0) <= top + 2 * height + shift; index += 1) {
+          const block = store.blocks[index];
+          if (block !== undefined && (block.lines === undefined || block.width !== width)) {
+            const delta = this.place(store, index, width);
+            if (index < firstSeen) {
+              shift += delta;
+            } else {
+              // in sight or below: the view shows it as it is now
+            }
+          } else {
+            // drawn at this width
+          }
         }
       }
       if (shift !== 0) {
