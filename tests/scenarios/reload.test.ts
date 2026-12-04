@@ -162,7 +162,8 @@ test("/reload: after the run, the project's new skill as a change and in the mod
     ["commands", "loaded", "changed"],
   );
   assert.ok(rows(tui, "changed").some((row) => row.join(" ") === "+ command /skill:fresh-skill project"), "its command too");
-  assert.equal(reloads(tui), 1);
+  // the change is recorded during the reload, its notice comes with its end
+  await tui.waitForText(() => reloads(tui) === 1, 30_000);
   stand.script([{ text: "answered" }]);
   await tui.type("hello");
   await tui.submit();

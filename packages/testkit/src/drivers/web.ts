@@ -49,7 +49,12 @@ export class WebDriver {
       throw new Error(`the web driver needs ${WebDriver.available()}`);
     } else {
       const app = await startWebApp({ staticDir, open });
-      return await WebDriver.launch(app.url, app, options);
+      try {
+        return await WebDriver.launch(app.url, app, options);
+      } catch (error) {
+        app.close(); // the page did not come: its server goes, or it keeps the test process alive
+        throw error;
+      }
     }
   }
 
@@ -71,10 +76,15 @@ export class WebDriver {
         // the page's own fonts, drawn the same on every machine: no system fonts, one way of rasterizing
         env: { ...process.env, FONTCONFIG_FILE: plainFontconfig() },
       });
-      const page = await browser.newPage({ viewport: { width: options.width ?? 1400, height: options.height ?? 900 }, deviceScaleFactor: 1 });
-      await page.goto(url);
-      await page.getByRole("tablist", { name: "sessions" }).waitFor({ timeout: 30_000 });
-      return new WebDriver(browser, page, app);
+      try {
+        const page = await browser.newPage({ viewport: { width: options.width ?? 1400, height: options.height ?? 900 }, deviceScaleFactor: 1 });
+        await page.goto(url);
+        await page.getByRole("tablist", { name: "sessions" }).waitFor({ timeout: 30_000 });
+        return new WebDriver(browser, page, app);
+      } catch (error) {
+        await browser.close(); // the page did not come: the browser goes, or it keeps the test process alive
+        throw error;
+      }
     }
   }
 

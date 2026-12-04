@@ -70,22 +70,31 @@ export class ScenarioRun<C extends Record<string, ClientSpec> = Record<string, C
     const stand = await createStand(scenario.stand);
     const report = new Report(scenario.name, stand);
     const clients: Clients = {};
-    for (const [name, spec] of Object.entries(scenario.clients)) {
-      const open = (): Promise<HubConnection> => HubConnection.open(report.record(name, inProcessTransport(stand.hub)), name, undefined, spec.kind === "tui" ? ["component-bridge"] : undefined);
-      switch (spec.kind) {
-        case "tui":
-          clients[name] = await TuiDriver.start(open, { cwd: stand.project, columns: spec.columns, rows: spec.rows });
-          break;
-        case "raw":
-          clients[name] = await RawDriver.open(open);
-          break;
-        case "web":
-          // the page's connections go through the web app's relay, recorded like the others
-          clients[name] = await WebDriver.start(async () => report.record(name, inProcessTransport(stand.hub)), { width: spec.columns, height: spec.rows });
-          break;
-        default:
-          throw new Error(`unknown client kind: ${String(spec.kind satisfies never)}`);
+    try {
+      for (const [name, spec] of Object.entries(scenario.clients)) {
+        const open = (): Promise<HubConnection> => HubConnection.open(report.record(name, inProcessTransport(stand.hub)), name, undefined, spec.kind === "tui" ? ["component-bridge"] : undefined);
+        switch (spec.kind) {
+          case "tui":
+            clients[name] = await TuiDriver.start(open, { cwd: stand.project, columns: spec.columns, rows: spec.rows });
+            break;
+          case "raw":
+            clients[name] = await RawDriver.open(open);
+            break;
+          case "web":
+            // the page's connections go through the web app's relay, recorded like the others
+            clients[name] = await WebDriver.start(async () => report.record(name, inProcessTransport(stand.hub)), { width: spec.columns, height: spec.rows });
+            break;
+          default:
+            throw new Error(`unknown client kind: ${String(spec.kind satisfies never)}`);
+        }
       }
+    } catch (error) {
+      // a client that did not start: what did start goes down, or it keeps the test process alive
+      for (const client of Object.values(clients) as Driver[]) {
+        client.stop();
+      }
+      await stand.down();
+      throw new Error(`${scenario.name}: its clients did not start: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
     report.clients = clients;
     return new ScenarioRun(scenario, { stand, clients: clients as ScenarioContext<C>["clients"], memo: {} }, report);

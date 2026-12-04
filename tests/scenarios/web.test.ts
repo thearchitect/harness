@@ -82,7 +82,7 @@ export const scenario = defineScenario({
         // the page's title counts the sessions waiting for the operator
         await web.page.waitForFunction(() => document.title === "◆ 1 · harness");
         await web.page.getByRole("button", { name: "Allow", exact: true }).click();
-        await web.page.getByText("written").waitFor({ timeout: 15_000 });
+        await web.page.getByText("written", { exact: true }).waitFor({ timeout: 15_000 });
         assert.equal(existsSync(target), true);
         // the write's row shows what it added
         assert.match(await web.page.getByLabel("diff").first().innerText(), /\+ web/);
