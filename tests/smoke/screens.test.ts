@@ -290,6 +290,8 @@ describe("the product's screens", { skip }, () => {
           } else {
             // the state stays at every size
           }
+          // what the state shows, drawn again at this size (a layout of its own may draw it anew)
+          await web.waitForText((text) => (state.then !== undefined ? text.includes(state.then.shows) : text.toLowerCase().includes(state.shows.toLowerCase())));
           await book.web(`${state.name}.${size.name}`, web.page);
         }
         await web.page.setViewportSize({ width: 1280, height: 800 });
