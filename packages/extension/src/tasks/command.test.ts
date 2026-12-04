@@ -4,14 +4,14 @@
 // hold as running that no agent runs any more ended with the agent.
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createWriteStream, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import type { Clock } from "#protocol/clock.ts";
 import { taskResult, type CommandTask, type HarnessEvent, type NotifyPolicy, type Task } from "#protocol/tasks.ts";
 import { shellLaunch, type ShellLaunch } from "../tools/shell.ts";
-import { Commands } from "./command.ts";
+import { Commands, type OpenLog } from "./command.ts";
 import type { Delivery, Journal } from "./journal.ts";
 import { TaskBook } from "./tasks.ts";
 
@@ -41,7 +41,7 @@ function manualClock(): Clock & { fire(): void } {
 
 type Told = { event: Omit<HarnessEvent, "id" | "at">; delivery: Delivery };
 
-function setup(clock?: Clock) {
+function setup(clock?: Clock, openLog?: OpenLog) {
   const published: Task[][] = [];
   const told: Told[] = [];
   const listeners: (() => void)[] = [];
@@ -58,7 +58,7 @@ function setup(clock?: Clock) {
   } as unknown as Journal;
   /** Resolves when the next event is told. */
   const nextTold = (): Promise<void> => new Promise((resolve) => listeners.push(resolve));
-  const commands = new Commands({ book, journal, ...(clock !== undefined ? { clock } : {}) });
+  const commands = new Commands({ book, journal, ...(clock !== undefined ? { clock } : {}), ...(openLog !== undefined ? { openLog } : {}) });
   let n = 0;
   const start = (command: string, options: { watch?: RegExp[]; shell?: ShellLaunch; notify?: NotifyPolicy; name?: string } = {}): CommandTask =>
     commands.start({
@@ -128,6 +128,19 @@ describe("command tasks", () => {
     const outcome = await commands.wait(task.id, { timeoutMs: 10_000 });
     assert.equal(outcome.task.state, "done");
     assert.match(commands.output(task.id, { tailLines: 10 }).text, /^prefixed$/m);
+  });
+
+  test("a log that could not be written, closed before the command's end: the end is told all the same", async () => {
+    // a log whose file failed (its directory gone): the stream ended with the error before the command
+    const broken = createWriteStream(join(dir, "no-such-dir", "log"));
+    broken.on("error", () => undefined);
+    await new Promise<void>((resolve) => broken.once("close", () => resolve()));
+    const { told, nextTold, start } = setup(undefined, () => broken);
+    const ended = nextTold();
+    const task = start("echo lost", { notify: "wake" });
+    await ended;
+    assert.equal(told.at(-1)?.event.task?.id, task.id);
+    assert.equal(told.at(-1)?.delivery, "wake");
   });
 
   test("an end no wait takes is told by the task's notify", async () => {

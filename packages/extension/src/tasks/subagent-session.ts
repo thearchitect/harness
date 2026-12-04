@@ -65,7 +65,33 @@ export class SubagentSession {
   constructor(child: ChildAgent) {
     this.child = child;
     this.running = child.running;
-    this.off = child.onRecord((record) => this.receive(record));
+    const offRecords = child.onRecord((record) => this.receive(record));
+    const offExit = child.onExit((code, error) => this.exited(code, error));
+    this.off = () => {
+      offRecords();
+      offExit();
+    };
+  }
+
+  /**
+   * The child's agent ended. In the middle of a run no settle will come: the run failed (or stopped,
+   * when it was being stopped), told as its result. Between runs it is the agent's close: nothing to tell.
+   */
+  private exited(code: number | null, error: string | undefined): void {
+    if (this.running) {
+      this.running = false;
+      this.ending = undefined;
+      const stopped = this.stopping;
+      this.stopping = false;
+      this.emit({
+        kind: "result",
+        outcome: stopped ? "stopped" : "failed",
+        text: this.finalText,
+        ...(stopped ? {} : { error: `its agent exited (code ${code === null ? "none" : String(code)})${error !== undefined ? `: ${error}` : ""}` }),
+      });
+    } else {
+      // between runs: the agent's close, its last result told already
+    }
   }
 
   static async start(children: ChildAgents, start: SubagentStart): Promise<SubagentSession> {

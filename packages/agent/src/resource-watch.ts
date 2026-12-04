@@ -6,9 +6,13 @@
 //
 // A file counts as changed when its content differs from what it was when loaded (its absence a
 // content too: an AGENTS.md that appears or goes counts); a write that leaves it as it was does not.
+//
+// A system's watch is a hint, not the record: it starts late (what changed before it runs is not
+// told) and may name either file of a rename or none. So the files are compared when the watch
+// starts and at every run's start (`recheck`, the agent's), besides at each event.
 
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
-import { existsSync, readdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, watch } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import type { ChangedResource, ResourceKind } from "#protocol/state.ts";
 
@@ -30,15 +34,25 @@ function contentOf(path: string): string | undefined {
   }
 }
 
+/** How a directory is watched: node's `fs.watch` (a test gives its own, to set the events' order). */
+export type WatchDirectory = (dir: string, listener: () => void) => { close(): void };
+
 export class ResourceWatch {
   private readonly onChange: (changed: ChangedResource[]) => void;
+  private readonly watchDirectory: WatchDirectory;
   private watched = new Map<string, Watched>();
-  private watchers: FSWatcher[] = [];
+  private watchers: { close(): void }[] = [];
   private changed: ChangedResource[] = [];
   private cwd = "";
 
-  constructor(onChange: (changed: ChangedResource[]) => void) {
+  constructor(onChange: (changed: ChangedResource[]) => void, watchDirectory: WatchDirectory = (dir, listener) => watch(dir, listener)) {
     this.onChange = onChange;
+    this.watchDirectory = watchDirectory;
+  }
+
+  /** Every watched file compared again (a run's start): a change no event told is found here. */
+  recheck(): void {
+    this.check([...this.watched.keys()]);
   }
 
   /** What the session has loaded now: watched from here, nothing changed yet. */
@@ -93,7 +107,7 @@ export class ResourceWatch {
       if (existsSync(dir)) {
         try {
           this.watchers.push(
-            watch(dir, () => {
+            this.watchDirectory(dir, () => {
               // a system names either file of a rename (the temporary one written, or the one replaced) or none
               // (macOS coalesces): every event reads the directory's watched files again, by their content
               this.check(paths);
@@ -106,6 +120,8 @@ export class ResourceWatch {
         // no such directory: nothing in it to change
       }
     }
+    // what changed between the files' reading and the watches' start: no event tells it
+    this.recheck();
   }
 
   /** The files' contents against what was loaded: the list of changed ones, told when it differs. */

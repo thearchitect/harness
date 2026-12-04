@@ -213,6 +213,12 @@ export class HapServer {
       default:
         break; // passed through below
     }
+    if (event.type === "agent_start") {
+      // a run starts: what the session loaded is compared again (a change the system's watch missed shows now)
+      this.resources.recheck();
+    } else {
+      // not a run's start
+    }
     this.output(toJsonEvent(event));
     switch (event.type) {
       case "agent_start":

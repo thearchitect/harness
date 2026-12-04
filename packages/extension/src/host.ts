@@ -43,6 +43,8 @@ export interface ChildAgent {
   readonly running: boolean;
   /** Every record of the child from now on. */
   onRecord(listener: (record: ChildRecord) => void): () => void;
+  /** The child's agent ended (its process exited: a crash, a kill, its close); told once, also to a listener that comes after. */
+  onExit(listener: (code: number | null, error: string | undefined) => void): () => void;
   /** A HAP request or pi command for the child; resolves with its answer. */
   call<T = unknown>(record: { type: string; [key: string]: unknown }): Promise<T>;
   /** Stops following the child; it keeps running. */

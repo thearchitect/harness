@@ -7,9 +7,10 @@ import { test } from "node:test";
 import type { ChildAgent, ChildRecord } from "../host.ts";
 import { SubagentSession, type SubagentEvent } from "./subagent-session.ts";
 
-/** A child agent followed from a snapshot that says `running`; the test says its records. */
-function child(running: boolean): { agent: ChildAgent; say: (...records: ChildRecord[]) => void } {
+/** A child agent followed from a snapshot that says `running`; the test says its records and its exit. */
+function child(running: boolean): { agent: ChildAgent; say: (...records: ChildRecord[]) => void; exit: (code: number | null, error?: string) => void } {
   const listeners = new Set<(record: ChildRecord) => void>();
+  const exits = new Set<(code: number | null, error: string | undefined) => void>();
   const agent: ChildAgent = {
     agentId: "a1",
     sessionId: "s1",
@@ -18,6 +19,10 @@ function child(running: boolean): { agent: ChildAgent; say: (...records: ChildRe
     onRecord: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+    onExit: (listener) => {
+      exits.add(listener);
+      return () => exits.delete(listener);
     },
     call: () => Promise.resolve(undefined as never),
     detach: () => Promise.resolve(),
@@ -31,6 +36,11 @@ function child(running: boolean): { agent: ChildAgent; say: (...records: ChildRe
         for (const listener of listeners) {
           listener(record);
         }
+      }
+    },
+    exit: (code, error) => {
+      for (const listener of exits) {
+        listener(code, error);
       }
     },
   };
@@ -76,6 +86,33 @@ test("a run followed after its last agent_end but before its settle ends at the 
   say(settled);
   assert.deepEqual(told, [{ kind: "result", outcome: "done", text: "" }]);
   assert.equal(session.info.running, false);
+});
+
+test("its agent exiting in the middle of a run: the run failed, told once, with why; between runs nothing is told", () => {
+  const { agent, say, exit } = child(true);
+  const session = new SubagentSession(agent);
+  const told = results(session);
+  say(answer("half way"));
+  exit(137, "killed");
+  assert.deepEqual(told, [{ kind: "result", outcome: "failed", text: "half way", error: "its agent exited (code 137): killed" }]);
+  assert.equal(session.info.running, false);
+  say(settled);
+  exit(0);
+  assert.equal(told.length, 1, "no settle comes after it, and an exit between runs tells nothing");
+
+  const idle = child(false);
+  const quiet = results(new SubagentSession(idle.agent));
+  idle.exit(0);
+  assert.deepEqual(quiet, [], "the close of an agent between runs");
+});
+
+test("its agent exiting while it was being stopped: the run stopped", async () => {
+  const { agent, exit } = child(true);
+  const session = new SubagentSession(agent);
+  const told = results(session);
+  await session.interrupt();
+  exit(null, "terminated");
+  assert.deepEqual(told, [{ kind: "result", outcome: "stopped", text: "" }]);
 });
 
 test("a new run after an idle follow runs from its agent_start; events before the listener are kept for it", () => {

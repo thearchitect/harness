@@ -190,6 +190,24 @@ export const scenario = defineScenario({
       },
     },
     {
+      name: "a subagent whose agent dies in the middle of its run: its task failed, and the end wakes the agent",
+      async run({ stand, clients: { raw }, memo }) {
+        const main = memo.main as { id: string; model: AgentModel };
+        stand.script([
+          { toolCalls: [{ name: "task_start", args: { subagent: { name: "doomed", prompt: "Work." } } }] },
+          { text: "started doomed" },
+          // its own agent killed under it: no end of its run will come from it
+          { agent: "doomed", toolCalls: [{ name: "bash", args: { command: "kill -9 $PPID" } }] },
+          { text: "doomed failed: noted" },
+        ]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "delegate to doomed", mode: "build" });
+        await until(main.model, () => says(main.model, "assistant", "doomed failed: noted") && !main.model.running);
+        const task = main.model.state.tasks.find((candidate) => candidate.kind === "subagent" && candidate.name === "doomed");
+        assert.equal(task?.state, "failed");
+        assert.ok(says(main.model, "custom", "its agent exited"), "the event says why");
+      },
+    },
+    {
       name: "a subagent starts no subagents",
       async run({ stand, clients: { raw }, memo }) {
         const main = memo.main as { id: string; model: AgentModel };

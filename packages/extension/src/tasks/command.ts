@@ -74,7 +74,10 @@ export type StartOptions = {
   watch?: RegExp[];
 };
 
-export type CommandsDeps = { book: TaskBook; journal: Journal; spawner?: Spawner; clock?: Clock };
+/** How a command's log is opened: a file appended to (a test gives one in the state it needs). */
+export type OpenLog = (path: string) => WriteStream;
+
+export type CommandsDeps = { book: TaskBook; journal: Journal; spawner?: Spawner; clock?: Clock; openLog?: OpenLog };
 
 export class Commands {
   private readonly procs = new Map<string, Proc>();
@@ -82,18 +85,20 @@ export class Commands {
   private readonly journal: Journal;
   private readonly spawner: Spawner;
   private readonly clock: Clock;
+  private readonly openLog: OpenLog;
 
   constructor(deps: CommandsDeps) {
     this.book = deps.book;
     this.journal = deps.journal;
     this.spawner = deps.spawner ?? shellSpawner;
     this.clock = deps.clock ?? systemClock;
+    this.openLog = deps.openLog ?? ((path) => createWriteStream(path, { flags: "a" }));
   }
 
   start(options: StartOptions): CommandTask {
     const id = this.book.nextId();
     mkdirSync(dirname(options.logPath), { recursive: true });
-    const log = createWriteStream(options.logPath, { flags: "a" });
+    const log = this.openLog(options.logPath);
     // a log that cannot be written (its directory gone) loses the file only: the output stays in
     // memory for task_output, and the stream closes, which tells the end
     log.on("error", () => undefined);
@@ -192,15 +197,21 @@ export class Commands {
       };
       // the end is told once its log is whole on disk (closed, also when it could not be written):
       // whoever reads the log after the end has all of it, and nothing of the command writes after
-      proc.log.once("close", () => {
+      const told = (): void => {
         this.book.record(proc.task);
         // the listeners are the waits in progress: the event is theirs to tell
         proc.endEvent = this.journal.emit({ source: "task", text: `${proc.task.id} ${taskLabel(proc.task)}: ${taskResult(proc.task, "you")}`, task: proc.task }, proc.listeners.size > 0 ? "awaited" : proc.task.notify);
         for (const listener of proc.listeners) {
           listener();
         }
-      });
-      proc.log.end();
+      };
+      if (proc.log.closed) {
+        // closed already (its file could not be written, and the stream ended with the error): no close is to come
+        told();
+      } else {
+        proc.log.once("close", told);
+        proc.log.end();
+      }
     }
   }
 

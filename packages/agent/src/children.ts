@@ -81,6 +81,19 @@ export class HubChildren implements ChildAgents {
         }
       }
     });
+    // the child's end, as the hub tells every client: kept for a listener that comes after it
+    const exitListeners = new Set<(code: number | null, error: string | undefined) => void>();
+    let exited: { code: number | null; error: string | undefined } | undefined;
+    const offExit = connection.onEvent((event) => {
+      if (event.ev === "agent_exited" && event.agent === agent.id && exited === undefined) {
+        exited = { code: event.code, error: event.error };
+        for (const listener of exitListeners) {
+          listener(exited.code, exited.error);
+        }
+      } else {
+        // another agent's, or another event
+      }
+    });
     const { snapshot } = await connection.request("agent_attach", { agent: agent.id, level: "full" });
     // as the child itself tells it when followed: the hub's summary may not have its end yet (a
     // background subagent that finished just before its caller's session opened again)
@@ -99,17 +112,36 @@ export class HubChildren implements ChildAgents {
         }
         return () => listeners.delete(listener);
       },
+      onExit: (listener) => {
+        exitListeners.add(listener);
+        if (exited !== undefined) {
+          listener(exited.code, exited.error);
+        } else {
+          // told when it comes
+        }
+        return () => exitListeners.delete(listener);
+      },
       call: (record) => connection.call(agent.id, record),
       detach: async () => {
         off();
-        await connection.request("agent_detach", { agent: agent.id }).catch(() => undefined);
+        offExit();
+        if (exited === undefined) {
+          await connection.request("agent_detach", { agent: agent.id }).catch(() => undefined);
+        } else {
+          // its agent is gone: the hub follows it no more
+        }
       },
       background: async () => {
         await connection.request("agent_background", { agent: agent.id });
       },
       close: async () => {
         off();
-        await connection.request("agent_close", { agent: agent.id }).catch(() => undefined);
+        offExit();
+        if (exited === undefined) {
+          await connection.request("agent_close", { agent: agent.id }).catch(() => undefined);
+        } else {
+          // closed already: its agent is gone
+        }
       },
     };
   }
