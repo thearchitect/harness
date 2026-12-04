@@ -462,6 +462,27 @@ export class ClientModel {
   /** Stored sessions read without their agents (session_read), by node and file. */
   readonly stored = new Map<string, { model: AgentModel; mtime: number; checked: number }>();
 
+  /** The hubs' lists of stored sessions as last read (sessions_list), by node and file: names, files' mtimes. */
+  readonly listed = new Map<string, SessionListItem>();
+
+  /** A hub's list read (sessions_list): kept for the sessions' names and their files' mtimes. */
+  async readList(node: string): Promise<SessionListItem[]> {
+    const sessions = await this.sessions(node);
+    for (const key of [...this.listed.keys()].filter((key) => key.startsWith(`${node}\u0000`))) {
+      this.listed.delete(key);
+    }
+    for (const session of sessions) {
+      this.listed.set(storedKey(node, session.path), session);
+    }
+    this.changed();
+    return sessions;
+  }
+
+  /** A session's name as its hub's list has it. */
+  listedName(node: string, file: string | undefined): string | undefined {
+    return file !== undefined ? this.listed.get(storedKey(node, file))?.name : undefined;
+  }
+
   storedModel(node: string, file: string | undefined): AgentModel | undefined {
     return file !== undefined ? this.stored.get(storedKey(node, file))?.model : undefined;
   }
@@ -474,6 +495,14 @@ export class ClientModel {
   async readStored(node: string, file: string, now: number, session: { sessionId: string; cwd: string }): Promise<void> {
     const key = storedKey(node, file);
     const known = this.stored.get(key);
+    const listed = this.listed.get(key)?.mtime;
+    if (known !== undefined && listed !== undefined && known.mtime === listed && known.model.cursor === undefined) {
+      // the file is as it was read (its hub's list says): nothing to read
+      known.checked = now;
+      return;
+    } else {
+      // not read yet, changed, or not on the list
+    }
     const api = this.connection(node);
     const newest = await api.request("session_read", { file, limit: SNAPSHOT_ENTRIES });
     if (known !== undefined && known.mtime === newest.mtime && known.model.cursor === undefined) {
@@ -482,14 +511,25 @@ export class ClientModel {
       const model = known?.model ?? new AgentModel("");
       let entries = newest.entries as StoredEntry[];
       const derive = (): void => model.setStored(storedState(entries), storedSession(entries, { ...session, sessionFile: file }));
+      // the newest page at once; a page that ends in what was read before joins it (loadNewest)
       model.loadNewest(newest.entries, newest.cursor);
       derive();
       this.stored.set(key, { model, mtime: newest.mtime, checked: now });
-      while (model.cursor !== undefined && this.stored.get(key)?.model === model) {
-        const older = await api.request("session_read", { file, cursor: model.cursor, limit: SNAPSHOT_ENTRIES });
-        model.prepend(older.entries, older.cursor);
-        entries = [...(older.entries as StoredEntry[]), ...entries];
+      // the older pages gathered and joined once: a transcript is built once, not once a page
+      let cursor = model.cursor;
+      const older: StoredEntry[][] = [];
+      while (cursor !== undefined && this.stored.get(key)?.model === model) {
+        const page = await api.request("session_read", { file, cursor, limit: SNAPSHOT_ENTRIES });
+        older.unshift(page.entries as StoredEntry[]);
+        cursor = page.cursor;
+      }
+      if (older.length > 0 && this.stored.get(key)?.model === model) {
+        const before = older.flat();
+        model.prepend(before, undefined);
+        entries = [...before, ...entries];
         derive();
+      } else {
+        // nothing older, or the session was read anew meanwhile
       }
       this.changed();
     }

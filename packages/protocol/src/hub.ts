@@ -56,7 +56,10 @@ export type SessionListItem = {
   name?: string;
   /** When the session was created (ms). */
   created: number;
+  /** Its last message's time (ms). */
   modified: number;
+  /** Its file's modification time (ms): a reader knows from it whether what it read is current. */
+  mtime: number;
   messageCount: number;
   firstMessage?: string;
   /** The agent serving it now, if any. */

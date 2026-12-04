@@ -102,7 +102,7 @@ A record of an agent this connection follows in full (and answers to its request
 
 ### `sessions_list`
 
-Sessions stored on the hub, newest first, with the agent serving each. → { sessions }
+Sessions stored on the hub, newest first, with the agent serving each and its file's mtime (whether what a client read is current). → { sessions }
 
 | Field | Type | Required | Description |
 |---|---|---|---|

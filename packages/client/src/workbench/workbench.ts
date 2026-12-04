@@ -12,7 +12,7 @@ import { clampLevel, familyRefs, joinThinking, splitThinking } from "#protocol/m
 import type { TreeRow } from "#protocol/tree.ts";
 import { modeOfText } from "#protocol/modes.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
-import type { AgentSummary, WorkspaceTab } from "#protocol/hub.ts";
+import type { AgentInfo, AgentSummary, WorkspaceTab } from "#protocol/hub.ts";
 import { problemText } from "#protocol/documents/document.ts";
 import { RequestError } from "../connection.ts";
 import type { HarnessState, RunMode, Variant } from "#protocol/state.ts";
@@ -23,6 +23,7 @@ import { agentKey, type ClientModel, type HubAgent, type HubApi } from "../model
 import { HubDialog } from "./hub-dialog.ts";
 import type { TerminalModel } from "../model/terminal-model.ts";
 import { Prefetch, PREFETCH_RECHECK_MS, prefetchMode, type PrefetchTarget } from "../model/prefetch.ts";
+import { watchStalls } from "../model/stall-watch.ts";
 import { NewSession } from "./new-session.ts";
 import { taskHeading, type TaskHeading } from "./task-view.ts";
 import { taskLabel, type CommandTask, type SubagentTask, type Task } from "#protocol/tasks.ts";
@@ -576,6 +577,10 @@ export class Workbench {
         },
       );
       this.prefetch = prefetch;
+      this.stopStallWatch = watchStalls(client.log, () => {
+        const loading = prefetch.current;
+        return loading !== undefined ? { prefetch: { hub: loading.hub, session: loading.sessionId, agent: loading.agent, file: loading.file } } : {};
+      });
       // a pass when the window's sessions change, and at most once a minute for the lists' changes
       client.onChange(() => {
         const now = this.clock.now();
@@ -614,9 +619,12 @@ export class Workbench {
       .map((tab) => ({ hub: tab.hub, sessionId: tab.sessionId, cwd: tab.cwd, agent: tab.agent?.id, file: tab.sessionFile ?? tab.agent?.sessionFile }));
   }
 
+  private stopStallWatch: () => void = () => undefined;
+
   /** Stops loading ahead (the window closes). */
   stopPrefetch(): void {
     this.prefetch?.stop();
+    this.stopStallWatch();
   }
 
   /* ----- what each tab left (view-state.ts) ----- */
@@ -2528,6 +2536,17 @@ export class Workbench {
     }
   }
 
+  /**
+   * A tab's title: its agent's title or name; else the session's name as read from its file, or as its
+   * hub's list has it (known right after connecting, before any session is read); else its folder.
+   */
+  private tabTitle(record: TabRecord, agent: AgentInfo | undefined): string {
+    const file = record.sessionFile;
+    const stored = this.client.storedModel(record.hub, file)?.session?.sessionName;
+    const title = agent?.summary.title !== undefined && agent.summary.title !== "" ? agent.summary.title : undefined;
+    return title ?? agent?.name ?? stored ?? this.client.listedName(record.hub, file) ?? record.cwd.split("/").pop() ?? record.sessionId.slice(0, 8);
+  }
+
   tabs(): Tab[] {
     const shared = tabRecords(this.client);
     const drafts = this.drafts.filter((draft) => !shared.some((record) => sameTab(record, draft)));
@@ -2540,7 +2559,7 @@ export class Workbench {
         ...record,
         agent,
         glyph: childWaits ? "◆" : glyphOf(agent?.summary, record.seen, unavailable),
-        title: agent?.summary.title !== undefined && agent.summary.title !== "" ? agent.summary.title : agent?.name ?? record.cwd.split("/").pop() ?? record.sessionId.slice(0, 8),
+        title: this.tabTitle(record, agent),
         mode: agent?.summary.mode ?? "plan",
         unavailable,
         index,

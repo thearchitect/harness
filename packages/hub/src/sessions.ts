@@ -40,16 +40,27 @@ export async function listSessions(dataDir: string, cwd?: string): Promise<Omit<
           )
         ).flat();
   return sessions
-    .map((session) => ({
-      id: session.id,
-      path: session.path,
-      cwd: session.cwd,
-      name: session.name,
-      created: session.created.getTime(),
-      modified: session.modified.getTime(),
-      messageCount: session.messageCount,
-      firstMessage: session.firstMessage,
-    }))
+    .flatMap((session) => {
+      let mtime: number;
+      try {
+        mtime = statSync(session.path).mtimeMs;
+      } catch {
+        return []; // gone since it was listed
+      }
+      return [
+        {
+          id: session.id,
+          path: session.path,
+          cwd: session.cwd,
+          name: session.name,
+          created: session.created.getTime(),
+          modified: session.modified.getTime(),
+          mtime,
+          messageCount: session.messageCount,
+          firstMessage: session.firstMessage,
+        },
+      ];
+    })
     .sort((a, b) => b.modified - a.modified);
 }
 

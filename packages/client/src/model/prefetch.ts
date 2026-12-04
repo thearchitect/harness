@@ -74,13 +74,17 @@ export class Prefetch {
   }
 
   private async pass(): Promise<void> {
+    // the hubs' lists first (at most once a minute): the tabs' names at once, and the files' mtimes
+    // that say which stored sessions changed
+    const now = this.now();
+    const listing = now - this.listedAt >= PREFETCH_RECHECK_MS;
+    const listed = listing ? await this.listed() : [];
+    this.listedAt = listing ? now : this.listedAt;
     for (const target of this.tabs()) {
       await this.loadOne(target);
     }
-    const now = this.now();
-    if (prefetchMode(this.client.ui.values) === "all" && now - this.listedAt >= PREFETCH_RECHECK_MS) {
-      this.listedAt = now;
-      for (const target of await this.listed()) {
+    if (prefetchMode(this.client.ui.values) === "all") {
+      for (const target of listed) {
         if (this.stopped) {
           return;
         } else {
@@ -92,12 +96,12 @@ export class Prefetch {
     }
   }
 
-  /** The stored sessions of every connected hub, most recently changed first. */
+  /** The stored sessions of every connected hub, most recently changed first (the lists kept: ClientModel.listed). */
   private async listed(): Promise<PrefetchTarget[]> {
     const lists = await Promise.all(
       [...this.client.connections.keys()]
         .filter((hub) => !this.client.offline.has(hub))
-        .map(async (hub) => (await this.client.sessions(hub).catch(() => [])).map((session) => ({ hub, session }))),
+        .map(async (hub) => (await this.client.readList(hub).catch(() => [])).map((session) => ({ hub, session }))),
     );
     return lists
       .flat()
@@ -105,8 +109,12 @@ export class Prefetch {
       .map(({ hub, session }) => ({ hub, sessionId: session.id, cwd: session.cwd, agent: session.agent, file: session.path }));
   }
 
+  /** The session being loaded now (for the log of a stall). */
+  current: PrefetchTarget | undefined;
+
   /** One session: a failure is its own (logged; a file gone is told), the pass goes on with the others. */
   private async loadOne(target: PrefetchTarget): Promise<void> {
+    this.current = target;
     try {
       await this.load(target);
     } catch (error) {
@@ -116,6 +124,8 @@ export class Prefetch {
       } else {
         // another failure: the next pass tries again
       }
+    } finally {
+      this.current = undefined;
     }
   }
 
@@ -127,12 +137,15 @@ export class Prefetch {
       await this.client.follow(target.hub, target.agent);
       await this.client.loadAll(target.hub, target.agent);
     } else if (target.file !== undefined) {
+      // read when not read yet or its file changed (its mtime on the hub's list), else checked once a minute
       const known = this.client.stored.get(storedKey(target.hub, target.file));
-      if (known === undefined || this.now() - known.checked >= PREFETCH_RECHECK_MS) {
+      const mtime = this.client.listed.get(storedKey(target.hub, target.file))?.mtime;
+      const changed = known === undefined || (mtime !== undefined ? mtime !== known.mtime : this.now() - known.checked >= PREFETCH_RECHECK_MS);
+      if (changed) {
         this.loaded += 1;
         await this.client.readStored(target.hub, target.file, this.now(), { sessionId: target.sessionId, cwd: target.cwd });
       } else {
-        // read a moment ago
+        // as it was read
       }
     } else {
       // a draft without a file yet: nothing stored
