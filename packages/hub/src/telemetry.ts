@@ -12,6 +12,10 @@ export type TelemetryEvent =
   | { event: "hub_start"; network: boolean }
   | { event: "hub_stop" }
   | { event: "hub_restart"; connection: string }
+  /** The lock of a window that lived on but never listened, taken over by this one (local.ts). */
+  | { event: "hub_lock_stale"; pid: number; ageMs: number }
+  /** A session's lock of an earlier hub of this home, taken over (sessions.ts). */
+  | { event: "session_lock_stale"; session: string; pid: number }
   | { event: "connect"; connection: string; client: string; device?: string }
   | { event: "disconnect"; connection: string }
   | { event: "refused"; connection: string; code: string }
@@ -43,7 +47,7 @@ export type TelemetryEvent =
   | { event: "logs_removed"; count: number };
 
 /** Events that tell of something going wrong. */
-const WARN = new Set(["refused", "network_problem", "pairing_failed", "device_refused"]);
+const WARN = new Set(["refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale"]);
 
 /** Strings longer than this are logged by their length (a file's base64, a screen). */
 const LONG = 4000;

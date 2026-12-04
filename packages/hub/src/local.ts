@@ -5,10 +5,12 @@
 // socket for the user's other clients. When the holder exits, the others lose the hub together and
 // elect a new holder: each tries to create the lock file (`run/hub.lock`, with its PID);
 // the one that does holds the hub, the rest connect to its socket once it listens. A lock whose
-// process is gone is left over from a crash and removed. A hub that is a service (`harness hub`)
-// is never replaced: its clients wait for its supervisor to start it again.
+// process is gone is left over from a crash and removed; so is one whose process lives on but has
+// not listened for longer than an election takes (a window killed and stuck in its exit: macOS keeps
+// such a process, which never listens again). A hub that is a service (`harness hub`) is never
+// replaced: its clients wait for its supervisor to start it again.
 
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
 import type { Server } from "node:net";
 import type { HubHost, Transport } from "#protocol/hub.ts";
 import { layoutOf } from "#protocol/layout.ts";
@@ -16,7 +18,10 @@ import { listenUnix, socketAlive, socketPath } from "./endpoints/unix.ts";
 import { inProcessTransport, unixTransport } from "./endpoints/transports.ts";
 import { Hub, type HubConfig } from "./hub.ts";
 
-/** How long a client waits for the elected holder's socket before it gives up (the client retries). */
+/**
+ * How long a holder has to listen after it takes the lock: a lock older than this whose socket does
+ * not answer is abandoned. A client waits twice as long before it gives up (and retries).
+ */
 const ELECTION_MS = 10_000;
 
 export type LocalHubOptions = {
@@ -25,6 +30,8 @@ export type LocalHubOptions = {
   harnessVersion: string;
   /** More of the held hub's configuration (the test stand's agents). */
   hub?: Partial<HubConfig>;
+  /** How long a holder has to listen (ELECTION_MS; the tests' shorter). */
+  electionMs?: number;
 };
 
 /**
@@ -65,6 +72,9 @@ export class LocalHub {
   private readonly options: LocalHubOptions;
   private readonly socket: string;
   private readonly lock: string;
+  private readonly electionMs: number;
+  /** The abandoned lock this process took over, until the hub it holds logs it. */
+  private takenOver: { pid: number; ageMs: number } | undefined;
   private held: { hub: Hub; server: Server } | undefined;
   /** The host of the hub this process last connected to (a service is waited for, never replaced). */
   private lastHost: HubHost | undefined;
@@ -73,6 +83,7 @@ export class LocalHub {
     this.options = options;
     this.socket = socketPath(options.home);
     this.lock = layoutOf(options.home).hubLock;
+    this.electionMs = options.electionMs ?? ELECTION_MS;
   }
 
   /** The hub this process holds, if it does. */
@@ -90,7 +101,7 @@ export class LocalHub {
    * this process wins the lock, a hub held here.
    */
   async transport(): Promise<Transport> {
-    const deadline = Date.now() + ELECTION_MS;
+    const deadline = Date.now() + 2 * this.electionMs;
     for (;;) {
       if (this.held !== undefined) {
         return inProcessTransport(this.held.hub);
@@ -98,7 +109,7 @@ export class LocalHub {
         return await unixTransport(this.socket);
       } else if (this.lastHost === "service") {
         throw new Error(`hub ${this.options.name} (a service) is not listening on ${this.socket}: its supervisor starts it again`);
-      } else if (this.acquire()) {
+      } else if (this.acquire(true)) {
         await this.hold();
       } else if (Date.now() > deadline) {
         throw new Error(`hub ${this.options.name}: another window holds its lock but does not listen on ${this.socket}`);
@@ -109,8 +120,12 @@ export class LocalHub {
     }
   }
 
-  /** Creates the lock file with this process's PID; a lock of a process that is gone is removed first. */
-  private acquire(): boolean {
+  /**
+   * Creates the lock file with this process's PID. An abandoned lock is removed first: its process
+   * is gone, or (`silent`: the socket was just found not to answer) it lives on but has not listened
+   * for longer than an election takes.
+   */
+  private acquire(silent: boolean): boolean {
     mkdirSync(layoutOf(this.options.home).run, { recursive: true, mode: 0o700 });
     try {
       const fd = openSync(this.lock, "wx", 0o600);
@@ -122,11 +137,17 @@ export class LocalHub {
         throw error;
       } else {
         const owner = Number.parseInt(readFileSync(this.lock, "utf8"), 10);
-        if (Number.isInteger(owner) && owner !== process.pid && alive(owner)) {
-          return false;
-        } else {
+        const age = Date.now() - statSync(this.lock).mtimeMs;
+        if (!Number.isInteger(owner) || owner === process.pid || !alive(owner)) {
           rmSync(this.lock, { force: true });
-          return this.acquire();
+          return this.acquire(false);
+        } else if (silent && age > this.electionMs) {
+          // its process lives on but never listened in time: it holds nothing (the hub held next logs it)
+          this.takenOver = { pid: owner, ageMs: Math.round(age) };
+          rmSync(this.lock, { force: true });
+          return this.acquire(false);
+        } else {
+          return false; // its holder is starting the hub: its socket comes up shortly
         }
       }
     }
@@ -144,6 +165,12 @@ export class LocalHub {
     try {
       this.held = { hub, server: await listenUnix(hub, this.socket) };
       this.lastHost = "client";
+      if (this.takenOver !== undefined) {
+        hub.telemetry.log({ event: "hub_lock_stale", ...this.takenOver });
+        this.takenOver = undefined;
+      } else {
+        // the lock was free or its process gone
+      }
     } catch (error) {
       await hub.close();
       rmSync(this.lock, { force: true });

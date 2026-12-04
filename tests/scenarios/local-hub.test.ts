@@ -1,19 +1,22 @@
 // The local hub held by a client window (local.ts), with real processes: the first window holds
 // it and the next connects; when the holder goes, exactly one of the others holds a new hub and the
-// rest connect to it; a service is waited for, never replaced; hub_restart starts the hub again in
-// its holder; another version's hub is refused with the reason.
+// rest connect to it; a holder that lives on but never listens (a window stuck in its exit) loses
+// its lock once it is older than an election; a service is waited for, never replaced; hub_restart
+// starts the hub again in its holder; another version's hub is refused with the reason.
 
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { listenUnix, socketPath } from "#hub/endpoints/unix.ts";
 import { quitQuestion, versionProblem } from "#hub/local.ts";
 import { Hub } from "#hub/hub.ts";
+import { readLogs } from "#hub/log-files.ts";
+import { layoutOf } from "#protocol/layout.ts";
 
 const WINDOW = fileURLToPath(new URL("../../packages/testkit/src/fakes/window.ts", import.meta.url));
 
@@ -25,8 +28,8 @@ class Window {
   readonly errors: string[] = [];
   private readonly waiters: (() => void)[] = [];
 
-  constructor(home: string, version = "test") {
-    this.process = spawn(process.execPath, [WINDOW, home, version], { stdio: ["pipe", "pipe", "inherit"] });
+  constructor(home: string, version = "test", electionMs?: number) {
+    this.process = spawn(process.execPath, [WINDOW, home, version, ...(electionMs !== undefined ? [String(electionMs)] : [])], { stdio: ["pipe", "pipe", "inherit"] });
     createInterface({ input: this.process.stdout! }).on("line", (line) => {
       const reported = JSON.parse(line) as Welcome;
       if (reported.pid !== undefined) {
@@ -64,14 +67,18 @@ class Window {
 }
 
 const windows: Window[] = [];
-function open(home: string, version?: string): Window {
-  const window = new Window(home, version);
+function open(home: string, version?: string, electionMs?: number): Window {
+  const window = new Window(home, version, electionMs);
   windows.push(window);
   return window;
 }
+const sleepers: ChildProcess[] = [];
 after(() => {
   for (const window of windows) {
     window.process.kill("SIGKILL");
+  }
+  for (const sleeper of sleepers) {
+    sleeper.kill("SIGKILL");
   }
 });
 
@@ -111,6 +118,37 @@ test("three windows lose a crashed holder together: exactly one holds a new hub,
   const [nb, nc] = await Promise.all([b.welcome(1), c.welcome(1)]);
   assert.equal([nb, nc].filter((welcome) => welcome.holding === true).length, 1, JSON.stringify([nb, nc]));
   assert.equal(nb.pid, nc.pid);
+});
+
+test("a holder that lives on but never listens (stuck in its exit) loses its lock once older than an election; a fresh lock is waited for", async () => {
+  const dir = home();
+  const election = 1500;
+  // a living process that holds the lock and listens on nothing, as a window killed mid-exit
+  const sleeper = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)"], { stdio: "ignore" });
+  sleepers.push(sleeper);
+  const lock = layoutOf(dir).hubLock;
+  mkdirSync(dirname(lock), { recursive: true });
+  writeFileSync(lock, String(sleeper.pid));
+  const written = Date.now();
+
+  // a fresh lock: its holder may be starting; the window takes it over only once it is older than an election
+  const a = open(dir, "test", election);
+  const held = await a.welcome(0);
+  assert.equal(held.holding, true, JSON.stringify(a.welcomes));
+  assert.ok(Date.now() - written >= election, `taken over after ${Date.now() - written} ms, before the lock was ${election} ms old`);
+  assert.equal(sleeper.exitCode, null, "its process lives on");
+  const stale = readLogs(join(dir, "log"), { sources: ["hub"] }).find((record) => record.event === "hub_lock_stale");
+  assert.equal(stale?.pid, sleeper.pid, "the hub's log tells whose lock it took");
+
+  // an old lock: taken over at once
+  a.send("quit");
+  await a.exited();
+  writeFileSync(lock, String(sleeper.pid));
+  utimesSync(lock, new Date(Date.now() - 3600_000), new Date(Date.now() - 3600_000));
+  const started = Date.now();
+  const b = open(dir, "test", 60_000);
+  assert.equal((await b.welcome(0)).holding, true);
+  assert.ok(Date.now() - started < 30_000, "not after an election's wait");
 });
 
 test("hub_restart starts the hub again in its holder; its clients come back", async () => {

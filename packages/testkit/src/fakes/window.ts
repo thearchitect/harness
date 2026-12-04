@@ -3,15 +3,15 @@
 // line ({ pid, host, holding }) and takes commands on stdin: `restart` (hub_restart), `quit` (closes
 // the hub it holds and exits).
 //
-//   node window.ts <home> <harness version>
+//   node window.ts <home> <harness version> [election ms]
 
 import { createInterface } from "node:readline";
 import { HubConnection } from "#client/connection.ts";
 import { ClientModel } from "#client/model/client-model.ts";
 import { LocalHub } from "#hub/local.ts";
 
-const [home = "", version = "test"] = process.argv.slice(2);
-const local = new LocalHub({ home, name: "default", harnessVersion: version });
+const [home = "", version = "test", election] = process.argv.slice(2);
+const local = new LocalHub({ home, name: "default", harnessVersion: version, ...(election !== undefined ? { electionMs: Number(election) } : {}) });
 const client = new ClientModel();
 
 function report(line: object): void {

@@ -35,7 +35,10 @@ When the holder goes, its other windows elect a new one: each tries to create
 `~/.harness/run/hub.lock` (holding its PID); the one that does holds a new hub, the
 others connect to it, and the tabs start their agents again from their sessions (the status line
 says how many sessions were interrupted). A lock whose process is gone is left over from a crash
-and removed.
+and removed; so is one whose process lives on but has not listened on the socket for 10 seconds
+since it took the lock (a window killed and stuck in its exit: macOS can keep such a process until
+a reboot). The new hub takes the sessions' locks (`~/.harness/run/locks/`) of the earlier one too.
+The hub's log tells both (`hub_lock_stale`, `session_lock_stale`).
 
 A hub run as a service is never replaced by a window: its windows wait for its supervisor to
 start it again. To keep agents running without a window, run the hub as a user service:

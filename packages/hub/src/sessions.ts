@@ -1,6 +1,7 @@
 // The user's sessions (pi's session files under ~/.harness/hub/sessions) and the lock that keeps one
 // session with at most one agent on this machine: ~/.harness/run/locks/<session id>.lock holds the
-// owning hub's pid; a dead pid frees it.
+// owning hub's pid. A home has one hub, so another pid's lock is an earlier hub's and is taken over
+// (that hub is gone, or lives on without its socket and lost the hub's lock: local.ts).
 
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -100,21 +101,15 @@ function readBranch(path: string, mtime: number): { id: string }[] {
   return branch;
 }
 
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
 export class SessionLocks {
   private readonly dir: string;
   private readonly held = new Set<string>();
+  /** An earlier hub's lock taken over: told to the hub's log. */
+  private readonly stale: (sessionId: string, pid: number) => void;
 
-  constructor(dataDir: string) {
+  constructor(dataDir: string, stale: (sessionId: string, pid: number) => void) {
     this.dir = layoutOf(dataDir).locks;
+    this.stale = stale;
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
   }
 
@@ -122,7 +117,7 @@ export class SessionLocks {
     return join(this.dir, `${sessionId}.lock`);
   }
 
-  /** Takes the session's lock for this process, or throws `session_locked` naming the holder. */
+  /** Takes the session's lock for this process, or throws `session_locked` when this process has it already. */
   acquire(sessionId: string): void {
     const path = this.path(sessionId);
     const content = JSON.stringify({ pid: process.pid, since: Date.now() });
@@ -136,10 +131,14 @@ export class SessionLocks {
         const holder = this.holder(sessionId);
         if (holder === process.pid && this.held.has(sessionId)) {
           throw new HarnessError("session_locked", `session ${sessionId} already has an agent on this node`);
-        } else if (holder !== undefined && holder !== process.pid && alive(holder)) {
-          throw new HarnessError("session_locked", `session ${sessionId} is served by another node (pid ${holder})`);
         } else {
-          // a stale lock: its holder is gone
+          // an earlier hub's: this home has one hub, and it is this process now (the earlier one is
+          // gone, or lives on without listening and lost the hub's lock)
+          if (holder !== undefined && holder !== process.pid) {
+            this.stale(sessionId, holder);
+          } else {
+            // unreadable, or this process's from before a hub_restart
+          }
           rmSync(path, { force: true });
           this.acquire(sessionId);
         }

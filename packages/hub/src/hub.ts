@@ -166,7 +166,7 @@ export class Hub {
       (event) => this.telemetry.log(event),
     );
     this.scheduleUnload();
-    this.locks = new SessionLocks(config.dataDir);
+    this.locks = new SessionLocks(config.dataDir, (session, pid) => this.telemetry.log({ event: "session_lock_stale", session, pid }));
     this.settings = new SettingsStore(config.dataDir);
     this.auth = new HubAuth(config.dataDir, config.route);
     this.network = new HubNetwork(this, this.auth, config.network);
