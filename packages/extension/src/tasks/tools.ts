@@ -14,10 +14,11 @@ import { eventForModel, isNotifyPolicy, STATUS_ENTRY, taskForModel, type Harness
 import { scratchWorkspaceRoot } from "../core/authorize.ts";
 import { interruptedError, type Interrupts } from "../core/interrupts.ts";
 import { toYaml } from "../core/yaml.ts";
-import { sessionSecrets } from "../tools/secrets.ts";
+import { commandEnv, commandLogDir } from "../tools/run.ts";
 import { shellLaunch } from "../tools/shell.ts";
 import type { Commands, WaitOutcome } from "./command.ts";
 import type { Journal } from "./journal.ts";
+import { readLog } from "./log-read.ts";
 import type { Subagents, SubagentWaitOutcome } from "./subagent.ts";
 import type { TaskBook } from "./tasks.ts";
 import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
@@ -42,7 +43,8 @@ const TASK_SCHEMA = Type.Object(
     started: Type.String({ description: "ISO 8601" }),
     seconds: Type.Number({ description: "How long it runs or ran" }),
     facts: Type.Record(Type.String(), Type.Unknown(), {
-      description: "command: command, cwd, log, outputBytes, outputLines, exitCode?, signal?; subagent: session, model?, mode, costUsd, files, report? (its last answer)",
+      description:
+        "command: command, cwd, log (combined.log), outputBytes, outputLines, stdoutLog, stdoutBytes, stdoutLines, stderrLog, stderrBytes, stderrLines, exitCode?, signal?; subagent: session, model?, mode, costUsd, files, report? (its last answer)",
     }),
   },
   { description: "A task" },
@@ -212,7 +214,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     name: "task_start",
     label: "Start task",
     description:
-      "Start a task: `command` (a shell command in its own process group with the session's environment and secrets; stdout and stderr go together, whole, to its log file) or `subagent` (a task for a named subagent: a session like yours, on the same hub, that sees nothing of this conversation). Exactly one of the two. Returns the task; with `wait` (or a subagent in the `foreground`), after its end.",
+      "Start a task: `command` (a shell command in its own process group with the session's environment and secrets; its output goes into a directory of its own, like bash's: `stdout.log`, `stderr.log`, `combined.log`; its end event gives the exit status, each stream's size and the logs, plus the output itself when the combined output is at most 100 lines and 12 KB) or `subagent` (a task for a named subagent: a session like yours, on the same hub, that sees nothing of this conversation). Exactly one of the two. Returns the task; with `wait` (or a subagent in the `foreground`), after its end.",
     promptSnippet: "Start a task: a command (builds, test suites, installs, deploys, servers, watchers) or a subagent",
     parameters: Type.Object({
       command: Type.Optional(
@@ -258,8 +260,8 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           shell: shellLaunch(ctx.cwd, deps.agentDir),
           ...(params.command.name !== undefined ? { name: params.command.name } : {}),
           notify,
-          env: { ...process.env, ...sessionSecrets.env(ctx.sessionManager.getSessionId()) },
-          logPath: join(workspace, "tasks", `${Date.now()}-${toolCallId.slice(-8)}.log`),
+          env: commandEnv(ctx, deps.agentDir),
+          logDir: commandLogDir(workspace, "tasks", toolCallId),
           watch: (params.command.watch ?? []).map(regex),
         });
         if (params.wait !== undefined) {
@@ -420,13 +422,14 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     name: "task_output",
     label: "Task output",
     description:
-      "A command's recent output: from a character offset (the `next` of the previous call continues), the last lines, or the lines matching a pattern. The whole output is in its log file. A subagent's result is its report (task_status).",
-    promptSnippet: "Read a command's output",
+      "Read a command task's output, running or ended: `stream` combined (default), stdout or stderr; from a byte offset (`next` continues; a page of whole lines), the last lines (50 when nothing else is asked), or the lines matching a pattern. A subagent's result is its report (task_status).",
+    promptSnippet: "Read a command task's output",
     parameters: Type.Object({
       id: Type.String(),
-      offset: Type.Optional(Type.Number()),
+      stream: Type.Optional(Type.Union([Type.Literal("combined"), Type.Literal("stdout"), Type.Literal("stderr")])),
+      offset: Type.Optional(Type.Number({ description: "A byte offset: the `next` of the previous read continues" })),
       tail_lines: Type.Optional(Type.Number()),
-      grep: Type.Optional(Type.String()),
+      grep: Type.Optional(Type.String({ description: "A regular expression: only the lines that match" })),
     }),
     executionMode: "parallel",
     async execute(_toolCallId, params) {
@@ -434,13 +437,18 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
       if (task.kind !== "command") {
         throw new Error(`${task.id} is a subagent's task: its result is its report (task_status { id: "${task.id}" })`);
       } else {
-        const output = commands.output(task.id, {
-          offset: params.offset,
-          tailLines: params.offset === undefined ? (params.tail_lines ?? 50) : undefined,
-          grep: params.grep !== undefined ? regex(params.grep) : undefined,
-        });
-        const note = output.dropped ? `(earlier output is only in the log: ${task.facts.log})\n` : "";
-        return { content: [{ type: "text", text: `${note}${output.text}\n[next offset: ${output.next}]` }], details: { id: task.id, next: output.next } };
+        const stream = params.stream ?? "combined";
+        const path = stream === "combined" ? task.facts.log : stream === "stdout" ? task.facts.stdoutLog : task.facts.stderrLog;
+        if (path === undefined) {
+          throw new Error(`${task.id} kept only its combined log: read it with stream "combined"`);
+        } else {
+          const read = await readLog(path, {
+            offset: params.offset,
+            tailLines: params.offset === undefined ? (params.tail_lines ?? (params.grep === undefined ? 50 : undefined)) : undefined,
+            grep: params.grep !== undefined ? regex(params.grep) : undefined,
+          });
+          return { content: [{ type: "text", text: `${read.text}\n[${stream}: ${path} · next offset: ${read.next}]` }], details: { id: task.id, stream, next: read.next } };
+        }
       }
     },
   });

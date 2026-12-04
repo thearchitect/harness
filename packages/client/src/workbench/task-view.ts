@@ -4,7 +4,7 @@
 
 import { taskDuration, taskLabel, taskNotifyWords, taskResult, taskSize, type CommandTask } from "#protocol/tasks.ts";
 
-/** One fact: its label and its value; `copy`: a value the operator copies (the log's path on the hub's machine). */
+/** One fact: its label and its value; `copy`: a value the operator copies (the logs' path on the hub's machine). */
 export type TaskFact = { label: string; value: string; copy?: true };
 
 export type TaskHeading = {
@@ -46,7 +46,8 @@ export function taskHeading(task: CommandTask, now: number, back: string): TaskH
       { label: "Result", value: taskResult(task) },
       { label: "When it ends", value: taskNotifyWords(task) },
       { label: "Output", value: `${taskSize(task.facts.outputBytes)} · ${lines}` },
-      { label: "Log", value: task.facts.log, copy: true },
+      // a task's logs: their directory (stdout.log, stderr.log, combined.log); one of an earlier format kept one file
+      task.facts.stdoutLog !== undefined ? { label: "Logs", value: task.facts.log.slice(0, task.facts.log.lastIndexOf("/") + 1), copy: true } : { label: "Log", value: task.facts.log, copy: true },
     ],
     hint: running ? `${back} back · the editor writes to its input` : `${back} back`,
   };

@@ -1,37 +1,24 @@
 // Command tasks: shell commands the model (or the operator, by stopping or writing to them)
-// controls. Each runs in its own process group with the session's environment and secrets, in the
-// session's shell (tools/shell.ts: the same as bash's, with pipefail); its output goes to
-// `<session workspace>/tasks/<time>-<call>.log` (the model reads it with `read`) and through a
-// bounded in-memory tail for waits and patterns. The executor lives as long as the agent process
-// (a reload keeps it). A command's end and its watched lines are events of the journal.
+// controls. Each runs as bash's commands do (tools/run.ts: the session's shell with pipefail, its
+// own process group, the session's environment and secrets); its output goes whole to a directory
+// of its own, `<session workspace>/tasks/<time>-<call>/` (stdout.log, stderr.log, combined.log),
+// and through a bounded in-memory tail for waits, patterns and the operator's view. The executor
+// lives as long as the agent process (a reload keeps it). A command's end and its watched lines are
+// events of the journal; the end tells what a bash call's answer tells (tools/command-result.ts).
 
-import { getShellConfig } from "@earendil-works/pi-coding-agent";
-import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
-import { createWriteStream, mkdirSync, type WriteStream } from "node:fs";
-import { dirname } from "node:path";
+import type { ChildProcess } from "node:child_process";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import { taskLabel, taskResult, type CommandTask, type HarnessEvent, type NotifyPolicy, type TaskStopper } from "#protocol/tasks.ts";
+import { commandResultText, commandSeconds } from "../tools/command-result.ts";
+import { CommandOutput, killGroup, spawnShell, STOP_GRACE_MS, type OpenLog, type OutputStream, type Spawner } from "../tools/run.ts";
 import type { ShellLaunch } from "../tools/shell.ts";
 import type { Journal } from "./journal.ts";
 import type { TaskEntryData } from "#protocol/entry-types.ts";
 import type { TaskBook } from "./tasks.ts";
 
-export type Spawner = (command: string, options: { cwd: string; env: Record<string, string | undefined>; shell: ShellLaunch }) => ChildProcess;
+export type { OpenLog, Spawner } from "../tools/run.ts";
 
-/** The shell bash runs in (its settings', else bash, else sh), its prefix before the command. */
-const shellSpawner: Spawner = (command, options) => {
-  const shell = getShellConfig(options.shell.shellPath);
-  return nodeSpawn(shell.shell, [...shell.args, `${options.shell.commandPrefix}\n${command}`], {
-    cwd: options.cwd,
-    env: options.env,
-    detached: true,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
-};
-
-/** Grace between SIGTERM and SIGKILL of a stopped command's group. */
-export const STOP_GRACE_MS = 5000;
-/** The in-memory output kept per command for waits and the operator's view (the log keeps everything). */
+/** The in-memory output kept per command for waits and the operator's view (the logs keep everything). */
 const TAIL_BYTES = 256 * 1024;
 
 export type WaitCondition = { pattern?: RegExp; timeoutMs: number };
@@ -46,14 +33,11 @@ export type WaitOutcome =
 type Proc = {
   task: CommandTask;
   process: ChildProcess;
-  log: WriteStream;
+  output: CommandOutput;
   tail: string;
   /** Characters dropped from the front of `tail`. */
   tailStart: number;
   partialLine: string;
-  /** Newlines in the output so far, and whether it ends with one (its lines: outputLines). */
-  newlines: number;
-  endsWithNewline: boolean;
   watchers: RegExp[];
   /** The waits in progress. */
   listeners: Set<() => void>;
@@ -69,13 +53,11 @@ export type StartOptions = {
   name?: string;
   notify: NotifyPolicy;
   env: Record<string, string | undefined>;
-  logPath: string;
+  /** The directory of its logs (tools/run.ts `commandLogDir`). */
+  logDir: string;
   /** Patterns of lines that are events, once each. */
   watch?: RegExp[];
 };
-
-/** How a command's log is opened: a file appended to (a test gives one in the state it needs). */
-export type OpenLog = (path: string) => WriteStream;
 
 export type CommandsDeps = { book: TaskBook; journal: Journal; spawner?: Spawner; clock?: Clock; openLog?: OpenLog };
 
@@ -85,23 +67,19 @@ export class Commands {
   private readonly journal: Journal;
   private readonly spawner: Spawner;
   private readonly clock: Clock;
-  private readonly openLog: OpenLog;
+  private readonly openLog: OpenLog | undefined;
 
   constructor(deps: CommandsDeps) {
     this.book = deps.book;
     this.journal = deps.journal;
-    this.spawner = deps.spawner ?? shellSpawner;
+    this.spawner = deps.spawner ?? spawnShell;
     this.clock = deps.clock ?? systemClock;
-    this.openLog = deps.openLog ?? ((path) => createWriteStream(path, { flags: "a" }));
+    this.openLog = deps.openLog;
   }
 
   start(options: StartOptions): CommandTask {
     const id = this.book.nextId();
-    mkdirSync(dirname(options.logPath), { recursive: true });
-    const log = this.openLog(options.logPath);
-    // a log that cannot be written (its directory gone) loses the file only: the output stays in
-    // memory for task_output, and the stream closes, which tells the end
-    log.on("error", () => undefined);
+    const output = new CommandOutput(options.logDir, this.openLog);
     const child = this.spawner(options.command, { cwd: options.cwd, env: options.env, shell: options.shell });
     const name = options.name?.trim();
     const proc: Proc = {
@@ -113,25 +91,34 @@ export class Commands {
         state: "running",
         startedAt: this.clock.now(),
         notify: options.notify,
-        facts: { command: options.command, cwd: options.cwd, log: options.logPath, outputBytes: 0, outputLines: 0 },
+        facts: {
+          command: options.command,
+          cwd: options.cwd,
+          log: output.logs.combined,
+          outputBytes: 0,
+          outputLines: 0,
+          stdoutLog: output.logs.stdout,
+          stdoutBytes: 0,
+          stdoutLines: 0,
+          stderrLog: output.logs.stderr,
+          stderrBytes: 0,
+          stderrLines: 0,
+        },
       },
       process: child,
-      log,
+      output,
       tail: "",
       tailStart: 0,
       partialLine: "",
-      newlines: 0,
-      endsWithNewline: true,
       watchers: [...(options.watch ?? [])],
       listeners: new Set(),
     };
     this.procs.set(id, proc);
 
-    const onData = (chunk: Buffer): void => this.receive(proc, chunk);
-    child.stdout?.on("data", onData);
-    child.stderr?.on("data", onData);
+    child.stdout?.on("data", (chunk: Buffer) => this.receive(proc, "stdout", chunk));
+    child.stderr?.on("data", (chunk: Buffer) => this.receive(proc, "stderr", chunk));
     child.on("error", (error) => {
-      this.receive(proc, Buffer.from(`\n[harness] the command could not run: ${error.message}\n`));
+      this.receive(proc, "stderr", Buffer.from(`\n[harness] the command could not run: ${error.message}\n`));
       this.finish(proc, undefined, undefined);
     });
     child.on("close", (code, signal) => this.finish(proc, code ?? undefined, signal ?? undefined));
@@ -144,14 +131,22 @@ export class Commands {
     return this.procs.has(id);
   }
 
-  private receive(proc: Proc, chunk: Buffer): void {
+  private receive(proc: Proc, stream: OutputStream, chunk: Buffer): void {
     const text = chunk.toString("utf8");
-    proc.log.write(chunk);
-    // lines: the newlines, and a last line not ended yet
-    proc.newlines += text.split("\n").length - 1;
-    proc.endsWithNewline = text.length > 0 ? text.endsWith("\n") : proc.endsWithNewline;
-    const bytes = proc.task.facts.outputBytes + chunk.length;
-    proc.task = { ...proc.task, facts: { ...proc.task.facts, outputBytes: bytes, outputLines: proc.newlines + (bytes > 0 && !proc.endsWithNewline ? 1 : 0) } };
+    proc.output.write(stream, chunk);
+    const sizes = proc.output.sizes();
+    proc.task = {
+      ...proc.task,
+      facts: {
+        ...proc.task.facts,
+        outputBytes: sizes.combined.bytes,
+        outputLines: sizes.combined.lines,
+        stdoutBytes: sizes.stdout.bytes,
+        stdoutLines: sizes.stdout.lines,
+        stderrBytes: sizes.stderr.bytes,
+        stderrLines: sizes.stderr.lines,
+      },
+    };
     proc.tail += text;
     if (proc.tail.length > TAIL_BYTES) {
       const drop = proc.tail.length - TAIL_BYTES;
@@ -195,28 +190,24 @@ export class Commands {
         endedAt: this.clock.now(),
         facts: { ...proc.task.facts, ...(exitCode !== undefined ? { exitCode } : {}), ...(signal !== undefined ? { signal } : {}) },
       };
-      // the end is told once its log is whole on disk (closed, also when it could not be written):
-      // whoever reads the log after the end has all of it, and nothing of the command writes after
-      const told = (): void => {
+      // the end is told once its logs are whole on disk (closed, also when they could not be
+      // written): whoever reads them after the end has all of it, and nothing of the command writes after
+      void proc.output.close().then(() => {
         this.book.record(proc.task);
+        const head = `${proc.task.id} ${taskLabel(proc.task)}: ${taskResult(proc.task, "you")} · ${commandSeconds((proc.task.endedAt ?? proc.task.startedAt) - proc.task.startedAt)}`;
+        const text = commandResultText(head, proc.output.sizes(), proc.output.logs, proc.output.fitting());
         // the listeners are the waits in progress: the event is theirs to tell
-        proc.endEvent = this.journal.emit({ source: "task", text: `${proc.task.id} ${taskLabel(proc.task)}: ${taskResult(proc.task, "you")}`, task: proc.task }, proc.listeners.size > 0 ? "awaited" : proc.task.notify);
+        proc.endEvent = this.journal.emit({ source: "task", text, task: proc.task }, proc.listeners.size > 0 ? "awaited" : proc.task.notify);
         for (const listener of proc.listeners) {
           listener();
         }
-      };
-      if (proc.log.closed) {
-        // closed already (its file could not be written, and the stream ended with the error): no close is to come
-        told();
-      } else {
-        proc.log.once("close", told);
-        proc.log.end();
-      }
+      });
     }
   }
 
   /**
-   * The output kept in memory: from a character offset (of the whole stream), at most `limit`
+   * The output kept in memory, for the operator's view of a task (the model reads the logs:
+   * log-read.ts): from a character offset (of the whole stream), at most `limit`
    * characters (`next` continues after what came), or the last lines; optionally filtered.
    */
   output(id: string, query: { offset?: number; limit?: number; tailLines?: number; grep?: RegExp }): { text: string; offset: number; next: number; dropped: boolean } {
@@ -362,16 +353,4 @@ export class Commands {
 
 function filterLines(text: string, grep: RegExp | undefined): string {
   return grep === undefined ? text : text.split("\n").filter((line) => grep.test(line)).join("\n");
-}
-
-function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
-  try {
-    if (child.pid !== undefined) {
-      process.kill(-child.pid, signal);
-    } else {
-      child.kill(signal);
-    }
-  } catch {
-    // the group is already gone
-  }
 }

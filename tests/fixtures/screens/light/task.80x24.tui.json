@@ -11,10 +11,10 @@
   "                  │ Result       done (exit 0)",
   "                  │ When it ends told at the model's next run",
   "                  │ Output       62 B · 0 lines",
-  "                  │ Log          ~~~~~~~~~~~~~~~~~~~~~~~~/project/",
+  "                  │ Logs         ~~~~~~~~~~~~~~~~~~~~~~~~/project/",
   "                  │              .agent-workspace-tmp/",
   "                  │              xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xxx",
-  "                  │              xxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx.log",
+  "                  │              xxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx/",
   "                  │ Ctrl+Shift+↑ back",
   "                  │ all checks pass",
   "                  │ a second line of the command",
@@ -24,7 +24,7 @@
   "  @review         │─────────────────────────────────────────────────────────────",
   "  @builder        │ ✻ you shall not pass ✻ alice@harness ✻ session xxxxxxxx-xxx…",
   "                  │ local:~~~~~~~~~~~~~~~~~~~~~~~~/project scenario/scripted · …",
-  "                  │ mc: 00K (00%) · idle"
+  "                  │ mc: 00.0K (00%) · idle"
  ],
  "styles": [
   "-/#dfe7ec/////*18 #9aa2a7/-/////*1 -/-/////*1 #337e58/-/////*1 -/-/////*1 -/-/b////*10 -/-/////*25 #677176/-/////*22 -/-/////*1",
@@ -50,6 +50,6 @@
   "-/-/////*18 #9aa2a7/-/////*1 #ff8b3d/-/////*61",
   "-/-/////*18 #9aa2a7/-/////*1 -/-/////*1 #879095/-/////*1 -/-/////*1 #879095/-/////*18 -/-/////*1 #879095/-/////*38 -/-/////*1",
   "-/-/////*18 #9aa2a7/-/////*1 #879095/-/////*60 -/-/////*1",
-  "-/-/////*18 #9aa2a7/-/////*1 #879095/-/////*21 -/-/////*40"
+  "-/-/////*18 #9aa2a7/-/////*1 #879095/-/////*23 -/-/////*38"
  ]
 }

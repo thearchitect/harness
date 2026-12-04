@@ -58,6 +58,9 @@ export const ENTRY_TYPES = {
 export const DETAIL_TYPES = {
   displayFile: defineEntry({ type: "display_file", version: 1, schema: Obj({ kind: Type.Union([Type.Literal("text"), Type.Literal("image")]), path: Str() }), migrations: { 1: ADOPT } }),
   sendFile: defineEntry({ type: "send_file", version: 1, schema: Obj({ path: Str(), name: Str() }), migrations: { 1: ADOPT } }),
+  // what a bash call's row shows (the model reads the content): format 0 is pi's, whose row is the
+  // content itself (no `shown`); `fullOutputPath`: where the whole output waits when it is not shown whole
+  bash: defineEntry({ type: "bash", version: 1, schema: Obj({ shown: Opt(Str()), fullOutputPath: Opt(Str()) }), migrations: { 1: ADOPT } }),
 } as const;
 
 export type EntryRead<T> = { ok: true; value: T } | { ok: false; problem: "newer" | "invalid"; detail: string };

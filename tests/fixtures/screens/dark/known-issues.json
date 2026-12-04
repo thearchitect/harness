@@ -46,7 +46,6 @@
   "strip.tablet.web: contrast: 4.46 < 4.5 for \"line one\nline two\" (rgb(157, 165, 169) on rgb(37, 65, 49))",
   "task.desktop.web: contrast: 4.25 < 4.5 for \"PLAN\" (rgb(126, 136, 142) on rgb(33, 37, 44))",
   "task.phone.web: contrast: 4.25 < 4.5 for \"Ctrl+Shift+↑ back\" (rgb(126, 136, 142) on rgb(33, 37, 44))",
-  "task.phone.web: overflow: the page is 393px wide in a 390px window",
   "task.tablet.web: contrast: 4.25 < 4.5 for \"PLAN\" (rgb(126, 136, 142) on rgb(33, 37, 44))",
   "terminal.desktop.web: contrast: 3.25 < 4.5 for \"PLAN\" (rgb(126, 136, 142) on rgb(33, 59, 73))",
   "terminal.desktop.web: contrast: 4.46 < 4.5 for \"line one\nline two\" (rgb(157, 165, 169) on rgb(37, 65, 49))",

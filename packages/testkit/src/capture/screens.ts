@@ -29,7 +29,8 @@ const VOLATILE: [RegExp, (match: string) => string][] = [
   [/\/[\w./-]*?\/hs-(?:-+[A-Za-z0-9]{0,6}|[A-Za-z0-9]{6})/g, (root) => "~".repeat(root.length)],
   // a session workspace's directory (its date, time and session) and a task's log in it
   [/\b\d{4}-\d{2}-\d{2}--\d{2}-\d{2}--[0-9a-f]{8}-[0-9a-f-]{1,27}/g, (dir) => dir.replace(/[0-9a-f]/g, "x")],
-  [/\b\d{13}-[A-Za-z0-9]{8}\.log\b/g, (log) => log.replace(/[A-Za-z0-9](?=[A-Za-z0-9]*-|[A-Za-z0-9]*\.log)/g, "x")],
+  // a command's log directory (`<time>-<call>`), whole or cut short by a narrow screen
+  [/\b\d{13}(?:-[A-Za-z0-9]{0,8})?(?![A-Za-z0-9])/g, (dir) => dir.replace(/[A-Za-z0-9]/g, "x")],
   // the rest of the workspace's session id on a row of its own (a narrow screen breaks the path there)
   [/(?<![\w/])[0-9a-f-]+(?=\/tasks\/)/g, (rest) => rest.replace(/[0-9a-f]/g, "x")],
   // session ids, whole or cut short by a narrow screen

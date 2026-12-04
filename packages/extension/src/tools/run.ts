@@ -1,0 +1,272 @@
+// How a command of the session runs, for bash and command tasks alike: in the session's shell
+// (shell.ts) and its own process group, with the session's environment and secrets, its output
+// kept whole in a directory of its own — stdout.log, stderr.log and combined.log (both streams in
+// the order they came) — with each stream's size as it grows. What the model is told of it is
+// command-result.ts's.
+
+import { getShellConfig, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
+import { createWriteStream, mkdirSync, type WriteStream } from "node:fs";
+import { delimiter, join } from "node:path";
+import { outputFits, RESULT_MAX_BYTES } from "./command-result.ts";
+import { sessionSecrets } from "./secrets.ts";
+import type { ShellLaunch } from "./shell.ts";
+
+export type OutputStream = "stdout" | "stderr";
+
+/** A command's logs: one per stream, and both in the order they came. */
+export type LogStream = OutputStream | "combined";
+
+export type CommandLogs = { dir: string } & Record<LogStream, string>;
+
+export type StreamSize = { bytes: number; lines: number };
+
+export type OutputSizes = Record<LogStream, StreamSize>;
+
+/** The logs of a command whose output goes to `dir`. */
+export function commandLogs(dir: string): CommandLogs {
+  return { dir, stdout: join(dir, "stdout.log"), stderr: join(dir, "stderr.log"), combined: join(dir, "combined.log") };
+}
+
+/** The directory of one command's logs: `<session workspace>/<kind>/<time>-<call>`. */
+export function commandLogDir(workspace: string, kind: "bash" | "tasks", toolCallId: string): string {
+  return join(workspace, kind, `${Date.now()}-${toolCallId.slice(-8)}`);
+}
+
+/** How a log is opened: a file appended to (a test gives one in the state it needs). */
+export type OpenLog = (path: string) => WriteStream;
+
+const openFile: OpenLog = (path) => createWriteStream(path, { flags: "a" });
+
+/** Bytes and lines of a stream as it grows: a last line without its newline counts. */
+class Counter {
+  private bytes = 0;
+  private newlines = 0;
+  private endsWithNewline = true;
+
+  add(chunk: Buffer): void {
+    if (chunk.length > 0) {
+      this.bytes += chunk.length;
+      for (let at = chunk.indexOf(10); at !== -1; at = chunk.indexOf(10, at + 1)) {
+        this.newlines += 1;
+      }
+      this.endsWithNewline = chunk[chunk.length - 1] === 10;
+    } else {
+      // nothing came
+    }
+  }
+
+  size(): StreamSize {
+    return { bytes: this.bytes, lines: this.newlines + (this.bytes > 0 && !this.endsWithNewline ? 1 : 0) };
+  }
+}
+
+/**
+ * A command's output as it comes, written whole to its three logs. A log that cannot be written
+ * (its directory gone) loses its file only: the sizes go on, and closing tells the end all the same.
+ */
+export class CommandOutput {
+  readonly logs: CommandLogs;
+  private readonly files: Record<LogStream, WriteStream>;
+  private readonly counters: Record<LogStream, Counter> = { stdout: new Counter(), stderr: new Counter(), combined: new Counter() };
+  /** The combined output while it may still fit the answer (command-result.ts). */
+  private start: Buffer[] = [];
+  private startBytes = 0;
+
+  constructor(dir: string, openLog: OpenLog = openFile) {
+    this.logs = commandLogs(dir);
+    mkdirSync(dir, { recursive: true });
+    this.files = { stdout: openLog(this.logs.stdout), stderr: openLog(this.logs.stderr), combined: openLog(this.logs.combined) };
+    for (const file of Object.values(this.files)) {
+      file.on("error", () => undefined);
+    }
+  }
+
+  write(stream: OutputStream, chunk: Buffer): void {
+    if (this.startBytes + chunk.length <= RESULT_MAX_BYTES) {
+      this.start.push(chunk);
+      this.startBytes += chunk.length;
+    } else {
+      this.start = []; // it no longer fits: the logs have it
+      this.startBytes = RESULT_MAX_BYTES + 1;
+    }
+    for (const log of [stream, "combined"] as const) {
+      this.counters[log].add(chunk);
+      if (this.files[log].writable) {
+        this.files[log].write(chunk);
+      } else {
+        // its file could not be written: the size goes on
+      }
+    }
+  }
+
+  sizes(): OutputSizes {
+    return { stdout: this.counters.stdout.size(), stderr: this.counters.stderr.size(), combined: this.counters.combined.size() };
+  }
+
+  /** The whole combined output when it fits the answer, else undefined. */
+  fitting(): string | undefined {
+    return outputFits(this.sizes()) ? Buffer.concat(this.start).toString("utf8") : undefined;
+  }
+
+  /** Resolves once every log is closed: whole on disk, or failed. */
+  close(): Promise<void> {
+    return Promise.all(
+      Object.values(this.files).map(
+        (file) =>
+          new Promise<void>((resolve) => {
+            if (file.closed) {
+              resolve(); // closed already (its file could not be written): no close is to come
+            } else {
+              file.once("close", () => resolve());
+              file.end();
+            }
+          }),
+      ),
+    ).then(() => undefined);
+  }
+}
+
+export type Spawner = (command: string, options: { cwd: string; env: Record<string, string | undefined>; shell: ShellLaunch }) => ChildProcess;
+
+/** The shell bash runs in (its settings', else bash, else sh), its prefix before the command, in a group of its own. */
+export const spawnShell: Spawner = (command, options) => {
+  const shell = getShellConfig(options.shell.shellPath);
+  return nodeSpawn(shell.shell, [...shell.args, `${options.shell.commandPrefix}\n${command}`], {
+    cwd: options.cwd,
+    env: options.env,
+    detached: true,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+};
+
+/** Signals a command's whole process group. */
+export function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
+  try {
+    if (child.pid !== undefined) {
+      process.kill(-child.pid, signal);
+    } else {
+      child.kill(signal);
+    }
+  } catch {
+    // the group is already gone
+  }
+}
+
+/** Grace between SIGTERM and SIGKILL of a stopped command's group. */
+export const STOP_GRACE_MS = 5000;
+
+/** After the shell's exit, how long its pipes may stay quiet before the output counts as whole (a descendant may hold them). */
+const EXIT_STDIO_GRACE_MS = 100;
+
+/** How a command run to its end ended: its exit (or the signal that ended it), the caller's abort, its timeout. */
+export type RunEnd = { how: "exit" | "aborted" | "timeout"; exitCode: number | undefined; signal: string | undefined; ms: number };
+
+export type RunOptions = {
+  command: string;
+  cwd: string;
+  shell: ShellLaunch;
+  env: Record<string, string | undefined>;
+  output: CommandOutput;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  /** Each piece of output as it comes. */
+  onData?: (text: string) => void;
+  spawner?: Spawner;
+};
+
+/**
+ * Runs a command to its end (bash): no stdin; an abort or the timeout stops its group (SIGTERM,
+ * SIGKILL after the grace). Resolves once its logs are whole on disk. The output is whole when
+ * the pipes close, or when they stay quiet a moment after the shell's exit: a descendant left in
+ * the background may hold them for as long as it lives.
+ */
+export function runToEnd(options: RunOptions): Promise<RunEnd> {
+  const started = Date.now();
+  const child = (options.spawner ?? spawnShell)(options.command, { cwd: options.cwd, env: options.env, shell: options.shell });
+  child.stdin?.end();
+  let stopped: "aborted" | "timeout" | undefined;
+  let quietTimer: NodeJS.Timeout | undefined;
+  let exited: { code: number | null; signal: NodeJS.Signals | null } | undefined;
+
+  return new Promise<RunEnd>((resolve) => {
+    let settled = false;
+    const settle = (exitCode: number | undefined, signal: string | undefined): void => {
+      if (settled) {
+        return; // "error", "close" and the quiet pipes may each come
+      } else {
+        settled = true;
+        clearTimeout(timeoutTimer);
+        clearTimeout(quietTimer);
+        options.signal?.removeEventListener("abort", onAbort);
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        const how = stopped ?? "exit";
+        void options.output.close().then(() => resolve({ how, exitCode, signal, ms: Date.now() - started }));
+      }
+    };
+    const stop = (why: "aborted" | "timeout"): void => {
+      if (stopped === undefined && !settled) {
+        stopped = why;
+        killGroup(child, "SIGTERM");
+        // also after the end: a descendant that outlived the shell, holding no pipe, goes with the group
+        setTimeout(() => killGroup(child, "SIGKILL"), STOP_GRACE_MS).unref();
+      } else {
+        // stopping already, or ended
+      }
+    };
+    const quiet = (): void => {
+      clearTimeout(quietTimer);
+      quietTimer = setTimeout(() => settle(exited?.code ?? undefined, exited?.signal ?? undefined), EXIT_STDIO_GRACE_MS);
+    };
+    const receive = (stream: OutputStream, chunk: Buffer): void => {
+      options.output.write(stream, chunk);
+      options.onData?.(chunk.toString("utf8"));
+      if (exited !== undefined) {
+        quiet(); // output after the shell's exit: wait on
+      } else {
+        // running
+      }
+    };
+    const onAbort = (): void => stop("aborted");
+    const timeoutTimer = options.timeoutMs !== undefined ? setTimeout(() => stop("timeout"), options.timeoutMs) : undefined;
+
+    child.stdout?.on("data", (chunk: Buffer) => receive("stdout", chunk));
+    child.stderr?.on("data", (chunk: Buffer) => receive("stderr", chunk));
+    child.on("error", (error) => {
+      receive("stderr", Buffer.from(`[harness] the command could not run: ${error.message}\n`));
+      settle(undefined, undefined);
+    });
+    child.on("exit", (code, signal) => {
+      exited = { code, signal };
+      quiet();
+    });
+    child.on("close", (code, signal) => settle(code ?? undefined, signal ?? undefined));
+    if (options.signal?.aborted === true) {
+      stop("aborted");
+    } else {
+      options.signal?.addEventListener("abort", onAbort, { once: true });
+    }
+  });
+}
+
+/**
+ * The environment of the session's commands: the agent's, pi's managed binaries first on PATH,
+ * the session and model in PI_* variables, the session's secrets.
+ */
+export function commandEnv(ctx: ExtensionContext, agentDir: string): Record<string, string | undefined> {
+  const pathKey = Object.keys(process.env).find((key) => key.toLowerCase() === "path") ?? "PATH";
+  const binDir = join(agentDir, "bin");
+  const path = process.env[pathKey] ?? "";
+  const sessionFile = ctx.sessionManager.getSessionFile();
+  return {
+    ...process.env,
+    [pathKey]: path.split(delimiter).includes(binDir) ? path : [binDir, path].filter((entry) => entry !== "").join(delimiter),
+    PI_SESSION_ID: ctx.sessionManager.getSessionId(),
+    PI_SESSION_FILE: sessionFile,
+    PI_PROVIDER: ctx.model?.provider,
+    PI_MODEL: ctx.model?.id,
+    PI_REASONING_LEVEL: ctx.thinkingLevel,
+    ...sessionSecrets.env(ctx.sessionManager.getSessionId()),
+  };
+}

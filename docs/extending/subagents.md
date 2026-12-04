@@ -11,7 +11,9 @@ report, it starts no subagents of its own.
 ## Tasks
 
 A session's **tasks** are the work it runs on its own: a **command** (a shell command in its
-process group, in the session's shell — the settings' shell and prefix, with `pipefail`) or a
+process group, in the session's shell — the settings' shell and prefix, with `pipefail` — its
+output kept whole in `<session workspace>/tasks/<time>-<call>/` as `stdout.log`, `stderr.log` and
+`combined.log`, as bash's is: [tools.md](tools.md#commands-keep-their-output)) or a
 **subagent**'s task. They are numbered in one sequence (`t1`, `t2`, …) and listed together in the
 session's items, the newest first: a command by its name (else its command), a subagent's task by
 `@name`; on the right while it runs, how long; after, a command's exit code (the glyph says the
@@ -67,7 +69,7 @@ not an extension's field. A wrong event is not recorded: its reason comes back o
 | `task_wait` | waits for a task's end (or a command's line), or the timeout |
 | `task_send` | a command's stdin as given; a subagent's next message |
 | `task_stop` | stops a command's process group or a subagent's run |
-| `task_output` | a command's output from memory (its log has all of it) |
+| `task_output` | a command's log, running or ended: `stream` (`combined`, `stdout`, `stderr`), a page of whole lines from a byte `offset`, the last lines, or the lines matching `grep` |
 | `event_list` | the journal in order: `since` (an event's id or a time), `source`, `task` |
 
 Each answers with a typed object (`structuredContent`: what codemode scripts get) and the same

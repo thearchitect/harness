@@ -1,0 +1,73 @@
+// A command that would lose part of its output is refused before it runs, in an agent of a built
+// bundle (HARNESS_BUNDLE: its directory; skipped without it — the shell parser, shfmt, is the
+// bundle's): a bash call, a command task and a codemode script's bash alike, with the reason.
+
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { after, describe, test } from "node:test";
+import { createStand, nextRecord, type Stand } from "#testkit/stand/stand.ts";
+
+const bundle = process.env.HARNESS_BUNDLE;
+const skip = bundle === undefined || bundle === "" ? "HARNESS_BUNDLE is not set (nix/check.nix sets it)" : false;
+
+type ToolEnd = { toolName: string; isError: boolean; text: string };
+
+describe("commands that cut their output", { skip }, () => {
+  const stands: Stand[] = [];
+  after(async () => {
+    for (const stand of stands) {
+      await stand.down();
+    }
+  });
+
+  test("are refused before they run: bash, a command task, a script's bash", async () => {
+    const stand = await createStand({ bundle: bundle ?? "" });
+    stands.push(stand);
+    stand.script([
+      {
+        toolCalls: [
+          { name: "bash", args: { command: "echo ran > ran.txt | head -1" } },
+          { name: "task_start", args: { command: { command: "echo ran > task.txt" } } },
+          { name: "codemode", args: { code: 'try { await tools.bash({ command: "echo ran > script.txt; echo $?" }); text("ran"); } catch (error) { text(String(error)); }' } },
+        ],
+      },
+      { text: "understood" },
+    ]);
+    const client = await stand.connect();
+    const { agent } = await client.request("agent_start", { cwd: stand.project });
+    await client.request("agent_attach", { agent: agent.id, level: "full" });
+    const ends: ToolEnd[] = [];
+    const off = client.onHap((from, record) => {
+      const end = record as { type: string; toolName?: string; isError?: boolean; result?: { content?: { type: string; text?: string }[] } };
+      if (from === agent.id && end.type === "tool_execution_end") {
+        ends.push({ toolName: end.toolName ?? "", isError: end.isError === true, text: (end.result?.content ?? []).map((block) => block.text ?? "").join("\n") });
+      } else {
+        // another record
+      }
+    });
+    const settled = nextRecord(client, agent.id, (record) => record.type === "agent_settled");
+    await client.call(agent.id, { type: "harness_prompt", text: "run them", mode: "build" });
+    await settled;
+    off();
+
+    // the script's bash is a call of its own, ended before the script
+    const [bash, task, scriptBash, script] = ends;
+    assert.equal(bash?.toolName, "bash");
+    assert.equal(bash?.isError, true);
+    assert.match(bash?.text ?? "", /^blocked \(output cut\): this command would lose part of its output/);
+    assert.match(bash?.text ?? "", /> ran\.txt\s+sends it into a file/);
+    assert.match(bash?.text ?? "", /\| head -1\s+cuts the output after a pipe/);
+    assert.equal(task?.toolName, "task_start");
+    assert.equal(task?.isError, true);
+    assert.match(task?.text ?? "", /> task\.txt\s+sends it into a file/);
+    assert.equal(scriptBash?.toolName, "bash");
+    assert.equal(scriptBash?.isError, true);
+    assert.equal(script?.toolName, "codemode");
+    assert.match(script?.text ?? "", /blocked \(output cut\)/);
+    assert.match(script?.text ?? "", /\$\?\s+the exit status comes with the answer/);
+    for (const file of ["ran.txt", "task.txt", "script.txt"]) {
+      assert.equal(existsSync(join(stand.project, file)), false, `${file}: refused before it ran`);
+    }
+  });
+});

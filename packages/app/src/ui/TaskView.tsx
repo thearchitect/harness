@@ -37,7 +37,7 @@ export function TaskView(props: { main: Extract<MainZone, { kind: "task" }>; wor
               <T zone="chat" color="muted" style={{ width: `${LABEL_CHARS}ch` as never }}>
                 {fact.label}
               </T>
-              <T zone="chat" selectable style={{ flex: 1 }}>
+              <T zone="chat" selectable style={{ flex: 1, minWidth: 0 }}>
                 {fact.value}
               </T>
               {fact.copy === true ? <Button label="copy" onPress={() => void Clipboard.setStringAsync(fact.value)} /> : null}

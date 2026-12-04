@@ -68,6 +68,29 @@ workspace, BUILD asks the operator with a `gate` interaction, SIMPLE allows the 
 directory, madness allows all. `write` and `edit` are gated by the extension itself; `lsp_refactor`
 asks once for its whole plan.
 
+## Commands keep their output
+
+`bash` keeps pi's name, parameters and rows but runs as command tasks run
+(`packages/extension/src/tools/run.ts`: the session's shell with `pipefail`, its own process
+group, the session's environment and secrets). Each call's output goes whole into a directory of
+its own, `<session workspace>/bash/<time>-<call>/`: `stdout.log`, `stderr.log` and `combined.log`
+(both streams in the order they came). The answer (`tools/command-result.ts`, the same for a
+command task's end) gives the status and time, each stream's size and the directory, plus the
+output itself when the combined output is at most 100 lines and 12 KB; a larger one comes only as
+the logs, never in part, and lines are never cut. Scripts get `exit_code`, `logs`, `sizes` and
+`stdout`/`stderr` whole up to 1 MB each. The operator's row draws the result's details
+(`DETAIL_TYPES.bash`): the output when it fits, else its latest lines and where the whole waits. These deviate from pi's bash, whose answer is the last
+2000 lines or 50 KB of one merged stream.
+
+A `bash` call or command task that would lose part of its output is refused before it runs
+(`tools/output-cut.ts`, from the `tool_call` hook, so codemode's `tools.bash` and Claude's calls
+are checked alike): a cutter after a pipe (`head`, `tail`, `cut`, `sed -n`, `awk` reading `NR`)
+outside `$(…)`/`<(…)`, output sent into a file or `/dev/null`, `tee`, `$?`. The command is parsed
+by the bundle's `shfmt` (mvdan/sh), so quoting, substitutions and heredocs are the grammar's;
+what other programs run (`ssh h '…'`, `bash -c '…'`) is a string to it. A command it cannot parse
+runs (the shell tells its error), and a session whose shell is neither bash nor sh is not checked.
+The refusal starts with `blocked (output cut):` and names each cut with its position.
+
 ## Where an extension lives
 
 - In the bundle: added to `packages/extension/src/` (harness's own) or as a pi package in

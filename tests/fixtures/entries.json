@@ -21,5 +21,9 @@
     "0": { "kind": "text", "path": "/p/a.md", "text": "# A", "markdown": true, "firstLine": 1, "lastLine": 1, "totalLines": 1 },
     "1": { "v": 1, "kind": "image", "path": "/p/a.png", "data": "iVBOR", "mimeType": "image/png", "originalWidth": 1, "originalHeight": 1 }
   },
-  "send_file": { "0": { "path": "/p/a.zip", "name": "a.zip", "size": 10 }, "1": { "v": 1, "path": "/p/b.zip", "name": "b.zip" } }
+  "send_file": { "0": { "path": "/p/a.zip", "name": "a.zip", "size": 10 }, "1": { "v": 1, "path": "/p/b.zip", "name": "b.zip" } },
+  "bash": {
+    "0": { "truncation": { "truncated": true, "truncatedBy": "lines", "totalLines": 3000, "outputLines": 2000 }, "fullOutputPath": "/tmp/pi-bash-1.log" },
+    "1": { "v": 1, "shown": "82\n83", "fullOutputPath": "/p/.agent-workspace-tmp/s/bash/1-abcdefgh/combined.log" }
+  }
 }

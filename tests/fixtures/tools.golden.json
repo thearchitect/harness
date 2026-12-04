@@ -153,7 +153,7 @@
   },
   {
     "name": "bash",
-    "description": "Execute a bash command in the current working directory. Returns stdout and stderr. Output is truncated to last 2000 lines or 50KB (whichever is hit first). If truncated, full output is saved to a temp file. Optionally provide a timeout in seconds.\n\nCodemode: `tools.bash(args)` resolves to `{ output, truncated, full_output_path?, exit_code, wall_time_seconds }`.",
+    "description": "Run a command in the session's shell and wait for its end. Its output goes into a directory of its own: `stdout.log`, `stderr.log`, `combined.log`. The answer gives the exit status, each stream's size and the directory, plus the output itself when the combined output is at most 100 lines and 12 KB. Write the command as it is and read larger output from the logs. Commands that cut or divert their output are refused (see the guidelines). Optionally a timeout in seconds.\n\nCodemode: `tools.bash(args)` resolves to `{ exit_code, wall_time_seconds, logs: { dir, stdout, stderr, combined }, sizes: { stdout, stderr, combined }, stdout?, stderr? }`.",
     "parameters": {
       "type": "object",
       "required": [
@@ -1163,7 +1163,7 @@
   },
   {
     "name": "task_output",
-    "description": "A command's recent output: from a character offset (the `next` of the previous call continues), the last lines, or the lines matching a pattern. The whole output is in its log file. A subagent's result is its report (task_status).\n\nCodemode: `tools.task_output(args)` resolves to a string.",
+    "description": "Read a command task's output, running or ended: `stream` combined (default), stdout or stderr; from a byte offset (`next` continues; a page of whole lines), the last lines (50 when nothing else is asked), or the lines matching a pattern. A subagent's result is its report (task_status).\n\nCodemode: `tools.task_output(args)` resolves to a string.",
     "parameters": {
       "type": "object",
       "required": [
@@ -1173,14 +1173,32 @@
         "id": {
           "type": "string"
         },
+        "stream": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "combined"
+            },
+            {
+              "type": "string",
+              "const": "stdout"
+            },
+            {
+              "type": "string",
+              "const": "stderr"
+            }
+          ]
+        },
         "offset": {
-          "type": "number"
+          "type": "number",
+          "description": "A byte offset: the `next` of the previous read continues"
         },
         "tail_lines": {
           "type": "number"
         },
         "grep": {
-          "type": "string"
+          "type": "string",
+          "description": "A regular expression: only the lines that match"
         }
       }
     }
@@ -1206,7 +1224,7 @@
   },
   {
     "name": "task_start",
-    "description": "Start a task: `command` (a shell command in its own process group with the session's environment and secrets; stdout and stderr go together, whole, to its log file) or `subagent` (a task for a named subagent: a session like yours, on the same hub, that sees nothing of this conversation). Exactly one of the two. Returns the task; with `wait` (or a subagent in the `foreground`), after its end.\n\nCodemode: `tools.task_start(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, facts }, wait?, line?, event?: { id, at, source, text, facts?, task? } }`.",
+    "description": "Start a task: `command` (a shell command in its own process group with the session's environment and secrets; its output goes into a directory of its own, like bash's: `stdout.log`, `stderr.log`, `combined.log`; its end event gives the exit status, each stream's size and the logs, plus the output itself when the combined output is at most 100 lines and 12 KB) or `subagent` (a task for a named subagent: a session like yours, on the same hub, that sees nothing of this conversation). Exactly one of the two. Returns the task; with `wait` (or a subagent in the `foreground`), after its end.\n\nCodemode: `tools.task_start(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, facts }, wait?, line?, event?: { id, at, source, text, facts?, task? } }`.",
     "parameters": {
       "type": "object",
       "properties": {

@@ -26,12 +26,19 @@ export type CommandFacts = {
   /** The command line as started. */
   command: string;
   cwd: string;
-  /** The file the whole output goes to. */
+  /** The file the whole output goes to: stdout and stderr in the order they came (`combined.log`). */
   log: string;
   /** Byte length of the output (stdout and stderr, one stream) so far. */
   outputBytes: number;
   /** Lines of the output so far (a last line without its newline counts). */
   outputLines: number;
+  /** The streams' own files and sizes, beside `log` (tasks started before they were kept have none). */
+  stdoutLog?: string;
+  stdoutBytes?: number;
+  stdoutLines?: number;
+  stderrLog?: string;
+  stderrBytes?: number;
+  stderrLines?: number;
   exitCode?: number;
   /** The signal that ended it, when one did. */
   signal?: string;

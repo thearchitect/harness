@@ -30,6 +30,8 @@
   ghostty-bin,
   gopls,
   rust-analyzer,
+  # The shell parser of the check that refuses commands cutting their output (tools/output-cut.ts).
+  shfmt,
   pnpm,
   ripgrep,
   fd,
@@ -374,6 +376,7 @@ let
         lightpanda = lightpanda.version;
         typescript = npmVersion "typescript";
         gopls = gopls.version;
+        shfmt = shfmt.version;
         rust-analyzer = rust-analyzer.version;
         playwright-mcp = npmVersion "@playwright/mcp";
         chrome-devtools-mcp = npmVersion "chrome-devtools-mcp";
@@ -408,6 +411,7 @@ let
         lightpanda = "${lightpanda}/bin/lightpanda";
         inherit tsgo;
         gopls = lib.getExe gopls;
+        shfmt = lib.getExe shfmt;
         rust-analyzer = lib.getExe rust-analyzer;
         playwright-mcp = "${nodeModules}/.bin/playwright-mcp";
         chrome-devtools-mcp = "${nodeModules}/.bin/chrome-devtools-mcp";

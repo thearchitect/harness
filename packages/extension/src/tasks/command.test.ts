@@ -61,6 +61,7 @@ function setup(clock?: Clock, openLog?: OpenLog) {
   const nextTold = (): Promise<void> => new Promise((resolve) => listeners.push(resolve));
   const commands = new Commands({ book, journal, ...(clock !== undefined ? { clock } : {}), ...(openLog !== undefined ? { openLog } : {}) });
   let n = 0;
+  const runs = mkdtempSync(join(dir, "runs-"));
   const start = (command: string, options: { watch?: RegExp[]; shell?: ShellLaunch; notify?: NotifyPolicy; name?: string } = {}): CommandTask =>
     commands.start({
       command,
@@ -68,11 +69,11 @@ function setup(clock?: Clock, openLog?: OpenLog) {
       shell: options.shell ?? shellLaunch(dir, dir),
       notify: options.notify ?? "wake",
       env: process.env,
-      logPath: join(dir, `log-${++n}.log`),
+      logDir: join(runs, `run-${++n}`),
       ...(options.watch !== undefined ? { watch: options.watch } : {}),
       ...(options.name !== undefined ? { name: options.name } : {}),
     });
-  return { commands, book, published, told, nextTold, start };
+  return { commands, book, published, told, nextTold, start, runs };
 }
 
 describe("command tasks", () => {
@@ -85,9 +86,31 @@ describe("command tasks", () => {
     assert.equal(outcome.task.facts.exitCode, 3);
     assert.equal(outcome.kind === "exit" && outcome.event?.task?.id, task.id);
     assert.match(commands.output(task.id, { tailLines: 10 }).text, /one\ntwo/);
-    assert.match(readFileSync(task.facts.log, "utf8"), /one\ntwo/, "the end is told once the log is whole");
+    assert.equal(readFileSync(task.facts.log, "utf8"), "one\ntwo\n", "the end is told once the logs are whole");
+    assert.equal(readFileSync(task.facts.stdoutLog ?? "", "utf8"), "one\n");
+    assert.equal(readFileSync(task.facts.stderrLog ?? "", "utf8"), "two\n");
     assert.deepEqual(told.map(({ delivery }) => delivery), ["awaited"]);
     assert.equal(published.at(-1)?.[0]?.state, "failed");
+  });
+
+  test("its end tells what a bash call's answer tells: the status, the streams' sizes, the logs, and the output when it is small", async () => {
+    const { commands, start, runs } = setup();
+    const small = start("seq 1 100", { name: "count" });
+    const smallEnd = await commands.wait(small.id, { timeoutMs: 10_000 });
+    const smallText = smallEnd.kind === "exit" ? (smallEnd.event?.text ?? "") : "";
+    const [head, sizes, logs, blank, ...output] = smallText.split("\n");
+    assert.match(head ?? "", new RegExp(`^${small.id} count: done \\(exit 0\\) · \\d+\\.\\d s$`));
+    assert.equal(sizes, "stdout 100 lines, 292 B · stderr 0 lines · combined 100 lines, 292 B");
+    assert.equal(logs, `logs: ${join(runs, "run-1")}/{stdout,stderr,combined}.log`);
+    assert.equal(blank, "");
+    assert.equal(output.join("\n"), Array.from({ length: 100 }, (_, index) => String(index + 1)).join("\n") + "\n");
+
+    const large = start("seq 1 101");
+    const largeEnd = await commands.wait(large.id, { timeoutMs: 10_000 });
+    const largeText = largeEnd.kind === "exit" ? (largeEnd.event?.text ?? "") : "";
+    assert.match(largeText, /\nover 100 lines \/ 12 KB: the output waits whole in the logs/);
+    assert.doesNotMatch(largeText, /^1$/m, "not one line of it");
+    assert.equal(largeEnd.task.facts.stdoutLines, 101);
   });
 
   test("its state: exit 0 is done, another exit failed, a stop stopped (by whom, by which signal)", async () => {

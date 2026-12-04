@@ -1,0 +1,76 @@
+// A command of the session runs in its own process group and keeps its output whole: each stream
+// in its own log, both in the order they came in the combined one, the sizes counted as they grow;
+// a stop ends the whole group; a descendant left holding the pipes does not hold the end.
+
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { gone, until } from "#testkit/wait.ts";
+import { CommandOutput, runToEnd, type RunOptions } from "./run.ts";
+import { shellLaunch } from "./shell.ts";
+
+const dir = mkdtempSync(join(tmpdir(), "run-test-"));
+after(() => rmSync(dir, { recursive: true, force: true }));
+
+let n = 0;
+function run(command: string, options: Partial<RunOptions> = {}): { output: CommandOutput; end: ReturnType<typeof runToEnd> } {
+  const output = new CommandOutput(join(dir, `run-${++n}`));
+  return { output, end: runToEnd({ command, cwd: dir, shell: shellLaunch(dir, dir), env: process.env, output, ...options }) };
+}
+
+test("each stream goes to its own log, and both to the combined one in the order they came", async () => {
+  // the command goes on only once its last piece was received: the order is the one it wrote in
+  const go = join(dir, "go");
+  execFileSync("mkfifo", [go]);
+  let pieces = 0;
+  const { output, end } = run(`echo one; read _ < ${go}; echo two >&2; read _ < ${go}; echo three`, {
+    onData: () => (++pieces <= 2 ? writeFileSync(go, "\n") : undefined),
+  });
+  assert.equal((await end).exitCode, 0);
+  assert.equal(readFileSync(output.logs.stdout, "utf8"), "one\nthree\n");
+  assert.equal(readFileSync(output.logs.stderr, "utf8"), "two\n");
+  assert.equal(readFileSync(output.logs.combined, "utf8"), "one\ntwo\nthree\n");
+  assert.deepEqual(output.sizes(), { stdout: { bytes: 10, lines: 2 }, stderr: { bytes: 4, lines: 1 }, combined: { bytes: 14, lines: 3 } });
+  assert.equal(output.fitting(), "one\ntwo\nthree\n");
+});
+
+test("a last line without its newline counts; an output over the answer's size does not fit", async () => {
+  const unended = run("printf 'a\\nb'");
+  await unended.end;
+  assert.deepEqual(unended.output.sizes().combined, { bytes: 3, lines: 2 });
+
+  const large = run("printf '%*s' 12289 x");
+  await large.end;
+  assert.equal(large.output.sizes().combined.bytes, 12289);
+  assert.equal(large.output.fitting(), undefined);
+});
+
+test("an abort stops the whole process group, children included", async () => {
+  const controller = new AbortController();
+  let child = 0;
+  const { end } = run("sleep 30 & echo $!; wait", {
+    signal: controller.signal,
+    onData: (text) => {
+      child = Number(text.trim());
+      controller.abort();
+    },
+  });
+  const ended = await end;
+  assert.equal(ended.how, "aborted");
+  assert.ok(child > 1);
+  await until(() => gone(child), `the group's child ${child} gone`);
+});
+
+test("a descendant left in the background holding the pipes does not hold the end", async () => {
+  const { output, end } = run("sleep 30 & echo $!");
+  const ended = await end;
+  assert.equal(ended.how, "exit");
+  assert.equal(ended.exitCode, 0);
+  const child = Number(readFileSync(output.logs.stdout, "utf8").trim());
+  assert.ok(child > 1);
+  process.kill(child, "SIGKILL");
+  await until(() => gone(child), `the background child ${child} gone`);
+});

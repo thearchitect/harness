@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 
 const EXTENSION_DIR = dirname(fileURLToPath(import.meta.url));
 
-type BinId = "lightpanda" | "tsgo" | "gopls" | "rust-analyzer" | "playwright-mcp" | "chrome-devtools-mcp" | "node" | "browser" | "cage";
+type BinId = "lightpanda" | "tsgo" | "gopls" | "rust-analyzer" | "shfmt" | "playwright-mcp" | "chrome-devtools-mcp" | "node" | "browser" | "cage";
 
 export type Manifest = {
   harness: string;

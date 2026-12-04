@@ -256,10 +256,15 @@ export function ToolRow({ call, result, live, expanded, onDownload }: { call: Bl
   const failed = result?.isError === true;
   const background: Token = !done ? "toolPendingBg" : failed ? "toolErrorBg" : "toolSuccessBg";
   const output = done ? blocksOf(result.content) : blocksOf((live?.partialResult as { content?: unknown } | undefined)?.content);
-  const text = output
-    .filter((block) => block.type === "text")
-    .map((block) => block.text ?? "")
-    .join("\n");
+  // a bash call's row shows what its details say (the model's answer is the content), as the TUI's does
+  const bash = call.name === "bash" && done ? entryValue(DETAIL_TYPES.bash, result.details) : undefined;
+  const text =
+    bash?.shown !== undefined
+      ? [bash.shown, ...(bash.fullOutputPath !== undefined ? [`[Full output: ${bash.fullOutputPath}]`] : [])].join("\n\n")
+      : output
+          .filter((block) => block.type === "text")
+          .map((block) => block.text ?? "")
+          .join("\n");
   const lines = text.split("\n");
   const preview = shown ? text : lines.slice(-6).join("\n");
   // a foreground subagent's transcript is drawn below its call: its result only opened (or its error)

@@ -49,6 +49,8 @@ import { registerDisplayFile } from "./tools/display_file.ts";
 import { registerLsp } from "./tools/lsp/index.ts";
 import { registerProjectTree } from "./tools/project_tree.ts";
 import { registerSendFile } from "./tools/send_file.ts";
+import { outputCutRefusal } from "./tools/output-cut.ts";
+import { shellLaunch } from "./tools/shell.ts";
 import { taskRenderers } from "./presentation/task.ts";
 import type { TaskStopper } from "#protocol/tasks.ts";
 
@@ -590,8 +592,14 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
               throw new Error(`unknown change decision: ${JSON.stringify(decision satisfies never)}`);
           }
         }
+      } else if (event.toolName === "bash" || event.toolName === "task_start") {
+        // a command that would lose part of its output is refused before it runs (tools/output-cut.ts)
+        const command = shellCommandOf(event.toolName, event.input);
+        const shfmt = shellParser();
+        const refusal = command !== undefined && shfmt !== undefined ? await outputCutRefusal(shfmt, shellLaunch(ctx.cwd, layout.agent), command) : undefined;
+        return refusal !== undefined ? { block: true, reason: refusal } : undefined;
       } else {
-        return undefined; // not a file change of the built-ins
+        return undefined; // neither a file change nor a command
       }
     });
 
@@ -680,6 +688,19 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
 /** How Claude Code runs the bridge to this agent: this process's node on the CLI's claude-bridge.ts. */
 function claudeBridgeCommand(): string[] {
   return [process.execPath, join(HARNESS_SRC, "packages", "cli", "src", "claude-bridge.ts")];
+}
+
+/** The shell command a bash call or a command task runs; undefined for a subagent's task or a malformed call (its tool tells). */
+function shellCommandOf(tool: "bash" | "task_start", input: unknown): string | undefined {
+  const args = input as { command?: unknown } | undefined;
+  const command = tool === "bash" ? args?.command : (args?.command as { command?: unknown } | undefined)?.command;
+  return typeof command === "string" ? command : undefined;
+}
+
+/** The bundle's shell parser (shfmt); outside the bundle (a checkout without the manifest) none, and no command is checked. */
+function shellParser(): string | undefined {
+  const bundle = readManifest();
+  return "manifest" in bundle ? bundle.manifest.bin.shfmt : undefined;
 }
 
 /** The tools, servers, skills and commands of the bundle. */

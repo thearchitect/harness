@@ -78,7 +78,6 @@
   "task.phone.web: contrast: 2.81 < 4.5 for \"Ctrl+Shift+↑ back\" (rgb(135, 144, 149) on rgb(239, 238, 238))",
   "task.phone.web: contrast: 4.25 < 4.5 for \"✓\" (rgb(51, 126, 88) on rgb(239, 238, 238))",
   "task.phone.web: contrast: 4.32 < 4.5 for \"done (exit 0) after 0s\" (rgb(103, 113, 118) on rgb(239, 238, 238))",
-  "task.phone.web: overflow: the page is 393px wide in a 390px window",
   "task.tablet.web: contrast: 1.86 < 4.5 for \"project\" (rgb(255, 139, 61) on rgb(223, 231, 236))",
   "task.tablet.web: contrast: 2.81 < 4.5 for \"PLAN\" (rgb(135, 144, 149) on rgb(239, 238, 238))",
   "task.tablet.web: contrast: 4.25 < 4.5 for \"✓\" (rgb(51, 126, 88) on rgb(239, 238, 238))",
