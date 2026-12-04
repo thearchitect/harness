@@ -42,13 +42,15 @@ session state has no auto-compaction to show or switch. magic-context's compacti
 protocol ◄── client ◄── tui
 protocol ◄── hub ◄── cli
 protocol ◄── extension ◄── agent ──► pi SDK
+protocol ◄── store ◄── hub, extension, agent, tui, cli
 extension/presentation ◄── tui
 testkit ──► all (tests only)
 ```
 
 | Package | Responsibility |
 |---|---|
-| `protocol` | Types and schemas of HAP and the hub protocol, framing, versions, errors, model references. Isomorphic. |
+| `protocol` | Types and schemas of HAP and the hub protocol, framing, versions, errors, model references; the formats of every document and session entry harness keeps (`documents/`). Isomorphic. |
+| `store` | Every file harness keeps: atomic durable writes, locks, documents with their last good copy, migration and corruption handling, pi's settings storage, session files kept before pi migrates them, the home's layout. ([data](extending/data.md)) |
 | `client` | `HubConnection`, `ClientModel` (hubs, agents, summaries, full transcripts of followed agents), `Workbench` (the screen every UI draws: tabs, items, zones, actions), the keymap. Isomorphic. |
 | `extension` | harness inside pi: modes and the gate, the prompt, interactions through the host, HarnessState, the session's tasks (commands, subagents) and journal, tools, model references, presentation (renderers and TUI dialogs). Knows nothing of hubs. |
 | `agent` | The pi runtime of a session, the HAP server, the extension UI context, the component bridge. |
@@ -69,5 +71,8 @@ The graph is checked by `tests/boundaries.test.ts`: allowed imports per package,
 - Renderers are pure functions of what the protocol carries (arguments, results, `details`,
   entries), so a client draws a session it did not see happen.
 - Time comes from an injected `Clock` wherever behavior depends on it; tests move it.
+- Data is versioned and whole: every document and entry harness keeps is declared with its format
+  and migrations (`protocol/documents`), written through `store` alone; a broken file is set aside
+  and told, never silently reset ([operations/data.md](operations/data.md)).
 - The screen is the `Workbench`'s: TUI and app draw the same zones (main, above the editor, the
   editor or what takes its place, status, footer, overlays) and run the same actions.

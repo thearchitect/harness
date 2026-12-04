@@ -7,18 +7,20 @@ import { join, relative } from "node:path";
 import { test } from "node:test";
 
 const root = join(import.meta.dirname, "..");
-const PACKAGES = ["protocol", "client", "hub", "agent", "extension", "tui", "cli", "testkit"] as const;
+const PACKAGES = ["protocol", "store", "client", "hub", "agent", "extension", "tui", "cli", "testkit"] as const;
 type Package = (typeof PACKAGES)[number];
 
 /** What each package may import (besides itself); testkit and tests may import anything. */
 const ALLOWED: Record<Package, readonly Package[]> = {
   protocol: [],
+  // the files harness keeps: below everything that writes them, above the formats
+  store: ["protocol"],
   client: ["protocol"],
-  extension: ["protocol"],
-  agent: ["protocol", "client", "extension"],
-  hub: ["protocol"],
-  tui: ["protocol", "client", "extension"],
-  cli: ["protocol", "client", "hub", "tui"],
+  extension: ["protocol", "store"],
+  agent: ["protocol", "client", "extension", "store"],
+  hub: ["protocol", "store"],
+  tui: ["protocol", "client", "extension", "store"],
+  cli: ["protocol", "client", "hub", "tui", "store"],
   testkit: PACKAGES,
 };
 

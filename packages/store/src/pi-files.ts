@@ -85,7 +85,7 @@ export function piSettings(cwd: string, agentDir: string): SettingsManager {
 }
 
 /** pi's JSON files in its agent directory whose last good copy harness keeps. */
-export const PI_FILES = ["settings.json", "auth.json", "models.json", "models-store.json", "keybindings.json"] as const;
+export const PI_FILES = ["settings.json", "auth.json", "models.json", "models-store.json"] as const;
 
 function parses(path: string): boolean {
   try {

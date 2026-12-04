@@ -1,0 +1,87 @@
+# What harness keeps, and how it stays whole
+
+Everything harness keeps is versioned and written so that a crash, a power loss or a newer or older
+harness never leaves it half-written or misread. This page says where each thing lives, who owns its
+format, what happens to a broken file, and how to check a home (`harness doctor`).
+
+## Where things are
+
+| What | File | Format |
+|---|---|---|
+| The home's layout | `~/.harness/home.json` | harness (`home`) |
+| The hub's settings | `~/.harness/hub/settings.json` | harness (`hub-settings`) |
+| Open tabs, their order and drafts | `~/.harness/hub/workspace.json` | harness (`workspace`) |
+| Paired devices, pairing codes | `~/.harness/hub/devices.json`, `pairings.json` | harness (`devices`, `pairings`) |
+| What new sessions start with | `~/.harness/hub/defaults.json` | harness (`defaults`) |
+| magic-context's model references | `~/.harness/hub/model-refs.json` | harness (`model-refs`) |
+| A service's configuration | `~/.harness/hub/config.json` or `--config` | harness (`hub-config`), written by the system |
+| A router's configuration | `--config` | harness (`router-config`), written by the system |
+| A web client's settings, window, hubs | `~/.harness/hub/clients/<device>/*.json` | harness (`client-settings`, `window`, `remotes`) |
+| The TUI's settings, window, hubs | `~/.harness/client/*.json` | harness (`client-settings`, `window`, `remotes`) |
+| Sessions | `~/.harness/hub/sessions/**/*.jsonl` | pi's (its header's `version`); harness's own entries in them versioned |
+| The agents' settings, credentials, models | `~/.harness/agent/settings.json`, `auth.json`, `models*.json` | pi's |
+| A project's settings | `.harness/settings.json`, `.harness/mcp.json` | pi's |
+| magic-context's configuration | `~/.config/cortexkit/magic-context.jsonc`, `.cortexkit/magic-context.jsonc` | magic-context's |
+| magic-context's memory | `~/.local/share/cortexkit/` | magic-context's, not touched by harness |
+
+Not data: `~/.harness/run/` (the socket and locks of running processes), `~/.harness/log/` (kept
+three days), `~/.harness/hub/attachments/` (files by their content's hash).
+
+## Versions
+
+Every document harness owns has its format's version in it (`"version": N`; a file without one is
+of format 0, what harness wrote before formats were counted). harness reads every format it ever
+wrote: an earlier one is migrated when read and written back in the current format, the earlier file
+kept beside it as `<name>.v<N>.bak`. A file of a **newer** format (written by a newer harness) is
+read-only to an older one: it is not written over, and you are told to update harness.
+
+The home's layout is counted the same way (`home.json`'s `layout`): when a version of harness moves
+files between directories, it does so before anything opens the home, and a home in a newer layout
+is not opened by an older harness.
+
+Files written by a system or shared through git (a service's configuration, a project's files) are
+migrated in memory only: harness never rewrites them.
+
+harness's own entries in session files (its tasks, modes, model references, what a session loaded…)
+carry their format's version too (`"v"`); session files are only appended to, so an earlier entry is
+migrated when read. An entry of a newer format is not part of the session's state for an older
+harness (its client shows it as an unknown entry).
+
+## Writes
+
+Every write is atomic and durable: a temporary file beside the target, `fsync`, rename over the
+target, `fsync` of the directory. A reader never sees half a file, and after a crash the file is
+either the old content or the new one. Before a document is written, the file as it was becomes its
+last good copy (`<name>.bak`).
+
+pi's settings (`settings.json` of the agents and of projects) are written through the storage harness
+gives pi, with the same atomic write. Before an agent starts, each of pi's files in
+`~/.harness/agent/` that parses becomes its last good copy; one that does not is set aside and its
+last good copy restored. Before pi opens a session of an earlier pi format (which pi rewrites in
+place to migrate it), harness keeps the file as it was (`<file>.v<N>.bak`).
+
+## A broken file
+
+A document that does not parse or does not match its format is:
+
+1. set aside as `<name>.corrupt-<time>` (nothing is deleted);
+2. replaced by its last good copy (`<name>.bak`) when that one is whole, else by its initial state;
+3. told: the hub's problems go to every client's window (and the `/hub` dialog's status), a client's
+   own to its window, an agent's to its session; each also in the logs (`document_problem`).
+
+Look at the set-aside file to see what was lost; `harness doctor` lists them.
+
+## harness doctor
+
+```bash
+harness doctor               # what is not as it should be
+harness doctor --all         # everything checked
+harness doctor --project .   # with this project's files
+harness doctor --fix         # restore broken documents from their last good copies, remove locks of processes that are gone
+harness doctor --json        # one finding per line
+```
+
+It checks every document of the home by its format, the files set aside, pi's files, every session
+file (its header and pi's format, a line cut short, an entry whose parent is not before it,
+harness's entries of a format this harness does not read) and the locks. It changes nothing without
+`--fix`, and never changes sessions. Its exit code is 1 when an error is left.

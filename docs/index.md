@@ -19,6 +19,7 @@ commands), harness's documents say what holds here.
 | Add or change a theme | [extending/themes.md](extending/themes.md) |
 | Name a model without its version | [extending/models.md](extending/models.md) |
 | Test a change, look at the screens, drive a stand | [extending/testkit.md](extending/testkit.md) |
+| Add a document harness keeps, change a format, move files between layouts | [extending/data.md](extending/data.md) |
 | Talk to an agent (records, snapshot and stream) | [protocol/hap.md](protocol/hap.md), [reference](protocol/reference/hap.md) |
 | Talk to a hub | [protocol/hub.md](protocol/hub.md), [reference](protocol/reference/hub.md) |
 | Run a hub, pair devices | [operations/hub.md](operations/hub.md) |
@@ -28,6 +29,7 @@ commands), harness's documents say what holds here.
 | Settings and files in `~/.harness` | [operations/settings.md](operations/settings.md) |
 | The keys, by group; the help (Ctrl+H); what harness receives from a terminal (`harness keys`) | [operations/keys.md](operations/keys.md) |
 | A key does not arrive, the terminal or multiplexer gets in the way: set up the operator's stack | [operations/environment.md](operations/environment.md) |
+| Where harness keeps what, versions, a broken file, `harness doctor` | [operations/data.md](operations/data.md) |
 | What the app does with your data | [legal/privacy.md](legal/privacy.md) |
 
 ## Sources

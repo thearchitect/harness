@@ -85,8 +85,19 @@ dependency goes into `nix/npm/package.json` and its regenerated lock.
   with its draft.
 - A window shows either a session (transcript and editor) or the choice of a
   new session's folder; nothing in between.
-- No migrations: a new version starts from what it finds in the home; it
-  converts nothing of earlier versions.
+- Every persistent document harness owns has a kind and a format version,
+  declared in one place (`packages/protocol/src/documents/`) with its schema
+  and the migrations from every format harness ever released. A document is
+  read through its declaration: an earlier format is migrated on read, a newer
+  one is read-only to this version, one that does not decode is set aside
+  (`<name>.corrupt-<time>`), its last good copy (`<name>.bak`) restored or its
+  initial state taken, and the operator told — never silently reset. Writes go
+  through `packages/store` only: atomic and durable (temporary file, fsync,
+  rename, fsync of the directory). Files shared through git or written by a
+  system are migrated in memory only. Formats of others are theirs: pi's files
+  are written through the storage harness supplies to pi; other programs'
+  stores are not touched. The home's layout is counted and moved by its steps
+  (`docs/extending/data.md`).
 - Every project is trusted: harness has no project trust — no question, no
   store of decisions, no resource of a project skipped.
 - Input follows one policy (`packages/client/src/input/`): exactly one mode
