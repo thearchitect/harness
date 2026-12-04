@@ -1,6 +1,7 @@
 // The user's harness directory: $HARNESS_HOME, else ~/.harness, in its layout (protocol/layout.ts).
 // Created on first use with a `.gitignore` that ignores everything (it holds credentials and
-// sessions) and private directories. A new version starts from what it finds: it converts nothing.
+// sessions) and private directories. Its layout's version and the moves between layouts are
+// store/home.ts's; each file's format, its document's (protocol/documents).
 
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";

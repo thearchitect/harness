@@ -30,6 +30,7 @@ import { readHubConfig } from "#hub/config.ts";
 import { AGENT_DIR_ENV, layoutOf } from "#protocol/layout.ts";
 import { errorFields } from "#protocol/log.ts";
 import { harnessHome, ensureHome } from "#hub/home.ts";
+import { HomeTooNew, migrateHome } from "#store/home.ts";
 import { LocalHub, quitQuestion, versionProblem } from "#hub/local.ts";
 import { Hub } from "#hub/hub.ts";
 import { networkOf } from "#hub/network.ts";
@@ -176,8 +177,18 @@ async function openRemote(remote: Remote): Promise<HubConnection> {
   return await HubConnection.open(transport, "tui", "ssh" in remote ? undefined : remote.token, TUI_CAPABILITIES);
 }
 
-/** The home ready for use: its layout's directories made. */
+/** The home ready for use: in this harness's layout (store/home.ts), its directories made. */
 async function openHome(home: string): Promise<void> {
+  // its layout first: the directories this harness makes are this layout's
+  try {
+    migrateHome(home, toldOnStderr);
+  } catch (error) {
+    if (error instanceof HomeTooNew) {
+      refuse(`harness: ${error.message}`);
+    } else {
+      throw error;
+    }
+  }
   ensureHome(home);
 }
 

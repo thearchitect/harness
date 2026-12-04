@@ -1,7 +1,7 @@
 {
   "home": {
     "0": {},
-    "1": { "version": 1 }
+    "1": { "version": 1, "layout": 1 }
   },
   "hub-settings": {
     "0": { "log.level": "debug", "log.retentionDays": 3, "attachments.retentionDays": 7, "hub.network": { "enabled": false, "listen": "127.0.0.1:8790", "proxy": false } },

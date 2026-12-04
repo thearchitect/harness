@@ -17,13 +17,16 @@ function record(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
-/** ~/.harness/home.json: the version of the home's layout (store/home.ts migrates the layout itself). */
+/**
+ * ~/.harness/home.json: which layout of directories the home is in (store/home.ts moves files
+ * between layouts); 0, the layout before it was counted.
+ */
 export const HOME = defineDocument({
   kind: "home",
   version: 1,
-  schema: Obj({}),
-  migrations: { 1: ADOPT },
-  initial: () => ({}),
+  schema: Obj({ layout: Type.Integer({ minimum: 0 }) }),
+  migrations: { 1: (previous) => ({ layout: typeof previous.layout === "number" ? previous.layout : 0 }) },
+  initial: () => ({ layout: 0 }),
 });
 
 /** hub/settings.json: the hub's own settings, flat dotted keys ("log.level"). */
