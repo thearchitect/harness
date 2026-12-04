@@ -9,10 +9,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { withFileLock } from "./file-lock.ts";
+import { withFileLock } from "./lock.ts";
 
 const run = promisify(execFile);
-const MODULE = fileURLToPath(new URL("./file-lock.ts", import.meta.url));
+const MODULE = fileURLToPath(new URL("./lock.ts", import.meta.url));
 
 test("two processes counting in one file under the lock lose no count", async () => {
   const dir = mkdtempSync(join(tmpdir(), "lock-"));

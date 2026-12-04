@@ -1,0 +1,44 @@
+// pi's session files: pi appends to them and rewrites one in place only to migrate an earlier format
+// of its own (its session header's `version`). Before a session of an earlier format is opened, its
+// file is kept as it was (`<file>.v<N>.bak`): a crash in the middle of pi's rewrite loses nothing.
+
+import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
+import { CURRENT_SESSION_VERSION } from "@earendil-works/pi-coding-agent";
+import type { DocumentProblem } from "#protocol/documents/document.ts";
+import { copyAtomic } from "./atomic.ts";
+
+/** The header of a session file: its first line, parsed; undefined when it has none. */
+export function sessionHeader(path: string): { version?: unknown; id?: unknown; type?: unknown } | undefined {
+  const fd = openSync(path, "r");
+  try {
+    const buffer = Buffer.alloc(64 * 1024);
+    const read = readSync(fd, buffer, 0, buffer.length, 0);
+    const line = buffer.subarray(0, read).toString("utf8").split("\n")[0] ?? "";
+    try {
+      const header = JSON.parse(line) as { type?: unknown };
+      return typeof header === "object" && header !== null && header.type === "session" ? header : undefined;
+    } catch {
+      return undefined; // not a session's first line
+    }
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Before pi opens a session file: one of an earlier format of pi's is kept as it is. */
+export function guardSessionFile(path: string, report: (problem: DocumentProblem) => void): void {
+  if (!existsSync(path) || statSync(path).size === 0) {
+    return; // a new session's: pi writes it
+  } else {
+    const header = sessionHeader(path);
+    const version = typeof header?.version === "number" ? header.version : 1;
+    const backup = `${path}.v${version}.bak`;
+    if (header === undefined) {
+      report({ kind: "session", path, problem: "invalid", detail: "its first line is no session header" });
+    } else if (version < CURRENT_SESSION_VERSION && !existsSync(backup)) {
+      copyAtomic(path, backup);
+    } else {
+      // pi's current format, or kept already
+    }
+  }
+}

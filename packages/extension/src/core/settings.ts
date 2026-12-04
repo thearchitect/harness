@@ -7,7 +7,7 @@
 
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { Variant } from "#protocol/state.ts";
-import { withFileLock } from "./file-lock.ts";
+import { withFileLock } from "#store/lock.ts";
 
 /**
  * `model`: a model reference (plan 6.2) new sessions resolve and select; pi's own default when absent.

@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, watch, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { ClientFile, ClientStore } from "#client/settings/client-settings.ts";
-import { withFileLock } from "#extension/core/file-lock.ts";
+import { withFileLock } from "#store/lock.ts";
 import { layoutOf } from "#protocol/layout.ts";
 
 function pathOf(home: string, file: ClientFile): string {

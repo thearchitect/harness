@@ -1,6 +1,6 @@
-// A lock file around a read-change-write of a file several processes write (harness.json from every
-// agent, the TUI windows' state): created exclusively with the holder's PID, removed after; a lock
-// whose process is gone is left over from a crash and taken over.
+// A lock file around a read-change-write of a file several processes write (the defaults from every
+// agent, the TUI windows' state; document-file.ts): created exclusively with the holder's PID,
+// removed after; a lock whose process is gone is left over from a crash and taken over.
 
 import { closeSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
 

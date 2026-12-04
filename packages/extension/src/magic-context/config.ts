@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { parse, stringify } from "comment-json";
 import type { MagicContextModel, MagicContextSetting, MagicContextSource, MagicContextView, ModelChoice } from "#protocol/hap.ts";
-import { withFileLock } from "../core/file-lock.ts";
+import { withFileLock } from "#store/lock.ts";
 
 /** magic-context's files (the user's and the project's) and harness's record of the references behind its models. */
 export type McPaths = { user: string; project: string; refs: string };
