@@ -4,7 +4,7 @@
 
 The records harness adds to pi's RPC between a client and an agent ([behavior](../hap.md)).
 
-Protocol version: 3.
+Protocol version: 4.
 
 ## Requests
 
@@ -180,6 +180,15 @@ Logs in to a provider on the agent's machine; each step is a `login` interaction
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `provider` | string | yes |  |
 | `authType` | `"oauth"` \| `"api_key"` | yes |  |
+
+### `harness_tree`
+
+The session's tree as the list one moves through (pi's /tree): a row for each user message, answer and summary, depth first, indented where the tree branches. Built by the agent, flat: a long session's tree is as deep as it is long. → { rows: [{ id, depth, line, label?, current }] }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `type` | `"harness_tree"` | yes |  |
+| `id` | string | yes | Chosen by the client; harness_response carries it back |
 
 ### `harness_navigate`
 

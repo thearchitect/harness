@@ -226,6 +226,11 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
     { provider: Str(), authType: Type.Union([Type.Literal("oauth"), Type.Literal("api_key")]) },
     "Logs in to a provider on the agent's machine; each step is a `login` interaction; answers when the login is done, or { back: true } when the operator went back from its first step. → { back? }",
   ),
+  harness_tree: Request(
+    "harness_tree",
+    {},
+    "The session's tree as the list one moves through (pi's /tree): a row for each user message, answer and summary, depth first, indented where the tree branches. Built by the agent, flat: a long session's tree is as deep as it is long. → { rows: [{ id, depth, line, label?, current }] }",
+  ),
   harness_navigate: Request(
     "harness_navigate",
     { entryId: Str() },

@@ -52,6 +52,8 @@ export type HapRequest =
   /** Logs in on the agent's machine; its steps are interactions; answers when done → {}. */
   | { type: "harness_login"; id: string; provider: string; authType: "oauth" | "api_key" }
   | { type: "harness_logout"; id: string; provider: string }
+  /** The session's tree as the list one moves through (protocol/tree.ts) → { rows: TreeRow[] }. */
+  | { type: "harness_tree"; id: string }
   /** Moves the session to another point of its tree (pi's /tree) → { editorText?, cancelled }. */
   | { type: "harness_navigate"; id: string; entryId: string };
 
@@ -135,6 +137,7 @@ export const HAP_REQUEST_TYPES: readonly HapRequestType[] = [
   "harness_login_providers",
   "harness_login",
   "harness_logout",
+  "harness_tree",
   "harness_navigate",
 ];
 

@@ -4,7 +4,7 @@
 
 Frames between a client and a hub, one JSON object per line ([behavior](../hub.md)).
 
-Protocol version: 3.
+Protocol version: 4.
 
 ## Client frames
 

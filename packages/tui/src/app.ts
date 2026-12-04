@@ -1262,8 +1262,21 @@ export class App {
     }
   }
 
-  /** An action, from a key or the panel: the TUI's own (quitting, its editor, the strip), else the workbench's. */
+  /**
+   * An action, from a key or the panel: the TUI's own (quitting, its editor, the strip), else the
+   * workbench's. One that fails is told in the window and logged: the window (and the hub it may
+   * hold) goes on.
+   */
   async act(action: ActionId): Promise<void> {
+    try {
+      await this.perform(action);
+    } catch (error) {
+      this.client.log.warn("action_failed", { action, error: error instanceof Error ? error.message : String(error) });
+      this.workbench.notify("error", error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  private async perform(action: ActionId): Promise<void> {
     if (action === "app.quit") {
       this.onQuit();
     } else if (action === "editor.submit") {

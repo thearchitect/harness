@@ -8,6 +8,7 @@ import type { BridgedComponent, ComponentMouse, Favorite, LoginProvider, MagicCo
 import { helpItems } from "./help.ts";
 import type { CompletionSource } from "../input/completion.ts";
 import { clampLevel, familyRefs, joinThinking, splitThinking } from "#protocol/model-ref.ts";
+import type { TreeRow } from "#protocol/tree.ts";
 import { modeOfText } from "#protocol/modes.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import type { AgentSummary, WorkspaceTab } from "#protocol/hub.ts";
@@ -406,31 +407,6 @@ export const CLIENT_COMMANDS: { name: string; description: string }[] = [
   { name: "export", description: "The session as an HTML page (optionally: where to write it)" },
   { name: "quit", description: "Quit (a hub this window holds stops with it)" },
 ];
-
-/** A node of pi's session tree (get_tree), as far as the tree list reads it. */
-type TreeNode = {
-  entry: { id: string; type: string; message?: { role?: string; content?: unknown }; summary?: string };
-  children: TreeNode[];
-  label?: string;
-};
-
-/** A tree entry's line: user messages, answers, summaries; other entries are not listed. */
-function treeLine(node: TreeNode): string | undefined {
-  const entry = node.entry;
-  const firstLine = (text: string): string => text.split("\n").find((line) => line.trim() !== "")?.slice(0, 100) ?? "";
-  const textOf = (content: unknown): string =>
-    typeof content === "string" ? content : Array.isArray(content) ? (content as { type?: string; text?: string }[]).filter((block) => block.type === "text").map((block) => block.text ?? "").join(" ") : "";
-  if (entry.type === "message" && entry.message?.role === "user") {
-    return `› ${firstLine(textOf(entry.message.content))}`;
-  } else if (entry.type === "message" && entry.message?.role === "assistant") {
-    const text = firstLine(textOf(entry.message.content));
-    return text !== "" ? `  ${text}` : undefined;
-  } else if (entry.type === "branch_summary" || entry.type === "compaction") {
-    return `≡ ${firstLine(entry.summary ?? entry.type)}`;
-  } else {
-    return undefined;
-  }
-}
 
 /** Tasks or subagents as the strip lists them: the newest first (of two started in the same millisecond, the one listed later). */
 function newestFirst<T extends { startedAt: number }>(rows: readonly T[]): T[] {
@@ -993,6 +969,17 @@ export class Workbench {
    * the UI's own.
    */
   async clientCommand(text: string, quit: () => void): Promise<boolean> {
+    // a command that fails is told in the window (as an action's failure): the window goes on
+    try {
+      return await this.runClientCommand(text, quit);
+    } catch (error) {
+      this.client.log.warn("command_failed", { command: text.trim().split(/\s+/)[0], error: error instanceof Error ? error.message : String(error) });
+      this.notify("error", error instanceof Error ? error.message : String(error));
+      return true;
+    }
+  }
+
+  private async runClientCommand(text: string, quit: () => void): Promise<boolean> {
     const [command = ""] = text.trim().split(/\s+/);
     const rest = text.trim().slice(command.length).trim();
     switch (command) {
@@ -1187,20 +1174,9 @@ export class Workbench {
     } else {
       const api = this.client.connection(tab.hub);
       const agentId = tab.agent.id;
-      const { tree, leafId } = await api.call<{ tree: TreeNode[]; leafId: string | null }>(agentId, { type: "get_tree" });
-      const rows: PickerItem[] = [];
-      const walk = (nodes: TreeNode[], depth: number): void => {
-        for (const node of nodes) {
-          const line = treeLine(node);
-          if (line !== undefined) {
-            rows.push({ value: node.entry.id, label: `${"  ".repeat(Math.min(depth, 12))}${node.entry.id === leafId ? "● " : ""}${line}`, description: node.label });
-          } else {
-            // not a point one moves to
-          }
-          walk(node.children, node.children.length > 1 ? depth + 1 : depth);
-        }
-      };
-      walk(tree, 0);
+      // the agent builds the rows (protocol/tree.ts): a long session's tree is too deep to send nested
+      const { rows: tree } = await api.call<{ rows: TreeRow[] }>(agentId, { type: "harness_tree" });
+      const rows: PickerItem[] = tree.map((row) => ({ value: row.id, label: `${"  ".repeat(row.depth)}${row.current ? "● " : ""}${row.line}`, description: row.label }));
       this.openPicker({
         id: "tree",
         title: "Session tree",

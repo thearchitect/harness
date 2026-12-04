@@ -26,6 +26,7 @@ import { inventory } from "./inventory.ts";
 import { INVENTORY_ENTRY, nextInventoryEntry, type InventoryEntryData } from "#protocol/inventory.ts";
 import { customData, ENTRY_TYPES, isCustom, writeEntry } from "#protocol/documents/entries.ts";
 import { ResourceWatch } from "./resource-watch.ts";
+import { treeRows, type TreeEntry } from "#protocol/tree.ts";
 import { modelListing, setDefaultModel, setFavorite, setModelLevel } from "./favorites.ts";
 
 type Output = (record: object) => void;
@@ -402,6 +403,21 @@ export class HapServer {
         }
       case "harness_task_output":
         return this.controller.tasks.output(request.taskId, { offset: request.offset, limit: request.limit });
+      case "harness_tree": {
+        // flat rows built here: the nested tree of a long session is too deep to send or walk
+        const manager = this.session.sessionManager;
+        const entries = manager.getEntries() as unknown as TreeEntry[];
+        const labels = new Map<string, string>();
+        for (const entry of entries) {
+          const label = manager.getLabel(entry.id);
+          if (label !== undefined) {
+            labels.set(entry.id, label);
+          } else {
+            // no label
+          }
+        }
+        return { rows: treeRows(entries, manager.getLeafId(), labels) };
+      }
       case "harness_navigate": {
         const result = await this.session.navigateTree(request.entryId, { summarize: false });
         this.emit({ type: "harness_reload" });
