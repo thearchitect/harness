@@ -285,8 +285,14 @@ export class HapServer {
         }
         // the request by the id the client and the hub log it under; a prompt with its text
         this.log.info("request", { req: request.id, type: request.type, ...(request.type === "harness_prompt" ? { text: request.text, mode: request.mode } : {}) });
-        const data = await this.handleHarness(request);
-        this.output({ type: "harness_response", id: request.id, ok: true, data });
+        if (request.type === "harness_snapshot") {
+          // made and written in one step: the hub passes on what follows its answer, so an event written
+          // between the two (an await apart) would be in neither
+          this.output({ type: "harness_response", id: request.id, ok: true, data: this.snapshot(request.limit) });
+        } else {
+          const data = await this.handleHarness(request);
+          this.output({ type: "harness_response", id: request.id, ok: true, data });
+        }
       } catch (error) {
         const failure = toProtocolError(error);
         this.log.warn("request_failed", { req: request.id, type: request.type, error: `${failure.code}: ${failure.message}` });
@@ -315,7 +321,7 @@ export class HapServer {
   private async handleHarness(request: HapRequest): Promise<unknown> {
     switch (request.type) {
       case "harness_snapshot":
-        return this.snapshot(request.limit);
+        throw new Error("harness_snapshot is answered in handle(), in one step with its making");
       case "harness_entries_before":
         return this.entriesBefore(request.cursor, request.limit);
       case "harness_prompt": {
