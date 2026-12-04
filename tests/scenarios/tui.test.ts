@@ -406,6 +406,39 @@ export const scenario = defineScenario({
       },
     },
     {
+      name: "a task's output is its session's: the same number in another session shows that one's",
+      async run({ stand, clients: { tui } }) {
+        const output = (): string => {
+          const main = tui.screen().zones.main;
+          return main.kind === "task" ? main.output : "";
+        };
+        const shown = async (command: string, text: string): Promise<void> => {
+          stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command }, notify: "queue" } }] }, { text: "started" }]);
+          await tui.type("start it");
+          await tui.submit();
+          await tui.waitForText(() => tui.screen().agent?.running === false && tui.screen().items.some((item) => item.kind === "task" && item.detail === "0"));
+          await tui.press("\x1b[1;4B"); // Alt+Shift+↓: the newest task
+          await tui.waitForText(() => output().includes(text));
+        };
+
+        // t1 of a new session, then t1 of another (the longer output first: the second's read starts past its end)
+        await tui.workbench.newTab(tui.client.home ?? "", stand.project);
+        await shown("echo alpha-output", "alpha-output");
+        const first = tui.screen().active;
+        await tui.workbench.newTab(tui.client.home ?? "", stand.project);
+        await shown("echo beta-output", "beta-output");
+        assert.ok(!output().includes("alpha-output"), `the other session's output is not shown:\n${output()}`);
+        await tui.press("\x1b[1;4A"); // Alt+Shift+↑: back to the session
+        await tui.waitForText(() => tui.screen().selected === "session");
+
+        // back in the first: its own again
+        await tui.workbench.activate(first);
+        await tui.waitForText(() => output().includes("alpha-output") && !output().includes("beta-output"));
+        await tui.press("\x1b[1;4A");
+        await tui.waitForText(() => tui.screen().selected === "session");
+      },
+    },
+    {
       name: "ask_user: pi-ask-user's prompt in the editor's place; the arrows choose, Enter answers",
       async run({ stand, clients: { tui } }) {
         stand.script([

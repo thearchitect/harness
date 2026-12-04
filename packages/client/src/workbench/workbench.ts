@@ -464,6 +464,14 @@ function sameTab(record: TabKey, tab: TabKey): boolean {
   return record.hub === tab.hub && record.sessionId === tab.sessionId;
 }
 
+/** A task's output is kept by its session and number: tasks of other sessions have the same numbers. */
+function taskKey(tab: TabKey, taskId: string): string {
+  return `${tab.hub}/${tab.sessionId}/${taskId}`;
+}
+
+/** The task whose output the main area shows: where it is kept and the agent it is read from. */
+type TaskTarget = { key: string; hub: string; agentId: string; taskId: string };
+
 /** Whether a session's transcript has a message of its conversation (the user's or the assistant's). */
 function talked(model: AgentModel | undefined): boolean {
   return model?.items.some((item) => item.kind === "message" && (item.message.role === "user" || item.message.role === "assistant")) ?? false;
@@ -544,9 +552,13 @@ export class Workbench {
   /** Tasks seen per session: the last task end the user has looked at. */
   private readonly tasksSeen = new Map<string, number>();
   private notice: { level: "info" | "warning" | "error"; message: string; at: number } | undefined;
-  /** The output of the tasks shown: the text kept (its last TASK_OUTPUT_KEPT characters) and where the next read starts. */
+  /**
+   * The output of the tasks shown, by `node/sessionId/taskId` (a task's number is its session's
+   * own): the text kept (its last TASK_OUTPUT_KEPT characters) and where the next read starts.
+   */
   private readonly taskOutputs = new Map<string, { text: string; next: number }>();
   private taskTimer: unknown;
+  /** The task whose output is read: its key and the agent it is read from. */
   private taskShown: string | undefined;
 
   constructor(client: ClientModel, options: WorkbenchOptions = {}) {
@@ -841,7 +853,7 @@ export class Workbench {
     const selected = tab !== undefined ? this.selectedItem(tab) : "session";
     const choice = this.newSessionChoice;
     const main: MainZone = choice !== undefined ? { kind: "newSession", choice } : this.mainZone(selected, agent, tab);
-    this.followTask(main.kind === "task" ? main.taskId : undefined);
+    this.followTask(main.kind === "task" && tab?.agent !== undefined ? { key: taskKey(tab, main.taskId), hub: tab.hub, agentId: tab.agent.id, taskId: main.taskId } : undefined);
     const asking = tab?.agent !== undefined ? this.asking(tab.hub, tab.agent.id, agent) : undefined;
     const request = asking?.request;
     const inline = agent?.components.filter((component) => !component.overlay).at(-1);
@@ -1179,7 +1191,7 @@ export class Workbench {
         const transcript = child !== undefined ? this.client.full.get(agentKey(tab.hub, child.id)) : undefined;
         return { kind: "subagent", id: selected, subagent: task, agent: transcript };
       } else {
-        return { kind: "task", taskId: selected, task, heading: task !== undefined ? taskHeading(task, this.clock.now(), this.keymap().hint("items.prev")) : undefined, output: this.taskOutputs.get(selected)?.text ?? "" };
+        return { kind: "task", taskId: selected, task, heading: task !== undefined ? taskHeading(task, this.clock.now(), this.keymap().hint("items.prev")) : undefined, output: this.taskOutputs.get(taskKey(tab, selected))?.text ?? "" };
       }
     }
   }
@@ -1242,47 +1254,48 @@ export class Workbench {
   }
 
   /** The output of the task shown in the main area, refreshed while it is shown. */
-  private followTask(taskId: string | undefined): void {
-    if (taskId === this.taskShown) {
+  private followTask(target: TaskTarget | undefined): void {
+    const shown = target !== undefined ? `${target.key}/${target.agentId}` : undefined;
+    if (shown === this.taskShown) {
       return;
     } else {
-      this.taskShown = taskId;
+      this.taskShown = shown;
       if (this.taskTimer !== undefined) {
         this.clock.clearTimeout(this.taskTimer);
         this.taskTimer = undefined;
       } else {
         // no task followed
       }
-      if (taskId !== undefined) {
-        void this.pollTask(taskId);
+      if (target !== undefined) {
+        void this.pollTask(target);
       } else {
-        // the main area shows no task
+        // the main area shows no task, or its session's agent is not up yet
       }
     }
   }
 
-  private async pollTask(taskId: string): Promise<void> {
-    const tab = this.activeTab();
-    if (tab?.agent === undefined || this.taskShown !== taskId) {
+  private async pollTask(target: TaskTarget): Promise<void> {
+    const shown = `${target.key}/${target.agentId}`;
+    if (this.taskShown !== shown) {
       return;
     } else {
       try {
         // only what came since the last read: the cost of a long task's output does not grow
-        const known = this.taskOutputs.get(taskId) ?? { text: "", next: 0 };
-        const output = await this.client.connection(tab.hub).call<{ text: string; offset: number; next: number }>(tab.agent.id, { type: "harness_task_output", taskId, offset: known.next, limit: TASK_OUTPUT_KEPT });
+        const known = this.taskOutputs.get(target.key) ?? { text: "", next: 0 };
+        const output = await this.client.connection(target.hub).call<{ text: string; offset: number; next: number }>(target.agentId, { type: "harness_task_output", taskId: target.taskId, offset: known.next, limit: TASK_OUTPUT_KEPT });
         if (output.text !== "" || output.offset !== known.next) {
           // an offset past ours: what lay between is no longer kept, the text starts again there
           const text = (output.offset === known.next ? known.text : "") + output.text;
-          this.taskOutputs.set(taskId, { text: text.length > TASK_OUTPUT_KEPT ? text.slice(text.length - TASK_OUTPUT_KEPT) : text, next: output.next });
+          this.taskOutputs.set(target.key, { text: text.length > TASK_OUTPUT_KEPT ? text.slice(text.length - TASK_OUTPUT_KEPT) : text, next: output.next });
           this.client.changed();
         } else {
           // nothing new
         }
       } catch (error) {
-        this.taskOutputs.set(taskId, { text: error instanceof Error ? error.message : String(error), next: 0 });
+        this.taskOutputs.set(target.key, { text: error instanceof Error ? error.message : String(error), next: 0 });
       }
-      if (this.taskShown === taskId) {
-        this.taskTimer = this.clock.setTimeout(() => void this.pollTask(taskId), TASK_OUTPUT_MS);
+      if (this.taskShown === shown) {
+        this.taskTimer = this.clock.setTimeout(() => void this.pollTask(target), TASK_OUTPUT_MS);
       } else {
         // the view moved on
       }
