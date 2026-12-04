@@ -28,6 +28,7 @@ import { occurrences } from "#client/workbench/search.ts";
 import type { SearchView } from "#client/workbench/workbench.ts";
 import { paintLine, searchColors, visibleText, withLabel } from "./search-paint.ts";
 import { customEntryComponent } from "./pi-internals.ts";
+import { imageInSight } from "./image-in-sight.ts";
 import { IntroTable } from "./intro-table.ts";
 import { DocumentView } from "./document-view.ts";
 import type { Renderers } from "./presentation.ts";
@@ -246,6 +247,18 @@ export class TranscriptView implements Component {
           }
         }
       }
+    }
+  }
+
+  /** An image that reaches into the view from above, placed on its first line (image-in-sight.ts); put back with the search's marks. */
+  private paintImage(store: BlockStore, top: number, height: number): void {
+    const cut = imageInSight(store.lines, top, height);
+    const original = store.lines[top];
+    if (cut !== undefined && original !== undefined) {
+      store.lines[top] = cut;
+      this.painted.push({ lines: store.lines, at: top, original, marked: cut });
+    } else {
+      // no image reaches into the view from above
     }
   }
 
@@ -909,7 +922,9 @@ export class TranscriptView implements Component {
       } else {
         // nothing above moved
       }
-      this.paint(store, window.followingEnd ? Math.max(0, store.lines.length - height) : window.top + shift, height, width);
+      const top = window.followingEnd ? Math.max(0, store.lines.length - height) : window.top + shift;
+      this.paint(store, top, height, width);
+      this.paintImage(store, top, height);
       return store.lines;
     }
   }

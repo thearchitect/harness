@@ -111,6 +111,33 @@ export function openBrowser(url: string): void {
   openBrowserModule.openBrowser(url);
 }
 
+/** pi-tui's modules, relative to its dist/index.js: what its package does not export. */
+export const PI_TUI_INTERNAL_MODULES = {
+  terminalImage: "./terminal-image.js",
+} as const;
+
+const terminalImageModule = (await import(new URL(PI_TUI_INTERNAL_MODULES.terminalImage, import.meta.resolve("@earendil-works/pi-tui")).href)) as {
+  isImageLine(line: string): boolean;
+  getMaxKittyImageRows(): number;
+  getKittyImageMetadata(line: string): { rows: number } | undefined;
+  cropKittyImageLine(line: string, hiddenRows: number, visibleRows: number): string;
+};
+
+/**
+ * A Kitty image line's placement cut to the rows in sight (`hidden` rows above them), as pi-tui's
+ * layout cuts it for a scroll view that spans the screen; undefined when the line places no image
+ * that reaches past `hidden` rows. The images' registry is pi-tui's own (one module instance).
+ */
+export function croppedImageLine(line: string, hidden: number, visible: number): string | undefined {
+  const metadata = terminalImageModule.isImageLine(line) ? terminalImageModule.getKittyImageMetadata(line) : undefined;
+  return metadata !== undefined && hidden < metadata.rows ? terminalImageModule.cropKittyImageLine(line, hidden, Math.min(visible, metadata.rows - hidden)) : undefined;
+}
+
+/** How many rows the tallest image placed so far spans (how far above the view an image's line can be). */
+export function tallestImageRows(): number {
+  return terminalImageModule.getMaxKittyImageRows();
+}
+
 const keybindingsModule = await load<{ KeybindingsManager: new (userBindings?: KeybindingsConfig) => KeybindingsManager }>(PI_INTERNAL_MODULES.keybindings);
 
 /** pi's keybindings (`tui.*` and `app.*`) with `bindings` over their defaults. */

@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PI_INTERNAL_MODULES } from "./pi-internals.ts";
+import { PI_INTERNAL_MODULES, PI_TUI_INTERNAL_MODULES } from "./pi-internals.ts";
 
 const EXPORTS: Record<keyof typeof PI_INTERNAL_MODULES, string[]> = {
   theme: ["theme"],
@@ -23,5 +23,13 @@ test("pi's internal modules and their exports", async () => {
     for (const symbol of EXPORTS[name as keyof typeof PI_INTERNAL_MODULES]) {
       assert.notEqual(module[symbol], undefined, `${path}: ${symbol}`);
     }
+  }
+});
+
+test("pi-tui's internal modules and their exports", async () => {
+  const tui = import.meta.resolve("@earendil-works/pi-tui");
+  const module = (await import(new URL(PI_TUI_INTERNAL_MODULES.terminalImage, tui).href)) as Record<string, unknown>;
+  for (const symbol of ["isImageLine", "getMaxKittyImageRows", "getKittyImageMetadata", "cropKittyImageLine"]) {
+    assert.notEqual(module[symbol], undefined, `${PI_TUI_INTERNAL_MODULES.terminalImage}: ${symbol}`);
   }
 });
