@@ -8,8 +8,9 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import { eventForModel, type HarnessEvent, type NotifyPolicy } from "#protocol/tasks.ts";
 import { toYaml } from "../core/yaml.ts";
+import { customData, ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 
-export const EVENT_ENTRY = "harness-event";
+export const EVENT_ENTRY = ENTRY_TYPES.event.type;
 export const EVENT_MESSAGE_TYPE = "harness-event";
 
 /** How an event reaches the model: by its notification, or in the answer of the wait that took it. */
@@ -91,7 +92,7 @@ export class Journal {
     if (pi === undefined) {
       throw new Error("the journal has no session to write to");
     } else {
-      pi.appendEntry<HarnessEvent>(EVENT_ENTRY, event);
+      pi.appendEntry<HarnessEvent>(EVENT_ENTRY, writeEntry(ENTRY_TYPES.event, event));
       const message = { customType: EVENT_MESSAGE_TYPE, content: toYaml(eventForModel(event, this.clock.now())), display: true, details: { event } };
       switch (delivery) {
         case "wake":
@@ -111,8 +112,8 @@ export class Journal {
   /** The journal's events in order, as selected. */
   list(filter: EventFilter): HarnessEvent[] {
     const all = (this.ctx?.sessionManager.getBranch() ?? [])
-      .filter((entry) => entry.type === "custom" && entry.customType === EVENT_ENTRY && entry.data !== undefined)
-      .map((entry) => (entry as { data: HarnessEvent }).data);
+      .map((entry) => customData<HarnessEvent>(ENTRY_TYPES.event, entry))
+      .filter((event): event is HarnessEvent => event !== undefined);
     const from = filter.since !== undefined ? sinceIndex(all, filter.since) : 0;
     return all.slice(from).filter((event) => (filter.source === undefined || event.source === filter.source) && (filter.task === undefined || event.task?.id === filter.task));
   }

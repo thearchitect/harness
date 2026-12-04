@@ -20,6 +20,7 @@ import type { Commands, WaitOutcome } from "./command.ts";
 import type { Journal } from "./journal.ts";
 import type { Subagents, SubagentWaitOutcome } from "./subagent.ts";
 import type { TaskBook } from "./tasks.ts";
+import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 
 /** A wait without its own timeout, in seconds. */
 const DEFAULT_WAIT_S = 600;
@@ -466,13 +467,13 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     description: "The session's tasks with their events (grey, not for the model)",
     handler: async () => {
       const text = toYaml({ tasks: book.list().map((task) => ({ task: taskView(task), events: journal.list({ task: task.id }).map(eventView) })) });
-      pi.appendEntry(STATUS_ENTRY, { command: "/task-status", text });
+      pi.appendEntry(STATUS_ENTRY, writeEntry(ENTRY_TYPES.status, { command: "/task-status", text }));
     },
   });
   pi.registerCommand("event-list", {
     description: "The session's journal of events (grey, not for the model)",
     handler: async () => {
-      pi.appendEntry(STATUS_ENTRY, { command: "/event-list", text: toYaml({ events: journal.list({}).map(eventView) }) });
+      pi.appendEntry(STATUS_ENTRY, writeEntry(ENTRY_TYPES.status, { command: "/event-list", text: toYaml({ events: journal.list({}).map(eventView) }) }));
     },
   });
   pi.registerCommand("background", {

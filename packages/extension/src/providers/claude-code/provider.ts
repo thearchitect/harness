@@ -11,13 +11,14 @@ import type { Api, Model, SimpleStreamOptions, TranscriptContext } from "@earend
 import { ANTHROPIC_MODELS } from "@earendil-works/pi-ai/providers/anthropic.models";
 import { claudeCommand, resolveCommand } from "../../claude/launch.ts";
 import type { SyncPoint } from "./conversation.ts";
+import { customData, ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 import { ClaudeCodeSession, type ClaudeCodeDeps } from "./session.ts";
 
 export const CLAUDE_CODE_PROVIDER = "claude-code";
 export const CLAUDE_CODE_API = "claude-code";
 
 /** The custom entry where the branch records where its Claude session stands. */
-export const CLAUDE_CODE_ENTRY = "harness-claude-code";
+export const CLAUDE_CODE_ENTRY = ENTRY_TYPES.claudeCode.type;
 
 /** Anthropic's chat models as claude-code's. */
 export function claudeCodeModels(): ProviderModelConfig[] {
@@ -87,7 +88,7 @@ export function registerClaudeCode(pi: ExtensionAPI, deps: ClaudeCodeProviderDep
       const key = point !== undefined ? JSON.stringify(point) : undefined;
       if (point !== undefined && key !== lastRecorded) {
         lastRecorded = key;
-        pi.appendEntry<SyncPoint>(CLAUDE_CODE_ENTRY, point);
+        pi.appendEntry<SyncPoint>(CLAUDE_CODE_ENTRY, writeEntry(ENTRY_TYPES.claudeCode, point));
       } else {
         // Claude was not asked, or stands where it was
       }
@@ -99,8 +100,7 @@ export function registerClaudeCode(pi: ExtensionAPI, deps: ClaudeCodeProviderDep
 function recorded(ctx: ExtensionContext): SyncPoint | undefined {
   const points = ctx.sessionManager
     .getBranch()
-    .filter((entry) => entry.type === "custom" && entry.customType === CLAUDE_CODE_ENTRY)
-    .map((entry) => (entry as { data?: SyncPoint }).data)
+    .map((entry) => customData<SyncPoint>(ENTRY_TYPES.claudeCode, entry))
     .filter((data): data is SyncPoint => data !== undefined);
   return points.at(-1);
 }

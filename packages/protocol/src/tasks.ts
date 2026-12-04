@@ -8,6 +8,7 @@
 // each event as it comes), and every event reaches the model exactly once.
 
 import type { RunMode } from "./state.ts";
+import { ENTRY_TYPES } from "./documents/entries.ts";
 
 export type TaskState = "running" | "waiting" | "done" | "failed" | "stopped";
 
@@ -91,7 +92,7 @@ export type HarnessEvent = {
 export const SUBAGENT_NAME = /^[a-z][a-z0-9-]{0,19}$/;
 
 /** The custom entry of the operator's /task-status and /event-list: drawn grey by every client, never in the model's context. */
-export const STATUS_ENTRY = "harness-status";
+export const STATUS_ENTRY = ENTRY_TYPES.status.type;
 
 /** The channel of pi's event bus extensions send events on, and the one that tells a rejected event's reason. */
 export const EVENT_CHANNEL = "harness:event";

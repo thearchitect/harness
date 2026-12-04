@@ -2,7 +2,8 @@
 // its view as far as its entries tell them, so a tab shows its tasks, its mode and its footer before
 // its agent starts. The agent's own snapshot replaces them when it comes.
 
-import { ENTRY, type ModelRefEntry, type TaskEntryData } from "./entry-types.ts";
+import { customData, ENTRY_TYPES, isCustom, type EntryDef } from "./documents/entries.ts";
+import type { ModelRefEntry, TaskEntryData } from "./entry-types.ts";
 import type { SessionView } from "./hap.ts";
 import { isRunMode } from "./modes.ts";
 import { initialHarnessState, type HarnessState } from "./state.ts";
@@ -41,10 +42,9 @@ export function sessionCost(entries: readonly StoredEntry[]): number {
   return cost;
 }
 
-/** The data of the last custom entry of a type. */
-function lastData<T>(entries: readonly StoredEntry[], type: string): T | undefined {
-  const entry = entries.findLast((candidate) => candidate.type === "custom" && field(candidate, "customType") === type);
-  return field(entry, "data") as T | undefined;
+/** The data of the last custom entry of a type, read through its format (documents/entries.ts). */
+function lastData<T>(entries: readonly StoredEntry[], def: EntryDef): T | undefined {
+  return customData<T>(def, entries.findLast((candidate) => isCustom(def, candidate)));
 }
 
 /**
@@ -55,12 +55,13 @@ function lastData<T>(entries: readonly StoredEntry[], type: string): T | undefin
  */
 export function storedState(entries: readonly StoredEntry[]): HarnessState {
   const initial = initialHarnessState();
-  const mode = lastData<{ mode?: unknown }>(entries, ENTRY.mode)?.mode;
-  const ref = lastData<ModelRefEntry>(entries, ENTRY.modelRef);
+  const mode = lastData<{ mode?: unknown }>(entries, ENTRY_TYPES.mode)?.mode;
+  const ref = lastData<ModelRefEntry>(entries, ENTRY_TYPES.modelRef);
   const tasks = new Map<string, Task>();
   for (const entry of entries) {
-    if (entry.type === "custom" && field(entry, "customType") === ENTRY.task && field(entry, "data") !== undefined) {
-      const { task } = field(entry, "data") as TaskEntryData;
+    const data = customData<TaskEntryData>(ENTRY_TYPES.task, entry);
+    if (data !== undefined) {
+      const { task } = data;
       tasks.set(task.id, task.kind === "command" && !taskEnded(task) ? { ...task, state: "stopped", stoppedBy: "session" } : task);
     } else {
       // not a task's record
@@ -68,8 +69,8 @@ export function storedState(entries: readonly StoredEntry[]): HarnessState {
   }
   return {
     ...initial,
-    variant: lastData<{ variant?: unknown }>(entries, ENTRY.variant)?.variant === "simple" ? "simple" : "advanced",
-    madness: lastData<{ enabled?: unknown }>(entries, ENTRY.madness)?.enabled === true,
+    variant: lastData<{ variant?: unknown }>(entries, ENTRY_TYPES.variant)?.variant === "simple" ? "simple" : "advanced",
+    madness: lastData<{ enabled?: unknown }>(entries, ENTRY_TYPES.madness)?.enabled === true,
     mode: isRunMode(mode) ? mode : "plan",
     ...(ref?.ref !== undefined && ref.resolved !== undefined ? { model: { ref: ref.ref, resolved: ref.resolved } } : {}),
     tasks: [...tasks.values()].sort((a, b) => b.startedAt - a.startedAt || Number(b.id.slice(1)) - Number(a.id.slice(1))),

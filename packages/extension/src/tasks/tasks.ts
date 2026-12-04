@@ -7,6 +7,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { taskEnded, type Task } from "#protocol/tasks.ts";
 import { ENTRY, type TaskEntryData, type TaskResume } from "#protocol/entry-types.ts";
+import { customData, ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 
 function taskNumber(task: Task): number {
   return Number(task.id.slice(1)) || 0;
@@ -65,7 +66,7 @@ export class TaskBook {
     }
     this.tasks.set(task.id, task);
     const kept = this.resumes.get(task.id);
-    this.pi?.appendEntry<TaskEntryData>(ENTRY.task, { task, ...(kept !== undefined ? { resume: kept } : {}) });
+    this.pi?.appendEntry<TaskEntryData>(ENTRY.task, writeEntry(ENTRY_TYPES.task, { task, ...(kept !== undefined ? { resume: kept } : {}) }));
     this.publish(this.list());
   }
 
@@ -85,8 +86,8 @@ export class TaskBook {
     this.resumes.clear();
     this.counter = 0;
     for (const entry of ctx.sessionManager.getBranch()) {
-      if (entry.type === "custom" && entry.customType === ENTRY.task && entry.data !== undefined) {
-        const data = entry.data as TaskEntryData;
+      const data = customData<TaskEntryData>(ENTRY_TYPES.task, entry);
+      if (data !== undefined) {
         this.tasks.set(data.task.id, data.task);
         if (data.resume !== undefined) {
           this.resumes.set(data.task.id, data.resume);

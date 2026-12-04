@@ -30,6 +30,7 @@ export const DISPLAY_IMAGE_MAX_BYTES = 4 * 1024 * 1024;
 const MARKDOWN_EXTENSIONS = [".md", ".markdown"];
 
 import { displayFileRenderers, type DisplayDetails } from "../presentation/display_file.ts";
+import { DETAIL_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 
 export type { DisplayDetails };
 
@@ -171,7 +172,7 @@ export function registerDisplayFile(pi: ExtensionAPI): void {
     annotations: { readOnlyHint: true, openWorldHint: false },
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       const display = await prepareDisplay(ctx.cwd, params.path, params.offset, params.limit);
-      return { content: [{ type: "text", text: display.summary }], details: display.details };
+      return { content: [{ type: "text", text: display.summary }], details: writeEntry(DETAIL_TYPES.displayFile, display.details) };
     },
     renderCall: displayFileRenderers.renderCall,
     renderResult: displayFileRenderers.renderResult,

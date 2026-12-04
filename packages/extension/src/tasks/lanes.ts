@@ -11,6 +11,7 @@ import { applyDelta, type Delta, type StreamedMessage } from "#protocol/delta.ts
 import { LANE_ENTRY, laneKey, laneMessages, type LaneAnchor } from "#protocol/lanes.ts";
 import type { Lane } from "#protocol/state.ts";
 import type { ChildRecord } from "../host.ts";
+import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 
 /** One of a foreground run's records for the caller's clients; `key`: an ended message's item. */
 export type LaneRecord = { lane: Lane; record: ChildRecord; key?: string };
@@ -135,7 +136,7 @@ export class ForegroundLane {
     const after = this.callerLast();
     if (after !== this.anchoredAfter) {
       this.anchoredAfter = after;
-      this.pi.appendEntry<LaneAnchor>(LANE_ENTRY, { lane: this.lane, file: this.file, at, after });
+      this.pi.appendEntry<LaneAnchor>(LANE_ENTRY, writeEntry(ENTRY_TYPES.lane, { lane: this.lane, file: this.file, at, after }));
     } else {
       // it follows the lane's previous message
     }
@@ -145,7 +146,7 @@ export class ForegroundLane {
   end(): void {
     this.streaming = undefined;
     if (this.anchoredAfter !== undefined) {
-      this.pi.appendEntry<LaneAnchor>(LANE_ENTRY, { lane: this.lane, file: this.file, at: this.count, end: true });
+      this.pi.appendEntry<LaneAnchor>(LANE_ENTRY, writeEntry<LaneAnchor>(ENTRY_TYPES.lane, { lane: this.lane, file: this.file, at: this.count, end: true }));
     } else {
       // nothing was drawn
     }

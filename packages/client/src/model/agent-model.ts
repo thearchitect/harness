@@ -8,7 +8,8 @@ import type { InteractionRequest } from "#protocol/interactions.ts";
 import { applyDelta, type Delta } from "#protocol/delta.ts";
 import { LANE_ENTRY } from "#protocol/lanes.ts";
 import { STATUS_ENTRY } from "#protocol/tasks.ts";
-import { INVENTORY_ENTRY, type InventoryEntryData } from "#protocol/inventory.ts";
+import type { InventoryEntryData } from "#protocol/inventory.ts";
+import { customData, ENTRY_TYPES, isCustom } from "#protocol/documents/entries.ts";
 import { inventoryItems } from "./tables.ts";
 import { initialHarnessState, type HarnessState, type Lane } from "#protocol/state.ts";
 import { afterWarming, assistantNotices, summaryNotice, warmingNotice, type NoticeScan } from "./notices.ts";
@@ -66,14 +67,16 @@ type Entry = { type: string; id: string; [key: string]: unknown };
 
 /** The set of the last `harness-inventory` entry among these. */
 function lastInventory(entries: readonly Entry[]): Inventory | undefined {
-  const entry = entries.findLast((candidate) => candidate.type === "custom" && candidate.customType === INVENTORY_ENTRY);
-  return (entry?.data as InventoryEntryData | undefined)?.inventory;
+  return customData<InventoryEntryData>(ENTRY_TYPES.inventory, entries.findLast((candidate) => isCustom(ENTRY_TYPES.inventory, candidate)))?.inventory;
 }
 
 /** An entry's items: what the session loaded draws as tables (tables.ts), any other entry as one item or none. */
 function itemsOfEntry(entry: Entry): TranscriptItem[] {
-  if (entry.type === "custom" && entry.customType === INVENTORY_ENTRY) {
-    return inventoryItems(entry.id, entry.data as InventoryEntryData);
+  const inventory = customData<InventoryEntryData>(ENTRY_TYPES.inventory, entry);
+  if (inventory !== undefined) {
+    return inventoryItems(entry.id, inventory);
+  } else if (isCustom(ENTRY_TYPES.inventory, entry)) {
+    return []; // a format this client does not read
   } else {
     const item = itemOfEntry(entry);
     return item !== undefined ? [item] : [];
@@ -90,8 +93,8 @@ function itemOfEntry(entry: Entry): TranscriptItem | undefined {
         return undefined; // a lane's anchor says where the lane's messages go (protocol/lanes.ts): it is not drawn
       } else if (entry.customType === STATUS_ENTRY) {
         // the operator's /task-status or /event-list: grey, whole, never the model's
-        const data = (entry.data ?? {}) as { command?: unknown; text?: unknown };
-        return { kind: "notice", key: entry.id, level: "dim", text: `${String(data.command ?? "")}\n${String(data.text ?? "")}`, ...lane };
+        const data = customData<{ command: string; text: string }>(ENTRY_TYPES.status, entry);
+        return data !== undefined ? { kind: "notice", key: entry.id, level: "dim", text: `${data.command}\n${data.text}`, ...lane } : undefined;
       } else {
         return { kind: "custom", key: entry.id, customType: String(entry.customType), data: entry.data, ...lane };
       }

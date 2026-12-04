@@ -6,8 +6,9 @@
 
 import type { Inventory, InventoryKind, InventorySource } from "./hap.ts";
 import { byCodePoint } from "./order.ts";
+import { ENTRY_TYPES } from "./documents/entries.ts";
 
-export const INVENTORY_ENTRY = "harness-inventory";
+export const INVENTORY_ENTRY = ENTRY_TYPES.inventory.type;
 
 /** A row of the set, as it is compared: what it is, its name, where it comes from. */
 export type InventoryRow = { what: InventoryKind | "command" | "problem"; name: string; from: string };

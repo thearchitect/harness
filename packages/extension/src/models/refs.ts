@@ -7,6 +7,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { joinThinking, resolveModelRef, splitThinking, type ThinkingSuffix } from "#protocol/model-ref.ts";
 import type { ModelRef } from "#protocol/state.ts";
 import { ENTRY, type ModelRefEntry } from "#protocol/entry-types.ts";
+import { customData, ENTRY_TYPES, isCustom, writeEntry } from "#protocol/documents/entries.ts";
 
 /** The session's model reference entries: `ref` undefined, the user chose an exact model. */
 const MODEL_REF_ENTRY = ENTRY.modelRef;
@@ -18,8 +19,8 @@ function catalog(ctx: ExtensionContext): { provider: string; id: string }[] {
 }
 
 export function lastModelRef(ctx: ExtensionContext): ModelRefEntry | undefined {
-  const entry = ctx.sessionManager.getBranch().findLast((candidate) => candidate.type === "custom" && candidate.customType === MODEL_REF_ENTRY);
-  return entry?.type === "custom" ? (entry.data as ModelRefEntry | undefined) : undefined;
+  const entry = ctx.sessionManager.getBranch().findLast((candidate) => isCustom(ENTRY_TYPES.modelRef, candidate));
+  return customData<ModelRefEntry>(ENTRY_TYPES.modelRef, entry);
 }
 
 export class ModelRefs {
@@ -59,7 +60,7 @@ export class ModelRefs {
         }
         const last = lastModelRef(ctx);
         if (last?.ref !== ref || last.resolved !== id) {
-          this.pi.appendEntry<ModelRefEntry>(MODEL_REF_ENTRY, { ref, resolved: id, ...(previous !== undefined && previous !== id ? { previous } : {}) });
+          this.pi.appendEntry<ModelRefEntry>(MODEL_REF_ENTRY, writeEntry(ENTRY_TYPES.modelRef, { ref, resolved: id, ...(previous !== undefined && previous !== id ? { previous } : {}) }));
         } else {
           // the session follows it to this model already
         }
@@ -126,7 +127,7 @@ export class ModelRefs {
         this.selecting = false;
       }
       if (lastModelRef(ctx)?.ref !== undefined) {
-        this.pi.appendEntry<ModelRefEntry>(MODEL_REF_ENTRY, {});
+        this.pi.appendEntry<ModelRefEntry>(MODEL_REF_ENTRY, writeEntry(ENTRY_TYPES.modelRef, {}));
       } else {
         // it followed none
       }
@@ -146,7 +147,7 @@ export class ModelRefs {
     } else {
       const ref = joinThinking(splitThinking(entry.ref).base, level);
       if (ref !== entry.ref) {
-        this.pi.appendEntry<ModelRefEntry>(MODEL_REF_ENTRY, { ref, ...(entry.resolved !== undefined ? { resolved: entry.resolved } : {}) });
+        this.pi.appendEntry<ModelRefEntry>(MODEL_REF_ENTRY, writeEntry(ENTRY_TYPES.modelRef, { ref, ...(entry.resolved !== undefined ? { resolved: entry.resolved } : {}) }));
         this.publish({ ref, resolved: entry.resolved ?? "" });
         return ref;
       } else {
@@ -158,7 +159,7 @@ export class ModelRefs {
   /** A model chosen by other means (an exact id): the session stops following its reference. */
   selected(ctx: ExtensionContext): void {
     if (!this.selecting && lastModelRef(ctx)?.ref !== undefined) {
-      this.pi.appendEntry<ModelRefEntry>(MODEL_REF_ENTRY, {});
+      this.pi.appendEntry<ModelRefEntry>(MODEL_REF_ENTRY, writeEntry(ENTRY_TYPES.modelRef, {}));
       this.publish(undefined);
     } else {
       // the reference's own choice, or no reference to drop

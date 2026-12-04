@@ -9,6 +9,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { realpath, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { Type } from "typebox";
+import { DETAIL_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 
 /** Files travel to clients inside one protocol frame (files_get, base64, frames up to 64 MiB). */
 export const SEND_LIMIT = 40 * 1024 * 1024;
@@ -60,7 +61,7 @@ export function registerSendFile(pi: ExtensionAPI): void {
       const file = await checkFile(ctx.cwd, params.path, params.comment);
       return {
         content: [{ type: "text", text: `Offered to the operator: ${file.name} (${(file.size / 1024).toFixed(0)} KB).` }],
-        details: file,
+        details: writeEntry(DETAIL_TYPES.sendFile, file),
       };
     },
   });

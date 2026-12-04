@@ -21,7 +21,5 @@
     "0": { "kind": "text", "path": "/p/a.md", "text": "# A", "markdown": true, "firstLine": 1, "lastLine": 1, "totalLines": 1 },
     "1": { "v": 1, "kind": "image", "path": "/p/a.png", "data": "iVBOR", "mimeType": "image/png", "originalWidth": 1, "originalHeight": 1 }
   },
-  "send_file": { "0": { "path": "/p/a.zip", "name": "a.zip", "size": 10 }, "1": { "v": 1, "path": "/p/b.zip", "name": "b.zip" } },
-  "task_start": { "0": { "foreground": true }, "1": { "v": 1 } },
-  "*": { "0": { "gateComment": "not that file" }, "1": { "v": 1 } }
+  "send_file": { "0": { "path": "/p/a.zip", "name": "a.zip", "size": 10 }, "1": { "v": 1, "path": "/p/b.zip", "name": "b.zip" } }
 }

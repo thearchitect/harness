@@ -21,6 +21,7 @@ import { effectiveMode, modeOfText, modeSelector } from "#protocol/modes.ts";
 import { assembleSystemPrompt, HARNESS_SRC, systemPromptProblem } from "./core/prompt.ts";
 import { defaultsFile, saveDefault, saveModelLevel, type Defaults } from "./core/settings.ts";
 import { problemText } from "#protocol/documents/document.ts";
+import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { bundledMcpServers, depsReport, lspToolchain, readManifest } from "./deps.ts";
 import { claudeCommand, preflight } from "./claude/launch.ts";
@@ -186,14 +187,14 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       const current = store.current;
       const next: Partial<HarnessState> = {};
       if (change.variant !== undefined && change.variant !== current.variant) {
-        live?.pi.appendEntry(ENTRY.variant, { variant: change.variant });
+        live?.pi.appendEntry(ENTRY.variant, writeEntry(ENTRY_TYPES.variant, { variant: change.variant }));
         rememberDefault("variant", change.variant);
         next.variant = change.variant;
       } else {
         // variant unchanged
       }
       if (change.madness !== undefined && change.madness !== current.madness) {
-        live?.pi.appendEntry(ENTRY.madness, { enabled: change.madness });
+        live?.pi.appendEntry(ENTRY.madness, writeEntry(ENTRY_TYPES.madness, { enabled: change.madness }));
         rememberDefault("madness", change.madness);
         next.madness = change.madness;
       } else {
@@ -489,7 +490,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
         } else {
           // the running run keeps its mode
         }
-        pi.appendEntry<ModeEntryData>(ENTRY.mode, { mode: store.current.mode });
+        pi.appendEntry<ModeEntryData>(ENTRY.mode, writeEntry(ENTRY_TYPES.mode, { mode: store.current.mode }));
         return marked.text === event.text ? { action: "continue" } : { action: "transform", text: marked.text };
       }
     });
@@ -531,10 +532,13 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       }
       if (!systemPromptShown) {
         systemPromptShown = true;
-        pi.appendEntry<SystemPromptEntryData>(ENTRY.systemPrompt, {
-          text: ctx.getSystemPrompt(),
-          model: ctx.model !== undefined ? `${ctx.model.provider}/${ctx.model.id}` : "unknown",
-        });
+        pi.appendEntry<SystemPromptEntryData>(
+          ENTRY.systemPrompt,
+          writeEntry(ENTRY_TYPES.systemPrompt, {
+            text: ctx.getSystemPrompt(),
+            model: ctx.model !== undefined ? `${ctx.model.provider}/${ctx.model.id}` : "unknown",
+          }),
+        );
       } else {
         // shown once per session
       }
@@ -548,15 +552,18 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
         const leaf = ctx.sessionManager.getLeafEntry();
         const interrupted =
           leaf?.type === "message" && leaf.message.role === "assistant" && (leaf.message.stopReason === "aborted" || leaf.message.stopReason === "error");
-        pi.appendEntry<FinishedEntryData>(ENTRY.finished, {
-          mode: store.current.mode,
-          model: ctx.model !== undefined ? `${ctx.model.provider}/${ctx.model.id}` : undefined,
-          effort: ctx.thinkingLevel,
-          finishedAt: now,
-          durationMs,
-          costUsd,
-          interrupted,
-        });
+        pi.appendEntry<FinishedEntryData>(
+          ENTRY.finished,
+          writeEntry(ENTRY_TYPES.finished, {
+            mode: store.current.mode,
+            model: ctx.model !== undefined ? `${ctx.model.provider}/${ctx.model.id}` : undefined,
+            effort: ctx.thinkingLevel,
+            finishedAt: now,
+            durationMs,
+            costUsd,
+            interrupted,
+          }),
+        );
       } else {
         // a follow-up keeps the run going: the banner comes when it settles
       }
@@ -719,8 +726,8 @@ function restoreState(pi: ExtensionAPI, ctx: ExtensionContext, defaultsFile: { r
   } else {
     // a problem of the file is told by the file itself (its report)
     const defaults = defaultsFile.read();
-    pi.appendEntry(ENTRY.variant, { variant: defaults.variant });
-    pi.appendEntry(ENTRY.madness, { enabled: defaults.madness });
+    pi.appendEntry(ENTRY.variant, writeEntry(ENTRY_TYPES.variant, { variant: defaults.variant }));
+    pi.appendEntry(ENTRY.madness, writeEntry(ENTRY_TYPES.madness, { enabled: defaults.madness }));
     return { ...previous, variant: defaults.variant, madness: defaults.madness, mode };
   }
 }

@@ -2,6 +2,7 @@
 
 import { getMarkdownTheme, highlightCode, type Theme, type ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { Container, Image, Markdown, Text, type Component } from "@earendil-works/pi-tui";
+import { DETAIL_TYPES, entryValue } from "#protocol/documents/entries.ts";
 
 /** What the renderer shows; stored with the result, never sent to the model. */
 export type DisplayDetails =
@@ -42,7 +43,8 @@ export const displayFileRenderers = {
 
   // Always shown whole: showing the file is the point of the call.
   renderResult(result: ResultLike, _options: ToolRenderResultOptions, theme: Theme, context: { isError: boolean; showImages: boolean }): Component {
-    const details = result.details as DisplayDetails | undefined;
+    // read through its format (protocol/documents/entries.ts): one this client does not read shows as text
+    const details = entryValue<typeof DETAIL_TYPES.displayFile.schema, DisplayDetails>(DETAIL_TYPES.displayFile, result.details);
     if (details === undefined) {
       const text = result.content.map((block) => (block.type === "text" ? (block.text ?? "") : "")).join("\n");
       return new Text(theme.fg(context.isError ? "error" : "toolOutput", text), 0, 0);

@@ -7,6 +7,7 @@ import { Image, Linking, Modal, Pressable, View } from "react-native";
 import { useTheme } from "../theme/theme.tsx";
 import { CodeBlock, Markdown } from "./Markdown.tsx";
 import { T } from "./primitives.tsx";
+import { DETAIL_TYPES, entryValue } from "#protocol/documents/entries.ts";
 
 /** An image of a result: small in the row; a press shows it as large as the window. */
 export function ZoomableImage({ uri }: { uri: string }) {
@@ -33,8 +34,8 @@ export type DisplayDetails =
 
 /** Whether a result's details are display_file's. */
 export function displayDetailsOf(details: unknown): DisplayDetails | undefined {
-  const candidate = details as Partial<DisplayDetails> | undefined;
-  return candidate?.kind === "text" || candidate?.kind === "image" ? (candidate as DisplayDetails) : undefined;
+  // read through its format (protocol/documents/entries.ts): one this client does not read shows as text
+  return entryValue<typeof DETAIL_TYPES.displayFile.schema, DisplayDetails>(DETAIL_TYPES.displayFile, details);
 }
 
 /**

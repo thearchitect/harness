@@ -15,7 +15,7 @@ export type EntryDef<S extends TSchema = TSchema> = {
   migrations: Record<number, Migration>;
 };
 
-function defineEntry<S extends TSchema>(def: EntryDef<S>): EntryDef<S> {
+function defineEntry<const T extends string, S extends TSchema>(def: EntryDef<S> & { type: T }): EntryDef<S> & { type: T } {
   for (let version = 1; version <= def.version; version += 1) {
     if (def.migrations[version] === undefined) {
       throw new Error(`entry ${def.type}: no migration to version ${version}`);
@@ -50,12 +50,14 @@ export const ENTRY_TYPES = {
   claudeCode: defineEntry({ type: "harness-claude-code", version: 1, schema: Obj({ session: Str(), count: Num(), digest: Str() }), migrations: { 1: ADOPT } }),
 } as const;
 
-/** The details of harness's tools' results that clients read, by tool ("*": any tool's result). */
+/**
+ * The details of harness's tools' results that clients draw from, by tool: those a tool owns whole.
+ * A single field added to another tool's details (`gateComment`, a foreground subagent's
+ * `foreground`) is an optional field of that result, read as such.
+ */
 export const DETAIL_TYPES = {
   displayFile: defineEntry({ type: "display_file", version: 1, schema: Obj({ kind: Type.Union([Type.Literal("text"), Type.Literal("image")]), path: Str() }), migrations: { 1: ADOPT } }),
   sendFile: defineEntry({ type: "send_file", version: 1, schema: Obj({ path: Str(), name: Str() }), migrations: { 1: ADOPT } }),
-  taskStart: defineEntry({ type: "task_start", version: 1, schema: Obj({ foreground: Opt(Bool()) }), migrations: { 1: ADOPT } }),
-  gate: defineEntry({ type: "*", version: 1, schema: Obj({ gateComment: Opt(Str()) }), migrations: { 1: ADOPT } }),
 } as const;
 
 export type EntryRead<T> = { ok: true; value: T } | { ok: false; problem: "newer" | "invalid"; detail: string };
@@ -87,7 +89,27 @@ export function entryValue<S extends TSchema, T = Static<S>>(def: EntryDef<S>, d
   return read.ok ? (read.value as T) : undefined;
 }
 
-/** An entry's data (a result's details) as it is written: its format's version with it. */
-export function writeEntry<T extends object>(def: EntryDef, value: T): T & { v: number } {
+/** An entry's data (a result's details) as it is written: its format's version with it (`v`, its readers' business alone). */
+export function writeEntry<T extends object>(def: EntryDef, value: T): T {
   return { ...value, v: def.version };
+}
+
+/**
+ * A session entry's data when it is a custom entry of the declared type that decodes; undefined
+ * otherwise (another entry, or one of a newer or broken format: no state of the session). `T`: what
+ * its readers rely on, the schema's shape and more.
+ */
+export function customData<T = unknown>(def: EntryDef, entry: { type: string } | undefined): T | undefined {
+  const custom = entry as { type: string; customType?: unknown; data?: unknown } | undefined;
+  if (custom?.type !== "custom" || custom.customType !== def.type) {
+    return undefined;
+  } else {
+    const read = readEntry(def, custom.data);
+    return read.ok ? (read.value as T) : undefined;
+  }
+}
+
+/** Whether an entry is a custom entry of the declared type, whatever its format. */
+export function isCustom(def: EntryDef, entry: { type: string } | undefined): boolean {
+  return entry?.type === "custom" && (entry as { customType?: unknown }).customType === def.type;
 }

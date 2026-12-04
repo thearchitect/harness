@@ -381,9 +381,14 @@ export const scenario = defineScenario({
         const tasks = () => tui.screen().items.filter((item) => item.kind === "task");
         // the run's last line drawn too (its mode's end comes after the answer): the transcript is still from here on
         await tui.waitForText((text) => text.includes("started them") && /planning finished/.test(text) && tui.screen().agent?.running === false && tasks().length === 25 && tasks().every((task) => /^\d+$/.test(task.detail)));
+        // the newest first: by the tasks' numbers (calls of one message start in the order they reach the runner, under load not the message's)
         assert.deepEqual(
-          tasks().map((task) => `${task.label} ${task.detail}`),
-          ["exit 3 3", ...started.map((command) => `${command} 0`).reverse()],
+          tasks().map((task) => task.id),
+          [...tasks()].sort((a, b) => Number(b.id.slice(1)) - Number(a.id.slice(1))).map((task) => task.id),
+        );
+        assert.deepEqual(
+          tasks().map((task) => `${task.label} ${task.detail}`).sort(),
+          ["exit 3 3", ...started.map((command) => `${command} 0`)].sort(),
         );
 
         // the items block is the strip's last; the transcript is right of the strip
@@ -392,12 +397,13 @@ export const scenario = defineScenario({
         const transcript = (): string[] => tui.text().split("\n").slice(0, 20).map((row) => row.slice(19));
         const rows = strip().length;
         const before = { strip: strip(), transcript: transcript() };
-        assert.ok(!before.strip.some((row) => /echo t0\s/.test(row)), "the oldest is out of sight");
+        const oldest = new RegExp(`${tasks().at(-1)?.label ?? ""}\\s`);
+        assert.ok(!before.strip.some((row) => oldest.test(row)), "the oldest is out of sight");
         for (let turn = 0; turn < 30; turn++) {
           await tui.press(`\x1b[<65;3;${rows - 2}M`);
         }
         const after = { strip: strip(), transcript: transcript() };
-        assert.ok(after.strip.some((row) => /echo t0\s/.test(row)), `the wheel brought the oldest in sight:\n${after.strip.join("\n")}`);
+        assert.ok(after.strip.some((row) => oldest.test(row)), `the wheel brought the oldest in sight:\n${after.strip.join("\n")}`);
         assert.ok(!after.strip.some((row) => /^session\s/.test(row)), "session went out of sight above");
         assert.deepEqual(after.transcript, before.transcript, "the transcript stays");
         assert.deepEqual(after.strip.slice(0, 10), before.strip.slice(0, 10), "the other blocks stay");

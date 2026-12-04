@@ -28,6 +28,7 @@ export type TranscriptMove = -1 | 1 | "top" | "bottom";
 import { Markdown } from "./Markdown.tsx";
 import { displayDetailsOf, DisplayView, DocumentBlock, ZoomableImage } from "./DisplayView.tsx";
 import { Button, T } from "./primitives.tsx";
+import { DETAIL_TYPES, entryValue } from "#protocol/documents/entries.ts";
 
 type Block = { type: string; text?: string; thinking?: string; id?: string; name?: string; arguments?: unknown; data?: string; mimeType?: string };
 
@@ -222,8 +223,8 @@ const RowView = memo(function RowView({ row, expanded, onDownload }: { row: Row;
 type SentFile = { path: string; name: string; size: number; comment: string };
 
 function sentFileOf(result: Message | undefined): SentFile | undefined {
-  const details = result?.details as Partial<SentFile> | undefined;
-  return result?.isError !== true && typeof details?.path === "string" && typeof details.name === "string" ? (details as SentFile) : undefined;
+  // read through its format (protocol/documents/entries.ts): one this client does not read shows as text
+  return result?.isError !== true ? entryValue<typeof DETAIL_TYPES.sendFile.schema, SentFile>(DETAIL_TYPES.sendFile, result?.details) : undefined;
 }
 
 /** A file the agent sent: its comment and a button that brings it to this device. */

@@ -7,9 +7,10 @@
 // anchors along or leaves them.
 
 import type { Lane } from "./state.ts";
+import { customData, ENTRY_TYPES } from "./documents/entries.ts";
 
 /** The custom entry that anchors a foreground run's messages in its caller's transcript. */
-export const LANE_ENTRY = "harness-lane";
+export const LANE_ENTRY = ENTRY_TYPES.lane.type;
 
 /**
  * The child's messages from `at` on come after the caller's entry `after` (null: the caller had
@@ -33,7 +34,7 @@ export function laneMessages<E extends BranchEntry>(branch: readonly E[]): E[] {
 
 /** The anchors a branch holds, in order. */
 export function laneAnchors(branch: readonly BranchEntry[]): LaneAnchor[] {
-  return branch.filter((entry) => entry.type === "custom" && entry.customType === LANE_ENTRY && entry.data !== undefined).map((entry) => entry.data as LaneAnchor);
+  return branch.map((entry) => customData<LaneAnchor>(ENTRY_TYPES.lane, entry)).filter((anchor): anchor is LaneAnchor => anchor !== undefined);
 }
 
 /**

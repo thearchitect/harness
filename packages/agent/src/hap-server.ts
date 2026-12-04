@@ -24,6 +24,7 @@ import type { Logger } from "#protocol/log.ts";
 import { logSessionEvent } from "./agent-log.ts";
 import { inventory } from "./inventory.ts";
 import { INVENTORY_ENTRY, nextInventoryEntry, type InventoryEntryData } from "#protocol/inventory.ts";
+import { customData, ENTRY_TYPES, isCustom, writeEntry } from "#protocol/documents/entries.ts";
 import { ResourceWatch } from "./resource-watch.ts";
 import { modelListing, setDefaultModel, setFavorite, setModelLevel } from "./favorites.ts";
 
@@ -170,12 +171,11 @@ export class HapServer {
   private recordInventory(): void {
     const manager = this.session.sessionManager;
     const branch = manager.getBranch();
-    const last = branch.findLast((entry) => entry.type === "custom" && entry.customType === INVENTORY_ENTRY);
-    const previous = last?.type === "custom" ? (last.data as InventoryEntryData | undefined) : undefined;
+    const previous = customData<InventoryEntryData>(ENTRY_TYPES.inventory, branch.findLast((entry) => isCustom(ENTRY_TYPES.inventory, entry)));
     const talked = branch.some((entry) => entry.type === "message");
     const next = nextInventoryEntry(previous, inventory(this.session, this.controller), talked);
     if (next !== undefined) {
-      const entry = manager.getEntry(manager.appendCustomEntry(INVENTORY_ENTRY, next));
+      const entry = manager.getEntry(manager.appendCustomEntry(INVENTORY_ENTRY, writeEntry(ENTRY_TYPES.inventory, next)));
       this.output({ type: "entry_appended", entry });
     } else {
       // the set recorded last
