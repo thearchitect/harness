@@ -682,12 +682,21 @@ export function Transcript({
       const index = rows.findIndex((row) => ownerOf(row) === current);
       if (index >= 0) {
         centered.current = search.center;
+        // not following while the match is brought into sight (the end would take the view back)
         setFollowing(false);
         list.current?.scrollToIndex({ index, animated: false, viewPosition: 0.5 });
-        // the row drawn (opened): its first occurrence in the middle
+        // the row drawn (opened): its first occurrence in the middle; then the view follows if it is at
+        // the end (a list that fits shows its end: no scroll event comes to say so)
         requestAnimationFrame(() => requestAnimationFrame(() => {
-          centerMatch((list.current as unknown as { getScrollableNode?: () => unknown } | null)?.getScrollableNode?.(), frame.current, current, search);
+          const node = (list.current as unknown as { getScrollableNode?: () => unknown } | null)?.getScrollableNode?.();
+          centerMatch(node, frame.current, current, search);
           repaint();
+          const view = node as { scrollTop?: unknown; clientHeight?: unknown; scrollHeight?: unknown } | undefined;
+          if (typeof view?.scrollTop === "number" && typeof view.clientHeight === "number" && typeof view.scrollHeight === "number") {
+            setFollowing(view.scrollTop + view.clientHeight >= view.scrollHeight - 24);
+          } else {
+            // no DOM list (the app): its scroll events tell
+          }
         }));
       } else {
         // not loaded yet: the rows come
