@@ -281,6 +281,11 @@ guidelines:
     The same comment may appear in both a tool result and a steered user message; treat these as one
     correction, not two separate requests. `Stop` and `Esc` remain explicit run-stopping controls.
 
+  # The operator's message during a run steers the work in progress, never a reason to stop on its own.
+  operator_during_run: >-
+    A message the operator writes while you work steers the task in progress; it is not a reason to end
+    the run unless it asks you to stop.
+
   # Questions collect at the end of the final reply, answerable from the reply alone.
   operator_questions: >-
     Questions to the operator, if any, go at the end of your final reply unless the operator directs
