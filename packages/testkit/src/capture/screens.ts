@@ -232,6 +232,24 @@ async function normalizePage(page: Page): Promise<void> {
 export type PageSnapshot = { aria: string[]; styles: string[]; regions: string[] };
 
 /** What the page shows, as text that is the same wherever it is drawn (its volatile values as placeholders). */
+/** How many times a page's snapshot is taken again before it counts as settled anyway. */
+const SETTLE_TRIES = 50;
+
+/** The page's snapshot once two of them, two frames apart, are the same. */
+async function settledSnapshot(page: Page): Promise<PageSnapshot> {
+  let snapshot = await pageSnapshot(page);
+  for (let tries = 0; tries < SETTLE_TRIES; tries += 1) {
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const again = await pageSnapshot(page);
+    if (JSON.stringify(again) === JSON.stringify(snapshot)) {
+      return again;
+    } else {
+      snapshot = again; // still changing
+    }
+  }
+  return snapshot;
+}
+
 export async function pageSnapshot(page: Page): Promise<PageSnapshot> {
   const aria = (await page.locator("body").ariaSnapshot()).split("\n").map(normalizeText);
   const drawn = await page.evaluate(() => {
@@ -349,8 +367,10 @@ export class ScreenBook {
 
   /** A web page: its snapshot compared with the baseline, its layout checked, drawn for the sheet. */
   async web(name: string, page: Page): Promise<void> {
-    // the snapshot from the page's own text (each volatile value by its own placeholder), then the picture
-    const snapshot = await pageSnapshot(page);
+    // the snapshot from the page's own text (each volatile value by its own placeholder), then the
+    // picture; the page settled first: the same snapshot two frames apart (a resize's scroll events
+    // still on their way change what a list shows, e.g. its Jump to latest)
+    const snapshot = await settledSnapshot(page);
     await normalizePage(page);
     const file = `${name}.web`;
     const png = join(this.options.report, `${file}.png`);

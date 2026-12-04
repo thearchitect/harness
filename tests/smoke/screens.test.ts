@@ -282,10 +282,8 @@ describe("the product's screens", { skip }, () => {
         }
         for (const size of WINDOWS) {
           await web.page.setViewportSize({ width: size.width, height: size.height });
-          // the page laid out at its new size: two frames drawn, and what the state shows there again
-          // (a frame measured at the new size draws its parts after its layout: the search's count)
+          // the page laid out at its new size: two frames drawn (the book takes it once it settles)
           await web.page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-          await web.waitForText((text) => (state.then !== undefined ? text.includes(state.then.shows) : text.toLowerCase().includes(state.shows.toLowerCase())));
           if (state.again === true && state.action !== undefined) {
             await web.key(`alt+${GLOBAL_ACTIONS[state.action].key}`);
             await state.ready?.web(web.page);
