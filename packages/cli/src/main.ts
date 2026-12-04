@@ -31,6 +31,7 @@ import { AGENT_DIR_ENV, layoutOf } from "#protocol/layout.ts";
 import { errorFields } from "#protocol/log.ts";
 import { harnessHome, ensureHome } from "#hub/home.ts";
 import { HomeTooNew, migrateHome } from "#store/home.ts";
+import { doctorCommand } from "./doctor.ts";
 import { LocalHub, quitQuestion, versionProblem } from "#hub/local.ts";
 import { Hub } from "#hub/hub.ts";
 import { networkOf } from "#hub/network.ts";
@@ -412,6 +413,9 @@ async function main(): Promise<void> {
     case "keys":
       await keysCommand(harnessHome(), rest);
       break;
+    case "doctor":
+      doctorCommand(harnessHome(), rest);
+      break;
     case "--version":
     case "-v":
       process.stdout.write(`${harnessVersion()}\n`);
@@ -433,6 +437,7 @@ async function main(): Promise<void> {
           "harness remote list|remove <name>           other machines' hubs this client connects to",
           "harness web-app                             the app in a window, on this user's hub",
           "harness keys [--list|--check [--wait s] [--skip k,…] [--out f]] [--json]  what harness receives from this terminal, key by key; --list: the keys it expects; --check: each asked for in turn, what came told",
+          "harness doctor [--project dir] [--fix] [--all] [--json]  the state of what harness keeps: its files by format, broken ones set aside, sessions, left-over locks; --fix restores last good copies",
           "harness claude-bridge mcp                   run by Claude Code for harness (claude-code models)",
           "",
         ].join("\n"),
