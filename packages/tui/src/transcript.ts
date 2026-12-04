@@ -29,6 +29,7 @@ import type { SearchView } from "#client/workbench/workbench.ts";
 import { paintLine, searchColors, visibleText, withLabel } from "./search-paint.ts";
 import { customEntryComponent } from "./pi-internals.ts";
 import { IntroTable } from "./intro-table.ts";
+import { DocumentView } from "./document-view.ts";
 import type { Renderers } from "./presentation.ts";
 
 type ToolCall = { type: "toolCall"; id: string; name: string; arguments: unknown };
@@ -73,6 +74,8 @@ export type TranscriptOptions = {
   tools: () => ToolExecutionOptions;
   /** At most this many blocks keep their components (`ui.transcript.cacheBlocks`); undefined: no limit. */
   cacheBlocks: () => number | undefined;
+  /** A click on a link of a document shown (the help's). */
+  openLink: (item: TranscriptItem & { kind: "document" }, href: string) => void;
 };
 
 /** The part of the transcript in sight: its first line and how many. */
@@ -613,6 +616,13 @@ export class TranscriptView implements Component {
             ...item.errors.map((error) => new Text(theme.fg("error", `✗ ${error}`), pad, 0)),
             ...item.footer.map((note) => new Text(dim(note), pad, 0)),
           );
+          break;
+        }
+        case "document": {
+          // one of harness's documents, this window's own: its path, its Markdown; its links open
+          const theme = this.theme();
+          const heading = theme.fg("dim", `harness docs · ${item.path}`);
+          out.push(new Spacer(1), new DocumentView(item, heading, this.md(), (href) => this.options.openLink(item, href)));
           break;
         }
         case "notice": {

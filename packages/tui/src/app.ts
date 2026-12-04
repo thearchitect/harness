@@ -678,6 +678,15 @@ export class App {
         }
         this.restoreScroll(screen);
         this.centerMatch(screen);
+        if (screen.reveal !== undefined && screen.reveal.seq !== this.revealed) {
+          // a document the help shows: from its first line
+          const key = screen.reveal.key;
+          this.revealed = screen.reveal.seq;
+          this.transcript.show(screen.agent);
+          this.scrollToLine(() => this.transcript.lineOf(key), 0);
+        } else {
+          // nothing to bring into sight
+        }
         if (this.pendingScroll === undefined) {
           this.loadOlderAtTop(screen);
         } else {
@@ -767,6 +776,9 @@ export class App {
     this.transcriptScroll.scrollTo(0, { disableFollow: true });
     this.tui.requestRender();
   }
+
+  /** The last Screen.reveal scrolled to. */
+  private revealed: number | undefined;
 
   private loadOlderAtTop(screen: Screen): void {
     const agent = screen.agent;
@@ -1167,6 +1179,14 @@ export class App {
       cacheBlocks: () => {
         const limit = this.client.ui.get("ui.transcript.cacheBlocks");
         return typeof limit === "number" && limit > 0 ? limit : undefined;
+      },
+      openLink: (item, href) => {
+        // another of harness's documents shows here too; any other link opens on this machine
+        if (/^[a-z][a-z0-9+.-]*:/i.test(href)) {
+          this.openUrl(href);
+        } else {
+          void this.workbench.openDocumentLink(item, href);
+        }
       },
     };
   }

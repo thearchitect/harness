@@ -5,7 +5,7 @@
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import * as Clipboard from "expo-clipboard";
-import { FlatList, Image, Modal, Platform, Pressable, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { FlatList, Platform, Pressable, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import type { AgentModel, Message, ToolRun, TranscriptItem } from "#client/model/agent-model.ts";
 import type { ScrollAnchor } from "#client/workbench/view-state.ts";
 import type { SearchView } from "#client/workbench/workbench.ts";
@@ -26,6 +26,7 @@ export const transcriptPager: { current: ((move: TranscriptMove) => void) | unde
 /** A page up (-1) or down (1), the beginning or the end. */
 export type TranscriptMove = -1 | 1 | "top" | "bottom";
 import { Markdown } from "./Markdown.tsx";
+import { displayDetailsOf, DisplayView, DocumentBlock, ZoomableImage } from "./DisplayView.tsx";
 import { Button, T } from "./primitives.tsx";
 
 type Block = { type: string; text?: string; thinking?: string; id?: string; name?: string; arguments?: unknown; data?: string; mimeType?: string };
@@ -71,6 +72,7 @@ function drawn(item: TranscriptItem): boolean {
     case "compaction":
     case "branch":
     case "local":
+    case "document":
     case "notice":
       return true;
     default:
@@ -262,6 +264,8 @@ export function ToolRow({ call, result, live, expanded, onDownload }: { call: Bl
   // a foreground subagent's transcript is drawn below its call: its result only opened (or its error)
   const details = ((done ? result : live?.partialResult) as { details?: { foreground?: boolean } } | undefined)?.details;
   const quiet = call.name === "task_start" && details?.foreground === true && !failed && !shown;
+  // display_file: the file itself, always whole (showing it is the point of the call), as the TUI does
+  const shownFile = call.name === "display_file" && done && !failed ? displayDetailsOf(result.details) : undefined;
   return (
     <View style={{ backgroundColor: theme.colors[background], paddingHorizontal: 8, paddingVertical: 3 }}>
       <Pressable accessibilityRole="button" accessibilityLabel={`${call.name ?? "tool"} ${argumentSummary(call.arguments)}`} accessibilityState={{ expanded: shown }} onPress={() => setOpen(!shown)}>
@@ -279,7 +283,9 @@ export function ToolRow({ call, result, live, expanded, onDownload }: { call: Bl
           {JSON.stringify(call.arguments, null, 2)}
         </T>
       ) : null}
-      {text !== "" && !quiet ? (
+      {shownFile !== undefined ? (
+        <DisplayView details={shownFile} />
+      ) : text !== "" && !quiet ? (
         <T zone="chat" color="toolOutput" selectable>
           {!shown && lines.length > 6 ? `… ${lines.length - 6} more lines\n` : ""}
           {preview}
@@ -320,24 +326,6 @@ function ToolTime({ live, result }: { live: ToolRun | undefined; result: Message
       {text}
     </T>
   ) : null;
-}
-
-/** An image of a result: small in the row; a press shows it as large as the window. */
-function ZoomableImage({ uri }: { uri: string }) {
-  const theme = useTheme();
-  const [zoomed, setZoomed] = useState(false);
-  return (
-    <>
-      <Pressable accessibilityRole="imagebutton" accessibilityLabel="tool image (press to enlarge)" onPress={() => setZoomed(true)}>
-        <Image source={{ uri }} style={{ width: 320, height: 200 }} resizeMode="contain" />
-      </Pressable>
-      <Modal visible={zoomed} transparent onRequestClose={() => setZoomed(false)}>
-        <Pressable accessibilityLabel="Close the image" onPress={() => setZoomed(false)} style={{ flex: 1, backgroundColor: theme.colors.pageBg, padding: 16 }}>
-          <Image accessibilityLabel="enlarged image" source={{ uri }} style={{ flex: 1 }} resizeMode="contain" />
-        </Pressable>
-      </Modal>
-    </>
-  );
 }
 
 type Edit = { path: string; oldText: string; newText: string };
@@ -475,6 +463,8 @@ function ItemView({ item }: { item: TranscriptItem }) {
       return <Summary title="branch summary" text={item.summary} />;
     case "local":
       return <IntroBlock item={item} />;
+    case "document":
+      return <DocumentBlock item={item} />;
     case "notice":
       // what a request cost or lost: one line, as pi shows it
       return (
@@ -534,6 +524,7 @@ export function Transcript({
   restore,
   onChooseMatch,
   primary,
+  reveal,
 }: {
   agent: AgentModel;
   expanded: boolean;
@@ -550,6 +541,8 @@ export function Transcript({
   onChooseMatch?: (key: string) => void;
   /** The window's main transcript: PgUp/PgDn turn its pages. */
   primary?: boolean;
+  /** An item to bring into sight at the top, once per `seq` (a document the help shows). */
+  reveal?: { key: string; seq: number } | undefined;
 }) {
   const theme = useTheme();
   const list = useRef<FlatList<Row>>(null);
@@ -701,6 +694,23 @@ export function Transcript({
       }
     }
   }, [search, rows]);
+  // a document the help shows: from its first line
+  const revealed = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (reveal === undefined || reveal.seq === revealed.current) {
+      return; // nothing to bring into sight
+    } else {
+      const index = rows.findIndex((row) => row.key === reveal.key);
+      if (index >= 0) {
+        revealed.current = reveal.seq;
+        setFollowing(false);
+        reader.current = true;
+        setTimeout(() => list.current?.scrollToIndex({ index, animated: false, viewPosition: 0 }), 0);
+      } else {
+        // its row comes with the next rows
+      }
+    }
+  }, [reveal, rows]);
   // the view put back (a search left with Esc)
   const restored = useRef(restore ?? 0);
   useEffect(() => {

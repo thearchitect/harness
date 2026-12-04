@@ -255,7 +255,7 @@ harness documentation — read it when the task concerns harness itself: extendi
 - Start at /nix/store/<hash>-harness-app/docs/index.md: it maps tasks to documents.
 - The harness sources: /nix/store/<hash>-harness-app (`packages/<name>/src/`).
 - pi is harness's library: its documents (/nix/store/<hash>-harness-app/pi/coding-agent/docs) are the reference of the library's API only (extensions, TUI components, themes, packages), read through the links of harness's documents; paths, commands and behavior are in harness's documents.
-- Topics: architecture (`architecture.md`), tools and extensions (`extending/tools.md`), skills (`extending/skills.md`), subagents (`extending/subagents.md`), themes (`extending/themes.md`), model references (`extending/models.md`), tests (`extending/testkit.md`), protocols (`protocol/`), operations (`operations/`).
+- Topics: architecture (`architecture.md`), tools and extensions (`extending/tools.md`), skills (`extending/skills.md`), subagents (`extending/subagents.md`), themes (`extending/themes.md`), model references (`extending/models.md`), tests (`extending/testkit.md`), protocols (`protocol/`), operations (`operations/`), the operator's terminal and keys (`operations/environment.md`).
 - New skills, themes and extensions for the user go to `~/.harness/agent/…` (or the project's `.harness/…`), never into the bundle: the documents say where each kind lives and when it is picked up.
 </harness_docs>
 

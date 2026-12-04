@@ -19,6 +19,7 @@ import { HubAuth } from "./auth.ts";
 import { HubNetwork, pairingLink, qrModules } from "./network.ts";
 import { Workspace } from "./workspace.ts";
 import { Attachments, ATTACHMENTS_RETENTION_DAYS, readSessionText } from "./attachments.ts";
+import { listDocs, readDoc } from "./docs.ts";
 import { HUB_OPS, HUB_SETTING_KEYS } from "#protocol/hub.ts";
 import { settingRevision } from "#protocol/settings.ts";
 import { isLogLevel, LOG_RETENTION_DAYS, type LogRecord } from "#protocol/log.ts";
@@ -411,6 +412,12 @@ export class Hub {
       }
       case "agents_list":
         return { agents: this.agentList() } as HubOps[K]["result"];
+      case "docs_list":
+        return { docs: listDocs() } as HubOps[K]["result"];
+      case "docs_read": {
+        const { path } = args as HubOps["docs_read"]["args"];
+        return readDoc(path) as HubOps[K]["result"];
+      }
       case "session_new": {
         const { cwd } = args as HubOps["session_new"]["args"];
         // the library's own form of a session id: its file is named by it when the agent writes it

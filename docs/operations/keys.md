@@ -2,7 +2,8 @@
 
 The same keys in every client — the TUI, the app, a browser — on macOS and Linux, in any keyboard
 layout: a key is named by its place on the keyboard, not by the character it types. A new session
-shows them (with the client's commands) at its start.
+shows them (with the client's commands) at its start; Ctrl+H (`/help`) shows them again, with
+what the session loaded, and harness's documents.
 
 Every global key works with Ctrl and with Alt alike (Option on a Mac): where one does not reach
 harness (a browser keeps Ctrl+N, macOS keeps Ctrl+↑ for Mission Control), the other does. The keys
@@ -30,6 +31,7 @@ way out.
 | Ctrl+/ | The session's terminal |
 | Ctrl+\ | The panel |
 | Ctrl+V | Paste: text, or a picture from the clipboard |
+| Ctrl+H | Help: the keys, the commands, what the session loaded; harness's documents |
 | Ctrl+Q | Quit |
 
 ## Chat
@@ -58,7 +60,7 @@ The message field and every single-line field.
 
 ## Lists
 
-Lists in the field's place: models, sessions, the tree, settings, logins.
+Lists in the field's place: models, sessions, the tree, settings, logins, the help.
 
 | Key | What it does |
 |---|---|
@@ -88,4 +90,17 @@ A client's settings may give a global action another key (`keys.<action>`,
 reads it, and what the chat does with it (an action, editing, or nothing). It puts the terminal in a
 window's modes (the kitty keyboard protocol, bracketed paste), so what arrives here arrives in a
 window on the same stack (terminal, multiplexer). Ctrl+C twice ends it. `harness keys --list` lists
-the keys harness expects (`--json`: one JSON object a line).
+the keys harness expects (`--json`: one JSON object a line). `harness keys --check` asks for each
+of them in turn (`Press: Ctrl+N — New session`), tells what came (`ok`, `got <another key>`, `nothing`) and
+ends with the count of those not as expected (its exit code 1 then); `--wait <seconds>` is how
+long it waits for each (5), `--json` gives each result as a line. How to set a terminal up when a
+key does not arrive: [environment.md](environment.md).
+
+## The help: Ctrl+H
+
+Ctrl+H (`/help`) opens a list in the field's place. Its first row prints the keys, the commands
+and what the session loaded (as the session last recorded it) at the transcript's end; the others
+are harness's documents of the session's hub, `index.md` first, each printed there as Markdown. A
+click on a link to another document prints that one too. What the help prints is the window's
+own: not in the session, never the model's, gone when the window closes. In a terminal without the
+kitty keyboard protocol Ctrl+Backspace sends Ctrl+H's byte: there Alt+Backspace deletes a word.

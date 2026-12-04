@@ -37,6 +37,8 @@ test("global actions act with Ctrl and with Alt in the chat, dialogs and the pan
   assert.deepEqual(route(CHAT, "ctrl+c"), { kind: "owner" }, "Ctrl+C clears nothing");
   assert.deepEqual(route(CHAT, "ctrl+p"), { kind: "owner" }, "no next model: Ctrl+L chooses");
   assert.deepEqual(route(CHAT, "shift+enter"), { kind: "owner" }, "Enter is the new line");
+  assert.deepEqual(route(CHAT, "ctrl+h"), { kind: "action", action: "help.open" });
+  assert.deepEqual(route(CHAT, "alt+h"), { kind: "action", action: "help.open" });
   assert.deepEqual(route(CHAT, "ctrl+home"), { kind: "action", action: "transcript.top" });
   assert.deepEqual(route(CHAT, "alt+end"), { kind: "action", action: "transcript.bottom" });
   assert.deepEqual(route(CHAT, "a"), { kind: "owner" });

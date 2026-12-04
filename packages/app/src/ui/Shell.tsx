@@ -18,6 +18,7 @@ import { LineField } from "./LineField.tsx";
 import { Button, GlyphMark, ListRow, T } from "./primitives.tsx";
 import { TaskView } from "./TaskView.tsx";
 import { Transcript } from "./Transcript.tsx";
+import { documentLinks } from "./DisplayView.tsx";
 import { focusList, focusMessage, useFocusWithin, useListKeys } from "./web-events";
 
 /** The strip: the hubs block as tall as its rows, then the sessions (two thirds) and the items (a third), divided by rules; each of the two scrolls by itself. */
@@ -420,6 +421,7 @@ function Main({ screen, workbench, onLoadOlder, device }: { screen: Screen; work
           restore={screen.restore}
           onChooseMatch={(key) => workbench.chooseMatch(key)}
           primary
+          reveal={screen.reveal}
         />
       ) : (
         // a session starting (its tab is there, its agent not yet)
@@ -558,6 +560,18 @@ export function Shell(props: {
   const panes = panesOf(props.panes);
   const leaveStrip = useMemo(() => () => workbench.closeOverlay("tabs"), [workbench]);
   const [menu, setMenu] = useState<Menu | undefined>(undefined);
+  // a link of one of harness's documents to another: shown by the workbench too
+  useEffect(() => {
+    const open = (item: { hub: string; path: string }, href: string): void => void workbench.openDocumentLink(item, href);
+    documentLinks.current = open;
+    return () => {
+      if (documentLinks.current === open) {
+        documentLinks.current = undefined;
+      } else {
+        // another shell took it
+      }
+    };
+  }, [workbench]);
   return (
     <View style={{ flex: 1, flexDirection: "row", backgroundColor: theme.colors.pageBg }}>
       {screen.strips.left || overlays.includes("tabs") ? (

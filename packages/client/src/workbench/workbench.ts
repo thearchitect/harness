@@ -273,6 +273,8 @@ export type Screen = {
   search: SearchView | undefined;
   /** Changes when the workbench puts the view back (a search left with Esc): the UI scrolls to `view.scroll` then. */
   restore: number;
+  /** An item to bring into sight at the top (a document the help shows): the UI scrolls to it once per `seq`. */
+  reveal: { key: string; seq: number } | undefined;
 };
 
 export type PanelId = "madness" | "simple" | "name" | "dependencies" | "hub" | "logs" | "restart" | "update" | "mc.historian" | "mc.memory" | "mc.dreamer";
@@ -391,6 +393,7 @@ function modelValue(model: MagicContextModel | undefined): string {
 export const CLIENT_COMMANDS: { name: string; description: string }[] = [
   { name: "new", description: "New session" },
   { name: "open", description: "Open a session" },
+  { name: "help", description: "Keys, commands, what the session loaded; harness's documents" },
   { name: "model", description: "Choose the model" },
   { name: "login", description: "Log in to a provider on this session's hub" },
   { name: "logout", description: "Remove a provider's login on this session's hub" },
@@ -945,6 +948,7 @@ export class Workbench {
       openUrl: agent?.openUrl !== undefined ? { key: `${agent.agentId}:${agent.openUrl.seq}`, url: agent.openUrl.url } : undefined,
       terminal: this.shownTerminal(tab),
       search: searching?.view,
+      reveal: this.revealing,
       restore: this.restored,
     };
   }
@@ -997,6 +1001,9 @@ export class Workbench {
       case "/open":
       case "/resume":
         await this.act("tabs.open");
+        return true;
+      case "/help":
+        await this.act("help.open");
         return true;
       case "/quit":
       case "/exit":
@@ -1962,6 +1969,9 @@ export class Workbench {
         case "tabs.open":
           await this.openSessionPicker();
           break;
+        case "help.open":
+          await this.openHelp();
+          break;
         case "items.next":
         case "items.prev":
           if (tab !== undefined) {
@@ -2140,6 +2150,92 @@ export class Workbench {
       this.notify("info", `logged out of ${provider} on ${tab.hub}`);
     }
   }
+
+  /**
+   * Ctrl+H, /help: the keys, the commands and what the session loaded (its last record of it) at the
+   * transcript's end, or one of harness's documents of the session's hub (the chosen hub's without
+   * a session), this window's own and never the model's.
+   */
+  async openHelp(): Promise<void> {
+    const tab = this.activeTab();
+    const hub = tab?.hub ?? this.hub();
+    if (hub === undefined || !this.client.connections.has(hub)) {
+      this.notify("warning", `no hub for the help: ${hub ?? "none"} is offline`);
+    } else {
+      const { docs } = await this.client.connection(hub).request("docs_list", {});
+      const KEYS = "\u0000keys";
+      this.openPicker({
+        id: "help",
+        title: "Help",
+        items: [{ value: KEYS, label: "Keys, commands and what this session loaded" }, ...docs.map((doc) => ({ value: doc.path, label: doc.title, description: doc.path }))],
+        choose: async (value) => {
+          if (value === KEYS) {
+            this.showKeys(tab);
+          } else {
+            await this.showDocument(hub, value);
+          }
+        },
+      });
+    }
+  }
+
+  /** The help's tables at the end of the session's transcript, with what the session loaded as it last recorded it. */
+  private showKeys(tab: Tab | undefined): void {
+    const model = this.shownModel();
+    if (tab === undefined || model === undefined) {
+      this.notify("warning", "no session to show the help in");
+    } else {
+      const inventory = model.inventory;
+      const key = `help:${tab.sessionId}:${this.clock.now()}`;
+      model.appendLocal(helpItems(key, this.keymap(), CLIENT_COMMANDS, inventory));
+      if (inventory === undefined) {
+        this.notify("info", "what the session loaded is known once its agent starts");
+      } else {
+        // shown with the keys
+      }
+    }
+  }
+
+  /** One of harness's documents of `hub` at the end of the session's transcript: this window's own. */
+  async showDocument(hub: string, path: string): Promise<void> {
+    const tab = this.activeTab();
+    const model = this.shownModel();
+    if (tab === undefined || model === undefined) {
+      this.notify("warning", "no session to show the document in");
+    } else {
+      const document = await this.client.connection(hub).request("docs_read", { path });
+      const key = `doc:${document.path}:${this.clock.now()}`;
+      model.appendLocal([{ kind: "document", key, hub, ...document }]);
+      // read from its beginning
+      this.revealing = { key, seq: (this.revealing?.seq ?? 0) + 1 };
+      this.client.changed();
+    }
+  }
+
+  /** A link of a document shown: another document of its hub (relative to it), shown too. */
+  async openDocumentLink(item: { hub: string; path: string }, href: string): Promise<void> {
+    const target = href.split("#")[0] ?? "";
+    const base = item.path.includes("/") ? item.path.slice(0, item.path.lastIndexOf("/") + 1) : "";
+    const parts: string[] = [];
+    for (const part of `${base}${target}`.split("/")) {
+      if (part === "..") {
+        parts.pop();
+      } else if (part !== "." && part !== "") {
+        parts.push(part);
+      } else {
+        // the same directory
+      }
+    }
+    const path = parts.join("/");
+    if (!path.endsWith(".md")) {
+      this.notify("warning", `${href}: not a harness document`);
+    } else {
+      await this.showDocument(item.hub, path).catch((error: unknown) => this.notify("warning", error instanceof Error ? error.message : String(error)));
+    }
+  }
+
+  /** The item the UI brings into sight next (Screen.reveal). */
+  private revealing: { key: string; seq: number } | undefined;
 
   /** Ctrl+O, /open: the sessions of the chosen hub (the one whose tabs the strip shows), the newest first. */
   async openSessionPicker(): Promise<void> {

@@ -3,7 +3,7 @@
 // HarnessState, the open interactions, statuses, notices. Pure data and a reducer; listeners learn
 // that something changed and redraw.
 
-import type { BridgedComponent, HapRecord, SessionView, SnapshotData } from "#protocol/hap.ts";
+import type { BridgedComponent, HapRecord, Inventory, SessionView, SnapshotData } from "#protocol/hap.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import { applyDelta, type Delta } from "#protocol/delta.ts";
 import { LANE_ENTRY } from "#protocol/lanes.ts";
@@ -47,7 +47,15 @@ export type TranscriptItem =
       flex: number;
       /** The column whose values wrap within its width (the others are cut with `…`). */
       wrap: number | undefined;
-    };
+    }
+  /**
+   * One of harness's documents, shown once in this window (the help, Ctrl+H): never the session's,
+   * never the model's; a click on a link to another document shows that one too.
+   */
+  | { kind: "document"; key: string; hub: string; path: string; title: string; text: string; /** Never in a subagent's lane. */ lane?: undefined };
+
+/** This window's own items: never the session's. */
+export type WindowItem = TranscriptItem & { kind: "local" | "document" };
 
 /** A tool running; `startedAt`: when this client heard it start (undefined: started before it came). */
 export type ToolRun = { toolCallId: string; toolName: string; args: unknown; partialResult?: unknown; result?: unknown; isError?: boolean; done: boolean; startedAt?: number };
@@ -55,6 +63,12 @@ export type ToolRun = { toolCallId: string; toolName: string; args: unknown; par
 export type Notice = { id: number; level: "info" | "warning" | "error"; message: string; at: number };
 
 type Entry = { type: string; id: string; [key: string]: unknown };
+
+/** The set of the last `harness-inventory` entry among these. */
+function lastInventory(entries: readonly Entry[]): Inventory | undefined {
+  const entry = entries.findLast((candidate) => candidate.type === "custom" && candidate.customType === INVENTORY_ENTRY);
+  return (entry?.data as InventoryEntryData | undefined)?.inventory;
+}
 
 /** An entry's items: what the session loaded draws as tables (tables.ts), any other entry as one item or none. */
 function itemsOfEntry(entry: Entry): TranscriptItem[] {
@@ -113,7 +127,7 @@ export class AgentModel {
   /** The session's items alone. */
   private base: TranscriptItem[] = [];
   /** This client's own items, by the session's item they follow (undefined: the transcript's start). */
-  private readonly local = new Map<string | undefined, (TranscriptItem & { kind: "local" })[]>();
+  private readonly local = new Map<string | undefined, WindowItem[]>();
   /** Where each of the session's items is, in `base` and in `items`, by key. */
   private readonly basePlace = new Map<string, number>();
   private readonly itemPlace = new Map<string, number>();
@@ -126,6 +140,8 @@ export class AgentModel {
   laneStreaming: { lane: Lane; message: Message } | undefined;
   readonly tools = new Map<string, ToolRun>();
   session: SessionView | undefined;
+  /** What the session loaded, as it last recorded it (its `harness-inventory` entries); undefined: none read yet. */
+  inventory: Inventory | undefined;
   state: HarnessState = initialHarnessState();
   interactions: InteractionRequest[] = [];
   status: Record<string, string> = {};
@@ -226,6 +242,7 @@ export class AgentModel {
         return [];
       case "custom":
       case "local":
+      case "document":
         return [];
       default:
         throw new Error(`unknown transcript item: ${JSON.stringify(item satisfies never)}`);
@@ -272,10 +289,16 @@ export class AgentModel {
    * Items of this client's own (not the session's: nobody else sees them, they are not kept) after
    * the session's item `after` (undefined: at the transcript's start), in place of those put there.
    */
-  setLocal(after: string | undefined, items: (TranscriptItem & { kind: "local" })[]): void {
+  setLocal(after: string | undefined, items: WindowItem[]): void {
     this.local.set(after, items);
     this.setItems(this.base);
     this.changed();
+  }
+
+  /** This window's items after what the transcript shows now (the help's tables, a document). */
+  appendLocal(items: WindowItem[]): void {
+    const after = this.lastKey;
+    this.setLocal(after, [...(this.local.get(after) ?? []), ...items]);
   }
 
   /** The key of the session's last item (undefined: it has none). */
@@ -304,6 +327,7 @@ export class AgentModel {
    * ancestors), and items already known keep their objects: nothing of them is drawn again.
    */
   loadNewest(entries: unknown[], cursor: string | undefined): void {
+    this.inventory = lastInventory(entries as Entry[]) ?? this.inventory;
     const fresh = (entries as Entry[]).flatMap(itemsOfEntry);
     const known = new Map(this.base.map((item) => [item.key, item]));
     const first = fresh[0]?.key;
@@ -368,6 +392,7 @@ export class AgentModel {
 
   /** Older entries, loaded when the transcript scrolls to its top. */
   prepend(entries: unknown[], cursor: string | undefined): void {
+    this.inventory = this.inventory ?? lastInventory(entries as Entry[]);
     const items = (entries as Entry[]).flatMap(itemsOfEntry);
     this.setItems([...items, ...this.base]);
     this.cursor = cursor;
@@ -427,6 +452,7 @@ export class AgentModel {
         if ((entry.type === "message" && !operatorCommand) || entry.type === "custom_message") {
           // messages arrive as message_end (the operator's commands only as their entry)
         } else {
+          this.inventory = lastInventory([entry]) ?? this.inventory;
           const items = itemsOfEntry(entry);
           if (items.length > 0) {
             this.upsertItems(items);

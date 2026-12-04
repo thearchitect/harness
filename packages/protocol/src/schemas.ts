@@ -60,6 +60,8 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     "A stored session's entries without its agent, as harness_snapshot and harness_entries_before give them: the current branch, oldest first. → { entries, cursor?, mtime }",
   ),
   agents_list: Obj({}, "The agents running on the hub with their summaries. → { agents }"),
+  docs_list: Obj({}, "harness's documents of the hub's bundle, for the operator's help: index.md first, then by path. → { docs: [{ path, title }] }"),
+  docs_read: Obj({ path: Str("A document's path within docs/, as docs_list gives it") }, "One document whole (up to 256 KB); not_found for anything but a .md within docs/. → { path, title, text }"),
   session_new: Obj(
     { cwd: Str("The session's directory; ~ is the hub user's home") },
     "A new session's id, at once, before any agent: its tab opens on it and its agent starts on it (agent_start sessionId). → { sessionId, cwd }",

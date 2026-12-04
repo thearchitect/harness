@@ -124,6 +124,20 @@ The agents running on the hub with their summaries. → { agents }
 
 No fields.
 
+### `docs_list`
+
+harness's documents of the hub's bundle, for the operator's help: index.md first, then by path. → { docs: [{ path, title }] }
+
+No fields.
+
+### `docs_read`
+
+One document whole (up to 256 KB); not_found for anything but a .md within docs/. → { path, title, text }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | A document's path within docs/, as docs_list gives it |
+
 ### `session_new`
 
 A new session's id, at once, before any agent: its tab opens on it and its agent starts on it (agent_start sessionId). → { sessionId, cwd }

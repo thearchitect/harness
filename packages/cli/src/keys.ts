@@ -1,13 +1,15 @@
 // `harness keys`: what harness receives from this terminal, key by key — the bytes, the key's name
-// as the window reads it, and what the policy does with it in the chat — and the list of the keys
-// it expects (`--list`). The terminal is put in the window's modes (the kitty protocol, bracketed
-// paste), so what arrives here is what arrives in a window on the same stack.
+// as the window reads it, and what the policy does with it in the chat — the list of the keys it
+// expects (`--list`), and a check of them one by one (`--check`: each asked for, what came told).
+// The terminal is put in the window's modes (the kitty protocol, bracketed paste), so what arrives
+// here is what arrives in a window on the same stack.
 
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { isKeyRelease, parseKey, ProcessTerminal } from "@earendil-works/pi-tui";
 import { editingKeys } from "#client/input/editing.ts";
 import { keymapOf, type Keymap, type KeyRow } from "#client/input/policy.ts";
+import { keyLabel } from "#client/input/actions.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { keyNameOf } from "#tui/app.ts";
 
@@ -55,15 +57,91 @@ function listLine(row: KeyRow): string {
 }
 
 export async function keysCommand(home: string, args: string[]): Promise<void> {
-  const { values } = parseArgs({ args, options: { list: { type: "boolean" }, json: { type: "boolean" } }, strict: true });
+  const { values } = parseArgs({ args, options: { list: { type: "boolean" }, check: { type: "boolean" }, json: { type: "boolean" }, wait: { type: "string" } }, strict: true });
   const keymap = clientKeymap(home);
   if (values.list === true) {
     for (const row of keymap.keyList()) {
       process.stdout.write(`${values.json === true ? JSON.stringify(row) : listLine(row)}\n`);
     }
+  } else if (values.check === true) {
+    const failed = await check(keymap, values.json === true, Number(values.wait ?? CHECK_WAIT_MS / 1000) * 1000);
+    process.exitCode = failed > 0 ? 1 : 0;
   } else {
     await monitor(keymap, values.json === true);
   }
+}
+
+/** How long `--check` waits for each key. */
+const CHECK_WAIT_MS = 5000;
+
+/** One key of the check: what was asked for, what came (undefined: nothing in time). */
+export type Checked = { key: string; label: string; description: string; got: string | undefined; ok: boolean };
+
+/** Every key the list names, once each, in its order (typing is no key). */
+export function keysToCheck(keymap: Keymap): { key: string; label: string; description: string }[] {
+  const seen = new Set<string>();
+  return keymap
+    .keyList()
+    .flatMap((row) => row.keys.map((key) => ({ key, label: keyLabel(key), description: row.description })))
+    .filter((entry) => entry.key !== "type" && !seen.has(entry.key) && seen.add(entry.key) !== undefined);
+}
+
+/** What a key's check says: ok, what came instead, or nothing. */
+export function checked(expected: { key: string; label: string; description: string }, got: string | undefined): Checked {
+  return { ...expected, got, ok: got === expected.key };
+}
+
+/**
+ * Asks for every key in turn and tells what came; the failed ones are counted. A key not pressed
+ * within `waitMs` counts as nothing arriving (a machine pressing them goes at its own pace).
+ */
+function check(keymap: Keymap, json: boolean, waitMs: number): Promise<number> {
+  return new Promise((resolve) => {
+    const terminal = new ProcessTerminal();
+    const say = (line: string): void => void process.stdout.write(`${line}\r\n`);
+    const queue = keysToCheck(keymap);
+    const results: Checked[] = [];
+    let timer: NodeJS.Timeout | undefined;
+    const next = (got: string | undefined): void => {
+      const expected = queue[results.length];
+      if (expected === undefined) {
+        return; // done
+      } else {
+        clearTimeout(timer);
+        const result = checked(expected, got);
+        results.push(result);
+        say(json ? JSON.stringify(result) : `${result.label.padEnd(22)} ${result.ok ? "ok" : got !== undefined ? `got ${got}` : `nothing (${waitMs / 1000} s)`}`);
+        ask();
+      }
+    };
+    const ask = (): void => {
+      const expected = queue[results.length];
+      if (expected === undefined) {
+        terminal.stop();
+        const failed = results.filter((result) => !result.ok).length;
+        say(json ? JSON.stringify({ checked: results.length, failed }) : `${results.length} keys, ${failed} not as expected`);
+        resolve(failed);
+      } else {
+        if (!json) {
+          process.stdout.write(`Press: ${expected.label} — ${expected.description}\r\n`);
+        } else {
+          // the asked key is in its result line
+        }
+        timer = setTimeout(() => next(undefined), waitMs);
+      }
+    };
+    terminal.start(
+      (data) => {
+        if (isKeyRelease(data)) {
+          return; // a release acts never
+        } else {
+          next(received(data, keymap).key);
+        }
+      },
+      () => undefined,
+    );
+    ask();
+  });
 }
 
 /** Every key as it arrives, until Ctrl+C twice in a row. */

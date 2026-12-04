@@ -1,0 +1,128 @@
+# Setting up the terminal
+
+What harness needs from the stack it runs in — the OS, the terminal, a multiplexer — how to find
+where a key is lost, and how to set each part up. For the operator, and for an agent that sets up
+the operator's stack on their word: find the stack first, fix the part that loses the key, check
+with `harness keys --check`.
+
+## What harness needs
+
+- **Keys** ([keys.md](keys.md)): every global key with Ctrl and with Alt (Option on a Mac); the
+  chat's Ctrl+Enter, Ctrl+Home/End, Shift+Tab; Ctrl+Shift+↑/↓; editing with Ctrl/Alt+←/→ and
+  Ctrl/Alt+Backspace. A key is meant by its place on the keyboard: Ctrl+N in a Russian layout is
+  Ctrl+N, not Ctrl with the Cyrillic letter on that key.
+- **The kitty keyboard protocol**: harness asks for it; it tells Ctrl+Enter from Enter,
+  Ctrl+Backspace from Ctrl+H, Ctrl+Shift+arrows, and reports keys whatever the layout. Without it those
+  keys are lost (keys.md says which way is left).
+- **Bracketed paste**, **the mouse** (SGR), **true color**, the kitty graphics protocol for
+  pictures (else a picture is a line of text), and the glyphs `◉ ★ ☆ ● ◆ ⊘ ›` in the font.
+- **A picture from the clipboard**: Ctrl+V reads the clipboard itself (a terminal's own paste
+  passes text only).
+
+## The chain, and where a key is lost
+
+A key goes OS → terminal → multiplexer (if any) → harness. Each may take it or change it:
+
+1. **The OS** keeps some keys for itself: macOS's Ctrl+↑/↓/←/→ (Mission Control, Spaces), ⌘H,
+   the shortcut that switches the layout; a Linux desktop its own (GNOME's Super, Ctrl+Alt+arrows).
+2. **The terminal** decides what a modifier sends: Option on a Mac is a character composer unless
+   it is set to be Alt; its own bindings take keys first (Ghostty's Option+←/→ send Alt+B/F by
+   default); in a layout other than US it sends the layout's character with Alt (Alt and the
+   Cyrillic letter for Alt+N).
+3. **The multiplexer** takes its own bindings, and passes the rest as it understands them: zellij
+   passes the kitty protocol's first level only, so a key's layout-free name does not get through
+   it; tmux passes extended keys only when told to.
+4. **harness** names what arrives (`harness keys`) and acts by its policy (keys.md).
+
+The rule: fix a key where it is lost, by the physical key (a terminal's `KeyN`-style binding), so
+it holds in every layout; never by documenting an exception.
+
+## Finding it
+
+1. The stack: `echo $TERM_PROGRAM $TERM`, `echo $ZELLIJ $TMUX`, the OS, the layouts in use
+   (macOS: `defaults read com.apple.HIToolbox AppleEnabledInputSources`; Linux:
+   `setxkbmap -query` or `gsettings get org.gnome.desktop.input-sources sources`).
+2. `harness keys`: press the key; what came — its bytes, its name, what the chat does with it.
+   Nothing at all: the OS or the terminal took it. Another name (`alt+b` for Option+←, Alt and a
+   Cyrillic letter for Alt+N): the terminal or the layout changed it. Fine outside the multiplexer, wrong inside:
+   the multiplexer.
+3. `harness keys --list`: what harness expects; `harness keys --check`: each asked for in turn,
+   in each layout used.
+
+## Setting each part up
+
+### Ghostty
+
+```
+# Option is Alt (macOS)
+macos-option-as-alt = true
+# Option+←/→ are Alt+←/→ (a word left/right), not Alt+B/F
+keybind = alt+arrow_left=unbind
+keybind = alt+arrow_right=unbind
+# ⌘↑/⌘↓: the transcript's beginning and end (Ctrl+Home/End)
+keybind = super+arrow_up=csi:1;5H
+keybind = super+arrow_down=csi:1;5F
+# every layout: Ctrl and Alt with the physical key (one line per letter harness uses: N O D S L R U E F G V H Q Z)
+keybind = ctrl+KeyN=text:\x0e
+keybind = alt+KeyN=esc:n
+keybind = ctrl+Slash=text:\x1f
+keybind = ctrl+Backslash=text:\x1c
+keybind = alt+Slash=esc:/
+keybind = alt+Backslash=esc:\\
+```
+
+A Ctrl letter's byte is its position in the alphabet (`\x01` A … `\x1a` Z). A multiplexer's own
+Ctrl+Shift keys in another layout: `keybind = ctrl+shift+KeyT=csi:116;6u` (the key's code, 6 =
+Ctrl+Shift), so it sees `t`.
+
+### Other terminals
+
+- **kitty**: `macos_option_as_alt yes`; the protocol is its own.
+- **WezTerm**: `config.enable_kitty_keyboard = true`, `config.send_composed_key_when_left_alt_is_pressed = false`
+  (and `_right_`).
+- **iTerm2**: Profiles → Keys: Left/Right Option key `Esc+`; "Report keys using CSI u" on.
+- **Terminal.app**: Profiles → Keyboard: "Use Option as Meta key"; no kitty protocol: Ctrl+Enter
+  is lost (Alt+Enter sends).
+- **Alacritty**: `[window] option_as_alt = "Both"` (macOS); the kitty protocol since 0.13.
+- **Windows Terminal**: no kitty protocol: Ctrl+Enter and Ctrl+Backspace are lost (Alt+Enter,
+  Alt+Backspace).
+
+Terminals that cannot bind by physical key leave Alt with another layout's character: Ctrl works
+there (it is sent by the key in most terminals), or the layout is switched for the key.
+
+### Multiplexers
+
+- **zellij**: `support_kitty_keyboard_protocol true` (its default); its own bindings on keys harness
+  does not use (Ctrl+Shift+letters are free: harness uses Shift with arrows only). In another
+  layout it sees the layout's characters: bind by physical key in the terminal (above).
+- **tmux**: `set -s extended-keys on`, `set -as terminal-features 'xterm*:extkeys'`,
+  `set -g allow-passthrough on` (pictures), `set -g mouse on`.
+
+### Shells
+
+Option+←/→ by words once the terminal sends Alt+←/→:
+
+- **fish**: `bind alt-left backward-word`, `bind alt-right forward-word`.
+- **zsh**: `bindkey '^[[1;3D' backward-word`, `bindkey '^[[1;3C' forward-word`.
+- **bash** (`~/.inputrc`): `"\e[1;3D": backward-word`, `"\e[1;3C": forward-word`.
+
+### Browsers
+
+A browser keeps some keys (Ctrl+N, Ctrl+T, Ctrl+W, Alt+Home…): their Alt or Ctrl twin works
+([keys.md](keys.md)). The web app names keys by their place (`KeyN`), so every layout works there.
+On a Mac ⌘ counts as Ctrl, ⌘↑/⌘↓ are the transcript's ends, ⌘V pastes a picture too.
+
+## Checking a stack by itself
+
+`harness keys --check --json --wait <seconds>` takes the keys in the order of
+`harness keys --list --json`: a script presses them there, for each layout, and reads the results.
+
+- **macOS**: System Events presses keys by their code (`osascript -e 'tell application "System
+  Events" to key code 45 using control down'`, the codes of `kVK_*` in Carbon's `Events.h`); the
+  layout switches with `TISSelectInputSource` (a few lines of Swift). The process pressing keys
+  needs Accessibility (System Settings → Privacy & Security).
+- **Linux**: `xdotool key ctrl+n` (X11), `ydotool` or `wtype` (Wayland); the layout with
+  `setxkbmap us` / `setxkbmap ru` or `gsettings`.
+
+Run it in a window of its own (a new terminal window, a multiplexer session of its own) so its keys
+reach nothing else, and put the layout back after.

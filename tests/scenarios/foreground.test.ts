@@ -42,6 +42,7 @@ function signature(item: TranscriptItem): string {
     case "compaction":
     case "branch":
     case "local":
+    case "document":
       return item.kind;
     case "notice":
       return `${lane}notice:${item.text}`;

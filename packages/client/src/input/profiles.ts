@@ -22,8 +22,9 @@ export const PROFILES: Profile[] = [
   {
     name: "TUI without it (tmux, xterm, Windows Terminal)",
     // Ctrl+Enter is Enter's byte; Ctrl+/ comes as 0x1f, which harness reads as Ctrl+/ (Ctrl+- is no key of harness);
+    // Ctrl+Backspace is Ctrl+H's byte (0x08): the help opens, Alt+Backspace deletes the word;
     // Ctrl+Home/End come as legacy sequences most of them send
-    lost: (key) => key === "ctrl+enter",
+    lost: (key) => key === "ctrl+enter" || key === "ctrl+backspace",
     elsewhere: {},
   },
   {

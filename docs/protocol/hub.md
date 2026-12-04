@@ -32,7 +32,8 @@ devices and the codes of the last ten minutes.
 ## Operations and events
 
 `req` frames run control operations (start, attach, list, files, the hub's settings, the store of
-the web client on the connection) and get one `res` with the same id. `evt` frames tell every
+the web client on the connection, harness's documents of the hub's bundle for the help:
+`docs_list`, `docs_read`) and get one `res` with the same id. `evt` frames tell every
 connection what changed: the agents, their summaries, the workspace, the hub's status.
 
 ## Following agents

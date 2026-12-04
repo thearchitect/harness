@@ -51,8 +51,8 @@ export function blocksOf(source: string): Block[] {
   return blocks;
 }
 
-/** Inline markup: `code`, **bold**, *italic*, [text](url). */
-function Inline({ text }: { text: string }) {
+/** Inline markup: `code`, **bold**, *italic*, [text](url); a link opens on this device unless `onLink` takes it. */
+function Inline({ text, onLink }: { text: string; onLink?: ((href: string) => void) | undefined }) {
   const theme = useTheme();
   const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|\[[^\]]+\]\([^)\s]+\))/g);
   return (
@@ -79,7 +79,7 @@ function Inline({ text }: { text: string }) {
         } else {
           const link = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(part);
           return link !== null ? (
-            <Text key={index} accessibilityRole="link" style={{ color: theme.colors.mdLink, textDecorationLine: "underline" }} onPress={() => void Linking.openURL(link[2] ?? "")}>
+            <Text key={index} accessibilityRole="link" style={{ color: theme.colors.mdLink, textDecorationLine: "underline" }} onPress={() => (onLink !== undefined ? onLink(link[2] ?? "") : void Linking.openURL(link[2] ?? ""))}>
               {link[1]}
             </Text>
           ) : (
@@ -108,7 +108,7 @@ export function CodeBlock({ text, lang }: { text: string; lang?: string }) {
   );
 }
 
-export function Markdown({ source }: { source: string }) {
+export function Markdown({ source, onLink }: { source: string; onLink?: (href: string) => void }) {
   const theme = useTheme();
   return (
     <View style={{ gap: 4 }}>
@@ -119,21 +119,21 @@ export function Markdown({ source }: { source: string }) {
           case "heading":
             return (
               <T key={index} zone="chat" color="mdHeading" bold selectable>
-                <Inline text={block.text} />
+                <Inline text={block.text} onLink={onLink} />
               </T>
             );
           case "item":
             return (
               <T key={index} zone="chat" selectable>
                 <Text style={{ color: theme.colors.mdListBullet }}>{`${block.marker} `}</Text>
-                <Inline text={block.text} />
+                <Inline text={block.text} onLink={onLink} />
               </T>
             );
           case "quote":
             return (
               <View key={index} style={{ borderLeftWidth: 2, borderLeftColor: theme.colors.mdQuoteBorder, paddingLeft: 6 }}>
                 <T zone="chat" color="mdQuote" selectable>
-                  <Inline text={block.text} />
+                  <Inline text={block.text} onLink={onLink} />
                 </T>
               </View>
             );
@@ -142,7 +142,7 @@ export function Markdown({ source }: { source: string }) {
           case "para":
             return (
               <Text key={index} selectable style={[fontOf(theme.chat), { color: theme.colors.text }]}>
-                <Inline text={block.text} />
+                <Inline text={block.text} onLink={onLink} />
               </Text>
             );
           default:

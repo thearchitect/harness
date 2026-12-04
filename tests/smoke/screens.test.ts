@@ -74,6 +74,8 @@ const STATES: State[] = [
   { name: "panel", action: "panel.toggle", shows: "HARNESS", ready: { tui: tuiRowsAlike, web: webRowsAlike }, leave: "panel.toggle" },
   { name: "terminal", action: "terminal.toggle", shows: "terminal", then: { type: "echo screens-$((40+2))\r", shows: "screens-42", web: undefined }, leave: "terminal.toggle" },
   { name: "search", action: "transcript.search", shows: "search", then: { type: "line", shows: "2 of 2", web: "Search the session" }, leave: "escape" },
+  // the help: the keys first, then harness's documents
+  { name: "help", action: "help.open", shows: "Keys, commands and what this session loaded", leave: "escape" },
   // a subagent (on Claude Code) in the foreground: its transcript in the session's, marked on the left
   {
     name: "foreground",

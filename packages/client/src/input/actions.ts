@@ -28,6 +28,7 @@ export const GLOBAL_ACTIONS = {
   "terminal.toggle": { key: "/", description: "Terminal" },
   "panel.toggle": { key: "\\", description: "Panel" },
   "clipboard.paste": { key: "v", description: "Paste (text or a picture)" },
+  "help.open": { key: "h", description: "Help: keys, commands, documents" },
   "app.quit": { key: "q", description: "Quit" },
 } as const satisfies Record<string, GlobalSpec>;
 

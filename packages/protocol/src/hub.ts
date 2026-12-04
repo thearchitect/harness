@@ -74,6 +74,10 @@ export type HubOps = {
    */
   session_read: { args: { file: string; cursor?: string; limit?: number }; result: { entries: unknown[]; cursor?: string; mtime: number } };
   agents_list: { args: Record<string, never>; result: { agents: AgentInfo[] } };
+  /** harness's documents of the hub's bundle (the help): `index.md` first, then by path. */
+  docs_list: { args: Record<string, never>; result: { docs: { path: string; title: string }[] } };
+  /** One of them whole, by its path within `docs/`; anything else is not found. */
+  docs_read: { args: { path: string }; result: { path: string; title: string; text: string } };
   /** A new session's id, at once: its tab opens on it, its agent starts on it (agent_start sessionId). */
   session_new: { args: { cwd: string }; result: { sessionId: string; cwd: string } };
   /**
@@ -196,6 +200,8 @@ export const HUB_OPS: readonly HubOp[] = [
   "sessions_list",
   "session_read",
   "agents_list",
+  "docs_list",
+  "docs_read",
   "session_new",
   "agent_start",
   "agent_attach",
