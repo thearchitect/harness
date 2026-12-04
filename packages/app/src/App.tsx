@@ -377,7 +377,7 @@ function WorkbenchApp() {
         if (wanted === undefined) {
           // the address names no session
         } else if (index >= 0) {
-          void connected.workbench.act(`tabs.goto.${index + 1}`).then(() => {
+          void connected.workbench.gotoTab(index).then(() => {
             const tab = connected.workbench.activeTab();
             if (tab !== undefined) {
               connected.workbench.select(tab, wanted.item ?? "session");
@@ -496,8 +496,15 @@ function WorkbenchApp() {
         setEditorText((current) => `${current}\n`);
       } else if (action === "transcript.pageUp" || action === "transcript.pageDown") {
         transcriptPager.current?.(action === "transcript.pageUp" ? -1 : 1);
-      } else if (action === "clipboard.copy") {
-        setEditorText(""); // nothing selected: the message is cleared
+      } else if (action === "transcript.top") {
+        // its older entries first: the beginning is the session's
+        const tab = connected.workbench.activeTab();
+        const loading = tab?.agent !== undefined ? connected.client.loadAll(tab.hub, tab.agent.id) : Promise.resolve();
+        void loading
+          .then(() => transcriptPager.current?.("top"))
+          .catch((error: unknown) => connected.workbench.notify("error", `older entries: ${error instanceof Error ? error.message : String(error)}`));
+      } else if (action === "transcript.bottom") {
+        transcriptPager.current?.("bottom");
       } else if (action === "clipboard.paste") {
         // Alt+V (Ctrl+V is the browser's paste): the clipboard's text into the message
         void navigator.clipboard

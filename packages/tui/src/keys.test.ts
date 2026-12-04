@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { setKittyProtocolActive } from "@earendil-works/pi-tui";
-import { GLOBAL_ACTIONS, globalKeys, TAB_GOTO } from "#client/input/actions.ts";
+import { GLOBAL_ACTIONS, globalKeys } from "#client/input/actions.ts";
 import { keyNameOf } from "./app.ts";
 
 after(() => setKittyProtocolActive(false));
@@ -16,9 +16,10 @@ const LETTERS = Object.values(GLOBAL_ACTIONS)
 
 test("without the kitty protocol: ESC letter, control bytes, 0x1f", () => {
   setKittyProtocolActive(false);
-  for (const key of [...LETTERS, ...TAB_GOTO.map((goto) => goto.key)]) {
+  for (const key of LETTERS) {
     assert.equal(keyNameOf(`\x1b${key}`), `alt+${key}`, `alt+${key}`);
   }
+  assert.equal(keyNameOf("\x1b7"), undefined, "no tab numbers");
   for (const key of LETTERS.filter((key) => /[a-z]/.test(key))) {
     assert.equal(keyNameOf(String.fromCharCode(key.charCodeAt(0) - 96)), `ctrl+${key}`, `ctrl+${key}`);
   }
@@ -29,6 +30,8 @@ test("without the kitty protocol: ESC letter, control bytes, 0x1f", () => {
   assert.equal(keyNameOf("\x1b[1;4A"), "alt+shift+up");
   assert.equal(keyNameOf("\x1b[1;6B"), "ctrl+shift+down");
   assert.equal(keyNameOf("\x1b\r"), "alt+enter");
+  assert.equal(keyNameOf("\x1b[1;5H"), "ctrl+home");
+  assert.equal(keyNameOf("\x1b[1;3F"), "alt+end");
   assert.equal(keyNameOf("\t"), undefined, "Tab is the editor's");
   assert.equal(keyNameOf("\x08"), undefined, "Ctrl+Backspace's byte is editing's");
 });

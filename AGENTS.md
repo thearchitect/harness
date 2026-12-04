@@ -94,7 +94,13 @@ dependency goes into `nix/npm/package.json` and its regenerated lock.
   Ctrl+key and Alt+key alike, always both, never other duplicates, and act in
   every mode but capture; capture (terminal, prompt editor, an extension's
   component) takes all input but its own exit. Unmodified keys belong to the
-  mode; Esc goes back one level. Field editing uses no letter chords.
+  mode; Esc goes back one level. Field editing uses no letter chords. A key
+  works the same on macOS and Linux, in any keyboard layout, and is as
+  comfortable on a Mac's keyboard as on a TKL keyboard attached to a Mac;
+  hints and the help show Ctrl+… alone and say once that Alt works as Ctrl.
+  A key one of the target environments (Ghostty and zellij on macOS and
+  Linux, a browser, the app) does not deliver is replaced, not documented as
+  an exception.
 - The editor zone has two forms: a completion above the editor (top rule only)
   and a dialog in the editor's place (top and bottom rules), both in the
   theme's `border` color.
@@ -114,7 +120,9 @@ dependency goes into `nix/npm/package.json` and its regenerated lock.
   child of its extensions (magic-context's historian, dreamer, recomp), found
   through the library's package, never through PATH. A deviation from the
   library's semantics is written down in the plan's deviations.
-- Every control works by keyboard, click and hover; key releases never act.
+- Every action works by keyboard; navigation (sessions, tabs, tasks and
+  subagents, lists, scrolling, links) also by click and hover; key releases
+  never act.
 - Keys: ↑↓ move between rows and leave a field, ← goes back outside a field,
   Enter applies, Esc closes or cancels; typing goes to the step's field at once.
 - One single-line input (LineField): a cursor that moves with the arrows, the

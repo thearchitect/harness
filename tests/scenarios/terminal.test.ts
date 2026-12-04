@@ -40,7 +40,7 @@ test("the session's terminal: shown and hidden by its key, the shell runs on, Ta
   // Ctrl+/: the frame, a shell in the session's directory
   setKittyProtocolActive(true);
   await tui.press(CTRL_SLASH);
-  await tui.waitForText((text) => framed(text) && text.includes("Ctrl/Alt+/ hide"));
+  await tui.waitForText((text) => framed(text) && text.includes("Ctrl+/ hide"));
   await tui.type("PS1='$ '; cd \"$PWD\"; pwd\r");
   await tui.waitForText((text) => text.includes(`│${project}`) || text.includes(project));
 

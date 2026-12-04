@@ -4,8 +4,8 @@
 // all the user's UIs; which tab is active and which item is selected are this client's own.
 
 import { systemClock, type Clock } from "#protocol/clock.ts";
-import type { BridgedComponent, ComponentMouse, Favorite, Inventory, LoginProvider, MagicContextModel, MagicContextSetting, MagicContextSource, MagicContextView, ModelChoice, ModelListing } from "#protocol/hap.ts";
-import { introFingerprint, introItems } from "./intro.ts";
+import type { BridgedComponent, ComponentMouse, Favorite, LoginProvider, MagicContextModel, MagicContextSetting, MagicContextSource, MagicContextView, ModelChoice, ModelListing } from "#protocol/hap.ts";
+import { helpItems } from "./help.ts";
 import type { CompletionSource } from "../input/completion.ts";
 import { clampLevel, familyRefs, joinThinking, splitThinking } from "#protocol/model-ref.ts";
 import { modeOfText } from "#protocol/modes.ts";
@@ -25,7 +25,7 @@ import { taskHeading, type TaskHeading } from "./task-view.ts";
 import { taskLabel, type CommandTask, type SubagentTask, type Task } from "#protocol/tasks.ts";
 import { findMatches, matcherOf, startingMatch, type Matcher, type Matches } from "./search.ts";
 import type { ScrollAnchor } from "./view-state.ts";
-import { DEFAULT_VIEW, latestIntros, type TabView, type ViewStateStore, type WindowState } from "./view-state.ts";
+import { DEFAULT_VIEW, type TabView, type ViewStateStore, type WindowState } from "./view-state.ts";
 
 /** A window's state is kept at most this often. */
 export const VIEW_SAVE_MS = 500;
@@ -595,7 +595,6 @@ export class Workbench {
     // a window's own session joins the workspace once its transcript has a message
     client.onChange(() => this.joinTalked());
     client.onEditorClosed = (hub, session, text) => this.editorClosed(hub, session, text);
-    client.onResourcesReloaded = (hub, agentId) => this.resourcesReloaded(hub, agentId);
   }
 
   private readonly prefetch: Prefetch | undefined;
@@ -650,7 +649,6 @@ export class Workbench {
       tabs: Object.fromEntries(tabs.filter((tab) => !tab.draft).flatMap((tab) => (this.views.has(`${tab.hub}/${tab.sessionId}`) ? [[`${tab.hub}/${tab.sessionId}`, this.view(tab)]] : []))),
       ...(active !== undefined && !active.draft ? { active: { hub: active.hub, sessionId: active.sessionId } } : {}),
       ...(hub !== undefined ? { hub } : {}),
-      intro: latestIntros(Object.fromEntries(this.introSeen)),
     };
   }
 
@@ -688,9 +686,6 @@ export class Workbench {
     } else {
       for (const [key, view] of Object.entries(state.tabs)) {
         this.views.set(key, { ...DEFAULT_VIEW, ...view });
-      }
-      for (const [key, fingerprint] of Object.entries(state.intro ?? {})) {
-        this.introSeen.set(key, fingerprint);
       }
       const tabs = this.tabs();
       const active = state.active;
@@ -759,7 +754,7 @@ export class Workbench {
       const index = tabs.findIndex((tab) => tab.hub === hub && (last === undefined || tab.sessionId === last));
       const fallback = tabs.findIndex((tab) => tab.hub === hub);
       if (index >= 0 || fallback >= 0) {
-        await this.goto(index >= 0 ? index : fallback);
+        await this.gotoTab(index >= 0 ? index : fallback);
       } else {
         this.openNewSession(hub);
       }
@@ -1905,133 +1900,120 @@ export class Workbench {
       }
     };
     try {
-      if (action.startsWith("tabs.goto.")) {
-        // Alt+N: the Nth session of the chosen hub
-        const target = this.hubTabs()[Number(action.slice("tabs.goto.".length)) - 1];
-        if (target !== undefined) {
-          await this.goto(target.index);
-        } else {
-          // no such tab
-        }
-      } else {
-        const named = action as Exclude<ActionId, `tabs.goto.${number}`>;
-        switch (named) {
-          case "tabs.next":
-          case "tabs.prev": {
-            const tabs = this.hubTabs();
-            const at = tabs.findIndex((candidate) => tab !== undefined && sameTab(candidate, tab));
-            const target = tabs[tabs.length === 0 ? 0 : (Math.max(0, at) + (action === "tabs.next" ? 1 : tabs.length - 1)) % tabs.length];
-            if (target !== undefined) {
-              await this.goto(target.index);
-            } else {
-              // no tabs on this hub
-            }
-            break;
+      switch (action) {
+        case "tabs.next":
+        case "tabs.prev": {
+          const tabs = this.hubTabs();
+          const at = tabs.findIndex((candidate) => tab !== undefined && sameTab(candidate, tab));
+          const target = tabs[tabs.length === 0 ? 0 : (Math.max(0, at) + (action === "tabs.next" ? 1 : tabs.length - 1)) % tabs.length];
+          if (target !== undefined) {
+            await this.gotoTab(target.index);
+          } else {
+            // no tabs on this hub
           }
-          case "tabs.new": {
-            const hub = this.hub();
-            if (hub === undefined || !this.client.connections.has(hub)) {
-              this.notify("warning", "no hub to start a session on: none of yours is online");
-            } else {
-              this.openNewSession(hub);
-            }
-            break;
-          }
-          case "tabs.close":
-            await this.closeTab(this.active);
-            break;
-          case "tabs.open":
-            await this.openSessionPicker();
-            break;
-          case "items.next":
-          case "items.prev":
-            if (tab !== undefined) {
-              const items = this.items(tab, this.client.full.get(agentKey(tab.hub, agentId ?? ""))?.state);
-              const index = items.findIndex((item) => item.id === this.selectedItem(tab));
-              const next = items[Math.max(0, Math.min(items.length - 1, index + (action === "items.next" ? 1 : -1)))];
-              this.select(tab, next?.id ?? "session");
-            } else {
-              // no session
-            }
-            break;
-          case "resources.reload":
-            // the session's /reload: at once when idle; during a run the instructions go to the model now, the rest after it
-            await call({ type: "harness_prompt", text: "/reload", mode: tab?.mode ?? "build" });
-            break;
-          case "queue.edit":
-            if ((await this.editQueue(tab)) === 0) {
-              this.notify("info", "no queued messages");
-            } else {
-              // in the field
-            }
-            break;
-          case "panel.toggle":
-            this.toggleOverlay("panel");
-            break;
-          case "prompt.edit":
-            if (tab !== undefined && !this.editing.has(`${tab.hub}/${tab.sessionId}`)) {
-              // the draft as typed goes first: the editor opens on it
-              await this.flushDrafts();
-              this.editing.add(`${tab.hub}/${tab.sessionId}`);
-              this.client.changed();
-            } else {
-              // no session, or its editor is open: only its exit closes it
-            }
-            break;
-          case "terminal.toggle":
-            if (tab !== undefined) {
-              this.updateView(tab, { terminal: this.view(tab).terminal !== true });
-              this.client.changed();
-            } else {
-              // no session: no directory for a terminal
-            }
-            break;
-          case "strip.tabs":
-            this.toggleOverlay("tabs");
-            break;
-          case "model.select":
-            await this.openModelPicker();
-            break;
-          case "model.cycle":
-            await call({ type: "cycle_model" });
-            break;
-          case "thinking.cycle":
-            await call({ type: "cycle_thinking_level" });
-            break;
-          case "tools.expand":
-            if (tab !== undefined) {
-              this.updateView(tab, { expanded: !this.view(tab).expanded });
-            } else {
-              // no session
-            }
-            break;
-          case "run.abort":
-            if (!this.dismiss()) {
-              // the queued messages come back into the field first: the run stopping does not take them
-              await this.editQueue(tab);
-              await call({ type: "abort" });
-            } else {
-              // Esc closed an overlay or the picker
-            }
-            break;
-          case "transcript.search":
-            if (this.searchState === undefined) {
-              this.openSearch();
-            } else {
-              this.stepSearch(-1);
-            }
-            break;
-          case "app.quit":
-          case "editor.submit":
-          case "editor.newline":
-          case "clipboard.copy":
-          case "clipboard.paste":
-          case "transcript.pageUp":
-          case "transcript.pageDown":
-            break; // the UI's own: quitting, its editor, its clipboard, its scrolling
-          default:
-            throw new Error(`unknown action: ${String(named satisfies never)}`);
+          break;
         }
+        case "tabs.new": {
+          const hub = this.hub();
+          if (hub === undefined || !this.client.connections.has(hub)) {
+            this.notify("warning", "no hub to start a session on: none of yours is online");
+          } else {
+            this.openNewSession(hub);
+          }
+          break;
+        }
+        case "tabs.close":
+          await this.closeTab(this.active);
+          break;
+        case "tabs.open":
+          await this.openSessionPicker();
+          break;
+        case "items.next":
+        case "items.prev":
+          if (tab !== undefined) {
+            const items = this.items(tab, this.client.full.get(agentKey(tab.hub, agentId ?? ""))?.state);
+            const index = items.findIndex((item) => item.id === this.selectedItem(tab));
+            const next = items[Math.max(0, Math.min(items.length - 1, index + (action === "items.next" ? 1 : -1)))];
+            this.select(tab, next?.id ?? "session");
+          } else {
+            // no session
+          }
+          break;
+        case "resources.reload":
+          // the session's /reload: at once when idle; during a run the instructions go to the model now, the rest after it
+          await call({ type: "harness_prompt", text: "/reload", mode: tab?.mode ?? "build" });
+          break;
+        case "queue.edit":
+          if ((await this.editQueue(tab)) === 0) {
+            this.notify("info", "no queued messages");
+          } else {
+            // in the field
+          }
+          break;
+        case "panel.toggle":
+          this.toggleOverlay("panel");
+          break;
+        case "prompt.edit":
+          if (tab !== undefined && !this.editing.has(`${tab.hub}/${tab.sessionId}`)) {
+            // the draft as typed goes first: the editor opens on it
+            await this.flushDrafts();
+            this.editing.add(`${tab.hub}/${tab.sessionId}`);
+            this.client.changed();
+          } else {
+            // no session, or its editor is open: only its exit closes it
+          }
+          break;
+        case "terminal.toggle":
+          if (tab !== undefined) {
+            this.updateView(tab, { terminal: this.view(tab).terminal !== true });
+            this.client.changed();
+          } else {
+            // no session: no directory for a terminal
+          }
+          break;
+        case "strip.tabs":
+          this.toggleOverlay("tabs");
+          break;
+        case "model.select":
+          await this.openModelPicker();
+          break;
+        case "thinking.cycle":
+          await call({ type: "cycle_thinking_level" });
+          break;
+        case "tools.expand":
+          if (tab !== undefined) {
+            this.updateView(tab, { expanded: !this.view(tab).expanded });
+          } else {
+            // no session
+          }
+          break;
+        case "run.abort":
+          if (!this.dismiss()) {
+            // the queued messages come back into the field first: the run stopping does not take them
+            await this.editQueue(tab);
+            await call({ type: "abort" });
+          } else {
+            // Esc closed an overlay or the picker
+          }
+          break;
+        case "transcript.search":
+          if (this.searchState === undefined) {
+            this.openSearch();
+          } else {
+            this.stepSearch(-1);
+          }
+          break;
+        case "app.quit":
+        case "editor.submit":
+        case "editor.newline":
+        case "clipboard.paste":
+        case "transcript.pageUp":
+        case "transcript.pageDown":
+        case "transcript.top":
+        case "transcript.bottom":
+          break; // the UI's own: quitting, its editor, its clipboard, its scrolling
+        default:
+          throw new Error(`unknown action: ${String(action satisfies never)}`);
       }
     } catch (error) {
       this.notify("error", error instanceof Error ? error.message : String(error));
@@ -2039,8 +2021,11 @@ export class Workbench {
     this.client.changed();
   }
 
-  /** A tab shows at once (from what was loaded ahead); its agent starts meanwhile, and its transcript carries on. */
-  private async goto(index: number): Promise<void> {
+  /**
+   * A tab shows at once (from what was loaded ahead); its agent starts meanwhile, and its transcript
+   * carries on. `index` among all tabs: a click on a tab, the keys' neighbours.
+   */
+  async gotoTab(index: number): Promise<void> {
     const tab = this.tabs()[index];
     await this.activate(index);
     await this.ensureAgent(tab);
@@ -2452,7 +2437,7 @@ export class Workbench {
       if (tab?.agent !== undefined) {
         await this.client.follow(tab.hub, tab.agent.id);
         await this.markSeen(tab);
-        void this.introduce(tab);
+        this.showHelp(tab);
       } else {
         // its agent is not running: it starts, the tab shows from what was loaded meanwhile
         void this.ensureAgent(tab);
@@ -2714,51 +2699,17 @@ export class Workbench {
   }
 
   /**
-   * What this client's keys do, the commands, and what the session loaded (intro.ts), this window's
-   * own: in a session without a message, and in one whose set changed since this client last showed
-   * it there. Where the operator looks: at the start of a session without a message, else after its
-   * last item.
+   * This client's keys and commands (help.ts), this window's own, at the start of a session without
+   * a message; what the session loaded comes with it as its own entry.
    */
-  private async introduce(tab: Tab): Promise<void> {
-    const key = `${tab.hub}/${tab.sessionId}`;
+  private showHelp(tab: Tab): void {
     const model = tab.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : undefined;
-    if (tab.agent === undefined || model === undefined) {
+    if (model === undefined) {
       return; // no agent yet (it comes with it)
+    } else if (talked(model)) {
+      return; // a conversation: the help is Ctrl+H's
     } else {
-      try {
-        const inventory = await this.client.connection(tab.hub).call<Inventory>(tab.agent.id, { type: "harness_inventory" });
-        const after = talked(model) ? model.lastKey : undefined;
-        const items = introItems(`${tab.sessionId}:${after ?? "start"}`, this.keymap(), CLIENT_COMMANDS, inventory);
-        const fingerprint = introFingerprint(items);
-        if (this.introShown.get(key) === fingerprint) {
-          // this window shows it already
-        } else if (after === undefined || this.introSeen.get(key) !== fingerprint) {
-          model.setLocal(after, items);
-          this.introShown.set(key, fingerprint);
-          this.introSeen.delete(key);
-          this.introSeen.set(key, fingerprint);
-          this.scheduleViewSave();
-        } else {
-          // a conversation, and this client showed it this set before
-        }
-      } catch (error) {
-        this.client.log.warn("intro_failed", { hub: tab.hub, session: tab.sessionId, error: error instanceof Error ? error.message : String(error) });
-      }
-    }
-  }
-
-  /** What the intro shows in this window, by session (`hub/sessionId`: its fingerprint). */
-  private readonly introShown = new Map<string, string>();
-  /** What this client's intro showed last in each session, kept with the window's state (the latest last). */
-  private readonly introSeen = new Map<string, string>();
-
-  /** A session's agent reloaded what it loaded (`/reload`): its tab in this window shows the set if it changed. */
-  private resourcesReloaded(hub: string, agentId: string): void {
-    const tab = this.tabs().find((candidate) => candidate.hub === hub && candidate.agent?.id === agentId);
-    if (tab !== undefined) {
-      void this.introduce(tab);
-    } else {
-      // not a tab of this window
+      model.setLocal(undefined, helpItems(`help:${tab.sessionId}`, this.keymap(), CLIENT_COMMANDS));
     }
   }
 
@@ -2773,7 +2724,7 @@ export class Workbench {
       await this.client.follow(tab.hub, agent.id);
       const served = this.tabs().find((candidate) => sameTab(candidate, tab)) ?? tab;
       await this.markSeen(served);
-      void this.introduce(served);
+      this.showHelp(served);
     } else {
       // a tab in the background: followed when it is activated
     }

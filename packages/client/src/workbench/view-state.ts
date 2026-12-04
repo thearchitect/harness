@@ -25,17 +25,7 @@ export type WindowState = {
   tabs: Record<string, TabView>;
   active?: { hub: string; sessionId: string };
   hub?: string;
-  /** What the intro showed last in each session (`hub/sessionId`: its fingerprint), the latest last. */
-  intro?: Record<string, string>;
 };
-
-/** The sessions whose intro is kept: the latest ones. */
-export const INTRO_KEPT = 1000;
-
-/** The latest `INTRO_KEPT` of the intros shown (in the order they were shown). */
-export function latestIntros(intro: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(intro).slice(-INTRO_KEPT));
-}
 
 /** Where a UI keeps its window's state. */
 export type ViewStateStore = {
@@ -56,15 +46,9 @@ export function windowState(value: unknown): WindowState | undefined {
 }
 
 /**
- * Two windows' states in one store: the tabs and the intros merged by key (each window's own win),
- * the active tab and the hub of the window that saved last.
+ * Two windows' states in one store: the tabs merged by key (each window's own win), the active tab
+ * and the hub of the window that saved last.
  */
 export function mergeWindowStates(stored: WindowState | undefined, mine: WindowState): WindowState {
-  const intro = { ...(stored?.intro ?? {}) };
-  for (const [key, fingerprint] of Object.entries(mine.intro ?? {})) {
-    // shown again: among the latest
-    delete intro[key];
-    intro[key] = fingerprint;
-  }
-  return { ...mine, tabs: { ...(stored?.tabs ?? {}), ...mine.tabs }, intro: latestIntros(intro) };
+  return { ...mine, tabs: { ...(stored?.tabs ?? {}), ...mine.tabs } };
 }

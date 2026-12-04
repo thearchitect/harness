@@ -91,7 +91,7 @@ export function itemText(item: TranscriptItem): string {
       out.push(item.summary);
       break;
     case "local":
-      break; // the client's own, not the session's
+      break; // tables of names: the help, what the session loaded
     case "notice":
       out.push(item.text);
       break;

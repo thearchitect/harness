@@ -251,7 +251,6 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
     { choice: Any("ModelChoice: the reference or exact model, with the thinking level a list sets it to") },
     "Keeps the level a model is chosen at in the model lists (the hub's defaults.json, modelLevels), and a favorite's pinned level with it (unless the project's settings set the favorites); the session's own level stays. → ModelListing",
   ),
-  harness_inventory: Request("harness_inventory", {}, "What this session loaded (extensions, packages, skills, prompts, themes, MCP servers, context files, the project's SYSTEM.md and settings), each with where it comes from (harness, user, project, a package), its commands, and what failed to load. → { resources, commands, problems }"),
 };
 
 /* ----- hub → client ----- */

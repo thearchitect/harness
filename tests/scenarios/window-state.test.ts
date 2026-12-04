@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { HubConnection } from "#client/connection.ts";
-import { INTRO_KEPT, mergeWindowStates, type WindowState } from "#client/workbench/view-state.ts";
+import { mergeWindowStates, type WindowState } from "#client/workbench/view-state.ts";
 import { inProcessTransport } from "#hub/endpoints/transports.ts";
 import { TuiDriver } from "#testkit/drivers/tui.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
@@ -118,16 +118,3 @@ test("two windows' states merge by tab: each keeps the other's tabs; the last sa
   assert.deepEqual(merged.active, { hub: "n", sessionId: "c" });
 });
 
-test("two windows' intros merge by session, the one shown last among the latest; only the latest are kept", () => {
-  const first: WindowState = { version: 2, tabs: {}, intro: { "n/a": "a1", "n/b": "b1" } };
-  const second: WindowState = { version: 2, tabs: {}, intro: { "n/a": "a2", "n/c": "c2" } };
-  assert.deepEqual(Object.entries(mergeWindowStates(first, second).intro ?? {}), [
-    ["n/b", "b1"],
-    ["n/a", "a2"],
-    ["n/c", "c2"],
-  ]);
-  const many: WindowState = { version: 2, tabs: {}, intro: Object.fromEntries(Array.from({ length: INTRO_KEPT + 5 }, (_, index) => [`n/s${index}`, "f"])) };
-  const kept = Object.keys(mergeWindowStates(undefined, many).intro ?? {});
-  assert.equal(kept.length, INTRO_KEPT);
-  assert.equal(kept[0], "n/s5", "the earliest go");
-});

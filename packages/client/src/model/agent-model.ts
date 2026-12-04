@@ -8,6 +8,8 @@ import type { InteractionRequest } from "#protocol/interactions.ts";
 import { applyDelta, type Delta } from "#protocol/delta.ts";
 import { LANE_ENTRY } from "#protocol/lanes.ts";
 import { STATUS_ENTRY } from "#protocol/tasks.ts";
+import { INVENTORY_ENTRY, type InventoryEntryData } from "#protocol/inventory.ts";
+import { inventoryItems } from "./tables.ts";
 import { initialHarnessState, type HarnessState, type Lane } from "#protocol/state.ts";
 import { afterWarming, assistantNotices, summaryNotice, warmingNotice, type NoticeScan } from "./notices.ts";
 
@@ -26,7 +28,10 @@ export type TranscriptItem =
    * ones summed into one line).
    */
   | { kind: "notice"; key: string; level: "warning" | "dim"; text: string; warm?: { cost: number; note?: string; entry: { provider?: string; model?: string; timestamp?: string; usage?: unknown } }; lane?: Lane }
-  /** This client's own, not the session's: tables shown when a session opens (intro.ts). */
+  /**
+   * A table, grey: what the session loaded (its `harness-inventory` entries, tables.ts), or this
+   * client's own help, never the session's (workbench/help.ts).
+   */
   | {
       kind: "local";
       key: string;
@@ -34,6 +39,8 @@ export type TranscriptItem =
       head: string[];
       rows: string[][];
       errors: string[];
+      /** Notes under the table, dim. */
+      footer: string[];
       /** Its columns' widths in characters, shared by the tables shown together: their columns start alike. */
       widths: number[];
       /** The column that takes what the table's width leaves (the others keep `widths`). */
@@ -48,6 +55,16 @@ export type ToolRun = { toolCallId: string; toolName: string; args: unknown; par
 export type Notice = { id: number; level: "info" | "warning" | "error"; message: string; at: number };
 
 type Entry = { type: string; id: string; [key: string]: unknown };
+
+/** An entry's items: what the session loaded draws as tables (tables.ts), any other entry as one item or none. */
+function itemsOfEntry(entry: Entry): TranscriptItem[] {
+  if (entry.type === "custom" && entry.customType === INVENTORY_ENTRY) {
+    return inventoryItems(entry.id, entry.data as InventoryEntryData);
+  } else {
+    const item = itemOfEntry(entry);
+    return item !== undefined ? [item] : [];
+  }
+}
 
 function itemOfEntry(entry: Entry): TranscriptItem | undefined {
   const lane: { lane?: Lane } = entry.lane !== undefined ? { lane: entry.lane as Lane } : {};
@@ -277,7 +294,7 @@ export class AgentModel {
    * ancestors), and items already known keep their objects: nothing of them is drawn again.
    */
   loadNewest(entries: unknown[], cursor: string | undefined): void {
-    const fresh = (entries as Entry[]).map(itemOfEntry).filter((item): item is TranscriptItem => item !== undefined);
+    const fresh = (entries as Entry[]).flatMap(itemsOfEntry);
     const known = new Map(this.base.map((item) => [item.key, item]));
     const first = fresh[0]?.key;
     const at = first !== undefined ? this.base.findIndex((item) => item.key === first) : -1;
@@ -341,7 +358,7 @@ export class AgentModel {
 
   /** Older entries, loaded when the transcript scrolls to its top. */
   prepend(entries: unknown[], cursor: string | undefined): void {
-    const items = (entries as Entry[]).map(itemOfEntry).filter((item): item is TranscriptItem => item !== undefined);
+    const items = (entries as Entry[]).flatMap(itemsOfEntry);
     this.setItems([...items, ...this.base]);
     this.cursor = cursor;
     this.changed();
@@ -400,9 +417,9 @@ export class AgentModel {
         if ((entry.type === "message" && !operatorCommand) || entry.type === "custom_message") {
           // messages arrive as message_end (the operator's commands only as their entry)
         } else {
-          const item = itemOfEntry(entry);
-          if (item !== undefined) {
-            this.upsertItems([item]);
+          const items = itemsOfEntry(entry);
+          if (items.length > 0) {
+            this.upsertItems(items);
           } else {
             // not drawn
           }

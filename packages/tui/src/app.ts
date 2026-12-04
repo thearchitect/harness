@@ -111,9 +111,9 @@ export function installKeybindings(keymap: Keymap = DEFAULT_KEYMAP): void {
       "app.thinking.cycle": [...CHAT_ACTIONS["thinking.cycle"].keys],
       "app.exit": global("app.quit"),
       "app.model.select": global("model.select"),
-      "app.model.cycleForward": global("model.cycle"),
+      "app.model.cycleForward": [],
       "app.tools.expand": global("tools.expand"),
-      "app.clear": global("clipboard.copy"),
+      "app.clear": [],
       "app.suspend": [],
       "app.clipboard.pasteImage": [],
       "app.thinking.toggle": [],
@@ -749,6 +749,25 @@ export class App {
     return height > 0 && this.transcript.height <= height;
   }
 
+  /** Ctrl+Home: the transcript's first line, its older entries loaded first. */
+  private async transcriptTop(): Promise<void> {
+    const screen = this.screen;
+    const tab = screen?.tab;
+    const agent = screen?.agent;
+    if (tab?.agent !== undefined && agent !== undefined && agent.cursor !== undefined) {
+      try {
+        await this.client.loadAll(tab.hub, tab.agent.id);
+        this.transcript.show(agent);
+      } catch (error) {
+        this.workbench.notify("error", `older entries: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    } else {
+      // all of it is here
+    }
+    this.transcriptScroll.scrollTo(0, { disableFollow: true });
+    this.tui.requestRender();
+  }
+
   private loadOlderAtTop(screen: Screen): void {
     const agent = screen.agent;
     const tab = screen.tab;
@@ -1233,14 +1252,17 @@ export class App {
       await this.submit(text);
     } else if (action === "editor.newline") {
       this.editor.insertTextAtCursor("\n");
-    } else if (action === "clipboard.copy") {
-      this.editor.setText("");
     } else if (action === "clipboard.paste") {
       await this.paste();
     } else if (action === "transcript.pageUp" || action === "transcript.pageDown") {
       // a page, its last lines kept in sight
       const page = Math.max(1, (this.transcriptScroll.viewportHeight || this.tui.terminal.rows) - PAGE_OVERLAP);
       this.transcriptScroll.scrollBy(action === "transcript.pageUp" ? -page : page);
+      this.tui.requestRender();
+    } else if (action === "transcript.top") {
+      await this.transcriptTop();
+    } else if (action === "transcript.bottom") {
+      this.transcriptScroll.scrollToEnd();
       this.tui.requestRender();
     } else if (action === "strip.tabs") {
       if (this.stripFocused) {
@@ -1276,7 +1298,7 @@ export class App {
         break;
       case "tab":
         this.leaveStrip();
-        await this.workbench.act(`tabs.goto.${this.workbench.hubTabs().findIndex((tab) => tab.index === row.tab.index) + 1}` as ActionId);
+        await this.workbench.gotoTab(row.tab.index);
         await this.loadCompletions().catch(() => undefined);
         break;
       case "new":

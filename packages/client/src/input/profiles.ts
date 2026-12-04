@@ -21,29 +21,36 @@ export const PROFILES: Profile[] = [
   },
   {
     name: "TUI without it (tmux, xterm, Windows Terminal)",
-    // Ctrl+Enter is Enter's byte; Ctrl+/ comes as 0x1f, which harness reads as Ctrl+/ (Ctrl+- is no key of harness)
-    lost: (key) => key === "ctrl+enter" || /^ctrl\+\d$/.test(key),
+    // Ctrl+Enter is Enter's byte; Ctrl+/ comes as 0x1f, which harness reads as Ctrl+/ (Ctrl+- is no key of harness);
+    // Ctrl+Home/End come as legacy sequences most of them send
+    lost: (key) => key === "ctrl+enter",
     elsewhere: {},
   },
   {
     name: "TUI in macOS Terminal.app (Option prints characters)",
     // and macOS's own Ctrl+arrows (Mission Control, Spaces)
-    lost: (key) => isAlt(key) || key === "ctrl+enter" || /^ctrl\+\d$/.test(key) || /^ctrl\+(shift\+)?(up|down|left|right)$/.test(key),
+    lost: (key) => isAlt(key) || key === "ctrl+enter" || /^ctrl\+(shift\+)?(up|down|left|right)$/.test(key),
     elsewhere: {
       "editor.submit": "Option as Meta in Terminal's settings (Profiles → Keyboard)",
-      "tabs.next": "the strip (Ctrl+S, then ↑↓ Enter) and Ctrl+1…9",
-      "tabs.prev": "the strip (Ctrl+S, then ↑↓ Enter) and Ctrl+1…9",
+      "tabs.next": "the strip (Ctrl+S, then ↑↓ Enter)",
+      "tabs.prev": "the strip (Ctrl+S, then ↑↓ Enter)",
       "items.next": "the strip (Ctrl+S)",
       "items.prev": "the strip (Ctrl+S)",
-      "tabs.goto.1": "the strip (Ctrl+S)",
     },
   },
   {
+    name: "TUI in Ghostty on macOS (its defaults)",
+    // Option+←/→ come as Alt+B/F (Ghostty's `alt+arrow_*=esc:*`; unbound, they are Alt+←/→), macOS's
+    // Ctrl+arrows are Mission Control's and Spaces'
+    lost: (key) => /^alt\+(left|right)$/.test(key) || /^ctrl\+(shift\+)?(up|down|left|right)$/.test(key),
+    elsewhere: {},
+  },
+  {
     name: "a browser tab",
-    // the browser's own: new window/tab, tab switching and moving, the page's source, and on Linux
-    // and Windows Alt+1…9 too (its Ctrl+D, a bookmark, gives way to the page)
-    lost: (key) => ["ctrl+n", "ctrl+t", "ctrl+u", "ctrl+pageUp", "ctrl+pageDown", "ctrl+shift+pageUp", "ctrl+shift+pageDown"].includes(key) || /^(ctrl|alt)\+\d$/.test(key),
-    elsewhere: { "tabs.goto.1": "the strip and Ctrl/Alt+PgUp/PgDn's neighbours" },
+    // the browser's own: new window/tab, tab switching and moving, the page's source, the home page
+    // (Alt+Home) and the end of the history (its Ctrl+D, a bookmark, gives way to the page)
+    lost: (key) => ["ctrl+n", "ctrl+t", "ctrl+u", "ctrl+pageUp", "ctrl+pageDown", "ctrl+shift+pageUp", "ctrl+shift+pageDown", "alt+home", "alt+end"].includes(key),
+    elsewhere: {},
   },
   {
     name: "the app's window (harness web-app)",

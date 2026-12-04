@@ -38,6 +38,7 @@ import { listenUnix, socketAlive, socketPath } from "#hub/endpoints/unix.ts";
 import { sshTransport } from "#hub/endpoints/transports.ts";
 import { connect, hubAdmin, remoteAdmin } from "./admin.ts";
 import { claudeBridge } from "./claude-bridge.ts";
+import { keysCommand } from "./keys.ts";
 import { canExecUpdate, checkUpdates, detectInstall, execUpdate, updateHint, updateLines, type Install, type UpdateState } from "./update.ts";
 import { readRemotes, type Remote } from "./remotes.ts";
 import { logsCommand } from "./logs.ts";
@@ -395,6 +396,9 @@ async function main(): Promise<void> {
     case "claude-bridge":
       await claudeBridge(rest[0]);
       break;
+    case "keys":
+      await keysCommand(harnessHome(), rest);
+      break;
     case "--version":
     case "-v":
       process.stdout.write(`${harnessVersion()}\n`);
@@ -415,6 +419,7 @@ async function main(): Promise<void> {
           "harness connect <ssh://user@host | link>    another machine's hub, over SSH or by a pairing link",
           "harness remote list|remove <name>           other machines' hubs this client connects to",
           "harness web-app                             the app in a window, on this user's hub",
+          "harness keys [--list] [--json]              what harness receives from this terminal, key by key; --list: the keys it expects",
           "harness claude-bridge mcp                   run by Claude Code for harness (claude-code models)",
           "",
         ].join("\n"),

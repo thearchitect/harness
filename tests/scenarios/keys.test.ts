@@ -35,7 +35,22 @@ export const scenario = defineScenario({
         await tui.press("\x1b[6~");
         await tui.press("\x1b[6~");
         await tui.waitForText((text) => text.includes("line 119"));
+
+        // Ctrl+Home: the beginning (the help of the new session), Ctrl+End: the end again; the message stays
+        await tui.press("\x1b[1;5H");
+        await tui.waitForText((text) => text.includes("New session") && !text.includes("line 119"));
+        await tui.press("\x1b[1;5F");
+        await tui.waitForText((text) => text.includes("line 119"));
+        assert.equal(tui.app.editorText(), "kept");
+
+        // Ctrl+C clears nothing, Alt+7 is no tab's key
+        const active = tui.screen().active;
         await tui.press("\x03");
+        await tui.press("\x1b7");
+        await tui.settle();
+        assert.equal(tui.app.editorText(), "kept", "Ctrl+C leaves the message");
+        assert.equal(tui.screen().active, active, "Alt+7 changes no tab");
+        await tui.type("\x7f".repeat("kept".length));
         if (unavailable !== undefined) {
           return; // no browser outside the bundle
         } else {
@@ -52,12 +67,26 @@ export const scenario = defineScenario({
           await field.press("PageUp");
           await web.page.waitForFunction((at) => (document.querySelector('[aria-label="transcript"]')?.scrollTop ?? at) < at, before);
           assert.equal(await field.inputValue(), "kept");
+          // Ctrl+Home: the beginning (what the session loaded, its first entry, in sight); Ctrl+End: the end again
+          await field.press("Control+Home");
+          await web.page.waitForFunction(() => {
+            const list = document.querySelector('[aria-label="transcript"]')?.getBoundingClientRect();
+            const first = document.querySelector('[aria-label="commands"]')?.getBoundingClientRect();
+            return list !== undefined && first !== undefined && first.top >= list.top - 1 && first.top < list.bottom;
+          });
+          await field.press("Control+End");
+          // at its end, as the list itself tells it (its padding short of the last pixel)
+          await web.page.waitForFunction(() => {
+            const list = document.querySelector('[aria-label="transcript"]');
+            return list !== null && list.scrollTop + list.clientHeight >= list.scrollHeight - 24;
+          });
+          assert.equal(await field.inputValue(), "kept");
           await field.fill("");
         }
       },
     },
     {
-      name: "the TUI: Alt+T starts a new session, Alt+N does nothing; the panel lists Ctrl/Alt+T",
+      name: "the TUI: Alt+T starts a new session, Alt+N does nothing; the keys' list shows Ctrl+T",
       async run({ clients: { tui } }) {
         await tui.client.ui.set("keys.tabs.new", "t");
         await tui.settle();
@@ -67,8 +96,8 @@ export const scenario = defineScenario({
         await tui.waitForText(() => tui.screen().input === "newSession");
         await tui.press("\x1b");
         assert.ok(
-          tui.workbench.keymap().actionList().some((action) => action.id === "tabs.new" && action.keys === "Ctrl/Alt+T"),
-          "the panel's actions show the key that acts",
+          tui.workbench.keymap().keyList().some((row) => row.id === "tabs.new" && row.label === "Ctrl+T"),
+          "the keys' list shows the key that acts",
         );
       },
     },

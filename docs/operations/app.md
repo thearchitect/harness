@@ -42,14 +42,14 @@ shows its folder.
 
 ## Searching the session
 
-The same in the TUI and the app. `Ctrl/Alt+F` opens the search in the field's place, in the
+The same in the TUI and the app. `Ctrl+F` opens the search in the field's place, in the
 dialogs' frame, the last query in its field; the message's draft waits under it. Every key searches
 again, the whole session by what it holds: messages, thinking, a call's name and arguments (by
 their values: a script reads as written), a tool's output (collapsed too), extensions' data. Small
 letters match any case, a capital matches exactly. The frame's line says where it stands (`3 of
 12`, `+ · loading…` while older entries load, `wrapped` after going round, `no match`).
 
-The first match is the nearest at or above where the view was. `↑` (or `Ctrl/Alt+F` again) goes to
+The first match is the nearest at or above where the view was. `↑` (or `Ctrl+F` again) goes to
 the older match, `↓` to the newer; the current match's block opens (its output and arguments) and
 its first line with the query comes to the middle of the transcript (at the session's ends the
 view stops at the edge). Lines with the query are on the theme's violet background, the query in
@@ -68,11 +68,11 @@ The same in the TUI and the app:
   sessions (`+ new` last) and the active session's items (`session` first in its mode's color,
   then its tasks in one list, the newest first: commands by name, subagents as `@name`). Choosing a hub shows its sessions and opens its last active one; new sessions start
   there and the panel's HARNESS rows act on it.
-- `Ctrl/Alt+S` takes the keyboard into the strip (over the screen when it is too narrow for it): one
+- `Ctrl+S` takes the keyboard into the strip (over the screen when it is too narrow for it): one
   cursor walks all three blocks with `↑`/`↓`, `Enter` (or `Space`) opens, `Esc` goes back to the
   editor; on a session `Delete` closes its tab. A click opens a row, the middle button closes a
   tab, the pointer lights a row up.
-- `Ctrl/Alt+N` (or `+ new`) chooses the new session's folder in the chat zone, by typing alone: the
+- `Ctrl+N` (or `+ new`) chooses the new session's folder in the chat zone, by typing alone: the
   folders of recent sessions (newest first) under `folder ⇒`, which browses the hub's folders.
   Typing filters, `↑`/`↓` choose, `→` opens a folder, `←` goes up, `/` opens the best match (`har/cr/`
   walks down), `~` or `/` first browse from the home or the root, `Enter` starts the session there,
@@ -93,7 +93,7 @@ The same in the TUI and the app:
   started or restarted after; `dreamer` — its model (the historian's when memory is turned on
   without one), only with memory on. A setting the project's `.cortexkit/magic-context.jsonc` has
   is the project's: marked `project` and dim. A project's file with memory on gets its dreamer on.
-- Lists in the editor's place (`Ctrl/Alt+L` models, sessions, `/tree`, `/settings`) name each key in
+- Lists in the editor's place (`Ctrl+L` models, sessions, `/tree`, `/settings`) name each key in
   their hint line; the model list has Favorites (pi's `enabledModels`) and All, `Tab` switches;
   every row has its thinking level (`←`/`→`, or a click on `‹`/`›`) and its star (`Space`, or
   a click on it) ([models.md](../extending/models.md#the-model-list)).
@@ -105,8 +105,8 @@ The same in the TUI and the app:
   title above, one below, nothing on the sides. Completion of `/commands` and `@files` shows above
   the field, which keeps the keyboard, under one such line naming it.
 - The message field is the same in the TUI and the app: the mode's color above and below it, no
-  sides; Enter a new line, `Ctrl/Alt+Enter` sends; words by `Ctrl/Alt+←/→` and
-  `Ctrl/Alt+Backspace/Delete`, `Ctrl/Alt+Z` undoes a word, a deletion or a paste; `↑` on the first
+  sides; Enter a new line, `Ctrl+Enter` sends; words by `Ctrl+←/→` and
+  `Ctrl+Backspace/Delete`, `Ctrl+Z` undoes a word, a deletion or a paste; `↑` on the first
   line (empty, or the cursor at its start) brings back the tab's sent messages, `↓` goes back; a
   paste over 10 lines or 1000 characters is a `[paste #N +M lines]` marker, deleted whole, sent
   whole; in a completion `↑↓` choose, `Tab` puts in (alone: a path), `Enter` puts in and sends
@@ -129,18 +129,18 @@ The same in the TUI and the app:
 
 ## The session's terminal
 
-Ctrl/Alt+/ shows a terminal over the main area: a shell (the hub user's `$SHELL`) in the session's
+Ctrl+/ shows a terminal over the main area: a shell (the hub user's `$SHELL`) in the session's
 directory on the session's hub, the same one the TUI shows for that session (`terminal_open`).
 Its first show starts it; hidden, it runs on, and showing it again brings its screen as it is now.
-While it is shown every key is the shell's but its way out, Ctrl/Alt+/ (the panel's, the tabs'
+While it is shown every key is the shell's but its way out, Ctrl+/ (the panel's, the tabs'
 and the rest go to the shell); pasting goes to it. When the shell exits, Enter starts another. On a phone the status line's
 `terminal` button shows it, with a strip of keys (↑ ↓ ⏎ Esc Tab Ctrl+C) and a field for typing.
 
 ## The prompt editor
 
-Ctrl/Alt+G writes the message in an editor in the same frame as the terminal: the hub runs
+Ctrl+G writes the message in an editor in the same frame as the terminal: the hub runs
 `$HARNESS_EDITOR` (set where the hub runs; a command with arguments is fine) or the bundle's
-`micro` on a file with the draft, in the session's directory. Every key is the editor's; Ctrl/Alt+G
+`micro` on a file with the draft, in the session's directory. Every key is the editor's; Ctrl+G
 again does nothing; when the editor exits, the file's text is the draft — on the hub, so every
 device has it.
 

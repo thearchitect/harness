@@ -4,7 +4,7 @@
 
 The records harness adds to pi's RPC between a client and an agent ([behavior](../hap.md)).
 
-Protocol version: 2.
+Protocol version: 3.
 
 ## Requests
 
@@ -250,15 +250,6 @@ Keeps the level a model is chosen at in the model lists (the hub's defaults.json
 | `type` | `"harness_model_level"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `choice` | any | yes | ModelChoice: the reference or exact model, with the thinking level a list sets it to |
-
-### `harness_inventory`
-
-What this session loaded (extensions, packages, skills, prompts, themes, MCP servers, context files, the project's SYSTEM.md and settings), each with where it comes from (harness, user, project, a package), its commands, and what failed to load. → { resources, commands, problems }
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `type` | `"harness_inventory"` | yes |  |
-| `id` | string | yes | Chosen by the client; harness_response carries it back |
 
 ## Events
 

@@ -87,7 +87,7 @@ A client's own (its store); one set of keys for every client, each drawing those
 | `ui.scrollOff.vertical`, `ui.scrollOff.horizontal` | How far a field's cursor stays from its edges while the text goes on: lines in the chat's field (2), characters in single-line fields (10); at the text's ends the cursor comes to the edge. |
 | `ui.prefetch` | What the client loads ahead in the background, whole, so a session opens at once: `all` (default: the window's tabs, then every stored session of its hubs' lists, newest first), `tabs` (the window's tabs only), `off`. |
 | `ui.transcript.cacheBlocks` | How many transcript blocks (entries) keep their drawn components in the TUI; past it the least recently drawn ones let them go and are made again when seen. Default: no limit. |
-| `keys.<action>` | Another key for a global action (`"keys.tabs.new": "t"`), still taken with Ctrl and with Alt; the actions are the panel's list (Ctrl/Alt+\\). One that names no action, or takes a key editing, the chat or another action has, is left out and the status line says why. |
+| `keys.<action>` | Another key for a global action (`"keys.tabs.new": "t"`), still taken with Ctrl and with Alt; the actions are those of [keys.md](keys.md#global) (`harness keys --list` gives their ids). One that names no action, or takes a key editing, the chat or another action has, is left out and the status line says why. |
 | `log.level` | What the client's log writes from: `error`, `warn`, `info` (default), `debug` (also the TUI's raw key bytes). |
 | `log.retentionDays` | Days the client's own copy of its log is kept (default 3). |
 

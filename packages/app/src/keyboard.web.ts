@@ -13,28 +13,24 @@ import { bracketedPaste, LEGACY, terminalKey, type KeyModes } from "#client/term
 /** The message field's own keys: sending and new lines are its handlers'. */
 const FIELD_OWN = new Set<ActionId>(["editor.submit", "editor.newline"]);
 
+/** Whether the browser runs on a Mac: Cmd+↑/↓ are then the transcript's beginning and end. */
+const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+
 /** Whether the keyboard is in the strip (its lists have the focus). */
 function inStrip(): boolean {
   const focused = document.activeElement as HTMLElement | null;
   return focused?.closest('[aria-label="sessions"], [aria-label="hubs"], [aria-label="items"]') !== null && focused !== null;
 }
 
-/** Whether some text is selected (Ctrl+C then copies it, as the browser does). */
-function selecting(): boolean {
-  const focused = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
-  const inField = focused !== null && typeof focused.selectionStart === "number" && focused.selectionStart !== focused.selectionEnd;
-  return inField || (window.getSelection()?.toString() ?? "") !== "";
-}
-
 /** The workbench's keys in the window's mode (`inputs`: the UI's state but the strip, found here). */
 export function listenKeys(act: (action: ActionId) => void, inputs: () => Omit<ModeInputs, "strip">, keymap: () => Keymap): () => void {
   const down = (event: KeyboardEvent): void => {
     const mode = modeOf({ ...inputs(), strip: inStrip() });
-    const routed = keymap().route(mode, domKeyName(event));
+    const routed = keymap().route(mode, domKeyName(event, MAC));
     if (routed.kind === "owner") {
       return; // the field's, the dialog's, the list's, the captor's
-    } else if (FIELD_OWN.has(routed.action) || (routed.action === "clipboard.copy" && event.ctrlKey && selecting()) || (routed.action === "clipboard.paste" && event.ctrlKey)) {
-      return; // the field sends and breaks lines; the browser copies a selection and pastes
+    } else if (FIELD_OWN.has(routed.action) || (routed.action === "clipboard.paste" && event.ctrlKey)) {
+      return; // the field sends and breaks lines; the browser pastes
     } else {
       event.preventDefault();
       event.stopPropagation();
@@ -54,7 +50,7 @@ export function listenKeys(act: (action: ActionId) => void, inputs: () => Omit<M
 export function listenComponentKeys(send: (bytes: string) => void, owner: Capture, keymap: () => Keymap, bracketed: () => boolean = () => true, modes: () => KeyModes = () => LEGACY): () => void {
   const onKey = (event: KeyboardEvent): void => {
     const bytes = terminalKey({ key: event.key, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey }, modes());
-    if (keymap().route({ kind: "capture", owner }, domKeyName(event)).kind === "action" || bytes === undefined) {
+    if (keymap().route({ kind: "capture", owner }, domKeyName(event, MAC)).kind === "action" || bytes === undefined) {
       return; // the way out, or no key a terminal sends
     } else {
       event.preventDefault();

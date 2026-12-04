@@ -1,11 +1,11 @@
-// A table of a session's intro (client/workbench/intro.ts) in the TUI: no frame, columns two
-// spaces apart, as wide as `columnWidths` says (the table 70% of the line, all of a narrow one;
-// its columns shared by the intro's tables, so they start alike). A value cut with `…` where it
+// A table of a transcript (client/model/tables.ts: the help, what the session loaded) in the TUI:
+// no frame, columns two spaces apart, as wide as `columnWidths` says (the table 70% of the line, all
+// of a narrow one; its columns shared by the tables shown with it, so they start alike). A value cut with `…` where it
 // does not fit, but in the wrapping column (a command's description): its words go on under its
 // start. Its head bold.
 
 import { visibleWidth, wrapTextWithAnsi, type Component } from "@earendil-works/pi-tui";
-import { columnWidths } from "#client/workbench/intro.ts";
+import { columnWidths } from "#client/model/tables.ts";
 import { cut } from "#extension/presentation/tui/cut.ts";
 
 const GAP = "  ";

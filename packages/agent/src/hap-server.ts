@@ -23,6 +23,7 @@ import { withLanes } from "#protocol/lanes.ts";
 import type { Logger } from "#protocol/log.ts";
 import { logSessionEvent } from "./agent-log.ts";
 import { inventory } from "./inventory.ts";
+import { INVENTORY_ENTRY, nextInventoryEntry, type InventoryEntryData } from "#protocol/inventory.ts";
 import { ResourceWatch } from "./resource-watch.ts";
 import { cycleFavorites, modelListing, setFavorite, setModelLevel } from "./favorites.ts";
 
@@ -143,8 +144,8 @@ export class HapServer {
             await session.reload();
             this.resources.reset(session, this.agentDir);
             this.log.info("resources_reloaded", {});
+            this.recordInventory();
             this.emit({ type: "harness_session", session: this.view() });
-            this.emit({ type: "harness_resources_reloaded" });
             this.emit({ type: "harness_ui", method: "notify", message: "reloaded", level: "info" });
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
@@ -157,8 +158,28 @@ export class HapServer {
         this.output({ type: "extension_error", extensionPath: error.extensionPath, event: error.event, error: error.error });
       },
     });
-    // what this session loaded: its changes are told from here
+    // what this session loaded: its changes are told from here, and the session records the set
     this.resources.reset(session, this.agentDir);
+    this.recordInventory();
+  }
+
+  /**
+   * What the session loaded, into the session (inventory.ts of the protocol): an entry when the set
+   * differs from the last one recorded, never the model's; the clients get it as any entry.
+   */
+  private recordInventory(): void {
+    const manager = this.session.sessionManager;
+    const branch = manager.getBranch();
+    const last = branch.findLast((entry) => entry.type === "custom" && entry.customType === INVENTORY_ENTRY);
+    const previous = last?.type === "custom" ? (last.data as InventoryEntryData | undefined) : undefined;
+    const talked = branch.some((entry) => entry.type === "message");
+    const next = nextInventoryEntry(previous, inventory(this.session, this.controller), talked);
+    if (next !== undefined) {
+      const entry = manager.getEntry(manager.appendCustomEntry(INVENTORY_ENTRY, next));
+      this.output({ type: "entry_appended", entry });
+    } else {
+      // the set recorded last
+    }
   }
 
   private onSessionEvent(event: AgentSessionEvent): void {
@@ -384,8 +405,6 @@ export class HapServer {
         return {};
       case "harness_report":
         return { text: await this.controller.report() };
-      case "harness_inventory":
-        return inventory(this.session, this.controller);
       case "harness_mc_get":
         return this.controller.mcGet();
       case "harness_mc_set":

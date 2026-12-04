@@ -70,7 +70,7 @@ function Tabs({ screen, workbench, onMenu }: { screen: Screen; workbench: Workbe
       y,
       items: [
         ...(tab !== undefined ? [{ label: "Close", run: () => void workbench.closeTab(tab.index) }] : []),
-        ...(tab?.agent !== undefined && tab.glyph === "●" ? [{ label: "Stop the run", run: () => void workbench.act(`tabs.goto.${index + 1}`).then(() => workbench.act("run.abort")) }] : []),
+        ...(tab?.agent !== undefined && tab.glyph === "●" ? [{ label: "Stop the run", run: () => void workbench.gotoTab(tab.index).then(() => workbench.act("run.abort")) }] : []),
         ...(tab !== undefined ? [{ label: "Copy the session id", run: () => void Clipboard.setStringAsync(tab.sessionId) }] : []),
       ],
     });
@@ -81,7 +81,7 @@ function Tabs({ screen, workbench, onMenu }: { screen: Screen; workbench: Workbe
       tabs={screen.tabs}
       active={screen.active}
       placing={screen.newSession !== undefined}
-      onGoto={(index) => void workbench.act(`tabs.goto.${index + 1}`)}
+      onGoto={(index) => void workbench.gotoTab(at(index))}
       onNew={() => void workbench.act("tabs.new")}
       onMenu={menuOf}
       onMove={(from, to) => void workbench.moveTab(at(from), at(to))}

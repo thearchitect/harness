@@ -5,7 +5,7 @@
   "- button \"Stop\" [disabled]",
   "- text: Command printf 'compiled 3 files\\nall checks pass\\n' && \\ echo 'a second line of the command' Directory ~~~~~~~~~~~~~~~~~~~~~~~~/project Started 00:00:00 Ended 00:00:00 · after 0s Result done (exit 0) When it ends told at the model's next run Output 62 B · 0 lines Log ~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx.log",
   "- button \"copy\"",
-  "- text: Ctrl/Alt+Shift+↑ back compiled 3 files all checks pass a second line of the command",
+  "- text: Ctrl+Shift+↑ back compiled 3 files all checks pass a second line of the command",
   "- textbox \"Message\"",
   "- button \"Record a voice message\": ●",
   "- text: \"✻ you shall not pass ✻ alice@harness ✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/scripted · off · 00% · $0.000 mc: 00.0K (00%) · idle\""
@@ -33,7 +33,7 @@
   "Log │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/2026-1 │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "copy │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "Ctrl/Alt+Shift+↑ back │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "Ctrl+Shift+↑ back │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "compiled 3 files all checks pass a second line of the comman │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "● │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "✻ │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",

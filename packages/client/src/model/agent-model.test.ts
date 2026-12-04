@@ -113,7 +113,7 @@ describe("the agent model", () => {
 
   test("the client's own items stay where they were put while items are appended, replaced in place or reloaded; put again, they replace those there", () => {
     const model = new AgentModel("");
-    const local = (key: string) => ({ kind: "local" as const, key, title: key, head: [], rows: [], errors: [], widths: [], flex: 0, wrap: undefined });
+    const local = (key: string) => ({ kind: "local" as const, key, title: key, head: [], rows: [], errors: [], footer: [], widths: [], flex: 0, wrap: undefined });
     model.loadSnapshot(snapshot([{ type: "message", id: "1", message: { role: "user", content: "a" } }]));
     model.setLocal(undefined, [local("first")]);
     model.setLocal(undefined, [local("start")]);

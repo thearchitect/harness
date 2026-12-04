@@ -57,11 +57,20 @@ function baseOf(event: DomKey): string | undefined {
   }
 }
 
-/** pi-tui's name of a keydown; Cmd counts as Ctrl (a Mac's Cmd+N is the workbench's Ctrl+N). */
-export function domKeyName(event: DomKey): string | undefined {
+/** A Mac's Cmd+↑/↓: the beginning and the end of a document there, so the transcript's. */
+const MAC_COMMAND: Record<string, string> = { up: "ctrl+home", down: "ctrl+end" };
+
+/**
+ * pi-tui's name of a keydown; Cmd counts as Ctrl (a Mac's Cmd+N is the workbench's Ctrl+N), but on a
+ * Mac Cmd+↑/↓ alone are Ctrl+Home/End, as they are in its documents.
+ */
+export function domKeyName(event: DomKey, mac = false): string | undefined {
   const base = baseOf(event);
+  const command = mac && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && base !== undefined ? MAC_COMMAND[base] : undefined;
   if (base === undefined) {
     return undefined;
+  } else if (command !== undefined) {
+    return command;
   } else {
     // Shift names only keys without a character of their own (Shift+Tab, Shift+Enter): Shift+a is A
     const shift = event.shiftKey && (base.length > 1 || event.ctrlKey || event.metaKey || event.altKey) && base !== "/" && base !== "\\";

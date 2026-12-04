@@ -9,7 +9,7 @@ import { FlatList, Image, Modal, Platform, Pressable, useWindowDimensions, View,
 import type { AgentModel, Message, ToolRun, TranscriptItem } from "#client/model/agent-model.ts";
 import type { ScrollAnchor } from "#client/workbench/view-state.ts";
 import type { SearchView } from "#client/workbench/workbench.ts";
-import { columnWidths, TABLE_NARROW, TABLE_SHARE } from "#client/workbench/intro.ts";
+import { columnWidths, TABLE_NARROW, TABLE_SHARE } from "#client/model/tables.ts";
 import { centerMatch, paintSearch } from "./search-marks";
 import { formatDuration } from "#client/spinner.ts";
 import { MODE_TEXT, isRunMode } from "#protocol/modes.ts";
@@ -21,7 +21,10 @@ import { onReaderScroll } from "./web-events";
 const PAGE_OVERLAP = 4;
 
 /** The main transcript's page turner, while one shows (App's PgUp/PgDn). */
-export const transcriptPager: { current: ((direction: -1 | 1) => void) | undefined } = { current: undefined };
+export const transcriptPager: { current: ((move: TranscriptMove) => void) | undefined } = { current: undefined };
+
+/** A page up (-1) or down (1), the beginning or the end. */
+export type TranscriptMove = -1 | 1 | "top" | "bottom";
 import { Markdown } from "./Markdown.tsx";
 import { Button, T } from "./primitives.tsx";
 
@@ -117,6 +120,11 @@ function IntroBlock({ item }: { item: TranscriptItem & { kind: "local" } }) {
       {item.errors.map((error, index) => (
         <T key={`error:${index}`} zone="chat" color="error" selectable>
           {`✗ ${error}`}
+        </T>
+      ))}
+      {item.footer.map((note, index) => (
+        <T key={`note:${index}`} zone="chat" color="dim" selectable>
+          {note}
         </T>
       ))}
     </View>
@@ -585,26 +593,36 @@ export function Transcript({
   const onViewable = useRef(({ viewableItems }: { viewableItems: { key: string }[] }) => {
     top.current = viewableItems[0]?.key;
   });
-  // PgUp/PgDn (the chat's transcript.pageUp/pageDown): the window's transcript turns a page
+  // PgUp/PgDn (the chat's transcript.pageUp/pageDown): the window's transcript turns a page;
+  // Ctrl+Home/End (transcript.top/bottom): to its beginning (its older entries loaded by the app
+  // first), to its end following it again
   const scrolled = useRef({ offset: 0, height: 0 });
   // registered in the commit that draws the transcript: a PgUp pressed as it appears turns its page
   useLayoutEffect(() => {
     if (primary === true) {
-      const page = (direction: -1 | 1): void => {
-        // where the list is now (a page's scroll node), else as its last scroll event told
-        const node = (list.current as unknown as { getScrollableNode?: () => unknown } | null)?.getScrollableNode?.() as { scrollTop?: unknown; clientHeight?: unknown } | undefined;
-        const offset = typeof node?.scrollTop === "number" ? node.scrollTop : scrolled.current.offset;
-        const height = typeof node?.clientHeight === "number" ? node.clientHeight : scrolled.current.height;
-        const overlap = PAGE_OVERLAP * lineHeight(theme.chat);
-        const step = Math.max(lineHeight(theme.chat), height - overlap);
+      const page = (move: TranscriptMove): void => {
         // the reader's own scroll: the list stops going to its end (back at it, its scroll follows again)
         reader.current = true;
-        if (direction === -1) {
+        if (move === "top") {
           setFollowing(false);
+          list.current?.scrollToOffset({ offset: 0, animated: false });
+        } else if (move === "bottom") {
+          setFollowing(true);
+          list.current?.scrollToEnd({ animated: false });
         } else {
-          // a page down: the scroll tells whether it reached the end
+          // where the list is now (a page's scroll node), else as its last scroll event told
+          const node = (list.current as unknown as { getScrollableNode?: () => unknown } | null)?.getScrollableNode?.() as { scrollTop?: unknown; clientHeight?: unknown } | undefined;
+          const offset = typeof node?.scrollTop === "number" ? node.scrollTop : scrolled.current.offset;
+          const height = typeof node?.clientHeight === "number" ? node.clientHeight : scrolled.current.height;
+          const overlap = PAGE_OVERLAP * lineHeight(theme.chat);
+          const step = Math.max(lineHeight(theme.chat), height - overlap);
+          if (move === -1) {
+            setFollowing(false);
+          } else {
+            // a page down: the scroll tells whether it reached the end
+          }
+          list.current?.scrollToOffset({ offset: Math.max(0, offset + move * step), animated: false });
         }
-        list.current?.scrollToOffset({ offset: Math.max(0, offset + direction * step), animated: false });
       };
       transcriptPager.current = page;
       return () => {

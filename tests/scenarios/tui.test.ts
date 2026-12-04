@@ -101,11 +101,15 @@ export const scenario = defineScenario({
         }
         assert.equal(tui.screen().agent?.cursor, undefined);
         assert.ok((tui.screen().agent?.items.length ?? 0) > loaded);
-        // the rest of the way up to the session's first message
+        // Ctrl+Home: the beginning (what the session loaded), the first message a few pages down
+        await tui.press("\x1b[1;5H");
+        await tui.waitForText((text) => text.includes("loaded"));
         for (let page = 0; !tui.text().includes("what is the answer?"); page += 1) {
           assert.ok(page < 200, "the first message never came into view");
-          await tui.press("\x1b[5~");
+          await tui.press("\x1b[6~");
         }
+        // Ctrl+End: the end, followed again
+        await tui.press("\x1b[1;5F");
       },
     },
     {
@@ -118,7 +122,7 @@ export const scenario = defineScenario({
         await (zone.kind === "picker" ? zone.picker.choose(first.value) : Promise.resolve());
         await tui.waitForText((screen) => !screen.includes("the answer is forty-two"));
         assert.equal(tui.app.editorText(), "what is the answer?");
-        await tui.press("\x03"); // Ctrl+C clears the editor
+        await tui.type("\x7f".repeat(tui.app.editorText().length)); // the editor emptied
       },
     },
     {
@@ -333,7 +337,7 @@ export const scenario = defineScenario({
         const queued = async (text: string): Promise<void> => {
           await tui.type(text);
           await tui.submit();
-          await tui.waitForText((screen) => screen.includes(`steer: ${text}`) && screen.includes("Ctrl/Alt+U edit"));
+          await tui.waitForText((screen) => screen.includes(`steer: ${text}`) && screen.includes("Ctrl+U edit"));
         };
 
         const first = gate("queue-first");
@@ -350,7 +354,7 @@ export const scenario = defineScenario({
         assert.ok(!JSON.stringify(stand.requests().at(-1)).includes("look at @shot.png"), "the model never got it");
         await tui.press("\x15");
         await tui.waitForText((screen) => screen.includes("no queued messages"));
-        await tui.press("\x03"); // Ctrl+C: the message cleared
+        await tui.type("\x7f".repeat(tui.app.editorText().length)); // the message deleted
         await tui.waitForText(() => tui.app.editorText() === "");
 
         // Esc: the run stops, the queued message is in the field
@@ -363,7 +367,7 @@ export const scenario = defineScenario({
         await tui.press("\x1b");
         await tui.waitForText((screen) => !screen.includes("steer: never mind") && tui.app.editorText() === "never mind" && tui.screen().agent?.running === false);
         second.open();
-        await tui.press("\x03");
+        await tui.type("\x7f".repeat(tui.app.editorText().length));
         await tui.waitForText(() => tui.app.editorText() === "");
       },
     },
@@ -557,14 +561,13 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "harness's keys: Ctrl+C clears the editor, Delete and Ctrl+Z edit, Ctrl+W is nothing, Ctrl+D closes the tab",
+      name: "harness's keys: Ctrl+C is nothing, Delete and Ctrl+Z edit, Ctrl+W is nothing, Ctrl+D closes the tab",
       async run({ clients: { tui } }) {
         const tabs = tui.workbench.tabs().length;
         await tui.type("abc");
         await tui.press("\x03");
-        assert.equal(tui.app.editorText(), "");
+        assert.equal(tui.app.editorText(), "abc", "Ctrl+C clears nothing");
         assert.equal(tui.workbench.tabs().length, tabs, "Ctrl+C neither quits nor closes");
-        await tui.type("abc");
         await tui.press("\x1b[D"); // ←: the cursor before c
         await tui.press("\x1b[3~"); // Delete
         assert.equal(tui.app.editorText(), "ab");

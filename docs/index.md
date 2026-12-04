@@ -26,6 +26,7 @@ commands), harness's documents say what holds here.
 | NixOS | [operations/nixos.md](operations/nixos.md) |
 | Fly.io | [operations/fly.md](operations/fly.md) |
 | Settings and files in `~/.harness` | [operations/settings.md](operations/settings.md) |
+| The keys, by group; what harness receives from a terminal (`harness keys`) | [operations/keys.md](operations/keys.md) |
 | What the app does with your data | [legal/privacy.md](legal/privacy.md) |
 
 ## Sources

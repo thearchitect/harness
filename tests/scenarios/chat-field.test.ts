@@ -143,7 +143,12 @@ export const scenario = defineScenario({
           // the field's text says it
         }
         await tui.press("\x1b");
-        await tui.press("\x03");
+        // the field emptied: what is before the cursor and what is after it
+        for (let step = 0; tui.app.editorText() !== ""; step += 1) {
+          assert.ok(step < 500, "the field never emptied");
+          await tui.press("\x7f");
+          await tui.press("\x1b[3~");
+        }
         if (unavailable !== undefined) {
           return; // no browser outside the bundle
         } else {

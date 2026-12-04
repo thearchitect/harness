@@ -64,27 +64,29 @@ bundle).
 ## Using it
 
 - `harness` opens the TUI in the current directory: tabs of open sessions on the left, the active
-  session in the middle, its background tasks and subagents on the right. A session opened in a
-  window shows, its window's own, the keys, the commands and what it loaded (extensions, packages,
-  skills, MCP servers, subagents, context files), each with where it comes from: harness, the user,
-  the project or a package. Every project is trusted; this is what to look at. A message plans; a
-  message starting with `!` builds (`/simple`: one mode that decides itself). Ctrl+Enter (or
-  Alt+Enter) sends; PgUp/PgDn turn the transcript's pages from the field. Every other key of the workbench works with Ctrl and with Alt alike (where one
-  does not reach harness — a browser keeps Ctrl+N, a Mac terminal prints Option+N — the other
-  does): N a new session, O an existing one, D closes the tab (its agent keeps running), 1…9 and
-  PgUp/PgDn switch tabs (Shift+PgUp/PgDn moves the tab), ↑/↓ the session's tasks and subagents
-  (the newest first), U the messages queued while the model works back into the field (Esc, stopping
-  the run, brings them back too; a click on the queue as well), S the strip, \ the panel, / a terminal in
-  the session's directory on its hub (the shell runs on while hidden), G writes the message in an
-  editor in the same frame (`$HARNESS_EDITOR`, else the bundle's micro; its exit puts the text
-  back, from any client), F searches the session (in the field's place: ↑ older, ↓ newer, Enter
-  stays at the match, Esc goes back),
-  L chooses the model, E expands tool output, C clears the message, V pastes, Q quits. The message
-  is edited by arrows, Home/End, Ctrl/Alt with ←/→, Backspace and Delete (words), Ctrl/Alt+Z undo;
-  keys are named by their place, so they work in any keyboard layout. One mode owns the keyboard at
-  a time: the chat, a dialog, the panel or the strip, or a terminal (every key is its own but
-  Ctrl/Alt+/). A client may give an action another key (`keys.<action>` in its settings:
-  [docs/operations/settings.md](docs/operations/settings.md#interface-settings)).
+  session in the middle, its background tasks and subagents on the right. A new session shows the
+  client's keys and commands, and what the session loaded (extensions, packages, skills, MCP
+  servers, context files), each with where it comes from: harness, the user, the project or a
+  package; the session keeps that record, and later shows only what changed. Every project is
+  trusted; this is what to look at. A message plans; a message starting with `!` builds
+  (`/simple`: one mode that decides itself). Ctrl+Enter sends, Enter breaks the line; PgUp/PgDn
+  turn the transcript's pages from the field, Ctrl+Home/End (⌘↑/↓ on a Mac) go to its beginning
+  and end. Every key of the workbench works with Ctrl and with Alt alike (where one does not reach
+  harness — a browser keeps Ctrl+N — the other does): N a new session, O an existing one of this
+  hub, D closes the tab (its agent keeps running), ↑/↓ the sessions, Shift+↑/↓ the session's tasks
+  and subagents (the newest first), U the messages queued while the model works back into the
+  field (Esc, stopping the run, brings them back too; a click on the queue as well), S the strip, \
+  the panel, / a terminal in the session's directory on its hub (the shell runs on while hidden),
+  G writes the message in an editor in the same frame (`$HARNESS_EDITOR`, else the bundle's micro;
+  its exit puts the text back, from any client), F searches the session (in the field's place: ↑
+  older, ↓ newer, Enter stays at the match, Esc goes back), L chooses the model, E expands tool
+  output, V pastes (text or a picture), Q quits. The message is edited by arrows, Home/End,
+  Ctrl+←/→, Backspace and Delete (Ctrl: words), Ctrl+Z undo; keys are named by their place, so
+  they work in any keyboard layout. One mode owns the keyboard at a time: the chat, a dialog, the
+  panel or the strip, or a terminal (every key is its own but Ctrl+/). A client may give an action
+  another key (`keys.<action>` in its settings:
+  [docs/operations/settings.md](docs/operations/settings.md#interface-settings)); every key:
+  [docs/operations/keys.md](docs/operations/keys.md).
 - Sessions live on their hub: closing the TUI leaves a hub started as a service (and its
   agents) running; reopening shows everything again. Every client of a user sees the same tabs.
 - Other machines: `harness connect ssh://user@host` (their hub over SSH) or a pairing link from

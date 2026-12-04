@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CHAT_ACTIONS, GLOBAL_ACTIONS, globalKeys, TAB_GOTO, type ActionId } from "./actions.ts";
+import { CHAT_ACTIONS, GLOBAL_ACTIONS, globalKeys, type ActionId } from "./actions.ts";
 import { editingKeys } from "./editing.ts";
 import { domKeyName } from "./keys.ts";
 import { modeOf, type Mode } from "./modes.ts";
@@ -22,7 +22,7 @@ test("global actions act with Ctrl and with Alt in the chat, dialogs and the pan
   for (const [action, spec] of Object.entries(GLOBAL_ACTIONS)) {
     for (const key of globalKeys(spec.key)) {
       assert.deepEqual(route(CHAT, key), { kind: "action", action }, key);
-      const elsewhere = action === "clipboard.copy" || action === "clipboard.paste" ? { kind: "owner" } : { kind: "action", action };
+      const elsewhere = action === "clipboard.paste" ? { kind: "owner" } : { kind: "action", action };
       assert.deepEqual(route(DIALOG, key), elsewhere, key);
       assert.deepEqual(route(PANEL, key), elsewhere, key);
     }
@@ -33,7 +33,12 @@ test("global actions act with Ctrl and with Alt in the chat, dialogs and the pan
       assert.deepEqual(route(DIALOG, key), { kind: "owner" }, `${key} is the dialog's`);
     }
   }
-  assert.deepEqual(route(CHAT, "alt+7"), { kind: "action", action: "tabs.goto.7" });
+  assert.deepEqual(route(CHAT, "alt+7"), { kind: "owner" }, "no tab numbers");
+  assert.deepEqual(route(CHAT, "ctrl+c"), { kind: "owner" }, "Ctrl+C clears nothing");
+  assert.deepEqual(route(CHAT, "ctrl+p"), { kind: "owner" }, "no next model: Ctrl+L chooses");
+  assert.deepEqual(route(CHAT, "shift+enter"), { kind: "owner" }, "Enter is the new line");
+  assert.deepEqual(route(CHAT, "ctrl+home"), { kind: "action", action: "transcript.top" });
+  assert.deepEqual(route(CHAT, "alt+end"), { kind: "action", action: "transcript.bottom" });
   assert.deepEqual(route(CHAT, "a"), { kind: "owner" });
   assert.deepEqual(route(CHAT, undefined), { kind: "owner" });
 });
@@ -55,8 +60,8 @@ test("a client's override moves an action to another key, with Ctrl and Alt; a b
   assert.deepEqual(keymap.route(CHAT, "ctrl+t"), { kind: "action", action: "tabs.new" });
   assert.deepEqual(keymap.route(CHAT, "alt+t"), { kind: "action", action: "tabs.new" });
   assert.deepEqual(keymap.route(CHAT, "ctrl+n"), { kind: "owner" }, "its old key is free");
-  assert.equal(keymap.hint("tabs.new"), "Ctrl/Alt+T");
-  assert.equal(keymap.hint("items.prev"), "Ctrl/Alt+Shift+↑", "a default key with Shift");
+  assert.equal(keymap.hint("tabs.new"), "Ctrl+T");
+  assert.equal(keymap.hint("items.prev"), "Ctrl+Shift+↑", "a default key with Shift");
   assert.equal(keymap.keyOf("tabs.open"), "o", "Ctrl/Alt+Z is undo's");
   assert.equal(keymap.keyOf("model.select"), "l", "D is closing a tab's");
   assert.equal(keymap.keyOf("tools.expand"), "e", "a key without modifiers");
@@ -65,7 +70,7 @@ test("a client's override moves an action to another key, with Ctrl and Alt; a b
 });
 
 test("global keys meet neither editing nor the chat's own keys", () => {
-  const globals = new Set([...Object.values(GLOBAL_ACTIONS).flatMap((spec) => globalKeys(spec.key)), ...TAB_GOTO.flatMap((goto) => globalKeys(goto.key))]);
+  const globals = new Set(Object.values(GLOBAL_ACTIONS).flatMap((spec) => globalKeys(spec.key)));
   for (const key of [...editingKeys(), ...Object.values(CHAT_ACTIONS).flatMap((spec) => [...spec.keys])]) {
     assert.ok(!globals.has(key), `${key} is global and also editing's or the chat's`);
   }
@@ -74,7 +79,6 @@ test("global keys meet neither editing nor the chat's own keys", () => {
 test("in every profile each action has a key that arrives, or a way named", () => {
   const actions: [ActionId, string[]][] = [
     ...Object.entries(GLOBAL_ACTIONS).map(([action, spec]) => [action as ActionId, globalKeys(spec.key)] as [ActionId, string[]]),
-    ["tabs.goto.1", globalKeys("1")],
     ...Object.entries(CHAT_ACTIONS).map(([action, spec]) => [action as ActionId, [...spec.keys]] as [ActionId, string[]]),
   ];
   for (const profile of PROFILES) {
@@ -83,6 +87,17 @@ test("in every profile each action has a key that arrives, or a way named", () =
       assert.ok(arrives || profile.elsewhere[action] !== undefined, `${profile.name}: no key of ${action} arrives (${keys.join(", ")})`);
     }
   }
+});
+
+test("the keys' list: by group, a global key read as its Ctrl one, a chat key taken with Ctrl and Alt as its Ctrl one", () => {
+  const rows = DEFAULT_KEYMAP.keyList();
+  assert.deepEqual([...new Set(rows.map((row) => row.group))], ["global", "chat", "editing", "lists"]);
+  const row = (id: ActionId) => rows.find((candidate) => candidate.id === id);
+  assert.deepEqual(row("tabs.new"), { group: "global", id: "tabs.new", keys: ["ctrl+n", "alt+n"], label: "Ctrl+N", description: "New session" });
+  assert.equal(row("editor.submit")?.label, "Ctrl+Enter");
+  assert.equal(row("transcript.top")?.label, "Ctrl+Home");
+  assert.equal(row("transcript.pageUp")?.label, "PgUp");
+  assert.ok(rows.every((candidate) => !candidate.label.includes("Alt")), "no Alt in the help: it works as Ctrl");
 });
 
 test("an open completion keeps its keys in the chat: Esc closes it, PgUp pages it, Enter puts in; the rest act", () => {
@@ -121,4 +136,13 @@ test("a browser names keys by their place: Ctrl+N in a Russian layout too; Shift
   assert.equal(key("PageDown", "PageDown", { metaKey: true }), "ctrl+pageDown");
   assert.equal(key("ArrowUp", "ArrowUp", { altKey: true, shiftKey: true }), "alt+shift+up", "as the TUI names it: the global key of the session's previous item");
   assert.equal(key("ShiftLeft", "Shift", { shiftKey: true }), undefined);
+});
+
+test("a Mac's Cmd+↑/↓ in a browser are the transcript's beginning and end; elsewhere Ctrl+↑ stays the previous session", () => {
+  const cmd = (code: string, mac: boolean) => domKeyName({ code, key: code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: true }, mac);
+  assert.equal(cmd("ArrowUp", true), "ctrl+home");
+  assert.equal(cmd("ArrowDown", true), "ctrl+end");
+  assert.equal(cmd("ArrowUp", false), "ctrl+up");
+  assert.equal(cmd("KeyN", true), "ctrl+n", "Cmd+N stays Ctrl+N");
+  assert.equal(domKeyName({ code: "ArrowUp", key: "ArrowUp", ctrlKey: true, altKey: false, shiftKey: false, metaKey: false }, true), "ctrl+up", "a Mac's Ctrl+↑ is Ctrl+↑");
 });

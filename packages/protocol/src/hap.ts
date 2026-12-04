@@ -35,8 +35,6 @@ export type HapRequest =
   | { type: "harness_component_mouse"; id: string; componentId: string; event: ComponentMouse }
   /** The agent's dependencies report (bundle, Claude Code, bundled versions) → { text }. */
   | { type: "harness_report"; id: string }
-  /** What this session loaded and where from, and its commands → Inventory. */
-  | { type: "harness_inventory"; id: string }
   /** magic-context's settings of the panel, each with whose it is → MagicContextView. */
   | { type: "harness_mc_get"; id: string }
   /** One of them into the user's magic-context.jsonc → MagicContextView. */
@@ -122,7 +120,6 @@ export const HAP_REQUEST_TYPES: readonly HapRequestType[] = [
   "harness_component_resize",
   "harness_component_mouse",
   "harness_report",
-  "harness_inventory",
   "harness_mc_get",
   "harness_mc_set",
   "harness_model_select",
@@ -216,9 +213,7 @@ export type HapEvent =
   | { type: "harness_component_render"; componentId: string; lines: string[] }
   | { type: "harness_component_close"; componentId: string }
   /** The transcript changed other than by appending (another branch, another session): take a new snapshot. */
-  | { type: "harness_reload" }
-  /** What the session loaded was loaded again (`/reload`): clients ask harness_inventory again. */
-  | { type: "harness_resources_reloaded" };
+  | { type: "harness_reload" };
 
 /**
  * Hub → agent: the clients attached in full; and the hub's frames for the agent's own connection

@@ -1,9 +1,10 @@
-// The intro again, when what it shows changed: a TUI started again shows a session with messages no
-// intro while the set is the one it showed there, and the intro after its last entry once the set
-// changed (a key of its own); `/reload` loads the session's resources again after the run — a skill
-// added to the project is in the intro and in the model's next request; nothing changed, no intro.
-// A changed AGENTS.md is told above the editor until a reload; a reload during a run sends its new
-// text to the model at its next step, and reloads the rest when the run ends.
+// What a session loaded is the session's: its agent records the set in it (a `harness-inventory`
+// entry) — whole in a new session, then only what changed. A TUI started again shows a session with
+// messages as it was, without the client's help; `/reload` loads the session's resources again after
+// the run — a skill added to the project shows as a change and is in the model's next request;
+// nothing changed, nothing shown. A changed AGENTS.md is told above the editor until a reload; a
+// reload during a run sends its new text to the model at its next step, and reloads the rest when
+// the run ends.
 
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -57,21 +58,26 @@ function reloads(tui: TuiDriver): number {
   return model(tui)?.notices.filter((notice) => notice.message === "reloaded").length ?? 0;
 }
 
-/** The intro's tables among them. */
-function intros(tui: TuiDriver): Item[] {
-  return items(tui).filter((item) => item.kind === "local");
+/** The client's help: its keys' and commands' tables. */
+function help(tui: TuiDriver): Item[] {
+  return items(tui).filter((item) => item.kind === "local" && (item.title?.startsWith("keys: ") === true || item.title === "harness commands"));
 }
 
-/** The rows of the intro's table `title` shown last. */
+/** The tables of what the session loaded: the whole set (commands, loaded) and what changed. */
+function loadedTables(tui: TuiDriver): Item[] {
+  return items(tui).filter((item) => item.kind === "local" && ["commands", "loaded", "changed"].includes(item.title ?? ""));
+}
+
+/** The rows of the table `title` shown last. */
 function rows(tui: TuiDriver, title: string): string[][] {
-  return intros(tui).filter((item) => item.title === title).at(-1)?.rows ?? [];
+  return items(tui).filter((item) => item.kind === "local" && item.title === title).at(-1)?.rows ?? [];
 }
 
 /** What the window asked the session's agent before this is answered (one connection, the agent answers in turn). */
 async function answered(tui: TuiDriver): Promise<void> {
   const tab = tui.workbench.activeTab();
   assert.ok(tab?.agent !== undefined);
-  await tui.client.connection(tab.hub).call(tab.agent.id, { type: "harness_inventory" });
+  await tui.client.connection(tab.hub).call(tab.agent.id, { type: "harness_snapshot", limit: 1 });
   await tui.settle();
 }
 
@@ -81,13 +87,13 @@ function addSkill(stand: Stand, name: string): void {
   writeFileSync(join(dir, "SKILL.md"), `---\nname: ${name}\ndescription: The skill ${name}\n---\n\n# ${name}\n`);
 }
 
-test("a TUI started again: no intro while the set is the one it showed the session; changed, the intro after its last entry, once", async () => {
+test("a TUI started again: the session as it was, what it loaded at its start, no help; the same set, nothing more", async () => {
   const stand = await createStand({});
   stands.push(stand);
   const store = viewStoreOf(memoryClientStore());
 
   const tui = await start(stand, store);
-  await tui.waitForText(() => intros(tui).length === 3, 30_000);
+  await tui.waitForText(() => help(tui).length === 5 && loadedTables(tui).length === 2, 30_000);
   stand.script([{ text: "answered" }]);
   await tui.type("hello");
   await tui.submit();
@@ -98,29 +104,19 @@ test("a TUI started again: no intro while the set is the one it showed the sessi
   const again = await start(stand, store);
   await again.waitForText((text) => text.includes("answered"), 30_000);
   await answered(again);
-  assert.equal(intros(again).length, 0, "the set it showed there: no intro");
-
-  // a key of its own: the set changed
-  await again.client.ui.set("keys.tabs.new", "t");
-  await again.workbench.activate(again.workbench.active);
-  await again.waitForText(() => intros(again).length === 3, 30_000);
-  assert.ok(rows(again, "keys").some((row) => row[0] === "Ctrl/Alt+T"));
+  assert.equal(help(again).length, 0, "a session with messages: no help");
   assert.deepEqual(
-    items(again).slice(-3).map((item) => item.kind),
-    ["local", "local", "local"],
-    "after the session's last entry",
+    loadedTables(again).map((item) => item.title),
+    ["commands", "loaded"],
+    "the session's record of what it loaded at its start; the same set since: nothing more",
   );
-
-  await again.workbench.activate(again.workbench.active);
-  await answered(again);
-  assert.equal(intros(again).length, 3, "shown once");
 });
 
 test("a changed AGENTS.md stays above the editor until a reload; during a run its new text reaches the model at its next step, the rest after the run", async () => {
   const stand = await createStand({ projectFiles: { "AGENTS.md": "Rule: the first.\n" } });
   stands.push(stand);
   const tui = await start(stand);
-  await tui.waitForText(() => intros(tui).length === 3, 30_000);
+  await tui.waitForText(() => loadedTables(tui).length === 2, 30_000);
   const changed = (): string | undefined => tui.screen().zones.aboveEditor.changed;
 
   stand.script([
@@ -149,23 +145,23 @@ test("a changed AGENTS.md stays above the editor until a reload; during a run it
   assert.match(JSON.stringify(stand.requests().at(-1)), /Rule: the second\./);
 });
 
-test("/reload: after the run, the project's new skill in the intro and in the model's next request; nothing changed, no intro", async () => {
+test("/reload: after the run, the project's new skill as a change and in the model's next request; nothing changed, nothing shown", async () => {
   const stand = await createStand({});
   stands.push(stand);
   const tui = await start(stand);
-  await tui.waitForText(() => intros(tui).length === 3, 30_000);
+  await tui.waitForText(() => loadedTables(tui).length === 2, 30_000);
   assert.ok(rows(tui, "commands").some((row) => row[0] === "/reload"), "the command is listed");
 
-  // a session without a message: the intro stays at its start, of the new set
+  // a session without a message: the change alone, after the whole set
   addSkill(stand, "fresh-skill");
   await tui.type("/reload");
   await tui.submit();
-  await tui.waitForText(() => rows(tui, "loaded").some((row) => row[1] === "fresh-skill"), 30_000);
-  assert.equal(intros(tui).length, 3, "in place of the first");
+  await tui.waitForText(() => rows(tui, "changed").some((row) => row.join(" ") === "+ skill fresh-skill project"), 30_000);
   assert.deepEqual(
-    items(tui).slice(0, 3).map((item) => item.kind),
-    ["local", "local", "local"],
+    loadedTables(tui).map((item) => item.title),
+    ["commands", "loaded", "changed"],
   );
+  assert.ok(rows(tui, "changed").some((row) => row.join(" ") === "+ command /skill:fresh-skill project"), "its command too");
   assert.equal(reloads(tui), 1);
   stand.script([{ text: "answered" }]);
   await tui.type("hello");
@@ -173,7 +169,7 @@ test("/reload: after the run, the project's new skill in the intro and in the mo
   await tui.waitForText((text) => text.includes("answered"), 30_000);
   assert.match(JSON.stringify(stand.requests().at(-1)), /fresh-skill/);
 
-  // during a run: it reloads after it, the intro under its answer
+  // during a run: it reloads after it, the change under its answer
   stand.script([{ text: "slow answer", until: "reload asked" }, { text: "next" }]);
   await tui.type("go");
   await tui.submit();
@@ -185,20 +181,24 @@ test("/reload: after the run, the project's new skill in the intro and in the mo
   await tui.waitForText(() => readLogs(stand.layout.log, { sources: ["agent"] }).some((record) => record.event === "request" && record.text === "/reload"), 30_000);
   stand.open("reload asked");
   await answered(tui);
-  // not while the run went on: its intro comes after the run's answer (the reload may be done by now)
-  await tui.waitForText(() => rows(tui, "loaded").some((row) => row[1] === "late-skill"), 30_000);
+  // not while the run went on: the change comes after the run's answer (the reload may be done by now)
+  await tui.waitForText(() => rows(tui, "changed").some((row) => row[2] === "late-skill"), 30_000);
   const answer = items(tui).findIndex((item) => item.kind === "message" && JSON.stringify(item).includes("slow answer"));
-  const loaded = items(tui).findLastIndex((item) => item.title === "loaded");
-  assert.ok(answer >= 0 && loaded > answer, "after the run's answer");
+  const change = items(tui).findLastIndex((item) => item.title === "changed");
+  assert.ok(answer >= 0 && change > answer, "after the run's answer");
   await tui.type("again");
   await tui.submit();
   await tui.waitForText((text) => text.includes("next"), 30_000);
   assert.match(JSON.stringify(stand.requests().at(-1)), /late-skill/);
 
-  // nothing changed: no intro
+  // nothing changed: nothing shown
   await tui.type("/reload");
   await tui.submit();
   await tui.waitForText(() => reloads(tui) === 3, 30_000);
   await answered(tui);
-  assert.equal(intros(tui).length, 6, "the two shown, no third");
+  assert.deepEqual(
+    loadedTables(tui).map((item) => item.title),
+    ["commands", "loaded", "changed", "changed"],
+    "the two changes, no third",
+  );
 });

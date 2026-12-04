@@ -38,6 +38,14 @@ the session's entry it came after, with an id of its own (`lane:<session>:<id>`)
 message the subagent writes, which the snapshot gives as `lane`. A client appends them as they come:
 the same order.
 
+What the session loaded is an entry of its own (`harness-inventory`, a custom entry the model never
+gets; `packages/protocol/src/inventory.ts`): the agent appends it when it starts and after a reload,
+when the set (extensions, packages, skills, prompts, themes, MCP servers, context files, settings,
+commands, problems) differs from the last one recorded. Each holds the whole set; `shown` says what
+a client draws of it: `full` (the first one of a session without messages), `baseline` (the first
+one of a session that talked before: nothing), `changes` (`added`, `removed`). It comes to clients
+as any entry (`entry_appended`, the snapshot).
+
 ## Interactions
 
 `harness_interaction_request` opens an interaction for the operator; any client may answer with
