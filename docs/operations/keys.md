@@ -69,6 +69,7 @@ Lists in the field's place: models, sessions, the tree, settings, logins.
 | Tab | Favorites / All (models) |
 | ← → | The row's thinking level (models) |
 | Space | The row into the favorites or out (models) |
+| Ctrl+Space | The row, at its level, the model new sessions start with (models): `◉` marks it; it is a favorite while it is the default |
 
 ## On a Mac
 

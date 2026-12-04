@@ -95,6 +95,20 @@ export class ModelRefs {
     }
   }
 
+  /**
+   * A pattern as the default model keeps it: a family's reference the session follows, or an exact
+   * model it takes as it is (`provider/id[:level]`).
+   */
+  async select(ctx: ExtensionContext, pattern: string): Promise<ModelRefOutcome> {
+    const { base } = splitThinking(pattern);
+    const resolved = resolveModelRef(base, catalog(ctx));
+    if (resolved.ok && !resolved.family) {
+      return this.selectExact(ctx, resolved.model.provider, resolved.model.id, splitThinking(pattern).thinking);
+    } else {
+      return this.apply(ctx, pattern); // a family's reference (or one that names nothing: its message)
+    }
+  }
+
   /** An exact model chosen with its thinking level: the session follows no reference. */
   async selectExact(ctx: ExtensionContext, provider: string, id: string, thinking: ThinkingSuffix | undefined): Promise<ModelRefOutcome> {
     const model = ctx.modelRegistry.find(provider, id);

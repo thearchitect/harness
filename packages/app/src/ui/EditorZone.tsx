@@ -55,6 +55,7 @@ function PickerBlock({
   onScope,
   onThinking,
   onFavorite,
+  onDefault,
 }: {
   picker: Picker;
   /** The picker as the workbench has it now: keys act on it, not on the frame last drawn (a redraw comes once a frame). */
@@ -63,6 +64,7 @@ function PickerBlock({
   onScope: () => void;
   onThinking: (value: string, delta: 1 | -1) => void;
   onFavorite: (value: string) => void;
+  onDefault: (value: string) => void;
 }) {
   const theme = useTheme();
   const [filter, setFilter] = useState("");
@@ -102,6 +104,14 @@ function PickerBlock({
         onThinking(rows[at].value, key === "ArrowLeft" ? -1 : 1);
       } else {
         // no row to change
+      }
+    } else if (models !== undefined && key === " " && ((event.nativeEvent as { ctrlKey?: boolean }).ctrlKey === true || (event.nativeEvent as { altKey?: boolean }).altKey === true)) {
+      // a model list's Ctrl+Space (Alt+Space): the selected row, at its level, the model new sessions start with
+      event.preventDefault();
+      if (rows[at] !== undefined) {
+        onDefault(rows[at].value);
+      } else {
+        // no row to make the default
       }
     } else if (models !== undefined && key === " ") {
       // a model list's Space: the selected row's star
@@ -150,6 +160,7 @@ function PickerBlock({
         style={[fontOf(theme.chrome), { color: theme.colors.text, borderBottomWidth: 1, borderColor: theme.colors.borderMuted, padding: 2 }]}
       />
       <View accessibilityRole="list" style={{ maxHeight: 320, overflow: "scroll" as never }}>
+        {models !== undefined && picker.items.length === 0 ? <T color="dim">No favorites: space stars a model</T> : null}
         {items.slice(0, 200).map((item, itemIndex) => (
           <ListRow key={item.value} label={item.label} selected={itemIndex === index} onPress={() => void picker.choose(item.value)}>
             {models !== undefined ? <Star row={models.row(item.value)} onPress={thenFilter(() => onFavorite(item.value))} locked={models.locked} /> : null}
@@ -170,7 +181,10 @@ function PickerBlock({
   );
 }
 
-/** A model row's star: ★ a favorite, ☆ not; a press (or Space on the row) toggles it; brighter under the pointer. */
+/**
+ * A model row's mark: ◉ the model new sessions start with (Ctrl+Space on the row), ★ a favorite, ☆
+ * not; a press (or Space on the row) toggles the star; brighter under the pointer.
+ */
 function Star({ row, onPress, locked }: { row: ModelRow | undefined; onPress: () => void; locked: string | undefined }) {
   const [hover, setHover] = useState(false);
   if (row === undefined) {
@@ -179,14 +193,14 @@ function Star({ row, onPress, locked }: { row: ModelRow | undefined; onPress: ()
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={locked ?? (row.favorite ? "remove from favorites" : "add to favorites")}
-        disabled={locked !== undefined}
+        accessibilityLabel={locked ?? (row.default ? "the default model" : row.favorite ? "remove from favorites" : "add to favorites")}
+        disabled={locked !== undefined || row.default}
         onPress={onPress}
         onHoverIn={() => setHover(true)}
         onHoverOut={() => setHover(false)}
         style={{ width: 18 }}
       >
-        <T color={hover && locked === undefined ? "accent" : row.favorite ? "warning" : "dim"}>{row.favorite ? "★" : "☆"}</T>
+        <T color={row.default || (hover && locked === undefined) ? "accent" : row.favorite ? "warning" : "dim"}>{row.default ? "◉" : row.favorite ? "★" : "☆"}</T>
       </Pressable>
     );
   }
@@ -311,6 +325,7 @@ export function EditorZoneView(props: {
   onPickerScope: () => void;
   onPickerThinking: (value: string, delta: 1 | -1) => void;
   onPickerFavorite: (value: string) => void;
+  onPickerDefault: (value: string) => void;
   /** An extension's component in the editor's place (ComponentView). */
   component: (component: BridgedComponent) => ReactNode;
   device: DeviceActions;
@@ -382,7 +397,7 @@ export function EditorZoneView(props: {
           case "picker":
             return (
               <Dialog title={zone.picker.title}>
-                <PickerBlock key={zone.picker.id} picker={zone.picker} current={props.currentPicker} onClose={props.onClosePicker} onScope={props.onPickerScope} onThinking={props.onPickerThinking} onFavorite={props.onPickerFavorite} />
+                <PickerBlock key={zone.picker.id} picker={zone.picker} current={props.currentPicker} onClose={props.onClosePicker} onScope={props.onPickerScope} onThinking={props.onPickerThinking} onFavorite={props.onPickerFavorite} onDefault={props.onPickerDefault} />
               </Dialog>
             );
           case "hint":

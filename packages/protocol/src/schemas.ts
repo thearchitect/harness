@@ -251,6 +251,11 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
     { choice: Any("ModelChoice: the reference or exact model, with the thinking level a list sets it to") },
     "Keeps the level a model is chosen at in the model lists (the hub's defaults.json, modelLevels), and a favorite's pinned level with it (unless the project's settings set the favorites); the session's own level stays. → ModelListing",
   ),
+  harness_model_default: Request(
+    "harness_model_default",
+    { choice: Any("ModelChoice: the reference or exact model, with the thinking level new sessions start at") },
+    "Makes a model the one new sessions start with (the hub's defaults.json, model: `provider/family[:thinking]` or `provider/id[:thinking]`) and adds it to the favorites (unless the project's settings set them); only this request changes it, but for a home's first choice of a model. → ModelListing",
+  ),
 };
 
 /* ----- hub → client ----- */

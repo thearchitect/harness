@@ -600,6 +600,7 @@ export function Shell(props: {
             onPickerScope={() => workbench.nextPickerScope()}
             onPickerThinking={(value, delta) => workbench.pickerThinking(value, delta)}
             onPickerFavorite={(value) => void workbench.pickerFavorite(value)}
+            onPickerDefault={(value) => void workbench.pickerDefault(value)}
             component={(component) => <ComponentView component={component} workbench={workbench} rows={20} />}
             device={props.device}
           />

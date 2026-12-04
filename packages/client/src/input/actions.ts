@@ -62,6 +62,7 @@ export const LIST_KEYS: { keys: string[]; description: string }[] = [
   { keys: ["tab"], description: "Favorites / All (models)" },
   { keys: ["left", "right"], description: "Thinking level (models)" },
   { keys: ["space"], description: "Favorite (models)" },
+  { keys: ["ctrl+space"], description: "The model new sessions start with (models)" },
 ];
 
 export type GlobalActionId = keyof typeof GLOBAL_ACTIONS;

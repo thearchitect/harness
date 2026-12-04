@@ -894,6 +894,7 @@ export class App {
               cancel: () => this.workbench.closePicker(),
               thinking: (value, delta) => this.workbench.pickerThinking(value, delta),
               favorite: (value) => void this.workbench.pickerFavorite(value),
+              makeDefault: (value) => void this.workbench.pickerDefault(value),
             }),
             () => title,
           );

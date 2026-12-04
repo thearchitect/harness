@@ -1,9 +1,9 @@
-// The user's favorite models (pi's `enabledModels`, the models Ctrl+P cycles) as harness reads and
-// writes them. A pattern is a reference (`anthropic/opus:high`, resolved by harness's own rules, so
-// it names the newest model of its family as everywhere else), an exact model, or pi's glob or bare
-// id (resolved by pi). The level a pattern pins is the favorite's. Harness reads them afresh each
-// time (another agent may have changed them), hands them to the session as its scoped models, and
-// cycles through them itself, so a reference stays what the session follows.
+// The user's favorite models (pi's `enabledModels`) as harness reads and writes them, and the model
+// new sessions start with (the hub's default, always among the favorites the user's settings keep).
+// A pattern is a reference (`anthropic/opus:high`, resolved by harness's own rules, so it names the
+// newest model of its family as everywhere else), an exact model, or pi's glob or bare id (resolved
+// by pi). The level a pattern pins is the favorite's. Harness reads them afresh each time (another
+// agent may have changed them) and hands them to the session as its scoped models.
 
 import { getSupportedThinkingLevels, type Api, type Model } from "@earendil-works/pi-ai";
 import { resolveModelScopeWithDiagnostics, type AgentSession } from "@earendil-works/pi-coding-agent";
@@ -62,11 +62,14 @@ export async function modelListing(session: AgentSession, controller: HarnessCon
   const favorites = await resolveFavorites(session);
   applyFavorites(session, favorites);
   const why = locked(session);
+  const pattern = controller.defaultModel();
+  const defaultModel = pattern !== undefined ? splitThinking(pattern) : undefined;
   return {
     models: (session.modelRuntime.getAvailableSnapshot() as Model<Api>[]).map((model) => ({ provider: model.provider, id: model.id, name: model.name, thinkingLevels: getSupportedThinkingLevels(model) })),
     favorites: favorites.map(({ model: _model, ...favorite }) => favorite),
     ...(why !== undefined ? { favoritesLocked: why } : {}),
     levels: controller.modelLevels(),
+    ...(defaultModel !== undefined ? { default: { model: defaultModel.base, ...(defaultModel.thinking !== undefined ? { thinking: defaultModel.thinking } : {}) } } : {}),
   };
 }
 
@@ -90,17 +93,42 @@ async function writeFavorites(session: AgentSession, change: (patterns: string[]
   await session.settingsManager.flush();
 }
 
-/** A model into the favorites (with the level chosen with it, pinned) or out of them. */
+/** Whether a model (as `modelOf` names it) is the default of new sessions. */
+function isDefault(controller: HarnessController, model: string): boolean {
+  const pattern = controller.defaultModel();
+  return pattern !== undefined && splitThinking(pattern).base === model;
+}
+
+/** A model into the favorites (with the level chosen with it, pinned) or out of them; the default model stays in. */
 export async function setFavorite(session: AgentSession, controller: HarnessController, choice: ModelChoice, on: boolean): Promise<ModelListing> {
   const why = locked(session);
+  const model = modelOf(choice);
   if (why !== undefined) {
     throw new Error(why);
+  } else if (!on && isDefault(controller, model)) {
+    return modelListing(session, controller); // the default model is a favorite while it is the default
   } else {
-    const model = modelOf(choice);
     const pattern = joinThinking(model, choice.thinking);
     await writeFavorites(session, (patterns, at) => (!on ? patterns.filter((_, index) => index !== at) : at >= 0 ? patterns.map((candidate, index) => (index === at ? pattern : candidate)) : [...patterns, pattern]), model);
     return modelListing(session, controller);
   }
+}
+
+/**
+ * The model new sessions start with, by the operator's choice (Ctrl+Space in a model list), with the
+ * level chosen with it; it joins the favorites unless the project's settings keep them.
+ */
+export async function setDefaultModel(session: AgentSession, controller: HarnessController, choice: ModelChoice): Promise<ModelListing> {
+  const model = modelOf(choice);
+  const pattern = joinThinking(model, choice.thinking);
+  controller.setDefaultModel(pattern);
+  const favorite = (await resolveFavorites(session)).some((candidate) => (candidate.ref ?? `${candidate.provider}/${candidate.id}`) === model);
+  if (!favorite && locked(session) === undefined) {
+    await writeFavorites(session, (patterns) => [...patterns, pattern], model);
+  } else {
+    // a favorite already, or the favorites are the project's
+  }
+  return modelListing(session, controller);
 }
 
 /**
@@ -124,28 +152,3 @@ export async function setModelLevel(session: AgentSession, controller: HarnessCo
   }
 }
 
-/**
- * Ctrl+P: the next favorite (or the previous), from the one the session follows or uses now; a
- * reference is selected as one the session follows. Without favorites, pi cycles every model.
- */
-export async function cycleFavorites(session: AgentSession, controller: HarnessController, direction: "forward" | "backward"): Promise<unknown> {
-  const favorites = await resolveFavorites(session);
-  applyFavorites(session, favorites);
-  if (favorites.length === 0) {
-    return session.cycleModel(direction);
-  } else {
-    const followed = controller.state().model?.ref;
-    const base = followed !== undefined ? splitThinking(followed).base : undefined;
-    const current = session.model;
-    const at = [
-      favorites.findIndex((favorite) => base !== undefined && favorite.ref === base),
-      favorites.findIndex((favorite) => base === undefined && favorite.ref === undefined && favorite.provider === current?.provider && favorite.id === current?.id),
-      favorites.findIndex((favorite) => favorite.provider === current?.provider && favorite.id === current?.id),
-    ].find((index) => index >= 0);
-    const step = direction === "forward" ? 1 : -1;
-    const index = at === undefined ? (direction === "forward" ? 0 : favorites.length - 1) : (at + step + favorites.length) % favorites.length;
-    const next = favorites[index] as Resolved;
-    await controller.selectModel(next.ref !== undefined ? { ref: next.ref, ...(next.thinking !== undefined ? { thinking: next.thinking } : {}) } : { provider: next.provider, id: next.id, ...(next.thinking !== undefined ? { thinking: next.thinking } : {}) });
-    return { model: session.model, thinkingLevel: session.thinkingLevel, isScoped: true };
-  }
-}

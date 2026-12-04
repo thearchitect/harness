@@ -105,9 +105,11 @@ key is refused).
 
 ## Defaults of new sessions
 
-`~/.harness/hub/defaults.json` keeps the last choice of the simple mode, madness and the model
-reference with its thinking level (written under `defaults.json.lock`: every agent of the user may
-write it); a new session starts with them and records its own values in its entries. It also keeps the thinking level each
+`~/.harness/hub/defaults.json` keeps the last choice of the simple mode and madness, and the default
+model with its thinking level (`model`: a family's reference or an exact model; only Ctrl+Space in a
+model list changes it, and a home without one takes the first model chosen) (written under
+`defaults.json.lock`: every agent of the user may write it); a new session starts with them and
+records its own values in its entries. It also keeps the thinking level each
 model was last set to in a model list (`modelLevels`, by `provider/family` or `provider/id`): ←/→
 on a row keep it at once, a favorite's pinned level with it, and the lists open each model at it;
 the session's own level (Shift+Tab) stays the session's.

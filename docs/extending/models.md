@@ -21,13 +21,16 @@ time it is used, and an exact choice ends following it alike everywhere:
   the session moves to the new one and the transcript says so (`opus: claude-opus-5-5 →
   claude-opus-5-6`). A change of the thinking level (Shift+Tab) goes into the reference
   (`anthropic/opus:high`), so the session opens again with it;
-- **new sessions:** `model` in `~/.harness/hub/defaults.json`, the last reference chosen, with its level;
+- **new sessions:** `model` in `~/.harness/hub/defaults.json`, the default: a family's reference
+  (followed) or an exact model, with its level. Only the operator changes it (Ctrl+Space in a model
+  list); a home without one takes the first model chosen. Choosing a session's model, Shift+Tab
+  and the lists' levels leave it;
 - **the model lists** (Ctrl+L, the panel's models): each model opens at the level a list last set it
   to (`modelLevels` in `defaults.json`, kept at once by ←/→), else a favorite at its pinned level,
   else at the current one; ←/→ on a favorite pin its new level too;
 - **favorites** (pi's `enabledModels`): a reference is written as such (`anthropic/opus:high`) and
-  resolved by these rules, not pi's fuzzy match; Ctrl+P cycles through the favorites with the
-  session following a reference where the favorite is one;
+  resolved by these rules, not pi's fuzzy match. There is no next model (pi's Ctrl+P): the list
+  chooses;
 - **a subagent:** the `model` its task names, else its agent's
   ([subagents.md](subagents.md#the-models-tools)), taken at each of its tasks;
 - **magic-context's historian and dreamer:** their file holds exact models only (its own format,
@@ -37,8 +40,10 @@ time it is used, and an exact choice ends following it alike everywhere:
 ## The model list
 
 Ctrl+L (`/model`), and the panel's model rows (the historian's, the dreamer's),
-open one list in both clients: Favorites and All (Tab), the catalog's references first in All
-(`anthropic/opus → claude-opus-5-5`). Every row has a star and a thinking level:
+open one list in both clients: Favorites and All (Tab; Favorites empty until a model is starred),
+the default first among the favorites, the catalog's references first in All (`anthropic/opus →
+claude-opus-5-5`). Every row has a mark (`◉` the default, `★` a favorite, `☆` not) and a thinking
+level:
 
 - **←/→** change the selected row's level, within the levels its model has (pi-ai's
   `getSupportedThinkingLevels`; `—` for a model without levels). A favorite starts at its pinned
@@ -47,12 +52,16 @@ open one list in both clients: Favorites and All (Tab), the catalog's references
 - **Space** (or a click on the star) adds the row to the favorites with its level pinned, or takes
   it out; a row taken out of Favorites keeps its place until the list changes. pi's glob patterns
   are written out as the models they name when the favorites change, as pi's `/scoped-models`
-  saves them. Favorites the project's settings set are the project's: no Space.
+  saves them. Favorites the project's settings set are the project's: no Space. The default stays
+  a favorite: Space leaves it.
+- **Ctrl+Space** (Alt+Space) makes the row, at its level, the default of new sessions, and a
+  favorite (unless the project's settings set them).
 - **A click** on `‹` or `›` steps the level; on the row, chooses it.
 - In this list ←/→ and Space never reach the filter (a model's id has no spaces); typing still filters.
 
-Deviations from pi: harness resolves `enabledModels` and cycles them itself (pi's fuzzy match would
-name another model of a family than the reference does).
+Deviations from pi: harness resolves `enabledModels` itself (pi's fuzzy match would name another
+model of a family than the reference does); new sessions start with harness's default
+(`defaults.json`), not pi's last model; there is no cycling through models.
 
 ## Claude Code
 

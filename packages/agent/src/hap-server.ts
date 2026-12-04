@@ -25,7 +25,7 @@ import { logSessionEvent } from "./agent-log.ts";
 import { inventory } from "./inventory.ts";
 import { INVENTORY_ENTRY, nextInventoryEntry, type InventoryEntryData } from "#protocol/inventory.ts";
 import { ResourceWatch } from "./resource-watch.ts";
-import { cycleFavorites, modelListing, setFavorite, setModelLevel } from "./favorites.ts";
+import { modelListing, setDefaultModel, setFavorite, setModelLevel } from "./favorites.ts";
 
 type Output = (record: object) => void;
 
@@ -418,6 +418,8 @@ export class HapServer {
         return setFavorite(this.session, this.controller, request.choice, request.on);
       case "harness_model_level":
         return setModelLevel(this.session, this.controller, request.choice);
+      case "harness_model_default":
+        return setDefaultModel(this.session, this.controller, request.choice);
       case "harness_complete":
         return { items: await complete(this.session.sessionManager.getCwd(), request.prefix) };
       case "harness_component_input":
@@ -529,11 +531,8 @@ export class HapServer {
           return ok(model);
         }
       }
-      case "cycle_model": {
-        const result = await cycleFavorites(session, this.controller, "forward");
-        this.emit({ type: "harness_session", session: this.view() });
-        return ok(result ?? null);
-      }
+      case "cycle_model":
+        return fail("no next model in harness: the model list (Ctrl+L) chooses");
       case "get_available_models":
         // with harness's: each model's thinking levels, the user's favorites as harness resolves them (favorites.ts)
         return ok(await modelListing(session, this.controller));

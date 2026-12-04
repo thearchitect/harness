@@ -68,16 +68,21 @@ export function filterPickerItems(items: readonly PickerItem[], filter: string):
   return items.filter((item) => words.every((word) => `${item.label} ${item.description ?? ""}`.toLowerCase().includes(word)));
 }
 
-/** A row of a model list while it is open: whether it is a favorite, its thinking levels, the one chosen (none: it has none). */
-export type ModelRow = { favorite: boolean; levels: string[]; level: string | undefined };
+/**
+ * A row of a model list while it is open: whether it is a favorite, whether new sessions start with
+ * it (the default: a favorite too), its thinking levels, the one chosen (none: it has none).
+ */
+export type ModelRow = { favorite: boolean; default: boolean; levels: string[]; level: string | undefined };
 
-/** What a model list adds to its picker: the rows' state, a level step, a star's toggle. */
+/** What a model list adds to its picker: the rows' state, a level step, a star's toggle, the default. */
 export type ModelRows = {
   row(value: string): ModelRow | undefined;
   /** The row's next (1) or previous (-1) level, stopping at its ends: at once in the list, kept when the promise settles. */
   step(value: string, delta: 1 | -1): Promise<void>;
-  /** The row into the favorites (its level pinned) or out of them. */
+  /** The row into the favorites (its level pinned) or out of them; the default stays in. */
   toggle(value: string): Promise<void>;
+  /** The row, at its level, the model new sessions start with (Ctrl+Space). */
+  makeDefault(value: string): Promise<void>;
   /** Why the favorites cannot change (they are the project's). */
   locked?: string;
 };
@@ -1454,7 +1459,7 @@ export class Workbench {
     if (picker?.scopes !== undefined && picker.scopes.length > 1) {
       // the lists as they are now: favorites starred meanwhile are there, unstarred ones gone
       const scopes = picker.rescope?.() ?? picker.scopes;
-      const scope = Math.min(scopes.length - 1, ((picker.scope ?? 0) + 1) % picker.scopes.length);
+      const scope = ((picker.scope ?? 0) + 1) % scopes.length;
       this.picker = { ...picker, scopes, scope, items: scopes[scope]?.items ?? [] };
       this.client.changed();
     } else {
@@ -1483,6 +1488,21 @@ export class Workbench {
         await models.toggle(value);
       } catch (error) {
         this.notify("error", `favorites: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      this.client.changed();
+    } else {
+      // not a model list
+    }
+  }
+
+  /** Ctrl+Space on a model list's row: the model, at its level, new sessions start with. */
+  async pickerDefault(value: string): Promise<void> {
+    const models = this.picker?.models;
+    if (models !== undefined) {
+      try {
+        await models.makeDefault(value);
+      } catch (error) {
+        this.notify("error", `the default model: ${error instanceof Error ? error.message : String(error)}`);
       }
       this.client.changed();
     } else {
@@ -2174,15 +2194,22 @@ export class Workbench {
         if (!rows.has(value)) {
           const known = levels.get(model) ?? [];
           const kept = listing.levels[value.startsWith("ref:") ? value.slice("ref:".length) : value];
-          rows.set(value, { favorite: false, levels: known, level: clampLevel(known, kept ?? pinned ?? options.current) });
+          rows.set(value, { favorite: false, default: false, levels: known, level: clampLevel(known, kept ?? pinned ?? options.current) });
         } else {
           // the same row in the other list
         }
       };
+      // the default's row: a family's reference or an exact model, as the listing names it
+      const defaultValue = (): string | undefined => {
+        const model = listing.default?.model;
+        return model === undefined ? undefined : rows.has(`ref:${model}`) ? `ref:${model}` : model;
+      };
       const mark = (): void => {
         const starred = new Set(listing.favorites.map(valueOf));
+        const chosen = defaultValue();
         for (const [value, row] of rows) {
           row.favorite = starred.has(value);
+          row.default = value === chosen;
         }
       };
       for (const favorite of listing.favorites) {
@@ -2202,14 +2229,21 @@ export class Workbench {
         ...families.map(({ ref, model }) => familyItem(ref, model.id)),
         ...listing.models.map((model) => ({ value: `${model.provider}/${model.id}`, label: `${model.provider}/${model.id}`, ...(model.name !== undefined ? { description: model.name } : {}) })),
       ];
-      // the favorites as they are when the list opens or comes back: a star taken off keeps its row till then
+      // the favorites as they are when the list opens or comes back (a star taken off keeps its row
+      // till then), the default first; both lists always, the favorites' empty until one is starred
       const scopes = (): { title: string; items: PickerItem[] }[] => {
         const names = new Map(listing.models.map((model) => [`${model.provider}/${model.id}`, model.name]));
         const favorites = listing.favorites.map((favorite): PickerItem => {
           const name = names.get(`${favorite.provider}/${favorite.id}`);
           return favorite.ref !== undefined ? familyItem(favorite.ref, favorite.id) : { value: valueOf(favorite), label: `${favorite.provider}/${favorite.id}`, ...(name !== undefined ? { description: name } : {}) };
         });
-        return favorites.length > 0 ? [{ title: "Favorites", items: favorites }, { title: "All", items: all }] : [{ title: "All", items: all }];
+        const chosen = defaultValue();
+        const first = favorites.find((item) => item.value === chosen) ?? all.find((item) => item.value === chosen);
+        const ordered = first !== undefined ? [first, ...favorites.filter((item) => item.value !== chosen)] : favorites;
+        return [
+          { title: "Favorites", items: ordered },
+          { title: "All", items: all },
+        ];
       };
       const choiceOf = (value: string, row: ModelRow): ModelChoice => {
         const thinking = row.level !== undefined ? { thinking: row.level } : {};
@@ -2244,8 +2278,19 @@ export class Workbench {
             throw new Error(listing.favoritesLocked);
           } else if (row === undefined) {
             return; // not a row of a model
+          } else if (row.default) {
+            return; // the default is a favorite while it is the default
           } else {
             listing = await api.call<ModelListing>(agentId, { type: "harness_favorite", choice: choiceOf(value, row), on: !row.favorite });
+            mark();
+          }
+        },
+        makeDefault: async (value) => {
+          const row = rows.get(value);
+          if (row === undefined) {
+            return; // not a row of a model
+          } else {
+            listing = await api.call<ModelListing>(agentId, { type: "harness_model_default", choice: choiceOf(value, row) });
             mark();
           }
         },

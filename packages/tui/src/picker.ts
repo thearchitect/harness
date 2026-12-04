@@ -5,10 +5,11 @@
 // Keys: typing filters, ↑/↓ select, Tab the next scope, Enter chooses (the typed text itself where the
 // picker takes one), Esc cancels. The mouse: a click chooses a row, the wheel scrolls.
 //
-// A model list (picker.models) draws its rows itself: a star (★ a favorite, ☆ not), the model, its
-// name and its thinking level (`‹ medium ›` on the selected row); ←/→ change the selected row's
-// level, Space its star, and they leave the filter (its cursor stays at its end); a click on a star
-// toggles it, on `‹` or `›` steps the level, anywhere else on a row chooses it.
+// A model list (picker.models) draws its rows itself: a mark (◉ the model new sessions start with, ★
+// a favorite, ☆ not), the model, its name and its thinking level (`‹ medium ›` on the selected row);
+// ←/→ change the selected row's level, Space its star, Ctrl+Space (Alt+Space) makes it the default,
+// and they leave the filter (its cursor stays at its end); a click on a star toggles it, on `‹` or
+// `›` steps the level, anywhere else on a row chooses it.
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { Container, getKeybindings, Input, Key, matchesKey, SelectList, Text, truncateToWidth, visibleWidth, type Component, type Focusable, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
@@ -61,7 +62,9 @@ class ModelList implements Component {
 
   render(width: number): string[] {
     const t = this.theme();
-    if (this.shown.length === 0) {
+    if (this.items.length === 0) {
+      return [t.fg("dim", "  No favorites: space stars a model")];
+    } else if (this.shown.length === 0) {
       return [t.fg("warning", "  No matching models")];
     } else {
       const levelWidth = Math.max(1, ...this.items.map((item) => Math.max(0, ...(this.models.row(item.value)?.levels ?? []).map((level) => level.length)))) + 4;
@@ -73,7 +76,7 @@ class ModelList implements Component {
       const lines = this.shown.slice(start, end).map((item, offset) => {
         const selected = start + offset === this.selected;
         const row = this.models.row(item.value);
-        const star = row === undefined ? " " : row.favorite ? t.fg("warning", "★") : t.fg("dim", "☆");
+        const star = row === undefined ? " " : row.default ? t.fg("accent", "◉") : row.favorite ? t.fg("warning", "★") : t.fg("dim", "☆");
         const name = truncateToWidth(item.label, label, "…", true);
         const about = truncateToWidth(item.description ?? "", description, "…", true);
         const level = row === undefined ? "" : row.level === undefined ? "—" : selected ? `‹ ${row.level} ›` : row.level;
@@ -123,9 +126,10 @@ export class PickerView extends Container implements Focusable {
   private readonly list: { kind: "items"; list: SelectList } | { kind: "models"; list: ModelList; models: ModelRows };
   private readonly onThinking: (value: string, delta: 1 | -1) => void;
   private readonly onFavorite: (value: string) => void;
+  private readonly onDefault: (value: string) => void;
   private focusedState = false;
 
-  constructor(picker: Picker, theme: () => Theme, actions: { scope(): void; cancel(): void; thinking(value: string, delta: 1 | -1): void; favorite(value: string): void }) {
+  constructor(picker: Picker, theme: () => Theme, actions: { scope(): void; cancel(): void; thinking(value: string, delta: 1 | -1): void; favorite(value: string): void; makeDefault(value: string): void }) {
     super();
     this.picker = picker;
     this.theme = theme;
@@ -133,6 +137,7 @@ export class PickerView extends Container implements Focusable {
     this.onCancel = actions.cancel;
     this.onThinking = actions.thinking;
     this.onFavorite = actions.favorite;
+    this.onDefault = actions.makeDefault;
     const t = theme();
     if (picker.models !== undefined) {
       const list = new ModelList(picker.items, picker.models, theme, picker.initial, { choose: (value) => void picker.choose(value), thinking: actions.thinking, favorite: actions.favorite });
@@ -184,6 +189,13 @@ export class PickerView extends Container implements Focusable {
         this.onThinking(selected.value, matchesKey(data, Key.left) ? -1 : 1);
       } else {
         // no row to change
+      }
+    } else if (models !== undefined && (matchesKey(data, "ctrl+space") || matchesKey(data, "alt+space"))) {
+      // a model list's Ctrl+Space: the selected row, at its level, the model new sessions start with
+      if (selected !== undefined) {
+        this.onDefault(selected.value);
+      } else {
+        // no row to make the default
       }
     } else if (models !== undefined && matchesKey(data, Key.space)) {
       // a model list's Space: the selected row's star (a model's id has no spaces to filter by)

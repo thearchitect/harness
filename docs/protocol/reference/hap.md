@@ -251,6 +251,16 @@ Keeps the level a model is chosen at in the model lists (the hub's defaults.json
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `choice` | any | yes | ModelChoice: the reference or exact model, with the thinking level a list sets it to |
 
+### `harness_model_default`
+
+Makes a model the one new sessions start with (the hub's defaults.json, model: `provider/family[:thinking]` or `provider/id[:thinking]`) and adds it to the favorites (unless the project's settings set them); only this request changes it, but for a home's first choice of a model. → ModelListing
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `type` | `"harness_model_default"` | yes |  |
+| `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `choice` | any | yes | ModelChoice: the reference or exact model, with the thinking level new sessions start at |
+
 ## Events
 
 ### `harness_hello`

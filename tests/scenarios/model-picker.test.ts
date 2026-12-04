@@ -1,9 +1,12 @@
-// The model list (Ctrl+L), alike in the TUI and the web app: every row has its thinking level (←/→
-// on the selected row, `‹ level ›`; a model without levels shows —) and its star (Space, or a
-// click on it, adds the model to the favorites with the level shown pinned, or takes it out); ←/→
-// and Space leave the filter; Enter chooses the model with its level. Every change is kept at once:
-// a model's level for every list (a favorite's pin with it), the star; the session's own level
-// (Shift+Tab) is the session's alone.
+// The model list (Ctrl+L), alike in the TUI and the web app: two lists, Favorites and All, Tab from
+// one to the other (the favorites' empty until a model is starred); every row has its thinking level
+// (←/→ on the selected row, `‹ level ›`; a model without levels shows —) and its mark (Space, or a
+// click on it, adds the model to the favorites with the level shown pinned, or takes it out;
+// Ctrl+Space makes it, at its level, the model new sessions start with: ◉, first among the
+// favorites, not taken out by Space); ←/→ and Space leave the filter; Enter chooses the model with
+// its level for the session alone (a home's first choice is the default too). Every change is kept
+// at once: a model's level for every list (a favorite's pin with it), the star, the default; the
+// session's own level (Shift+Tab) is the session's alone.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -64,6 +67,12 @@ export const scenario = defineScenario({
 
         await tui.act("model.select");
         await tui.waitForText((screen) => screen.includes("←→ thinking") && screen.includes("space favorite"));
+        // no favorites yet: All first; Tab to the empty Favorites and back
+        assert.equal(tui.workbench.picker?.scope, 1);
+        await tui.press("\t");
+        await tui.waitForText((screen) => screen.includes("No favorites: space stars a model"));
+        await tui.press("\t");
+        await tui.waitForText((screen) => !screen.includes("No favorites") && screen.includes("scenario/probe-1"));
         for (const key of "probe-1") {
           await tui.press(key);
         }
@@ -81,8 +90,19 @@ export const scenario = defineScenario({
         await tui.waitForText((screen) => screen.includes("★"));
         const settings = join(stand.layout.agent, "settings.json");
         assert.deepEqual(readJson(settings).enabledModels, [`scenario/probe-1:${level}`]);
+        // the starred model is in the favorites at once: Tab there
+        await tui.press("\t");
+        await tui.waitForText((screen) => screen.includes("★ scenario/probe-1") && tui.workbench.picker?.scope === 0);
+        await tui.press("\x1b");
+        // chosen from the favorites (the session's model is none: the list opens on All): at its pinned level
+        await tui.act("model.select");
+        await tui.waitForText(() => tui.workbench.picker?.scope === 1);
+        await tui.press("\t");
+        await tui.waitForText((screen) => screen.includes("→ ★ scenario/probe-1"));
         await tui.press("\r");
         await until(model, () => model.session?.model?.id === "probe-1" && model.session.thinkingLevel === level);
+        // a home's first choice: the default from now on
+        assert.equal(readJson(join(stand.layout.hub, "defaults.json")).model, `scenario/probe-1:${level}`);
         memo.level = level;
 
         // a model without levels: —, and ←→ leave it so
@@ -124,7 +144,7 @@ export const scenario = defineScenario({
           } else {
             // the favorite alone
           }
-          await tui.waitForText((screen) => screen.includes(`→ ${all ? "☆" : "★"} scenario/${filter}`));
+          await tui.waitForText((screen) => screen.includes(`→ ${all ? "☆" : "◉"} scenario/${filter}`));
         };
 
         // a model that is no favorite: its level, set and left, comes back
@@ -155,6 +175,40 @@ export const scenario = defineScenario({
         await open("probe-1", false);
         await tui.press("\r");
         await until(model, () => model.session?.thinkingLevel === memo.level);
+        assert.equal(readJson(defaults).model, `scenario/probe-1:${String(memo.level)}`, "choosing, Shift+Tab and levels leave the default");
+      },
+    },
+    {
+      name: "TUI: Ctrl+Space makes the row, at its level, the model new sessions start with: ◉, among the favorites, Space leaves it there",
+      async run({ stand, clients: { raw, tui }, memo }) {
+        const model = memo.model as AgentModel;
+        const defaults = join(stand.layout.hub, "defaults.json");
+        const settings = join(stand.layout.agent, "settings.json");
+        await tui.act("model.select");
+        await tui.waitForText((screen) => screen.includes("Favorites"));
+        await tui.press("\t");
+        for (const key of "probe-2") {
+          await tui.press(key);
+        }
+        await tui.waitForText((screen) => screen.includes("→ ☆ scenario/probe → probe-2"));
+        await tui.press("\x1b[B"); // the exact model
+        await tui.waitForText((screen) => screen.includes("→ ☆ scenario/probe-2"));
+        const level = tui.workbench.picker?.models?.row("scenario/probe-2")?.level;
+        await tui.press("\x00"); // Ctrl+Space
+        await tui.waitForText((screen) => screen.includes("→ ◉ scenario/probe-2") && readJson(defaults).model === `scenario/probe-2:${String(level)}`);
+        const enabled = (): unknown => readJson(settings).enabledModels;
+        assert.ok((enabled() as string[]).includes(`scenario/probe-2:${String(level)}`), "among the favorites");
+        await tui.press(" "); // Space on the default: it stays a favorite
+        await tui.settle();
+        assert.ok((enabled() as string[]).includes(`scenario/probe-2:${String(level)}`));
+        assert.equal(tui.workbench.picker?.models?.row("scenario/probe-1")?.default, false, "one default");
+        await tui.press("\x1b");
+        assert.equal(model.session?.model?.id, "probe-1", "the session keeps its model");
+
+        // a new session starts with it
+        const { agent } = await raw.api.request("agent_start", { cwd: stand.project });
+        const fresh = await raw.client.follow(raw.hub, agent.id);
+        await until(fresh, () => fresh.session?.model?.id === "probe-2" && fresh.session.thinkingLevel === level);
       },
     },
     {
@@ -165,7 +219,8 @@ export const scenario = defineScenario({
         await web.waitForText((text) => text.includes("ready"));
         await web.key("ctrl+l");
         await web.waitForText((text) => text.includes("←→ thinking") && text.includes("space favorite") && text.includes("Favorites"));
-        // the favorite starts at its pinned level
+        // the favorite starts at its pinned level; the default first, marked
+        await web.page.getByRole("button", { name: "the default model" }).first().waitFor();
         await web.page.getByRole("button", { name: "remove from favorites" }).first().waitFor();
         assert.ok((await web.text()).includes(String(memo.level)));
         // keys act on the list as the workbench has it, not on the frame last drawn: here no frame

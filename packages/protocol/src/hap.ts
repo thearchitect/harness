@@ -45,6 +45,8 @@ export type HapRequest =
   | { type: "harness_favorite"; id: string; choice: ModelChoice; on: boolean }
   /** The level a model is chosen at in the model lists (a favorite's pinned level too) → ModelListing. */
   | { type: "harness_model_level"; id: string; choice: ModelChoice }
+  /** The model new sessions start with, by the operator's choice; it joins the favorites → ModelListing. */
+  | { type: "harness_model_default"; id: string; choice: ModelChoice }
   /** Providers one can log in to on the agent's machine → { providers: LoginProvider[] }. */
   | { type: "harness_login_providers"; id: string }
   /** Logs in on the agent's machine; its steps are interactions; answers when done → {}. */
@@ -92,7 +94,11 @@ export type Favorite = { pattern: string; ref?: string; provider: string; id: st
  * The models a list offers: every available one, the favorites, why they cannot change (the project's),
  * and the level each model was last set to in a list (by reference `provider/family` or `provider/id`).
  */
-export type ModelListing = { models: ListedModel[]; favorites: Favorite[]; favoritesLocked?: string; levels: Record<string, string> };
+/**
+ * The models a list offers. `default`: the model new sessions start with, as `provider/family` or
+ * `provider/id` (favorites and levels name models so), with the level kept with it.
+ */
+export type ModelListing = { models: ListedModel[]; favorites: Favorite[]; favoritesLocked?: string; levels: Record<string, string>; default?: { model: string; thinking?: string } };
 
 /** What a session loaded (its resources, each with where it came from), its commands, what failed to load. */
 export type Inventory = {
@@ -125,6 +131,7 @@ export const HAP_REQUEST_TYPES: readonly HapRequestType[] = [
   "harness_model_select",
   "harness_favorite",
   "harness_model_level",
+  "harness_model_default",
   "harness_login_providers",
   "harness_login",
   "harness_logout",

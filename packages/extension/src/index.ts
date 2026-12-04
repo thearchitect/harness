@@ -60,8 +60,15 @@ export type HarnessController = {
   set(change: { variant?: Variant; madness?: boolean }): void;
   /** Selects the model a reference (plan 6.2) names now; the session follows the reference. */
   setModelRef(ref: string): Promise<{ resolved: string }>;
-  /** The session's model chosen in a list: a reference it follows, or an exact model, with its thinking level. */
+  /**
+   * The session's model chosen in a list: a reference it follows, or an exact model, with its
+   * thinking level; a home without a default model takes it as the default.
+   */
   selectModel(choice: ModelChoice): Promise<{ resolved: string }>;
+  /** The model new sessions start with (`provider/family[:level]` or `provider/id[:level]`), none before the first choice. */
+  defaultModel(): string | undefined;
+  /** The operator made a model the default of new sessions (not a subagent: it never writes the user's defaults). */
+  setDefaultModel(pattern: string): void;
   /** The level each model (`provider/family` or `provider/id`) was last set to in a model list. */
   modelLevels(): Record<string, string>;
   /** A model list set a model's level: kept for the lists of every session (not a subagent's: it never writes the user's defaults). */
@@ -145,9 +152,10 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     }
   }
 
-  function rememberModel(ref: string): void {
+  /** The model of new sessions: changed only when the operator makes one the default (and set by the first choice of a home without one). */
+  function rememberModel(pattern: string): void {
     try {
-      saveDefault(defaultsPath, "model", ref);
+      saveDefault(defaultsPath, "model", pattern);
     } catch (error) {
       live?.ctx?.ui.notify(`harness: model not saved for new sessions: ${error instanceof Error ? error.message : String(error)}`, "error");
     }
@@ -198,11 +206,6 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
         if (!outcome.ok) {
           throw new Error(outcome.message);
         } else {
-          if (launch === undefined) {
-            rememberModel(ref);
-          } else {
-            // a subagent never writes the user's defaults
-          }
           return { resolved: outcome.resolved };
         }
       }
@@ -210,18 +213,38 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
 
     async selectModel(choice) {
       const ctx = live?.ctx;
+      let selected: { resolved: string; pattern: string };
       if (ctx === undefined || modelRefs === undefined) {
         throw new Error("no session yet");
       } else if ("ref" in choice) {
         const { base, thinking } = splitThinking(choice.ref);
-        return controller.setModelRef(joinThinking(base, choice.thinking ?? thinking));
+        const pattern = joinThinking(base, choice.thinking ?? thinking);
+        selected = { ...(await controller.setModelRef(pattern)), pattern };
       } else {
         const outcome = await modelRefs.selectExact(ctx, choice.provider, choice.id, choice.thinking as ThinkingSuffix | undefined);
         if (!outcome.ok) {
           throw new Error(outcome.message);
         } else {
-          return { resolved: outcome.resolved };
+          selected = { resolved: outcome.resolved, pattern: joinThinking(`${choice.provider}/${choice.id}`, choice.thinking) };
         }
+      }
+      if (launch === undefined && controller.defaultModel() === undefined) {
+        rememberModel(selected.pattern); // a home's first choice: the default from now on
+      } else {
+        // the default stays: only the operator changes it
+      }
+      return { resolved: selected.resolved };
+    },
+
+    defaultModel() {
+      return loadDefaults(defaultsPath).defaults.model;
+    },
+
+    setDefaultModel(pattern) {
+      if (launch === undefined) {
+        rememberModel(pattern);
+      } else {
+        throw new Error("a subagent's session keeps no default model: it is the user's");
       }
     },
 
@@ -397,16 +420,17 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       } else {
         // a subagent leaves magic-context's models to its session
       }
-      // the session's model reference resolves again; a new session takes the default reference (a
-      // subagent's model comes with each of its tasks: its agent sets it)
-      const defaultRef = loadDefaults(defaultsPath).defaults.model;
+      // the session's model reference resolves again; a new session takes the default model, a
+      // family's reference or an exact model (a subagent's model comes with each of its tasks: its
+      // agent sets it)
+      const defaultModel = loadDefaults(defaultsPath).defaults.model;
       const fresh = !ctx.sessionManager.getBranch().some((entry) => entry.type === "message");
-      const take = launch === undefined && fresh && defaultRef !== undefined && lastModelRef(ctx) === undefined;
-      if (take && defaultRef !== undefined) {
+      const take = launch === undefined && fresh && defaultModel !== undefined && lastModelRef(ctx) === undefined;
+      if (take && defaultModel !== undefined) {
         // before the session takes its first prompt
-        const outcome = await refs.apply(ctx, defaultRef);
+        const outcome = await refs.select(ctx, defaultModel);
         if (!outcome.ok) {
-          ctx.ui.notify(`default model ${defaultRef}: ${outcome.message}`, "warning");
+          ctx.ui.notify(`default model ${defaultModel}: ${outcome.message}`, "warning");
         } else {
           // selected
         }
@@ -420,13 +444,9 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     });
 
     pi.on("thinking_level_select", (event, ctx) => {
-      // the reference the session follows takes the level (Shift+Tab): it is what resolves again
-      const ref = refs.thinkingSelected(ctx, event.level);
-      if (ref !== undefined && launch === undefined) {
-        rememberModel(ref);
-      } else {
-        // no reference followed, or a subagent's (it never writes the user's defaults)
-      }
+      // the reference the session follows takes the level (Shift+Tab): it is what resolves again;
+      // the default model stays
+      refs.thinkingSelected(ctx, event.level);
     });
 
     pi.on("session_tree", (_event, ctx) => {

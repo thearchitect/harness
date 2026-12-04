@@ -1,13 +1,13 @@
 // Model references (plan 6.2): a family reference selects the newest model of the family and the
 // session follows it; a change of the thinking level (Shift+Tab) goes into the reference, so the
-// session opens again with it; when that model leaves the catalog, opening the session again
-// selects the successor and says so (M2); choosing an exact model drops the reference. Favorites
-// (pi's enabledModels) keep references and pinned levels as written, harness resolves them, Ctrl+P
-// cycles through them with the session still following a reference; pi's globs are written out
-// when the favorites change; the project's favorites are not changed from here.
+// session opens again with it (the default model of new sessions stays); when that model leaves the
+// catalog, opening the session again selects the successor and says so (M2); choosing an exact model
+// drops the reference. Favorites (pi's enabledModels) keep references and pinned levels as written,
+// harness resolves them; there is no next model (the list chooses); pi's globs are written out when
+// the favorites change; the project's favorites are not changed from here.
 
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ModelListing } from "#protocol/hap.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
@@ -46,10 +46,10 @@ export const scenario = defineScenario({
         await until(agent.model, () => agent.model.state.model !== undefined);
         assert.deepEqual(agent.model.state.model, { ref: "scenario/probe:low", resolved: "scenario/probe-10" });
         await until(agent.model, () => agent.model.session?.model?.id === "probe-10" && agent.model.session.thinkingLevel === "low");
-        // Shift+Tab: the reference takes the level, and it is what new sessions start with
+        // Shift+Tab: the reference takes the level; the default model of new sessions stays as it is (none yet)
         await raw.api.call(agent.id, { type: "set_thinking_level", level: "high" });
         await until(agent.model, () => agent.model.state.model?.ref === "scenario/probe:high");
-        assert.equal((JSON.parse(readFileSync(stand.layout.defaults, "utf8")) as { model?: string }).model, "scenario/probe:high");
+        assert.equal(existsSync(stand.layout.defaults) ? (JSON.parse(readFileSync(stand.layout.defaults, "utf8")) as { model?: string }).model : undefined, undefined);
         // pi writes a session file with its first answer
         stand.script([{ text: "noted" }]);
         await raw.api.call(agent.id, { type: "harness_prompt", text: "hello", mode: "plan" });
@@ -87,7 +87,7 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "favorites: references and pinned levels kept as written; Ctrl+P cycles them, a reference still followed; globs written out on a change",
+      name: "favorites: references and pinned levels kept as written; no next model; globs written out on a change",
       async run({ stand, clients: { raw }, memo }) {
         const agent = memo.agent as string;
         const model = memo.model as AgentModel;
@@ -105,13 +105,9 @@ export const scenario = defineScenario({
         );
         assert.ok(listing.models.every((listed) => listed.thinkingLevels.length > 0));
 
-        // the session is on probe-2, which the reference names: the next is probe-1, then the reference again
-        await raw.api.call(agent, { type: "cycle_model" });
-        await until(model, () => model.state.model === undefined && model.session?.model?.id === "probe-1" && model.session.thinkingLevel === "low");
-        await raw.api.call(agent, { type: "cycle_model" });
-        await until(model, () => model.state.model?.ref === "scenario/probe:medium" && model.session?.model?.id === "probe-2" && model.session.thinkingLevel === "medium");
-        await raw.api.call(agent, { type: "cycle_model" });
-        await until(model, () => model.session?.model?.id === "probe-1");
+        // no next model: the list chooses
+        await assert.rejects(raw.api.call(agent, { type: "cycle_model" }), /no next model/);
+        assert.equal(model.session?.model?.id, "probe-2");
 
         // pi's glob, written by hand: listed as the models it names, written out when the favorites change
         writeFileSync(settings, JSON.stringify({ ...(JSON.parse(readFileSync(settings, "utf8")) as object), enabledModels: ["scenario/probe-*:high"] }));
