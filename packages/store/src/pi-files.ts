@@ -7,8 +7,8 @@
 // public API; their copy is kept here all the same.
 
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
+import { dirname, join, resolve } from "node:path";
+import { CONFIG_DIR_NAME, SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { copyAtomic, writeAtomic } from "./atomic.ts";
 
@@ -77,6 +77,11 @@ export class AtomicSettingsStorage {
       }
     }
   }
+}
+
+/** pi's settings (the agent's and the project's) as harness opens them: pi's manager on the atomic storage. */
+export function piSettings(cwd: string, agentDir: string): SettingsManager {
+  return SettingsManager.fromStorage(new AtomicSettingsStorage(resolve(cwd), resolve(agentDir)), { projectTrusted: true });
 }
 
 /** pi's JSON files in its agent directory whose last good copy harness keeps. */

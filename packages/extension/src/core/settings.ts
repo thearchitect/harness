@@ -1,100 +1,38 @@
 /**
- * harness - the defaults of new sessions: the last chosen variant, madness and model reference, and
- * the level each model is chosen at in the model lists, kept in ~/.harness/hub/defaults.json. A
- * session records its own values in session entries (state/); this file only seeds new ones. A key
- * left in the file by an earlier harness is not read and goes at the next write.
+ * harness - the defaults of new sessions: the variant, madness and model they start with, and the
+ * level each model is chosen at in the model lists, kept in ~/.harness/hub/defaults.json (the
+ * `defaults` document: protocol/documents). A session records its own values in session entries
+ * (state/); this file only seeds new ones. Every agent of the user writes it: each change is one
+ * step under its lock, atomically, its last good copy kept (store/document-file.ts).
  */
 
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import type { Variant } from "#protocol/state.ts";
-import { withFileLock } from "#store/lock.ts";
+import type { DocumentProblem, DocumentValue } from "#protocol/documents/document.ts";
+import { DEFAULTS } from "#protocol/documents/kinds.ts";
+import { DocumentFile } from "#store/document-file.ts";
 
 /**
- * `model`: a model reference (plan 6.2) new sessions resolve and select; pi's own default when absent.
- * `modelLevels`: by model (`provider/family` or `provider/id`), the thinking level a model list last set it to.
+ * `model`: the pattern new sessions start with (a family's reference or an exact model); pi's own
+ * default when absent. `modelLevels`: by model (`provider/family` or `provider/id`), the thinking
+ * level a model list last set it to.
  */
-export type Defaults = { variant: Variant; madness: boolean; model?: string; modelLevels?: Record<string, string> };
+export type Defaults = DocumentValue<typeof DEFAULTS>;
 
 /** What a new session starts with when nothing has been chosen yet. */
-export const BUILTIN_DEFAULTS: Defaults = { variant: "advanced", madness: false };
+export const BUILTIN_DEFAULTS: Defaults = DEFAULTS.initial();
 
 export const DEFAULTS_FILE = "defaults.json";
 
-/**
- * The defaults in the file: built-in ones when it does not exist yet, and
- * built-in ones with the problem when it cannot be read or holds wrong values.
- */
-export function loadDefaults(path: string): { defaults: Defaults; problem?: string } {
-  let text: string;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return { defaults: BUILTIN_DEFAULTS };
-    } else {
-      return { defaults: BUILTIN_DEFAULTS, problem: `${path}: ${(error as Error).message}` };
-    }
-  }
-
-  let data: unknown;
-  try {
-    data = JSON.parse(text);
-  } catch (error) {
-    return { defaults: BUILTIN_DEFAULTS, problem: `${path}: ${(error as Error).message}` };
-  }
-
-  if (typeof data !== "object" || data === null || Array.isArray(data)) {
-    return { defaults: BUILTIN_DEFAULTS, problem: `${path}: not a JSON object` };
-  } else {
-    const {
-      variant = BUILTIN_DEFAULTS.variant,
-      madness = BUILTIN_DEFAULTS.madness,
-      model,
-      modelLevels,
-    } = data as Record<string, unknown>;
-    const levels = (value: unknown): value is Record<string, string> =>
-      typeof value === "object" && value !== null && !Array.isArray(value) && Object.entries(value).every(([model, level]) => model.includes("/") && typeof level === "string" && level !== "");
-    if (variant !== "advanced" && variant !== "simple") {
-      return { defaults: BUILTIN_DEFAULTS, problem: `${path}: variant must be "advanced" or "simple"` };
-    } else if (typeof madness !== "boolean") {
-      return { defaults: BUILTIN_DEFAULTS, problem: `${path}: madness must be true or false` };
-    } else if (model !== undefined && (typeof model !== "string" || !model.includes("/"))) {
-      return { defaults: BUILTIN_DEFAULTS, problem: `${path}: model must be a model reference like "anthropic/opus:medium"` };
-    } else if (modelLevels !== undefined && !levels(modelLevels)) {
-      return { defaults: BUILTIN_DEFAULTS, problem: `${path}: modelLevels must map models to thinking levels like { "anthropic/opus": "high" }` };
-    } else {
-      return {
-        defaults: {
-          variant,
-          madness,
-          ...(model !== undefined ? { model } : {}),
-          ...(modelLevels !== undefined ? { modelLevels } : {}),
-        },
-      };
-    }
-  }
+/** The defaults' file; a problem of it is told through `report` (the session's notification). */
+export function defaultsFile(path: string, report: (problem: DocumentProblem) => void): DocumentFile<typeof DEFAULTS.schema> {
+  return new DocumentFile(DEFAULTS, path, { report });
 }
 
-/**
- * Changes one default and keeps the other as the file holds it now (another
- * session may have changed it). The file is replaced atomically: a reader never
- * sees it half-written. Throws when it cannot be written.
- */
-export function saveDefault<K extends keyof Defaults>(path: string, key: K, value: Defaults[K]): void {
-  updateDefaults(path, (current) => ({ ...current, [key]: value }));
+/** Changes one default and keeps the others as the file holds them now (another session may have changed them). */
+export function saveDefault<K extends keyof Defaults>(file: DocumentFile<typeof DEFAULTS.schema>, key: K, value: Defaults[K]): void {
+  file.update((current) => ({ ...current, [key]: value }));
 }
 
 /** The level a model list set a model (`provider/family` or `provider/id`) to, the others as the file holds them now. */
-export function saveModelLevel(path: string, model: string, level: string): void {
-  updateDefaults(path, (current) => ({ ...current, modelLevels: { ...current.modelLevels, [model]: level } }));
-}
-
-/** Every agent of the user writes this file: the read and the write are one step under its lock. */
-function updateDefaults(path: string, change: (current: Defaults) => Defaults): void {
-  withFileLock(`${path}.lock`, () => {
-    const next = change(loadDefaults(path).defaults);
-    const temp = `${path}.${process.pid}.tmp`;
-    writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`, "utf8");
-    renameSync(temp, path);
-  });
+export function saveModelLevel(file: DocumentFile<typeof DEFAULTS.schema>, model: string, level: string): void {
+  file.update((current) => ({ ...current, modelLevels: { ...current.modelLevels, [model]: level } }));
 }

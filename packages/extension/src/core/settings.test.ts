@@ -1,6 +1,6 @@
 /**
- * Tests of the defaults of new sessions (settings.ts): the harness.json
- * contract, its failure modes and the partial update.
+ * Tests of the defaults of new sessions (settings.ts): the `defaults` document, its formats and
+ * its problems, and the partial update.
  *   node --test settings.test.ts
  */
 
@@ -9,15 +9,19 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import { BUILTIN_DEFAULTS, DEFAULTS_FILE, loadDefaults, saveDefault, saveModelLevel } from "./settings.ts";
+import type { DocumentProblem } from "#protocol/documents/document.ts";
+import { BUILTIN_DEFAULTS, DEFAULTS_FILE, defaultsFile, saveDefault, saveModelLevel } from "./settings.ts";
 
 describe("defaults of new sessions", () => {
   let dir: string;
   let path: string;
+  let problems: DocumentProblem[];
+  const file = () => defaultsFile(path, (problem) => problems.push(problem));
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "harness-settings-"));
     path = join(dir, DEFAULTS_FILE);
+    problems = [];
   });
 
   afterEach(() => {
@@ -25,50 +29,50 @@ describe("defaults of new sessions", () => {
   });
 
   test("nothing saved yet: advanced, no madness, no problem", () => {
-    assert.deepEqual(loadDefaults(path), { defaults: { variant: "advanced", madness: false } });
+    assert.deepEqual(file().read(), { variant: "advanced", madness: false });
+    assert.deepEqual(problems, []);
   });
 
-  test("saved values are read back; a missing one takes its built-in default; a key left by an earlier harness is not read", () => {
+  test("the format before versions: a missing value takes its built-in default, a key of an earlier harness goes", () => {
     writeFileSync(path, JSON.stringify({ variant: "simple", madness: true, foreground: false, implementer: "builder" }));
-    assert.deepEqual(loadDefaults(path), { defaults: { variant: "simple", madness: true } });
+    assert.deepEqual(file().read(), { variant: "simple", madness: true });
     writeFileSync(path, JSON.stringify({ variant: "simple" }));
-    assert.deepEqual(loadDefaults(path), { defaults: { variant: "simple", madness: false } });
+    assert.deepEqual(file().read(), { variant: "simple", madness: false });
+    assert.deepEqual(problems, []);
   });
 
   for (const [name, content, problem] of [
-    ["broken JSON", "{ variant", /JSON/],
-    ["not an object", "[]", /not a JSON object/],
-    ["unknown variant", JSON.stringify({ variant: "plan" }), /variant must be/],
-    ["madness not a boolean", JSON.stringify({ madness: "yes" }), /madness must be/],
-    ["modelLevels not models to levels", JSON.stringify({ modelLevels: { opus: "high" } }), /modelLevels must map/],
-    ["modelLevels with an empty level", JSON.stringify({ modelLevels: { "anthropic/opus": "" } }), /modelLevels must map/],
+    ["broken JSON", "{ variant", "unparsable"],
+    ["not an object", "[]", "invalid"],
+    ["unknown variant", JSON.stringify({ variant: "plan" }), "invalid"],
+    ["madness not a boolean", JSON.stringify({ madness: "yes" }), "invalid"],
+    ["modelLevels not models to levels", JSON.stringify({ modelLevels: { opus: "high" } }), "invalid"],
+    ["modelLevels with an empty level", JSON.stringify({ modelLevels: { "anthropic/opus": "" } }), "invalid"],
   ] as const) {
-    test(`${name}: built-in defaults and the problem`, () => {
+    test(`${name}: built-in defaults, the file set aside and told`, () => {
       writeFileSync(path, content);
-      const result = loadDefaults(path);
-      assert.deepEqual(result.defaults, BUILTIN_DEFAULTS);
-      assert.match(result.problem ?? "", problem);
+      assert.deepEqual(file().read(), BUILTIN_DEFAULTS);
+      assert.equal(problems[0]?.problem, problem);
+      assert.equal(problems[0]?.restored, "initial");
+      assert.ok(readdirSync(dir).some((name) => name.startsWith(`${DEFAULTS_FILE}.corrupt-`)));
     });
   }
 
-  test("saving one default keeps the others, drops a key of an earlier harness, leaves no temporary or lock file", () => {
-    writeFileSync(path, JSON.stringify({ implementer: "builder", foreground: false }));
-    saveDefault(path, "madness", true);
-    saveDefault(path, "variant", "simple");
-    saveDefault(path, "madness", false);
-    assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { variant: "simple", madness: false });
-    assert.deepEqual(readdirSync(dir), [DEFAULTS_FILE]);
+  test("saving one default keeps the others, in the current format, its last good copy beside it", () => {
+    const defaults = file();
+    saveDefault(defaults, "madness", true);
+    saveDefault(defaults, "variant", "simple");
+    saveDefault(defaults, "madness", false);
+    assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { version: 1, variant: "simple", madness: false });
+    assert.deepEqual(readdirSync(dir).sort(), [DEFAULTS_FILE, `${DEFAULTS_FILE}.bak`]);
   });
 
   test("a model's level: one model's set again, the others and every other default kept", () => {
-    saveDefault(path, "madness", true);
-    saveModelLevel(path, "anthropic/opus", "high");
-    saveModelLevel(path, "openai/gpt-5", "low");
-    saveModelLevel(path, "anthropic/opus", "medium");
-    assert.deepEqual(loadDefaults(path).defaults, { variant: "advanced", madness: true, modelLevels: { "anthropic/opus": "medium", "openai/gpt-5": "low" } });
-  });
-
-  test("an unwritable place throws", () => {
-    assert.throws(() => saveDefault(join(dir, "missing", DEFAULTS_FILE), "madness", true));
+    const defaults = file();
+    saveDefault(defaults, "madness", true);
+    saveModelLevel(defaults, "anthropic/opus", "high");
+    saveModelLevel(defaults, "openai/gpt-5", "low");
+    saveModelLevel(defaults, "anthropic/opus", "medium");
+    assert.deepEqual(defaults.read(), { variant: "advanced", madness: true, modelLevels: { "anthropic/opus": "medium", "openai/gpt-5": "low" } });
   });
 });

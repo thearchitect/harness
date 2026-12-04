@@ -5,12 +5,15 @@
 // the user's file alone, keeping its comments, and a key the project's file sets is the project's.
 // Memory is off unless turned on (magic-context's own default is on), and on only with its dreamer.
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { parse, stringify } from "comment-json";
 import type { MagicContextModel, MagicContextSetting, MagicContextSource, MagicContextView, ModelChoice } from "#protocol/hap.ts";
-import { withFileLock } from "#store/lock.ts";
+import { problemText, type DocumentValue } from "#protocol/documents/document.ts";
+import { MODEL_REFS } from "#protocol/documents/kinds.ts";
+import { writeAtomic } from "#store/atomic.ts";
+import { DocumentFile } from "#store/document-file.ts";
 
 /** magic-context's files (the user's and the project's) and harness's record of the references behind its models. */
 export type McPaths = { user: string; project: string; refs: string };
@@ -41,12 +44,9 @@ function read(path: string): Json {
   }
 }
 
-/** Written whole and at once: magic-context watches the file and must never read half of it. */
+/** Written whole and at once, durably: magic-context watches the file and must never read half of it. Its format is magic-context's. */
 function write(path: string, config: Json): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const temporary = `${path}.${process.pid}.tmp`;
-  writeFileSync(temporary, `${stringify(config, null, 2)}\n`);
-  renameSync(temporary, path);
+  writeAtomic(path, `${stringify(config, null, 2)}\n`, 0o644);
 }
 
 function at(config: Json, path: string[]): unknown {
@@ -136,32 +136,23 @@ type ModelKey = "historian" | "dreamer";
  * file holds the exact model alone, in magic-context's format; the reference is harness's, resolved
  * again when an agent starts. Dropped when the file no longer holds what it was resolved to.
  */
-type RefRecord = { ref: string; resolved: string; thinking?: string };
-type RefRecords = Partial<Record<ModelKey, RefRecord>>;
+type RefRecords = DocumentValue<typeof MODEL_REFS>;
 
-function readRefs(path: string): RefRecords {
-  try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
-    return isObject(parsed) ? (parsed as RefRecords) : {};
-  } catch {
-    return {}; // none recorded yet
-  }
+/** The references' document (`model-refs`); a problem of it goes to the log of the agent (its stderr). */
+function refsFile(path: string): DocumentFile<typeof MODEL_REFS.schema> {
+  return new DocumentFile(MODEL_REFS, path, { report: (problem) => process.stderr.write(`harness: ${problemText(problem)}\n`) });
 }
 
-function writeRefs(path: string, records: RefRecords): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const temporary = `${path}.${process.pid}.tmp`;
-  writeFileSync(temporary, `${JSON.stringify(records, null, 2)}\n`);
-  renameSync(temporary, path);
+function readRefs(path: string): RefRecords {
+  return refsFile(path).read();
 }
 
 /** Every agent of the user may change them: the read and the write are one step under its lock. */
 function updateRefs(path: string, change: (records: RefRecords) => void): void {
-  mkdirSync(dirname(path), { recursive: true });
-  withFileLock(`${path}.lock`, () => {
-    const records = readRefs(path);
+  refsFile(path).update((current) => {
+    const records = { ...current };
     change(records);
-    writeRefs(path, records);
+    return records;
   });
 }
 

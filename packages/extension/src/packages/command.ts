@@ -6,7 +6,8 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DefaultPackageManager, SettingsManager, type ExtensionAPI, type ExtensionCommandContext, type ProgressEvent } from "@earendil-works/pi-coding-agent";
+import { piSettings } from "#store/pi-files.ts";
+import { DefaultPackageManager, type SettingsManager, type ExtensionAPI, type ExtensionCommandContext, type ProgressEvent } from "@earendil-works/pi-coding-agent";
 
 const ADD = "+ add…";
 const UPDATE_ALL = "update all";
@@ -22,7 +23,7 @@ type Packages = { manager: DefaultPackageManager; settings: SettingsManager };
 
 function packagesOf(ctx: ExtensionCommandContext, agentDir: string): Packages {
   // every project is trusted: its packages count
-  const settings = SettingsManager.create(ctx.cwd, agentDir, { projectTrusted: true });
+  const settings = piSettings(ctx.cwd, agentDir);
   const manager = new DefaultPackageManager({ cwd: ctx.cwd, agentDir, settingsManager: settings, commandOutput: "capture" });
   manager.setProgressCallback((event: ProgressEvent) => ctx.ui.setStatus(STATUS, progressLine(event)));
   return { manager, settings };

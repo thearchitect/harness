@@ -19,7 +19,8 @@ import { createAuthorizer, isScratchPath, scratchWorkspaceRoot, type Authorize }
 import { Interrupts } from "./core/interrupts.ts";
 import { effectiveMode, modeOfText, modeSelector } from "#protocol/modes.ts";
 import { assembleSystemPrompt, HARNESS_SRC, systemPromptProblem } from "./core/prompt.ts";
-import { loadDefaults, saveDefault, saveModelLevel, type Defaults } from "./core/settings.ts";
+import { defaultsFile, saveDefault, saveModelLevel, type Defaults } from "./core/settings.ts";
+import { problemText } from "#protocol/documents/document.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { bundledMcpServers, depsReport, lspToolchain, readManifest } from "./deps.ts";
 import { claudeCommand, preflight } from "./claude/launch.ts";
@@ -124,8 +125,9 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     publishLane: ({ lane, record, key }) => host.publishLane(lane, record, key),
   });
   const layout = layoutOf(host.dataDir);
-  const defaultsPath = layout.defaults;
   let live: Live | undefined;
+  // the defaults of new sessions: a problem of their file in this session's notifications
+  const defaultsPath = defaultsFile(layout.defaults, (problem) => live?.ctx?.ui.notify(`harness: ${problemText(problem)}`, problem.problem === "newer" ? "warning" : "error"));
   let nextMode: RunMode | undefined;
   let modelRefs: ModelRefs | undefined;
   const launch = host.subagent;
@@ -239,7 +241,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     },
 
     defaultModel() {
-      return loadDefaults(defaultsPath).defaults.model;
+      return defaultsPath.read().model;
     },
 
     setDefaultModel(pattern) {
@@ -251,7 +253,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     },
 
     modelLevels() {
-      return loadDefaults(defaultsPath).defaults.modelLevels ?? {};
+      return defaultsPath.read().modelLevels ?? {};
     },
 
     setModelLevel(model, level) {
@@ -425,7 +427,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       // the session's model reference resolves again; a new session takes the default model, a
       // family's reference or an exact model (a subagent's model comes with each of its tasks: its
       // agent sets it)
-      const defaultModel = loadDefaults(defaultsPath).defaults.model;
+      const defaultModel = defaultsPath.read().model;
       const fresh = !ctx.sessionManager.getBranch().some((entry) => entry.type === "message");
       const take = launch === undefined && fresh && defaultModel !== undefined && lastModelRef(ctx) === undefined;
       if (take && defaultModel !== undefined) {
@@ -706,7 +708,7 @@ function restoreChildState(previous: HarnessState, launch: SubagentLaunch): Harn
 }
 
 /** The session's state as its entries hold it; a new session takes the saved defaults and records them. */
-function restoreState(pi: ExtensionAPI, ctx: ExtensionContext, defaultsPath: string, previous: HarnessState): HarnessState {
+function restoreState(pi: ExtensionAPI, ctx: ExtensionContext, defaultsFile: { read(): Defaults }, previous: HarnessState): HarnessState {
   const branch = ctx.sessionManager.getBranch();
   const recorded = branch.some((entry) => entry.type === "message" || (entry.type === "custom" && entry.customType === ENTRY.variant));
   // the same reading a client makes of a session without its agent (protocol/stored-view.ts)
@@ -715,12 +717,8 @@ function restoreState(pi: ExtensionAPI, ctx: ExtensionContext, defaultsPath: str
   if (recorded) {
     return { ...previous, variant, madness, mode };
   } else {
-    const { defaults, problem } = loadDefaults(defaultsPath);
-    if (problem !== undefined) {
-      ctx.ui.notify(`harness: defaults of new sessions not read, built-in ones used: ${problem}`, "warning");
-    } else {
-      // the defaults are read (or none were saved yet)
-    }
+    // a problem of the file is told by the file itself (its report)
+    const defaults = defaultsFile.read();
     pi.appendEntry(ENTRY.variant, { variant: defaults.variant });
     pi.appendEntry(ENTRY.madness, { enabled: defaults.madness });
     return { ...previous, variant: defaults.variant, madness: defaults.madness, mode };

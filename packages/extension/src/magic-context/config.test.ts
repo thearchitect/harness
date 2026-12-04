@@ -112,7 +112,7 @@ test("a reference: the file gets its model now; derived again at an agent's star
   haiku = "anthropic/claude-haiku-6";
   assert.deepEqual(mcRefresh(paths, resolve), []);
   assert.equal(json(paths.user).historian.pi.model, "openai/gpt-5-mini");
-  assert.deepEqual(json(paths.refs), {}, "the reference is dropped");
+  assert.deepEqual(json(paths.refs), { version: 1 }, "the reference is dropped");
 
   // an exact choice here drops it too
   mcSet(paths, { key: "historian", choice: { ref: "anthropic/haiku" } }, resolve);

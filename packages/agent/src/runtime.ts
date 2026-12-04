@@ -11,11 +11,11 @@ import {
   createCodemodeExtension,
   createMcpExtension,
   SessionManager,
-  SettingsManager,
   type CreateAgentSessionRuntimeFactory,
   type ExtensionFactory,
 } from "@earendil-works/pi-coding-agent";
 import { cwdSessionsDir } from "#protocol/layout.ts";
+import { piSettings } from "#store/pi-files.ts";
 
 export type RuntimeOptions = {
   cwd: string;
@@ -43,7 +43,7 @@ export async function createHarnessRuntime(options: RuntimeOptions): Promise<Age
   const extensionFactories: ExtensionFactory[] = [createCodemodeExtension(), createMcpExtension({ openUrl: options.openUrl }), ...options.extensionFactories];
 
   const createRuntime: CreateAgentSessionRuntimeFactory = async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
-    const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: true });
+    const settingsManager = piSettings(cwd, agentDir);
     const services = await createAgentSessionServices({
       cwd,
       agentDir,

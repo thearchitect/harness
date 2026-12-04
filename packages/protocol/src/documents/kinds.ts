@@ -86,10 +86,13 @@ export const DEFAULTS = defineDocument({
     variant: Type.Union([Type.Literal("advanced"), Type.Literal("simple")]),
     madness: Bool(),
     model: Opt(Type.String({ pattern: "/" })),
-    modelLevels: Opt(Type.Record(Type.String({ pattern: "/" }), Type.String({ minLength: 1 }))),
+    modelLevels: Opt(Type.Record(Type.String({ pattern: "/" }), Type.String({ minLength: 1 }), { additionalProperties: false })),
   }),
-  // the formats before versions: a missing variant or madness was the built-in one
-  migrations: { 1: (previous) => ({ variant: "advanced", madness: false, ...previous }) },
+  // the formats before versions: a missing variant or madness was the built-in one; keys of still
+  // earlier harnesses (foreground, implementer) were not read and go
+  migrations: {
+    1: ({ variant = "advanced", madness = false, model, modelLevels }) => ({ variant, madness, ...(model !== undefined ? { model } : {}), ...(modelLevels !== undefined ? { modelLevels } : {}) }),
+  },
   initial: () => ({ variant: "advanced" as const, madness: false }),
 });
 
