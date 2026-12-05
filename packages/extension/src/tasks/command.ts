@@ -18,6 +18,23 @@ import type { TaskBook } from "./tasks.ts";
 
 export type { OpenLog, Spawner } from "../tools/run.ts";
 
+/** How often a command whose shell exited is looked at again: its group still running, or empty. */
+const GROUP_LOOK_MS = 1000;
+
+/** Whether any process of the command's group still runs. */
+function groupAlive(child: ChildProcess): boolean {
+  if (child.pid === undefined) {
+    return false;
+  } else {
+    try {
+      process.kill(-child.pid, 0);
+      return true;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === "EPERM"; // there, another user's
+    }
+  }
+}
+
 /** The in-memory output kept per command for waits and the operator's view (the logs keep everything). */
 const TAIL_BYTES = 256 * 1024;
 
@@ -42,6 +59,8 @@ type Proc = {
   /** The waits in progress. */
   listeners: Set<() => void>;
   killTimer?: unknown;
+  /** After the shell's exit, the look again at its group while its pipes stay open. */
+  groupTimer?: unknown;
   /** The event of its end, once told. */
   endEvent?: HarnessEvent;
 };
@@ -121,9 +140,28 @@ export class Commands {
       this.receive(proc, "stderr", Buffer.from(`\n[harness] the command could not run: ${error.message}\n`));
       this.finish(proc, undefined, undefined);
     });
+    child.on("exit", (code, signal) => this.afterExit(proc, code ?? undefined, signal ?? undefined));
     child.on("close", (code, signal) => this.finish(proc, code ?? undefined, signal ?? undefined));
     this.book.record(proc.task);
     return proc.task;
+  }
+
+  /**
+   * The shell exited; its end is told when its pipes close. What it left in its group running (a
+   * server started with `&`) keeps the task running, its output going on. A process outside the
+   * group holding the pipes — a daemon that took them along (ssh's ControlMaster) — does not: once
+   * the group is empty, the task has ended.
+   */
+  private afterExit(proc: Proc, exitCode: number | undefined, signal: string | undefined): void {
+    if (proc.task.endedAt !== undefined) {
+      return; // told already
+    } else if (groupAlive(proc.process)) {
+      proc.groupTimer = this.clock.setTimeout(() => this.afterExit(proc, exitCode, signal), GROUP_LOOK_MS);
+    } else {
+      proc.process.stdout?.destroy();
+      proc.process.stderr?.destroy();
+      this.finish(proc, exitCode, signal);
+    }
   }
 
   /** Whether the command runs in this process (a reload keeps it; a new agent knows none). */
@@ -176,12 +214,17 @@ export class Commands {
 
   private finish(proc: Proc, exitCode: number | undefined, signal: string | undefined): void {
     if (proc.task.endedAt !== undefined) {
-      return; // "error" and "close" can both arrive
+      return; // "error", "close" and an empty group can each arrive
     } else {
       if (proc.killTimer !== undefined) {
         this.clock.clearTimeout(proc.killTimer);
       } else {
         // it ended by itself
+      }
+      if (proc.groupTimer !== undefined) {
+        this.clock.clearTimeout(proc.groupTimer);
+      } else {
+        // its pipes closed with its exit
       }
       const state = proc.task.state === "stopped" ? "stopped" : exitCode === 0 ? "done" : "failed";
       proc.task = {

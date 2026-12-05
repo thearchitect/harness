@@ -204,6 +204,20 @@ describe("command tasks", () => {
     await until(() => gone(child), `the group's child ${child} gone`);
   });
 
+  test("a daemon outside its group that took its pipes along (ssh's ControlMaster) does not hold its end", async () => {
+    const { commands, start } = setup();
+    // a process of its own session, holding the command's stdout and stderr, as a forking daemon does
+    const daemon = `${JSON.stringify(process.execPath)} -e "const c = require('child_process').spawn('sleep', ['30'], { detached: true, stdio: 'inherit' }); console.log(c.pid); c.unref()"`;
+    const task = start(`${daemon}; exit 4`);
+    const ended = await commands.wait(task.id, { timeoutMs: 10_000 });
+    assert.equal(ended.kind, "exit");
+    assert.equal(ended.task.facts.exitCode, 4);
+    const pid = Number(readFileSync(task.facts.stdoutLog ?? "", "utf8").trim());
+    assert.ok(pid > 1);
+    process.kill(pid, "SIGKILL");
+    await until(() => gone(pid), `the daemon ${pid} gone`);
+  });
+
   test("text goes to the command's stdin as given; an ended one refuses it", async () => {
     const { commands, start } = setup();
     const task = start("read line; echo got:$line");
