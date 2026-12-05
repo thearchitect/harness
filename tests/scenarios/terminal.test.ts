@@ -77,6 +77,9 @@ test("the session's terminal: shown and hidden by its key, the shell runs on, Ta
   // hidden, the shell runs on: it waits for the test's signal (given once it is hidden) and marks its output
   const go = join(stand.project, "terminal-go");
   const ran = join(stand.project, "terminal-ran");
+  // Ctrl+U first: a shell without line editing (a build sandbox's sh) took the Ctrl+N above as a
+  // character of the line, which would start this command
+  await tui.press("\x15");
   await tui.type(`while [ ! -e ${go} ]; do sleep 0.05; done; echo done-$((20+1)); touch ${ran}\r`);
   await tui.press(CTRL_SLASH);
   await tui.waitForText((text) => !framed(text));
