@@ -146,15 +146,16 @@ describe("the golden path", { skip }, () => {
     await web.page.reload();
     const rows = web.page.getByRole("tablist", { name: "sessions" }).getByRole("button").filter({ hasNotText: "+ new" });
     await rows.first().waitFor({ timeout: 30_000 });
-    let found = false;
-    for (let index = 0; !found && index < (await rows.count()); index += 1) {
-      await rows.nth(index).click();
-      found = await web.waitForText((text) => text.includes("alive after the restart"), 5000).then(
-        () => true,
-        () => false,
-      );
-    }
-    assert.ok(found, "a tab of the browser shows the session answered after the restart");
+    // the tab of the session that answered last, by its place in the hub's workspace (the browser's tabs are in its order)
+    const hub = await again.hub();
+    const { sessions } = await hub.request("sessions_list", {});
+    const answered = [...sessions].sort((a, b) => b.modified - a.modified)[0];
+    const { tabs } = await hub.request("workspace_get", {});
+    hub.close();
+    const index = tabs.findIndex((tab) => tab.sessionId === answered?.id);
+    assert.ok(index >= 0, "the session that answered is a tab of the workspace");
+    await rows.nth(index).click();
+    await web.waitForText((text) => text.includes("alive after the restart"));
 
     // the log: one request id from the window through the hub to the agent, and no error anywhere
     await again.quit();

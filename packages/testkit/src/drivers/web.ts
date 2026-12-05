@@ -10,6 +10,7 @@ import type { Transport } from "#protocol/hub.ts";
 import { startAppWindow, type AppWindow } from "#hub/app-window.ts";
 import { appWebDir } from "#hub/endpoints/static.ts";
 import { bundledBrowser } from "../capture/rasterize.ts";
+import { until, UNTIL_GUARD_MS } from "../wait.ts";
 
 export type WebDriverOptions = { width?: number; height?: number };
 
@@ -80,8 +81,10 @@ export class WebDriver {
       });
       try {
         const page = await browser.newPage({ viewport: { width: options.width ?? 1400, height: options.height ?? 900 }, deviceScaleFactor: 1 });
+        // the page's waits guard against hanging as every wait does (wait.ts)
+        page.setDefaultTimeout(UNTIL_GUARD_MS);
         await page.goto(url);
-        await page.getByRole("tablist", { name: "sessions" }).waitFor({ timeout: 30_000 });
+        await page.getByRole("tablist", { name: "sessions" }).waitFor();
         return new WebDriver(browser, page, app);
       } catch (error) {
         await browser.close(); // the page did not come: the browser goes, or it keeps the test process alive
@@ -95,18 +98,20 @@ export class WebDriver {
   }
 
   /** Resolves when `predicate` holds for the published screen. */
-  async waitForScreen(predicate: (screen: WebScreen) => boolean, timeoutMs = 15_000): Promise<WebScreen> {
-    const started = Date.now();
-    for (;;) {
-      const screen = await this.screen();
-      if (predicate(screen)) {
-        return screen;
-      } else if (Date.now() - started > timeoutMs) {
-        throw new Error(`the web screen never matched; it is:\n${JSON.stringify(screen, null, 2)}`);
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-    }
+  /** Resolves when the page's screen matches; `guardMs` only guards against hanging. */
+  async waitForScreen(predicate: (screen: WebScreen) => boolean, guardMs = UNTIL_GUARD_MS): Promise<WebScreen> {
+    let screen: WebScreen | undefined;
+    await until(
+      async () => {
+        screen = await this.screen();
+        return predicate(screen);
+      },
+      "the web screen to match",
+      guardMs,
+    ).catch((error: unknown) => {
+      throw new Error(`the web screen never matched; it is:\n${JSON.stringify(screen, null, 2)}`, { cause: error });
+    });
+    return screen as WebScreen;
   }
 
   async type(text: string): Promise<void> {
@@ -157,18 +162,20 @@ export class WebDriver {
     return this.page.locator("body").innerText();
   }
 
-  async waitForText(predicate: (text: string) => boolean, timeoutMs = 20_000): Promise<string> {
-    const started = Date.now();
-    for (;;) {
-      const text = await this.text();
-      if (predicate(text)) {
-        return text;
-      } else if (Date.now() - started > timeoutMs) {
-        throw new Error(`the web page never matched; it shows:\n${text}`);
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-    }
+  /** Resolves when the page's text matches; `guardMs` only guards against hanging. */
+  async waitForText(predicate: (text: string) => boolean, guardMs = UNTIL_GUARD_MS): Promise<string> {
+    let text = "";
+    await until(
+      async () => {
+        text = await this.text();
+        return predicate(text);
+      },
+      "the web page to match",
+      guardMs,
+    ).catch((error: unknown) => {
+      throw new Error(`the web page never matched; it shows:\n${text}`, { cause: error });
+    });
+    return text;
   }
 
   aria(): Promise<string> {

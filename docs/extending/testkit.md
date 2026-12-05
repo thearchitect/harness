@@ -32,7 +32,16 @@ a step that hangs fails after its guard with a report.
 ## Waiting
 
 A test waits for a condition or an event, never for a duration (`tests/no-sleeps.test.ts` checks
-it):
+it, in the tests and in the testkit's drivers, stands and fakes alike):
+
+- A window's drivers settle on the window's own idle (`packages/tui/src/idle.ts`): it waits on
+  nothing of its own (no request in flight, no pass loading ahead, no agent starting, no scroll
+  being put back) and its last frame is drawn. The window in the test's process gives it as
+  `App.whenIdle()`; the bundle's `harness` in a pseudo-terminal, with `HARNESS_IDLE_MARKS=1`, writes
+  an APC mark after such a frame with the input bytes it read and its size, and a busy mark naming
+  what it waits on (a failed wait tells it). `ProductTui` waits for a mark that counts every byte it
+  wrote at the terminal's size; what a hub sends by itself after that (a terminal's screen, agents'
+  summaries) is the step's own condition.
 
 - `until(condition, what)` (`packages/testkit/src/wait.ts`): looks at a condition on what the test
   observes (a model's state, a file, a process, a page's state) until it holds; fails after its

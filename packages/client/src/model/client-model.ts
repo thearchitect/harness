@@ -19,22 +19,31 @@ import { ClientSettings } from "../settings/client-settings.ts";
 /** How often a change of a setting is made again after another client's change came first. */
 const UPDATE_ATTEMPTS = 8;
 
+/** Counts an answer in flight by what it answers (an op or a call's type). */
+type Track = <T>(answer: Promise<T>, what: string) => Promise<T>;
+
+/** Calls whose answer waits for the operator (a login's steps in a browser): the window is not busy with them. */
+const OPERATOR_PACED = new Set(["harness_login"]);
+
 /** One hub as the client reaches it, by the name the client knows it by. */
 export class HubApi {
   readonly hub: string;
   readonly connection: HubConnection;
+  /** Every request and call goes through it: the client counts what is in flight (ClientModel.busy). */
+  private readonly track: Track;
 
-  constructor(node: string, connection: HubConnection) {
+  constructor(node: string, connection: HubConnection, track: Track) {
     this.hub = node;
     this.connection = connection;
+    this.track = track;
   }
 
   request<K extends HubOp>(op: K, args: HubOps[K]["args"]): Promise<HubOps[K]["result"]> {
-    return this.connection.request(op, args);
+    return this.track(this.connection.request(op, args), op);
   }
 
   call<T = unknown>(agent: string, record: { type: string; [key: string]: unknown }): Promise<T> {
-    return this.connection.call<T>(agent, record);
+    return this.track(this.connection.call<T>(agent, record), record.type);
   }
 
   tell(agent: string, record: { type: string; [key: string]: unknown }): void {
@@ -117,7 +126,60 @@ export class ClientModel {
   /** Every hub this client was given, by name, and how it reaches it now. */
   readonly hubs = new Map<string, HubState>();
   private readonly listeners = new Set<() => void>();
+  private readonly settledListeners = new Set<() => void>();
   private readonly endpoints = new Set<HubConnection>();
+  /** Requests and calls in flight on every hub, by what they answer. */
+  private readonly inFlight = new Map<string, number>();
+
+  /** Whether a request or call to a hub is in flight (one the operator paces aside). */
+  get busy(): boolean {
+    return this.inFlight.size > 0;
+  }
+
+  /** What is in flight now (the ops and calls' types): what the window waits on. */
+  inFlightNow(): string[] {
+    return [...this.inFlight.keys()];
+  }
+
+  /** Told whenever the last request in flight is answered (or failed). */
+  onSettled(listener: () => void): () => void {
+    this.settledListeners.add(listener);
+    return () => this.settledListeners.delete(listener);
+  }
+
+  private readonly track: Track = <T>(answer: Promise<T>, what: string): Promise<T> => {
+    if (OPERATOR_PACED.has(what)) {
+      return answer; // the operator's pace: nothing the window waits on
+    } else {
+      // counted below
+    }
+    this.inFlight.set(what, (this.inFlight.get(what) ?? 0) + 1);
+    const settle = (): void => {
+      const left = (this.inFlight.get(what) ?? 1) - 1;
+      if (left > 0) {
+        this.inFlight.set(what, left);
+      } else {
+        this.inFlight.delete(what);
+      }
+      if (this.inFlight.size === 0) {
+        for (const listener of this.settledListeners) {
+          listener();
+        }
+      } else {
+        // others in flight still
+      }
+    };
+    return answer.then(
+      (value) => {
+        settle();
+        return value;
+      },
+      (error: unknown) => {
+        settle();
+        throw error;
+      },
+    );
+  };
   private disposed = false;
 
   onChange(listener: () => void): () => void {
@@ -153,7 +215,7 @@ export class ClientModel {
       }
       this.changed();
     });
-    await this.addNode(new HubApi(name, connection));
+    await this.addNode(new HubApi(name, connection, this.track));
     this.changed();
     return name;
   }
@@ -614,7 +676,7 @@ export class ClientModel {
     if (this.homeConnection === undefined) {
       throw new Error("no home node to keep settings");
     } else {
-      return this.homeConnection.request(op, args);
+      return this.track(this.homeConnection.request(op, args), op);
     }
   }
 }

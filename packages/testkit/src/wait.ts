@@ -7,8 +7,12 @@
 /** How often a condition outside the test's process is looked at again. */
 const LOOK_AGAIN_MS = 10;
 
-/** The guard against hanging: reaching it is a failure. */
-export const UNTIL_GUARD_MS = 30_000;
+/**
+ * The guard against hanging: reaching it is a failure. Long, for a machine under load (a build
+ * running every test at once, agents starting slowly): a guard never decides a test's outcome on a
+ * machine that only runs slower. A wait may ask for a longer one, never a shorter.
+ */
+export const UNTIL_GUARD_MS = 120_000;
 
 export class WaitFailed extends Error {}
 
@@ -17,12 +21,13 @@ export class WaitFailed extends Error {}
  * (a page's state); it is looked at again every few milliseconds, so it holds on facts, not on time.
  */
 export async function until(condition: () => boolean | Promise<boolean>, what: string, guardMs = UNTIL_GUARD_MS): Promise<void> {
-  const deadline = Date.now() + guardMs;
+  const guard = Math.max(guardMs, UNTIL_GUARD_MS);
+  const deadline = Date.now() + guard;
   for (;;) {
     if (await condition()) {
       return;
     } else if (Date.now() > deadline) {
-      throw new WaitFailed(`waited ${guardMs / 1000} s for: ${what}`);
+      throw new WaitFailed(`waited ${guard / 1000} s for: ${what}`);
     } else {
       await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));
     }

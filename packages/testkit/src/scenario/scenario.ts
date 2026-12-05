@@ -13,11 +13,12 @@ import { createStand, type Stand, type StandOptions } from "../stand/stand.ts";
 import { Report } from "../report/report.ts";
 import { agentKey } from "#client/model/client-model.ts";
 import { readLogs } from "#hub/log-files.ts";
+import { until, UNTIL_GUARD_MS } from "../wait.ts";
 
 export type ClientKind = "tui" | "raw" | "web";
 
-/** A step that runs longer has hung (steps wait for events, never for time). */
-const STEP_TIMEOUT_MS = 45_000;
+/** A step that runs longer has hung (steps wait for events, never for time): beyond a wait's guard (wait.ts), within a test's timeout. */
+const STEP_TIMEOUT_MS = UNTIL_GUARD_MS + 30_000;
 
 export type ClientSpec = { kind: ClientKind; columns?: number; rows?: number };
 
@@ -144,9 +145,8 @@ export class ScenarioRun<C extends Record<string, ClientSpec> = Record<string, C
           const tab = client.workbench.activeTab();
           return client.screen().input !== "editor" || tab === undefined || tab.unavailable !== undefined || (tab.agent !== undefined && client.client.full.has(agentKey(tab.hub, tab.agent.id)));
         };
-        for (let tries = 0; !live() && tries < 100; tries += 1) {
-          await new Promise((resolve) => setTimeout(resolve, 50));
-        }
+        // its agent coming up (a tab opened by the step): waited for; never coming, the guard tells it below
+        await until(live, "the active session's agent").catch(() => undefined);
         if (!live()) {
           const tab = client.workbench.activeTab();
           problems.push(`${name}: the active session ${tab?.sessionId ?? "?"} shows its editor without a live agent (agent ${tab?.agent?.id ?? "none"})`);

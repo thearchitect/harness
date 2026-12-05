@@ -61,6 +61,8 @@ type Proc = {
   killTimer?: unknown;
   /** After the shell's exit, the look again at its group while its pipes stay open. */
   groupTimer?: unknown;
+  /** Pieces of output read so far (draining after the group ended: drain). */
+  received: number;
   /** The event of its end, once told. */
   endEvent?: HarnessEvent;
 };
@@ -131,6 +133,7 @@ export class Commands {
       partialLine: "",
       watchers: [...(options.watch ?? [])],
       listeners: new Set(),
+      received: 0,
     };
     this.procs.set(id, proc);
 
@@ -158,6 +161,23 @@ export class Commands {
     } else if (groupAlive(proc.process)) {
       proc.groupTimer = this.clock.setTimeout(() => this.afterExit(proc, exitCode, signal), GROUP_LOOK_MS);
     } else {
+      this.drain(proc, exitCode, signal, -1);
+    }
+  }
+
+  /**
+   * The group is empty: what its processes wrote before they ended is read first. A turn of the
+   * event loop that reads nothing more means the pipes hold nothing of theirs (only a daemon's may
+   * come later); then they are let go and the end is told. Closed meanwhile (the usual case), the
+   * end was told by their close.
+   */
+  private drain(proc: Proc, exitCode: number | undefined, signal: string | undefined, seen: number): void {
+    if (proc.task.endedAt !== undefined) {
+      return; // the pipes closed: told already
+    } else if (proc.received !== seen) {
+      const now = proc.received;
+      setImmediate(() => this.drain(proc, exitCode, signal, now)); // after the next look at the pipes
+    } else {
       proc.process.stdout?.destroy();
       proc.process.stderr?.destroy();
       this.finish(proc, exitCode, signal);
@@ -171,6 +191,7 @@ export class Commands {
 
   private receive(proc: Proc, stream: OutputStream, chunk: Buffer): void {
     const text = chunk.toString("utf8");
+    proc.received += 1;
     proc.output.write(stream, chunk);
     const sizes = proc.output.sizes();
     proc.task = {

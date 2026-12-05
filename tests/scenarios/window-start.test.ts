@@ -92,7 +92,20 @@ test("a session the window starts with shows at once: its agent starts behind it
   assert.equal(tab.agent, undefined, "its agent is not up yet");
   assert.equal(tui.screen().zones.aboveEditor.status.some((line) => line.text.startsWith("starting")), true, "it says so");
 
+  // typed meanwhile (the window waits on the agent: no settling): the draft waits for the session's file, said nowhere as lost
+  for (const char of "typed while it starts") {
+    tui.terminal.send(char);
+  }
+  await until(() => tui.app.editorText() === "typed while it starts", "the draft in the field");
+  await tui.workbench.flushDrafts();
+  const status = tui.screen().zones.aboveEditor.status.map((line) => line.text);
+  assert.ok(!status.some((text) => text.includes("was not kept")), status.join("\n"));
+
   start.open();
   await until(() => tui.workbench.activeTab()?.agent !== undefined, "its agent runs");
   assert.equal(tui.workbench.activeTab()?.agent?.sessionId, tab.sessionId);
+  await until(
+    () => tui.client.workspaces.get(tui.client.home ?? "")?.tabs.some((record) => record.sessionId === tab.sessionId && record.draft?.text === "typed while it starts") === true,
+    "the draft at its hub once the agent runs",
+  );
 });

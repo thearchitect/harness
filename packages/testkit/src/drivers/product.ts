@@ -18,6 +18,8 @@ import { encodeKey, keyFromId, type KeyModes } from "#client/terminal-keys.ts";
 import type { StandHome } from "../stand/stand.ts";
 import { screenCells, screenText, type Cell } from "./terminal.ts";
 import { WebDriver, type WebDriverOptions } from "./web.ts";
+import { IDLE_MARKS_ENV } from "#tui/idle.ts";
+import { until, UNTIL_GUARD_MS } from "../wait.ts";
 
 const run = promisify(execFile);
 
@@ -41,8 +43,22 @@ function productEnv(options: ProductOptions): Record<string, string> {
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== "HARNESS_APP_WEB"));
   // the session's terminal runs a plain shell, not the user's (fish greetings, prompts and syntax are theirs);
   // the update is not asked for: the answer depends on the network and the day
-  return { ...inherited, ...options.home.env, HARNESS_HOME: options.home.dataDir, TERM: "xterm-256color", COLORTERM: "truecolor", SHELL: options.shell ?? "/bin/sh", HARNESS_UPDATE_CHECK: "off", HARNESS_ACCOUNT: "alice@harness" };
+  return {
+    ...inherited,
+    ...options.home.env,
+    HARNESS_HOME: options.home.dataDir,
+    TERM: "xterm-256color",
+    COLORTERM: "truecolor",
+    SHELL: options.shell ?? "/bin/sh",
+    HARNESS_UPDATE_CHECK: "off",
+    HARNESS_ACCOUNT: "alice@harness",
+    // the window marks when it is idle (tui/idle.ts): the driver waits for that, never for time
+    [IDLE_MARKS_ENV]: "1",
+  };
 }
+
+/** The window's marks (tui/idle.ts): idle (the input bytes it read; its size) and busy (what it waits on). */
+const MARK = /\x1b_harness-(idle|busy);([^\x1b]*)\x1b\\/g;
 
 export class ProductTui {
   readonly options: ProductOptions;
@@ -55,6 +71,14 @@ export class ProductTui {
   private pending: Promise<void> = Promise.resolve();
   /** Everything the window wrote, for reports. */
   ansi = "";
+  /** Bytes written to the window's input so far (keys, the terminal's own answers). */
+  private written = 0;
+  /** The window's last idle mark, once the terminal shows what came before it. */
+  private idle: { bytes: number; columns: number; rows: number } | undefined;
+  /** What the window last said it waits on (its busy mark), for a wait that fails. */
+  private busy = "";
+  /** The start of a mark cut by the end of a write, read with the next. */
+  private markCut = "";
 
   private constructor(options: ProductOptions) {
     this.options = options;
@@ -69,16 +93,17 @@ export class ProductTui {
       env: productEnv(options),
     });
     // the terminal's own answers (device attributes, cursor reports) go back as a terminal's would
-    this.term.onData((data) => this.pty.write(data));
+    this.term.onData((data) => this.input(data));
     this.pty.onData((data) => {
       this.ansi += data;
       // pi-tui asks for the kitty protocol: a kitty terminal says which flags it took
       if (options.kitty === true && data.includes("\x1b[?u")) {
-        this.pty.write("\x1b[?7u");
+        this.input("\x1b[?7u");
       } else {
         // a legacy terminal does not answer: pi-tui reads legacy bytes
       }
-      this.pending = this.pending.then(() => new Promise<void>((resolve) => this.term.write(data, resolve)));
+      // a mark counts once the terminal shows what came before it
+      this.pending = this.pending.then(() => new Promise<void>((resolve) => this.term.write(data, resolve))).then(() => this.readMarks(data));
     });
     this.exited = new Promise((resolve) =>
       this.pty.onExit(({ exitCode }) => {
@@ -95,13 +120,37 @@ export class ProductTui {
     return tui;
   }
 
+  /** Everything the window reads goes through here: its count is what an idle mark answers. */
+  private input(data: string): void {
+    this.written += Buffer.byteLength(data, "utf8");
+    this.pty.write(data);
+  }
+
+  private readMarks(data: string): void {
+    const text = this.markCut + data;
+    for (const match of text.matchAll(MARK)) {
+      if (match[1] === "idle") {
+        const [bytes, size] = (match[2] ?? "").split(";");
+        const [columns, rows] = (size ?? "").split("x");
+        this.idle = { bytes: Number(bytes), columns: Number(columns), rows: Number(rows) };
+      } else {
+        this.busy = match[2] ?? "";
+      }
+    }
+    // a mark's start at the end of this write: read with the next
+    const start = text.lastIndexOf("\x1b_harness-");
+    const open = start !== -1 && text.indexOf("\x1b\\", start) === -1;
+    const escape = text.lastIndexOf("\x1b");
+    this.markCut = open ? text.slice(start) : escape !== -1 && escape >= text.length - "\x1b_harness-".length && "\x1b_harness-".startsWith(text.slice(escape)) ? text.slice(escape) : "";
+  }
+
   private get modes(): KeyModes {
     return { applicationCursor: false, kitty: this.options.kitty === true };
   }
 
   /** Text as typed. */
   async type(text: string): Promise<void> {
-    this.pty.write(text);
+    this.input(text);
     await this.settle();
   }
 
@@ -111,7 +160,7 @@ export class ProductTui {
     if (bytes === undefined) {
       throw new Error(`a terminal sends nothing for ${id}`);
     } else {
-      this.pty.write(bytes);
+      this.input(bytes);
       await this.settle();
     }
   }
@@ -136,9 +185,15 @@ export class ProductTui {
     return await HubConnection.open(await unixTransport(socketPath(this.options.home.dataDir)), "test");
   }
 
-  /** What was written so far is on the screen, and a moment more for the window to answer. */
+  /**
+   * The window took everything written to it and answered it: its idle mark (tui/idle.ts) counts
+   * every byte and its size is the terminal's, and the terminal shows the frame before that mark.
+   */
   async settle(): Promise<void> {
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await until(
+      () => this.idle !== undefined && this.idle.bytes >= this.written && this.idle.columns === this.term.cols && this.idle.rows === this.term.rows,
+      `the window idle after ${this.written} bytes at ${this.term.cols}x${this.term.rows} (its last idle mark: ${JSON.stringify(this.idle)}; it last waited on: ${this.busy})`,
+    );
     await this.pending;
   }
 
@@ -150,42 +205,42 @@ export class ProductTui {
   async resize(columns: number, rows: number): Promise<void> {
     this.term.resize(columns, rows);
     this.pty.resize(columns, rows);
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    await this.pending;
+    await this.settle();
   }
 
   cells(): Cell[][] {
     return screenCells(this.term);
   }
 
-  async waitForText(predicate: (text: string) => boolean, timeoutMs = 20_000): Promise<string> {
-    const started = Date.now();
-    for (;;) {
-      await this.pending;
-      const text = this.text();
-      if (predicate(text)) {
-        return text;
-      } else if (Date.now() - started > timeoutMs) {
-        throw new Error(`the product's screen never matched; it is:\n${text}`);
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-    }
+  /** Resolves when the screen's text matches; `guardMs` only guards against hanging. */
+  async waitForText(predicate: (text: string) => boolean, guardMs = UNTIL_GUARD_MS): Promise<string> {
+    let text = "";
+    await until(
+      async () => {
+        await this.pending;
+        text = this.text();
+        return predicate(text);
+      },
+      "the product's screen to match",
+      guardMs,
+    ).catch((error: unknown) => {
+      throw new Error(`the product's screen never matched; it is:\n${this.text()}`, { cause: error });
+    });
+    return text;
   }
 
-  /** Waits until the screen's cells (text and style) match; the timeout only guards against a hang. */
-  async waitForCells(predicate: (cells: Cell[][]) => boolean, timeoutMs = 20_000): Promise<void> {
-    const started = Date.now();
-    for (;;) {
-      await this.pending;
-      if (predicate(this.cells())) {
-        return;
-      } else if (Date.now() - started > timeoutMs) {
-        throw new Error(`the product's screen never matched; it is:\n${this.text()}`);
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-    }
+  /** Resolves when the screen's cells (text and style) match; `guardMs` only guards against hanging. */
+  async waitForCells(predicate: (cells: Cell[][]) => boolean, guardMs = UNTIL_GUARD_MS): Promise<void> {
+    await until(
+      async () => {
+        await this.pending;
+        return predicate(this.cells());
+      },
+      "the product's cells to match",
+      guardMs,
+    ).catch((error: unknown) => {
+      throw new Error(`the product's screen never matched; it is:\n${this.text()}`, { cause: error });
+    });
   }
 
   /** Runs `harness <args>` of the same bundle on the same home (the hub's admin commands). */
@@ -226,13 +281,20 @@ export class ProductTui {
 
   /** Quits as the operator does (Ctrl+Q; confirmed when asked), and waits for the process. */
   async quit(): Promise<number> {
-    await this.act("app.quit");
-    const code = await Promise.race([this.exited, new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 3000))]);
-    if (code !== undefined) {
-      return code;
+    // the key is sent without settling: quitting ends the window, which marks nothing more
+    const key = globalKeys(GLOBAL_ACTIONS["app.quit"].key)[0];
+    const bytes = key !== undefined ? encodeKey(keyFromId(key), this.modes) : undefined;
+    if (bytes === undefined) {
+      throw new Error("no key for app.quit");
     } else {
-      // asked first (agents work): Enter confirms
-      await this.key("enter");
+      this.input(bytes);
+    }
+    // it ends, or asks first (agents work, other windows use its hub)
+    await until(() => this.ended || this.text().includes("Quitting stops"), "the window ends or asks before it quits");
+    if (this.ended) {
+      return await this.exited;
+    } else {
+      this.input("\r"); // Enter confirms
       return await this.exited;
     }
   }

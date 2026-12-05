@@ -43,6 +43,19 @@ export class Prefetch {
     this.gone = gone;
   }
 
+  private readonly settledListeners = new Set<() => void>();
+
+  /** Whether a pass runs now. */
+  get busy(): boolean {
+    return this.running;
+  }
+
+  /** Told whenever a pass ends with none to follow. */
+  onSettled(listener: () => void): () => void {
+    this.settledListeners.add(listener);
+    return () => this.settledListeners.delete(listener);
+  }
+
   /** Something changed (a tab, a connection, the active tab): a pass runs, or another after the current one. */
   kick(): void {
     if (this.stopped || prefetchMode(this.client.ui.values) === "off") {
@@ -64,6 +77,9 @@ export class Prefetch {
             this.kick();
           } else {
             // done until something changes
+            for (const listener of this.settledListeners) {
+              listener();
+            }
           }
         });
     }

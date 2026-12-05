@@ -4,7 +4,7 @@
 // hold as running that no agent runs any more ended with the agent.
 
 import assert from "node:assert/strict";
-import { createWriteStream, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -206,13 +206,18 @@ describe("command tasks", () => {
 
   test("a daemon outside its group that took its pipes along (ssh's ControlMaster) does not hold its end", async () => {
     const { commands, start } = setup();
-    // a process of its own session, holding the command's stdout and stderr, as a forking daemon does
-    const daemon = `${JSON.stringify(process.execPath)} -e "const c = require('child_process').spawn('sleep', ['30'], { detached: true, stdio: 'inherit' }); console.log(c.pid); c.unref()"`;
-    const task = start(`${daemon}; exit 4`);
+    // a process of its own session, holding the command's stdout and stderr, as a forking daemon
+    // does: node itself (a build's sandbox has no sleep on its PATH), its pid in a file once it runs
+    const scripts = mkdtempSync(join(tmpdir(), "daemon-"));
+    const pidFile = join(scripts, "pid");
+    writeFileSync(join(scripts, "daemon.cjs"), `require("fs").writeFileSync(process.argv[2], String(process.pid)); setInterval(() => {}, 1000);\n`);
+    writeFileSync(join(scripts, "fork.cjs"), `require("child_process").spawn(process.execPath, [process.argv[2], process.argv[3]], { detached: true, stdio: "inherit" }).unref();\n`);
+    const task = start(`${JSON.stringify(process.execPath)} ${JSON.stringify(join(scripts, "fork.cjs"))} ${JSON.stringify(join(scripts, "daemon.cjs"))} ${JSON.stringify(pidFile)}; exit 4`);
+    await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8") !== "", "the daemon runs");
+    const pid = Number(readFileSync(pidFile, "utf8"));
     const ended = await commands.wait(task.id, { timeoutMs: 10_000 });
     assert.equal(ended.kind, "exit");
     assert.equal(ended.task.facts.exitCode, 4);
-    const pid = Number(readFileSync(task.facts.stdoutLog ?? "", "utf8").trim());
     assert.ok(pid > 1);
     process.kill(pid, "SIGKILL");
     await until(() => gone(pid), `the daemon ${pid} gone`);

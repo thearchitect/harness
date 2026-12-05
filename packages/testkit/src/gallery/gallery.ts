@@ -23,6 +23,7 @@ import { bundledBrowser, gridHtml, screenshot } from "../capture/rasterize.ts";
 import { VirtualTerminal } from "../drivers/terminal.ts";
 import { INTERACTIONS, ITEMS, HUBS, TABS } from "../fixtures/fixtures.ts";
 import { reportsRoot } from "../report/report.ts";
+import { until } from "../wait.ts";
 
 /** The strips are only drawn here. */
 const STRIP_INERT: StripActions = { open: () => undefined, close: () => undefined, move: () => undefined, leave: () => undefined };
@@ -89,10 +90,11 @@ async function draw(exhibit: Exhibit): Promise<VirtualTerminal> {
   const tui = new TuiAltScreen(probe); // never started: the dialogs only need its render requests
   const frame = new Container();
   frame.addChild(exhibit.component(tui));
-  // some prompts show once their tool got going (ask_user runs pi-ask-user's tool first)
-  await new Promise((resolve) => setTimeout(resolve, 20));
   // pi-tui's cursor markers (APC "pi:…") are for the TUI to place cursors, never written to a terminal
-  const lines = frame.render(exhibit.width).map((line) => line.split(CURSOR_MARKER).join("").replace(/\x1b_pi:[^\x07]*\x07/g, ""));
+  const drawn = (): string[] => frame.render(exhibit.width).map((line) => line.split(CURSOR_MARKER).join("").replace(/\x1b_pi:[^\x07]*\x07/g, ""));
+  // some prompts show once their tool got going (ask_user runs pi-ask-user's tool first): waited for
+  await until(() => drawn().some((line) => line.trim() !== ""), `${exhibit.name}: drawn`).catch(() => undefined);
+  const lines = drawn();
   if (lines.length === 0 || lines.every((line) => line.trim() === "")) {
     throw new Error(`${exhibit.name}: draws nothing`);
   } else {

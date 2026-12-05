@@ -37,6 +37,16 @@ const WINDOWS = [
   { name: "desktop", width: 1280, height: 800 },
 ] as const;
 
+/**
+ * What a step started has ended and is seen: no agent of the hub runs (its row has no ●) and the
+ * session's tab shows nothing unseen (✓, ✗: the window marks what the operator looks at as seen,
+ * through its hub). The hub's summaries and the workspace come by themselves after the step's
+ * text: no state is taken before they did.
+ */
+function agentsSettled(text: string): boolean {
+  return !/●\s*inprocess/.test(text) && !/[✓✗]\s+project\b/.test(text);
+}
+
 /** A screen state of both clients: how each reaches it, how it shows it is there, how each leaves it. */
 /**
  * `then`: what is typed once there and what shows after it (`web`: the field the web types it
@@ -244,7 +254,15 @@ describe("the product's screens", { skip }, () => {
           // all there once it shows
         }
         for (const size of TERMINALS) {
+          // drawn again at its size (the window idle: resize waits for its mark), and what the hub
+          // draws again by itself (a terminal's screen) there too before the screen is taken
           await tui.resize(size.columns, size.rows);
+          await tui.waitForText((text) => text.includes(state.then?.shows ?? state.shows) && agentsSettled(text));
+          if (state.ready !== undefined) {
+            await tui.waitForCells(state.ready.tui);
+          } else {
+            // all there once it shows
+          }
           await book.tui(`${state.name}.${size.name}`, tui.cells());
         }
         await tui.resize(120, 40);
@@ -291,7 +309,7 @@ describe("the product's screens", { skip }, () => {
             // the state stays at every size
           }
           // what the state shows, drawn again at this size (a layout of its own may draw it anew)
-          await web.waitForText((text) => (state.then !== undefined ? text.includes(state.then.shows) : text.toLowerCase().includes(state.shows.toLowerCase())));
+          await web.waitForText((text) => (state.then !== undefined ? text.includes(state.then.shows) : text.toLowerCase().includes(state.shows.toLowerCase())) && agentsSettled(text));
           await book.web(`${state.name}.${size.name}`, web.page);
         }
         await web.page.setViewportSize({ width: 1280, height: 800 });

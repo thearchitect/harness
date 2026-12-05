@@ -37,6 +37,7 @@ import { LEFT_STRIP_MIN, subagentHeading, type EditorZone, type OverlayKind, typ
 import type { ScrollAnchor, TabView } from "#client/workbench/view-state.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import { modeOfText } from "#protocol/modes.ts";
+import { IdleWatch, IDLE_MARKS_ENV } from "./idle.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { modeColor } from "#extension/presentation/modes.ts";
 import { GateDialog, selectListTheme } from "#extension/presentation/tui/gate.ts";
@@ -75,7 +76,6 @@ const SCROLL_TRIES = 20;
 /** Drawing ahead in the background: slices this long, this far apart (keys and frames come between). */
 const AHEAD_SLICE_MS = 8;
 const AHEAD_PAUSE_MS = 16;
-const SCROLL_RETRY_MS = 20;
 
 export type AppOptions = {
   client: ClientModel;
@@ -282,6 +282,8 @@ export class App {
   private shownTab: TabKey | undefined;
   /** The scroll of a tab that came back, applied once its transcript is drawn. */
   private pendingScroll: ScrollAnchor | undefined;
+  /** Scrolls to a place tried again after the next frame (scrollToLine). */
+  private scrollTries = 0;
   /** What the editor zone shows now: the editor, an interaction or a picker (by id). */
   private editorShown = "editor";
   private editorComponent: Component | undefined;
@@ -336,7 +338,16 @@ export class App {
     this.renderers = options.renderers;
     this.cwd = options.cwd;
     this.onQuit = options.onQuit;
-    this.tui = new TuiAltScreen(options.terminal ?? new ProcessTerminal(), true, undefined, { mouse: true });
+    const terminal = options.terminal ?? new ProcessTerminal();
+    this.tui = new TuiAltScreen(terminal, true, undefined, { mouse: true });
+    // when the window is idle: for tests, never for time (idle.ts)
+    this.idle = new IdleWatch(this.tui, terminal, this.workbench, process.env[IDLE_MARKS_ENV] === "1" && options.terminal === undefined ? { input: process.stdin } : undefined);
+    // a tab's scroll being put back (its entry drawn, older ones loading) is the window's own waiting
+    // (a scroll waits for its transcript's agent: until it comes, that is what the window waits on)
+    this.idle.waitingOn = () => {
+      const restoring = this.pendingScroll !== undefined && this.screen?.agent !== undefined && this.screen.tab?.agent !== undefined && this.screen.zones.main.kind === "transcript";
+      return [...(restoring || this.scrollTries > 0 ? ["scroll"] : []), ...(this.loadingOlder ? ["older entries"] : [])];
+    };
     // the theme as pi applies it (before any component draws): the user's UI theme or pi's setting,
     // the system theme from the terminal's colors (asked at start), light/dark switches followed
     this.themeApplied = this.uiTheme();
@@ -398,6 +409,18 @@ export class App {
     );
     this.tui.addInputListener((data) => this.onKey(data));
     this.client.onChange(() => this.refresh());
+  }
+
+  private readonly idle: IdleWatch;
+
+  /** Resolves once the window waits on nothing of its own and its last frame is drawn (idle.ts). */
+  whenIdle(): Promise<void> {
+    return this.idle.whenIdle();
+  }
+
+  /** What the window waits on now (idle when nothing): a test tells it when its wait fails. */
+  waitingNow(): string[] {
+    return this.idle.waitingNow();
   }
 
   async start(): Promise<void> {
@@ -494,7 +517,8 @@ export class App {
       this.transcriptScroll.scrollToEnd();
     } else if (this.transcript.width === 0) {
       // not drawn yet: its places are known after the first frame
-      setTimeout(() => this.refresh(), SCROLL_RETRY_MS).unref();
+      this.idle.afterFrame(() => this.refresh());
+      this.tui.requestRender();
     } else {
       const line = this.transcript.lineOf(anchor.key);
       if (line !== undefined) {
@@ -534,7 +558,12 @@ export class App {
       this.transcriptScroll.scrollTo(line, { disableFollow: true });
       this.tui.requestRender();
       if (this.transcriptScroll.scrollTop !== line && tries < SCROLL_TRIES) {
-        setTimeout(() => this.scrollToLine(target, tries + 1), SCROLL_RETRY_MS);
+        // tried again once the frame asked for is drawn (the window waits on it meanwhile)
+        this.scrollTries += 1;
+        this.idle.afterFrame(() => {
+          this.scrollTries -= 1;
+          this.scrollToLine(target, tries + 1);
+        });
       } else {
         // there, or the transcript is shorter than the line
       }

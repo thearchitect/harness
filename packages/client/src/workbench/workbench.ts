@@ -607,6 +607,33 @@ export class Workbench {
     client.onDocumentProblem((hub, problem) => this.notify(problem.problem === "newer" ? "warning" : "error", `${hub !== undefined ? `hub ${hub}: ` : ""}${problemText(problem)}`));
   }
 
+  /**
+   * Whether the window waits on anything of its own: a request in flight, a pass loading ahead, a
+   * tab's agent starting. What a hub sends by itself (an agent's records) is not waited on.
+   */
+  busy(): boolean {
+    return this.busyWith().length > 0;
+  }
+
+  /** What the window waits on now (busy), named: requests and calls in flight, a pass loading ahead, agents starting. */
+  busyWith(): string[] {
+    return [...this.client.inFlightNow(), ...(this.prefetch?.busy === true ? ["prefetch"] : []), ...[...this.starting.keys()].map((key) => `starting ${key}`)];
+  }
+
+  /** Told whenever something the window waited on ended: it may be idle now (busy). */
+  onSettled(listener: () => void): () => void {
+    const offs = [this.client.onSettled(listener), this.prefetch?.onSettled(listener) ?? (() => true)];
+    this.settledListeners.add(listener);
+    return () => {
+      for (const off of offs) {
+        off();
+      }
+      this.settledListeners.delete(listener);
+    };
+  }
+
+  private readonly settledListeners = new Set<() => void>();
+
   private readonly prefetch: Prefetch | undefined;
   private prefetchSignature = "";
   private prefetchAt = 0;
@@ -2753,7 +2780,8 @@ export class Workbench {
     }
     const pending = [...this.draftsPending.values()];
     this.draftsPending.clear();
-    await Promise.all(pending.map(({ tab, text }) => this.writeDraft(tab, text)));
+    // each tab as it is now (its agent may have started since the draft was typed: its file known)
+    await Promise.all(pending.map(({ tab, text }) => this.writeDraft(this.tabs().find((current) => sameTab(current, tab)) ?? tab, text)));
   }
 
   /**
@@ -2770,8 +2798,11 @@ export class Workbench {
   /** A draft to its hub: the session joins the workspace when it differs from a new one, and leaves it when wiped back to one. */
   private async writeDraft(tab: Tab, text: string): Promise<void> {
     const file = tab.agent?.sessionFile ?? tab.sessionFile;
-    if (file === undefined || !this.client.connections.has(tab.hub)) {
-      this.notify("warning", `the draft of ${tab.title} was not kept: hub ${tab.hub} is not connected`);
+    if (!this.client.connections.has(tab.hub)) {
+      this.notify("warning", `the draft of ${tab.title} was not kept: ${hubUnavailable(tab.hub, this.client.hubs.get(tab.hub))}`);
+    } else if (file === undefined) {
+      // a new session whose agent is starting: its file comes with it, the draft goes then (startAgent)
+      this.draftsPending.set(`${tab.hub}/${tab.sessionId}`, { tab, text });
     } else {
       try {
         const workspace = await this.client.connection(tab.hub).request("workspace_draft_set", { tab: { sessionId: tab.sessionId, sessionFile: file, cwd: tab.cwd }, text, keep: this.differs(tab) });
@@ -2916,6 +2947,15 @@ export class Workbench {
     } finally {
       this.starting.delete(key);
       this.client.changed();
+      // a draft typed while the agent started goes now that its session's file is known
+      if (this.draftsPending.has(key)) {
+        void this.flushDrafts();
+      } else {
+        // nothing typed meanwhile
+      }
+      for (const listener of this.settledListeners) {
+        listener();
+      }
     }
   }
 

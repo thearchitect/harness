@@ -31,7 +31,7 @@ export const scenario = defineScenario({
         assert.equal(tui.screen().zones.editor.kind, "component");
         assert.equal(tui.screen().input, "component");
         await tui.type("abc");
-        await tui.waitForText((screen) => /probe \(\d+x40\): abc/.test(screen), 15_000);
+        await tui.waitForText((screen) => /probe \(\d+x40\): abc/.test(screen));
       },
     },
     {

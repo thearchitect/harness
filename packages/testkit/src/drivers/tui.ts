@@ -17,6 +17,7 @@ import type { App } from "#tui/app.ts";
 import { LOCAL_HUB, startWindow, type WindowStart } from "#cli/window.ts";
 import type { Remote } from "#cli/remotes.ts";
 import { gridHtml, screenshot } from "../capture/rasterize.ts";
+import { until, UNTIL_GUARD_MS } from "../wait.ts";
 import { VirtualTerminal } from "./terminal.ts";
 
 export type TuiDriverOptions = {
@@ -130,27 +131,30 @@ export class TuiDriver {
     return this.terminal.text().join("\n");
   }
 
-  /** Resolves when `predicate` holds for the screen text after a render; rejects after `timeoutMs`. */
-  async waitForText(predicate: (text: string) => boolean, timeoutMs = 15_000): Promise<string> {
-    const started = Date.now();
-    for (;;) {
-      await this.settle();
-      const text = this.text();
-      if (predicate(text)) {
-        return text;
-      } else if (Date.now() - started > timeoutMs) {
-        throw new Error(`the screen never matched; it shows:\n${text}`);
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      }
-    }
+  /** Resolves when `predicate` holds for the screen text of an idle window; `guardMs` only guards against hanging. */
+  async waitForText(predicate: (text: string) => boolean, guardMs = UNTIL_GUARD_MS): Promise<string> {
+    let text = "";
+    await until(
+      async () => {
+        await this.settle();
+        text = this.text();
+        return predicate(text);
+      },
+      `the screen to match; it shows:\n${this.text()}`,
+      guardMs,
+    ).catch((error: unknown) => {
+      throw new Error(`the screen never matched; it shows:\n${this.text()}`, { cause: error });
+    });
+    return text;
   }
 
-  /** Lets pending renders reach the virtual terminal. */
+  /** The window is idle (it waits on nothing of its own, its last frame drawn: idle.ts) and that frame is on the virtual terminal. */
   async settle(): Promise<void> {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    this.app.ui.requestRender(true);
-    await new Promise((resolve) => setImmediate(resolve));
+    let idle = false;
+    void this.app.whenIdle().then(() => (idle = true));
+    await until(() => idle, "the window idle").catch((error: unknown) => {
+      throw new Error(`the window never got idle: it waits on ${this.app.waitingNow().join(", ") || "nothing now"}`, { cause: error });
+    });
     await this.terminal.flushed();
   }
 

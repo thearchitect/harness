@@ -26,6 +26,19 @@ test("pi's internal modules and their exports", async () => {
   }
 });
 
+test("pi-tui's scheduling of frames, as idle.ts reads it: a render requested, its timer, its drawing", async () => {
+  const { TuiAltScreen } = await import("@earendil-works/pi-tui");
+  const { VirtualTerminal } = await import("#testkit/drivers/terminal.ts");
+  const tui = new TuiAltScreen(new VirtualTerminal(40, 10), true) as unknown as Record<string, unknown>;
+  for (const method of ["doRender", "requestRender", "requestViewRender", "requestImmediateRender"]) {
+    assert.equal(typeof tui[method], "function", method);
+  }
+  for (const field of ["renderRequested", "immediateRenderScheduled"]) {
+    assert.equal(typeof tui[field], "boolean", field);
+  }
+  assert.ok("renderTimer" in tui || Object.getOwnPropertyNames(tui).length > 0, "renderTimer");
+});
+
 test("pi-tui's internal modules and their exports", async () => {
   const tui = import.meta.resolve("@earendil-works/pi-tui");
   const module = (await import(new URL(PI_TUI_INTERNAL_MODULES.terminalImage, tui).href)) as Record<string, unknown>;

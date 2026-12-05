@@ -16,6 +16,7 @@ import { listenUnix, socketPath } from "#hub/endpoints/unix.ts";
 import { gatePath, type ScriptedTurn } from "./scenario-model.ts";
 import type { ClaudeTurn } from "../fakes/anthropic-api.ts";
 import type { Server } from "node:net";
+import { UNTIL_GUARD_MS } from "../wait.ts";
 
 const SCENARIO_MODEL_PATH = fileURLToPath(new URL("./scenario-model.ts", import.meta.url));
 const PROBE_EXTENSION_PATH = fileURLToPath(new URL("./probe-extension.ts", import.meta.url));
@@ -306,12 +307,13 @@ export type ClaudeRequest = {
 };
 
 /** Waits for the first HAP record of an agent that matches; the timeout only guards against a hang. */
-export function nextRecord(connection: HubConnection, agent: string, match: (record: HapRecord & { type: string; [key: string]: unknown }) => boolean, timeoutMs = 20_000): Promise<HapRecord & { [key: string]: unknown }> {
+export function nextRecord(connection: HubConnection, agent: string, match: (record: HapRecord & { type: string; [key: string]: unknown }) => boolean, timeoutMs = UNTIL_GUARD_MS): Promise<HapRecord & { [key: string]: unknown }> {
   return new Promise((resolve, reject) => {
+    const guard = Math.max(timeoutMs, UNTIL_GUARD_MS); // never shorter than a wait's guard (wait.ts)
     const timer = setTimeout(() => {
       off();
-      reject(new Error(`no matching record from ${agent} within ${timeoutMs} ms`));
-    }, timeoutMs);
+      reject(new Error(`no matching record from ${agent} within ${guard} ms`));
+    }, guard);
     const off = connection.onHap((from, record) => {
       if (from === agent && match(record as never)) {
         clearTimeout(timer);
