@@ -44,6 +44,11 @@ test("a running task's time goes on by the workbench's tick, not by the hub's re
     throw new Error(`${String(error)}: ${seen}`);
   });
 
+  // the workbench's clock was read before the hub started the task (under load, seconds before):
+  // it is brought to the task's start, so the seconds that follow show
+  const started = workbench.screen(120, { mode: "build" }).agent?.state.tasks.find((task) => task.name === "long one")?.startedAt ?? 0;
+  clock.advance(Math.max(0, started - clock.now()));
+
   // the hub says nothing more; the tick draws the screen again, and the time goes on
   const before = taskRow();
   let drawn = 0;
