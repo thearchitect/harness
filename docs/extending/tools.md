@@ -86,7 +86,9 @@ A `bash` call or command task that would lose part of its output is refused befo
 (`tools/output-cut.ts`, from the `tool_call` hook, so codemode's `tools.bash` and Claude's calls
 are checked alike): a cutter after a pipe (`head`, `tail`, `cut`, `sed -n`, `awk` reading `NR`)
 outside `$(…)`/`<(…)`, output sent into a file or `/dev/null`, `tee`, `$?`. The command is parsed
-by the bundle's `shfmt` (mvdan/sh), so quoting, substitutions and heredocs are the grammar's;
+by the bundle's `shfmt` (mvdan/sh), so quoting, substitutions and heredocs are the grammar's (its
+syntax tree's format is checked when the bundle builds: a `shfmt` that writes it otherwise fails the
+build);
 what other programs run (`ssh h '…'`, `bash -c '…'`) is a string to it. A command it cannot parse
 runs (the shell tells its error), and a session whose shell is neither bash nor sh is not checked.
 The refusal starts with `blocked (output cut):` and names each cut with its position.

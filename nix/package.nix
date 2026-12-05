@@ -367,6 +367,20 @@ let
     grep -q '^name: cage$' $out/cage/SKILL.md
   '';
 
+  # shfmt's syntax tree is a contract of tools/output-cut.ts: operators as their text ("|", ">").
+  # A shfmt that encodes them otherwise (3.13 and before: numbers) fails the build, never the check.
+  shfmtChecked = runCommand "shfmt-format-checked-${shfmt.version}" { } ''
+    tree=$(printf 'a | b > f' | ${lib.getExe shfmt} --to-json -ln bash)
+    if printf '%s' "$tree" | grep -Eq '"Op": ?"\|"' && printf '%s' "$tree" | grep -Eq '"Op": ?">"'; then
+      mkdir -p $out/bin
+      ln -s ${lib.getExe shfmt} $out/bin/shfmt
+    else
+      echo "shfmt ${shfmt.version} encodes operators in a format tools/output-cut.ts does not read:" >&2
+      printf '%s\n' "$tree" >&2
+      exit 1
+    fi
+  '';
+
   # Read by deps.ts: absolute paths and versions of everything it registers or reports.
   manifest = writeText "harness-manifest.json" (
     builtins.toJSON {
@@ -411,7 +425,7 @@ let
         lightpanda = "${lightpanda}/bin/lightpanda";
         inherit tsgo;
         gopls = lib.getExe gopls;
-        shfmt = lib.getExe shfmt;
+        shfmt = "${shfmtChecked}/bin/shfmt";
         rust-analyzer = lib.getExe rust-analyzer;
         playwright-mcp = "${nodeModules}/.bin/playwright-mcp";
         chrome-devtools-mcp = "${nodeModules}/.bin/chrome-devtools-mcp";
