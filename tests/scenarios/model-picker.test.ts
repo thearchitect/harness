@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentModel } from "#client/model/agent-model.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
+import { until as untilHolds } from "#testkit/wait.ts";
 
 function until(model: AgentModel, condition: () => boolean): Promise<void> {
   return new Promise((resolve) => {
@@ -101,8 +102,8 @@ export const scenario = defineScenario({
         await tui.waitForText((screen) => screen.includes("→ ★ scenario/probe-1"));
         await tui.press("\r");
         await until(model, () => model.session?.model?.id === "probe-1" && model.session.thinkingLevel === level);
-        // a home's first choice: the default from now on
-        assert.equal(readJson(join(stand.layout.hub, "defaults.json")).model, `scenario/probe-1:${level}`);
+        // a home's first choice: the default from now on (the hub writes it after the session changed)
+        await untilHolds(() => readJson(join(stand.layout.hub, "defaults.json")).model === `scenario/probe-1:${level}`, "the choice is the default");
         memo.level = level;
 
         // a model without levels: —, and ←→ leave it so
