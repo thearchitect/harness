@@ -156,6 +156,14 @@ export function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
 /** Grace between SIGTERM and SIGKILL of a stopped command's group. */
 export const STOP_GRACE_MS = 5000;
 
+/**
+ * After a command's processes ended with its pipes still open (held by a process left behind),
+ * how long they stay quiet before its output counts as whole: what was written before the end is
+ * read within it (the kernel's pipe buffers are read on the next turns, whose order to the exit is
+ * the system's).
+ */
+export const EXIT_QUIET_MS = 100;
+
 /** How a command run to its end ended: its exit (or the signal that ended it), the caller's abort, its timeout. */
 export type RunEnd = { how: "exit" | "aborted" | "timeout"; exitCode: number | undefined; signal: string | undefined; ms: number };
 
@@ -175,15 +183,16 @@ export type RunOptions = {
 /**
  * Runs a command to its end (bash): no stdin; an abort or the timeout stops its group (SIGTERM,
  * SIGKILL after the grace). Resolves once its logs are whole on disk. The output is whole when
- * the pipes close, or once a turn of the event loop after the shell's exit reads nothing more of
- * them: what was written before the exit is read then, and a descendant left in the background
- * may hold them for as long as it lives.
+ * the pipes close, or when they stay quiet a moment after the shell's exit (EXIT_QUIET_MS since
+ * the last piece): what was written before the exit arrives in that moment, and a descendant left
+ * in the background may hold them for as long as it lives.
  */
 export function runToEnd(options: RunOptions): Promise<RunEnd> {
   const started = Date.now();
   const child = (options.spawner ?? spawnShell)(options.command, { cwd: options.cwd, env: options.env, shell: options.shell });
   child.stdin?.end();
   let stopped: "aborted" | "timeout" | undefined;
+  let quietTimer: NodeJS.Timeout | undefined;
   let received = 0;
   let exited: { code: number | null; signal: NodeJS.Signals | null } | undefined;
 
@@ -195,6 +204,7 @@ export function runToEnd(options: RunOptions): Promise<RunEnd> {
       } else {
         settled = true;
         clearTimeout(timeoutTimer);
+        clearTimeout(quietTimer);
         options.signal?.removeEventListener("abort", onAbort);
         child.stdout?.destroy();
         child.stderr?.destroy();
@@ -212,21 +222,26 @@ export function runToEnd(options: RunOptions): Promise<RunEnd> {
         // stopping already, or ended
       }
     };
-    // after the exit: read on while a turn brings more; a turn that brings nothing ends it
-    const drain = (seen: number): void => {
-      if (settled) {
-        return; // the pipes closed
-      } else if (received !== seen) {
-        const now = received;
-        setImmediate(() => drain(now));
-      } else {
-        settle(exited?.code ?? undefined, exited?.signal ?? undefined);
-      }
+    // after the exit: the pipes quiet a moment (each piece restarts it), then the output is whole.
+    // Decided after the loop's next look at the pipes (setImmediate: after its poll), never in the
+    // timer's own turn: a loop held up longer than the quiet runs timers before reading what came.
+    const quiet = (): void => {
+      clearTimeout(quietTimer);
+      const seen = received;
+      quietTimer = setTimeout(
+        () => setImmediate(() => (received !== seen ? quiet() : settle(exited?.code ?? undefined, exited?.signal ?? undefined))),
+        EXIT_QUIET_MS,
+      );
     };
     const receive = (stream: OutputStream, chunk: Buffer): void => {
       received += 1;
       options.output.write(stream, chunk);
       options.onData?.(chunk.toString("utf8"));
+      if (exited !== undefined) {
+        quiet(); // output after the shell's exit: read on
+      } else {
+        // running
+      }
     };
     const onAbort = (): void => stop("aborted");
     const timeoutTimer = options.timeoutMs !== undefined ? setTimeout(() => stop("timeout"), options.timeoutMs) : undefined;
@@ -239,7 +254,7 @@ export function runToEnd(options: RunOptions): Promise<RunEnd> {
     });
     child.on("exit", (code, signal) => {
       exited = { code, signal };
-      drain(-1);
+      quiet();
     });
     child.on("close", (code, signal) => settle(code ?? undefined, signal ?? undefined));
     if (options.signal?.aborted === true) {

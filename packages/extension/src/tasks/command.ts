@@ -10,7 +10,7 @@ import type { ChildProcess } from "node:child_process";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import { taskLabel, taskResult, type CommandTask, type HarnessEvent, type NotifyPolicy, type TaskStopper } from "#protocol/tasks.ts";
 import { commandResultText, commandSeconds } from "../tools/command-result.ts";
-import { CommandOutput, killGroup, spawnShell, STOP_GRACE_MS, type OpenLog, type OutputStream, type Spawner } from "../tools/run.ts";
+import { CommandOutput, EXIT_QUIET_MS, killGroup, spawnShell, STOP_GRACE_MS, type OpenLog, type OutputStream, type Spawner } from "../tools/run.ts";
 import type { ShellLaunch } from "../tools/shell.ts";
 import type { Journal } from "./journal.ts";
 import type { TaskEntryData } from "#protocol/entry-types.ts";
@@ -161,27 +161,34 @@ export class Commands {
     } else if (groupAlive(proc.process)) {
       proc.groupTimer = this.clock.setTimeout(() => this.afterExit(proc, exitCode, signal), GROUP_LOOK_MS);
     } else {
-      this.drain(proc, exitCode, signal, -1);
+      this.drain(proc, exitCode, signal, proc.received);
     }
   }
 
   /**
-   * The group is empty: what its processes wrote before they ended is read first. A turn of the
-   * event loop that reads nothing more means the pipes hold nothing of theirs (only a daemon's may
-   * come later); then they are let go and the end is told. Closed meanwhile (the usual case), the
-   * end was told by their close.
+   * The group is empty: what its processes wrote before they ended is read first, while the pipes
+   * keep bringing it (EXIT_QUIET_MS since the last piece); then they are let go (only a daemon's
+   * output may come later) and the end is told. Closed meanwhile (the usual case), the end was told
+   * by their close.
    */
   private drain(proc: Proc, exitCode: number | undefined, signal: string | undefined, seen: number): void {
-    if (proc.task.endedAt !== undefined) {
-      return; // the pipes closed: told already
-    } else if (proc.received !== seen) {
-      const now = proc.received;
-      setImmediate(() => this.drain(proc, exitCode, signal, now)); // after the next look at the pipes
-    } else {
-      proc.process.stdout?.destroy();
-      proc.process.stderr?.destroy();
-      this.finish(proc, exitCode, signal);
-    }
+    // decided after the loop's next look at the pipes (setImmediate: after its poll), never in the
+    // timer's own turn: a loop held up longer than the quiet runs timers before reading what came
+    proc.groupTimer = this.clock.setTimeout(
+      () =>
+        setImmediate(() => {
+          if (proc.task.endedAt !== undefined) {
+            return; // the pipes closed: told already
+          } else if (proc.received !== seen) {
+            this.drain(proc, exitCode, signal, proc.received); // more came: quiet again
+          } else {
+            proc.process.stdout?.destroy();
+            proc.process.stderr?.destroy();
+            this.finish(proc, exitCode, signal);
+          }
+        }),
+      EXIT_QUIET_MS,
+    );
   }
 
   /** Whether the command runs in this process (a reload keeps it; a new agent knows none). */
