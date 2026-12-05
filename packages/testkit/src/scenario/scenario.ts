@@ -202,7 +202,8 @@ export function runScenario<C extends Record<string, ClientSpec>>(scenario: Scen
     });
     for (const step of scenario.steps) {
       // the timeout only guards against a hang: a step waits for events, never for time
-      test(step.name, { timeout: 60_000 }, async () => {
+      // (beyond the step's own guard and its health check's: the step's report is written first)
+      test(step.name, { timeout: STEP_TIMEOUT_MS + UNTIL_GUARD_MS + 30_000 }, async () => {
         if (run.scenario.steps[run.next] !== step) {
           throw new Error(`skipped: an earlier step failed (${run.scenario.steps[run.next]?.name ?? "?"})`);
         } else {

@@ -17,12 +17,15 @@ import type { AgentInfo } from "#protocol/hub.ts";
 import { STATUS_ENTRY } from "#protocol/tasks.ts";
 import type { RawDriver } from "#testkit/drivers/raw.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
-import { untilValue } from "#testkit/wait.ts";
+import { untilValue, UNTIL_GUARD_MS } from "#testkit/wait.ts";
 
-function until(model: AgentModel, condition: () => boolean): Promise<void> {
-  return new Promise((resolve) => {
+/** Resolves once the model's state holds `condition`, looked at on each of its changes; the guard names what never came. */
+function until(model: AgentModel, condition: () => boolean, what = condition.toString()): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const guard = setTimeout(() => reject(new Error(`waited ${UNTIL_GUARD_MS / 1000} s for: ${what}`)), UNTIL_GUARD_MS);
     const check = (): void => {
       if (condition()) {
+        clearTimeout(guard);
         resolve();
       } else {
         // not yet
@@ -297,7 +300,7 @@ export const scenario = defineScenario({
           { text: "read the report" },
         ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "start them", mode: "build" });
-        await until(main.model, () => says(main.model, "assistant", "started them") && !main.model.running);
+        await until(main.model, () => says(main.model, "assistant", "started them") && !main.model.running, "the main session's turn ended");
         const sessionFile = main.model.session?.sessionFile;
         const children = [...raw.client.agents.values()].filter((agent) => agent.parent === main.id && agent.subagent?.name === "later" && agent.subagent.background);
         assert.equal(children.length, 1);
@@ -306,11 +309,11 @@ export const scenario = defineScenario({
         // the background subagent keeps running and finishes
         const child = children[0] as AgentInfo;
         const childModel = await raw.client.follow(raw.hub, child.id);
-        await until(childModel, () => says(childModel, "assistant", "background report") && !childModel.running);
+        await until(childModel, () => says(childModel, "assistant", "background report") && !childModel.running, "the background subagent's report");
         const reopened = await session(raw, stand.project, sessionFile);
-        await until(reopened.model, () => says(reopened.model, "custom", "background report"));
-        await until(reopened.model, () => reopened.model.state.tasks.some((task) => task.kind === "subagent" && task.name === "later" && task.state === "done"));
-        await until(reopened.model, () => reopened.model.state.tasks.some((task) => task.name === "server" && task.state === "stopped" && task.stoppedBy === "session"));
+        await until(reopened.model, () => says(reopened.model, "custom", "background report"), `the report in the reopened session (tasks: ${JSON.stringify(reopened.model.state.tasks.map((task) => [task.name, task.state]))})`);
+        await until(reopened.model, () => reopened.model.state.tasks.some((task) => task.kind === "subagent" && task.name === "later" && task.state === "done"), "the subagent's task done");
+        await until(reopened.model, () => reopened.model.state.tasks.some((task) => task.name === "server" && task.state === "stopped" && task.stoppedBy === "session"), "the server stopped by the session");
         assert.ok(reopened.model.state.tasks.some((task) => task.name === "long one"), "the earlier tasks are there");
         await raw.api.request("agent_close", { agent: reopened.id });
       },
