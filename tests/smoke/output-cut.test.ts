@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { createStand, nextRecord, type Stand } from "#testkit/stand/stand.ts";
+import { createStand, type Stand } from "#testkit/stand/stand.ts";
+import { until } from "#testkit/wait.ts";
 
 const bundle = process.env.HARNESS_BUNDLE;
 const skip = bundle === undefined || bundle === "" ? "HARNESS_BUNDLE is not set (nix/check.nix sets it)" : false;
@@ -46,18 +47,18 @@ describe("commands that cut their output", { skip }, () => {
         // another record
       }
     });
-    const settled = nextRecord(client, agent.id, (record) => record.type === "agent_settled");
     await client.call(agent.id, { type: "harness_prompt", text: "run them", mode: "build" });
-    await settled;
+    // the four calls' ends (the script's bash is a call of its own), in no fixed order; an agent's
+    // settling may come from its start, so the ends themselves are waited for
+    await until(() => ends.length >= 4, `the four calls' ends (${JSON.stringify(ends)})`);
     off();
 
-    // each call by what it ran: their ends come in no fixed order (the script's bash is a call of its own)
     const ended = (tool: string, file: string): ToolEnd | undefined => ends.find((end) => end.toolName === tool && end.text.includes(file));
     const bash = ended("bash", "ran.txt");
     const task = ended("task_start", "task.txt");
     const scriptBash = ended("bash", "script.txt");
     const script = ends.find((end) => end.toolName === "codemode");
-    assert.equal(bash?.toolName, "bash");
+    assert.equal(bash?.toolName, "bash", JSON.stringify(ends, null, 2));
     assert.equal(bash?.isError, true);
     assert.match(bash?.text ?? "", /^blocked \(output cut\): this command would lose part of its output/);
     assert.match(bash?.text ?? "", /> ran\.txt\s+sends it into a file/);

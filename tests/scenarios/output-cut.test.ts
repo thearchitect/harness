@@ -7,13 +7,17 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { createStand, nextRecord, type Stand } from "#testkit/stand/stand.ts";
+import { createStand, type Stand } from "#testkit/stand/stand.ts";
+import { until } from "#testkit/wait.ts";
 import type { HubConnection } from "#client/connection.ts";
 
 type ToolEnd = { toolName: string; isError: boolean; text: string };
 
-/** The tools' ends of one prompt's run, in order, once it settled. */
-async function run(client: HubConnection, agent: string, prompt: string): Promise<ToolEnd[]> {
+/**
+ * The ends of one prompt's `count` calls, in the order they came, once all came (an agent's settling
+ * may come from its start, so the ends themselves are waited for).
+ */
+async function run(client: HubConnection, agent: string, prompt: string, count: number): Promise<ToolEnd[]> {
   const ends: ToolEnd[] = [];
   const off = client.onHap((from, record) => {
     const end = record as { type: string; toolName?: string; isError?: boolean; result?: { content?: { type: string; text?: string }[] } };
@@ -23,9 +27,8 @@ async function run(client: HubConnection, agent: string, prompt: string): Promis
       // another record
     }
   });
-  const settled = nextRecord(client, agent, (record) => record.type === "agent_settled");
   await client.call(agent, { type: "harness_prompt", text: prompt, mode: "build" });
-  await settled;
+  await until(() => ends.length >= count, `${count} calls' ends (${JSON.stringify(ends)})`);
   off();
   return ends;
 }
@@ -55,7 +58,7 @@ describe("commands keep their output", () => {
     const client = await stand.connect();
     const { agent } = await client.request("agent_start", { cwd: stand.project });
     await client.request("agent_attach", { agent: agent.id, level: "full" });
-    const [smallBash, largeBash, smallTask, largeTask] = await run(client, agent.id, "count");
+    const [smallBash, largeBash, smallTask, largeTask] = await run(client, agent.id, "count", 4); // sequential calls: their ends in their order
 
     const sizes3 = "stdout 3 lines, 6 B · stderr 0 lines · combined 3 lines, 6 B";
     assert.match(smallBash?.text ?? "", new RegExp(`^exit 0 · \\d+\\.\\d s\\n${sizes3}\\nlogs: (.+)/\\{stdout,stderr,combined\\}\\.log\\n\\n1\\n2\\n3\\n$`));
