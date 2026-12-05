@@ -15,7 +15,7 @@ export class RawDriver {
 
   static async open(open: () => Promise<HubConnection>): Promise<RawDriver> {
     const client = new ClientModel();
-    const node = await client.addEndpoint(open, { home: true });
+    const node = await client.addEndpoint(open, { home: true }).first;
     return new RawDriver(client, node);
   }
 

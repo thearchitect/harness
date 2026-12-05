@@ -46,6 +46,7 @@ function glyphColor(theme: Theme, glyph: string): string {
     case "✓":
       return theme.fg("success", glyph);
     case "⊘":
+    case "◌":
       return theme.fg("dim", glyph);
     default:
       return glyph;

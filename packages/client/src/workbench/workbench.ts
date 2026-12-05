@@ -19,7 +19,7 @@ import type { HarnessState, RunMode, Variant } from "#protocol/state.ts";
 import type { ActionId } from "../input/actions.ts";
 import { keymapOf, type Keymap } from "../input/policy.ts";
 import type { AgentModel, TranscriptItem } from "../model/agent-model.ts";
-import { agentKey, type ClientModel, type HubAgent, type HubApi } from "../model/client-model.ts";
+import { agentKey, hubUnavailable, type ClientModel, type HubAgent, type HubApi } from "../model/client-model.ts";
 import { HubDialog } from "./hub-dialog.ts";
 import type { TerminalModel } from "../model/terminal-model.ts";
 import { Prefetch, PREFETCH_RECHECK_MS, prefetchMode, type PrefetchTarget } from "../model/prefetch.ts";
@@ -127,12 +127,15 @@ export type OverlayKind = "panel" | "tabs";
 
 /**
  * A row of the strip's top block: a hub this client reaches (its own first, named `inprocess` in
- * the window that holds it), one glyph for all its sessions: ⊘ offline, ◆ one waits for the
- * operator, ● something works.
+ * the window that holds it), one glyph for all its sessions: ◌ connecting, ⊘ offline, ◆ one waits
+ * for the operator, ● something works.
  */
-export type HubRow = { name: string; label: string; glyph: "⊘" | "◆" | "●" | "" };
+export type HubRow = { name: string; label: string; glyph: "◌" | "⊘" | "◆" | "●" | "" };
 
 export type StatusLine = { level: "info" | "warning" | "error"; text: string };
+
+/** Whether opening a tab waits for its agent (`wait`), or starts it in the background (a window's start). */
+export type AgentWait = "wait" | "background";
 
 /** The run going on, by the mode it runs in. */
 export function runningLabel(mode: RunMode): string {
@@ -312,8 +315,8 @@ export type UpdateHook = {
   run(): Promise<void>;
 };
 
-/** One row glyph, by priority: unavailable, waiting for the operator, failed (unseen), running, done (unseen), nothing. */
-export type Glyph = "⊘" | "◆" | "✗" | "●" | "✓" | " ";
+/** One row glyph, by priority: unavailable, waiting for the operator, failed (unseen), running, done (unseen), nothing; ◌ a hub connecting. */
+export type Glyph = "◌" | "⊘" | "◆" | "✗" | "●" | "✓" | " ";
 
 /** A tab of a hub's workspace, with the hub. `seen`: the last activity the user has seen (ms), which clears ✓ and ✗. */
 export type TabRecord = { hub: string; sessionId: string; sessionFile?: string; cwd: string; seen?: number };
@@ -705,7 +708,7 @@ export class Workbench {
       } else {
         // the tab is gone: the first one opens
       }
-      if (state.hub !== undefined && (this.client.connections.has(state.hub) || this.client.offline.has(state.hub))) {
+      if (state.hub !== undefined && this.client.hubs.has(state.hub)) {
         this.chosenHub = state.hub;
       } else {
         // the hub is gone: the active tab's or the home hub
@@ -738,10 +741,13 @@ export class Workbench {
   /** The hubs block: this client's own hub first, then the others it reaches; one glyph each. */
   hubs(): HubRow[] {
     const home = this.client.home;
-    const names = [...new Set([...(home !== undefined ? [home] : []), ...this.client.connections.keys(), ...this.client.offline.keys()])];
+    const names = [...new Set([...(home !== undefined ? [home] : []), ...this.client.connections.keys(), ...this.client.hubs.keys()])];
     return names.map((name) => {
       const agents = [...this.client.agents.values()].filter((agent) => agent.hub === name);
-      const glyph = this.client.offline.has(name) || !this.client.connections.has(name)
+      const state = this.client.hubs.get(name)?.state;
+      const glyph = state === "connecting"
+        ? "◌"
+        : state === "offline" || !this.client.connections.has(name)
         ? "⊘"
         : agents.some((agent) => agent.summary.waiting > 0 || agent.summary.status === "waiting")
           ? "◆"
@@ -755,7 +761,7 @@ export class Workbench {
   /** Chooses a hub in the strip: its last active tab opens again, or choosing a folder for a new session there. */
   async chooseHub(hub: string): Promise<void> {
     if (!this.client.connections.has(hub)) {
-      this.notify("warning", `hub ${hub} is offline`);
+      this.notify("warning", hubUnavailable(hub, this.client.hubs.get(hub)));
     } else {
       this.chosenHub = hub;
       const tabs = this.tabs();
@@ -2183,7 +2189,7 @@ export class Workbench {
     const tab = this.activeTab();
     const hub = tab?.hub ?? this.hub();
     if (hub === undefined || !this.client.connections.has(hub)) {
-      this.notify("warning", `no hub for the help: ${hub ?? "none"} is offline`);
+      this.notify("warning", `no hub for the help: ${hub !== undefined ? hubUnavailable(hub, this.client.hubs.get(hub)) : "none"}`);
     } else {
       const { docs } = await this.client.connection(hub).request("docs_list", {});
       const KEYS = "\u0000keys";
@@ -2264,7 +2270,7 @@ export class Workbench {
   async openSessionPicker(): Promise<void> {
     const hub = this.hub();
     if (hub === undefined || !this.client.connections.has(hub)) {
-      this.notify("warning", `no hub to open a session from: ${hub ?? "none"} is offline`);
+      this.notify("warning", `no hub to open a session from: ${hub !== undefined ? hubUnavailable(hub, this.client.hubs.get(hub)) : "none"}`);
     } else {
       const sessions = [...(await this.client.sessions(hub))].sort((a, b) => b.modified - a.modified);
       this.openPicker({
@@ -2553,7 +2559,7 @@ export class Workbench {
     const drafts = this.drafts.filter((draft) => !shared.some((record) => sameTab(record, draft)));
     return [...shared, ...drafts].map((record, index) => {
       const agent = [...this.client.agents.values()].find((candidate) => candidate.hub === record.hub && candidate.sessionId === record.sessionId);
-      const unavailable = this.client.offline.has(record.hub) ? `hub ${record.hub} is offline` : this.client.connections.has(record.hub) ? undefined : `hub ${record.hub} is not connected`;
+      const unavailable = this.client.connections.has(record.hub) ? undefined : hubUnavailable(record.hub, this.client.hubs.get(record.hub));
       // a subagent that waits for the operator makes its session wait too
       const childWaits = agent !== undefined && unavailable === undefined && this.descendants(record.hub, agent.id).some((child) => child.summary.waiting > 0);
       return {
@@ -2803,17 +2809,17 @@ export class Workbench {
    * shared tab set with its first message; closed before that, nothing of it remains. Done when its
    * agent runs.
    */
-  async newTab(hub: string, cwd: string): Promise<Tab | undefined> {
+  async newTab(hub: string, cwd: string, agent: AgentWait = "wait"): Promise<Tab | undefined> {
     const { sessionId, cwd: at } = await this.client.connection(hub).request("session_new", { cwd });
     const record: TabRecord = { hub, sessionId, cwd: at };
     this.drafts = [...this.drafts, record];
     await this.activate(this.tabIndex(record));
-    await this.ensureAgent(this.tabs().find((tab) => sameTab(tab, record)));
+    await this.agentFor(record, agent);
     return this.tabs().find((tab) => sameTab(tab, record));
   }
 
   /** Opens a stored session: its tab at once, its agent starting meanwhile (the hub's, if one runs already). */
-  async openSession(hub: string, session: { id: string; path: string; cwd: string }): Promise<void> {
+  async openSession(hub: string, session: { id: string; path: string; cwd: string }, agent: AgentWait = "wait"): Promise<void> {
     const index = this.tabs().findIndex((tab) => tab.hub === hub && tab.sessionId === session.id);
     if (index !== -1) {
       await this.activate(index);
@@ -2821,7 +2827,25 @@ export class Workbench {
       const record: TabRecord = { hub, sessionId: session.id, sessionFile: session.path, cwd: session.cwd };
       await this.updateTabs(hub, (current) => (current.some((candidate) => sameTab(candidate, record)) ? current : [...current, record]));
       await this.activate(this.tabIndex(record));
-      await this.ensureAgent(this.tabs().find((tab) => sameTab(tab, record)));
+      await this.agentFor(record, agent);
+    }
+  }
+
+  /**
+   * The agent of a tab just opened: waited for, or (a window's start: its first frame waits for no
+   * agent) started in the background, the tab saying `starting…` meanwhile.
+   */
+  private async agentFor(record: TabRecord, agent: AgentWait): Promise<void> {
+    const started = this.ensureAgent(this.tabs().find((tab) => sameTab(tab, record)));
+    switch (agent) {
+      case "wait":
+        await started;
+        break;
+      case "background":
+        started.catch((error: unknown) => this.notify("error", `the session's agent did not start: ${error instanceof Error ? error.message : String(error)}`));
+        break;
+      default:
+        throw new Error(`unknown agent wait: ${String(agent satisfies never)}`);
     }
   }
 

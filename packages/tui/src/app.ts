@@ -404,7 +404,7 @@ export class App {
     this.tui.start();
     this.theme.applyFromSettings();
     this.tui.setFocus(this.editor);
-    await this.workbench.ensureAgent(this.workbench.activeTab());
+    // the active tab: its agent followed, or started in the background (activate: `starting…` meanwhile)
     await this.workbench.activate(this.workbench.active);
     this.refresh();
   }

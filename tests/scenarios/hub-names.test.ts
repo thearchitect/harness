@@ -29,7 +29,7 @@ test("tabs find their agents on a hub the client names otherwise", async () => {
   clients.push(client);
   const errors: LogRecord[] = [];
   client.log = new Logger("tui", (record) => (record.level === "error" ? errors.push(record) : undefined));
-  await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" });
+  await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
   stand.script([{ text: "an answer here" }]);
 
@@ -60,8 +60,8 @@ test("Ctrl+O lists the sessions of the chosen hub alone, without the hub's name 
   stands.push(own, other);
   const client = new ClientModel();
   clients.push(client);
-  await client.addEndpoint(() => own.connect("unix"), { home: true, name: "local" });
-  await client.addEndpoint(() => other.connect("unix"), { home: false, name: "far" });
+  await client.addEndpoint(() => own.connect("unix"), { home: true, name: "local" }).first;
+  await client.addEndpoint(() => other.connect("unix"), { home: false, name: "far" }).first;
   const workbench = new Workbench(client, { cwd: own.project, prefetch: false });
 
   // a session on each hub, with its first message

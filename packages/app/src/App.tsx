@@ -78,13 +78,15 @@ async function connect(endpoint: Endpoint): Promise<Connected> {
   client.log = log.logger;
   client.log.info("start", { url: endpoint.url, platform: Platform.OS });
   // extensions' components show here as a remote terminal (ComponentView)
-  await client.addEndpoint(async () => HubConnection.open(await wsTransport(endpoint.url), "app", endpoint.token, ["component-bridge"]), { home: true });
+  await client.addEndpoint(async () => HubConnection.open(await wsTransport(endpoint.url), "app", endpoint.token, ["component-bridge"]), { home: true }).first;
   await client.ui.load();
-  // the client's other hubs, each with its token there; one that does not answer comes back by itself
+  // the client's other hubs, each with its token there, connecting in the background (their state
+  // in the strip; one that does not answer comes back by itself)
   const openRemote = (remote: NetworkRemote): Promise<string> =>
-    client.addEndpoint(async () => HubConnection.open(await wsTransport(remote.url), "app", remote.token, ["component-bridge"]), { home: false, name: remote.name });
+    client.addEndpoint(async () => HubConnection.open(await wsTransport(remote.url), "app", remote.token, ["component-bridge"]), { home: false, name: remote.name }).first;
   for (const remote of await networkRemotes(store)) {
-    void openRemote(remote).catch((error: unknown) => client.log.warn("remote_unreachable", { hub: remote.name, error: error instanceof Error ? error.message : String(error) }));
+    // its failure is the hub's state and the client's log (connect_failed)
+    openRemote(remote).catch(() => undefined);
   }
   const themeNames: string[] = [];
   // no directory of its own: new sessions ask for one on their hub

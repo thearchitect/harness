@@ -36,7 +36,7 @@ export function T(props: {
   );
 }
 
-const GLYPH_COLOR: Record<Glyph, Token> = { "⊘": "dim", "◆": "warning", "✗": "error", "●": "accent", "✓": "success", " ": "dim" };
+const GLYPH_COLOR: Record<Glyph, Token> = { "◌": "dim", "⊘": "dim", "◆": "warning", "✗": "error", "●": "accent", "✓": "success", " ": "dim" };
 
 /** The one glyph a row carries, always first (plan 10.5). */
 export function GlyphMark({ glyph }: { glyph: Glyph }) {

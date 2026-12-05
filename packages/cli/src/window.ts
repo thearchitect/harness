@@ -113,12 +113,12 @@ export async function startWindow(options: WindowOptions): Promise<HarnessWindow
     client.log.info("start", { harness: options.version, argv: process.argv.slice(2), cwd: options.cwd, columns: process.stdout.columns, rows: process.stdout.rows, term: process.env.TERM, program: process.env.TERM_PROGRAM });
   }
 
-  // this machine's hub, then the remote ones: each reconnects by itself after a loss
-  await client.addEndpoint(options.connectLocal, { home: true, name: LOCAL_HUB });
+  // this machine's hub: the window's tabs are its workspace, so the first frame waits for it alone.
+  // The remote hubs connect in the background (their state in the strip): nothing waits for them.
+  // Each reconnects by itself after a loss or a failure.
+  await client.addEndpoint(options.connectLocal, { home: true, name: LOCAL_HUB }).first;
   for (const remote of options.remotes) {
-    await client
-      .addEndpoint(() => options.connectRemote(remote), { home: false, name: remote.name })
-      .catch((error: unknown) => client.offline.set(remote.name, error instanceof Error ? error.message : String(error)));
+    client.addEndpoint(() => options.connectRemote(remote), { home: false, name: remote.name }).first.catch(() => undefined); // its state and the log tell it
   }
 
   const workbench = new Workbench(client, {
@@ -131,7 +131,8 @@ export async function startWindow(options: WindowOptions): Promise<HarnessWindow
       const { token } = await redeemPairing(url, code, hostname());
       const remote: Remote = { name, url, token };
       addRemote(options.home, (problem) => tell?.(problem), remote);
-      await client.addEndpoint(() => options.connectRemote(remote), { home: false, name });
+      // the operator waits for the outcome of the code they gave
+      await client.addEndpoint(() => options.connectRemote(remote), { home: false, name }).first;
     },
     themes: () => clientThemes(options.home),
     ...(options.viewStore !== undefined ? { viewStore: options.viewStore } : {}),
@@ -173,15 +174,15 @@ async function openStart(client: ClientModel, workbench: Workbench, options: Win
           ? sessions.find((session) => session.id.startsWith(start.id))
           : sessions.filter((session) => session.cwd === options.cwd).sort((a, b) => b.modified - a.modified)[0];
       if (wanted !== undefined) {
-        await workbench.openSession(LOCAL_HUB, wanted);
+        await workbench.openSession(LOCAL_HUB, wanted, "background");
       } else {
         options.onProblem(start.kind === "session" ? `no session ${start.id}` : "no session in this directory yet: starting a new one");
-        await workbench.newTab(LOCAL_HUB, options.cwd);
+        await workbench.newTab(LOCAL_HUB, options.cwd, "background");
       }
       break;
     }
     case "new":
-      await workbench.newTab(LOCAL_HUB, options.cwd);
+      await workbench.newTab(LOCAL_HUB, options.cwd, "background");
       break;
     case "as-left":
       if (workbench.tabs().length === 0) {
@@ -194,12 +195,22 @@ async function openStart(client: ClientModel, workbench: Workbench, options: Win
       throw new Error(`unknown start: ${JSON.stringify(start satisfies never)}`);
   }
 
-  const started = workbench.activeTab();
-  if (options.model !== undefined && started?.agent !== undefined) {
-    await client
-      .connection(started.hub)
-      .call(started.agent.id, { type: "harness_set", model: options.model })
-      .catch((error: unknown) => options.onProblem(`--model ${options.model}: ${error instanceof Error ? error.message : String(error)}`));
+  // --model: on the started session once its agent runs (the first frame waits for neither)
+  const model = options.model;
+  const opened = workbench.activeTab();
+  if (model !== undefined && opened !== undefined && start.kind !== "as-left") {
+    const told = (error: unknown): void => options.onProblem(`--model ${model}: ${error instanceof Error ? error.message : String(error)}`);
+    void workbench
+      .ensureAgent(opened)
+      .then(async () => {
+        const agent = workbench.tabs().find((tab) => tab.hub === opened.hub && tab.sessionId === opened.sessionId)?.agent;
+        if (agent !== undefined) {
+          await client.connection(opened.hub).call(agent.id, { type: "harness_set", model });
+        } else {
+          told(new Error("the session's agent did not start"));
+        }
+      })
+      .catch(told);
   } else {
     // the session's own model
   }

@@ -45,10 +45,31 @@ export class HubApi {
 /** Delays between reconnection attempts; the last one repeats. */
 export const RECONNECT_MS = [500, 1000, 2000, 5000, 10_000, 30_000];
 
+/** A hub as this client reaches it: its first attempt going on, connected, or not reachable now (why; attempts go on). */
+export type HubState = { state: "connecting" } | { state: "online" } | { state: "offline"; reason: string };
+
+/** An endpoint added: its first attempt's outcome (the hub's name, or why it failed); attempts go on either way. */
+export type Endpoint = { first: Promise<string> };
+
 export type AgentKey = string; // `${node}/${agentId}`
 
 export function agentKey(node: string, agentId: string): AgentKey {
   return `${node}/${agentId}`;
+}
+
+/** Why a hub cannot be used now, as the window says it. */
+export function hubUnavailable(hub: string, state: HubState | undefined): string {
+  switch (state?.state) {
+    case "connecting":
+      return `hub ${hub} is connecting`;
+    case "offline":
+      return `hub ${hub} is offline: ${state.reason}`;
+    case "online":
+    case undefined:
+      return `hub ${hub} is not connected`;
+    default:
+      throw new Error(`unknown hub state: ${JSON.stringify(state satisfies never)}`);
+  }
 }
 
 /** A stored session's key in `stored`. */
@@ -93,7 +114,8 @@ export class ClientModel {
   }
   /** Most recently used first; the head is the active one. */
   private recent: AgentKey[] = [];
-  readonly offline = new Map<string, string>();
+  /** Every hub this client was given, by name, and how it reaches it now. */
+  readonly hubs = new Map<string, HubState>();
   private readonly listeners = new Set<() => void>();
   private readonly endpoints = new Set<HubConnection>();
   private disposed = false;
@@ -137,12 +159,20 @@ export class ClientModel {
   }
 
   /**
-   * A connection that comes back: opened now, and after a loss reopened with backoff — its hubs
-   * listed again and the agents this client followed in full re-followed (fresh snapshots).
+   * A connection that comes back: opened in the background now (nothing waits for it but whoever
+   * asks for `first`), and after a loss or a failure reopened with backoff — its hubs listed again
+   * and the agents this client followed in full re-followed (fresh snapshots). Its state is in
+   * `hubs` from the start when it is named (a home without a name is named by its welcome).
    */
-  async addEndpoint(open: () => Promise<HubConnection>, options: { home: boolean; name?: string; clock?: Clock }): Promise<string> {
+  addEndpoint(open: () => Promise<HubConnection>, options: { home: boolean; name?: string; clock?: Clock }): Endpoint {
     const clock = options.clock ?? systemClock;
     let attempt = 0;
+    if (options.name !== undefined) {
+      this.hubs.set(options.name, { state: "connecting" });
+      this.changed();
+    } else {
+      // named once it answers
+    }
     const connect = async (): Promise<string> => {
       const connection = await open();
       // its requests in the client's log, by the id the hub and the agent log them under too
@@ -152,6 +182,7 @@ export class ClientModel {
       connection.onClose((reason) => {
         this.log.warn("disconnected", { hub: options.name ?? connection.welcome?.hub, reason, reconnecting: !this.disposed });
         if (!this.disposed) {
+          // offline with the reason (addConnection's close), tried again
           schedule();
         } else {
           // closed on purpose
@@ -171,21 +202,29 @@ export class ClientModel {
       }
       return name;
     };
+    // an attempt that failed: the hub is offline with why, and tried again
+    const failed = (error: unknown): void => {
+      this.log.warn("connect_failed", { hub: options.name, attempt, ...errorFields(error) });
+      if (options.name !== undefined) {
+        this.hubs.set(options.name, { state: "offline", reason: error instanceof Error ? error.message : String(error) });
+        this.changed();
+      } else {
+        // never named: the caller of `first` learns it
+      }
+      if (!this.disposed) {
+        schedule();
+      } else {
+        // closed on purpose
+      }
+    };
     const schedule = (): void => {
       const delay = RECONNECT_MS[Math.min(attempt, RECONNECT_MS.length - 1)] ?? 30_000;
       attempt += 1;
-      clock.setTimeout(() => {
-        connect().catch((error: unknown) => {
-          this.log.warn("connect_failed", { hub: options.name, attempt, ...errorFields(error) });
-          return this.disposed ? undefined : schedule();
-        });
-      }, delay);
+      clock.setTimeout(() => void connect().catch(failed), delay);
     };
-    // a first attempt that fails is retried too; the caller learns why it failed
-    return await connect().catch((error: unknown) => {
-      schedule();
-      throw error;
-    });
+    const first = connect();
+    first.catch(failed);
+    return { first };
   }
 
   /** Closes every endpoint for good (no reconnects). */
@@ -198,7 +237,7 @@ export class ClientModel {
 
   private async addNode(api: HubApi): Promise<void> {
     this.connections.set(api.hub, api);
-    this.offline.delete(api.hub);
+    this.hubs.set(api.hub, { state: "online" });
     this.workspaces.set(api.hub, await api.request("workspace_get", {}));
     // what went wrong with its files before this client came is told as what comes after
     this.onEvent(api.hub, { ev: "hub", status: await api.request("hub_status", {}) });
@@ -211,7 +250,7 @@ export class ClientModel {
 
   private dropNode(node: string, reason: string): void {
     this.connections.delete(node);
-    this.offline.set(node, reason);
+    this.hubs.set(node, { state: "offline", reason });
     for (const key of [...this.agents.keys()]) {
       if (key.startsWith(`${node}/`)) {
         this.known.delete(key);
@@ -231,7 +270,7 @@ export class ClientModel {
   connection(node: string): HubApi {
     const connection = this.connections.get(node);
     if (connection === undefined) {
-      throw new Error(`hub ${node} is not connected${this.offline.has(node) ? `: ${this.offline.get(node)}` : ""}`);
+      throw new Error(hubUnavailable(node, this.hubs.get(node)));
     } else {
       return connection;
     }

@@ -14,7 +14,8 @@ import type { Screen, Workbench } from "#client/workbench/workbench.ts";
 import type { ViewStateStore } from "#client/workbench/view-state.ts";
 import { memoryClientStore, type ClientStore } from "#client/settings/client-settings.ts";
 import type { App } from "#tui/app.ts";
-import { LOCAL_HUB, startWindow } from "#cli/window.ts";
+import { LOCAL_HUB, startWindow, type WindowStart } from "#cli/window.ts";
+import type { Remote } from "#cli/remotes.ts";
 import { gridHtml, screenshot } from "../capture/rasterize.ts";
 import { VirtualTerminal } from "./terminal.ts";
 
@@ -26,6 +27,11 @@ export type TuiDriverOptions = {
   viewStore?: ViewStateStore;
   /** Where the window keeps its own files (settings, view, hubs); a store in memory by default. */
   store?: ClientStore;
+  /** Other machines' hubs, outside the window: how each is reached (none by default). */
+  remotes?: Remote[];
+  connectRemote?: (remote: Remote) => Promise<HubConnection>;
+  /** What the window starts with, as `harness` was called (by default the window as it was left, then a new session in `cwd`). */
+  start?: WindowStart;
 };
 
 export class TuiDriver {
@@ -63,9 +69,9 @@ export class TuiDriver {
       cwd: options.cwd,
       version: "test",
       connectLocal: open,
-      remotes: [],
-      connectRemote: () => Promise.reject(new Error("a test window has no remote hubs")),
-      start: { kind: "as-left" },
+      remotes: options.remotes ?? [],
+      connectRemote: options.connectRemote ?? (() => Promise.reject(new Error("a test window has no remote hubs"))),
+      start: options.start ?? { kind: "as-left" },
       // the dark theme: the virtual terminal reports no colors of its own
       store: options.store ?? memoryClientStore({ settings: { "ui.theme": "dark" } }),
       extensions: [],

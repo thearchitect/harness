@@ -29,13 +29,13 @@ test("a lost connection is reopened; followed agents are followed again", async 
       return HubConnection.open(transport, "test");
     },
     { home: true, clock },
-  );
+  ).first;
   const { agent } = await client.connection(node).request("agent_start", { cwd: stand.project });
   await client.follow(node, agent.id);
   const before = client.full.get(agentKey(node, agent.id));
 
   transport?.close();
-  assert.ok(client.offline.has(node), "offline while the connection is lost");
+  assert.equal(client.hubs.get(node)?.state, "offline", "offline while the connection is lost");
   assert.equal(client.full.has(agentKey(node, agent.id)), false);
 
   clock.advance(500);
@@ -49,7 +49,7 @@ test("a lost connection is reopened; followed agents are followed again", async 
       }
     });
   });
-  assert.equal(client.offline.has(node), false);
+  assert.equal(client.hubs.get(node)?.state, "online");
   assert.notEqual(client.full.get(agentKey(node, agent.id)), before, "a fresh model from a new snapshot");
   client.dispose();
 });

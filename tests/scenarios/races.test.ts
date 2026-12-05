@@ -41,7 +41,7 @@ describe("clients at the same time", () => {
     stands.push(stand);
     const clients = [new ClientModel(), new ClientModel()];
     for (const client of clients) {
-      await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" });
+      await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
     }
     const tab = (id: string) => ({ sessionId: id, sessionFile: `/s/${id}.jsonl`, cwd: stand.project });
     await Promise.all(clients.flatMap((client, index) => [0, 1, 2].map((n) => client.updateWorkspace("local", (current) => [...current, tab(`s${index}-${n}`)]))));

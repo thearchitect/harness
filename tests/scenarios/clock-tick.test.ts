@@ -27,7 +27,7 @@ test("a running task's time goes on by the workbench's tick, not by the hub's re
   stands.push(stand);
   const client = new ClientModel();
   clients.push(client);
-  await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" });
+  await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   const clock = new ManualClock(Date.now());
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false, clock });
   await workbench.newTab("local", stand.project);

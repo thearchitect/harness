@@ -44,7 +44,7 @@ test("MAGIC CONTEXT: memory off by default, then on with its dreamer for new ses
   writeFileSync(userFile, `{\n  // kept as it is\n  "historian": { "pi": { "model": "scenario/scripted" } }\n}\n`);
   const client = new ClientModel();
   clients.push(client);
-  await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" });
+  await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
 
   await workbench.newTab("local", stand.project);
@@ -91,7 +91,7 @@ test("a project's file: its keys are the project's (disabled, noted); its memory
   writeFileSync(projectFile, `{ "memory": { "enabled": true }, "dreamer": { "disable": true } }\n`);
   const client = new ClientModel();
   clients.push(client);
-  await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" });
+  await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
 
   await workbench.newTab("local", stand.project);

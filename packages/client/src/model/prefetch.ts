@@ -100,7 +100,7 @@ export class Prefetch {
   private async listed(): Promise<PrefetchTarget[]> {
     const lists = await Promise.all(
       [...this.client.connections.keys()]
-        .filter((hub) => !this.client.offline.has(hub))
+        .filter((hub) => this.client.hubs.get(hub)?.state === "online")
         .map(async (hub) => (await this.client.readList(hub).catch(() => [])).map((session) => ({ hub, session }))),
     );
     return lists
@@ -130,7 +130,7 @@ export class Prefetch {
   }
 
   private async load(target: PrefetchTarget): Promise<void> {
-    if (this.stopped || !this.client.connections.has(target.hub) || this.client.offline.has(target.hub)) {
+    if (this.stopped || !this.client.connections.has(target.hub) || this.client.hubs.get(target.hub)?.state !== "online") {
       return; // gone, or not reachable now
     } else if (target.agent !== undefined) {
       this.loaded += 1;

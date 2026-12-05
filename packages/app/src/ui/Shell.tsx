@@ -38,7 +38,7 @@ function Strip({ screen, workbench, onMenu }: { screen: Screen; workbench: Workb
   );
 }
 
-/** The hubs block: one glyph each (⊘ offline, ◆ a session waits, ● something works), `+ add` last. */
+/** The hubs block: one glyph each (◌ connecting, ⊘ offline, ◆ a session waits, ● something works), `+ add` last. */
 export function HubsStrip({ hubs, chosen, onChoose, onAdd }: { hubs: HubRow[]; chosen: string | undefined; onChoose: (hub: string) => void; onAdd?: () => void }) {
   const ref = useRef<ComponentRef<typeof View>>(null);
   useListKeys(ref);

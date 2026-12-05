@@ -44,7 +44,7 @@ const open = async (): Promise<HubConnection> => {
   return connection;
 };
 
-await client.addEndpoint(open, { home: true }).catch((error: unknown) => report({ error: error instanceof Error ? error.message : String(error) }));
+await client.addEndpoint(open, { home: true }).first.catch((error: unknown) => report({ error: error instanceof Error ? error.message : String(error) }));
 
 createInterface({ input: process.stdin }).on("line", (line) => {
   if (line === "restart") {

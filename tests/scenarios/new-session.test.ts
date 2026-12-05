@@ -25,7 +25,7 @@ test("a new session's tab is there before its agent; a message sent at once is a
   stands.push(stand);
   const client = new ClientModel();
   clients.push(client);
-  await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" });
+  await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
 
   const started = workbench.newTab("local", stand.project);
@@ -55,7 +55,7 @@ test("a new session closed while its agent starts leaves no agent behind, and no
     const request = connection.request.bind(connection);
     connection.request = (async (op, args) => (op === "agent_start" ? held.then(() => request(op, args)) : request(op, args))) as typeof connection.request;
     return connection;
-  }, { home: true, name: "local" });
+  }, { home: true, name: "local" }).first;
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
 
   const started = workbench.newTab("local", stand.project);

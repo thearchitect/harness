@@ -108,7 +108,8 @@ test("drafts are the hub's: shared by windows, joining and leaving the workspace
   const fourth = await start();
   await fourth.waitForText((screen) => screen.includes("its session file is gone, the tab was removed"));
   assert.ok(!shared(fourth).some((tab) => tab.sessionId === talked.sessionId));
-  assert.ok(!fourth.text().includes("starting…"));
+  // the tab shown in its place starts its agent (the window waits for none): nothing stays starting
+  await fourth.waitForText((screen) => !screen.includes("starting…"));
 });
 
 test("a tab without an agent shows its tasks, its mode and its footer from its file before it is opened; a tab whose file is gone goes as the window reads ahead", async () => {

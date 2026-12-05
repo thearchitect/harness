@@ -86,7 +86,7 @@ test("loading ahead: names from the lists at once, an unchanged session not read
       return connection;
     },
     { home: true, name: "local" },
-  );
+  ).first;
   const clock = new ManualClock(Date.now());
   const workbench = new Workbench(client, { cwd: stand.project, clock });
   // as a window's first draw does: loading ahead starts on a change

@@ -211,7 +211,7 @@ function clientState(client: TuiDriver | RawDriver): unknown {
   const base = {
     home: model.home,
     nodes: [...model.connections.keys()],
-    offline: Object.fromEntries(model.offline),
+    hubs: Object.fromEntries(model.hubs),
     agents: [...model.agents.values()],
     settings: model.ui.values,
     full: Object.fromEntries([...model.full].map(([key, agent]) => [key, { items: agent.items.length, state: agent.state, interactions: agent.interactions, running: agent.running }])),
