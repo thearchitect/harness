@@ -80,6 +80,9 @@ export class NewSession {
     this.deps = deps;
   }
 
+  /** The recent folders' arrival: keys wait for it, so what is typed meanwhile acts on the list, not on its absence. */
+  private recentLoaded: Promise<void> = Promise.resolve();
+
   /** Loads the recent folders and the home; fetches the recent folders' listings for their `›`. */
   async start(): Promise<void> {
     // the home names the folders under it `~/…`; the recent folders do not wait for it
@@ -87,21 +90,22 @@ export class NewSession {
       this.home = home?.home ?? home?.path;
       this.deps.changed();
     });
-    const sessions = await this.deps.sessions().catch(() => []);
+    this.recentLoaded = this.deps.sessions().then(
+      (sessions) => this.takeRecent(sessions),
+      () => this.takeRecent([]),
+    );
+    await this.recentLoaded;
+    await Promise.all(this.recent.map((entry) => this.listing(entry.path, false)));
+    this.deps.changed();
+  }
+
+  private takeRecent(sessions: SessionListItem[]): void {
     const seen = new Set<string>();
     this.recent = [...sessions]
       .sort((a, b) => b.created - a.created)
       .filter((session) => session.cwd !== "" && !seen.has(session.cwd) && (seen.add(session.cwd), true))
       .map((session) => ({ path: session.cwd, created: session.created }))
       .slice(0, 50);
-    if (this.mode === "recent" && this.filter !== "") {
-      // typed before the list came: the best match is chosen
-      this.selected = this.rows().length > 1 ? 1 : 0;
-    } else {
-      // the selection stands
-    }
-    this.deps.changed();
-    await Promise.all(this.recent.map((entry) => this.listing(entry.path, false)));
     this.deps.changed();
   }
 
@@ -245,6 +249,9 @@ export class NewSession {
   }
 
   async key(key: NewSessionKey): Promise<void> {
+    // keys act in the order they came, each once the recent folders are there (Enter typed before
+    // them would take `folder ⇒` for the best match)
+    await this.recentLoaded;
     const rows = this.rows();
     if (this.chosen) {
       return; // its session's tab comes in a moment

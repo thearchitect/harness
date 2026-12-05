@@ -24,7 +24,7 @@ const TREE: Record<string, string[]> = {
 /** Folders the hub's user may not read. */
 const DENIED = new Set(["/home/u/projects/secret"]);
 
-function choice(): { choice: NewSession; created: string[]; cancelled: () => boolean } {
+function choice(sessionsCame: Promise<void> = Promise.resolve()): { choice: NewSession; created: string[]; cancelled: () => boolean } {
   const created: string[] = [];
   let cancelled = false;
   const list = async (path: string, hidden: boolean): Promise<HubOps["dirs_list"]["result"] | "denied"> => {
@@ -51,7 +51,10 @@ function choice(): { choice: NewSession; created: string[]; cancelled: () => boo
   ];
   const made = new NewSession("laptop", {
     list,
-    sessions: async () => sessions,
+    sessions: async () => {
+      await sessionsCame;
+      return sessions;
+    },
     create: async (path) => void created.push(path),
     cancel: () => (cancelled = true),
     changed: () => undefined,
@@ -85,6 +88,17 @@ test("recent folders, newest session first, under folder ⇒; typing filters at 
   await keys(made, "x", "enter", "escape");
   assert.deepEqual(created, ["/home/u/harness"]);
   assert.equal(made.filter, "har");
+});
+
+test("keys typed before the recent folders came act on them, in their order: Enter starts in the best match, not in folder ⇒", async () => {
+  let arrive = (): void => undefined;
+  const { choice: made, created } = choice(new Promise<void>((resolve) => (arrive = resolve)));
+  const started = made.start();
+  const typed = Promise.all(["c", "r", "e"].map((char) => made.key({ char })).concat(made.key("enter")));
+  arrive();
+  await Promise.all([started, typed]);
+  assert.equal(made.filter, "cre");
+  assert.deepEqual(created, ["/home/u/projects/crea"]);
 });
 
 test("folder ⇒ browses the home; → opens a folder, ← goes back to it; Enter on · this folder starts in the folder browsed", async () => {
