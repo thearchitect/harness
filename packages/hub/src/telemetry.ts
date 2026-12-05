@@ -46,11 +46,13 @@ export type TelemetryEvent =
   | { event: "device_revoked"; device: string }
   | { event: "idle" }
   | { event: "busy" }
+  /** The hub's thread was held this long (protocol/stall-watch.ts). */
+  | { event: "loop_stall"; ms: number }
   | { event: "attachments_removed"; count: number }
   | { event: "logs_removed"; count: number };
 
 /** Events that tell of something going wrong. */
-const WARN = new Set(["refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale"]);
+const WARN = new Set(["loop_stall", "refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale"]);
 /** Events that tell of something lost or refused: the operator acts. */
 const ERROR = new Set(["document_problem"]);
 

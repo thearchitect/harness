@@ -1,8 +1,9 @@
 // The user's hub on this machine, as a client process (a TUI, `harness app`) reaches it: the
 // hub under its socket (a service, or another window holding it), or a hub inside this process.
 //
-// The first client finds no hub and holds one: it runs it in its own process and listens on the
-// socket for the user's other clients. When the holder exits, the others lose the hub together and
+// The first client finds no hub and holds one: it runs it in its own process, in a thread of its own
+// (hub-worker.ts: the hub's work never shares the window's thread), listening on the socket for the
+// user's clients — the holder's own window among them. When the holder exits, the others lose the hub together and
 // elect a new holder: each tries to create the lock file (`run/hub.lock`, with its PID);
 // the one that does holds the hub, the rest connect to its socket once it listens. A lock whose
 // process is gone is left over from a crash and removed; so is one whose process lives on but has
@@ -11,12 +12,12 @@
 // replaced: its clients wait for its supervisor to start it again.
 
 import { existsSync, mkdirSync, statSync } from "node:fs";
-import type { Server } from "node:net";
+import { Worker } from "node:worker_threads";
 import type { HubHost, Transport } from "#protocol/hub.ts";
 import { layoutOf } from "#protocol/layout.ts";
-import { listenUnix, socketAlive, socketPath } from "./endpoints/unix.ts";
-import { inProcessTransport, unixTransport } from "./endpoints/transports.ts";
-import { Hub, type HubConfig } from "./hub.ts";
+import { socketAlive, socketPath } from "./endpoints/unix.ts";
+import { unixTransport } from "./endpoints/transports.ts";
+import type { FromHubWorker, HeldHubConfig, HubWorkerData, ToHubWorker } from "./hub-worker.ts";
 import { createLock, lockIdentity, lockNonce, removeLock } from "./lockfile.ts";
 
 /**
@@ -29,11 +30,20 @@ export type LocalHubOptions = {
   home: string;
   name: string;
   harnessVersion: string;
-  /** More of the held hub's configuration (the test stand's agents). */
-  hub?: Partial<HubConfig>;
+  /** More of the held hub's configuration (data: its thread gets a clone). */
+  hub?: Partial<HeldHubConfig>;
   /** How long a holder has to listen (ELECTION_MS; the tests' shorter). */
   electionMs?: number;
+  /**
+   * The held hub's thread ended without being closed (it failed). Its agents and terminals are
+   * processes of this process that outlive a thread: the holder ends its process (as a failure of a
+   * hub in its own thread did), so they end with it and the user's other windows elect a new holder.
+   */
+  onLost?: (reason: string) => void;
 };
+
+/** What quitting a holder would stop: its hub's working agents and its clients. */
+export type HubActivity = { running: number; otherClients: number };
 
 /**
  * Why this client cannot use the local node: another harness version runs it (the operator closes
@@ -78,7 +88,8 @@ export class LocalHub {
   private takenOver: { pid: number; ageMs: number } | undefined;
   /** The lock this process made (its identity): given up only if it is still that one. */
   private ownLock: string | undefined;
-  private held: { hub: Hub; server: Server } | undefined;
+  private held: { worker: Worker; asked: Map<number, (activity: HubActivity) => void>; closed: Promise<void>; closing: boolean } | undefined;
+  private asking = 0;
   /** The host of the hub this process last connected to (a service is waited for, never replaced). */
   private lastHost: HubHost | undefined;
 
@@ -89,9 +100,24 @@ export class LocalHub {
     this.electionMs = options.electionMs ?? ELECTION_MS;
   }
 
-  /** The hub this process holds, if it does. */
-  get hub(): Hub | undefined {
-    return this.held?.hub;
+  /** Whether this process holds the hub. */
+  get holds(): boolean {
+    return this.held !== undefined;
+  }
+
+  /** What the held hub runs now (its working agents, its clients); undefined when this process holds none. */
+  async activity(): Promise<HubActivity | undefined> {
+    const held = this.held;
+    if (held === undefined) {
+      return undefined;
+    } else {
+      this.asking += 1;
+      const id = this.asking;
+      return await new Promise<HubActivity>((resolve) => {
+        held.asked.set(id, resolve);
+        held.worker.postMessage({ type: "activity", id } satisfies ToHubWorker);
+      });
+    }
   }
 
   /** What a connection's welcome said of the hub (its host). */
@@ -100,15 +126,13 @@ export class LocalHub {
   }
 
   /**
-   * A transport to the node: this process's own; the socket's; or, when nobody holds the node and
-   * this process wins the lock, a hub held here.
+   * A transport to the node by its socket: another holder's, a service's, or — when nobody holds the
+   * node and this process wins the lock — the hub held here, in its own thread.
    */
   async transport(): Promise<Transport> {
     const deadline = Date.now() + 2 * this.electionMs;
     for (;;) {
-      if (this.held !== undefined) {
-        return inProcessTransport(this.held.hub);
-      } else if (await socketAlive(this.socket)) {
+      if (await socketAlive(this.socket)) {
         return await unixTransport(this.socket);
       } else if (this.lastHost === "service") {
         throw new Error(`hub ${this.options.name} (a service) is not listening on ${this.socket}: its supervisor starts it again`);
@@ -168,51 +192,78 @@ export class LocalHub {
     }
   }
 
+  /** Starts the hub in its own thread; resolves once it listens on the socket. */
   private async hold(): Promise<void> {
-    const hub = new Hub({
-      name: this.options.name,
-      dataDir: this.options.home,
-      harnessVersion: this.options.harnessVersion,
-      ...this.options.hub,
-      host: "client",
-      restart: () => this.restart(),
-    });
-    try {
-      this.held = { hub, server: await listenUnix(hub, this.socket) };
-      this.lastHost = "client";
-      if (this.takenOver !== undefined) {
-        hub.telemetry.log({ event: "hub_lock_stale", ...this.takenOver });
-        this.takenOver = undefined;
-      } else {
-        // the lock was free or its process gone
-      }
-    } catch (error) {
-      await hub.close();
+    const data: HubWorkerData = {
+      config: { name: this.options.name, dataDir: this.options.home, harnessVersion: this.options.harnessVersion, ...this.options.hub },
+      socket: this.socket,
+      ...(this.takenOver !== undefined ? { takenOver: this.takenOver } : {}),
+    };
+    this.takenOver = undefined;
+    const worker = new Worker(new URL("./hub-worker.ts", import.meta.url), { workerData: data });
+    const asked = new Map<number, (activity: HubActivity) => void>();
+    let markClosed = (): void => undefined;
+    const closed = new Promise<void>((resolve) => (markClosed = resolve));
+    const held = { worker, asked, closed, closing: false };
+
+    await new Promise<void>((resolve, reject) => {
+      worker.on("message", (message: FromHubWorker) => {
+        switch (message.type) {
+          case "listening":
+            this.held = held;
+            this.lastHost = "client";
+            resolve();
+            break;
+          case "failed":
+            reject(new Error(message.message));
+            break;
+          case "activity":
+            asked.get(message.id)?.({ running: message.running, otherClients: message.otherClients });
+            asked.delete(message.id);
+            break;
+          default:
+            throw new Error(`unknown message from the hub's thread: ${JSON.stringify(message satisfies never)}`);
+        }
+      });
+      worker.on("error", (error) => reject(error));
+      worker.on("exit", (code) => {
+        const wasHeld = this.held === held;
+        if (wasHeld) {
+          this.held = undefined;
+        } else {
+          // never held, or replaced
+        }
+        for (const answer of asked.values()) {
+          answer({ running: 0, otherClients: 0 });
+        }
+        asked.clear();
+        if (!held.closing) {
+          // it failed: the lock goes, so the election (this window's reconnect among them) holds a new hub
+          this.giveUpLock();
+          reject(new Error(`the hub's thread ended (code ${code}) before it listened`));
+          if (wasHeld) {
+            this.options.onLost?.(`the hub's thread ended (code ${code})`);
+          } else {
+            // it never listened: the caller learns it from the rejection
+          }
+        } else {
+          // closed on purpose
+        }
+        markClosed();
+      });
+    }).catch((error: unknown) => {
       this.giveUpLock();
       throw error;
-    }
-  }
-
-  /** hub_restart of a held hub: its agents and processes stop, a new hub starts here (the lock stays). */
-  private async restart(): Promise<void> {
-    const held = this.held;
-    if (held !== undefined) {
-      this.held = undefined;
-      held.server.close();
-      await held.hub.close();
-      await this.hold();
-    } else {
-      // not held here (closed meanwhile)
-    }
+    });
   }
 
   /** Stops the hub this process holds and gives its lock up (the user's other windows elect a holder). */
   async close(): Promise<void> {
     const held = this.held;
     if (held !== undefined) {
-      this.held = undefined;
-      held.server.close();
-      await held.hub.close();
+      held.closing = true;
+      held.worker.postMessage({ type: "close" } satisfies ToHubWorker);
+      await held.closed;
       this.giveUpLock();
     } else {
       // a client of another holder or of a service

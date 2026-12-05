@@ -220,7 +220,17 @@ async function runApp(): Promise<void> {
     process.stderr.write("harness app: no browser (the bundle's, or HARNESS_BROWSER)\n");
     process.exit(1);
   } else {
-    const local = new LocalHub({ home, name: DEFAULT_HUB, harnessVersion: harnessVersion(), hub: hubAccount() });
+    const local = new LocalHub({
+      home,
+      name: DEFAULT_HUB,
+      harnessVersion: harnessVersion(),
+      hub: hubAccount(),
+      // the hub failed: this process ends, its agents and terminals with it (local.ts)
+      onLost: (reason) => {
+        process.stderr.write(`harness app: the hub this window held failed (${reason})\n`);
+        process.exit(1);
+      },
+    });
     // the hub this window would use: another version's is refused before the window opens
     const probe = await HubConnection.open(await local.transport(), "app", undefined, []);
     const problem = probe.welcome !== undefined ? versionProblem(harnessVersion(), probe.welcome) : undefined;
@@ -263,8 +273,15 @@ async function runTui(args: string[]): Promise<void> {
   process.env[AGENT_DIR_ENV] = agentDir;
 
   // the local node: another window's or a service's under the socket, or held in this process
-  const local = new LocalHub({ home, name: DEFAULT_HUB, harnessVersion: harnessVersion(), hub: hubAccount() });
   let window: HarnessWindow | undefined;
+  const local = new LocalHub({
+    home,
+    name: DEFAULT_HUB,
+    harnessVersion: harnessVersion(),
+    hub: hubAccount(),
+    // the hub failed: this process ends, its agents and terminals with it (local.ts)
+    onLost: (reason) => void lost(reason),
+  });
   let last: { host: string; pid: number } | undefined;
   let interrupted = 0;
   const open = async (): Promise<HubConnection> => {
@@ -279,7 +296,7 @@ async function runTui(args: string[]): Promise<void> {
         window?.app.stop();
         refuse(problem);
       } else if (last !== undefined && last.host === "client" && last.pid !== welcome.pid && window !== undefined) {
-        window.workbench.notify("info", `hub ${welcome.hub} moved to ${local.hub !== undefined ? "this window" : "another window"}; ${interrupted} sessions were interrupted`);
+        window.workbench.notify("info", `hub ${welcome.hub} moved to ${local.holds ? "this window" : "another window"}; ${interrupted} sessions were interrupted`);
       } else {
         // the first connection, or the same hub again
       }
@@ -308,9 +325,18 @@ async function runTui(args: string[]): Promise<void> {
   } else {
     updateState = { kind: "dev" };
   }
+  const lost = async (reason: string): Promise<void> => {
+    window?.app.stop();
+    window?.client.log.error("hub_worker_exit", { reason });
+    await window?.log.flush();
+    process.stderr.write(`harness: the hub this window held failed (${reason}); start harness again\n`);
+    process.exit(1);
+  };
   // a window that holds the hub stops it with it: asked first when agents work or other windows use it
   const quit = async (confirmed: boolean): Promise<void> => {
-    const question = quitQuestion(local.hub?.activity());
+    const activity = await local.activity();
+    // the hub counts this window's own connection among its clients
+    const question = quitQuestion(activity !== undefined ? { running: activity.running, otherClients: Math.max(0, activity.otherClients - 1) } : undefined);
     if (window === undefined) {
       process.exit(0); // quit before the window was up
     } else if (!confirmed && question !== undefined) {
@@ -354,7 +380,7 @@ async function runTui(args: string[]): Promise<void> {
     ...(values.model !== undefined ? { model: values.model } : {}),
     store,
     extensions: piExtensions(),
-    holdsHome: () => local.hub !== undefined,
+    holdsHome: () => local.holds,
     update: {
       hint: () => updateHint(updateState, Date.now()),
       lines: () => updateLines(updateState, install, Date.now()),

@@ -23,7 +23,7 @@ import { agentKey, type ClientModel, type HubAgent, type HubApi } from "../model
 import { HubDialog } from "./hub-dialog.ts";
 import type { TerminalModel } from "../model/terminal-model.ts";
 import { Prefetch, PREFETCH_RECHECK_MS, prefetchMode, type PrefetchTarget } from "../model/prefetch.ts";
-import { watchStalls } from "../model/stall-watch.ts";
+import { watchStalls } from "#protocol/stall-watch.ts";
 import { NewSession } from "./new-session.ts";
 import { taskHeading, type TaskHeading } from "./task-view.ts";
 import { taskLabel, type CommandTask, type SubagentTask, type Task } from "#protocol/tasks.ts";
@@ -577,9 +577,10 @@ export class Workbench {
         },
       );
       this.prefetch = prefetch;
-      this.stopStallWatch = watchStalls(client.log, () => {
+      // the window's thread: what was being loaded when it was held
+      this.stopStallWatch = watchStalls((ms) => {
         const loading = prefetch.current;
-        return loading !== undefined ? { prefetch: { hub: loading.hub, session: loading.sessionId, agent: loading.agent, file: loading.file } } : {};
+        client.log.warn("loop_stall", { ms, ...(loading !== undefined ? { prefetch: { hub: loading.hub, session: loading.sessionId, agent: loading.agent, file: loading.file } } : {}) });
       });
       // a pass when the window's sessions change, and at most once a minute for the lists' changes
       client.onChange(() => {

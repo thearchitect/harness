@@ -9,7 +9,10 @@
   user's agents, keeps one agent per session (`~/.harness/run/locks/`), unloads idle ones, keeps the
   workspace, its own settings, paired devices and the stores of the web clients it serves, and serves clients on a unix socket
   (`~/.harness/run/hub.sock`), in-process, or over the network for paired devices. A
-  user has one hub per machine: a service, or held inside the first window. It runs as whoever
+  user has one hub per machine: a service, or held inside the first window — in a thread of its own
+  (`packages/hub/src/hub-worker.ts`), so its work never shares the window's thread; the window
+  reaches it by the socket like any other (a failure of that thread ends the holder's process, its
+  agents with it, and the other windows elect a new holder). It runs as whoever
   started it; there is no uid switching. On a machine of several users (the Fly image) each
   user's hub sits behind the machine's router (`harness hub router`, `packages/hub/src/router.ts`):
   one address, each connection passed to its hub by its credential's route, no state of its own.

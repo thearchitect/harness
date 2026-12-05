@@ -22,18 +22,22 @@ import { until } from "#testkit/wait.ts";
 const WINDOW = fileURLToPath(new URL("../../packages/testkit/src/fakes/window.ts", import.meta.url));
 
 type Welcome = { pid?: number; host?: string; holding?: boolean; harness?: string; error?: string };
+type Activity = { running: number; otherClients: number };
 
 class Window {
   readonly process: ChildProcess;
   readonly welcomes: Welcome[] = [];
   readonly errors: string[] = [];
+  readonly activities: (Activity | null)[] = [];
 
   constructor(home: string, version = "test", electionMs?: number) {
     this.process = spawn(process.execPath, [WINDOW, home, version, ...(electionMs !== undefined ? [String(electionMs)] : [])], { stdio: ["pipe", "pipe", "inherit"] });
     createInterface({ input: this.process.stdout! }).on("line", (line) => {
-      const reported = JSON.parse(line) as Welcome;
+      const reported = JSON.parse(line) as Welcome & { activity?: Activity | null };
       if (reported.pid !== undefined) {
         this.welcomes.push(reported);
+      } else if (reported.activity !== undefined) {
+        this.activities.push(reported.activity);
       } else {
         // an error of a connection attempt: the window tries again
         this.errors.push(reported.error ?? line);
@@ -179,6 +183,30 @@ test("a service is waited for, never replaced: its clients come back to it", asy
   const back = await a.welcome(1);
   assert.deepEqual([back.host, back.holding], ["service", false]);
   await again.close();
+});
+
+test("the held hub runs in a thread of its own: asked what it runs; when that thread fails, its process ends with it and another window holds a new hub", async () => {
+  const dir = home();
+  const a = open(dir);
+  assert.equal((await a.welcome(0)).holding, true);
+  const b = open(dir);
+  await b.welcome(0);
+
+  // its clients: the holder's own window and the other
+  a.send("activity");
+  await until(() => a.activities.length > 0, "the held hub's activity");
+  assert.deepEqual(a.activities[0], { running: 0, otherClients: 2 });
+  b.send("activity");
+  await until(() => b.activities.length > 0, "a client's answer: it holds no hub");
+  assert.equal(b.activities[0], null);
+
+  // the thread fails: the holder's process ends (its agents' and terminals' processes with it), the other holds a new hub
+  a.send("crash");
+  await a.exited();
+  assert.equal(a.process.exitCode, 1);
+  const moved = await b.welcome(1);
+  assert.equal(moved.holding, true);
+  assert.equal(moved.pid, b.process.pid);
 });
 
 test("quitting the holder asks first while agents work or other windows use the hub", () => {
