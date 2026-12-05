@@ -51,8 +51,12 @@ describe("commands that cut their output", { skip }, () => {
     await settled;
     off();
 
-    // the script's bash is a call of its own, ended before the script
-    const [bash, task, scriptBash, script] = ends;
+    // each call by what it ran: their ends come in no fixed order (the script's bash is a call of its own)
+    const ended = (tool: string, file: string): ToolEnd | undefined => ends.find((end) => end.toolName === tool && end.text.includes(file));
+    const bash = ended("bash", "ran.txt");
+    const task = ended("task_start", "task.txt");
+    const scriptBash = ended("bash", "script.txt");
+    const script = ends.find((end) => end.toolName === "codemode");
     assert.equal(bash?.toolName, "bash");
     assert.equal(bash?.isError, true);
     assert.match(bash?.text ?? "", /^blocked \(output cut\): this command would lose part of its output/);
