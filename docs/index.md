@@ -22,6 +22,7 @@ commands), harness's documents say what holds here.
 | Add a document harness keeps, change a format, move files between layouts | [extending/data.md](extending/data.md) |
 | Talk to an agent (records, snapshot and stream) | [protocol/hap.md](protocol/hap.md), [reference](protocol/reference/hap.md) |
 | Talk to a hub | [protocol/hub.md](protocol/hub.md), [reference](protocol/reference/hub.md) |
+| Install and configure harness: a flake of your own, the bundled tools, your packages for harness | [operations/install.md](operations/install.md) |
 | Run a hub, pair devices | [operations/hub.md](operations/hub.md) |
 | Open the app (`harness app`, a hub's address), its settings | [operations/app.md](operations/app.md) |
 | NixOS | [operations/nixos.md](operations/nixos.md) |

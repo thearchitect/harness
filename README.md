@@ -23,17 +23,19 @@ one; with only the bundled one, `harness-setup` turns its self-update off (Nix u
 
 ## Install
 
-Linux / macOS (installs Nix first if needed, after asking):
+The way to keep harness is a flake of your own: pinned, configured, upgraded and rolled back by
+Nix ([docs/operations/install.md](docs/operations/install.md): a template, home-manager, NixOS):
+
+```bash
+mkdir -p ~/.config/harness && cd ~/.config/harness
+nix flake init -t github:thearchitect/harness#install
+nix profile add ~/.config/harness
+```
+
+To try it (installs Nix first if needed, after asking):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/thearchitect/harness/master/install.sh | bash
-```
-
-NixOS / home-manager: the flake input and the package:
-
-```nix
-inputs.harness.url = "github:thearchitect/harness";
-home.packages = [ inputs.harness.packages.${pkgs.stdenv.hostPlatform.system}.default ];
 ```
 
 A configuration chooses the mode of each bundled tool with `bundled` (unlisted tools keep their
@@ -53,12 +55,14 @@ own or a project's version wins), `"path"` also on yours at a low priority.
 ```nix
 (inputs.harness.packages.${pkgs.stdenv.hostPlatform.system}.default.override {
   bundled = { go = "path"; rust = "hidden"; ffmpeg = "path"; };
+  # your packages for harness alone: on its agents' PATH, not on yours
+  agentPackages = [ pkgs.libreoffice ];
 })
 ```
 
 Hubs as services: [docs/operations/nixos.md](docs/operations/nixos.md); a hub on Fly.io:
-[docs/operations/fly.md](docs/operations/fly.md). Upgrade: rerun the script, or `nix flake update
-harness` and rebuild. Host settings: `HARNESS_BROWSER` (your own Chrome/Chromium for `browser` and
+[docs/operations/fly.md](docs/operations/fly.md). Upgrade: `nix flake update` of your flake and
+`nix profile upgrade harness` or a rebuild; installed by the script, rerun it. Host settings: `HARNESS_BROWSER` (your own Chrome/Chromium for `browser` and
 playwright), `HARNESS_BROWSER_USER_DATA_DIR` (its profile for chromium-devtools), `HARNESS_HOME`
 (instead of `~/.harness`), `HARNESS_UPDATE_CHECK=off` (the window does not ask GitHub for a newer
 bundle).

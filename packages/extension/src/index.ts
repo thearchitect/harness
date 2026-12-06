@@ -23,7 +23,7 @@ import { defaultsFile, saveDefault, saveModelLevel, type Defaults } from "./core
 import { problemText } from "#protocol/documents/document.ts";
 import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 import { layoutOf } from "#protocol/layout.ts";
-import { bundledMcpServers, bundledSkills, depsReport, lspToolchain, readManifest } from "./deps.ts";
+import { agentPackagesOf, bundledMcpServers, bundledSkills, depsReport, lspToolchain, readManifest } from "./deps.ts";
 import { claudeCommand, preflight } from "./claude/launch.ts";
 import { registerClaudeCode } from "./providers/claude-code/provider.ts";
 import { joinThinking, resolveModelRef, splitThinking, type ThinkingSuffix } from "#protocol/model-ref.ts";
@@ -510,7 +510,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       cycleStart = Date.now();
       baselineCost = sessionCost(ctx.sessionManager.getEntries());
       const workspaceRoot = await scratchWorkspaceRoot(ctx);
-      const { foreignCustomPrompt } = assembleSystemPrompt(event.systemPromptOptions, { activeTools: pi.getActiveTools(), workspaceRoot });
+      const { foreignCustomPrompt } = assembleSystemPrompt(event.systemPromptOptions, { activeTools: pi.getActiveTools(), workspaceRoot, addedTools: agentPackagesOf(readManifest()) });
       if (foreignCustomPrompt) {
         ctx.ui.notify("[harness] SYSTEM.md (or another extension's customPrompt) appended after the harness preamble.", "info");
       } else {

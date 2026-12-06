@@ -181,7 +181,7 @@ function fillPlaceholders(text: string, placeholders: Record<string, string>): s
  */
 export function assembleSystemPrompt(
   options: NormalizedBuildSystemPromptOptions,
-  run: { activeTools: string[]; workspaceRoot: string },
+  run: { activeTools: string[]; workspaceRoot: string; addedTools?: readonly string[] },
 ): { foreignCustomPrompt: boolean } {
   const foreignCustomPrompt = options.customPrompt?.trim() ?? "";
   // pi lists and rules only the declared tools; hidden ones reach the model through codemode.
@@ -200,6 +200,8 @@ export function assembleSystemPrompt(
     tools: renderTools(declaredTools, options.toolSnippets),
     rules: renderRules(declaredTools, options.toolGuidelines, [...PROMPT.guidelines, ...options.promptGuidelines]),
     ...Object.fromEntries(SECTION_NAMES.map((name) => [name, fillPlaceholders(PROMPT.sections[name], placeholders)])),
+    // the operator's packages for harness (nix `agentPackages`): named only when there are any
+    ...((run.addedTools ?? []).length > 0 ? { operator_tools: `Tools the operator added to your PATH: ${(run.addedTools ?? []).join(", ")}.` } : {}),
   };
   const foreign = Object.entries(options.sections).filter(([name]) => !(name in own));
   for (const name of Object.keys(options.sections)) {

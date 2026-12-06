@@ -17,6 +17,15 @@ test("every assembled prompt carries the rule on starting subagents and the suba
   assert.match(options.sections.mode_policies ?? "", /You start no subagents of your own/);
 });
 
+test("the operator's packages for harness are named when there are any, and nothing is said when there are none", () => {
+  const added = runOptions({ selectedTools: ["read"] });
+  assembleSystemPrompt(added, { activeTools: ["read"], workspaceRoot: "/w", addedTools: ["libreoffice 26.8", "tesseract 5.5"] });
+  assert.equal(added.sections.operator_tools, "Tools the operator added to your PATH: libreoffice 26.8, tesseract 5.5.");
+  const none = runOptions({ selectedTools: ["read"] });
+  assembleSystemPrompt(none, { activeTools: ["read"], workspaceRoot: "/w", addedTools: [] });
+  assert.equal("operator_tools" in none.sections, false);
+});
+
 function runOptions(overrides: Partial<NormalizedBuildSystemPromptOptions> = {}): NormalizedBuildSystemPromptOptions {
   return {
     cwd: "/p",

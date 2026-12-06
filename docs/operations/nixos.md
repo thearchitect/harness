@@ -21,5 +21,7 @@ background tasks are the service's children and stop with it; they get what a lo
 gets from the system — its PATH (the wrappers, the user's and the system's profiles) and
 `environment.sessionVariables` — but not what a shell's own configuration adds. A user has one hub on a machine:
 with the service running, that user's harness windows connect to it instead of holding one. The
-`harness` command is installed for `harness hub device …`. The module's VM test
+`harness` command is installed for `harness hub device …`. `services.harness.package` is the
+harness the hubs run: a configured one (`.override { bundled = …; agentPackages = …; }`,
+[install.md](install.md)) gives its tools and packages to the services' agents. The module's VM test
 (`nix/module-test.nix`) runs two users' hubs and pairs a device with one.

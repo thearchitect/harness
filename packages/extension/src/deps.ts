@@ -33,7 +33,19 @@ export type Manifest = {
   skills: Record<string, string>;
   /** The tools bundled in a mode (nix/package.nix `bundledTools`): the mode, the executables, the agent's PATH entries of an installed one. */
   bundled?: Record<string, { mode: "none" | "hidden" | "path"; bins: string[]; path?: string }>;
+  /** The operator's packages for harness (nix/package.nix `agentPackages`): on its PATH, not on the user's. */
+  agentPackages?: { name: string; version: string }[];
+  agentPath?: string;
 };
+
+/** The operator's packages for harness, as the prompt and the report name them: `libreoffice 26.8`. */
+export function agentPackagesOf(bundle: { manifest: Manifest } | { problem: string }): string[] {
+  if (!("manifest" in bundle)) {
+    return []; // outside the bundle: none
+  } else {
+    return (bundle.manifest.agentPackages ?? []).map((pkg) => (pkg.version !== "" ? `${pkg.name} ${pkg.version}` : pkg.name));
+  }
+}
 
 /**
  * The harness skills a bundled tool brings: `documents` when the documents tools are installed
@@ -204,5 +216,6 @@ export function depsReport(manifest: Manifest, update: readonly string[]): strin
     ...Object.entries(manifest.versions)
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([id, version]) => `  ${id.padEnd(width)}  ${version}`),
+    ...((manifest.agentPackages ?? []).length > 0 ? ["Added by the operator (on harness's PATH):", ...agentPackagesOf({ manifest }).map((pkg) => `  ${pkg}`)] : []),
   ].join("\n");
 }

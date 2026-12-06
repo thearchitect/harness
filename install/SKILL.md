@@ -7,19 +7,27 @@ description: Install or upgrade harness (the multi-session agent platform on pi,
 
 Supported: x86_64/aarch64 Linux, Apple Silicon macOS. Delivered through Nix (flakes).
 
-## Linux / macOS
+## The preferred way: a flake of the user's own
+harness is kept by a flake that pins and configures it (docs/operations/install.md in the
+repository: rules and complete examples). Never add `inputs.harness.inputs.nixpkgs.follows`:
+harness pins its own nixpkgs. Configure with `.override { bundled = { … }; agentPackages = [ … ]; }`.
+- Only Nix: `mkdir -p ~/.config/harness && cd ~/.config/harness && nix flake init -t
+  github:thearchitect/harness#install && nix profile add ~/.config/harness`; upgrade with
+  `nix flake update --flake ~/.config/harness && nix profile upgrade harness`.
+- home-manager / NixOS: the flake input `harness.url = "github:thearchitect/harness";` and the
+  package `inputs.harness.packages.${pkgs.stdenv.hostPlatform.system}.default` (overridden as
+  needed) in `home.packages` or `environment.systemPackages`, then rebuild; upgrade with
+  `nix flake update harness` and a rebuild. Hubs as services: `nixosModules.default` with
+  `services.harness.package` (docs/operations/nixos.md).
+- On macOS, run `harness-setup` after each switch (home-manager activation): the Finder item
+  "Harness" and Ghostty's settings.
+
+## To try it: the script
     curl -fsSL https://raw.githubusercontent.com/thearchitect/harness/master/install.sh | bash
 Rerunning it upgrades. If Nix is missing, the script exits with code 2 and prints the Nix
 install command: ask the user to approve it (it uses sudo and creates /nix), run it, then
-rerun the script in a new shell.
-
-## NixOS / home-manager
-Add the flake input `harness.url = "github:thearchitect/harness";` and the package
-`inputs.harness.packages.${pkgs.stdenv.hostPlatform.system}.default` to `home.packages`
-(or `environment.systemPackages`), then rebuild. On macOS also run `harness-setup` on
-home-manager activation (the Finder item "Harness" and Ghostty's settings). Upgrade with
-`nix flake update harness` and a rebuild. Nodes as services: `nixosModules.default`
-(docs/operations/nixos.md). Imperative alternative: `nix profile add github:thearchitect/harness`.
+rerun the script in a new shell. Moving to a flake later: `nix profile remove harness`, then
+the flake.
 
 ## After installing
 - Act on the script's warnings, with the user's consent: another `harness` earlier on PATH;

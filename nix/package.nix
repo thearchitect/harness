@@ -9,6 +9,10 @@
 # (runtimes of last resort) are on the user's PATH, ffmpeg, exiftool and the
 # documents tools (`harness-python` with the office and PDF libraries, pandoc,
 # fonts) on the agent's only, and the go and rust toolchains are not bundled.
+# `agentPackages` (`.override { agentPackages = [ pkgs.libreoffice ]; }`) are
+# the operator's own packages for harness: their bin/ on the PATH of harness
+# (its hub, agents, their commands and terminals) at its end, as the hidden
+# tools, never on the user's; the manifest and the agents' prompt name them.
 # On macOS the bundle also carries Ghostty and the Finder Quick Action
 # "Harness" (macos/): `harness-open`, installed by `harness-setup`.
 {
@@ -55,6 +59,8 @@
   harnessSrc,
   # Modes of the bundled tools over their defaults (bundledTools).
   bundled ? { },
+  # The operator's packages for harness alone: on its PATH, not on the user's.
+  agentPackages ? [ ],
 }:
 let
   system = stdenv.hostPlatform.system;
@@ -489,6 +495,13 @@ let
         browser = lib.getExe browser;
         cage = "${cage}/bin/cage"; # cage sets no meta.mainProgram
       };
+      # The operator's packages for harness (their names and versions: the prompt
+      # and the dependencies report) and their PATH entries (nix/smoke.sh, bundle.test.ts).
+      agentPackages = map (p: {
+        name = lib.getName p;
+        version = p.version or "";
+      }) agentPackages;
+      agentPath = lib.makeBinPath agentPackages;
       # Skills generated from bundled tools (index.ts registers them).
       skills = {
         cage = "${cageSkill}/cage/SKILL.md";
@@ -520,7 +533,7 @@ let
         ripgrep
         fd
       ]
-    }:$PATH:${lib.makeBinPath (lib.concatMap toolPackages (lib.attrValues installedTools))}"
+    }:$PATH:${lib.makeBinPath ((lib.concatMap toolPackages (lib.attrValues installedTools)) ++ agentPackages)}"
     exec ${lib.getExe nodejs} ${appDir}/packages/cli/src/main.ts "$@"
   '';
 

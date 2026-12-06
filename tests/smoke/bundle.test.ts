@@ -16,7 +16,7 @@ const skip = bundle === undefined || bundle === "" ? "HARNESS_BUNDLE is not set 
 
 describe("the bundle", { skip }, () => {
   const root = bundle ?? "";
-  const manifest = skip === false ? (JSON.parse(readFileSync(join(root, "share/harness/manifest.json"), "utf8")) as { piExtensions: string[]; bundled: Record<string, { mode: string; bins: string[]; path?: string }>; bin: Record<string, string> }) : undefined;
+  const manifest = skip === false ? (JSON.parse(readFileSync(join(root, "share/harness/manifest.json"), "utf8")) as { piExtensions: string[]; bundled: Record<string, { mode: string; bins: string[]; path?: string }>; bin: Record<string, string>; agentPackages?: { name: string }[]; agentPath?: string }) : undefined;
   const stands: Stand[] = [];
   after(async () => {
     for (const stand of stands) {
@@ -67,6 +67,19 @@ describe("the bundle", { skip }, () => {
     }
     for (const [id, path] of Object.entries(manifest?.bin ?? {})) {
       assert.ok(existsSync(path), `${id}: ${path}`);
+    }
+  });
+
+  test("the operator's packages for harness: on harness's PATH (the launcher's), never linked in bin/", () => {
+    const dirs = (manifest?.agentPath ?? "").split(":").filter((dir) => dir !== "");
+    assert.equal(dirs.length > 0, (manifest?.agentPackages ?? []).length > 0, "a PATH entry for each package given");
+    const launcher = readFileSync(join(root, "bin/harness"), "utf8");
+    for (const dir of dirs) {
+      assert.ok(existsSync(dir), dir);
+      assert.ok(launcher.includes(dir), `${dir} on the launcher's PATH`);
+      for (const bin of readdirSync(dir)) {
+        assert.equal(existsSync(join(root, "bin", bin)), false, `${bin} is not on the user's PATH`);
+      }
     }
   });
 });

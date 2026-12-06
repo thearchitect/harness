@@ -150,7 +150,7 @@
             '';
         }
         // {
-          # Every bundled tool on the user's PATH (nix/smoke.sh in CI).
+          # Every bundled tool on the user's PATH, and a package of the operator's for harness alone.
           bundle-full = self.packages.${pkgs.stdenv.hostPlatform.system}.default.override {
             bundled = {
               go = "path";
@@ -159,7 +159,39 @@
               exiftool = "path";
               documents = "path";
             };
+            agentPackages = [ pkgs.hello ];
           };
+          # The install template evaluates against this harness (its package's derivation, nothing built).
+          install-template =
+            let
+              template = import ./templates/install/flake.nix;
+              outputs = template.outputs {
+                harness = self;
+                inherit nixpkgs;
+              };
+            in
+            # the path alone (its context dropped): the derivation is evaluated, its sources are not fetched
+            pkgs.writeText "install-template" (
+              builtins.unsafeDiscardStringContext outputs.packages.${pkgs.stdenv.hostPlatform.system}.default.drvPath
+            );
+          # agentPackages: on harness's PATH (the launcher's), named in the manifest, never in bin/.
+          agent-packages =
+            let
+              bundle = self.checks.${pkgs.stdenv.hostPlatform.system}.bundle-full;
+            in
+            pkgs.runCommand "agent-packages" { nativeBuildInputs = [ pkgs.jq ]; } ''
+              manifest=${bundle}/share/harness/manifest.json
+              jq -e '.agentPackages == [{ "name": "hello", "version": "${pkgs.hello.version}" }]' "$manifest"
+              path=$(jq -r .agentPath "$manifest")
+              test -x "$path/hello"
+              grep -qF "$path" ${bundle}/bin/harness
+              if [ -e ${bundle}/bin/hello ]; then
+                echo "hello is linked in the bundle's bin/: it is on the user's PATH" >&2
+                exit 1
+              else
+                touch $out
+              fi
+            '';
         }
       );
 
@@ -168,6 +200,12 @@
 
       # The OCI image of a machine of users' hubs behind a router (under s6): nix/remote-image.nix.
       lib.mkRemoteImage = import ./nix/remote-image.nix { inherit self nix2container; };
+
+      # Your harness as a flake of your own (docs/operations/install.md).
+      templates.install = {
+        path = ./templates/install;
+        description = "harness as you configure it: the bundled tools' modes and your packages for harness, installed with nix profile";
+      };
 
       templates.remote = {
         path = ./templates/remote;
