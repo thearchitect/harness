@@ -23,7 +23,7 @@ import { defaultsFile, saveDefault, saveModelLevel, type Defaults } from "./core
 import { problemText } from "#protocol/documents/document.ts";
 import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 import { layoutOf } from "#protocol/layout.ts";
-import { bundledMcpServers, depsReport, lspToolchain, readManifest } from "./deps.ts";
+import { bundledMcpServers, bundledSkills, depsReport, lspToolchain, readManifest } from "./deps.ts";
 import { claudeCommand, preflight } from "./claude/launch.ts";
 import { registerClaudeCode } from "./providers/claude-code/provider.ts";
 import { joinThinking, resolveModelRef, splitThinking, type ThinkingSuffix } from "#protocol/model-ref.ts";
@@ -736,8 +736,11 @@ function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, interrupt
   registerAskUser(pi, host.interactions);
   registerDisplayFile(pi);
 
-  // `server`: only on a hub its configuration declares a shared server (HARNESS_SERVER from the hub)
-  const skills = ["web-research", "testing", ...(process.env.HARNESS_SERVER === "1" ? ["server"] : [])].map((name) => join(EXTENSION_DIR, "skills", name, "SKILL.md"));
+  // `server`: only on a hub its configuration declares a shared server (HARNESS_SERVER from the hub);
+  // a bundled tool's skill only when the tool is installed (`documents`)
+  const skills = ["web-research", "testing", ...(process.env.HARNESS_SERVER === "1" ? ["server"] : []), ...bundledSkills(bundle)].map((name) =>
+    join(EXTENSION_DIR, "skills", name, "SKILL.md"),
+  );
   pi.on("resources_discover", () => ({
     skillPaths: [...skills, ...("manifest" in bundle ? Object.values(bundle.manifest.skills) : [])],
   }));

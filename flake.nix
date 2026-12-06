@@ -157,6 +157,7 @@
               rust = "path";
               ffmpeg = "path";
               exiftool = "path";
+              documents = "path";
             };
           };
         }

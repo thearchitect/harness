@@ -7,8 +7,9 @@ this machine's hub and on other machines' hubs at once. The documents start at [
 
 On PATH: `harness`, `harness-dev`, `pnpm`, `cage`, `lightpanda`, `playwright-mcp`,
 `chrome-devtools-mcp` (telemetry off by default), and the runtimes `node`, `npm`, `npx`, `bun`,
-`bunx` at a low priority (your own node or bun wins). Agents also have `ffmpeg`, `ffprobe` and
-`exiftool` on their PATH, not on yours (bundled tools: see Install). The bundled MCP servers:
+`bunx` at a low priority (your own node or bun wins). Agents also have `ffmpeg`, `ffprobe`,
+`exiftool` and the documents tools (`harness-python` with the office and PDF libraries, `pandoc`)
+on their PATH, not on yours (bundled tools: see Install). The bundled MCP servers:
 `lightpanda` (search and reading), `browser` (a real Chromium through Patchright for logins and
 bot checks; Chromium from cache.nixos.org on Linux, Google Chrome from Google on macOS),
 `playwright` and `chromium-devtools` (your own browser; registered disabled, enable them in
@@ -45,6 +46,7 @@ own or a project's version wins), `"path"` also on yours at a low priority.
 | `bun` | `bun`, `bunx` | `path` | `hidden`, `path` |
 | `ffmpeg` | `ffmpeg`, `ffprobe` (ffmpeg-headless) | `hidden` | `hidden`, `path` |
 | `exiftool` | `exiftool` | `hidden` | `hidden`, `path` |
+| `documents` | `harness-python` (Python with python-docx, openpyxl, python-pptx, pypdf, pdfplumber, weasyprint), `pandoc`; fonts DejaVu and Liberation; the `documents` skill comes with it. Not in it: LibreOffice, OCR, pandas, matplotlib | `hidden` | `none`, `hidden`, `path` |
 | `go` | `go`, `gofmt` | `none` | `none`, `hidden`, `path` |
 | `rust` | `rustc`, `rustdoc`, `cargo`, clippy, rustfmt, `cc`, `c++` (rustc's linker) | `none` | `none`, `hidden`, `path` |
 

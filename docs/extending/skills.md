@@ -7,7 +7,8 @@ Where harness takes them from, in this order of precedence:
 
 1. The project: `.harness/skills/` of the session's directory (every project is trusted).
 2. The user: `~/.harness/agent/skills/`.
-3. The bundle: `packages/extension/src/skills/` (`web-research`, `testing`) and the skills of
+3. The bundle: `packages/extension/src/skills/` (`web-research`, `testing`; `documents` when the
+   bundled documents tools are installed, `server` on a shared server's hub) and the skills of
    bundled tools (the manifest's `skills`, e.g. cage's).
 
 A new or changed skill is picked up when an agent starts (a new session, or a session opened

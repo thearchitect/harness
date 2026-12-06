@@ -6,8 +6,9 @@
 # "none" leaves the tool out, "hidden" appends it to the agent's PATH only
 # (the user's or the project's own wins), "path" also puts it on the user's
 # PATH through the bundle's bin/ at a low priority. By default node and bun
-# (runtimes of last resort) are on the user's PATH, ffmpeg and exiftool on the
-# agent's only, and the go and rust toolchains are not bundled.
+# (runtimes of last resort) are on the user's PATH, ffmpeg, exiftool and the
+# documents tools (`harness-python` with the office and PDF libraries, pandoc,
+# fonts) on the agent's only, and the go and rust toolchains are not bundled.
 # On macOS the bundle also carries Ghostty and the Finder Quick Action
 # "Harness" (macos/): `harness-open`, installed by `harness-setup`.
 {
@@ -40,6 +41,10 @@
   bun,
   ffmpeg-headless,
   exiftool,
+  pandoc,
+  dejavu_fonts,
+  liberation_ttf,
+  makeFontsConf,
   go,
   rustc,
   cargo,
@@ -203,6 +208,34 @@ let
     .${system} or (throw "typescript: no native build for ${system}");
   tsgo = "${nodeModules}/@typescript/typescript-${tsgoPlatform}/lib/tsc";
 
+  # The documents tools' Python: its own name, since the agent's PATH ends with
+  # the hidden tools and a system python3 (always there on macOS) would come
+  # first, without these libraries.
+  documentsFonts = makeFontsConf {
+    fontDirectories = [
+      dejavu_fonts
+      liberation_ttf
+    ];
+  };
+  documentsEnv = python3.withPackages (p: [
+    p.python-docx
+    p.openpyxl
+    p.python-pptx
+    p.pypdf
+    p.pdfplumber
+    p.weasyprint
+  ]);
+  documentsPython = writeShellScriptBin "harness-python" ''
+    export FONTCONFIG_FILE=${documentsFonts}
+    exec ${documentsEnv}/bin/python3 "$@"
+  '';
+  # pandoc prints PDF through this environment's weasyprint (--pdf-engine=weasyprint), with its fonts.
+  documentsPandoc = writeShellScriptBin "pandoc" ''
+    export FONTCONFIG_FILE=${documentsFonts}
+    export PATH="${documentsEnv}/bin:$PATH"
+    exec ${lib.getExe pandoc} "$@"
+  '';
+
   # Tools bundled in a mode (`bundled` over `default`, one of `modes`), each
   # its packages with the executables "path" links into the bundle's bin/.
   # node is pi's own runtime, ffmpeg and exiftool are always the agent's: they
@@ -271,6 +304,28 @@ let
         {
           package = exiftool;
           bins = [ "exiftool" ];
+        }
+      ];
+    };
+    # Documents read, converted and made (the `documents` skill): Python with
+    # the office and PDF libraries under its own name, pandoc, and fonts of
+    # their own (a PDF looks the same on every machine).
+    documents = {
+      default = "hidden";
+      modes = [
+        "none"
+        "hidden"
+        "path"
+      ];
+      version = "pandoc ${pandoc.version}, weasyprint ${python3.pkgs.weasyprint.version}";
+      contents = [
+        {
+          package = documentsPython;
+          bins = [ "harness-python" ];
+        }
+        {
+          package = documentsPandoc;
+          bins = [ "pandoc" ];
         }
       ];
     };

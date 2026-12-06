@@ -31,7 +31,31 @@ export type Manifest = {
   packages: Record<string, string>;
   /** SKILL.md files generated from bundled tools (cage: `cage skill`). */
   skills: Record<string, string>;
+  /** The tools bundled in a mode (nix/package.nix `bundledTools`): the mode, the executables, the agent's PATH entries of an installed one. */
+  bundled?: Record<string, { mode: "none" | "hidden" | "path"; bins: string[]; path?: string }>;
 };
+
+/**
+ * The harness skills a bundled tool brings: `documents` when the documents tools are installed
+ * (not left out by `bundled.documents = "none"`); none outside the bundle.
+ */
+export function bundledSkills(bundle: { manifest: Manifest } | { problem: string }): string[] {
+  if (!("manifest" in bundle)) {
+    return []; // outside the bundle: its tools are not there
+  } else {
+    const documents = bundle.manifest.bundled?.documents?.mode;
+    switch (documents) {
+      case "hidden":
+      case "path":
+        return ["documents"];
+      case "none":
+      case undefined:
+        return [];
+      default:
+        throw new Error(`unknown mode of the documents tools: ${String(documents satisfies never)}`);
+    }
+  }
+}
 
 /** The manifest the bundle points at, or the reason it is unusable. */
 export function readManifest(): { manifest: Manifest } | { problem: string } {

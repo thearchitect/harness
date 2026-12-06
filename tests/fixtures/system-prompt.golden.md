@@ -26,6 +26,11 @@ Resolve relative paths against the skill's directory (parent of SKILL.md). Use a
     <location>/nix/store/<hash>-harness-app/packages/extension/src/skills/testing/SKILL.md</location>
   </skill>
   <skill>
+    <name>documents</name>
+    <description>Read when a task reads, converts or creates documents: Word, Excel, PowerPoint, PDF, OpenDocument, RTF, EPUB, HTML reports.</description>
+    <location>/nix/store/<hash>-harness-app/packages/extension/src/skills/documents/SKILL.md</location>
+  </skill>
+  <skill>
     <name>cage</name>
     <description>Work with secrets stored in cage (SSH/age-encrypted .env and blob secrets in .cage/) without ever seeing their values — inspect, create, generate, import, move, rename, remove, use in commands.</description>
     <location>/nix/store/<hash>-cage-skill/cage/SKILL.md</location>
