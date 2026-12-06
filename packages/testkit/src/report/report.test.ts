@@ -3,11 +3,33 @@
 // client's model, the screens at the failing step and at the last step that passed.
 
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { defineScenario, ScenarioRun } from "../scenario/scenario.ts";
+import { abnormalExits } from "./report.ts";
+
+test("the agents that exited abnormally are in the report with their whole stderr; normal exits are not", () => {
+  const agents = join(mkdtempSync(join(tmpdir(), "agents-")), "agents");
+  mkdirSync(agents);
+  writeFileSync(join(agents, "a1-x.stderr"), "[harness-agent] uncaught: Error: boom\n    at shutdown (main.ts:1:1)\n");
+  writeFileSync(join(agents, "a3-z.stderr"), "");
+  const lines = abnormalExits(
+    [
+      { event: "agent_exit", agent: "a1-x", code: 1 },
+      { event: "agent_exit", agent: "a2-y", code: 0 },
+      { event: "agent_exit", agent: "a3-z", code: null, error: "spawn failed" },
+      { event: "agent_start", agent: "a4-w" },
+    ],
+    agents,
+  ).join("\n");
+  assert.match(lines, /## Agents that exited abnormally/);
+  assert.match(lines, /### a1-x: code 1\n\n```\n\[harness-agent\] uncaught: Error: boom\n {4}at shutdown/);
+  assert.match(lines, /### a3-z: a signal — spawn failed\n\nits stderr is empty/);
+  assert.doesNotMatch(lines, /a2-y|a4-w/);
+  assert.deepEqual(abnormalExits([{ event: "agent_exit", agent: "a2-y", code: 0 }], agents), [], "nothing to tell");
+});
 
 test("a failing step leaves a complete report", async () => {
   process.env.HARNESS_TEST_REPORTS = mkdtempSync(join(tmpdir(), "reports-"));

@@ -80,6 +80,42 @@ describe("hub and agent", () => {
     assert.equal(existsSync(join(stand.project, "a.txt")), false);
   });
 
+  test("an agent closed with a command running exits with 0, and its last records — the command stopped — reach the client before its exit", async () => {
+    const stand = await createStand();
+    stands.push(stand);
+    stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "server" } } }] }, { text: "started" }]);
+    const client = await stand.connect();
+    const { agent } = await client.request("agent_start", { cwd: stand.project });
+    await client.request("agent_attach", { agent: agent.id, level: "full" });
+    const settled = nextRecord(client, agent.id, (record) => record.type === "agent_settled");
+    await client.call(agent.id, { type: "harness_prompt", text: "start the server", mode: "build" });
+    await settled;
+
+    // what the client hears of the agent, in order: its records and the hub's events alike
+    const heard: string[] = [];
+    client.onHap((id, record) => {
+      const tasks = (record as { type?: string; state?: { tasks?: { name?: string; state?: string }[] } }).state?.tasks ?? [];
+      if (id === agent.id && record.type === "harness_state" && tasks.some((task) => task.name === "server" && task.state === "stopped") && !heard.includes("server stopped")) {
+        heard.push("server stopped");
+      } else {
+        // another record
+      }
+    });
+    const exited = new Promise<{ code: number | null }>((resolve) =>
+      client.onEvent((event) => {
+        if (event.ev === "agent_exited" && event.agent === agent.id) {
+          heard.push("exited");
+          resolve(event);
+        } else {
+          // another event
+        }
+      }),
+    );
+    await client.request("agent_close", { agent: agent.id });
+    assert.equal((await exited).code, 0, "a clean exit");
+    assert.deepEqual(heard, ["server stopped", "exited"], "the last state came before the exit");
+  });
+
   test("a stored session runs in its header's directory: its agent's process and its session alike; a start names a file or a directory, never both", async () => {
     const stand = await createStand();
     stands.push(stand);

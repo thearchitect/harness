@@ -5,7 +5,7 @@
 // each client's model state, and every client's screen at the failing step and at the last step
 // that passed. Enough to understand a failure without running it again.
 
-import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { Transport } from "#protocol/hub.ts";
 import type { RawDriver } from "../drivers/raw.ts";
@@ -105,6 +105,7 @@ export class Report {
     const merged = join(this.dir, "log.txt");
     writeFileSync(merged, `${readLogs(this.stand.layout.log).map(formatLogRecord).join("\n")}\n`);
     const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
+    const exits = abnormalExits(readLogs(this.stand.layout.log) as LogRecord[], join(this.stand.dataDir, "log", "agents"));
     const link = (path: string): string => `[${relative(this.dir, path)}](${relative(this.dir, path)})`;
     writeFileSync(
       join(this.dir, "report.md"),
@@ -120,6 +121,7 @@ export class Report {
         message,
         "```",
         "",
+        ...exits,
         "## Screens",
         ...screens.map((file) => `- ${link(file)}`),
         ...(this.lastPassed !== undefined ? [`- last passed step "${this.lastPassed.step}": screens/${slug(this.lastPassed.step)}-*`] : []),
@@ -194,6 +196,35 @@ export class Report {
       }
     }
     return copied;
+  }
+}
+
+type LogRecord = { event?: unknown; agent?: unknown; code?: unknown; error?: unknown };
+
+/**
+ * The report's lines on the agents that exited abnormally (a code other than 0, or a signal), each
+ * with its whole stderr: the stack of a crash is in the report itself, and so in a CI log that
+ * prints it. None: no lines.
+ */
+export function abnormalExits(records: readonly LogRecord[], agentsLogDir: string): string[] {
+  const exits = records.filter((record) => record.event === "agent_exit" && record.code !== 0 && typeof record.agent === "string");
+  if (exits.length === 0) {
+    return [];
+  } else {
+    return [
+      "## Agents that exited abnormally",
+      "",
+      ...exits.flatMap((record) => {
+        const file = join(agentsLogDir, `${String(record.agent)}.stderr`);
+        const stderr = existsSync(file) ? readFileSync(file, "utf8").trimEnd() : "";
+        return [
+          `### ${String(record.agent)}: ${record.code === null || record.code === undefined ? "a signal" : `code ${String(record.code)}`}${typeof record.error === "string" ? ` — ${record.error}` : ""}`,
+          "",
+          ...(stderr !== "" ? ["```", stderr, "```"] : [existsSync(file) ? "its stderr is empty" : `no stderr log (${file})`]),
+          "",
+        ];
+      }),
+    ];
   }
 }
 

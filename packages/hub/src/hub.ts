@@ -910,7 +910,10 @@ export class Hub {
           }
         }
         if (entry.summaryTimer !== undefined) {
+          // its last summary goes out before its exit: the clients keep how it ended
           this.clock.clearTimeout(entry.summaryTimer);
+          entry.summaryTimer = undefined;
+          this.sendSummary(entry);
         } else {
           // no summary pending
         }

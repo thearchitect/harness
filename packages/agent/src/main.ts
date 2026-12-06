@@ -7,10 +7,11 @@
 // subagent's launch comes in HARNESS_SUBAGENT (JSON), taken out of the environment at once: the
 // processes it starts (tools, Claude, a harness with its own hub) are no subagents.
 //
-// Exits on EOF of the stream or SIGTERM, after disposing the runtime.
+// Exits on EOF of the stream or SIGTERM: it stops its tasks, disposes the runtime, writes its last
+// records and ends its side of the stream (channel.ts: half-open), then exits.
 
-import { Socket } from "node:net";
 import { parseArgs } from "node:util";
+import { openChannel, stderrNow } from "./channel.ts";
 import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
 import type { HapEvent } from "#protocol/hap.ts";
 import { AGENT_DIR_ENV, layoutOf } from "#protocol/layout.ts";
@@ -47,21 +48,15 @@ async function main(): Promise<void> {
   process.env.PI_CACHE_RETENTION ??= "long";
   process.chdir(cwd);
 
-  const stream = values.stdio === true ? undefined : new Socket({ fd: 3, readable: true, writable: true });
-  const write = (record: object): void => {
-    const line = encodeRecord(record);
-    if (stream !== undefined) {
-      stream.write(line);
-    } else {
-      process.stdout.write(line);
-    }
-  };
+  const channel = openChannel(values.stdio === true);
+  const write = (record: object): void => channel.write(encodeRecord(record));
 
   const log = agentLogger(write);
-  // an error nothing caught ends the agent as before; the log has it first, with its stack
+  // an error nothing caught ends the agent; its stack goes to stderr at once (the hub's log of the
+  // agent has it even though the process exits next), then to the stream's log if it still can
   const fatal = (event: string, error: unknown): void => {
+    stderrNow(`[harness-agent] ${event}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
     log.error(event, errorFields(error));
-    process.stderr.write(`[harness-agent] ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`);
     process.exit(1);
   };
   process.on("uncaughtException", (error) => fatal("uncaught", error));
@@ -139,6 +134,8 @@ async function main(): Promise<void> {
       stopping = true;
       await controller.tasks.stopAll();
       await server?.dispose();
+      // the last records reach the hub before the process ends
+      await channel.close();
       process.exit(code);
     }
   };
@@ -152,7 +149,7 @@ async function main(): Promise<void> {
       write({ type: "harness_response", id: "", ok: false, error: { code: "invalid_record", message: decoded.error } });
     }
   };
-  const input = stream ?? process.stdin;
+  const input = channel.input;
   input.on("data", (chunk: Buffer) => decoder.push(chunk).forEach(onLine));
   input.on("end", () => {
     decoder.end().forEach(onLine);
@@ -163,6 +160,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  process.stderr.write(`[harness-agent] ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`);
+  stderrNow(`[harness-agent] ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
   process.exit(1);
 });

@@ -1,6 +1,10 @@
 // One harness-agent process and its HAP stream. The hub writes requests and commands to it and
 // fans its records out: responses go to the connection that asked (ids are rewritten per
 // connection, so two clients' ids never collide), everything else to every attached connection.
+//
+// The exit is told after the last record of the agent's stream: once the process has exited and
+// its stream has ended, whichever comes first (Node gives no order between the two). Stopping is
+// a request: the hub ends its side of the stream, the agent writes its last records and exits.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { createWriteStream, mkdirSync } from "node:fs";
@@ -35,10 +39,17 @@ export class AgentLink {
   private readonly listeners = new Set<(record: AgentRecord) => void>();
   private readonly exitListeners = new Set<(code: number | null, error?: string) => void>();
   private exited = false;
+  /** How the process ended, once it did. */
+  private exit: { code: number | null; error: string | undefined } | undefined;
+  /** Whether the agent's stream may still bring records. */
+  private streamOpen = true;
+  /** Settles when the agent's log has everything its stdout and stderr wrote (both ended, the file closed). */
+  readonly logWritten: Promise<void>;
 
   constructor(launch: AgentLaunch) {
     mkdirSync(dirname(launch.logPath), { recursive: true });
     const log = createWriteStream(launch.logPath, { flags: "a" });
+    this.logWritten = new Promise((resolve) => log.on("close", () => resolve()));
     const [executable, ...prefix] = launch.command;
     if (executable === undefined) {
       throw new Error("the agent command is empty");
@@ -53,8 +64,24 @@ export class AgentLink {
       ];
       const env = { ...launch.env, [SUBAGENT_ENV]: launch.subagent !== undefined ? JSON.stringify(launch.subagent) : undefined };
       this.process = spawn(executable, args, { cwd: launch.cwd, env, stdio: ["ignore", "pipe", "pipe", "pipe"] });
-      this.process.stdout?.pipe(log, { end: false });
-      this.process.stderr?.pipe(log, { end: false });
+      // the log closes when both outputs have ended: what the agent wrote last (its stack) is in it
+      let outputs = 0;
+      for (const output of [this.process.stdout, this.process.stderr]) {
+        if (output !== null) {
+          outputs += 1;
+          output.pipe(log, { end: false });
+          output.on("close", () => {
+            outputs -= 1;
+            if (outputs === 0) {
+              log.end();
+            } else {
+              // the other one still writes
+            }
+          });
+        } else {
+          // not piped
+        }
+      }
       const stream = this.process.stdio[3];
       if (stream === null || stream === undefined) {
         throw new Error("the agent has no HAP stream");
@@ -62,8 +89,8 @@ export class AgentLink {
         this.stream = stream as Duplex;
       }
       const decoder = new LineDecoder();
-      this.stream.on("data", (chunk: Buffer) => {
-        for (const line of decoder.push(chunk)) {
+      const deliver = (lines: string[]): void => {
+        for (const line of lines) {
           const decoded = decodeRecord(line);
           if (decoded.ok) {
             for (const listener of this.listeners) {
@@ -73,23 +100,47 @@ export class AgentLink {
             log.write(`[node] malformed record from the agent: ${decoded.error}\n`);
           }
         }
+      };
+      this.stream.on("data", (chunk: Buffer) => deliver(decoder.push(chunk)));
+      // its end: every record it wrote has been delivered
+      const ended = (): void => {
+        if (this.streamOpen) {
+          this.streamOpen = false;
+          deliver(decoder.end());
+          this.finish();
+        } else {
+          // ended already
+        }
+      };
+      this.stream.on("end", ended);
+      this.stream.on("close", ended);
+      this.stream.on("error", (error) => {
+        log.write(`[node] the agent's stream failed: ${error.message}\n`);
+        ended();
       });
-      this.stream.on("error", () => {
-        // the agent closed its end: "exit" reports why
+      // a process that never started has no stream to wait for
+      this.process.on("error", (error) => {
+        this.exit ??= { code: null, error: error.message };
+        ended();
+        this.finish();
       });
-      this.process.on("error", (error) => this.finish(null, error.message, log));
-      this.process.on("exit", (code) => this.finish(code, undefined, log));
+      this.process.on("exit", (code) => {
+        this.exit ??= { code, error: undefined };
+        this.finish();
+      });
     }
   }
 
-  private finish(code: number | null, error: string | undefined, log: NodeJS.WritableStream): void {
+  /** Tells the exit once the process has ended and its stream has: after its last record. */
+  private finish(): void {
     if (this.exited) {
-      return; // "error" and "exit" can both arrive
+      return; // told already
+    } else if (this.exit === undefined || this.streamOpen) {
+      return; // the other half is still to come
     } else {
       this.exited = true;
-      log.end();
       for (const listener of this.exitListeners) {
-        listener(code, error);
+        listener(this.exit.code, this.exit.error);
       }
     }
   }
