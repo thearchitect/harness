@@ -5,7 +5,7 @@
 import type { CustomEntry, EntryRenderOptions, Theme } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import type { RunMode } from "#protocol/state.ts";
-import { isRunMode, MODE_TEXT } from "#protocol/modes.ts";
+import { causeText, isRunMode, MODE_TEXT, type RunCause } from "#protocol/modes.ts";
 
 type ColorMode = ReturnType<Theme["getColorMode"]>;
 
@@ -27,7 +27,8 @@ export function modeColor(mode: RunMode, colorMode: ColorMode, text: string): st
   return `${palette[mode]}${text}\x1b[39m`;
 }
 
-export type ModeEntryData = { mode: RunMode };
+/** A run's mode, and what started it when no message of the operator's did (`BUILD · t5`). */
+export type ModeEntryData = { mode: RunMode; cause?: RunCause };
 
 export type FinishedEntryData = {
   mode: RunMode;
@@ -95,7 +96,7 @@ export function finishedText(data: FinishedEntryData | undefined): { text: strin
 export const entryRenderers = {
   mode(entry: CustomEntry<ModeEntryData>, _options: EntryRenderOptions, theme: Theme): Text {
     const mode = storedMode(entry.data);
-    return new Text(modeColor(mode, theme.getColorMode(), theme.bold(`◆ ${MODE_TEXT[mode].chip}`)), 0, 0);
+    return new Text(modeColor(mode, theme.getColorMode(), theme.bold(`◆ ${MODE_TEXT[mode].chip}${causeText(entry.data?.cause)}`)), 0, 0);
   },
 
   finished(entry: CustomEntry<FinishedEntryData>, _options: EntryRenderOptions, theme: Theme): Text {

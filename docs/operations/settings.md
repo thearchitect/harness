@@ -117,7 +117,3 @@ the session's own level (Shift+Tab) stays the session's.
 The favorites of the model list (Space there) are pi's `enabledModels` in
 `~/.harness/agent/settings.json`, or the project's `.harness/settings.json`, which wins and is not
 changed from the list.
-
-`harness.tasks.notify` in `~/.harness/agent/settings.json` is the `notify` of a task the model
-starts without one: `wake` (the default) or `queue` ([subagents.md](../extending/subagents.md#events));
-another value is an error of `task_start` that names it.

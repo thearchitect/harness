@@ -16,8 +16,8 @@ output kept whole in `<session workspace>/tasks/<time>-<call>/` as `stdout.log`,
 `combined.log`, as bash's is: [tools.md](tools.md#commands-keep-their-output)) or a
 **subagent**'s task. They are numbered in one sequence (`t1`, `t2`, …) and listed together in the
 session's items, the newest first: a command by its name (else its command), a subagent's task by
-`@name`; on the right while it runs, how long; after, a command's exit code (the glyph says the
-rest).
+`@name`, in the color of the mode its end is handled in; on the right while it runs, how long;
+after, a command's exit code (the glyph says the rest).
 
 ```ts
 type Task = {
@@ -27,7 +27,7 @@ type Task = {
   title: string;
   state: "running" | "waiting" | "done" | "failed" | "stopped";
   startedAt: number; endedAt?: number;
-  notify: "wake" | "queue";
+  resultMode: "plan" | "build" | "simple"; // the mode its end is handled in
   stoppedBy?: "operator" | "model" | "session";
   facts: CommandFacts | SubagentFacts; // protocol/src/tasks.ts
 };
@@ -42,29 +42,50 @@ subagent), is followed again when the session opens, and reports then if it ende
 
 What the model is told is an **event** of the session's journal: a task's end, a command's
 watched line, an extension's message. Each is recorded (`harness-event`) and reaches the model
-exactly once: by its notification (`wake` starts or joins the model's run, `queue` comes with its
-next run), or, when the model waits for the task, in the answer of that wait alone. The operator
-sees every notification in the transcript.
+exactly once, in its own **mode**: a task's end and its watched lines in the mode of the run that
+started the task (never higher; `task_handle_result_in_plan` lowers it to PLAN when the operator
+asks so), an extension's event in the mode the extension gave it. The operator sees every
+delivered event in the transcript.
+
+| The agent | An event of mode R |
+|---|---|
+| idle | starts a run of mode R at once |
+| in a run of mode R | joins that run |
+| in a run of another mode | waits for its end, then starts its own run |
+| waiting for the task (`wait`, `task_wait`, the foreground) | told in the answer of the wait; when that run's mode is lower than R, its end also starts a run of mode R |
+
+Events wait in order; a run of any mode takes, as it starts, every waiting event of its mode. A run
+an event starts opens with its selector naming it: `<active-mode mode="build" result-of="t5" />`,
+`<active-mode mode="plan" event-of="quake-alerts" />`, and its mode chip says it (`BUILD · t5`).
+An event the session recorded to be told whose message it does not hold (its agent ended first)
+is told when the session opens again.
 
 ```ts
-type HarnessEvent = { id: string; at: number; source: string; text: string; facts?: Record<string, string | number | boolean>; task?: Task };
+type HarnessEvent = {
+  id: string; at: number; source: string; text: string;
+  facts?: Record<string, string | number | boolean>; task?: Task;
+  mode: "plan" | "build" | "simple"; // the mode it is handled in
+  deliver: boolean;                  // false: a wait took it, in a run that grants its mode
+};
 ```
 
-An extension sends events on pi's event bus, never tasks:
+An extension sends events on pi's event bus, never tasks, each in the mode it is to be handled in
+— whatever mode the session is in (extensions are the operator's own code):
 
 ```ts
-pi.events.emit("harness:event", { source: "quake-alerts", text: "M6.1 near Tokyo", facts: { magnitude: 6.1 }, notify: "wake" });
+pi.events.emit("harness:event", { source: "quake-alerts", text: "M6.1 near Tokyo", facts: { magnitude: 6.1 }, mode: "plan" });
 ```
 
-`source` (the extension's name), `text` and `notify` (`wake` or `queue`) are required, `task` is
-not an extension's field. A wrong event is not recorded: its reason comes back on
+`source` (the extension's name), `text` and `mode` (`plan`, `build` or `simple`) are required,
+`task` is not an extension's field. A wrong event is not recorded: its reason comes back on
 `harness:event-rejected` (`{ event, reason }`) and goes into the agent's log.
 
 ## The model's tools
 
 | Tool | What it does |
 |---|---|
-| `task_start` | starts a task: exactly one of `command: { command, cwd?, name?, watch? }` and `subagent: { name, prompt, cwd, fork?, model?, mode?, foreground? }`; `wait?: { timeout_s?, pattern? }`, `notify?` |
+| `task_start` | starts a task: exactly one of `command: { command, cwd?, name?, watch? }` and `subagent: { name, prompt, cwd, mode, fork?, model?, foreground? }`; `wait?: { timeout_s?, pattern? }`; its end is handled in the mode of the run that starts it |
+| `task_handle_result_in_plan` | a running task's end is handled in PLAN (the operator asked not to act on it) |
 | `task_status` | the tasks, the newest first; with `id`, a task and its events |
 | `task_wait` | waits for a task's end (or a command's line), or the timeout |
 | `task_send` | a command's stdin as given; a subagent's next message |
@@ -77,9 +98,11 @@ object as YAML. The rules of their use are the prompt's (`tool_guidelines.task_s
 only when the operator explicitly asks for one, in the foreground only when the operator asks for
 that; its prompt is the whole task, since it sees nothing of the conversation.
 
-A subagent's task takes the agent's model and mode unless it names its own (`model`: a reference,
-[models.md](models.md); a subagent on Claude Code: `claude-code/opus:medium`); its variant and
-madness are the agent's. Its `cwd` is named by every task (absolute, or relative to the agent's;
+A subagent's task names the mode its own work runs in (`mode`), whatever the agent's run is in: an
+agent planning with the operator gives the agreed changes to a subagent in BUILD (its changes ask
+the operator, signed with its name). It takes the agent's model unless it names its own (`model`:
+a reference, [models.md](models.md); a subagent on Claude Code: `claude-code/opus:medium`); its
+variant and madness are the agent's. Its `cwd` is named by every task (absolute, or relative to the agent's;
 `.` is the agent's). A later task of the same `name` goes to the same session, which continues
 it, in the same directory: pi's session is bound to its own, so another directory is refused; the
 same name while its task runs is refused too (write to it with `task_send`). `fork` starts a new

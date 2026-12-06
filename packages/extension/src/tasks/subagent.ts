@@ -14,7 +14,7 @@ import { cwdSessionsDir } from "#protocol/layout.ts";
 import { sessionCwd } from "#store/session-files.ts";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import type { RunMode, Variant } from "#protocol/state.ts";
-import { SUBAGENT_NAME, taskEnded, type Task, taskLabel, taskResult, type HarnessEvent, type NotifyPolicy, type SubagentTask, type TaskStopper } from "#protocol/tasks.ts";
+import { SUBAGENT_NAME, taskEnded, type Task, taskLabel, taskResult, type HarnessEvent, type SubagentTask, type TaskStopper } from "#protocol/tasks.ts";
 import type { ChildAgents } from "../host.ts";
 import type { Journal } from "./journal.ts";
 import { ForegroundLane, type LanePublish } from "./lanes.ts";
@@ -32,7 +32,8 @@ export type SubagentStartOptions = {
   mode: RunMode;
   /** The model reference its runs take; undefined: the one its session has. */
   model?: string;
-  notify: NotifyPolicy;
+  /** The mode its end is handled in: the mode of the run that starts it. */
+  resultMode: RunMode;
   /** The call waits for its end (the foreground waits too). */
   wait: boolean;
   foreground: boolean;
@@ -70,6 +71,8 @@ export type SubagentsDeps = {
   publishLane: LanePublish;
   /** The hub's sessions directory (a fork's session goes into its directory's there). */
   sessionsDir: string;
+  /** The mode of the run going on (a wait in it takes a task's end when it grants the task's mode). */
+  mode: () => RunMode;
   clock?: Clock;
 };
 
@@ -148,7 +151,7 @@ export class Subagents {
         title: options.prompt.split("\n").find((line) => line.trim() !== "")?.trim() ?? options.prompt,
         state: "running",
         startedAt: this.clock.now(),
-        notify: options.notify,
+        resultMode: options.resultMode,
         facts: { session: session.info.session, agentId: session.info.agentId, mode: options.mode, costUsd: 0, files: [], ...(options.foreground ? { foreground: true as const } : {}) },
       };
       const lane = options.foreground
@@ -276,8 +279,8 @@ export class Subagents {
     run.lane?.end();
     this.deps.book.record(run.task);
     run.endEvent = this.deps.journal.emit(
-      { source: "task", text: `${run.task.id} ${taskLabel(run.task)}: ${taskResult(run.task, "you")}${error !== undefined ? ` — ${error}` : ""}`, task: run.task },
-      run.listeners.size > 0 ? "awaited" : run.task.notify,
+      { source: "task", text: `${run.task.id} ${taskLabel(run.task)}: ${taskResult(run.task, "you")}${error !== undefined ? ` — ${error}` : ""}`, task: run.task, mode: run.task.resultMode },
+      run.listeners.size > 0 ? { awaitedIn: this.deps.mode() } : {},
     );
     for (const listener of run.listeners) {
       listener(false);
@@ -324,6 +327,18 @@ export class Subagents {
       throw new Error(`${id} is not a running subagent task: give @name a new task with task_start`);
     } else {
       await run.session.send(text, from, run.task.facts.mode);
+    }
+  }
+
+  /** Its end is handled in `mode` from now on, its events waiting for their run too. */
+  handleResultIn(id: string, mode: RunMode): SubagentTask {
+    const run = this.runs.get(id);
+    if (run === undefined) {
+      throw new Error(`${id} is not a running subagent task`);
+    } else {
+      this.change(run, { ...run.task, resultMode: mode }, true);
+      this.deps.journal.heldOf(id, mode);
+      return run.task;
     }
   }
 
@@ -418,6 +433,6 @@ export class Subagents {
   private stopped(task: SubagentTask, why: string | undefined): void {
     const ended: SubagentTask = { ...task, state: "stopped", stoppedBy: "session", endedAt: this.clock.now() };
     this.deps.book.record(ended);
-    this.deps.journal.emit({ source: "task", text: `${ended.id} ${taskLabel(ended)}: ${taskResult(ended, "you")}${why !== undefined ? ` — ${why}` : ""}`, task: ended }, ended.notify);
+    this.deps.journal.emit({ source: "task", text: `${ended.id} ${taskLabel(ended)}: ${taskResult(ended, "you")}${why !== undefined ? ` — ${why}` : ""}`, task: ended, mode: ended.resultMode });
   }
 }

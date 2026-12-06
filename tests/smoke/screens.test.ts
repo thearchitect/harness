@@ -109,19 +109,22 @@ const STATES: State[] = [
       home.script([
         {
           toolCalls: [
-            { name: "task_start", args: { subagent: { name: "review", prompt: "review the change", cwd: "." }, wait: { timeout_s: 600 } } },
-            { name: "task_start", args: { command: { name: "build", command: "printf 'compiled 3 files\\nall checks pass\\n' && \\\n  echo 'a second line of the command'" }, notify: "queue" } },
+            { name: "task_start", args: { subagent: { name: "review", prompt: "review the change", cwd: ".", mode: "plan" }, wait: { timeout_s: 600 } } },
+            { name: "task_start", args: { command: { name: "build", command: "printf 'compiled 3 files\\nall checks pass\\n' && \\\n  echo 'a second line of the command'" } } },
           ],
+          on: "operator",
         },
         { agent: "review", text: "the change looks right" },
-        { text: "started the build" },
+        { text: "started the build", on: "operator" },
+        // the build's end, handled in the mode it was started in
+        { text: "the build passed", on: "event" },
       ]);
       await tui.type("run the build");
       await tui.submit();
-      await tui.waitForText((text) => text.includes("started the build"));
+      await tui.waitForText((text) => text.includes("the build passed") && agentsSettled(text));
     },
     action: "items.next",
-    shows: "When it ends",
+    shows: "Result in",
     ready: { tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("a second line of the command")), web: (page) => page.getByText("a second line of the command").first().waitFor() },
     leave: "items.prev",
   },

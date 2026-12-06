@@ -77,3 +77,12 @@ test("every entry and result detail: a fixture of every format, each read in the
   const newer = readEntry(ENTRY_TYPES.task, { v: 99, task: {} });
   assert.equal(newer.ok ? "" : newer.problem, "newer");
 });
+
+test("a task of the formats before result modes has its end handled in PLAN, notify gone; an event of them is PLAN's and told already", () => {
+  const task = readEntry(ENTRY_TYPES.task, { v: 1, task: { id: "t1", kind: "command", state: "done", startedAt: 1, notify: "wake" } });
+  assert.deepEqual(task.ok ? task.value : undefined, { task: { id: "t1", kind: "command", state: "done", startedAt: 1, resultMode: "plan" } });
+  const event = readEntry(ENTRY_TYPES.event, { v: 1, id: "e1", at: 1, source: "ci", text: "x" });
+  assert.deepEqual(event.ok ? event.value : undefined, { id: "e1", at: 1, source: "ci", text: "x", mode: "plan", deliver: false });
+  const mode = readEntry(ENTRY_TYPES.mode, { v: 1, mode: "build" });
+  assert.deepEqual(mode.ok ? mode.value : undefined, { mode: "build" });
+});

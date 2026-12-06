@@ -32,21 +32,33 @@ const Str = Type.String;
 const Num = Type.Number;
 const Bool = Type.Boolean;
 
-const TaskShape = Obj({ id: Str(), kind: Str(), state: Str(), startedAt: Num() });
+const TaskShape = Obj({ id: Str(), kind: Str(), state: Str(), startedAt: Num(), resultMode: Str() });
+
+/** A task of the formats before modes of results: `notify` gone, its end handled in PLAN (what such a session's events were told in is history). */
+const TASK_RESULT_MODE: Migration = (previous) => {
+  const { notify: _notify, ...task } = (previous.task ?? {}) as Record<string, unknown>;
+  return { ...previous, task: { ...task, resultMode: "plan" } };
+};
+
+/** An event of the formats before modes: handled in PLAN, and delivered by the rules of its time already — never again. */
+const EVENT_MODE: Migration = (previous) => ({ ...previous, mode: "plan", deliver: false });
 
 /** The custom entries harness writes, by their customType. */
 export const ENTRY_TYPES = {
   variant: defineEntry({ type: "harness-variant", version: 1, schema: Obj({ variant: Str() }), migrations: { 1: ADOPT } }),
   madness: defineEntry({ type: "harness-madness", version: 1, schema: Obj({ enabled: Bool() }), migrations: { 1: ADOPT } }),
-  mode: defineEntry({ type: "harness-mode", version: 1, schema: Obj({ mode: Str() }), migrations: { 1: ADOPT } }),
+  // v2: `cause`, what started a run no message of the operator's did ({ task } or { event })
+  mode: defineEntry({ type: "harness-mode", version: 2, schema: Obj({ mode: Str(), cause: Opt(Type.Unknown()) }), migrations: { 1: ADOPT, 2: ADOPT } }),
   finished: defineEntry({ type: "harness-finished", version: 1, schema: Obj({ mode: Str() }), migrations: { 1: ADOPT } }),
   systemPrompt: defineEntry({ type: "harness-system-prompt", version: 1, schema: Obj({ text: Str(), model: Str() }), migrations: { 1: ADOPT } }),
   modelRef: defineEntry({ type: "harness-model-ref", version: 1, schema: Obj({ ref: Opt(Str()), resolved: Opt(Str()), previous: Opt(Str()) }), migrations: { 1: ADOPT } }),
-  task: defineEntry({ type: "harness-task", version: 1, schema: Obj({ task: TaskShape }), migrations: { 1: ADOPT } }),
+  // v2: `resultMode` (the mode its end is handled in) in place of `notify`
+  task: defineEntry({ type: "harness-task", version: 2, schema: Obj({ task: TaskShape }), migrations: { 1: ADOPT, 2: TASK_RESULT_MODE } }),
   status: defineEntry({ type: "harness-status", version: 1, schema: Obj({ command: Str(), text: Str() }), migrations: { 1: ADOPT } }),
   lane: defineEntry({ type: "harness-lane", version: 1, schema: Obj({ lane: Type.Unknown(), file: Str(), at: Num() }), migrations: { 1: ADOPT } }),
   inventory: defineEntry({ type: "harness-inventory", version: 1, schema: Obj({ inventory: Obj({}), shown: Str() }), migrations: { 1: ADOPT } }),
-  event: defineEntry({ type: "harness-event", version: 1, schema: Obj({ id: Str(), at: Num(), source: Str(), text: Str() }), migrations: { 1: ADOPT } }),
+  // v2: `mode` (the mode it is handled in) and `deliver` (whether it is told as a message)
+  event: defineEntry({ type: "harness-event", version: 2, schema: Obj({ id: Str(), at: Num(), source: Str(), text: Str(), mode: Str(), deliver: Bool() }), migrations: { 1: ADOPT, 2: EVENT_MODE } }),
   claudeCode: defineEntry({ type: "harness-claude-code", version: 1, schema: Obj({ session: Str(), count: Num(), digest: Str() }), migrations: { 1: ADOPT } }),
 } as const;
 

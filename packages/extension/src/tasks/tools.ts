@@ -5,12 +5,11 @@
 // their use are prompt.yaml's (`tool_guidelines.task_start`).
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { Type, type TSchema } from "typebox";
 import { isRunMode } from "#protocol/modes.ts";
 import type { RunMode } from "#protocol/state.ts";
-import { eventForModel, isNotifyPolicy, STATUS_ENTRY, taskForModel, type HarnessEvent, type NotifyPolicy, type Task } from "#protocol/tasks.ts";
+import { eventForModel, STATUS_ENTRY, taskForModel, type HarnessEvent, type Task } from "#protocol/tasks.ts";
 import { scratchWorkspaceRoot } from "../core/authorize.ts";
 import { interruptedError, type Interrupts } from "../core/interrupts.ts";
 import { toYaml } from "../core/yaml.ts";
@@ -26,10 +25,6 @@ import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 /** A wait without its own timeout, in seconds. */
 const DEFAULT_WAIT_S = 600;
 
-const NOTIFY = Type.Union([Type.Literal("wake"), Type.Literal("queue")], {
-  description: "What the task's end (or a watched line) does: wake starts or joins your run, queue comes with your next run",
-});
-
 const MODE = Type.Union([Type.Literal("plan"), Type.Literal("build"), Type.Literal("simple")]);
 
 const TASK_SCHEMA = Type.Object(
@@ -42,6 +37,7 @@ const TASK_SCHEMA = Type.Object(
     result: Type.String({ description: "The state in words: done (exit 0), failed (exit 1), stopped by you, …" }),
     started: Type.String({ description: "ISO 8601" }),
     seconds: Type.Number({ description: "How long it runs or ran" }),
+    resultMode: Type.Optional(MODE),
     facts: Type.Record(Type.String(), Type.Unknown(), {
       description:
         "command: command, cwd, log (combined.log), outputBytes, outputLines, stdoutLog, stdoutBytes, stdoutLines, stderrLog, stderrBytes, stderrLines, exitCode?, signal?; subagent: session, model?, mode, costUsd, files, report? (its last answer)",
@@ -75,33 +71,15 @@ export type TaskToolsDeps = {
   commands: Commands;
   subagents: Subagents;
   interrupts: Interrupts;
-  /** pi's agent directory, whose settings.json may name the default `notify`. */
+  /** pi's agent directory (the shell's settings). */
   agentDir: string;
-  /** The mode of the run going on: a subagent's when its task names none. */
+  /** The mode of the run going on: the mode a task it starts has its end handled in. */
   mode: () => RunMode;
   /** The model the session is on (a reference with its level, else an exact model): a subagent's when its task names none. */
   model: (ctx: ExtensionContext) => string | undefined;
   /** This session is a subagent: it starts no subagents. */
   subagent: boolean;
 };
-
-/** The default `notify` from settings.json `harness.tasks.notify`, else `wake`; another value is an error of the settings. */
-function defaultNotify(agentDir: string): NotifyPolicy {
-  let text: string;
-  try {
-    text = readFileSync(join(agentDir, "settings.json"), "utf8");
-  } catch {
-    return "wake"; // no settings file: the built-in default
-  }
-  const value = (JSON.parse(text) as { harness?: { tasks?: { notify?: unknown } } }).harness?.tasks?.notify;
-  if (value === undefined) {
-    return "wake";
-  } else if (isNotifyPolicy(value)) {
-    return value;
-  } else {
-    throw new Error(`settings.json harness.tasks.notify: ${JSON.stringify(value)} is neither "wake" nor "queue"`);
-  }
-}
 
 function regex(pattern: string): RegExp {
   try {
@@ -232,7 +210,9 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           cwd: Type.String({ description: "Its working directory: absolute, or relative to the session cwd (`.` is it); a later task of the same name names the same one" }),
           fork: Type.Optional(Type.String({ description: "The name of an earlier subagent of this session whose history the new one starts with, in its own cwd; that one goes on unchanged" })),
           model: Type.Optional(Type.String({ description: "A model reference (provider/family[:thinking]); yours when absent" })),
-          mode: Type.Optional(MODE),
+          mode: Type.Union([Type.Literal("plan"), Type.Literal("build"), Type.Literal("simple")], {
+            description: "The mode its own work runs in, whatever yours: build when it is to make changes (they still ask the operator), plan for investigation, review or a plan",
+          }),
           foreground: Type.Optional(Type.Boolean({ description: "Only when the operator asks for it: its transcript is drawn in this session's, and the call waits for its end" })),
         }),
       ),
@@ -245,12 +225,12 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           { description: "Wait for the task's end (or a command's line), or the timeout, whichever comes first" },
         ),
       ),
-      notify: Type.Optional(NOTIFY),
     }),
     outputSchema: TASK_RESULT_SCHEMA as TSchema,
     executionMode: "sequential",
     async execute(toolCallId, params, signal, _onUpdate, ctx) {
-      const notify = params.notify ?? defaultNotify(deps.agentDir);
+      // its end is handled in the mode of this run, never in a higher one
+      const resultMode = deps.mode();
       if ((params.command === undefined) === (params.subagent === undefined)) {
         throw new Error("task_start takes exactly one of `command` and `subagent`");
       } else if (params.command !== undefined) {
@@ -260,7 +240,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           cwd: resolve(ctx.cwd, params.command.cwd ?? "."),
           shell: shellLaunch(ctx.cwd, deps.agentDir),
           ...(params.command.name !== undefined ? { name: params.command.name } : {}),
-          notify,
+          resultMode,
           env: commandEnv(ctx, deps.agentDir),
           logDir: commandLogDir(workspace, "tasks", toolCallId),
           watch: (params.command.watch ?? []).map(regex),
@@ -280,7 +260,12 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
         if (options === undefined) {
           throw new Error("task_start takes exactly one of `command` and `subagent`");
         } else {
-          const mode = options.mode !== undefined && isRunMode(options.mode) ? options.mode : deps.mode();
+          const mode: unknown = options.mode;
+          if (!isRunMode(mode)) {
+            throw new Error("subagent.mode: plan, build or simple — the mode its own work runs in");
+          } else {
+            // named
+          }
           const model = options.model ?? deps.model(ctx);
           const foreground = options.foreground === true;
           const task = await subagents.start({
@@ -290,7 +275,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
             ...(options.fork !== undefined ? { fork: options.fork } : {}),
             mode,
             ...(model !== undefined ? { model } : {}),
-            notify,
+            resultMode,
             wait: params.wait !== undefined || foreground,
             foreground,
             pi,
@@ -416,6 +401,34 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           return result({ task: taskView(await subagents.stop(task.id, "model")) });
         default:
           throw new Error(`unknown task kind: ${JSON.stringify(task satisfies never)}`);
+      }
+    },
+  });
+
+  pi.registerTool({
+    name: "task_handle_result_in_plan",
+    label: "Handle result in PLAN",
+    description:
+      "The operator asked you not to act on a running task's result: its end is handled in PLAN — reported, not acted on — whatever mode it was started in.",
+    promptSnippet: "Handle a running task's result in PLAN",
+    parameters: Type.Object({ id: Type.String() }),
+    outputSchema: Type.Object({ task: TASK_SCHEMA }) as TSchema,
+    executionMode: "sequential",
+    async execute(_toolCallId, params) {
+      const task = require(params.id);
+      if (task.endedAt !== undefined) {
+        throw new Error(`${task.id} has ended: its end is told already`);
+      } else if (task.resultMode === "plan") {
+        return result({ task: taskView(task), note: `${task.id}'s end is handled in PLAN already` });
+      } else {
+        switch (task.kind) {
+          case "command":
+            return result({ task: taskView(commands.handleResultIn(task.id, "plan")) });
+          case "subagent":
+            return result({ task: taskView(subagents.handleResultIn(task.id, "plan")) });
+          default:
+            throw new Error(`unknown task kind: ${JSON.stringify(task satisfies never)}`);
+        }
       }
     },
   });

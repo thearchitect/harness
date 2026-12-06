@@ -10,7 +10,10 @@
 // own agent (a request's mode selector says which subagent it is). Each request plays the
 // first turn of its agent's kind nobody played yet,
 // across all agents of the stand (a turn is claimed once, through a directory next to the file), so a
-// session and its subagents run side by side without racing for each other's turns.
+// session and its subagents run side by side without racing for each other's turns. A turn may
+// also name the runs it belongs to (`on`): those the operator's messages start, or those an event
+// starts (a task's end, an extension's event: their selector names it) — so a run an event starts
+// meanwhile does not take a turn the test meant for the operator's next message.
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -37,6 +40,8 @@ export type ScriptedTurn = {
   until?: string;
   /** Writes its message (text, calls), then holds its end until the test opens this gate: the message stays being written. */
   pause?: string;
+  /** The runs it is played in: "operator" (started by the operator's message), "event" (started by an event); any when absent. */
+  on?: "operator" | "event";
 };
 
 /** A gate's file: it exists once the test opened it. */
@@ -64,6 +69,20 @@ function role(context: { messages: Message[] }): string {
   return "main";
 }
 
+/** Whether the run of this request was started by an event: its latest selector names the task or the source. */
+function startedByEvent(context: { messages: Message[] }): boolean {
+  for (const message of [...context.messages].reverse()) {
+    const content = typeof message.content === "string" ? message.content : Array.isArray(message.content) ? message.content.map((block) => (block.type === "text" ? block.text : "")).join("") : "";
+    const selector = /<active-mode [^>]*\/>/.exec(content)?.[0];
+    if (selector !== undefined) {
+      return / (result-of|event-of)="/.test(selector);
+    } else {
+      // not a selector
+    }
+  }
+  return false;
+}
+
 /** Claims turn `index` for this process; false when another agent played it. */
 function claim(scenarioPath: string, index: number): boolean {
   const dir = `${scenarioPath}.played`;
@@ -81,14 +100,14 @@ export default function scenarioModel(pi: ExtensionAPI): void {
   const requestsPath = process.env.HARNESS_TEST_REQUESTS;
   // read at every request: a test adds turns while the agent runs
   const turns = (): ScriptedTurn[] => (scenarioPath !== undefined && scenarioPath !== "" ? (JSON.parse(readFileSync(scenarioPath, "utf8")) as ScriptedTurn[]) : []);
-  const nextTurn = (me: string): ScriptedTurn | undefined => {
+  const nextTurn = (me: string, run: "operator" | "event"): ScriptedTurn | undefined => {
     if (scenarioPath === undefined || scenarioPath === "") {
       return undefined;
     } else {
       const list = turns();
       for (let index = 0; index < list.length; index += 1) {
         const turn = list[index];
-        if (turn !== undefined && (turn.agent ?? "main") === me && claim(scenarioPath, index)) {
+        if (turn !== undefined && (turn.agent ?? "main") === me && (turn.on === undefined || turn.on === run) && claim(scenarioPath, index)) {
           return turn;
         } else {
           // another agent's turn, or played already
@@ -115,7 +134,7 @@ export default function scenarioModel(pi: ExtensionAPI): void {
       } else {
         // requests are not recorded
       }
-      const turn = nextTurn(me);
+      const turn = nextTurn(me, startedByEvent(context) ? "event" : "operator");
       if (turn === undefined) {
         return fauxAssistantMessage("(no scripted turn)");
       } else {

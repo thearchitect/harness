@@ -6,17 +6,31 @@
 // the model is told: a task's end, a watched line of a command, an extension's message. The
 // session records both (`harness-task`: a task at each change, the last one counts; `harness-event`:
 // each event as it comes), and every event reaches the model exactly once.
+//
+// Every event is handled in its own mode: a task's end in the mode of the run that started the task
+// (never higher; PLAN when the operator asked so), an extension's event in the mode the extension
+// gave it. A run an event starts takes the event's mode; an event never joins a run of another mode.
+
 
 import type { RunMode } from "./state.ts";
 import { ENTRY_TYPES } from "./documents/entries.ts";
 
 export type TaskState = "running" | "waiting" | "done" | "failed" | "stopped";
 
-/** What a task's end (or a watched line) does: wakes the model, or waits for its next run. */
-export type NotifyPolicy = "wake" | "queue";
-
-export function isNotifyPolicy(value: unknown): value is NotifyPolicy {
-  return value === "wake" || value === "queue";
+/**
+ * Whether a run of mode `run` grants `needed`: a PLAN run grants PLAN only, a BUILD or SIMPLE run
+ * any mode (what the operator granted it, or less).
+ */
+export function grants(run: RunMode, needed: RunMode): boolean {
+  switch (run) {
+    case "plan":
+      return needed === "plan";
+    case "build":
+    case "simple":
+      return true;
+    default:
+      throw new Error(`unknown run mode: ${String(run satisfies never)}`);
+  }
 }
 
 /** Who stopped a task: the operator (a client), the model (task_stop), the session ending. */
@@ -68,7 +82,8 @@ type TaskBase = {
   state: TaskState;
   startedAt: number;
   endedAt?: number;
-  notify: NotifyPolicy;
+  /** The mode its end is handled in: the mode of the run that started it, or PLAN when the operator asked so (task_handle_result_in_plan). */
+  resultMode: RunMode;
   stoppedBy?: TaskStopper;
 };
 
@@ -93,6 +108,10 @@ export type HarnessEvent = {
   text: string;
   facts?: Record<string, string | number | boolean>;
   task?: Task;
+  /** The mode it is handled in: its task's resultMode, or the mode the extension gave it. */
+  mode: RunMode;
+  /** Whether it is delivered as a message to the model (false: a wait took it, in a run that grants its mode). */
+  deliver: boolean;
 };
 
 /** A subagent's name: short, lowercase, what the operator's list shows after `@`. */
@@ -156,18 +175,6 @@ export function taskEnded(task: Task): boolean {
   }
 }
 
-/** What a task's end does, in words. */
-export function taskNotifyWords(task: Task): string {
-  switch (task.notify) {
-    case "wake":
-      return "wakes the model";
-    case "queue":
-      return "told at the model's next run";
-    default:
-      throw new Error(`unknown notify policy: ${String(task.notify satisfies never)}`);
-  }
-}
-
 /** A duration as people read it: `42s`, `3m 05s`, `1h 02m`. */
 export function taskDuration(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
@@ -209,6 +216,7 @@ export function taskForModel(task: Task, now: number): Record<string, unknown> {
     result: taskResult(task, "you"),
     started: new Date(task.startedAt).toISOString(),
     seconds,
+    resultMode: task.resultMode,
   };
   switch (task.kind) {
     case "command":

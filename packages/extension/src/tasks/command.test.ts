@@ -1,6 +1,7 @@
 // Command tasks: a command runs in its process group, in the session's shell (pipefail, the
 // settings' prefix), to its end — done, failed or stopped — and its end and watched lines are
-// events, told by the wait that took them or by the task's notify; a command the session's records
+// events in the mode the task was started in, taken by the wait in progress (in the mode of its run)
+// or told by the journal; a command the session's records
 // hold as running that no agent runs any more ended with the agent.
 
 import assert from "node:assert/strict";
@@ -9,10 +10,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import type { Clock } from "#protocol/clock.ts";
-import { taskResult, type CommandTask, type HarnessEvent, type NotifyPolicy, type Task } from "#protocol/tasks.ts";
+import type { RunMode } from "#protocol/state.ts";
+import { taskResult, type CommandTask, type HarnessEvent, type Task } from "#protocol/tasks.ts";
 import { shellLaunch, type ShellLaunch } from "../tools/shell.ts";
 import { Commands, type OpenLog } from "./command.ts";
-import type { Delivery, Journal } from "./journal.ts";
+import type { EmitOptions, Journal } from "./journal.ts";
 import { TaskBook } from "./tasks.ts";
 import { gone, until } from "#testkit/wait.ts";
 
@@ -40,7 +42,8 @@ function manualClock(): Clock & { fire(): void } {
   };
 }
 
-type Told = { event: Omit<HarnessEvent, "id" | "at">; delivery: Delivery };
+/** How an event went to the journal: taken by a wait in a run of that mode, or to be told in its mode. */
+type Told = { event: Omit<HarnessEvent, "id" | "at" | "deliver">; delivery: string };
 
 function setup(clock?: Clock, openLog?: OpenLog) {
   const published: Task[][] = [];
@@ -49,25 +52,25 @@ function setup(clock?: Clock, openLog?: OpenLog) {
   const book = new TaskBook((tasks) => published.push(tasks));
   // the journal as far as commands use it: what they tell and how
   const journal = {
-    emit: (event: Omit<HarnessEvent, "id" | "at">, delivery: Delivery): HarnessEvent => {
-      told.push({ event, delivery });
+    emit: (event: Omit<HarnessEvent, "id" | "at" | "deliver">, options: EmitOptions = {}): HarnessEvent => {
+      told.push({ event, delivery: options.awaitedIn !== undefined ? `awaited in ${options.awaitedIn}` : `told in ${event.mode}` });
       for (const listener of listeners.splice(0)) {
         listener();
       }
-      return { ...event, id: `e${told.length}`, at: Date.now() };
+      return { ...event, id: `e${told.length}`, at: Date.now(), deliver: options.awaitedIn === undefined };
     },
   } as unknown as Journal;
   /** Resolves when the next event is told. */
   const nextTold = (): Promise<void> => new Promise((resolve) => listeners.push(resolve));
-  const commands = new Commands({ book, journal, ...(clock !== undefined ? { clock } : {}), ...(openLog !== undefined ? { openLog } : {}) });
+  const commands = new Commands({ book, journal, mode: () => "build", ...(clock !== undefined ? { clock } : {}), ...(openLog !== undefined ? { openLog } : {}) });
   let n = 0;
   const runs = mkdtempSync(join(dir, "runs-"));
-  const start = (command: string, options: { watch?: RegExp[]; shell?: ShellLaunch; notify?: NotifyPolicy; name?: string } = {}): CommandTask =>
+  const start = (command: string, options: { watch?: RegExp[]; shell?: ShellLaunch; resultMode?: RunMode; name?: string } = {}): CommandTask =>
     commands.start({
       command,
       cwd: dir,
       shell: options.shell ?? shellLaunch(dir, dir),
-      notify: options.notify ?? "wake",
+      resultMode: options.resultMode ?? "build",
       env: process.env,
       logDir: join(runs, `run-${++n}`),
       ...(options.watch !== undefined ? { watch: options.watch } : {}),
@@ -89,7 +92,7 @@ describe("command tasks", () => {
     assert.equal(readFileSync(task.facts.log, "utf8"), "one\ntwo\n", "the end is told once the logs are whole");
     assert.equal(readFileSync(task.facts.stdoutLog ?? "", "utf8"), "one\n");
     assert.equal(readFileSync(task.facts.stderrLog ?? "", "utf8"), "two\n");
-    assert.deepEqual(told.map(({ delivery }) => delivery), ["awaited"]);
+    assert.deepEqual(told.map(({ delivery }) => delivery), ["awaited in build"]);
     assert.equal(published.at(-1)?.[0]?.state, "failed");
   });
 
@@ -161,21 +164,21 @@ describe("command tasks", () => {
     await new Promise<void>((resolve) => broken.once("close", () => resolve()));
     const { told, nextTold, start } = setup(undefined, () => broken);
     const ended = nextTold();
-    const task = start("echo lost", { notify: "wake" });
+    const task = start("echo lost");
     await ended;
     assert.equal(told.at(-1)?.event.task?.id, task.id);
-    assert.equal(told.at(-1)?.delivery, "wake");
+    assert.equal(told.at(-1)?.delivery, "told in build");
   });
 
-  test("an end no wait takes is told by the task's notify", async () => {
+  test("an end no wait takes is told in the mode the task was started in", async () => {
     const { told, nextTold, start } = setup();
     const ended = nextTold();
-    start("exit 0", { notify: "queue" });
+    start("exit 0", { resultMode: "plan" });
     await ended;
-    assert.deepEqual(told.map(({ delivery }) => delivery), ["queue"]);
+    assert.deepEqual(told.map(({ delivery }) => delivery), ["told in plan"]);
   });
 
-  test("a watched line is an event once, told by the task's notify; a wait returns on a matching line before the end", async () => {
+  test("a watched line is an event once, told in the task's mode; a wait returns on a matching line before the end", async () => {
     const { commands, told, start } = setup();
     const task = start("echo starting; echo ready on 8080; echo ready again; sleep 30", { watch: [/ready/] });
     const outcome = await commands.wait(task.id, { pattern: /ready on (\d+)/, timeoutMs: 10_000 });
@@ -185,7 +188,7 @@ describe("command tasks", () => {
     const watched = told.filter(({ event }) => event.facts?.line !== undefined);
     assert.deepEqual(
       watched.map(({ event, delivery }) => ({ line: event.facts?.line, delivery })),
-      [{ line: "ready on 8080", delivery: "wake" }],
+      [{ line: "ready on 8080", delivery: "told in build" }],
     );
     commands.stop(task.id, "model");
     await commands.wait(task.id, { timeoutMs: 10_000 });
@@ -268,12 +271,12 @@ describe("command tasks", () => {
     assert.throws(() => commands.output("t99", {}), /task_status lists the tasks/);
   });
 
-  test("a command the session's records hold as running that this agent does not run ended with the agent that ran it: stopped, told by its notify", () => {
+  test("a command the session's records hold as running that this agent does not run ended with the agent that ran it: stopped, told in its mode", () => {
     const { book, commands, told } = setup();
-    const running: CommandTask = { id: "t4", kind: "command", title: "make", state: "running", startedAt: Date.now(), notify: "queue", facts: { command: "make", cwd: dir, log: join(dir, "make.log"), outputBytes: 0, outputLines: 0 } };
+    const running: CommandTask = { id: "t4", kind: "command", title: "make", state: "running", startedAt: Date.now(), resultMode: "plan", facts: { command: "make", cwd: dir, log: join(dir, "make.log"), outputBytes: 0, outputLines: 0 } };
     commands.restore([{ task: running }]);
     assert.equal(book.get("t4")?.state, "stopped");
     assert.equal(book.get("t4")?.stoppedBy, "session");
-    assert.deepEqual(told.map(({ event, delivery }) => ({ task: event.task?.id, delivery })), [{ task: "t4", delivery: "queue" }]);
+    assert.deepEqual(told.map(({ event, delivery }) => ({ task: event.task?.id, delivery })), [{ task: "t4", delivery: "told in plan" }]);
   });
 });

@@ -8,7 +8,8 @@
 
 import type { ChildProcess } from "node:child_process";
 import { systemClock, type Clock } from "#protocol/clock.ts";
-import { taskLabel, taskResult, type CommandTask, type HarnessEvent, type NotifyPolicy, type TaskStopper } from "#protocol/tasks.ts";
+import type { RunMode } from "#protocol/state.ts";
+import { taskLabel, taskResult, type CommandTask, type HarnessEvent, type TaskStopper } from "#protocol/tasks.ts";
 import { commandResultText, commandSeconds } from "../tools/command-result.ts";
 import { CommandOutput, EXIT_QUIET_MS, killGroup, spawnShell, STOP_GRACE_MS, type OpenLog, type OutputStream, type Spawner } from "../tools/run.ts";
 import type { ShellLaunch } from "../tools/shell.ts";
@@ -72,7 +73,8 @@ export type StartOptions = {
   cwd: string;
   shell: ShellLaunch;
   name?: string;
-  notify: NotifyPolicy;
+  /** The mode its end is handled in: the mode of the run that starts it. */
+  resultMode: RunMode;
   env: Record<string, string | undefined>;
   /** The directory of its logs (tools/run.ts `commandLogDir`). */
   logDir: string;
@@ -80,12 +82,14 @@ export type StartOptions = {
   watch?: RegExp[];
 };
 
-export type CommandsDeps = { book: TaskBook; journal: Journal; spawner?: Spawner; clock?: Clock; openLog?: OpenLog };
+/** `mode`: the mode of the run going on (a wait in it takes a task's end when it grants the task's mode). */
+export type CommandsDeps = { book: TaskBook; journal: Journal; mode: () => RunMode; spawner?: Spawner; clock?: Clock; openLog?: OpenLog };
 
 export class Commands {
   private readonly procs = new Map<string, Proc>();
   private readonly book: TaskBook;
   private readonly journal: Journal;
+  private readonly mode: () => RunMode;
   private readonly spawner: Spawner;
   private readonly clock: Clock;
   private readonly openLog: OpenLog | undefined;
@@ -93,6 +97,7 @@ export class Commands {
   constructor(deps: CommandsDeps) {
     this.book = deps.book;
     this.journal = deps.journal;
+    this.mode = deps.mode;
     this.spawner = deps.spawner ?? spawnShell;
     this.clock = deps.clock ?? systemClock;
     this.openLog = deps.openLog;
@@ -111,7 +116,7 @@ export class Commands {
         title: options.command.split("\n")[0] ?? options.command,
         state: "running",
         startedAt: this.clock.now(),
-        notify: options.notify,
+        resultMode: options.resultMode,
         facts: {
           command: options.command,
           cwd: options.cwd,
@@ -228,7 +233,7 @@ export class Commands {
       for (const pattern of [...proc.watchers]) {
         if (pattern.test(line)) {
           proc.watchers = proc.watchers.filter((candidate) => candidate !== pattern);
-          this.journal.emit({ source: "task", text: `${proc.task.id} ${taskLabel(proc.task)} printed a watched line: ${line}`, facts: { pattern: pattern.source, line }, task: proc.task }, proc.task.notify);
+          this.journal.emit({ source: "task", text: `${proc.task.id} ${taskLabel(proc.task)} printed a watched line: ${line}`, facts: { pattern: pattern.source, line }, task: proc.task, mode: proc.task.resultMode });
         } else {
           // no match on this line
         }
@@ -268,7 +273,7 @@ export class Commands {
         const head = `${proc.task.id} ${taskLabel(proc.task)}: ${taskResult(proc.task, "you")} · ${commandSeconds((proc.task.endedAt ?? proc.task.startedAt) - proc.task.startedAt)}`;
         const text = commandResultText(head, proc.output.sizes(), proc.output.logs, proc.output.fitting());
         // the listeners are the waits in progress: the event is theirs to tell
-        proc.endEvent = this.journal.emit({ source: "task", text, task: proc.task }, proc.listeners.size > 0 ? "awaited" : proc.task.notify);
+        proc.endEvent = this.journal.emit({ source: "task", text, task: proc.task, mode: proc.task.resultMode }, proc.listeners.size > 0 ? { awaitedIn: this.mode() } : {});
         for (const listener of proc.listeners) {
           listener();
         }
@@ -355,6 +360,15 @@ export class Commands {
   }
 
   /** Stops the command's process group: the signal, then SIGKILL after the grace period. */
+  /** Its end (and its watched lines) are handled in `mode` from now on, those waiting for their run too. */
+  handleResultIn(id: string, mode: RunMode): CommandTask {
+    const proc = this.require(id);
+    proc.task = { ...proc.task, resultMode: mode };
+    this.book.record(proc.task);
+    this.journal.heldOf(id, mode);
+    return proc.task;
+  }
+
   stop(id: string, by: TaskStopper, signal: NodeJS.Signals = "SIGTERM"): CommandTask {
     const proc = this.require(id);
     if (proc.task.endedAt !== undefined) {
@@ -407,7 +421,7 @@ export class Commands {
       } else {
         const ended: CommandTask = { ...task, state: "stopped", stoppedBy: "session", endedAt: this.clock.now() };
         this.book.record(ended);
-        this.journal.emit({ source: "task", text: `${ended.id} ${taskLabel(ended)}: ${taskResult(ended, "you")}`, task: ended }, ended.notify);
+        this.journal.emit({ source: "task", text: `${ended.id} ${taskLabel(ended)}: ${taskResult(ended, "you")}`, task: ended, mode: ended.resultMode });
       }
     }
   }

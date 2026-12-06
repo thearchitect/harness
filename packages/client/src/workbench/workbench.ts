@@ -336,7 +336,8 @@ export type Tab = TabRecord & {
 
 export type ItemKind = "session" | "task" | "subagent";
 
-export type Item = { kind: ItemKind; id: string; label: string; detail: string; glyph: Glyph };
+/** `mode`: the color of a task's text — its result mode (the mode its end is handled in). */
+export type Item = { kind: ItemKind; id: string; label: string; detail: string; glyph: Glyph; mode?: RunMode };
 
 export function glyphOf(summary: AgentSummary | undefined, seen: number | undefined, unavailable: string | undefined): Glyph {
   if (unavailable !== undefined) {
@@ -2622,6 +2623,8 @@ export class Workbench {
       label: taskLabel(task),
       detail: task.endedAt === undefined ? duration(now - task.startedAt) : task.kind === "command" && task.facts.exitCode !== undefined ? String(task.facts.exitCode) : "",
       glyph: taskGlyph(task, seen),
+      // its text in the color of the mode its end is handled in (no word for it: the row is short)
+      mode: task.resultMode,
     }));
     return [session, ...tasks];
   }

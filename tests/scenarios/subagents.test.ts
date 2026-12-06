@@ -60,6 +60,23 @@ function askingChild(raw: RawDriver, parent: string): Promise<AgentInfo> {
   return untilValue(() => [...raw.client.agents.values()].find((agent) => agent.parent === parent && agent.summary.waiting > 0), `a subagent of ${parent} waiting for the operator`);
 }
 
+/** The selector of the main agent's last request to the model: the mode its run has, and what started it. */
+function lastSelector(requests: unknown[]): string {
+  const mine = (requests as { agent: string; context: { messages: { content: unknown }[] } }[]).filter((request) => request.agent === "main").at(-1);
+  const texts = (mine?.context.messages ?? []).map((message) =>
+    typeof message.content === "string" ? message.content : Array.isArray(message.content) ? (message.content as { text?: string }[]).map((block) => block.text ?? "").join("") : "",
+  );
+  return texts.flatMap((text) => text.match(/<active-mode [^>]*\/>/g) ?? []).at(-1) ?? "";
+}
+
+/** A command task that runs until it is stopped. */
+const held = (name: string) => ({ name: "task_start", args: { command: { command: "sleep 600", name } } });
+
+/** The id of the session's task of that name. */
+function taskId(model: AgentModel, name: string): string {
+  return model.state.tasks.find((task) => task.name === name)?.id ?? "";
+}
+
 const subagent = (name: string, prompt: string, more: Record<string, unknown> = {}) => ({ name: "task_start", args: { subagent: { name, prompt, cwd: ".", mode: "build" }, wait: { timeout_s: 600 }, ...more } });
 
 export const scenario = defineScenario({
@@ -69,7 +86,8 @@ export const scenario = defineScenario({
       // an extension that sends an event of its own when the operator asks for one
       ".harness/extensions/quake.ts": [
         "export default function (pi) {",
-        '  pi.registerCommand("quake", { description: "an alert", handler: async () => pi.events.emit("harness:event", { source: "quake-alerts", text: "M6.1 near Tokyo", facts: { magnitude: 6.1 }, notify: "wake" }) });',
+        '  pi.registerCommand("quake", { description: "an alert", handler: async () => pi.events.emit("harness:event", { source: "quake-alerts", text: "M6.1 near Tokyo", facts: { magnitude: 6.1 }, mode: "plan" }) });',
+        '  pi.registerCommand("evacuate", { description: "an order to act", handler: async () => pi.events.emit("harness:event", { source: "quake-orders", text: "evacuate the servers", mode: "build" }) });',
         "}",
         "",
       ].join("\n"),
@@ -157,8 +175,8 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw }, memo }) {
         const main = memo.main as { id: string; model: AgentModel };
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { subagent: { name: "thinker", prompt: "Think long.", cwd: "." } } }] },
-          { toolCalls: [{ name: "task_start", args: { subagent: { name: "thinker", prompt: "Again.", cwd: "." } } }] },
+          { toolCalls: [{ name: "task_start", args: { subagent: { name: "thinker", prompt: "Think long.", cwd: ".", mode: "build" } } }] },
+          { toolCalls: [{ name: "task_start", args: { subagent: { name: "thinker", prompt: "Again.", cwd: ".", mode: "build" } } }] },
           { text: "started" },
           { agent: "thinker", toolCalls: [{ name: "bash", args: { command: "echo looking" } }], until: "steered" },
           { agent: "thinker", text: "steered answer" },
@@ -193,7 +211,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw }, memo }) {
         const main = memo.main as { id: string; model: AgentModel };
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { subagent: { name: "doomed", prompt: "Work.", cwd: "." } } }] },
+          { toolCalls: [{ name: "task_start", args: { subagent: { name: "doomed", prompt: "Work.", cwd: ".", mode: "build" } } }] },
           { text: "started doomed" },
           // its own agent killed under it: no end of its run will come from it
           { agent: "doomed", toolCalls: [{ name: "bash", args: { command: "kill -9 $PPID" } }] },
@@ -212,10 +230,10 @@ export const scenario = defineScenario({
         const main = memo.main as { id: string; model: AgentModel };
         const where = { name: "bash", args: { command: 'echo "dir: $(basename "$PWD")"' } };
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { subagent: { name: "mapper", prompt: "Map it.", cwd: "app" }, wait: { timeout_s: 600 } } }] },
+          { toolCalls: [{ name: "task_start", args: { subagent: { name: "mapper", prompt: "Map it.", cwd: "app", mode: "build" }, wait: { timeout_s: 600 } } }] },
           { agent: "mapper", toolCalls: [where] },
           { agent: "mapper", text: "mapped the app" },
-          { toolCalls: [{ name: "task_start", args: { subagent: { name: "mapper", prompt: "Map the web.", cwd: "web" }, wait: { timeout_s: 600 } } }] },
+          { toolCalls: [{ name: "task_start", args: { subagent: { name: "mapper", prompt: "Map the web.", cwd: "web", mode: "build" }, wait: { timeout_s: 600 } } }] },
           { text: "refused: forking" },
         ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "map app, then web", mode: "build" });
@@ -225,7 +243,7 @@ export const scenario = defineScenario({
         assert.match(JSON.stringify(requests().filter((request) => request.agent === "mapper").at(-1)?.context.messages), /dir: app/);
 
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { subagent: { name: "surveyor", prompt: "Map the web.", cwd: "web", fork: "mapper" }, wait: { timeout_s: 600 } } }] },
+          { toolCalls: [{ name: "task_start", args: { subagent: { name: "surveyor", prompt: "Map the web.", cwd: "web", mode: "build", fork: "mapper" }, wait: { timeout_s: 600 } } }] },
           { agent: "surveyor", toolCalls: [where] },
           { agent: "surveyor", text: "surveyed the web" },
           { text: "forked" },
@@ -245,7 +263,7 @@ export const scenario = defineScenario({
         const main = memo.main as { id: string; model: AgentModel };
         stand.script([
           { toolCalls: [subagent("parent", "Delegate further.")] },
-          { agent: "parent", toolCalls: [{ name: "task_start", args: { subagent: { name: "grandchild", prompt: "x", cwd: "." } } }] },
+          { agent: "parent", toolCalls: [{ name: "task_start", args: { subagent: { name: "grandchild", prompt: "x", cwd: ".", mode: "build" } } }] },
           { agent: "parent", text: "could not delegate" },
           { text: "parent could not delegate" },
         ]);
@@ -284,8 +302,9 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw }, memo }) {
         const main = memo.main as { id: string; model: AgentModel };
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "long one" }, notify: "queue", wait: { timeout_s: 600 } } }] },
+          { toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "long one" }, wait: { timeout_s: 600 } } }] },
           { text: "answered while it runs" },
+          { text: "noted the stop", on: "event" },
         ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "run the long one", mode: "build" });
         await until(main.model, () => main.model.state.tasks.some((task) => task.name === "long one" && task.state === "running"));
@@ -298,6 +317,8 @@ export const scenario = defineScenario({
         assert.equal(task?.state, "running");
         await raw.api.call(main.id, { type: "harness_task_stop", taskId: task?.id ?? "" });
         await until(main.model, () => main.model.state.tasks.some((candidate) => candidate.name === "long one" && candidate.stoppedBy === "operator" && candidate.endedAt !== undefined));
+        // its end is handled: a run of the mode it was started in
+        await until(main.model, () => says(main.model, "assistant", "noted the stop") && !main.model.running, "its end handled");
       },
     },
     {
@@ -328,11 +349,142 @@ export const scenario = defineScenario({
       },
     },
     {
+      name: "a task's end is handled in the mode it was started in, whatever the operator's messages since",
+      async run({ stand, clients: { raw }, memo }) {
+        const main = memo.main as { id: string; model: AgentModel };
+        stand.script([
+          { toolCalls: [held("deploy")], on: "operator" },
+          { text: "deploying", on: "operator" },
+          { text: "the tunnel: not needed", on: "operator" },
+          { text: "deployed: going on with the plan", on: "event" },
+        ]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "deploy it", mode: "build" });
+        await until(main.model, () => says(main.model, "assistant", "deploying") && !main.model.running);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "what about the tunnel?", mode: "plan" });
+        await until(main.model, () => says(main.model, "assistant", "the tunnel: not needed") && !main.model.running);
+        assert.match(lastSelector(stand.requests()), /mode="plan"/);
+
+        const id = taskId(main.model, "deploy");
+        await raw.api.call(main.id, { type: "harness_task_stop", taskId: id });
+        await until(main.model, () => says(main.model, "assistant", "deployed: going on with the plan") && !main.model.running, "its end handled");
+        assert.equal(lastSelector(stand.requests()), `<active-mode mode="build" result-of="${id}" />`);
+      },
+    },
+    {
+      name: "an end that comes during a run of another mode waits for that run's end, then starts its own",
+      async run({ stand, clients: { raw }, memo }) {
+        const main = memo.main as { id: string; model: AgentModel };
+        stand.script([
+          { toolCalls: [held("build-all")], on: "operator" },
+          { text: "building", on: "operator" },
+        ]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "build it all", mode: "build" });
+        await until(main.model, () => says(main.model, "assistant", "building") && !main.model.running);
+
+        stand.script([
+          { text: "still thinking in plan", until: "plan answered", on: "operator" },
+          { text: "built: committing", on: "event" },
+        ]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "a question meanwhile", mode: "plan" });
+        await until(main.model, () => main.model.running, "the plan run");
+        const id = taskId(main.model, "build-all");
+        await raw.api.call(main.id, { type: "harness_task_stop", taskId: id });
+        await until(main.model, () => main.model.state.tasks.some((task) => task.id === id && task.endedAt !== undefined), "its end");
+        stand.open("plan answered");
+        await until(main.model, () => says(main.model, "assistant", "built: committing") && !main.model.running, "its own run");
+        const order = main.model.items.map((item) => (item.kind === "message" ? JSON.stringify(item.message.content) : ""));
+        const answered = order.findIndex((text) => text.includes("still thinking in plan"));
+        const told = order.findIndex((text) => text.includes(`${id} build-all`));
+        assert.ok(answered >= 0 && told > answered, "the end is told after the plan run, not in it");
+        assert.equal(lastSelector(stand.requests()), `<active-mode mode="build" result-of="${id}" />`);
+      },
+    },
+    {
+      name: "orchestration: an agent planning gives a subagent work in BUILD; the subagent's end comes back in PLAN",
+      async run({ stand, clients: { raw }, memo }) {
+        const main = memo.main as { id: string; model: AgentModel };
+        stand.script([
+          { toolCalls: [{ name: "task_start", args: { subagent: { name: "implementer", prompt: "Implement the agreed plan.", cwd: ".", mode: "build" } } }], on: "operator" },
+          { text: "handed it over", on: "operator" },
+          { agent: "implementer", text: "implemented", until: "handed over" },
+          { text: "reviewing the implementation", on: "event" },
+        ]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "give the plan to a subagent", mode: "plan" });
+        await until(main.model, () => says(main.model, "assistant", "handed it over") && !main.model.running);
+        // the subagent ends once the agent's run is over: its end starts a run of its own
+        stand.open("handed over");
+        await until(main.model, () => says(main.model, "assistant", "reviewing the implementation") && !main.model.running);
+        const requests = stand.requests() as { agent: string }[];
+        assert.match(JSON.stringify(requests.filter((request) => request.agent === "implementer").at(-1)), /<active-mode mode=\\"build\\" role=\\"subagent\\" name=\\"implementer\\"/, "the subagent works in BUILD");
+        assert.equal(lastSelector(stand.requests()), `<active-mode mode="plan" result-of="${taskId(main.model, "implementer")}" />`, "its end in the mode it was started in");
+      },
+    },
+    {
+      name: "the operator asks not to act on a running task's result: its end is handled in PLAN",
+      async run({ stand, clients: { raw }, memo }) {
+        const main = memo.main as { id: string; model: AgentModel };
+        stand.script([
+          { toolCalls: [held("migrate")], on: "operator" },
+          { text: "migrating", on: "operator" },
+        ]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "migrate", mode: "build" });
+        await until(main.model, () => says(main.model, "assistant", "migrating") && !main.model.running);
+        const id = taskId(main.model, "migrate");
+        stand.script([
+          { toolCalls: [{ name: "task_handle_result_in_plan", args: { id } }], on: "operator" },
+          { text: "will only report it", on: "operator" },
+          { text: "migrated: reporting, not acting", on: "event" },
+        ]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "don't act on the migration, show me first", mode: "plan" });
+        await until(main.model, () => says(main.model, "assistant", "will only report it") && !main.model.running);
+        assert.equal(main.model.state.tasks.find((task) => task.id === id)?.resultMode, "plan");
+        await raw.api.call(main.id, { type: "harness_task_stop", taskId: id });
+        await until(main.model, () => says(main.model, "assistant", "migrated: reporting, not acting") && !main.model.running);
+        assert.equal(lastSelector(stand.requests()), `<active-mode mode="plan" result-of="${id}" />`);
+      },
+    },
+    {
+      name: "an extension's event is handled in the mode it gives, whatever mode the session is in",
+      async run({ stand, clients: { raw }, memo }) {
+        const main = memo.main as { id: string; model: AgentModel };
+        stand.script([{ text: "planning", on: "operator" }, { text: "evacuating the servers", on: "event" }]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "let's plan", mode: "plan" });
+        await until(main.model, () => says(main.model, "assistant", "planning") && !main.model.running);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "/evacuate", mode: "plan" });
+        await until(main.model, () => says(main.model, "assistant", "evacuating the servers") && !main.model.running);
+        assert.equal(lastSelector(stand.requests()), '<active-mode mode="build" event-of="quake-orders" />');
+      },
+    },
+    {
+      name: "a wait in a PLAN run on a task started in BUILD: the result in the wait's answer, and its end also starts a BUILD run",
+      async run({ stand, clients: { raw }, memo }) {
+        const main = memo.main as { id: string; model: AgentModel };
+        stand.script([
+          { toolCalls: [held("release")], on: "operator" },
+          { text: "releasing", on: "operator" },
+        ]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "release", mode: "build" });
+        await until(main.model, () => says(main.model, "assistant", "releasing") && !main.model.running);
+        const id = taskId(main.model, "release");
+        stand.script([
+          { toolCalls: [{ name: "task_wait", args: { id, timeout_s: 600 } }], on: "operator" },
+          { text: "seen in plan", on: "operator" },
+          { text: "released: going on in build", on: "event" },
+        ]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "wait for the release", mode: "plan" });
+        await until(main.model, () => main.model.items.some((item) => item.kind === "message" && item.message.role === "assistant" && JSON.stringify(item.message.content).includes("task_wait")), "the wait started");
+        await raw.api.call(main.id, { type: "harness_task_stop", taskId: id });
+        await until(main.model, () => says(main.model, "assistant", "released: going on in build") && !main.model.running);
+        assert.ok(says(main.model, "assistant", "seen in plan"));
+        assert.equal(lastSelector(stand.requests()), `<active-mode mode="build" result-of="${id}" />`);
+      },
+    },
+    {
       name: "a subagent nothing waits for outlives the agent and reports when the session opens again; the tasks outlive the agent, a running command stopped with it",
       async run({ stand, clients: { raw }, memo }) {
         const main = memo.main as { id: string; model: AgentModel; info: AgentInfo };
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { subagent: { name: "later", prompt: "Report later.", cwd: "." } } }, { name: "task_start", args: { command: { command: "sleep 600", name: "server" } } }] },
+          { toolCalls: [{ name: "task_start", args: { subagent: { name: "later", prompt: "Report later.", cwd: ".", mode: "build" } } }, { name: "task_start", args: { command: { command: "sleep 600", name: "server" } } }] },
           { text: "started them" },
           { agent: "later", text: "background report", until: "agent closed" },
           { text: "read the report" },
@@ -361,7 +513,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw } }) {
         const main = await session(raw, { cwd: stand.project });
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { subagent: { name: "sleeper", prompt: "Work long.", cwd: "." } } }] },
+          { toolCalls: [{ name: "task_start", args: { subagent: { name: "sleeper", prompt: "Work long.", cwd: ".", mode: "build" } } }] },
           { text: "left it working" },
           { agent: "sleeper", text: "halfway there", toolCalls: [{ name: "bash", args: { command: "sleep 600" } }] },
         ]);

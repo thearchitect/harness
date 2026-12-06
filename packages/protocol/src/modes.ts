@@ -33,13 +33,38 @@ export function effectiveMode(requested: RunMode, variant: Variant): RunMode {
 /** Who a session is: the operator's (an agent), or an agent's (a subagent, by its name). */
 export type SessionRole = { kind: "agent" } | { kind: "subagent"; name: string };
 
-/** The selector message that opens each run: the system prompt applies the named mode policy, a subagent's role with it. */
-export function modeSelector(mode: RunMode, role: SessionRole): string {
+/** What started a run that no message of the operator's started: a task's end (or watched line), an extension's event. */
+export type RunCause = { task: string } | { event: string };
+
+/** A cause after a run's mode chip, as every client draws it: ` · t5`, ` · quake-alerts`; nothing for an operator's run. */
+export function causeText(cause: RunCause | undefined): string {
+  if (cause === undefined) {
+    return "";
+  } else if ("task" in cause) {
+    return ` · ${cause.task}`;
+  } else {
+    return ` · ${cause.event}`;
+  }
+}
+
+/** A cause as the selector names it: `result-of="t5"`, `event-of="quake-alerts"`. */
+function causeAttribute(cause: RunCause | undefined): string {
+  if (cause === undefined) {
+    return "";
+  } else if ("task" in cause) {
+    return ` result-of="${cause.task}"`;
+  } else {
+    return ` event-of="${cause.event}"`;
+  }
+}
+
+/** The selector message that opens each run: the system prompt applies the named mode policy, a subagent's role with it, and what started the run. */
+export function modeSelector(mode: RunMode, role: SessionRole, cause?: RunCause): string {
   switch (role.kind) {
     case "agent":
-      return `<active-mode mode="${mode}" />`;
+      return `<active-mode mode="${mode}"${causeAttribute(cause)} />`;
     case "subagent":
-      return `<active-mode mode="${mode}" role="subagent" name="${role.name}" />`;
+      return `<active-mode mode="${mode}" role="subagent" name="${role.name}"${causeAttribute(cause)} />`;
     default:
       throw new Error(`unknown session role: ${JSON.stringify(role satisfies never)}`);
   }

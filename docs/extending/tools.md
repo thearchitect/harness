@@ -54,9 +54,10 @@ renderers live in `packages/extension/src/presentation/`, without side effects a
 ## Tell the model by an event
 
 What the model must learn while it works or waits — an alert, a CI run's end, a mail — is an event
-of the session's journal: `pi.events.emit("harness:event", { source, text, facts?, notify })`, with
-`notify` `wake` (it wakes the model) or `queue` (it comes with its next run). The journal records
-it, the model reads it once, the operator sees it in the transcript; a wrong one comes back on
+of the session's journal: `pi.events.emit("harness:event", { source, text, facts?, mode })`, with
+`mode` `plan`, `build` or `simple`: the mode the model handles it in, whatever mode the session is
+in (idle, it starts a run of that mode; a run of another mode makes it wait for that run's end).
+The journal records it, the model reads it once, the operator sees it in the transcript; a wrong one comes back on
 `harness:event-rejected` with its reason ([subagents.md](subagents.md#events)). An extension
 sends events only: tasks are the model's.
 

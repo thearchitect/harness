@@ -1162,6 +1162,21 @@
     }
   },
   {
+    "name": "task_handle_result_in_plan",
+    "description": "The operator asked you not to act on a running task's result: its end is handled in PLAN — reported, not acted on — whatever mode it was started in.\n\nCodemode: `tools.task_handle_result_in_plan(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts } }`.",
+    "parameters": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  {
     "name": "task_output",
     "description": "Read a command task's output, running or ended: `stream` combined (default), stdout or stderr; from a byte offset (`next` continues; a page of whole lines), the last lines (50 when nothing else is asked), or the lines matching a pattern. A subagent's result is its report (task_status).\n\nCodemode: `tools.task_output(args)` resolves to a string.",
     "parameters": {
@@ -1205,7 +1220,7 @@
   },
   {
     "name": "task_send",
-    "description": "Text for a running task: a command's stdin as given (add \\n for a line), a subagent's next message.\n\nCodemode: `tools.task_send(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, facts } }`.",
+    "description": "Text for a running task: a command's stdin as given (add \\n for a line), a subagent's next message.\n\nCodemode: `tools.task_send(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts } }`.",
     "parameters": {
       "type": "object",
       "required": [
@@ -1224,7 +1239,7 @@
   },
   {
     "name": "task_start",
-    "description": "Start a task: `command` (a shell command in its own process group with the session's environment and secrets; its output goes into a directory of its own, like bash's: `stdout.log`, `stderr.log`, `combined.log`; its end event gives the exit status, each stream's size and the logs, plus the output itself when the combined output is at most 100 lines and 12 KB) or `subagent` (a task for a named subagent: a session like yours, on the same hub, that sees nothing of this conversation). Exactly one of the two. Returns the task; with `wait` (or a subagent in the `foreground`), after its end.\n\nCodemode: `tools.task_start(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, facts }, wait?, line?, event?: { id, at, source, text, facts?, task? } }`.",
+    "description": "Start a task: `command` (a shell command in its own process group with the session's environment and secrets; its output goes into a directory of its own, like bash's: `stdout.log`, `stderr.log`, `combined.log`; its end event gives the exit status, each stream's size and the logs, plus the output itself when the combined output is at most 100 lines and 12 KB) or `subagent` (a task for a named subagent: a session like yours, on the same hub, that sees nothing of this conversation). Exactly one of the two. Returns the task; with `wait` (or a subagent in the `foreground`), after its end.\n\nCodemode: `tools.task_start(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts }, wait?, line?, event?: { id, at, source, text, facts?, task? } }`.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1260,7 +1275,8 @@
           "required": [
             "name",
             "prompt",
-            "cwd"
+            "cwd",
+            "mode"
           ],
           "properties": {
             "name": {
@@ -1297,7 +1313,8 @@
                   "type": "string",
                   "const": "simple"
                 }
-              ]
+              ],
+              "description": "The mode its own work runs in, whatever yours: build when it is to make changes (they still ask the operator), plan for investigation, review or a plan"
             },
             "foreground": {
               "type": "boolean",
@@ -1318,26 +1335,13 @@
             }
           },
           "description": "Wait for the task's end (or a command's line), or the timeout, whichever comes first"
-        },
-        "notify": {
-          "anyOf": [
-            {
-              "type": "string",
-              "const": "wake"
-            },
-            {
-              "type": "string",
-              "const": "queue"
-            }
-          ],
-          "description": "What the task's end (or a watched line) does: wake starts or joins your run, queue comes with your next run"
         }
       }
     }
   },
   {
     "name": "task_status",
-    "description": "The session's tasks, the newest first; with `id`, that task and its events.\n\nCodemode: `tools.task_status(args)` resolves to `{ tasks?, task?: { id, kind, name?, title, state, result, started, seconds, facts }, events? }`.",
+    "description": "The session's tasks, the newest first; with `id`, that task and its events.\n\nCodemode: `tools.task_status(args)` resolves to `{ tasks?, task?: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts }, events? }`.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1350,7 +1354,7 @@
   },
   {
     "name": "task_stop",
-    "description": "Stop a running task: a command's process group (SIGTERM, SIGKILL after 5 s), a subagent's run. Its end comes as its event.\n\nCodemode: `tools.task_stop(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, facts } }`.",
+    "description": "Stop a running task: a command's process group (SIGTERM, SIGKILL after 5 s), a subagent's run. Its end comes as its event.\n\nCodemode: `tools.task_stop(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts } }`.",
     "parameters": {
       "type": "object",
       "required": [
@@ -1365,7 +1369,7 @@
   },
   {
     "name": "task_wait",
-    "description": "Wait for a task's end (or a command's output line), or the timeout, whichever comes first. The operator's message ends the wait; the task goes on.\n\nCodemode: `tools.task_wait(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, facts }, wait?, line?, event?: { id, at, source, text, facts?, task? } }`.",
+    "description": "Wait for a task's end (or a command's output line), or the timeout, whichever comes first. The operator's message ends the wait; the task goes on.\n\nCodemode: `tools.task_wait(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts }, wait?, line?, event?: { id, at, source, text, facts?, task? } }`.",
     "parameters": {
       "type": "object",
       "required": [

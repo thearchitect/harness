@@ -375,12 +375,14 @@ export const scenario = defineScenario({
       name: "the session's tasks: the newest right under session, an ended one with its exit code; the wheel over the strip scrolls its block, not the transcript",
       async run({ stand, clients: { tui } }) {
         const started = Array.from({ length: 24 }, (_, index) => `echo t${index}`);
-        stand.script([{ toolCalls: [...started, "exit 3"].map((command) => ({ name: "task_start", args: { command: { command }, notify: "queue" } })) }, { text: "started them" }]);
+        stand.script([{ toolCalls: [...started, "exit 3"].map((command) => ({ name: "task_start", args: { command: { command } } })) }, { text: "started them" }]);
         await tui.type("start the tasks");
         await tui.submit();
         const tasks = () => tui.screen().items.filter((item) => item.kind === "task");
-        // the run's last line drawn too (its mode's end comes after the answer): the transcript is still from here on
-        await tui.waitForText((text) => text.includes("started them") && /planning finished/.test(text) && tui.screen().agent?.running === false && tasks().length === 25 && tasks().every((task) => /^\d+$/.test(task.detail)));
+        // every end told to the model (each in a run of the mode it was started in) and the last run over: the transcript is still from here on
+        const told = () =>
+          (tui.screen().agent?.items ?? []).filter((item) => item.kind === "message" && item.message.role === "custom" && (item.message as { customType?: string }).customType === "harness-event").length;
+        await tui.waitForText((text) => /planning finished/.test(text) && told() === 25 && tui.screen().agent?.running === false && tasks().length === 25 && tasks().every((task) => /^\d+$/.test(task.detail)));
         // the newest first: by the tasks' numbers (calls of one message start in the order they reach the runner, under load not the message's)
         assert.deepEqual(
           tasks().map((task) => task.id),
@@ -423,7 +425,8 @@ export const scenario = defineScenario({
           return main.kind === "task" ? main.output : "";
         };
         const shown = async (command: string, text: string): Promise<void> => {
-          stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command }, notify: "queue" } }] }, { text: "started" }]);
+          // the runs a task's end starts take none of these: they are the operator's message's
+          stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command } } }], on: "operator" }, { text: "started", on: "operator" }]);
           await tui.type("start it");
           await tui.submit();
           await tui.waitForText(() => tui.screen().agent?.running === false && tui.screen().items.some((item) => item.kind === "task" && item.detail === "0"));

@@ -103,3 +103,7 @@ that no copy depends on when an answer is handled:
   run without `harness-finished` after its messages was cut short (its agent died).
 - **A channel is closed by a request.** The hub ends its side; the agent writes its last records
   (half-open), ends its own and exits. A failure of the channel is reported, never thrown.
+- **A run has one mode, decided as it starts** by the message that starts it: the operator's
+  message's, or the event's. The mode an event is handled in is its owner's: a task's
+  (`resultMode`, the mode of the run that started it) or the extension's; an event never joins a
+  run of another mode ([subagents.md](extending/subagents.md#events)).

@@ -32,7 +32,7 @@ test("a running task's time goes on by the workbench's tick, not by the hub's re
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false, clock });
   await workbench.newTab("local", stand.project);
 
-  stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "long one" }, notify: "queue" } }] }, { text: "started" }]);
+  stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "long one" } } }] }, { text: "started" }, { text: "noted the stop", on: "event" }]);
   await workbench.prompt("start it", "build");
   const taskRow = (): string | undefined => workbench.screen(120, { mode: "build" }).items.find((item) => item.label === "long one")?.detail;
   let seen = "";
@@ -70,6 +70,11 @@ test("a running task's time goes on by the workbench's tick, not by the hub's re
   const task = workbench.screen(120, { mode: "build" }).agent?.state.tasks.find((candidate) => candidate.name === "long one");
   await workbench.stopTask(task?.id ?? "");
   await until(() => workbench.screen(120, { mode: "build" }).agent?.state.tasks.every((candidate) => candidate.endedAt !== undefined) === true, "the task ends");
+  // its end is handled by a run of its own: over too
+  await until(() => {
+    const agent = workbench.screen(120, { mode: "build" }).agent;
+    return agent?.running === false && agent.items.some((item) => item.kind === "message" && JSON.stringify(item.message.content).includes("noted the stop"));
+  }, "its end handled");
   clock.advance(CLOCK_TICK_MS);
   workbench.screen(120, { mode: "build" });
   assert.equal(clock.scheduled(clock.now() + CLOCK_TICK_MS), false, "no tick once nothing goes by time");

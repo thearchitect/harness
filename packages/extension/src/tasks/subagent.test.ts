@@ -66,16 +66,16 @@ function setup() {
     },
   };
   const pi = { sendMessage: () => undefined, appendEntry: () => undefined } as unknown as ExtensionAPI;
-  const ctx = { cwd: root, sessionManager: { getBranch: () => [] } } as unknown as ExtensionContext;
+  const ctx = { cwd: root, sessionManager: { getBranch: () => [] }, isIdle: () => true } as unknown as ExtensionContext;
   const book = new TaskBook(() => undefined);
   const journal = new Journal();
   book.attach(pi);
   journal.attach(pi, ctx);
-  const subagents = new Subagents({ book, journal, children: childAgents, variant: () => "advanced", madness: () => false, publishLane: () => undefined, sessionsDir });
+  const subagents = new Subagents({ book, journal, mode: () => "build", children: childAgents, variant: () => "advanced", madness: () => false, publishLane: () => undefined, sessionsDir });
 
   /** A task begun: its prompt sent. */
   const start = async (options: Pick<SubagentStartOptions, "name" | "cwd" | "fork">) => {
-    const task = await subagents.start({ prompt: "the task", mode: "build", notify: "queue", wait: false, foreground: false, pi, ctx, ...options });
+    const task = await subagents.start({ prompt: "the task", mode: "build", resultMode: "build", wait: false, foreground: false, pi, ctx, ...options });
     await subagents.begin(task.id);
     return task;
   };

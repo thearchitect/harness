@@ -210,7 +210,7 @@ export function ItemsStrip({ items, selected, onSelect, onMenu }: { items: Item[
       {items.map((item: Item) => (
         <ListRow
           key={item.id}
-          label={item.label}
+          label={item.mode !== undefined ? `${item.label}, its result in ${item.mode.toUpperCase()}` : item.label}
           selected={item.id === selected}
           onPress={() => {
             onSelect(item.id);
@@ -219,7 +219,7 @@ export function ItemsStrip({ items, selected, onSelect, onMenu }: { items: Item[
           events={{ title: `${item.label} — ${item.detail}`, ...(onMenu !== undefined ? { onContextMenu: (x: number, y: number) => onMenu(item, x, y) } : {}) }}
         >
           <GlyphMark glyph={item.glyph} />
-          <T lines={1} style={{ flexShrink: 1 }}>
+          <T lines={1} style={{ flexShrink: 1, ...(item.mode !== undefined ? { color: MODE_COLOR_HEX[item.mode] } : {}) }}>
             {item.label}
           </T>
           <T color="dim" lines={1} style={{ marginLeft: "auto" as never, paddingLeft: 6 }}>

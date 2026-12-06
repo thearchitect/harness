@@ -36,7 +36,7 @@ import { ENTRY, type TaskEntryData } from "#protocol/entry-types.ts";
 import { sessionCost, storedState } from "#protocol/stored-view.ts";
 import { Commands } from "./tasks/command.ts";
 import { receiveExtensionEvents } from "./tasks/extensions.ts";
-import { Journal } from "./tasks/journal.ts";
+import { Journal, runModeOf } from "./tasks/journal.ts";
 import { laneBranch } from "./tasks/lanes.ts";
 import { Subagents } from "./tasks/subagent.ts";
 import { TaskBook } from "./tasks/tasks.ts";
@@ -118,10 +118,11 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   // the session's tasks live as long as the agent process: a reload keeps them
   const book = new TaskBook((tasks) => store.update({ tasks }));
   const journal = new Journal();
-  const commands = new Commands({ book, journal });
+  const commands = new Commands({ book, journal, mode: () => store.current.mode });
   const subagents = new Subagents({
     book,
     journal,
+    mode: () => store.current.mode,
     children: host.children,
     variant: () => store.current.variant,
     madness: () => store.current.madness,
@@ -133,6 +134,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   // the defaults of new sessions: a problem of their file in this session's notifications
   const defaultsPath = defaultsFile(layout.defaults, (problem) => live?.ctx?.ui.notify(`harness: ${problemText(problem)}`, problem.problem === "newer" ? "warning" : "error"));
   let nextMode: RunMode | undefined;
+  /** The mode the operator's message asks for its run, until that run starts. */
+  let requestedMode: RunMode | undefined;
   let modelRefs: ModelRefs | undefined;
   const launch = host.subagent;
 
@@ -487,18 +490,23 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
         const marked = modeOfText(event.text, store.current.variant);
         const requested = nextMode !== undefined ? effectiveMode(nextMode, store.current.variant) : marked.mode;
         nextMode = undefined;
-        // Steering and follow-up messages continue the run in its mode.
         if (event.streamingBehavior === undefined) {
-          store.update({ mode: requested });
+          // the mode of the run this message starts: decided as it starts (before_agent_start)
+          requestedMode = requested;
         } else {
-          // the running run keeps its mode
+          // steering and follow-up messages continue the run in its mode
+          pi.appendEntry<ModeEntryData>(ENTRY.mode, writeEntry(ENTRY_TYPES.mode, { mode: store.current.mode }));
         }
-        pi.appendEntry<ModeEntryData>(ENTRY.mode, writeEntry(ENTRY_TYPES.mode, { mode: store.current.mode }));
         return marked.text === event.text ? { action: "continue" } : { action: "transform", text: marked.text };
       }
     });
 
     pi.on("before_agent_start", async (event, ctx): Promise<BeforeAgentStartEventResult> => {
+      // the run's mode, one for the whole run: an event's that starts it, else the operator's request
+      const run = runModeOf(event, requestedMode ?? store.current.mode);
+      requestedMode = undefined;
+      store.update({ mode: run.mode });
+      pi.appendEntry<ModeEntryData>(ENTRY.mode, writeEntry(ENTRY_TYPES.mode, { mode: run.mode, ...(run.cause !== undefined ? { cause: run.cause } : {}) }));
       cycleStart = Date.now();
       baselineCost = sessionCost(ctx.sessionManager.getEntries());
       const workspaceRoot = await scratchWorkspaceRoot(ctx);
@@ -511,14 +519,16 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       return {
         message: {
           customType: ENTRY.modeSelector,
-          content: modeSelector(store.current.mode, launch !== undefined ? { kind: "subagent", name: launch.name } : { kind: "agent" }),
+          content: modeSelector(store.current.mode, launch !== undefined ? { kind: "subagent", name: launch.name } : { kind: "agent" }, run.cause),
           display: false,
-          details: { mode: store.current.mode } satisfies ModeEntryData,
+          details: { mode: store.current.mode, ...(run.cause !== undefined ? { cause: run.cause } : {}) } satisfies ModeEntryData,
         },
       };
     });
 
     pi.on("agent_start", (_event, ctx) => {
+      // the events waiting for a run of this mode join it
+      journal.runStarted(store.current.mode);
       const problem = systemPromptProblem(ctx.getSystemPrompt());
       if (problem !== undefined && !promptProblemReported) {
         promptProblemReported = true;
@@ -567,6 +577,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
             interrupted,
           }),
         );
+        // the first event waiting for another mode starts its run now
+        journal.runSettled();
       } else {
         // a follow-up keeps the run going: the banner comes when it settles
       }
