@@ -33,7 +33,7 @@ function setup() {
   const prompts: string[] = [];
   const children: { say: (...records: ChildRecord[]) => void }[] = [];
   const childAgents: ChildAgents = {
-    start: (launch) => {
+    start: (launch, follower) => {
       launches.push(launch);
       let sessionFile: string;
       if (launch.sessionFile === undefined) {
@@ -43,16 +43,11 @@ function setup() {
       } else {
         sessionFile = launch.sessionFile; // its stored session
       }
-      const listeners = new Set<(record: ChildRecord) => void>();
+      follower.load({ running: false, messages: 1 });
       const agent: ChildAgent = {
         agentId: `a${launches.length}`,
         sessionId: `s${launches.length}`,
         sessionFile,
-        running: false,
-        onRecord: (listener) => {
-          listeners.add(listener);
-          return () => listeners.delete(listener);
-        },
         onExit: () => () => undefined,
         call: (record) => {
           if (record.type === "harness_prompt") {
@@ -66,7 +61,7 @@ function setup() {
         background: () => Promise.resolve(),
         close: () => Promise.resolve(),
       };
-      children.push({ say: (...records) => records.forEach((record) => listeners.forEach((listener) => listener(record))) });
+      children.push({ say: (...records) => records.forEach((record) => follower.record(record)) });
       return Promise.resolve(agent);
     },
   };

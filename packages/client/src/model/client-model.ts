@@ -117,7 +117,8 @@ export class ClientModel {
    * told of it, named by that connection — never by anything the hub says of itself.
    */
   noteAgent(hub: string, info: AgentInfo): HubAgent {
-    const agent: HubAgent = { ...info, hub };
+    const known = this.known.get(agentKey(hub, info.id));
+    const agent: HubAgent = { ...info, hub, summary: known !== undefined && known.id === info.id ? newerSummary(known.summary, info.summary) : info.summary };
     this.known.set(agentKey(hub, info.id), agent);
     return agent;
   }
@@ -344,10 +345,10 @@ export class ClientModel {
         const present = new Set(event.agents.map((agent) => agentKey(node, agent.id)));
         for (const agent of event.agents) {
           const key = agentKey(node, agent.id);
-          if (!this.agents.has(key)) {
+          if (!this.agents.has(key) && !this.full.has(key)) {
             void this.connection(node).request("agent_attach", { agent: agent.id, level: "summary" }).catch(() => undefined);
           } else {
-            // followed already
+            // known already, or followed in full: a summary attach would lower it
           }
           this.noteAgent(node, agent);
         }
@@ -365,7 +366,7 @@ export class ClientModel {
         const key = agentKey(node, event.agent);
         const agent = this.agents.get(key);
         if (agent !== undefined) {
-          this.known.set(key, { ...agent, summary: event.summary });
+          this.known.set(key, { ...agent, summary: newerSummary(agent.summary, event.summary) });
         } else {
           // a summary of an agent this client does not list yet
         }
@@ -376,13 +377,13 @@ export class ClientModel {
         this.full.delete(agentKey(node, event.agent));
         break;
       case "terminal_output":
-        this.terminals.get(`${node}\u0000${event.session}`)?.output(event.data);
+        this.terminals.get(`${node}\u0000${event.session}`)?.output(event.data, event.seq);
         return; // the terminal tells when its screen has it
       case "editor_closed":
         this.onEditorClosed?.(node, event.session, event.text);
         break;
       case "terminal_exit":
-        this.terminals.get(`${node}\u0000${event.session}`)?.exited(event.code);
+        this.terminals.get(`${node}\u0000${event.session}`)?.exited(event.code, event.seq);
         return;
       case "hub": {
         // the hub's file problems told once each: those after the ones known
@@ -462,13 +463,8 @@ export class ClientModel {
   private onHap(node: string, agent: string, record: HapRecord): void {
     const model = this.full.get(agentKey(node, agent));
     if (model !== undefined) {
-      model.apply(record);
-      const type = (record as { type?: string }).type;
-      if (type === "compaction_end" || type === "harness_reload") {
-        void this.resync(node, agent);
-      } else {
-        // the stream keeps the model current
-      }
+      // its replica takes it in its order, whether its snapshot came yet or not
+      model.receive(record);
     } else {
       // a record of an agent followed at summary level
     }
@@ -500,13 +496,24 @@ export class ClientModel {
       } else {
         // nothing read before
       }
+      // following before the attach: its records from now on wait in its replica for the snapshot
+      model.reload();
+      model.onResync = (why) => {
+        this.log.info("replica_resync", { hub: node, agent: agentId, ...("gap" in why ? { gap: why.gap } : { record: why.record }) });
+        void this.resync(node, agentId);
+      };
       this.full.set(key, model);
       const load = (async (): Promise<AgentModel> => {
-        const { snapshot } = await this.connection(node).request("agent_attach", { agent: agentId, level: "full" });
-        if (snapshot !== undefined) {
-          model.loadSnapshot(snapshot);
-        } else {
-          throw new Error(`hub ${node} attached ${agentId} without a snapshot`);
+        try {
+          const { snapshot } = await this.connection(node).request("agent_attach", { agent: agentId, level: "full" });
+          if (snapshot !== undefined) {
+            model.loaded(snapshot);
+          } else {
+            throw new Error(`hub ${node} attached ${agentId} without a snapshot`);
+          }
+        } catch (error) {
+          this.full.delete(key);
+          throw error;
         }
         model.onChange(() => this.changed());
         this.changed();
@@ -533,11 +540,25 @@ export class ClientModel {
     this.changed();
   }
 
+  /** A followed agent's model awaits a snapshot again (a gap, a compaction, a reload): asked for, loaded when it comes. */
   private async resync(node: string, agentId: string): Promise<void> {
-    const model = this.full.get(agentKey(node, agentId));
+    const key = agentKey(node, agentId);
+    const model = this.full.get(key);
     if (model !== undefined) {
-      const snapshot = await this.connection(node).call<SnapshotData>(agentId, { type: "harness_snapshot", limit: SNAPSHOT_ENTRIES });
-      model.loadSnapshot(snapshot);
+      try {
+        const snapshot = await this.connection(node).call<SnapshotData>(agentId, { type: "harness_snapshot", limit: SNAPSHOT_ENTRIES });
+        if (this.full.get(key) === model) {
+          // another answer may have loaded it already: then this one changes nothing
+          model.loaded(snapshot);
+        } else {
+          // no longer followed meanwhile
+        }
+      } catch (error) {
+        // without its snapshot the model cannot go on: followed anew, with a fresh one
+        this.log.warn("resync_failed", { hub: node, agent: agentId, ...errorFields(error) });
+        this.full.delete(key);
+        await this.follow(node, agentId).catch(() => undefined);
+      }
     } else {
       // no longer followed
     }
@@ -679,6 +700,11 @@ export class ClientModel {
       return this.track(this.homeConnection.request(op, args), op);
     }
   }
+}
+
+/** Of two copies of an agent's summary, the newer: the one made from the later record of its stream (an older one that comes late is kept out). */
+export function newerSummary(known: AgentSummary, incoming: AgentSummary): AgentSummary {
+  return incoming.seq >= known.seq ? incoming : known;
 }
 
 export function splitKey(key: AgentKey): [string, string] {

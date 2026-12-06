@@ -8,7 +8,7 @@
 import { statSync } from "node:fs";
 import { SessionManager, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { applyDelta, type Delta, type StreamedMessage } from "#protocol/delta.ts";
-import { LANE_ENTRY, laneKey, laneMessages, type LaneAnchor } from "#protocol/lanes.ts";
+import { LANE_ENTRY, laneKey, type LaneAnchor } from "#protocol/lanes.ts";
 import type { Lane } from "#protocol/state.ts";
 import type { ChildRecord } from "../host.ts";
 import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
@@ -40,11 +40,6 @@ export function laneBranch(file: string): readonly { id: string; type: string }[
   return branch;
 }
 
-/** The messages a child session's branch holds now (none when it has no file yet). */
-function messagesIn(file: string): number {
-  return laneMessages(laneBranch(file) ?? []).length;
-}
-
 export class ForegroundLane {
   readonly lane: Lane;
   private readonly file: string;
@@ -59,7 +54,8 @@ export class ForegroundLane {
   /** The message the child is writing now (the caller's snapshot shows it). */
   streaming: StreamedMessage | undefined;
 
-  constructor(lane: Lane, file: string | undefined, deps: { pi: ExtensionAPI; ctx: ExtensionContext; publish: LanePublish }) {
+  /** `count`: the child's messages so far, as its follower knows them (its snapshot's and those after it): the next one's place. */
+  constructor(lane: Lane, file: string | undefined, count: number, deps: { pi: ExtensionAPI; ctx: ExtensionContext; publish: LanePublish }) {
     if (file === undefined) {
       throw new Error(`subagent session ${lane.session} has no session file: its run cannot be drawn in the foreground`);
     } else {
@@ -68,7 +64,7 @@ export class ForegroundLane {
       this.pi = deps.pi;
       this.ctx = deps.ctx;
       this.publish = deps.publish;
-      this.count = messagesIn(file);
+      this.count = count;
     }
   }
 

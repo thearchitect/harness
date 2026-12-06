@@ -10,7 +10,7 @@ export class SummaryTracker {
   private readonly open = new Set<string>();
 
   constructor(now: number) {
-    this.summary = { status: "idle", mode: "plan", title: "", waiting: 0, tasks: { running: 0, failed: 0 }, lastActivity: now, costUsd: 0 };
+    this.summary = { status: "idle", mode: "plan", title: "", waiting: 0, tasks: { running: 0, failed: 0 }, lastActivity: now, costUsd: 0, seq: 0 };
   }
 
   get current(): AgentSummary {
@@ -56,7 +56,14 @@ export class SummaryTracker {
     }
     const status = this.open.size > 0 ? "waiting" : this.summary.status === "waiting" ? "running" : this.summary.status;
     this.summary = { ...this.summary, status };
-    return JSON.stringify(this.summary) !== before;
+    const changed = JSON.stringify(this.summary) !== before;
+    if (changed && typeof record.seq === "number") {
+      // the record it is made from now: a copy with a greater number is newer
+      this.summary = { ...this.summary, seq: record.seq };
+    } else {
+      // unchanged, or a record without a number (none of the stream's)
+    }
+    return changed;
   }
 
   private applySession(session: SessionView): void {

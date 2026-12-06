@@ -12,7 +12,8 @@
 
 import { parseArgs } from "node:util";
 import { openChannel, stderrNow } from "./channel.ts";
-import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
+import { HapOutput } from "./hap-output.ts";
+import { decodeRecord, LineDecoder } from "#protocol/framing.ts";
 import type { HapEvent } from "#protocol/hap.ts";
 import { AGENT_DIR_ENV, layoutOf } from "#protocol/layout.ts";
 import { errorFields } from "#protocol/log.ts";
@@ -49,7 +50,8 @@ async function main(): Promise<void> {
   process.chdir(cwd);
 
   const channel = openChannel(values.stdio === true);
-  const write = (record: object): void => channel.write(encodeRecord(record));
+  const output = new HapOutput((line) => channel.write(line));
+  const write = (record: object): void => output.write(record);
 
   const log = agentLogger(write);
   // an error nothing caught ends the agent; its stack goes to stderr at once (the hub's log of the
@@ -119,7 +121,7 @@ async function main(): Promise<void> {
     extensions: bundle.extensionPaths.length,
   });
 
-  server = new HapServer({ runtime, controller, hub, harnessVersion: bundle.version, output: write, onNodeFrame: (frame) => children.receive(frame), log, agentDir: layout.agent });
+  server = new HapServer({ runtime, controller, hub, harnessVersion: bundle.version, output: write, streamSeq: () => output.seq, onNodeFrame: (frame) => children.receive(frame), log, agentDir: layout.agent });
   await server.start();
   for (const event of pending.splice(0)) {
     server.emit(event);

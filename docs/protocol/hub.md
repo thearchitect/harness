@@ -39,9 +39,16 @@ connection what changed: the agents, their summaries, the workspace, the hub's s
 ## Following agents
 
 `agent_attach` at the `summary` level gives only `summary` events (status, mode, title, waiting
-interactions, tasks, the last outcome), at most four per second per agent. At the `full` level
-the answer carries the agent's snapshot and the agent's records follow in `hap` frames
-([hap.md](hap.md#snapshot-and-stream)).
+interactions, tasks, the last outcome), at most four per second per agent. A summary carries the
+number of the record it was made from (`seq`): of two copies, a client keeps the greater. At the
+`full` level the answer carries the agent's snapshot, and the agent's records go to the connection
+in `hap` frames from the attach on, before the answer and after it alike: the snapshot names the
+last record it includes ([hap.md](hap.md#snapshot-and-stream)).
+
+An agent's exit (`agent_exited`, with its code and the number of its last record) is told after its
+stream ended: every record it wrote reaches the clients first, its last summary too. A terminal's
+output and exit are numbered the same way in the terminal's own stream (`terminal_output`,
+`terminal_exit`), and `terminal_open` answers with the screen and the last of them it includes.
 
 Agents do not depend on clients: detaching or disconnecting leaves an agent running. The hub
 unloads an agent nobody follows in full that has no run, no open interaction and no live task

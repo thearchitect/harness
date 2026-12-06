@@ -1,0 +1,187 @@
+// A client following an agent keeps it as the agent has it, whatever turn its answers and records
+// come in: the snapshot an attach answers with, and the records the hub sends right after it in the
+// same chunk, make one state — the records are not lost under the snapshot.
+
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import type { HapRecord, SnapshotData } from "#protocol/hap.ts";
+import type { HubFrame, Transport } from "#protocol/hub.ts";
+import { initialHarnessState } from "#protocol/state.ts";
+import { PROTOCOL_VERSION } from "#protocol/version.ts";
+import { HubConnection } from "../connection.ts";
+import { ClientModel } from "./client-model.ts";
+
+type Sent = { k: string; id?: string; op?: string; args?: unknown; agent?: string; rec?: { type: string; id?: string } };
+
+/** A hub the test plays: it answers the client's start-up requests itself and hands every other frame to the test. */
+function fakeHub() {
+  let deliver: ((frame: HubFrame) => void) | undefined;
+  const others: Sent[] = [];
+  const waiting = new Set<() => void>();
+  const transport: Transport = {
+    send: (frame) => {
+      const sent = frame as Sent;
+      if (sent.k === "hello") {
+        queueMicrotask(() => deliver?.({ k: "welcome", protocol: PROTOCOL_VERSION, harness: "test", hub: "h", host: {} as never, pid: 1, user: "u", hostname: "host" }));
+      } else if (sent.k === "req" && (sent.op === "workspace_get" || sent.op === "hub_status" || sent.op === "agents_list")) {
+        const data = sent.op === "workspace_get" ? { revision: 0, tabs: [] } : sent.op === "hub_status" ? { network: { enabled: false }, devices: [] } : { agents: [] };
+        queueMicrotask(() => deliver?.({ k: "res", id: sent.id ?? "", ok: true, data }));
+      } else {
+        others.push(sent);
+        for (const wake of waiting) {
+          wake();
+        }
+      }
+    },
+    onFrame: (listener) => {
+      deliver = listener as (frame: HubFrame) => void;
+      return () => undefined;
+    },
+    onClose: () => () => undefined,
+    close: () => undefined,
+  };
+  /** The next frame the client sends that matches. */
+  const sent = (match: (frame: Sent) => boolean): Promise<Sent> =>
+    new Promise((resolve) => {
+      const look = (): void => {
+        const found = others.find(match);
+        if (found !== undefined) {
+          others.splice(others.indexOf(found), 1);
+          waiting.delete(look);
+          resolve(found);
+        } else {
+          // not yet
+        }
+      };
+      waiting.add(look);
+      look();
+    });
+  /** How many frames the client sent that match and nothing took yet. */
+  const pending = (match: (frame: Sent) => boolean): number => others.filter(match).length;
+  /** Frames delivered to the client in one turn, as one chunk of the hub's stream. */
+  const chunk = (...frames: HubFrame[]): void => {
+    for (const frame of frames) {
+      deliver?.(frame);
+    }
+  };
+  return { transport, sent, chunk, pending };
+}
+
+const runningSession = { sessionId: "s", cwd: "/p", thinkingLevel: "off", activity: "running" as const, queue: { steering: [], followUp: [] }, usage: { costUsd: 0 } };
+
+/** The agent's state as of its record 10: a run on, one message. */
+function snapshot(): SnapshotData {
+  return {
+    entries: [{ type: "message", id: "1", message: { role: "user", content: "report later" } }],
+    session: runningSession,
+    state: initialHarnessState(),
+    interactions: [],
+    status: {},
+    seq: 10,
+    messages: 1,
+  };
+}
+
+const before: HapRecord = { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "in the snapshot already" }] }, seq: 10 } as HapRecord;
+const answer: HapRecord = { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "background report" }] }, seq: 11 } as HapRecord;
+const idle: HapRecord = { type: "harness_session", session: { ...runningSession, activity: "idle" }, seq: 12 } as HapRecord;
+
+const summary = { status: "running" as const, mode: "plan" as const, title: "t", waiting: 0, tasks: { running: 0, failed: 0 }, lastActivity: 0, costUsd: 0, seq: 0 };
+
+async function connected() {
+  const hub = fakeHub();
+  const client = new ClientModel();
+  await client.addConnection(await HubConnection.open(hub.transport, "test"), { home: true, name: "h" });
+  client.noteAgent("h", { id: "a1", sessionId: "s", cwd: "/p", startedAt: 0, summary });
+  return { hub, client };
+}
+
+/** Once the model, at a change of its own, meets the condition (at once when it does already). */
+function changedUntil(model: { onChange(listener: () => void): () => void }, condition: () => boolean): Promise<void> {
+  return new Promise((resolve) => {
+    const off = model.onChange(() => {
+      if (condition()) {
+        off();
+        resolve();
+      } else {
+        // not yet
+      }
+    });
+    if (condition()) {
+      off();
+      resolve();
+    } else {
+      // its next changes tell
+    }
+  });
+}
+
+function count(model: { items: readonly { kind: string; message?: unknown }[] }, text: string): number {
+  return model.items.filter((item) => item.kind === "message" && JSON.stringify(item.message).includes(text)).length;
+}
+
+function says(model: { items: readonly { kind: string; message?: unknown }[] }, text: string): boolean {
+  return model.items.some((item) => item.kind === "message" && JSON.stringify(item.message).includes(text));
+}
+
+describe("following an agent", () => {
+  test("the records that come in the same turn as the snapshot's answer are not lost under it", async () => {
+    const { hub, client } = await connected();
+    const following = client.follow("h", "a1");
+    const attach = await hub.sent((frame) => frame.k === "req" && frame.op === "agent_attach");
+    // the hub read the agent's answer to its snapshot and the records after it in one chunk
+    hub.chunk({ k: "res", id: attach.id ?? "", ok: true, data: { agent: { id: "a1" }, snapshot: snapshot() } }, { k: "hap", agent: "a1", rec: answer }, { k: "hap", agent: "a1", rec: idle });
+    const model = await following;
+
+    assert.ok(says(model, "background report"), "the answer after the snapshot is in the transcript");
+    assert.equal(model.running, false, "the run's end after the snapshot holds");
+  });
+
+  test("the records the hub sends before the snapshot's answer: those it includes are not drawn twice, those after it are drawn once", async () => {
+    const { hub, client } = await connected();
+    const following = client.follow("h", "a1");
+    const attach = await hub.sent((frame) => frame.k === "req" && frame.op === "agent_attach");
+    hub.chunk({ k: "hap", agent: "a1", rec: before }, { k: "hap", agent: "a1", rec: answer });
+    hub.chunk({ k: "res", id: attach.id ?? "", ok: true, data: { agent: { id: "a1" }, snapshot: snapshot() } }, { k: "hap", agent: "a1", rec: idle });
+    const model = await following;
+    assert.equal(count(model, "in the snapshot already"), 0, "the snapshot has it: not drawn as a live record");
+    assert.equal(count(model, "background report"), 1);
+    assert.equal(model.running, false);
+  });
+
+  test("after a compaction the snapshot asked for again and the records in its turn make one state", async () => {
+    const { hub, client } = await connected();
+    const following = client.follow("h", "a1");
+    const attach = await hub.sent((frame) => frame.k === "req" && frame.op === "agent_attach");
+    hub.chunk({ k: "res", id: attach.id ?? "", ok: true, data: { agent: { id: "a1" }, snapshot: snapshot() } });
+    const model = await following;
+    hub.chunk({ k: "hap", agent: "a1", rec: { type: "compaction_end", seq: 11 } as HapRecord });
+    const asked = await hub.sent((frame) => frame.k === "hap" && frame.rec?.type === "harness_snapshot");
+    const compacted = { ...snapshot(), seq: 11, entries: [{ type: "compaction", id: "c", summary: "s", tokensBefore: 1 }] };
+    hub.chunk(
+      { k: "hap", agent: "a1", rec: { type: "harness_response", id: asked.rec?.id ?? "", ok: true, data: compacted } as HapRecord },
+      { k: "hap", agent: "a1", rec: { ...answer, seq: 12 } as HapRecord },
+      { k: "hap", agent: "a1", rec: { ...idle, seq: 13 } as HapRecord },
+    );
+    await changedUntil(model, () => count(model, "background report") > 0);
+    assert.equal(count(model, "background report"), 1, "the answer after the compacted snapshot");
+    assert.equal(model.running, false);
+  });
+
+  test("an agents event while it is being followed in full does not lower it to summaries", async () => {
+    const { hub, client } = await connected();
+    const following = client.follow("h", "a1");
+    const attach = await hub.sent((frame) => frame.k === "req" && frame.op === "agent_attach");
+    hub.chunk({ k: "evt", event: { ev: "agents", agents: [{ id: "a1", sessionId: "s", cwd: "/p", startedAt: 0, summary }] } });
+    hub.chunk({ k: "res", id: attach.id ?? "", ok: true, data: { agent: { id: "a1" }, snapshot: snapshot() } });
+    await following;
+    assert.equal(hub.pending((frame) => frame.k === "req" && frame.op === "agent_attach"), 0, "no summary attach after the full one");
+  });
+
+  test("a summary made from an earlier record does not replace a newer one", async () => {
+    const { hub, client } = await connected();
+    hub.chunk({ k: "evt", event: { ev: "summary", agent: "a1", summary: { ...summary, title: "newer", seq: 20 } } });
+    hub.chunk({ k: "evt", event: { ev: "summary", agent: "a1", summary: { ...summary, title: "older", seq: 5 } } });
+    assert.equal(client.summary("h", "a1")?.title, "newer");
+  });
+});

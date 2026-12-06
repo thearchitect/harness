@@ -19,7 +19,7 @@ import { ensureTheme, createUiContext } from "./ui-context.ts";
 import { ComponentBridge } from "./component-bridge.ts";
 import { getTheme } from "./theme.ts";
 import { branchPage } from "#protocol/entries.ts";
-import { withLanes } from "#protocol/lanes.ts";
+import { laneMessages, withLanes } from "#protocol/lanes.ts";
 import type { Logger } from "#protocol/log.ts";
 import { logSessionEvent } from "./agent-log.ts";
 import { inventory } from "./inventory.ts";
@@ -39,6 +39,8 @@ export type HapServerOptions = {
   hub: InteractionHub;
   harnessVersion: string;
   output: Output;
+  /** The number of the last record of the stream `output` wrote (hap-output.ts): a snapshot's `seq`. */
+  streamSeq(): number;
   /** A frame of the agent's own client connection to its hub. */
   onNodeFrame(frame: unknown): void;
   /** The agent's log (agent-log.ts). */
@@ -56,6 +58,7 @@ export class HapServer {
   /** The last entry emitBashEntries saw. */
   private lastBashEntry: string | undefined;
   private readonly output: Output;
+  private readonly streamSeq: () => number;
   private unsubscribe: (() => void) | undefined;
   private partialMessage: unknown;
   private readonly tools = new Map<string, ToolInFlight>();
@@ -77,6 +80,7 @@ export class HapServer {
     this.log = options.log;
     this.onNodeFrame = options.onNodeFrame;
     this.output = options.output;
+    this.streamSeq = options.streamSeq;
     this.bridge = new ComponentBridge((event) => this.emit(event), getTheme);
     this.agentDir = options.agentDir;
     this.resources = new ResourceWatch((changed) => this.controller.resourcesChanged(changed));
@@ -483,6 +487,9 @@ export class HapServer {
       status: { ...this.status },
       components: this.bridge.snapshot(),
       ...(lane !== undefined ? { lane } : {}),
+      // taken and answered in one step: the last record written is the last one it includes
+      seq: this.streamSeq(),
+      messages: laneMessages(branch).length,
     };
   }
 

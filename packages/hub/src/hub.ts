@@ -92,7 +92,12 @@ export type HubConfig = {
   idleMarker?: string;
 };
 
-type Attachment = { level: AttachLevel; live: boolean };
+/**
+ * How a connection follows an agent. In full it gets every record of the agent's stream from the
+ * attach on, before and after the snapshot's answer alike: the records carry their numbers and the
+ * client's replica takes those after the snapshot (protocol/replica.ts).
+ */
+type Attachment = { level: AttachLevel };
 
 /** A subagent's start: its parent, its launch, whether it outlives the parent. */
 type ChildStart = { parent: AgentEntry; launch: SubagentLaunch; background: boolean };
@@ -110,6 +115,8 @@ type AgentEntry = {
   summaryTimer?: unknown;
   summaryDue: boolean;
   lastSummaryAt: number;
+  /** The number of the last record of its stream the hub read (0 before any). */
+  lastSeq: number;
   /** Clients following in full that draw bridged components, as last told to the agent. */
   componentClients: number;
   /** When the agent became idle (checked at `now`). */
@@ -890,6 +897,7 @@ export class Hub {
         requests: new Map(),
         summaryDue: false,
         lastSummaryAt: 0,
+        lastSeq: 0,
       };
       this.agents.set(id, entry);
       offEarly();
@@ -918,7 +926,7 @@ export class Hub {
           // no summary pending
         }
         this.telemetry.log({ event: "agent_exit", agent: id, code, error });
-        this.broadcast({ ev: "agent_exited", agent: id, code, error });
+        this.broadcast({ ev: "agent_exited", agent: id, code, error, seq: entry.lastSeq });
         this.broadcast({ ev: "agents", agents: this.agentList() });
       });
       // the session asked for (its file) beside the one the agent opened: a difference is the first sign of a lost tab
@@ -931,12 +939,12 @@ export class Hub {
   private attach(connection: Connection, id: string, agentId: string, level: AttachLevel): { agent: AgentInfo; snapshot?: unknown } | undefined {
     const entry = this.requireAgent(agentId);
     if (level === "summary") {
-      entry.attachments.set(connection, { level, live: true });
+      entry.attachments.set(connection, { level });
       this.reportClients(entry);
       return { agent: { ...entry.info, summary: entry.summary.current } };
     } else {
-      // full: the snapshot answers the attach; events after it go to the connection
-      entry.attachments.set(connection, { level: "full", live: false });
+      // full: the snapshot answers the attach; the records go to the connection from now on
+      entry.attachments.set(connection, { level: "full" });
       this.reportClients(entry);
       const key = `attach.${connection.id}.${id}`;
       entry.requests.set(key, { connection, id: `attach:${id}` });
@@ -1015,12 +1023,6 @@ export class Hub {
       entry.requests.delete(record.id);
       const original = String(routed.id);
       if (original.startsWith("attach:")) {
-        const attachment = entry.attachments.get(routed.connection);
-        if (attachment !== undefined) {
-          attachment.live = true;
-        } else {
-          // detached before the snapshot came
-        }
         if (record.ok === true) {
           routed.connection.send({ k: "res", id: original.slice("attach:".length), ok: true, data: { agent: { ...entry.info, summary: entry.summary.current }, snapshot: record.data } });
         } else {
@@ -1030,6 +1032,11 @@ export class Hub {
         routed.connection.send({ k: "hap", agent: entry.info.id, rec: { ...record, id: routed.id } as never });
       }
     } else {
+      if (typeof record.seq === "number") {
+        entry.lastSeq = record.seq;
+      } else {
+        // a record of an agent without numbers
+      }
       if (record.type === "harness_session") {
         const session = record.session as { sessionId: string; sessionFile?: string; sessionName?: string };
         if (session.sessionId !== entry.info.sessionId) {
@@ -1043,10 +1050,10 @@ export class Hub {
         // not a session change
       }
       for (const [connection, attachment] of entry.attachments) {
-        if (attachment.level === "full" && attachment.live) {
+        if (attachment.level === "full") {
           connection.send({ k: "hap", agent: entry.info.id, rec: record as never });
         } else {
-          // summary level, or waiting for its snapshot
+          // summary level
         }
       }
       if (entry.summary.apply(record, this.clock.now())) {

@@ -195,7 +195,20 @@ export type SnapshotData = {
   components?: BridgedComponent[];
   /** The foreground subagent's run in flight: its lane and the message it is writing. */
   lane?: { lane: Lane; streaming: unknown };
+  /** The last record of the agent's stream this snapshot includes: the records after it have greater numbers (replica.ts). */
+  seq: number;
+  /** The messages of its branch so far (message and custom_message entries, lanes.ts laneMessages): a foreground lane's next place. */
+  messages: number;
 };
+
+/**
+ * Whether a record the agent writes belongs to its numbered stream: everything but answers
+ * (harness_response, pi's response), its log and its hub frames. Each such record carries `seq`:
+ * 1, 2, 3… within the agent's process (a new process, a new agent id, starts again).
+ */
+export function isStreamRecord(record: { type?: unknown }): boolean {
+  return record.type !== "harness_response" && record.type !== "response" && record.type !== "harness_log" && record.type !== "harness_hub";
+}
 
 export type EntriesBeforeData = { entries: unknown[]; cursor?: string };
 

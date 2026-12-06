@@ -9,7 +9,7 @@ describe("the run going on, over the field", () => {
   });
 });
 
-const base: AgentSummary = { status: "idle", mode: "plan", title: "t", waiting: 0, tasks: { running: 0, failed: 0 }, lastActivity: 100, costUsd: 0 };
+const base: AgentSummary = { status: "idle", mode: "plan", title: "t", waiting: 0, tasks: { running: 0, failed: 0 }, lastActivity: 100, costUsd: 0, seq: 0 };
 
 describe("the row glyph", () => {
   test("one glyph by priority: unavailable, waiting, failed unseen, running, done unseen, nothing", () => {

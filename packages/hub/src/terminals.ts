@@ -30,6 +30,8 @@ type Term = {
   serializer: InstanceType<typeof serialize.SerializeAddon>;
   viewers: Set<Viewer>;
   exited: number | undefined;
+  /** The number of its last output or exit sent (in the mirror's order): a screen names the last it includes. */
+  seq: number;
   /**
    * Input that came before the shell was ready, written once it is: a starting shell sets its
    * terminal up (readline, fish) and discards what was typed before (TCSAFLUSH). Ready: its first
@@ -58,7 +60,7 @@ export class Terminals {
    * A client shows a session's terminal: it starts (again, after its shell exited) and the client
    * gets the screen as it is; the stream follows.
    */
-  async open(viewer: Viewer, session: string, cwd: string, cols: number, rows: number, program: Program = { kind: "shell" }): Promise<{ screen: string }> {
+  async open(viewer: Viewer, session: string, cwd: string, cols: number, rows: number, program: Program = { kind: "shell" }): Promise<{ screen: string; seq: number }> {
     const known = this.terms.get(session);
     const term = known ?? this.made(session, cwd, cols, rows, program);
     if (term.pty === undefined) {
@@ -70,7 +72,7 @@ export class Terminals {
     return new Promise((resolve) => {
       term.mirror.write("", () => {
         term.viewers.add(viewer);
-        resolve({ screen: term.serializer.serialize({ scrollback: TERMINAL_SCROLLBACK }) });
+        resolve({ screen: term.serializer.serialize({ scrollback: TERMINAL_SCROLLBACK }), seq: term.seq });
       });
     });
   }
@@ -122,7 +124,7 @@ export class Terminals {
    * the session's own; when it exits the terminal goes and `closed` reads the file. Open already:
    * the client gets its screen, nothing starts again.
    */
-  async openEditor(viewer: Viewer, session: string, cwd: string, cols: number, rows: number, command: string, file: string, closed: (code: number) => void): Promise<{ screen: string }> {
+  async openEditor(viewer: Viewer, session: string, cwd: string, cols: number, rows: number, command: string, file: string, closed: (code: number) => void): Promise<{ screen: string; seq: number }> {
     return this.open(viewer, `prompt:${session}`, cwd, cols, rows, { kind: "editor", command, file, closed });
   }
 
@@ -135,7 +137,7 @@ export class Terminals {
     const mirror = new xterm.Terminal({ cols: Math.max(2, cols), rows: Math.max(1, rows), scrollback: TERMINAL_SCROLLBACK, allowProposedApi: true });
     const serializer = new serialize.SerializeAddon();
     mirror.loadAddon(serializer as never);
-    const term: Term = { session, cwd, program, pty: undefined, mirror, serializer, viewers: new Set(), exited: undefined, held: undefined, readyTimer: undefined };
+    const term: Term = { session, cwd, program, pty: undefined, mirror, serializer, viewers: new Set(), exited: undefined, seq: 0, held: undefined, readyTimer: undefined };
     this.terms.set(session, term);
     return term;
   }
@@ -175,8 +177,9 @@ export class Terminals {
       }
       // to the viewers in the mirror's order: a viewer added after a screen gets what came after it
       term.mirror.write(data, () => {
+        term.seq += 1;
         for (const viewer of term.viewers) {
-          this.send(viewer, { ev: "terminal_output", session: term.session, data });
+          this.send(viewer, { ev: "terminal_output", session: term.session, data, seq: term.seq });
         }
       });
     });
@@ -189,8 +192,9 @@ export class Terminals {
           term.pty = undefined;
           term.exited = exitCode;
           this.log({ event: "terminal_exited", session: term.session, code: exitCode });
+          term.seq += 1;
           for (const viewer of term.viewers) {
-            this.send(viewer, { ev: "terminal_exit", session: term.session, code: exitCode });
+            this.send(viewer, { ev: "terminal_exit", session: term.session, code: exitCode, seq: term.seq });
           }
           if (program.kind === "editor") {
             // the editor's terminal ends with it; its file is the draft now

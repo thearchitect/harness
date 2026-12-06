@@ -10,7 +10,7 @@ Protocol version: 5.
 
 ### `harness_snapshot`
 
-The agent's state for a client that attaches: entries (with the entries of its foreground subagents' lanes after the entries they came after), the run in flight (a foreground subagent's: lane), the session view, HarnessState, open interactions and components.
+The agent's state for a client that attaches: entries (with the entries of its foreground subagents' lanes after the entries they came after), the run in flight (a foreground subagent's: lane), the session view, HarnessState, open interactions and components; seq, the last record of the agent's stream it includes (every record of the stream carries its seq: 1, 2, 3… within the agent's process; answers, the log and hub frames do not), and messages, the messages of its branch.
 
 | Field | Type | Required | Description |
 |---|---|---|---|

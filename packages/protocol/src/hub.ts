@@ -32,6 +32,8 @@ export type AgentSummary = {
   /** When the last run finished or the last interaction opened (ms since epoch). */
   lastActivity: number;
   costUsd: number;
+  /** The record of the agent's stream it was made from (0 before any): of two copies, the one with the greater number is newer. */
+  seq: number;
 };
 
 /** An agent as its hub tells of it; which hub it is, the client knows by the connection it came over. */
@@ -140,7 +142,7 @@ export type HubOps = {
    * (and again after it exited); `screen` is its screen with history as ANSI, the stream follows as
    * terminal_output events.
    */
-  terminal_open: { args: { session: string; cwd: string; cols: number; rows: number }; result: { screen: string } };
+  terminal_open: { args: { session: string; cwd: string; cols: number; rows: number }; result: { screen: string; seq: number } };
   terminal_input: { args: { session: string; data: string }; result: Record<string, never> };
   terminal_resize: { args: { session: string; cols: number; rows: number }; result: Record<string, never> };
   /** Hides it from this client: the shell runs on. */
@@ -152,7 +154,7 @@ export type HubOps = {
    * and events as a session's terminal); open already, it shows as it is. Its exit brings
    * editor_closed with the file's text.
    */
-  editor_open: { args: { session: string; cwd: string; text: string; cols: number; rows: number }; result: { screen: string } };
+  editor_open: { args: { session: string; cwd: string; text: string; cols: number; rows: number }; result: { screen: string; seq: number } };
   /** The hub's network access and paired devices (the /hub dialog). */
   hub_status: { args: Record<string, never>; result: HubStatus };
   /** Changes the network access (kept in the user's settings, `hub.network`); refused when the service's configuration sets it. */
@@ -253,11 +255,13 @@ export const HUB_OPS: readonly HubOp[] = [
 export type HubEvent =
   | { ev: "agents"; agents: AgentInfo[] }
   | { ev: "summary"; agent: string; summary: AgentSummary }
-  | { ev: "agent_exited"; agent: string; code: number | null; error?: string }
+  /** Told after the agent's last record (its stream ended); `seq` is that record's number. */
+  | { ev: "agent_exited"; agent: string; code: number | null; error?: string; seq: number }
   /** Output of a session's terminal this client shows. */
-  | { ev: "terminal_output"; session: string; data: string }
+  /** `seq`: its number in the terminal's stream of output and exit (terminal_open's screen names the last it includes). */
+  | { ev: "terminal_output"; session: string; data: string; seq: number }
   /** Its shell exited; terminal_open starts another. */
-  | { ev: "terminal_exit"; session: string; code: number }
+  | { ev: "terminal_exit"; session: string; code: number; seq: number }
   /** A session's prompt editor exited: the file's text is its draft now. */
   | { ev: "editor_closed"; session: string; text: string }
   /** The network access or the devices changed (one paired, connected, was revoked). */

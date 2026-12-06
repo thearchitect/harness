@@ -11,7 +11,7 @@ function agent(id: string, cwd: string, summary: Partial<AgentSummary>, extra: P
     sessionId: `session-${id}`,
     cwd,
     startedAt: 0,
-    summary: { status: "idle", mode: "plan", title: `title ${id}`, waiting: 0, tasks: { running: 0, failed: 0 }, lastActivity: 0, costUsd: 0, ...summary },
+    summary: { status: "idle", mode: "plan", title: `title ${id}`, waiting: 0, tasks: { running: 0, failed: 0 }, lastActivity: 0, costUsd: 0, seq: 0, ...summary },
     ...extra,
   };
 }

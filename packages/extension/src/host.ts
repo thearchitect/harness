@@ -32,15 +32,24 @@ export type ChildLaunch = ({ sessionFile: string; cwd?: never } | { cwd: string;
   subagent: Omit<SubagentLaunch, "depth">;
 };
 
+/** What the child's snapshot tells its follower: whether a run of it is on, how many messages its branch has. */
+export type ChildSnapshot = { running: boolean; messages: number };
+
+/**
+ * Who follows a child: given before the child is attached, it gets the facts of the child's snapshot
+ * first and then exactly the records after it, in order (protocol/replica.ts) — the order is the
+ * replica's, not a convention between the two.
+ */
+export interface ChildFollower {
+  load(child: ChildSnapshot): void;
+  record(record: ChildRecord): void;
+}
+
 /** A subagent's agent on the hub, followed by its parent. */
 export interface ChildAgent {
   readonly agentId: string;
   readonly sessionId: string;
   readonly sessionFile: string | undefined;
-  /** Whether a run of the child was on when it was followed (a continued background subagent). */
-  readonly running: boolean;
-  /** Every record of the child from now on. */
-  onRecord(listener: (record: ChildRecord) => void): () => void;
   /** The child's agent ended (its process exited: a crash, a kill, its close); told once, also to a listener that comes after. */
   onExit(listener: (code: number | null, error: string | undefined) => void): () => void;
   /** A HAP request or pi command for the child; resolves with its answer. */
@@ -54,7 +63,8 @@ export interface ChildAgent {
 }
 
 export interface ChildAgents {
-  start(launch: ChildLaunch): Promise<ChildAgent>;
+  /** Starts (or finds) the child and follows it: `follower` gets its snapshot's facts, then its records, before this resolves and after. */
+  start(launch: ChildLaunch, follower: ChildFollower): Promise<ChildAgent>;
 }
 
 export interface ExtensionHost {

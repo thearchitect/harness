@@ -79,3 +79,27 @@ The graph is checked by `tests/boundaries.test.ts`: allowed imports per package,
   and told, never silently reset ([operations/data.md](operations/data.md)).
 - The screen is the `Workbench`'s: TUI and app draw the same zones (main, above the editor, the
   editor or what takes its place, status, footer, overlays) and run the same actions.
+
+## Consistency between processes
+
+State that crosses processes (an agent's session to its hub and the clients that follow it, a
+subagent's to its caller, a hub's terminal to the clients that show it) is kept by one model, so
+that no copy depends on when an answer is handled:
+
+- **One owner per fact.** A session's state and its runs are its agent's; a terminal's screen is
+  its hub's; the workspace is the hub's (by `revision`). Everything else is a copy.
+- **Copies by sequence.** Every record of an owner's stream carries its number (`seq`, 1, 2, 3…
+  within the source), and a snapshot names the last record it includes. A copy is kept only
+  through `Replica` (`packages/protocol/src/replica.ts`): it subscribes before it asks for the
+  snapshot, holds what comes while it waits, applies the snapshot and then exactly the records
+  after it, in order; a missing number is a gap and it loads again. This holds whatever turn the
+  answer and the records arrive in.
+- **Derived facts carry their source's number.** A hub's summary of an agent names the record it
+  was made from; of two copies the greater wins.
+- **Events are hints; state is read again by version** (files watched by their marks, the
+  workspace by its revision).
+- **An end is a record, told after the last one.** The hub tells an agent's exit after its stream
+  ended. A run's outcome is its last answer's `stopReason` and its `harness-finished` entry; a
+  run without `harness-finished` after its messages was cut short (its agent died).
+- **A channel is closed by a request.** The hub ends its side; the agent writes its last records
+  (half-open), ends its own and exits. A failure of the channel is reported, never thrown.

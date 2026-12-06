@@ -4,6 +4,7 @@
 // client's own. Input and the size go to the hub's shell.
 
 import * as headless from "@xterm/headless";
+import { Replica } from "#protocol/replica.ts";
 import type { HubApi } from "./client-model.ts";
 import type { KeyModes } from "../terminal-keys.ts";
 
@@ -50,6 +51,9 @@ export type TerminalState = "closed" | "opening" | "open" | "exited";
  */
 export type TerminalProgram = { kind: "shell" } | { kind: "prompt"; draft: () => string };
 
+/** What the hub's terminal tells after its screen, numbered in one stream: its output and its exit. */
+type TerminalEvent = { seq: number; kind: "output"; data: string } | { seq: number; kind: "exit"; code: number };
+
 export class TerminalModel {
   readonly hub: string;
   /** The terminal's id on its hub: the session's id, or `prompt:<session id>`. */
@@ -65,6 +69,8 @@ export class TerminalModel {
   private scrolled = 0;
   /** Input typed before the shell runs (shown, not opened yet, or starting): sent, in order, once it runs. */
   private held: string[] = [];
+  /** The hub's terminal as this client keeps it: its screen, then exactly the output and exit after it (protocol/replica.ts). */
+  private readonly replica: Replica<TerminalEvent, string>;
 
   constructor(node: string, session: string, cwd: string, api: () => HubApi, changed: () => void, program: TerminalProgram = { kind: "shell" }) {
     this.hub = node;
@@ -74,6 +80,35 @@ export class TerminalModel {
     this.api = api;
     this.changed = changed;
     this.term = new xterm.Terminal({ cols: 80, rows: 24, scrollback: SCROLLBACK, allowProposedApi: true });
+    this.replica = new Replica<TerminalEvent, string>(
+      {
+        load: (screen) => {
+          this.term.reset();
+          this.kittyFlags = [0];
+          this.scrolled = 0;
+          this.term.write(screen, () => this.changed());
+        },
+        apply: (event) => {
+          switch (event.kind) {
+            case "output":
+              this.term.write(event.data, () => this.changed());
+              break;
+            case "exit":
+              this.state = "exited";
+              this.exitCode = event.code;
+              this.changed();
+              break;
+            default:
+              throw new Error(`unknown terminal event: ${JSON.stringify(event satisfies never)}`);
+          }
+        },
+      },
+      // something it was sent was lost: its screen is asked for again
+      () => {
+        this.state = "closed";
+        void this.open(this.term.cols, this.term.rows);
+      },
+    );
     // the kitty keyboard protocol the program pushes (CSI > flags u), sets (CSI = flags u) and pops
     // (CSI < n u); its keys then come whole (terminal-keys.ts)
     const first = (params: (number | number[])[]): number => {
@@ -117,10 +152,12 @@ export class TerminalModel {
     } else {
       this.state = "opening";
       this.exitCode = undefined;
+      // what the hub sends from now on waits for the screen, which names the last it includes
+      this.replica.reload();
       this.term.resize(Math.max(2, cols), Math.max(1, rows));
       const size = { cwd: this.cwd, cols: this.term.cols, rows: this.term.rows };
       const program = this.program;
-      const { screen } =
+      const { screen, seq } =
         program.kind === "prompt"
           ? await this.api().request("editor_open", { session: this.session.slice("prompt:".length), text: program.draft(), ...size })
           : await this.api().request("terminal_open", { session: this.session, ...size });
@@ -131,10 +168,11 @@ export class TerminalModel {
       for (const data of held) {
         this.send(data);
       }
-      this.term.reset();
-      this.kittyFlags = [0];
-      this.scrolled = 0;
-      this.term.write(screen, () => this.changed());
+      if (this.replica.loading) {
+        this.replica.loaded(screen, seq);
+      } else {
+        // shown again meanwhile: that answer loaded it
+      }
     }
   }
 
@@ -151,8 +189,9 @@ export class TerminalModel {
     }
   }
 
-  output(data: string): void {
-    this.term.write(data, () => this.changed());
+  /** Output of the hub's terminal, as it came (drawn in its order, after the screen). */
+  output(data: string, seq: number): void {
+    this.replica.receive({ seq, kind: "output", data });
   }
 
   /** Resolves once everything written to it so far is drawn (the terminal parses writes in order, later). */
@@ -160,10 +199,9 @@ export class TerminalModel {
     return new Promise((resolve) => this.term.write("", resolve));
   }
 
-  exited(code: number): void {
-    this.state = "exited";
-    this.exitCode = code;
-    this.changed();
+  /** Its program exited (told in its stream's order). */
+  exited(code: number, seq: number): void {
+    this.replica.receive({ seq, kind: "exit", code });
   }
 
   input(data: string): void {

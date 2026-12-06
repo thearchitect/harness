@@ -6,6 +6,7 @@
 import type { BridgedComponent, HapRecord, Inventory, SessionView, SnapshotData } from "#protocol/hap.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import { applyDelta, type Delta } from "#protocol/delta.ts";
+import { Replica, type Sequenced } from "#protocol/replica.ts";
 import { LANE_ENTRY } from "#protocol/lanes.ts";
 import { STATUS_ENTRY } from "#protocol/tasks.ts";
 import type { InventoryEntryData } from "#protocol/inventory.ts";
@@ -159,9 +160,72 @@ export class AgentModel {
   private noticeCounter = 0;
   private liveCounter = 0;
   private readonly listeners = new Set<() => void>();
+  /**
+   * The agent's stream as this copy keeps it (protocol/replica.ts): a snapshot, then exactly the
+   * records after it. A new model awaits its snapshot; a compaction or a reload asks for another.
+   */
+  private readonly replica: Replica<HapRecord & Sequenced, SnapshotData>;
+  /** Its stream needs a snapshot again: a record was lost (a gap) or the agent's state was remade (a compaction, a reload). */
+  onResync: ((why: { gap: { expected: number; got: number } } | { record: string }) => void) | undefined;
 
   constructor(agentId: string) {
     this.agentId = agentId;
+    this.replica = new Replica<HapRecord & Sequenced, SnapshotData>(
+      {
+        load: (snapshot) => this.loadSnapshot(snapshot),
+        apply: (record) => {
+          this.apply(record);
+          const type = (record as { type?: string }).type;
+          if (type === "compaction_end" || type === "harness_reload") {
+            // the session was remade: its entries are read again, what comes after waits for them
+            this.replica.reload();
+            this.onResync?.({ record: type });
+          } else {
+            // the stream keeps the model current
+          }
+        },
+        // a record the snapshot has the state of: what it tells besides state is this client's still
+        passed: (record) => {
+          const r = record as { type?: string; method?: string };
+          if ((r.type === "harness_ui" && r.method !== "status") || r.type === "extension_error") {
+            this.apply(record); // a notice, a widget, the editor's text, a link to open: never in a snapshot
+          } else {
+            // its state came with the snapshot
+          }
+        },
+      },
+      (expected, got) => this.onResync?.({ gap: { expected, got } }),
+    );
+  }
+
+  /** A record of the agent's stream, as it came (applied in its order, after the snapshot). */
+  receive(record: HapRecord): void {
+    const seq = (record as { seq?: unknown }).seq;
+    if (typeof seq !== "number") {
+      throw new Error(`a record of agent ${this.agentId} without its number: ${String((record as { type?: unknown }).type)}`);
+    } else {
+      this.replica.receive(record as HapRecord & Sequenced);
+    }
+  }
+
+  /** Whether the model awaits a snapshot. */
+  get loading(): boolean {
+    return this.replica.loading;
+  }
+
+  /** The snapshot it awaited: its state, then the records after it. A snapshot it no longer awaits (another answer loaded it) changes nothing. */
+  loaded(snapshot: SnapshotData): boolean {
+    if (this.replica.loading) {
+      this.replica.loaded(snapshot, snapshot.seq);
+      return true;
+    } else {
+      return false;
+    }
+  }
+
+  /** A snapshot is to be asked for: records wait from now. */
+  reload(): void {
+    this.replica.reload();
   }
 
   onChange(listener: () => void): () => void {

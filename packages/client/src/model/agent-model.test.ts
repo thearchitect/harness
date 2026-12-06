@@ -14,7 +14,7 @@ const session = {
 };
 
 function snapshot(entries: unknown[]): SnapshotData {
-  return { entries, session, state: initialHarnessState(), interactions: [], status: {} };
+  return { entries, session, state: initialHarnessState(), interactions: [], status: {}, seq: 0, messages: 0 };
 }
 
 describe("the agent model", () => {

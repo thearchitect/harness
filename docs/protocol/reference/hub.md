@@ -295,7 +295,7 @@ A client's log records, kept with the hub's under their source (the hub adds the
 
 ### `terminal_open`
 
-Shows a session's terminal to this client: a shell in its directory on this hub, started at the first show (and again after it exited); the stream follows as terminal_output events. → { screen } (its screen with history as ANSI)
+Shows a session's terminal to this client: a shell in its directory on this hub, started at the first show (and again after it exited); the stream follows as terminal_output events. → { screen, seq } (its screen with history as ANSI; seq: the last terminal_output or terminal_exit it includes)
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -333,7 +333,7 @@ Hides the terminal from this client; the shell runs on. → {}
 
 ### `editor_open`
 
-Writes a session's draft in an editor ($HARNESS_EDITOR on the hub, else the bundle's micro) in a terminal `prompt:<session>` (terminal_input, terminal_resize, terminal_detach and terminal_output as a session's terminal); open already, it shows as it is. When the editor exits the file's text comes as editor_closed. → { screen }
+→ { screen, seq } as terminal_open. Writes a session's draft in an editor ($HARNESS_EDITOR on the hub, else the bundle's micro) in a terminal `prompt:<session>` (terminal_input, terminal_resize, terminal_detach and terminal_output as a session's terminal); open already, it shows as it is. When the editor exits the file's text comes as editor_closed. → { screen }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -444,11 +444,11 @@ An agent's summary changed; at most 4 per second per agent.
 |---|---|---|---|
 | `ev` | `"summary"` | yes |  |
 | `agent` | string | yes |  |
-| `summary` | any | yes | AgentSummary: status, mode, title, waiting, tasks, lastOutcome, lastActivity, costUsd |
+| `summary` | any | yes | AgentSummary: status, mode, title, waiting, tasks, lastOutcome, lastActivity, costUsd, seq (the record of the agent's stream it was made from: the greater is newer) |
 
 ### `agent_exited`
 
-An agent's process ended.
+An agent's process ended; told after its last record (its stream ended).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -456,6 +456,7 @@ An agent's process ended.
 | `agent` | string | yes |  |
 | `code` | integer \| null | yes |  |
 | `error` | string |  |  |
+| `seq` | integer | yes | The number of its last record |
 
 ### `terminal_output`
 
@@ -466,6 +467,7 @@ Output of a session's terminal this client shows.
 | `ev` | `"terminal_output"` | yes |  |
 | `session` | string | yes |  |
 | `data` | string | yes | Bytes of the shell as text |
+| `seq` | integer | yes | Its number in the terminal's stream of output and exit |
 
 ### `terminal_exit`
 
@@ -476,6 +478,7 @@ A session's terminal shell exited; terminal_open starts another.
 | `ev` | `"terminal_exit"` | yes |  |
 | `session` | string | yes |  |
 | `code` | integer | yes |  |
+| `seq` | integer | yes | Its number in the terminal's stream of output and exit |
 
 ### `editor_closed`
 

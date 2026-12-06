@@ -24,12 +24,24 @@ A request that does not match its schema is answered with `invalid_record` and d
 
 ## Snapshot and stream
 
+Every record of the agent's stream carries its number, `seq`: 1, 2, 3… within the agent's process
+(a new process is a new agent id and starts again). Answers (`harness_response`, pi's `response`),
+the agent's log and its hub frames carry none.
+
 A client that attaches in full gets a snapshot (`harness_snapshot`): the newest entries of the
 current branch with a cursor for older ones (`harness_entries_before`), the message and tool calls
-in flight, the session view, HarnessState, open interactions, statuses and bridged components.
-Live records follow only after the snapshot, and the agent's stream is ordered, so the snapshot
-and the records after it neither lose nor repeat anything. After a compaction the client takes a
-new snapshot.
+in flight, the session view, HarnessState, open interactions, statuses and bridged components;
+`seq`, the last record it includes, and `messages`, the messages of its branch. The hub sends the
+records from the attach on, before and after the snapshot's answer alike; the client keeps its
+copy through a replica (`packages/protocol/src/replica.ts`): records wait while the snapshot is
+awaited, those it includes are dropped (what they tell besides state — a notice, a link to open —
+is still taken), the records after it are applied once, in order. A missing number is a gap: the
+client takes a new snapshot. So nothing is lost or repeated, whatever turn the answer and the
+records are handled in. After a compaction or a reload the client takes a new snapshot the same way.
+
+The agent's channel is closed by a request: the hub ends its side, the agent stops its tasks,
+writes its last records, ends its side and exits; the hub tells the agent's exit after its stream
+ended ([hub.md](hub.md)).
 
 The entries of a foreground subagent's lane ([subagents.md](../extending/subagents.md)) are the
 session's transcript too: the snapshot and the pages (and the hub's `session_read`) put each after

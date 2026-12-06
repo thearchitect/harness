@@ -123,6 +123,12 @@ dependency goes into `nix/npm/package.json` and its regenerated lock.
 - Logs are full and structured (JSONL with ids that follow a request from
   client to hub to agent), on the hub and on clients, kept `log.retentionDays`
   (3 by default); secrets' values are always masked.
+- State that crosses processes has one owner and is replicated by sequence:
+  every record of an owner's stream is numbered, a snapshot names the last
+  record it holds, a copy is kept only through `Replica` (subscribed before
+  its snapshot, the records after it applied once, a gap loads again); an end
+  is told after the last record; a channel is closed by a request, the other
+  side writing its last records first (`docs/architecture.md`).
 
 ## Architecture, UI and UX
 

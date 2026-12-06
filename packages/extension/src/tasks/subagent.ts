@@ -152,7 +152,7 @@ export class Subagents {
         facts: { session: session.info.session, agentId: session.info.agentId, mode: options.mode, costUsd: 0, files: [], ...(options.foreground ? { foreground: true as const } : {}) },
       };
       const lane = options.foreground
-        ? new ForegroundLane({ session: session.info.session, name: options.name }, session.info.sessionFile, { pi: options.pi, ctx: options.ctx, publish: this.deps.publishLane })
+        ? new ForegroundLane({ session: session.info.session, name: options.name }, session.info.sessionFile, session.messages, { pi: options.pi, ctx: options.ctx, publish: this.deps.publishLane })
         : undefined;
       const run = this.follow(task, session, lane, background);
       run.prompt = placement.preface !== undefined ? `${placement.preface}\n\n${options.prompt}` : options.prompt;

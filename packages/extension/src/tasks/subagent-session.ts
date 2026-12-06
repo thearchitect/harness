@@ -5,10 +5,12 @@
 // Whether it runs has one source: the child's snapshot when it is followed, then its stream — a run
 // begins with agent_start and is over with agent_settled (pi is idle from then on; agent_end comes
 // before it, once per attempt of a run that retries). A run's result is told at its settle, from its
-// last agent_end; a settle of a run that was over when the following began tells nothing.
+// last agent_end; a settle of a run that was over when the following began tells nothing. The
+// snapshot's facts come first and the records after it in order: the session is the child's
+// follower (host.ts ChildFollower), its replica keeps that order.
 
 import type { RunMode, Variant } from "#protocol/state.ts";
-import type { ChildAgent, ChildAgents, ChildRecord } from "../host.ts";
+import type { ChildAgent, ChildAgents, ChildFollower, ChildRecord, ChildSnapshot } from "../host.ts";
 
 export type SubagentEvent =
   /** The model its run is on, once known. */
@@ -44,10 +46,13 @@ function textOf(message: Message): string {
       : "";
 }
 
-export class SubagentSession {
-  private readonly child: ChildAgent;
+export class SubagentSession implements ChildFollower {
+  /** Its child once started (bind): what it calls; its facts come by load and record before. */
+  private bound: { child: ChildAgent; offExit: () => void } | undefined;
   private readonly listeners = new Set<(event: SubagentEvent) => void>();
-  private readonly off: () => void;
+  private readonly recordListeners = new Set<(record: ChildRecord) => void>();
+  /** The messages of its branch: its snapshot's, and one more each message_end (the next lane place). */
+  messages = 0;
   private finalText = "";
   /** Texts the agent sent; other user messages are the operator's steering. */
   private readonly ownMessages: string[] = [];
@@ -56,19 +61,44 @@ export class SubagentSession {
   /** Events before anyone listens (its task subscribes after the session is made): kept for the first listener. */
   private early: SubagentEvent[] | undefined = [];
   /** Whether a run of the child is in flight (see the head of the file). */
-  private running: boolean;
+  private running = false;
   /** The run's last agent_end, told at its settle. */
   private ending: { outcome: "done" | "stopped" | "failed"; error?: string } | undefined;
 
-  constructor(child: ChildAgent) {
-    this.child = child;
+  /** The child's snapshot: where its run and its branch stood when it was followed. */
+  load(child: ChildSnapshot): void {
     this.running = child.running;
-    const offRecords = child.onRecord((record) => this.receive(record));
-    const offExit = child.onExit((code, error) => this.exited(code, error));
-    this.off = () => {
-      offRecords();
-      offExit();
-    };
+    this.messages = child.messages;
+  }
+
+  /** A record of the child after its snapshot, in order. */
+  record(record: ChildRecord): void {
+    if (record.type === "message_end") {
+      this.messages += 1;
+    } else {
+      // not a message of its branch
+    }
+    this.receive(record);
+    for (const listener of this.recordListeners) {
+      listener(record);
+    }
+  }
+
+  /** The child it follows from now on: what it calls, and its exit (told even when it came before). */
+  private bind(child: ChildAgent): void {
+    this.bound = { child, offExit: child.onExit((code, error) => this.exited(code, error)) };
+  }
+
+  private get child(): ChildAgent {
+    if (this.bound === undefined) {
+      throw new Error("the subagent's session has no child yet");
+    } else {
+      return this.bound.child;
+    }
+  }
+
+  private off(): void {
+    this.bound?.offExit();
   }
 
   /**
@@ -92,19 +122,25 @@ export class SubagentSession {
     }
   }
 
+  /** Follows the subagent from its start: the session is its follower before the child is attached, so nothing of its run comes unseen. */
   static async start(children: ChildAgents, start: SubagentStart): Promise<SubagentSession> {
-    const child = await children.start({
-      ...(start.sessionFile !== undefined ? { sessionFile: start.sessionFile } : { cwd: start.cwd }),
-      background: start.background,
-      subagent: { name: start.name, variant: start.variant, madness: start.madness },
-    });
+    const session = new SubagentSession();
+    const child = await children.start(
+      {
+        ...(start.sessionFile !== undefined ? { sessionFile: start.sessionFile } : { cwd: start.cwd }),
+        background: start.background,
+        subagent: { name: start.name, variant: start.variant, madness: start.madness },
+      },
+      session,
+    );
+    session.bind(child);
     if (start.model !== undefined) {
       // the hub may serve the subagent's agent still running from an earlier task: it takes the model named now
       await child.call({ type: "harness_set", model: start.model });
     } else {
       // the model it has
     }
-    return new SubagentSession(child);
+    return session;
   }
 
   private emit(event: SubagentEvent): void {
@@ -213,9 +249,10 @@ export class SubagentSession {
     return () => this.listeners.delete(listener);
   }
 
-  /** The child's records as they come (pi's events and harness's records). */
+  /** The child's records from now on, in order (pi's events and harness's records). */
   onRecord(listener: (record: ChildRecord) => void): () => void {
-    return this.child.onRecord(listener);
+    this.recordListeners.add(listener);
+    return () => this.recordListeners.delete(listener);
   }
 
   /** The agent's task (in its mode), a follow-up, or the operator's steering: the subagent's next message. */
