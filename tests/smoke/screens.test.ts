@@ -92,7 +92,7 @@ const STATES: State[] = [
     async setup(tui, home) {
       home.claude([{ text: "Reading the plan: two files to change.", toolCalls: [{ name: "bash", args: { command: "echo checks pass" } }] }, { text: "Implemented both parts; the checks pass." }]);
       home.script([
-        { toolCalls: [{ name: "task_start", args: { subagent: { name: "builder", prompt: "implement the plan", model: "claude-code/opus:medium", mode: "build", foreground: true } } }] },
+        { toolCalls: [{ name: "task_start", args: { subagent: { name: "builder", prompt: "implement the plan", cwd: ".", model: "claude-code/opus:medium", mode: "build", foreground: true } } }] },
         { text: "reviewed the builder's work" },
       ]);
       await tui.type("delegate the plan");
@@ -109,7 +109,7 @@ const STATES: State[] = [
       home.script([
         {
           toolCalls: [
-            { name: "task_start", args: { subagent: { name: "review", prompt: "review the change" }, wait: { timeout_s: 600 } } },
+            { name: "task_start", args: { subagent: { name: "review", prompt: "review the change", cwd: "." }, wait: { timeout_s: 600 } } },
             { name: "task_start", args: { command: { name: "build", command: "printf 'compiled 3 files\\nall checks pass\\n' && \\\n  echo 'a second line of the command'" }, notify: "queue" } },
           ],
         },

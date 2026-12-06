@@ -64,7 +64,7 @@ not an extension's field. A wrong event is not recorded: its reason comes back o
 
 | Tool | What it does |
 |---|---|
-| `task_start` | starts a task: exactly one of `command: { command, cwd?, name?, watch? }` and `subagent: { name, prompt, cwd?, model?, mode?, foreground? }`; `wait?: { timeout_s?, pattern? }`, `notify?` |
+| `task_start` | starts a task: exactly one of `command: { command, cwd?, name?, watch? }` and `subagent: { name, prompt, cwd, fork?, model?, mode?, foreground? }`; `wait?: { timeout_s?, pattern? }`, `notify?` |
 | `task_status` | the tasks, the newest first; with `id`, a task and its events |
 | `task_wait` | waits for a task's end (or a command's line), or the timeout |
 | `task_send` | a command's stdin as given; a subagent's next message |
@@ -79,9 +79,23 @@ that; its prompt is the whole task, since it sees nothing of the conversation.
 
 A subagent's task takes the agent's model and mode unless it names its own (`model`: a reference,
 [models.md](models.md); a subagent on Claude Code: `claude-code/opus:medium`); its variant and
-madness are the agent's. A later task of the same `name` goes to the same session, which continues
-it; the same name while its task runs is refused (write to it with `task_send`). Its report is its
-last answer (`facts.report`), with its model, mode, cost and the files it changed.
+madness are the agent's. Its `cwd` is named by every task (absolute, or relative to the agent's;
+`.` is the agent's). A later task of the same `name` goes to the same session, which continues
+it, in the same directory: pi's session is bound to its own, so another directory is refused; the
+same name while its task runs is refused too (write to it with `task_send`). `fork` starts a new
+name from an ended subagent's session, in any directory: pi's fork copies the history into a new
+session there (its header names the new directory and the source as its parent), the source goes
+on unchanged, and the new subagent's first message says whose work it continues and, when it
+moved, where it works now. Its report is its last answer (`facts.report`), with its model, mode,
+cost and the files it changed.
+
+A stored session always runs in its header's directory: the hub starts its agent there
+(`agent_start { sessionFile }` names no directory). A subagent nothing waited for that ended
+while nobody followed it reports, when the session opens again, as its last run ended: `done`,
+or `failed` with why — stopped before its end (its agent was stopped by a hub's restart or a
+close, or the operator interrupted it), failed, or cut short (its agent died: every run that
+settles is followed by its `harness-finished` entry, so a message after the last one is a run
+that never settled).
 
 ## The operator's commands
 

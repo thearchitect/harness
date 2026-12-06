@@ -28,8 +28,8 @@ function until(model: AgentModel, condition: () => boolean): Promise<void> {
   });
 }
 
-async function open(raw: RawDriver, cwd: string, sessionFile?: string): Promise<{ id: string; model: AgentModel; sessionFile?: string }> {
-  const { agent } = await raw.api.request("agent_start", { cwd, sessionFile });
+async function open(raw: RawDriver, at: { cwd: string } | { sessionFile: string }): Promise<{ id: string; model: AgentModel; sessionFile?: string }> {
+  const { agent } = await raw.api.request("agent_start", at);
   return { id: agent.id, model: await raw.client.follow(raw.hub, agent.id), sessionFile: agent.sessionFile };
 }
 
@@ -41,7 +41,7 @@ export const scenario = defineScenario({
       name: "a family reference selects the newest of the family",
       async run({ stand, clients: { raw }, memo }) {
         stand.models(["probe-1", "probe-2", "probe-10"]);
-        const agent = await open(raw, stand.project);
+        const agent = await open(raw, { cwd: stand.project });
         await raw.api.call(agent.id, { type: "harness_set", model: "scenario/probe:low" });
         await until(agent.model, () => agent.model.state.model !== undefined);
         assert.deepEqual(agent.model.state.model, { ref: "scenario/probe:low", resolved: "scenario/probe-10" });
@@ -62,7 +62,7 @@ export const scenario = defineScenario({
       name: "the model left the catalog: the session opens with the successor and a notice",
       async run({ stand, clients: { raw }, memo }) {
         stand.models(["probe-1", "probe-2"]);
-        const agent = await open(raw, stand.project, memo.sessionFile as string);
+        const agent = await open(raw, { sessionFile: memo.sessionFile as string });
         await until(agent.model, () => agent.model.session?.model?.id === "probe-2" && agent.model.session.thinkingLevel === "high");
         // the change stays in the transcript (a notice would reach only clients attached at that moment)
         await until(agent.model, () =>
@@ -119,7 +119,7 @@ export const scenario = defineScenario({
         // the project's favorites are the project's
         mkdirSync(join(stand.project, ".harness"), { recursive: true });
         writeFileSync(join(stand.project, ".harness", "settings.json"), JSON.stringify({ enabledModels: ["scenario/probe-1"] }));
-        const reopened = await open(raw, stand.project);
+        const reopened = await open(raw, { cwd: stand.project });
         const locked = await raw.api.call<ModelListing>(reopened.id, { type: "get_available_models" });
         assert.match(locked.favoritesLocked ?? "", /project's/);
         await assert.rejects(raw.api.call(reopened.id, { type: "harness_favorite", choice: { provider: "scenario", id: "probe-2" }, on: true }), /project's/);

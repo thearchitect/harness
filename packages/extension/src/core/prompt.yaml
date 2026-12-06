@@ -171,7 +171,8 @@ tool_guidelines:
     that sees nothing of this conversation: its `prompt` is the whole task — what to do, the files it owns when
     you work on others meanwhile, the checks, the report; an agreed plan goes as the path of its file. Its
     report is its last answer (`facts.report`): check what your next step rests on before acting on it. A later
-    task of the same `name` goes to the same subagent, which knows its earlier work.
+    task of the same `name` goes to the same subagent, which knows its earlier work, in the same `cwd`; `fork`
+    starts a new subagent from another's history, in any `cwd`.
 
   # Replaces pi-ask-user's own guidelines: the dialog is the exception to operator_questions.
   ask_user: >-

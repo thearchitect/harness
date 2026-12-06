@@ -126,6 +126,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     variant: () => store.current.variant,
     madness: () => store.current.madness,
     publishLane: ({ lane, record, key }) => host.publishLane(lane, record, key),
+    sessionsDir: layoutOf(host.dataDir).sessions,
   });
   const layout = layoutOf(host.dataDir);
   let live: Live | undefined;
@@ -139,7 +140,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   function restoreTasks(ctx: ExtensionContext): void {
     const records: TaskEntryData[] = book.restore(ctx);
     commands.restore(records);
-    void subagents.restore(records, ctx).catch((error: unknown) => ctx.ui.notify(`subagents not followed again: ${error instanceof Error ? error.message : String(error)}`, "warning"));
+    void subagents.restore(records).catch((error: unknown) => ctx.ui.notify(`subagents not followed again: ${error instanceof Error ? error.message : String(error)}`, "warning"));
   }
 
   /** magic-context's files for the session, and how a reference resolves with its catalog. */

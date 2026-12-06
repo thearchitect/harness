@@ -25,10 +25,8 @@ export interface Interactions {
 /** A child agent's record (pi's events and harness's records, as HAP carries them). */
 export type ChildRecord = { type: string; [key: string]: unknown };
 
-export type ChildLaunch = {
-  cwd: string;
-  /** Continue this stored session of the subagent; a new session when absent. */
-  sessionFile?: string;
+/** A subagent's agent: on its stored session (in that session's directory), or on a new one in `cwd`. */
+export type ChildLaunch = ({ sessionFile: string; cwd?: never } | { cwd: string; sessionFile?: never }) & {
   /** Outlives the parent's agent (finishes and reports later). */
   background: boolean;
   subagent: Omit<SubagentLaunch, "depth">;

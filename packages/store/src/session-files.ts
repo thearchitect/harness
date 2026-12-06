@@ -8,7 +8,7 @@ import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { copyAtomic } from "./atomic.ts";
 
 /** The header of a session file: its first line, parsed; undefined when it has none. */
-export function sessionHeader(path: string): { version?: unknown; id?: unknown; type?: unknown } | undefined {
+export function sessionHeader(path: string): { version?: unknown; id?: unknown; type?: unknown; cwd?: unknown } | undefined {
   const fd = openSync(path, "r");
   try {
     const buffer = Buffer.alloc(64 * 1024);
@@ -23,6 +23,12 @@ export function sessionHeader(path: string): { version?: unknown; id?: unknown; 
   } finally {
     closeSync(fd);
   }
+}
+
+/** The directory a stored session runs in: its header's (pi's session is there); undefined when it names none. */
+export function sessionCwd(path: string): string | undefined {
+  const cwd = sessionHeader(path)?.cwd;
+  return typeof cwd === "string" && cwd !== "" ? cwd : undefined;
 }
 
 /** Before pi opens a session file: one of an earlier format of pi's is kept as it is. */

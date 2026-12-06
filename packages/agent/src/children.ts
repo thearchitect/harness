@@ -61,8 +61,7 @@ export class HubChildren implements ChildAgents {
   async start(launch: ChildLaunch): Promise<ChildAgent> {
     const connection = await this.connect();
     const { agent } = await connection.request("agent_start", {
-      cwd: launch.cwd,
-      sessionFile: launch.sessionFile,
+      ...(launch.sessionFile !== undefined ? { sessionFile: launch.sessionFile } : { cwd: launch.cwd }),
       background: launch.background,
       subagent: launch.subagent,
     });

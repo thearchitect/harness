@@ -229,7 +229,8 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
         Type.Object({
           name: Type.String({ description: "The subagent's short name (lowercase letters, digits, dashes; at most 20): the operator sees @name; a later task of the same name continues its session" }),
           prompt: Type.String({ description: "The whole task: the subagent sees nothing of this conversation" }),
-          cwd: Type.Optional(Type.String({ description: "Its working directory, relative to the session cwd" })),
+          cwd: Type.String({ description: "Its working directory: absolute, or relative to the session cwd (`.` is it); a later task of the same name names the same one" }),
+          fork: Type.Optional(Type.String({ description: "The name of an earlier subagent of this session whose history the new one starts with, in its own cwd; that one goes on unchanged" })),
           model: Type.Optional(Type.String({ description: "A model reference (provider/family[:thinking]); yours when absent" })),
           mode: Type.Optional(MODE),
           foreground: Type.Optional(Type.Boolean({ description: "Only when the operator asks for it: its transcript is drawn in this session's, and the call waits for its end" })),
@@ -285,7 +286,8 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           const task = await subagents.start({
             name: options.name,
             prompt: options.prompt,
-            cwd: resolve(ctx.cwd, options.cwd ?? "."),
+            cwd: resolve(ctx.cwd, options.cwd),
+            ...(options.fork !== undefined ? { fork: options.fork } : {}),
             mode,
             ...(model !== undefined ? { model } : {}),
             notify,

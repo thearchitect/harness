@@ -19,7 +19,7 @@
   "- text: checks pass Took 0.0s Implemented both parts; the checks pass. reviewed the builder's work planning finished scenario/scripted • off / 0.0s / $0.000",
   "- textbox \"Message\"",
   "- button \"Record a voice message\": ●",
-  "- text: \"✻ you shall not pass ✻ alice@harness ✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/scripted · off · 00% · $0.000 mc: 00K (00%) · idle\""
+  "- text: \"✻ you shall not pass ✻ alice@harness ✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/scripted · off · 00% · $0.000 mc: 00.0K (00%) · idle\""
  ],
  "styles": [
   "default │ rgb(59, 63, 65) │ rgb(223, 231, 236) │ 400 │ normal │ none │ 1",
@@ -184,7 +184,7 @@
   "✻ alice@harness │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/script │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "mc: 00K (00%) · idle │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1"
+  "mc: 00.0K (00%) · idle │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1"
  ],
  "regions": [
   "strip │ 0,0 154×800",

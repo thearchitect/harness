@@ -20,15 +20,13 @@ export type SubagentEvent =
   | { kind: "usage"; costUsd: number }
   | { kind: "result"; outcome: "done" | "stopped" | "failed"; text: string; error?: string };
 
-export type SubagentStart = {
+/** Its stored session to continue (in that session's directory), or a new one in `cwd`. */
+export type SubagentStart = ({ sessionFile: string; cwd?: never } | { cwd: string; sessionFile?: never }) & {
   name: string;
-  cwd: string;
   variant: Variant;
   madness: boolean;
   /** The model reference its runs take from now on; undefined: the one it has. */
   model?: string;
-  /** Continue this stored session; a new one when absent. */
-  sessionFile?: string;
   /** Outlives this agent (nothing waits for it). */
   background: boolean;
 };
@@ -96,8 +94,7 @@ export class SubagentSession {
 
   static async start(children: ChildAgents, start: SubagentStart): Promise<SubagentSession> {
     const child = await children.start({
-      cwd: start.cwd,
-      sessionFile: start.sessionFile,
+      ...(start.sessionFile !== undefined ? { sessionFile: start.sessionFile } : { cwd: start.cwd }),
       background: start.background,
       subagent: { name: start.name, variant: start.variant, madness: start.madness },
     });

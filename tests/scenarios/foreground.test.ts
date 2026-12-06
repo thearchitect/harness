@@ -59,7 +59,7 @@ function results(model: AgentModel): number {
 }
 
 /** A task_start of a subagent on Claude Code (the fake). */
-const builder = (name: string, prompt: string, more: Record<string, unknown>) => ({ name: "task_start", args: { subagent: { name, prompt, model: "claude-code/opus:medium", mode: "build", ...more } } });
+const builder = (name: string, prompt: string, more: Record<string, unknown>) => ({ name: "task_start", args: { subagent: { name, prompt, cwd: ".", model: "claude-code/opus:medium", mode: "build", ...more } } });
 
 async function attachedAgain(raw: RawDriver, agent: string): Promise<AgentModel> {
   const snapshot = await raw.api.call<SnapshotData>(agent, { type: "harness_snapshot", limit: 500 });

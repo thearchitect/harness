@@ -35,8 +35,8 @@ function until(model: AgentModel, condition: () => boolean): Promise<void> {
   });
 }
 
-async function open(raw: RawDriver, cwd: string, sessionFile?: string): Promise<{ id: string; model: AgentModel; sessionFile?: string }> {
-  const { agent } = await raw.api.request("agent_start", { cwd, sessionFile });
+async function open(raw: RawDriver, at: { cwd: string } | { sessionFile: string }): Promise<{ id: string; model: AgentModel; sessionFile?: string }> {
+  const { agent } = await raw.api.request("agent_start", at);
   return { id: agent.id, model: await raw.client.follow(raw.hub, agent.id), sessionFile: agent.sessionFile };
 }
 
@@ -92,7 +92,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw }, memo }) {
         stand.claude([{ text: "Checking.", toolCalls: [{ name: "bash", args: { command: "echo from-pi" } }] }, { text: "all done" }]);
         stand.models(["probe-1"]); // the other model of a later step
-        const agent = await open(raw, stand.project);
+        const agent = await open(raw, { cwd: stand.project });
         memo.agent = agent;
         await raw.api.call(agent.id, { type: "harness_set", model: "claude-code/opus:medium" });
         await until(agent.model, () => agent.model.session?.model?.provider === "claude-code");
@@ -159,7 +159,7 @@ export const scenario = defineScenario({
         await exited(memo.pid as number);
 
         stand.claude([{ text: "resumed answer" }]);
-        const again = await open(raw, stand.project, agent.sessionFile);
+        const again = await open(raw, { sessionFile: agent.sessionFile as string });
         memo.again = again;
         await prompt(raw, again, "back", "resumed answer");
         const start = stand.claudeStarts().at(-1);
@@ -202,7 +202,7 @@ export const scenario = defineScenario({
     {
       name: "a session begun on another model: Claude starts anew with the history as text",
       async run({ stand, clients: { raw } }) {
-        const agent = await open(raw, stand.project);
+        const agent = await open(raw, { cwd: stand.project });
         // a new session takes the model chosen last (claude-code): the scripted one first
         await raw.api.call(agent.id, { type: "set_model", provider: "scenario", modelId: "scripted" });
         stand.script([{ text: "the other model first" }]);
@@ -231,7 +231,7 @@ export const scenario = defineScenario({
         writeFileSync(join(stand.project, "pic.png"), Buffer.from(PNG, "base64"));
         execFileSync("git", ["init", "-q"], { cwd: stand.project });
 
-        const agent = await open(raw, stand.project);
+        const agent = await open(raw, { cwd: stand.project });
         memo.fresh = agent;
         await raw.api.call(agent.id, { type: "harness_set", model: "claude-code/opus:medium" });
         await until(agent.model, () => agent.model.session?.model?.provider === "claude-code");
@@ -297,7 +297,7 @@ export const scenario = defineScenario({
       name: "Claude logged out: the run stops with the reason",
       async run({ stand, clients: { raw } }) {
         stand.claude([], { auth: "out" });
-        const agent = await open(raw, stand.project);
+        const agent = await open(raw, { cwd: stand.project });
         await raw.api.call(agent.id, { type: "harness_set", model: "claude-code/opus:medium" });
         await until(agent.model, () => agent.model.session?.model?.provider === "claude-code");
         await raw.api.call(agent.id, { type: "harness_prompt", text: "hi", mode: "build" });

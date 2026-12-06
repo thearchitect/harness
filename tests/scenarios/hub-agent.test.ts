@@ -3,7 +3,7 @@
 // over a unix socket, with a second client that sees the first one's answer close its gate.
 
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import type { InteractionRequest } from "#protocol/interactions.ts";
@@ -78,6 +78,32 @@ describe("hub and agent", () => {
     const late = await first.call<{ accepted: boolean }>(agent.id, { type: "harness_interaction_response", interactionId: request.id, answer: { action: "allow" } });
     assert.equal(late.accepted, false);
     assert.equal(existsSync(join(stand.project, "a.txt")), false);
+  });
+
+  test("a stored session runs in its header's directory: its agent's process and its session alike; a start names a file or a directory, never both", async () => {
+    const stand = await createStand();
+    stands.push(stand);
+    const sub = join(stand.project, "sub");
+    mkdirSync(sub);
+    stand.script([{ text: "first" }, { toolCalls: [{ name: "bash", args: { command: 'echo "dir: $(basename "$PWD")"' } }] }, { text: "again" }]);
+    const client = await stand.connect();
+    const first = (await client.request("agent_start", { cwd: sub })).agent;
+    await client.request("agent_attach", { agent: first.id, level: "full" });
+    const answered = nextRecord(client, first.id, (record) => record.type === "agent_settled");
+    await client.call(first.id, { type: "harness_prompt", text: "hello", mode: "build" });
+    await answered;
+    await client.request("agent_close", { agent: first.id });
+    const sessionFile = first.sessionFile;
+    assert.ok(sessionFile !== undefined && existsSync(sessionFile), "the session is stored");
+
+    await assert.rejects(client.request("agent_start", { cwd: stand.project, sessionFile } as never), /a stored session's file or a new session's cwd: one of the two/);
+    await assert.rejects(client.request("agent_start", {} as never), /a stored session's file or a new session's cwd: one of the two/);
+    const { agent } = await client.request("agent_start", { sessionFile });
+    assert.equal(agent.cwd, sub, "pi's session is in its header's directory");
+    await client.request("agent_attach", { agent: agent.id, level: "full" });
+    const ran = nextRecord(client, agent.id, (record) => record.type === "tool_execution_end");
+    await client.call(agent.id, { type: "harness_prompt", text: "where are you", mode: "build" });
+    assert.match(JSON.stringify((await ran).result), /dir: sub/, "its process runs there too");
   });
 
   test("PLAN refuses a project change without asking; the model is told where it may write", async () => {

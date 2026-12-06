@@ -7,7 +7,9 @@
 // command (it goes on); a subagent nothing waits for outlives the agent and reports when the
 // session opens again; the session's tasks outlive its agent, a running command stopped with it;
 // /task-status is grey and never the model's; an extension's event reaches the model and the
-// transcript.
+// transcript; a subagent works in the directory its task names, a later task of its name in
+// another is refused, a fork starts a new name from its history; a subagent whose agent was
+// stopped in the middle of its run is failed when the session opens again.
 
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
@@ -48,8 +50,8 @@ function says(model: AgentModel, role: string, text: string): boolean {
   return model.items.some((item) => item.kind === "message" && item.message.role === role && JSON.stringify(item.message.content).includes(text));
 }
 
-async function session(raw: RawDriver, cwd: string, sessionFile?: string): Promise<{ id: string; model: AgentModel; info: AgentInfo }> {
-  const { agent } = await raw.api.request("agent_start", { cwd, sessionFile });
+async function session(raw: RawDriver, at: { cwd: string } | { sessionFile: string }): Promise<{ id: string; model: AgentModel; info: AgentInfo }> {
+  const { agent } = await raw.api.request("agent_start", at);
   return { id: agent.id, model: await raw.client.follow(raw.hub, agent.id), info: agent };
 }
 
@@ -58,7 +60,7 @@ function askingChild(raw: RawDriver, parent: string): Promise<AgentInfo> {
   return untilValue(() => [...raw.client.agents.values()].find((agent) => agent.parent === parent && agent.summary.waiting > 0), `a subagent of ${parent} waiting for the operator`);
 }
 
-const subagent = (name: string, prompt: string, more: Record<string, unknown> = {}) => ({ name: "task_start", args: { subagent: { name, prompt, mode: "build" }, wait: { timeout_s: 600 }, ...more } });
+const subagent = (name: string, prompt: string, more: Record<string, unknown> = {}) => ({ name: "task_start", args: { subagent: { name, prompt, cwd: ".", mode: "build" }, wait: { timeout_s: 600 }, ...more } });
 
 export const scenario = defineScenario({
   name: "tasks and subagents",
@@ -71,6 +73,9 @@ export const scenario = defineScenario({
         "}",
         "",
       ].join("\n"),
+      // the directories subagents work in
+      "app/README.md": "app\n",
+      "web/README.md": "web\n",
     },
   },
   clients: { raw: { kind: "raw" } },
@@ -78,7 +83,7 @@ export const scenario = defineScenario({
     {
       name: "a subagent's report reaches the agent in the answer of its wait; its launch is on no command line and in no process it starts",
       async run({ stand, clients: { raw }, memo }) {
-        const main = await session(raw, stand.project);
+        const main = await session(raw, { cwd: stand.project });
         memo.main = main;
         stand.script([
           { toolCalls: [subagent("probe", "Report the weather.")] },
@@ -110,7 +115,7 @@ export const scenario = defineScenario({
         const main = memo.main as { id: string; model: AgentModel };
         const target = join(stand.project, "planned.txt");
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { subagent: { name: "planner", prompt: "Write planned.txt.", mode: "plan" }, wait: { timeout_s: 600 } } }] },
+          { toolCalls: [{ name: "task_start", args: { subagent: { name: "planner", prompt: "Write planned.txt.", cwd: ".", mode: "plan" }, wait: { timeout_s: 600 } } }] },
           { agent: "planner", toolCalls: [{ name: "write", args: { path: target, content: "x" } }] },
           { agent: "planner", text: "PLAN refused the write" },
           { text: "noted the refusal" },
@@ -152,8 +157,8 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw }, memo }) {
         const main = memo.main as { id: string; model: AgentModel };
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { subagent: { name: "thinker", prompt: "Think long." } } }] },
-          { toolCalls: [{ name: "task_start", args: { subagent: { name: "thinker", prompt: "Again." } } }] },
+          { toolCalls: [{ name: "task_start", args: { subagent: { name: "thinker", prompt: "Think long.", cwd: "." } } }] },
+          { toolCalls: [{ name: "task_start", args: { subagent: { name: "thinker", prompt: "Again.", cwd: "." } } }] },
           { text: "started" },
           { agent: "thinker", toolCalls: [{ name: "bash", args: { command: "echo looking" } }], until: "steered" },
           { agent: "thinker", text: "steered answer" },
@@ -188,7 +193,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw }, memo }) {
         const main = memo.main as { id: string; model: AgentModel };
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { subagent: { name: "doomed", prompt: "Work." } } }] },
+          { toolCalls: [{ name: "task_start", args: { subagent: { name: "doomed", prompt: "Work.", cwd: "." } } }] },
           { text: "started doomed" },
           // its own agent killed under it: no end of its run will come from it
           { agent: "doomed", toolCalls: [{ name: "bash", args: { command: "kill -9 $PPID" } }] },
@@ -202,12 +207,45 @@ export const scenario = defineScenario({
       },
     },
     {
+      name: "a subagent works in the directory its task names; a later task of its name in another is refused with the fork named; a fork starts a new name from its history in its own directory",
+      async run({ stand, clients: { raw }, memo }) {
+        const main = memo.main as { id: string; model: AgentModel };
+        const where = { name: "bash", args: { command: 'echo "dir: $(basename "$PWD")"' } };
+        stand.script([
+          { toolCalls: [{ name: "task_start", args: { subagent: { name: "mapper", prompt: "Map it.", cwd: "app" }, wait: { timeout_s: 600 } } }] },
+          { agent: "mapper", toolCalls: [where] },
+          { agent: "mapper", text: "mapped the app" },
+          { toolCalls: [{ name: "task_start", args: { subagent: { name: "mapper", prompt: "Map the web.", cwd: "web" }, wait: { timeout_s: 600 } } }] },
+          { text: "refused: forking" },
+        ]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "map app, then web", mode: "build" });
+        await until(main.model, () => says(main.model, "assistant", "refused: forking") && !main.model.running, "the refusal read");
+        assert.match(startResult(main.model) ?? "", /@mapper works in \S*\/app: to go on with its work in \S*\/web, fork it under a new name \(fork: \\?"mapper\\?"\)/);
+        const requests = (): { agent: string; context: { messages: unknown[] } }[] => stand.requests() as { agent: string; context: { messages: unknown[] } }[];
+        assert.match(JSON.stringify(requests().filter((request) => request.agent === "mapper").at(-1)?.context.messages), /dir: app/);
+
+        stand.script([
+          { toolCalls: [{ name: "task_start", args: { subagent: { name: "surveyor", prompt: "Map the web.", cwd: "web", fork: "mapper" }, wait: { timeout_s: 600 } } }] },
+          { agent: "surveyor", toolCalls: [where] },
+          { agent: "surveyor", text: "surveyed the web" },
+          { text: "forked" },
+        ]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "fork it", mode: "build" });
+        await until(main.model, () => says(main.model, "assistant", "forked") && !main.model.running, "the fork's report read");
+        assert.match(startResult(main.model) ?? "", /surveyed the web/);
+        const seen = JSON.stringify(requests().filter((request) => request.agent === "surveyor").at(-1)?.context.messages);
+        assert.match(seen, /mapped the app.*You are @surveyor, started from @mapper's session: its work above is yours to build on\. Your working directory is now \S*\/web \(it was \S*\/app\)\..*dir: web/s, "its source's history, then what it is told, then its own directory");
+        const tasks = main.model.state.tasks.filter((task) => task.kind === "subagent" && (task.name === "mapper" || task.name === "surveyor"));
+        assert.equal(new Set(tasks.map((task) => (task.kind === "subagent" ? task.facts.session : ""))).size, 2, "the fork has a session of its own");
+      },
+    },
+    {
       name: "a subagent starts no subagents",
       async run({ stand, clients: { raw }, memo }) {
         const main = memo.main as { id: string; model: AgentModel };
         stand.script([
           { toolCalls: [subagent("parent", "Delegate further.")] },
-          { agent: "parent", toolCalls: [{ name: "task_start", args: { subagent: { name: "grandchild", prompt: "x" } } }] },
+          { agent: "parent", toolCalls: [{ name: "task_start", args: { subagent: { name: "grandchild", prompt: "x", cwd: "." } } }] },
           { agent: "parent", text: "could not delegate" },
           { text: "parent could not delegate" },
         ]);
@@ -294,7 +332,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw }, memo }) {
         const main = memo.main as { id: string; model: AgentModel; info: AgentInfo };
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { subagent: { name: "later", prompt: "Report later." } } }, { name: "task_start", args: { command: { command: "sleep 600", name: "server" } } }] },
+          { toolCalls: [{ name: "task_start", args: { subagent: { name: "later", prompt: "Report later.", cwd: "." } } }, { name: "task_start", args: { command: { command: "sleep 600", name: "server" } } }] },
           { text: "started them" },
           { agent: "later", text: "background report", until: "agent closed" },
           { text: "read the report" },
@@ -310,11 +348,38 @@ export const scenario = defineScenario({
         const child = children[0] as AgentInfo;
         const childModel = await raw.client.follow(raw.hub, child.id);
         await until(childModel, () => says(childModel, "assistant", "background report") && !childModel.running, "the background subagent's report");
-        const reopened = await session(raw, stand.project, sessionFile);
+        const reopened = await session(raw, { sessionFile: sessionFile as string });
         await until(reopened.model, () => says(reopened.model, "custom", "background report"), `the report in the reopened session (tasks: ${JSON.stringify(reopened.model.state.tasks.map((task) => [task.name, task.state]))})`);
         await until(reopened.model, () => reopened.model.state.tasks.some((task) => task.kind === "subagent" && task.name === "later" && task.state === "done"), "the subagent's task done");
         await until(reopened.model, () => reopened.model.state.tasks.some((task) => task.name === "server" && task.state === "stopped" && task.stoppedBy === "session"), "the server stopped by the session");
         assert.ok(reopened.model.state.tasks.some((task) => task.name === "long one"), "the earlier tasks are there");
+        await raw.api.request("agent_close", { agent: reopened.id });
+      },
+    },
+    {
+      name: "a subagent nothing waits for whose agent is stopped in the middle of its run (as a hub's restart stops it): its task failed when the session opens again, never done",
+      async run({ stand, clients: { raw } }) {
+        const main = await session(raw, { cwd: stand.project });
+        stand.script([
+          { toolCalls: [{ name: "task_start", args: { subagent: { name: "sleeper", prompt: "Work long.", cwd: "." } } }] },
+          { text: "left it working" },
+          { agent: "sleeper", text: "halfway there", toolCalls: [{ name: "bash", args: { command: "sleep 600" } }] },
+        ]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "start the sleeper", mode: "build" });
+        await until(main.model, () => says(main.model, "assistant", "left it working") && !main.model.running, "the main session's turn ended");
+        const sessionFile = main.model.session?.sessionFile;
+        const child = await untilValue(() => [...raw.client.agents.values()].find((agent) => agent.parent === main.id && agent.subagent?.name === "sleeper"), "the sleeper's agent");
+        const childModel = await raw.client.follow(raw.hub, child.id);
+        await until(childModel, () => says(childModel, "assistant", "halfway there") && childModel.running, "the sleeper in the middle of its run");
+        await raw.api.request("agent_close", { agent: main.id });
+        // its agent stopped under its run, as a hub's restart stops it
+        await raw.api.request("agent_close", { agent: child.id });
+
+        stand.script([{ text: "the sleeper was cut short" }]);
+        const reopened = await session(raw, { sessionFile: sessionFile as string });
+        await until(reopened.model, () => reopened.model.state.tasks.some((task) => task.kind === "subagent" && task.name === "sleeper" && task.state === "failed"), "the sleeper's task failed");
+        await until(reopened.model, () => says(reopened.model, "custom", "its run was stopped before its end") && says(reopened.model, "assistant", "the sleeper was cut short") && !reopened.model.running, "the agent told why");
+        assert.match(JSON.stringify(reopened.model.state.tasks.find((task) => task.name === "sleeper")), /halfway there/, "what it did so far is its report");
         await raw.api.request("agent_close", { agent: reopened.id });
       },
     },

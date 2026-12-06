@@ -57,7 +57,7 @@ function setup(options: { subagent?: boolean; agentDir?: string } = {}) {
   book.attach(pi);
   journal.attach(pi, ctx);
   const commandTasks = new Commands({ book, journal });
-  const subagents = new Subagents({ book, journal, children: {} as ChildAgents, variant: () => "advanced", madness: () => false, publishLane: () => undefined });
+  const subagents = new Subagents({ book, journal, children: {} as ChildAgents, variant: () => "advanced", madness: () => false, publishLane: () => undefined, sessionsDir: join(dir, "sessions") });
   registerTaskTools(pi, {
     book,
     journal,
@@ -109,9 +109,9 @@ test("an end the wait took is told by the wait alone, with its event", async () 
 test("task_start takes exactly one kind; a subagent starts no subagents", async () => {
   const { call } = setup();
   await assert.rejects(call("task_start", {}), /exactly one of `command` and `subagent`/);
-  await assert.rejects(call("task_start", { command: { command: "true" }, subagent: { name: "x", prompt: "y" } }), /exactly one/);
+  await assert.rejects(call("task_start", { command: { command: "true" }, subagent: { name: "x", prompt: "y", cwd: "." } }), /exactly one/);
   const child = setup({ subagent: true });
-  await assert.rejects(child.call("task_start", { subagent: { name: "helper", prompt: "do it" } }), /a subagent starts no subagents/);
+  await assert.rejects(child.call("task_start", { subagent: { name: "helper", prompt: "do it", cwd: "." } }), /a subagent starts no subagents/);
 });
 
 test("task_status lists the tasks; with an id, the task and its events", async () => {

@@ -4,7 +4,7 @@
 
 Frames between a client and a hub, one JSON object per line ([behavior](../hub.md)).
 
-Protocol version: 4.
+Protocol version: 5.
 
 ## Client frames
 
@@ -148,13 +148,13 @@ A new session's id, at once, before any agent: its tab opens on it and its agent
 
 ### `agent_start`
 
-Starts an agent (or returns the one serving the session already). → { agent }
+Starts an agent on a stored session (sessionFile) or a new one (cwd), or returns the one serving the session already. → { agent }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `cwd` | string | yes | The session's directory; ~ is the hub user's home |
-| `sessionFile` | string |  | Open this stored session; a new one when absent |
-| `sessionId` | string |  | A new session's id (session_new's); with no sessionFile |
+| `cwd` | string |  | A new session's directory; ~ is the hub user's home; none with sessionFile (a stored session's is its header's) |
+| `sessionFile` | string |  | Open this stored session, in its header's directory; with no cwd |
+| `sessionId` | string |  | A new session's id (session_new's); with cwd, no sessionFile |
 | `subagent` | { name, variant, madness } |  | How the child runs as a subagent; only the connection of an agent that is no subagent itself may start one |
 | `background` | boolean |  | A subagent that outlives its parent |
 

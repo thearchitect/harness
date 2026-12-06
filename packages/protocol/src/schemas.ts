@@ -68,9 +68,9 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
   ),
   agent_start: Obj(
     {
-      cwd: Str("The session's directory; ~ is the hub user's home"),
-      sessionFile: Opt(Str("Open this stored session; a new one when absent")),
-      sessionId: Opt(Str("A new session's id (session_new's); with no sessionFile")),
+      cwd: Opt(Str("A new session's directory; ~ is the hub user's home; none with sessionFile (a stored session's is its header's)")),
+      sessionFile: Opt(Str("Open this stored session, in its header's directory; with no cwd")),
+      sessionId: Opt(Str("A new session's id (session_new's); with cwd, no sessionFile")),
       subagent: Opt(
         Obj(
           {
@@ -83,7 +83,7 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
       ),
       background: Opt(Type.Boolean({ description: "A subagent that outlives its parent" })),
     },
-    "Starts an agent (or returns the one serving the session already). → { agent }",
+    "Starts an agent on a stored session (sessionFile) or a new one (cwd), or returns the one serving the session already. → { agent }",
   ),
   agent_attach: Obj({ agent: Str("The agent id"), level: Level }, "Follows an agent; at the full level the answer carries the snapshot and the stream continues after it. → { agent, snapshot? }"),
   agent_detach: Obj({ agent: Str("The agent id") }, "Stops following an agent; it keeps running. → {}"),

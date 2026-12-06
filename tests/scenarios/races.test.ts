@@ -29,8 +29,8 @@ describe("clients at the same time", () => {
 
     const second = await stand.connect("unix");
     const [a, b] = await Promise.all([
-      first.request("agent_start", { cwd: stand.project, sessionFile: agent.sessionFile }),
-      second.request("agent_start", { cwd: stand.project, sessionFile: agent.sessionFile }),
+      first.request("agent_start", { sessionFile: agent.sessionFile as string }),
+      second.request("agent_start", { sessionFile: agent.sessionFile as string }),
     ]);
     assert.equal(a.agent.id, b.agent.id);
     assert.equal((await first.request("agents_list", {})).agents.filter((candidate) => candidate.sessionFile === agent.sessionFile).length, 1);

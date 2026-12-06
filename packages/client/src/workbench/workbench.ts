@@ -2933,7 +2933,7 @@ export class Workbench {
     this.client.log.info("tab_start", { hub: tab.hub, session: tab.sessionId, file: tab.sessionFile, cwd: tab.cwd });
     try {
       // a tab with no file yet is a new session: its agent starts it with the tab's own id
-      await this.startOn(tab, tab.sessionFile !== undefined && tab.sessionFile !== "" ? { cwd: tab.cwd, sessionFile: tab.sessionFile } : { cwd: tab.cwd, sessionId: tab.sessionId });
+      await this.startOn(tab, tab.sessionFile !== undefined && tab.sessionFile !== "" ? { sessionFile: tab.sessionFile } : { cwd: tab.cwd, sessionId: tab.sessionId });
     } catch (error) {
       this.client.log.warn("tab_start_failed", { hub: tab.hub, session: tab.sessionId, error: error instanceof Error ? error.message : String(error) });
       if (error instanceof RequestError && error.code === "not_found" && this.draftText(tab) !== "") {
@@ -2975,7 +2975,7 @@ export class Workbench {
   }
 
   /** An agent for a tab's session, on its file or (a new session) its id; the tab must find it. */
-  private async startOn(tab: Tab, start: { cwd: string; sessionFile: string } | { cwd: string; sessionId: string }): Promise<void> {
+  private async startOn(tab: Tab, start: { sessionFile: string } | { cwd: string; sessionId: string }): Promise<void> {
     const { agent } = await this.client.connection(tab.hub).request("agent_start", start);
     this.client.noteAgent(tab.hub, agent);
     this.client.log.info("tab_started", { hub: tab.hub, session: tab.sessionId, agent: agent.id, opened: agent.sessionId });

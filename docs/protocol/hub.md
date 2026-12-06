@@ -51,7 +51,8 @@ at most one agent of the user on the machine (`~/.harness/run/locks/`).
 A new session has its id before any agent: `session_new` gives it at once, the client opens its
 tab on it, and `agent_start { cwd, sessionId }` starts the agent that creates the session with that
 id (its file is written with its first message). A stored session's tab opens on its file the same
-way; both show `starting…` until their agent is up.
+way, `agent_start { sessionFile }`: its agent runs in the directory its header names, never in one
+a client gives; both show `starting…` until their agent is up.
 
 ## Errors
 

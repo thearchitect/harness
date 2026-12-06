@@ -1,14 +1,20 @@
 // Subagent tasks: a task the agent gives to a subagent — a session like any, on the same hub,
 // started by this agent (subagent-session.ts). A subagent is named (`@name`); a later task of the
-// same name goes to the same session, which continues it. Nothing waits for a task unless the
-// model asked to (`wait`) or the operator asked for it in the foreground, where its transcript is
-// drawn in the agent's (lanes.ts); a task nothing waits for outlives this agent and tells its end
-// by its event. The executor lives as long as the agent process (a reload keeps it).
+// same name goes to the same session, which continues it, in the same directory (pi's session is
+// bound to its own); a fork starts a new name from another's session, in any directory (pi's fork:
+// the history copied into a new session there, the source unchanged). Nothing waits for a task
+// unless the model asked to (`wait`) or the operator asked for it in the foreground, where its
+// transcript is drawn in the agent's (lanes.ts); a task nothing waits for outlives this agent and
+// tells its end by its event. The executor lives as long as the agent process (a reload keeps it).
 
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { SessionManager, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { resolve } from "node:path";
+import { ENTRY } from "#protocol/entry-types.ts";
+import { cwdSessionsDir } from "#protocol/layout.ts";
+import { sessionCwd } from "#store/session-files.ts";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import type { RunMode, Variant } from "#protocol/state.ts";
-import { SUBAGENT_NAME, taskEnded, taskLabel, taskResult, type HarnessEvent, type NotifyPolicy, type SubagentTask, type TaskStopper } from "#protocol/tasks.ts";
+import { SUBAGENT_NAME, taskEnded, type Task, taskLabel, taskResult, type HarnessEvent, type NotifyPolicy, type SubagentTask, type TaskStopper } from "#protocol/tasks.ts";
 import type { ChildAgents } from "../host.ts";
 import type { Journal } from "./journal.ts";
 import { ForegroundLane, type LanePublish } from "./lanes.ts";
@@ -19,7 +25,10 @@ import type { TaskBook } from "./tasks.ts";
 export type SubagentStartOptions = {
   name: string;
   prompt: string;
+  /** Absolute: a new subagent's directory, the one a later task names again, a fork's. */
   cwd: string;
+  /** The earlier subagent of this session whose history a new one starts with. */
+  fork?: string;
   mode: RunMode;
   /** The model reference its runs take; undefined: the one its session has. */
   model?: string;
@@ -59,8 +68,37 @@ export type SubagentsDeps = {
   variant: () => Variant;
   madness: () => boolean;
   publishLane: LanePublish;
+  /** The hub's sessions directory (a fork's session goes into its directory's there). */
+  sessionsDir: string;
   clock?: Clock;
 };
+
+/** Where a task's subagent runs: its session to continue or a new one, and what its prompt is told first. */
+type Placement = { at: { sessionFile: string } | { cwd: string }; preface?: string };
+
+type BranchEntry = { type: string; customType?: string; message?: { role?: string; stopReason?: string; errorMessage?: string } };
+
+/**
+ * How a session's last run ended, read from its entries. Every run that settles is followed by its
+ * `finished` entry (index.ts) and begins with a message (the prompt, or an event that wakes it): a
+ * message after the last `finished`, or none at all, is a run whose agent died in its middle. A run
+ * that settled ended as its last answer says: aborted (its agent was stopped — a hub's restart, a
+ * close — or the operator interrupted it), failed, or done.
+ */
+export function lastRunOutcome(branch: readonly BranchEntry[]): { outcome: "done" } | { outcome: "failed"; error: string } {
+  const finished = branch.findLastIndex((entry) => entry.type === "custom" && entry.customType === ENTRY.finished);
+  const settled = finished >= 0 && !branch.slice(finished + 1).some((entry) => entry.type === "message" || entry.type === "custom_message");
+  const answer = branch.slice(0, Math.max(finished, 0)).findLast((entry) => entry.type === "message" && entry.message?.role === "assistant")?.message;
+  if (!settled) {
+    return { outcome: "failed", error: "its run was cut short: its agent died in the middle of it (the hub or the agent crashed)" };
+  } else if (answer?.stopReason === "aborted") {
+    return { outcome: "failed", error: "its run was stopped before its end: its agent was stopped (the hub restarted, the agent was closed) or the operator interrupted it" };
+  } else if (answer?.stopReason === "error") {
+    return { outcome: "failed", error: `its run failed: ${answer.errorMessage ?? "the model's error"}` };
+  } else {
+    return { outcome: "done" };
+  }
+}
 
 export class Subagents {
   private readonly runs = new Map<string, Run>();
@@ -78,23 +116,29 @@ export class Subagents {
    */
   async start(options: SubagentStartOptions): Promise<SubagentTask> {
     const last = this.deps.book.lastOfName(options.name);
+    const source = options.fork !== undefined ? this.deps.book.lastOfName(options.fork) : undefined;
     if (!SUBAGENT_NAME.test(options.name)) {
       throw new Error(`subagent name "${options.name}": lowercase letters, digits and dashes, starting with a letter, at most 20 characters (${SUBAGENT_NAME.source})`);
     } else if (last !== undefined && !taskEnded(last)) {
       throw new Error(`@${options.name} works on ${last.id}: write to it with task_send, or wait for its end`);
+    } else if (options.fork !== undefined && last !== undefined) {
+      throw new Error(`@${options.name} has a history of its own: a fork of @${options.fork} goes under a new name`);
+    } else if (options.fork !== undefined && source === undefined) {
+      throw new Error(`no subagent @${options.fork} in this session to fork: task_status lists its tasks`);
+    } else if (source !== undefined && !taskEnded(source)) {
+      throw new Error(`@${options.fork} works on ${source.id}: fork it after its end`);
     } else if (options.foreground && this.foreground() !== undefined) {
       const running = this.foreground();
       throw new Error(`${running?.task.id} @${running?.task.name} runs in the foreground: one at a time`);
     } else {
-      const sessionFile = last !== undefined ? this.deps.book.resume(last.id)?.sessionFile : undefined;
+      const placement = this.place(options, last, source);
       const background = !options.wait && !options.foreground;
       const session = await SubagentSession.start(this.deps.children, {
+        ...placement.at,
         name: options.name,
-        cwd: options.cwd,
         variant: this.deps.variant(),
         madness: this.deps.madness(),
         ...(options.model !== undefined ? { model: options.model } : {}),
-        ...(sessionFile !== undefined ? { sessionFile } : {}),
         background,
       });
       const task: SubagentTask = {
@@ -111,8 +155,45 @@ export class Subagents {
         ? new ForegroundLane({ session: session.info.session, name: options.name }, session.info.sessionFile, { pi: options.pi, ctx: options.ctx, publish: this.deps.publishLane })
         : undefined;
       const run = this.follow(task, session, lane, background);
-      run.prompt = options.prompt;
+      run.prompt = placement.preface !== undefined ? `${placement.preface}\n\n${options.prompt}` : options.prompt;
       return run.task;
+    }
+  }
+
+  /**
+   * Where the task's subagent runs: a fork's new session (its source's history, in the task's
+   * directory), its own session again (in its directory: another is refused), or a new one.
+   */
+  private place(options: SubagentStartOptions, last: Task | undefined, source: Task | undefined): Placement {
+    const cwd = resolve(options.cwd);
+    if (source !== undefined) {
+      const sourceFile = this.deps.book.resume(source.id)?.sessionFile;
+      const sourceCwd = sourceFile !== undefined ? sessionCwd(sourceFile) : undefined;
+      if (sourceFile === undefined || sourceCwd === undefined) {
+        throw new Error(`@${options.fork} has no stored session to fork (it never answered)`);
+      } else {
+        const forked = SessionManager.forkFrom(sourceFile, cwd, cwdSessionsDir(this.deps.sessionsDir, cwd)).getSessionFile();
+        if (forked === undefined) {
+          throw new Error(`the fork of @${options.fork}'s session has no file`);
+        } else {
+          const moved = resolve(sourceCwd) !== cwd ? ` Your working directory is now ${cwd} (it was ${sourceCwd}).` : "";
+          return { at: { sessionFile: forked }, preface: `You are @${options.name}, started from @${options.fork}'s session: its work above is yours to build on.${moved}` };
+        }
+      }
+    } else if (last !== undefined) {
+      const ownFile = this.deps.book.resume(last.id)?.sessionFile;
+      const ownCwd = ownFile !== undefined ? sessionCwd(ownFile) : undefined;
+      if (ownFile === undefined) {
+        return { at: { cwd } }; // its earlier task never got a session: a new one
+      } else if (ownCwd === undefined) {
+        throw new Error(`@${options.name}'s session ${ownFile} names no directory in its header`);
+      } else if (resolve(ownCwd) !== cwd) {
+        throw new Error(`@${options.name} works in ${ownCwd}: to go on with its work in ${cwd}, fork it under a new name (fork: "${options.name}")`);
+      } else {
+        return { at: { sessionFile: ownFile } };
+      }
+    } else {
+      return { at: { cwd } };
     }
   }
 
@@ -304,9 +385,10 @@ export class Subagents {
   /**
    * The session's records hold these subagent tasks as running: those this agent follows (a reload)
    * are shown as they are now; those in the background are followed again — and reported if they
-   * ended meanwhile; the others ended with the agent that waited for them.
+   * ended meanwhile, as their last run ended (failed when it was cut short or stopped: a hub's
+   * restart, a close); the others ended with the agent that waited for them.
    */
-  async restore(records: TaskEntryData[], ctx: ExtensionContext): Promise<void> {
+  async restore(records: TaskEntryData[]): Promise<void> {
     for (const { task, resume } of records) {
       if (task.kind !== "subagent") {
         // not a subagent's
@@ -314,11 +396,12 @@ export class Subagents {
         this.deps.book.show(this.runs.get(task.id)?.task ?? task);
       } else if (resume?.background === true && resume.sessionFile !== undefined) {
         try {
-          const session = await SubagentSession.start(this.deps.children, { name: task.name, cwd: ctx.cwd, variant: this.deps.variant(), madness: this.deps.madness(), sessionFile: resume.sessionFile, background: true });
+          const session = await SubagentSession.start(this.deps.children, { name: task.name, variant: this.deps.variant(), madness: this.deps.madness(), sessionFile: resume.sessionFile, background: true });
           const run = this.follow({ ...task, facts: { ...task.facts, agentId: session.info.agentId } }, session, undefined, true);
           if (!session.info.running) {
-            // it ended while nobody followed it
-            this.finish(run, "done", await session.lastText(), undefined);
+            // it ended while nobody followed it: as its last run did, what it did so far its report
+            const ended = lastRunOutcome(SessionManager.open(resume.sessionFile).getBranch() as BranchEntry[]);
+            this.finish(run, ended.outcome, await session.lastText(), ended.outcome === "failed" ? ended.error : undefined);
             await session.close();
           } else {
             // still running: its end is told as usual

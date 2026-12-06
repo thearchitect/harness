@@ -66,6 +66,12 @@ export type SessionListItem = {
   agent?: string;
 };
 
+/** An agent's start: on a stored session (in its header's directory) or on a new one in `cwd`. */
+export type AgentStartArgs = ({ sessionFile: string; cwd?: never; sessionId?: never } | { cwd: string; sessionFile?: never; sessionId?: string }) & {
+  subagent?: SubagentLaunch;
+  background?: boolean;
+};
+
 export type FileItem = { name: string; path: string; kind: "file" | "dir" | "link"; size: number };
 
 /** Control operations and their argument and result types. */
@@ -85,10 +91,11 @@ export type HubOps = {
   /** A new session's id, at once: its tab opens on it, its agent starts on it (agent_start sessionId). */
   session_new: { args: { cwd: string }; result: { sessionId: string; cwd: string } };
   /**
-   * `sessionId` without `sessionFile`: a new session with that id (session_new's). `subagent`: started
-   * by an agent for its subagent (the hub sets the parent; a subagent starts none).
+   * A stored session by its file (its directory is its header's), or a new one in `cwd` (`sessionId`:
+   * with that id, session_new's). `subagent`: started by an agent for its subagent (the hub sets the
+   * parent; a subagent starts none).
    */
-  agent_start: { args: { cwd: string; sessionFile?: string; sessionId?: string; subagent?: SubagentLaunch; background?: boolean }; result: { agent: AgentInfo } };
+  agent_start: { args: AgentStartArgs; result: { agent: AgentInfo } };
   /** At the full level the answer carries the snapshot; the stream continues after it. */
   agent_attach: { args: { agent: string; level: AttachLevel }; result: { agent: AgentInfo; snapshot?: SnapshotData } };
   agent_detach: { args: { agent: string }; result: Record<string, never> };
