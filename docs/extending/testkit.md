@@ -122,8 +122,8 @@ leaked `undefined` in the TUI; nothing wider than the window and text readable a
 background (WCAG AA) on a page. A rule broken that is not in `known-issues.json` fails; a known
 issue is a finding reviewed and waiting for its fix.
 
-The run's sheet — `.test-reports/<run>/screens/<theme>/index.html` and `sheet.png`, the TUI's
-and the web's screens side by side, the changed ones outlined — is for looking at: a change to a
+The run's sheet — `.test-reports/<run>/screens/<theme>/index.html`, the TUI's and the web's
+screens side by side (each screen's PNG beside it), the changed ones outlined — is for looking at: a change to a
 UI is looked at there before its commit. `HARNESS_UPDATE_SCREENS=1` accepts what the run shows as
 the new baselines (and its broken rules as known issues): only after looking at them.
 

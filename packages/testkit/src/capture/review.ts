@@ -150,7 +150,7 @@ function screensOf(reports: string): Map<string, Set<string>> {
   const root = join(reports, "run", "screens");
   const themes = new Map<string, Set<string>>();
   for (const theme of existsSync(root) ? readdirSync(root) : []) {
-    const names = readdirSync(join(root, theme)).filter((file) => file.endsWith(".png") && file !== "sheet.png" && !file.endsWith(".diff.png"));
+    const names = readdirSync(join(root, theme)).filter((file) => file.endsWith(".png") && !file.endsWith(".diff.png"));
     themes.set(theme, new Set(names.map((file) => file.slice(0, -".png".length))));
   }
   return themes;

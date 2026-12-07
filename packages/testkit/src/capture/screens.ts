@@ -13,8 +13,10 @@
 // a mismatch fails with its first different line; HARNESS_UPDATE_SCREENS=1 writes the snapshots as
 // the baselines (after looking at them). The rules of layout are checked on every screen; a
 // violation fails unless it is listed in known-issues.json (reviewed findings waiting for their
-// fix). Each screen is also drawn into a PNG of the report: the sheet (index.html and sheet.png)
-// shows them, the TUI's and the web's side by side, for looking at.
+// fix). Each screen is also drawn into a PNG of the report: the sheet (index.html) shows them,
+// the TUI's and the web's side by side, for looking at. It is a page, not one image of it: a
+// picture of every screen at once is a bitmap of hundreds of megabytes, which a loaded machine's
+// browser does not always survive.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -415,8 +417,8 @@ export class ScreenBook {
     return this.shots.flatMap((shot) => shot.problems);
   }
 
-  /** The sheet: every screen by name, the TUI's and the web's side by side; index.html and sheet.png. */
-  async sheet(title: string): Promise<{ html: string; png: string }> {
+  /** The sheet: every screen by name, the TUI's and the web's side by side (index.html, their PNGs beside it). */
+  sheet(title: string): { html: string } {
     const names = [...new Set(this.shots.map((shot) => shot.name))];
     const cell = (shot: Shot | undefined): string =>
       shot === undefined ? "<td></td>" : `<td class="${shot.changed ? "changed" : ""}"><img src="${shot.png}" style="max-width:900px"><ul>${shot.problems.map((problem) => `<li>${problem.replace(/</g, "&lt;")}</li>`).join("")}</ul></td>`;
@@ -433,17 +435,6 @@ body{background:#111;color:#ddd;font:13px sans-serif}td{vertical-align:top;paddi
     } else {
       // the known issues stay as reviewed
     }
-    const png = join(this.options.report, "sheet.png");
-    const { chromium } = await import("playwright-core");
-    const { bundledBrowser } = await import("./rasterize.ts");
-    const browser = await chromium.launch({ executablePath: bundledBrowser(), args: ["--no-sandbox"] });
-    try {
-      const page = await browser.newPage({ viewport: { width: 1900, height: 1000 } });
-      await page.goto(`file://${htmlFile}`);
-      await page.screenshot({ path: png, fullPage: true });
-    } finally {
-      await browser.close();
-    }
-    return { html: htmlFile, png };
+    return { html: htmlFile };
   }
 }

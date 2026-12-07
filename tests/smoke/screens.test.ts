@@ -4,7 +4,7 @@
 // session's folder, the model list, the panel, the session's terminal — at three terminal sizes and
 // three windows (phone, tablet, desktop), in the dark and the light theme; the TUI by its cell grid,
 // a page by its accessibility snapshot, text styles and regions. The sheet of the run
-// (.test-reports/<run>/screens/<theme>/sheet.png) is for looking at; HARNESS_UPDATE_SCREENS=1
+// (.test-reports/<run>/screens/<theme>/index.html) is for looking at; HARNESS_UPDATE_SCREENS=1
 // accepts what it shows as the new baselines; `harness-test screens --review` shows what a change
 // did to the screens.
 
@@ -325,8 +325,8 @@ describe("the product's screens", { skip }, () => {
         }
       }
 
-      const sheet = await book.sheet(`harness screens, ${theme}`);
-      process.stderr.write(`sheet: ${sheet.png}\n`);
+      const sheet = book.sheet(`harness screens, ${theme}`);
+      process.stderr.write(`sheet: ${sheet.html}\n`);
       assert.deepEqual(book.problems(), []);
     });
   }
