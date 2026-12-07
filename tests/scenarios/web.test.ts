@@ -413,7 +413,8 @@ export const scenario = defineScenario({
         await web.page.getByRole("button", { name: "Back" }).click();
         await web.page.getByText("Choose the probe's login method:").waitFor();
         await web.page.getByRole("button", { name: "Browser" }).click();
-        // on a row, typing goes to the field
+        // on a row, typing goes to the field (its prompt comes after the link: the step drawn whole)
+        await web.page.getByLabel("login field").waitFor();
         await web.page.getByRole("button", { name: "open in browser" }).focus();
         await web.page.keyboard.type("good");
         assert.equal(await web.page.getByLabel("login field").inputValue(), "good");
