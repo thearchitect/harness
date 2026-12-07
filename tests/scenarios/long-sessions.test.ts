@@ -28,11 +28,18 @@ after(async () => {
   }
 });
 
-/** A stored session of `ENTRIES` messages (user and assistant in turn), as pi writes it. */
+/**
+ * A stored session of `ENTRIES` messages (user and assistant in turn), as pi writes it. The answers
+ * read their prompt from the cache but one in 50 and the last, which miss it: their notices stand
+ * among the entries, the last one at the end of the snapshot. No miss is a page's first answer, so a
+ * page loaded before them keeps the notices' keys (their items made again): the page goes in above
+ * the items drawn.
+ */
 function longSession(stand: Stand, name: string): { id: string; path: string } {
   const dir = cwdSessionsDir(stand.layout.sessions, resolve(stand.project));
   const session = SessionManager.create(stand.project, dir);
   for (let index = 0; index < ENTRIES / 2; index += 1) {
+    const missed = index % 50 === 7 || index === ENTRIES / 2 - 1;
     session.appendMessage({ role: "user", content: [{ type: "text", text: `${name} question ${index}` }], timestamp: Date.now() });
     session.appendMessage({
       role: "assistant",
@@ -40,7 +47,9 @@ function longSession(stand: Stand, name: string): { id: string; path: string } {
       api: "openai-completions",
       provider: "scenario",
       model: "scripted",
-      usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+      usage: missed
+        ? { input: 30_000, output: 1, cacheRead: 0, cacheWrite: 1, totalTokens: 30_002, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }
+        : { input: 1, output: 1, cacheRead: 30_000, cacheWrite: 1, totalTokens: 30_003, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
       stopReason: "stop",
       timestamp: Date.now(),
     } as never);
@@ -50,8 +59,8 @@ function longSession(stand: Stand, name: string): { id: string; path: string } {
   return { id: session.getSessionId(), path };
 }
 
-/** The session's items of a model (not the client's own intro). */
-const entries = (model: { items: { kind: string }[] } | undefined): number => model?.items.filter((item) => item.kind !== "local").length ?? 0;
+/** The session's messages of a model (not their notices, not the client's own intro). */
+const entries = (model: { items: { kind: string }[] } | undefined): number => model?.items.filter((item) => item.kind === "message").length ?? 0;
 
 test("long sessions: loaded ahead whole, a frame draws what is in sight, the first message is a search away", async () => {
   const stand = await createStand({});
@@ -77,7 +86,7 @@ test("long sessions: loaded ahead whole, a frame draws what is in sight, the fir
     const long = tui.workbench.tabs().filter((tab) => sessions.some((session) => session.id === tab.sessionId));
     const whole = long.length === 3 && long.every((tab) => tab.agent !== undefined && tui.client.full.get(agentKey(node, tab.agent.id))?.cursor === undefined && entries(tui.client.full.get(agentKey(node, tab.agent.id))) === ENTRIES);
     const listed = tui.client.storedModel(node, sessions[3]?.path);
-    return whole && listed !== undefined && listed.cursor === undefined && listed.items.length === ENTRIES;
+    return whole && listed !== undefined && listed.cursor === undefined && entries(listed) === ENTRIES;
   }, 60_000);
 
   // a frame draws what is in sight: paging up draws a few blocks, not the session (the background done first)
@@ -111,4 +120,16 @@ test("long sessions: loaded ahead whole, a frame draws what is in sight, the fir
   assert.equal(model, read, "the model read from the file is the agent's");
   assert.equal(model?.items.find((item) => item.kind !== "local"), first, "its items stay");
   assert.equal(entries(model), ENTRIES);
+
+  // a tab followed anew shows its newest entries, the older ones loaded ahead in under them while it
+  // is in sight; the notices are made again with each page, the last answer's drawn at the end still
+  const gamma = tui.workbench.tabs().findIndex((candidate) => candidate.sessionId === sessions[2]?.id);
+  const gammaAgent = tui.workbench.tabs()[gamma]?.agent;
+  assert.ok(gammaAgent !== undefined);
+  await tui.client.unfollow(node, gammaAgent.id);
+  await tui.workbench.activate(gamma);
+  assert.ok(tui.screen().agent?.cursor !== undefined, "older entries to load");
+  await tui.waitForText(() => tui.screen().agent?.cursor === undefined && entries(tui.screen().agent) === ENTRIES, 60_000);
+  await tui.press("\x1b[1;5F"); // Ctrl+End: the tab kept its place up at the first message
+  await tui.waitForText((screen) => screen.includes(`gamma answer ${ENTRIES / 2 - 1}`) && screen.includes("Cache miss"));
 });

@@ -371,7 +371,8 @@ export class TranscriptView implements Component {
       const prepended = !appended && known.length <= items.length && known.every((item, index) => items[items.length - known.length + index]?.key === item.key);
       const offset = appended ? 0 : items.length - known.length;
       if (appended || prepended) {
-        known.forEach((item, index) => (items[offset + index] !== item ? this.replaceBlock(store, offset + index, items[offset + index] as TranscriptItem) : undefined));
+        // an item made again (a notice with each page) finds its block by its key, wherever the blocks of the new items go
+        known.forEach((item, index) => (items[offset + index] !== item ? this.replaceBlock(store, items[offset + index] as TranscriptItem) : undefined));
       } else {
         // another set of items: below
       }
@@ -471,10 +472,10 @@ export class TranscriptView implements Component {
    * An item replaced in place (same key, another object): its block is made again where it is, its
    * height kept until it is drawn; a tool result's call is drawn again with it.
    */
-  private replaceBlock(store: BlockStore, at: number, item: TranscriptItem): void {
-    const block = store.blocks[at];
+  private replaceBlock(store: BlockStore, item: TranscriptItem): void {
+    const block = store.byKey.get(item.key);
     if (block === undefined) {
-      throw new Error(`no block at ${at} for ${item.key}`);
+      throw new Error(`no block for ${item.key}`);
     } else {
       const redraw = (target: Block): void => {
         for (const [callId, waiting] of store.tools) {
