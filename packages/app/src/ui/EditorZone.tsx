@@ -14,6 +14,7 @@ import { MODE_COLOR_HEX } from "#protocol/modes.ts";
 import { fontOf, useTheme } from "../theme/theme.tsx";
 import { InteractionBlock } from "./Interactions.tsx";
 import { HubDialogBlock } from "./HubDialog.tsx";
+import { KeysDialogBlock } from "./KeysDialog.tsx";
 import { ChatField } from "./ChatField.tsx";
 import type { CompletionSource } from "#client/input/completion.ts";
 import type { DeviceActions } from "./Shell.tsx";
@@ -425,6 +426,12 @@ export function EditorZoneView(props: {
             return (
               <Dialog title={zone.dialog.title()}>
                 <HubDialogBlock dialog={zone.dialog} />
+              </Dialog>
+            );
+          case "keys":
+            return (
+              <Dialog title="keys">
+                <KeysDialogBlock dialog={zone.dialog} />
               </Dialog>
             );
           case "search":

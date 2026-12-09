@@ -3,10 +3,11 @@
 // KeyRead: its character, its place, the place guessed for it), take its name by `resolve`, ask their
 // keymap's `route`, and do what it says.
 //
-// A keymap is the client's: the global actions' keys (actions.ts), each overridable in the client's
-// settings (`keys.<action id>`: a key, still taken with Ctrl and with Alt). An override that names no
-// global action, or takes a key editing, the chat or another action has, is left out and said in
-// `problems`.
+// A keymap is the client's: the global actions' default keys (actions.ts) and the operator's own
+// (`keys.<action id>` in the client's settings: a list of keys, each taken with Ctrl and with Alt;
+// /cfg:keys sets them). An own key that is another action's default takes it: that default is
+// struck. One the policy refuses (refusal), one another action has already, one naming no action, is
+// left out and said in `problems`.
 
 import { CHAT_ACTIONS, EDITING_HELP, GLOBAL_ACTIONS, globalKeys, hintOf, keyLabel, LIST_KEYS, type ActionId, type GlobalActionId, type KeyGroup } from "./actions.ts";
 import { editingKeys } from "./editing.ts";
@@ -26,55 +27,118 @@ export type KeyRow = { group: KeyGroup; id: ActionId | undefined; keys: string[]
 /** The keys of the chat field's open completion (pi-tui's editor's): ↑↓ choose, PgUp/PgDn page, Tab and Enter put in, Esc closes. */
 const COMPLETION_KEYS = new Set(["up", "down", "pageUp", "pageDown", "tab", "enter", "escape"]);
 
-/** The prefix of an override in the client's settings. */
+/** The prefix of an action's own keys in the client's settings. */
 export const KEY_SETTING = "keys.";
 
+/** Without the kitty protocol these Ctrl keys are other keys' bytes: Tab, a new line, Enter, Esc. */
+const LEGACY_BYTES: Record<string, string> = { i: "Tab", j: "a new line", m: "Enter", "[": "Esc" };
+
+/** A key's own form: a key with Shift or without, its Ctrl and Alt left out (`k`, `shift+k`, `down`). */
+const KEY_FORM = /^(shift\+)?([^+]+|\+)$/;
+
+/**
+ * Why a key may not be an action's (undefined: it may): its form, editing's and the chat's keys, the
+ * Ctrl keys a terminal without the kitty protocol sends as other keys' bytes.
+ */
+export function refusal(key: string): string | undefined {
+  const [ctrl = "", alt = ""] = globalKeys(key);
+  const chat = CHAT_KEYS.get(ctrl) ?? CHAT_KEYS.get(alt);
+  if (!KEY_FORM.test(key) || /^(ctrl|alt|super|meta)$/.test(key.replace(/^shift\+/, ""))) {
+    return `a key is written without Ctrl and Alt ("k", "shift+k"), got ${JSON.stringify(key)}`;
+  } else if (editingKeys().includes(ctrl) || editingKeys().includes(alt)) {
+    return `${hintOf(key)} edits the message`;
+  } else if (chat !== undefined) {
+    return `${hintOf(key)} is the chat's: ${CHAT_ACTIONS[chat as keyof typeof CHAT_ACTIONS].description}`;
+  } else if (key === "space") {
+    return `${hintOf(key)} is the model list's: the model new sessions start with`;
+  } else if (LEGACY_BYTES[key] !== undefined) {
+    return `${hintOf(key)} is ${LEGACY_BYTES[key]} in a terminal without the kitty protocol`;
+  } else {
+    return undefined;
+  }
+}
+
 export class Keymap {
-  /** Overrides left out, and why. */
+  /** Own keys left out, and why. */
   readonly problems: string[] = [];
-  private readonly keys = new Map<GlobalActionId, string>();
+  /** Each action's own keys, in their order. */
+  private readonly own = new Map<GlobalActionId, string[]>();
+  /** The action that took a default, by the action whose default it was. */
+  private readonly taken = new Map<GlobalActionId, GlobalActionId>();
   private readonly global = new Map<string, ActionId>();
 
   constructor(settings: Record<string, unknown> = {}) {
-    for (const [action, spec] of Object.entries(GLOBAL_ACTIONS)) {
-      this.keys.set(action as GlobalActionId, spec.key);
-    }
-    // the keys an override may not take: editing's, the chat's
-    const reserved = new Set([...editingKeys(), ...CHAT_KEYS.keys()]);
-    for (const [setting, value] of Object.entries(settings)) {
-      if (!setting.startsWith(KEY_SETTING)) {
-        continue; // another setting
+    const actions = Object.keys(GLOBAL_ACTIONS) as GlobalActionId[];
+    for (const setting of Object.keys(settings).filter((name) => name.startsWith(KEY_SETTING))) {
+      if (!(actions as string[]).includes(setting.slice(KEY_SETTING.length))) {
+        this.problems.push(`${setting}: no such action (${actions.join(", ")})`);
       } else {
-        const action = setting.slice(KEY_SETTING.length);
-        const taken = typeof value === "string" ? [...this.keys].find(([other, key]) => other !== action && key === value)?.[0] : undefined;
-        if (!(action in GLOBAL_ACTIONS)) {
-          this.problems.push(`${setting}: no such action (${Object.keys(GLOBAL_ACTIONS).join(", ")})`);
-        } else if (typeof value !== "string" || value === "" || value.includes("+")) {
-          this.problems.push(`${setting}: a key without modifiers is expected (it is taken with Ctrl and with Alt), got ${JSON.stringify(value)}`);
-        } else if (globalKeys(value).some((key) => reserved.has(key))) {
-          this.problems.push(`${setting}: ${hintOf(value)} edits the message or belongs to the chat`);
-        } else if (taken !== undefined) {
-          this.problems.push(`${setting}: ${hintOf(value)} is ${taken}'s`);
-        } else {
-          this.keys.set(action as GlobalActionId, value);
-        }
+        // read below, in the actions' order
       }
     }
-    for (const [action, key] of this.keys) {
-      for (const name of globalKeys(key)) {
+    // an own key is the first action's that has it, in the actions' order
+    const owners = new Map<string, GlobalActionId>();
+    for (const action of actions) {
+      const setting = `${KEY_SETTING}${action}`;
+      const value = settings[setting];
+      if (value === undefined) {
+        this.own.set(action, []);
+      } else if (!Array.isArray(value) || value.some((key) => typeof key !== "string")) {
+        this.own.set(action, []);
+        this.problems.push(`${setting}: a list of keys is expected (each taken with Ctrl and with Alt), got ${JSON.stringify(value)}`);
+      } else {
+        const keys: string[] = [];
+        for (const key of value as string[]) {
+          const refused = refusal(key);
+          const other = owners.get(key);
+          if (refused !== undefined) {
+            this.problems.push(`${setting}: ${refused}`);
+          } else if (key === GLOBAL_ACTIONS[action].key) {
+            this.problems.push(`${setting}: ${hintOf(key)} is its default already`);
+          } else if (other !== undefined) {
+            this.problems.push(`${setting}: ${hintOf(key)} is ${other}'s`);
+          } else {
+            owners.set(key, action);
+            keys.push(key);
+          }
+        }
+        this.own.set(action, keys);
+      }
+    }
+    for (const action of actions) {
+      const taker = owners.get(GLOBAL_ACTIONS[action].key);
+      if (taker !== undefined) {
+        this.taken.set(action, taker);
+      } else {
+        // its default is its own
+      }
+    }
+    for (const action of actions) {
+      for (const name of this.liveKeys(action).flatMap(globalKeys)) {
         this.global.set(name, action);
       }
     }
   }
 
-  /** The key of a global action (taken with Ctrl and with Alt). */
-  keyOf(action: GlobalActionId): string {
-    return this.keys.get(action) ?? GLOBAL_ACTIONS[action].key;
+  /** An action's own keys (the client's), in their order. */
+  ownKeys(action: GlobalActionId): string[] {
+    return [...(this.own.get(action) ?? [])];
   }
 
-  /** How a global action's key reads in hints: `Ctrl+N` (Alt works alike). */
+  /** The action whose own key took this action's default; undefined while the default is its own. */
+  defaultTakenBy(action: GlobalActionId): GlobalActionId | undefined {
+    return this.taken.get(action);
+  }
+
+  /** The keys an action answers to (each with Ctrl and with Alt): its default unless taken, then its own. */
+  liveKeys(action: GlobalActionId): string[] {
+    return [...(this.taken.has(action) ? [] : [GLOBAL_ACTIONS[action].key]), ...this.ownKeys(action)];
+  }
+
+  /** How a global action's first key reads in hints: `Ctrl+N` (Alt works alike); `—` for none. */
   hint(action: GlobalActionId): string {
-    return hintOf(this.keyOf(action));
+    const first = this.liveKeys(action)[0];
+    return first !== undefined ? hintOf(first) : "—";
   }
 
   /** Every key the policy may route to an action (the TUI matches a key's bytes against these). */
@@ -142,7 +206,8 @@ export class Keymap {
     return [
       ...Object.keys(GLOBAL_ACTIONS).map((id): KeyRow => {
         const action = id as GlobalActionId;
-        return { group: "global", id: action, keys: globalKeys(this.keyOf(action)), label: this.hint(action), description: GLOBAL_ACTIONS[action].description };
+        const live = this.liveKeys(action);
+        return { group: "global", id: action, keys: live.flatMap(globalKeys), label: live.length > 0 ? live.map(hintOf).join(" ") : "—", description: GLOBAL_ACTIONS[action].description };
       }),
       ...Object.entries(CHAT_ACTIONS).map(([id, spec]): KeyRow => {
         // a key taken with Ctrl and with Alt reads as the Ctrl one
@@ -155,7 +220,7 @@ export class Keymap {
   }
 }
 
-/** The keys as they come, without overrides of a client. */
+/** The keys as they come, without a client's own. */
 export const DEFAULT_KEYMAP = new Keymap();
 
 const keymaps = new WeakMap<Record<string, unknown>, Keymap>();

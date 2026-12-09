@@ -51,6 +51,7 @@ import { HarnessPanel, PANEL_MIN_WIDTH, PANEL_WIDTH } from "./panel.ts";
 import { hintLine, PickerView } from "./picker.ts";
 import { LoginView } from "./login.ts";
 import { HubDialogView } from "./hub-dialog.ts";
+import { KeysDialogView } from "./keys-dialog.ts";
 import { MainScroll, MainSlot } from "./main-area.ts";
 import { TaskHeadingView } from "./task-heading.ts";
 import { TerminalView } from "./terminal-view.ts";
@@ -101,7 +102,7 @@ export type AppOptions = {
  * (Ctrl+T, Ctrl+Z suspending, Ctrl+V pasting an image, Ctrl+G's editor) are unbound.
  */
 export function installKeybindings(keymap: Keymap = DEFAULT_KEYMAP): void {
-  const global = (action: GlobalActionId): string[] => globalKeys(keymap.keyOf(action));
+  const global = (action: GlobalActionId): string[] => keymap.liveKeys(action).flatMap(globalKeys);
   setKeybindings(
     piKeybindings({
       ...EDITING_KEYS,
@@ -876,6 +877,8 @@ export class App {
               ? "hint"
               : zone.kind === "hub"
                 ? `hub:${zone.dialog.hub}`
+                : zone.kind === "keys"
+                ? "keys"
                 : zone.kind === "search"
                   ? "search"
                   : `picker:${zone.picker.id}:${zone.picker.scope ?? 0}`;
@@ -924,6 +927,9 @@ export class App {
           this.showDialog(new HubDialogView(this.tui, getTheme, dialog), () => dialog.title());
           break;
         }
+        case "keys":
+          this.showDialog(new KeysDialogView(getTheme, zone.dialog, () => this.workbench.keymap(), () => this.tui.requestRender()), () => "keys");
+          break;
         case "search": {
           const actions = { query: (text: string) => this.workbench.setSearch(text), step: (direction: 1 | -1) => this.workbench.stepSearch(direction), end: (how: "stay" | "back") => this.workbench.endSearch(how) };
           const count = (): string => (this.screen?.zones.editor.kind === "search" ? searchCount(getTheme(), this.screen.zones.editor.search) : "");

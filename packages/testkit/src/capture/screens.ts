@@ -71,7 +71,8 @@ function normalizeCells(cells: Cell[][]): Cell[][] {
 export type GridSnapshot = { columns: number; rows: string[]; styles: string[] };
 
 export function gridSnapshot(cells: Cell[][]): GridSnapshot {
-  const styleOf = (cell: Cell): string => [cell.fg ?? "-", cell.bg ?? "-", cell.bold ? "b" : "", cell.dim ? "d" : "", cell.italic ? "i" : "", cell.underline ? "u" : "", cell.inverse ? "r" : ""].join("/");
+  // a struck cell's mark after the rest: the styles of cells without it read as they always did
+  const styleOf = (cell: Cell): string => [cell.fg ?? "-", cell.bg ?? "-", cell.bold ? "b" : "", cell.dim ? "d" : "", cell.italic ? "i" : "", cell.underline ? "u" : "", cell.inverse ? "r" : ""].join("/") + (cell.strikethrough ? "/s" : "");
   return {
     columns: cells[0]?.length ?? 0,
     rows: cells.map((row) => normalizeText(row.map((cell) => (cell.width === 0 ? "" : cell.chars === "" ? " " : cell.chars)).join("")).replace(/\s+$/, "")),

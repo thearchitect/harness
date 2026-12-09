@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { decode, encode } from "./document.ts";
 import { DETAIL_TYPES, ENTRY_TYPES, readEntry, writeEntry, type EntryDef } from "./entries.ts";
-import { DOCUMENTS, WORKSPACE, REMOTES, WINDOW } from "./kinds.ts";
+import { CLIENT_SETTINGS, DOCUMENTS, WORKSPACE, REMOTES, WINDOW } from "./kinds.ts";
 
 const fixtures = (name: string): Record<string, Record<string, unknown>> => JSON.parse(readFileSync(new URL(`../../../../tests/fixtures/${name}`, import.meta.url), "utf8")) as Record<string, Record<string, unknown>>;
 
@@ -31,6 +31,13 @@ test("every document: a fixture of every format from 0 to its current, each deco
     const initial = decode(def, encode(def, def.initial()));
     assert.ok(initial.ok, `${def.kind}: its initial state is of its format`);
   }
+});
+
+test("client settings of format 1: an action's one key becomes its own keys' list, beside its default", () => {
+  const settings = decode(CLIENT_SETTINGS, { version: 1, "keys.tabs.new": "t", "ui.theme": "dark" });
+  assert.ok(settings.ok);
+  assert.deepEqual(settings.value["keys.tabs.new"], ["t"]);
+  assert.equal(settings.value["ui.theme"], "dark");
 });
 
 test("the formats before versions: a workspace's tab without its session goes, a list becomes its document", () => {

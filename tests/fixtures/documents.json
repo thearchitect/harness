@@ -44,7 +44,8 @@
   },
   "client-settings": {
     "0": { "ui.theme": "dark", "keys.tabs.new": "t" },
-    "1": { "version": 1 }
+    "1": { "version": 1, "ui.theme": "light", "keys.tabs.open": "j" },
+    "2": { "version": 2, "keys.tabs.new": ["t", "shift+k"], "keys./skill:web-research": ["w"] }
   },
   "window": {
     "0": { "tabs": { "local/s1": { "scroll": "follow", "expanded": false, "selected": "session" } } },

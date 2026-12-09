@@ -89,8 +89,8 @@ bundle).
   output, V pastes (text or a picture), Q quits. The message is edited by arrows, Home/End,
   Ctrl+←/→, Backspace and Delete (Ctrl: words), Ctrl+Z undo; a key is the character it types, or
   its place where that names no key, so they work in any keyboard layout. One mode owns the keyboard at a time: the chat, a dialog, the
-  panel or the strip, or a terminal (every key is its own but Ctrl+/). A client may give an action
-  another key (`keys.<action>` in its settings:
+  panel or the strip, or a terminal (every key is its own but Ctrl+/). `/cfg:keys` gives an action
+  more keys, a press on its row each (`keys.<action>` in the client's settings:
   [docs/operations/settings.md](docs/operations/settings.md#interface-settings)); every key:
   [docs/operations/keys.md](docs/operations/keys.md).
 - Sessions live on their hub: closing the TUI leaves a hub started as a service (and its

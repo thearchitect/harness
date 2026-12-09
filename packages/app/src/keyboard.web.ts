@@ -6,7 +6,7 @@
 // copying a selection, Ctrl+V pasting) are left to it.
 
 import type { ActionId } from "#client/input/actions.ts";
-import { domKeyRead } from "#client/input/keys.ts";
+import { domKeyRead, type KeyRead } from "#client/input/keys.ts";
 import { modeOf, type Capture, type Mode, type ModeInputs } from "#client/input/modes.ts";
 import type { Keymap } from "#client/input/policy.ts";
 import { bracketedPaste, LEGACY, terminalKey, type KeyModes } from "#client/terminal-keys.ts";
@@ -76,6 +76,31 @@ export function listenKeys(act: (action: ActionId) => void, inputs: () => Omit<M
     window.removeEventListener("keydown", down, true);
     window.removeEventListener("focus", readLayout);
   };
+}
+
+/** Whether keys can be set here: a browser takes them. */
+export const SETS_KEYS = true;
+
+/** The keys dialog's own keys: alone, without a modifier. */
+export type DialogKey = "escape" | "up" | "down" | "left" | "right" | "enter" | "backspace";
+
+const DIALOG_KEYS: Record<string, DialogKey> = { Escape: "escape", ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "enter", Backspace: "backspace" };
+
+/**
+ * The keys dialog (/cfg:keys) takes every keydown of the window while it is drawn: its own keys
+ * alone, else the key pressed, read as every key is — nothing reaches the page or the browser's own
+ * keys that a page may take.
+ */
+export function listenDialogKeys(onKey: (key: { own: DialogKey } | { read: KeyRead }) => void): () => void {
+  const down = (event: KeyboardEvent): void => {
+    const own = !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey ? DIALOG_KEYS[event.key] : undefined;
+    seen(event);
+    event.preventDefault();
+    event.stopPropagation();
+    onKey(own !== undefined ? { own } : { read: domKeyRead(event, MAC, layout) });
+  };
+  window.addEventListener("keydown", down, true);
+  return () => window.removeEventListener("keydown", down, true);
 }
 
 /**

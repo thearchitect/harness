@@ -62,12 +62,19 @@ export class ClientSettings {
 
   /** Sets one key (undefined removes it) on the file as it is now. */
   async set(key: string, value: unknown): Promise<void> {
+    await this.setMany({ [key]: value });
+  }
+
+  /** Sets several keys at once (undefined removes one), one write of the file as it is now. */
+  async setMany(entries: Record<string, unknown>): Promise<void> {
     this.values = await updateClientFile(this.store, "settings", (current) => {
-      const changed = { ...current, [key]: value };
-      if (value === undefined) {
-        delete changed[key];
-      } else {
-        // set above
+      const changed = { ...current };
+      for (const [key, value] of Object.entries(entries)) {
+        if (value === undefined) {
+          delete changed[key];
+        } else {
+          changed[key] = value;
+        }
       }
       return changed;
     });

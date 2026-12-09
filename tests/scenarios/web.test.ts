@@ -174,6 +174,41 @@ export const scenario = defineScenario({
       },
     },
     {
+      name: "/cfg:keys: a key pressed on a row is set at once and kept in this client's store; the action answers to it; a × removes it",
+      async run({ stand, clients: { web } }) {
+        const kept = (): Record<string, unknown> => {
+          const dir = layoutOf(stand.dataDir).clients;
+          const files = existsSync(dir) ? readdirSync(dir).map((client) => join(dir, client, "settings.json")).filter((file) => existsSync(file)) : [];
+          return files.length === 1 ? (JSON.parse(readFileSync(files[0] ?? "", "utf8")) as Record<string, unknown>) : {};
+        };
+        const field = web.page.getByRole("textbox", { name: "Message" });
+        await field.fill("/cfg:keys");
+        await web.submit();
+        await web.waitForScreen((screen) => screen.input === "keys");
+        // on New session's slot: Alt+T (the browser keeps Ctrl+T), taken with Ctrl too
+        await web.key("alt+t");
+        await web.page.getByText("Ctrl+T: New session").waitFor();
+        await until(() => JSON.stringify(kept()["keys.tabs.new"]) === '["t"]', "the key kept in this client's store");
+        await web.page.keyboard.press("Escape");
+        await web.waitForScreen((screen) => screen.input === "editor");
+
+        // the key acts: a new session's folder
+        await web.key("alt+t");
+        await web.page.getByRole("list", { name: "new session folder" }).waitFor();
+        await web.page.keyboard.press("Escape");
+        await web.waitForScreen((screen) => screen.input === "editor");
+
+        // a × removes it
+        await field.fill("/cfg:keys");
+        await web.submit();
+        await web.page.getByRole("button", { name: "remove Ctrl+T" }).click();
+        await web.page.getByText("Ctrl+T removed from New session").waitFor();
+        await until(() => kept()["keys.tabs.new"] === undefined, "the key gone from the store");
+        await web.page.keyboard.press("Escape");
+        await web.waitForScreen((screen) => screen.input === "editor");
+      },
+    },
+    {
       name: "@ completes the session's files in a block above the field; a directory stays open",
       async run({ stand, clients: { web } }) {
         mkdirSync(join(stand.project, "notes"), { recursive: true });

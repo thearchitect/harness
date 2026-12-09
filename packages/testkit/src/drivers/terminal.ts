@@ -7,7 +7,7 @@ import xterm from "@xterm/headless";
 
 type ProgramStatus = Parameters<TuiTerminal["setProgramStatus"]>[0];
 
-export type Cell = { chars: string; width: number; fg: string | undefined; bg: string | undefined; bold: boolean; italic: boolean; dim: boolean; underline: boolean; inverse: boolean };
+export type Cell = { chars: string; width: number; fg: string | undefined; bg: string | undefined; bold: boolean; italic: boolean; dim: boolean; underline: boolean; strikethrough: boolean; inverse: boolean };
 
 /** The 16 ANSI colors as xterm.js draws them by default. */
 const ANSI16 = ["#000000", "#cd3131", "#0dbc79", "#e5e510", "#2472c8", "#bc3fbc", "#11a8cd", "#e5e5e5", "#666666", "#f14c4c", "#23d18b", "#f5f543", "#3b8eea", "#d670d6", "#29b8db", "#ffffff"];
@@ -152,7 +152,7 @@ export function screenCells(term: InstanceType<typeof xterm.Terminal>): Cell[][]
     return Array.from({ length: term.cols }, (_, column) => {
       const cell = line?.getCell(column);
       if (cell === undefined) {
-        return { chars: " ", width: 1, fg: undefined, bg: undefined, bold: false, italic: false, dim: false, underline: false, inverse: false };
+        return { chars: " ", width: 1, fg: undefined, bg: undefined, bold: false, italic: false, dim: false, underline: false, strikethrough: false, inverse: false };
       } else {
         const fg = cell.isFgRGB() ? rgb(cell.getFgColor()) : cell.isFgPalette() ? palette(cell.getFgColor()) : undefined;
         const bg = cell.isBgRGB() ? rgb(cell.getBgColor()) : cell.isBgPalette() ? palette(cell.getBgColor()) : undefined;
@@ -165,6 +165,7 @@ export function screenCells(term: InstanceType<typeof xterm.Terminal>): Cell[][]
           italic: cell.isItalic() !== 0,
           dim: cell.isDim() !== 0,
           underline: cell.isUnderline() !== 0,
+          strikethrough: cell.isStrikethrough() !== 0,
           inverse: cell.isInverse() !== 0,
         };
       }

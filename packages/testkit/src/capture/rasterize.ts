@@ -24,7 +24,7 @@ function style(cell: Cell, colors: TerminalColors): string {
     cell.bold ? "font-weight:bold" : "",
     cell.italic ? "font-style:italic" : "",
     cell.dim ? "opacity:.6" : "",
-    cell.underline ? "text-decoration:underline" : "",
+    cell.underline || cell.strikethrough ? `text-decoration:${[cell.underline ? "underline" : "", cell.strikethrough ? "line-through" : ""].filter((line) => line !== "").join(" ")}` : "",
   ]
     .filter((part) => part !== "")
     .join(";");

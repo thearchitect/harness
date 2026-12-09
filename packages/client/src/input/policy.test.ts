@@ -58,18 +58,45 @@ test("captors keep every key; the terminal leaves by its own key; the prompt edi
   }
 });
 
-test("a client's override moves an action to another key, with Ctrl and Alt; a bad one is left out and said", () => {
-  const keymap = new Keymap({ "keys.tabs.new": "t", "keys.nothing.here": "x", "keys.tabs.open": "z", "keys.model.select": "d", "keys.tools.expand": "ctrl+e" });
+test("a client's own keys: each with Ctrl and Alt beside the default; one that is another's default strikes it", () => {
+  const keymap = new Keymap({ "keys.tabs.new": ["t", "shift+k"], "keys.transcript.search": ["n"] });
   assert.deepEqual(keymap.route(CHAT, "ctrl+t"), { kind: "action", action: "tabs.new" });
   assert.deepEqual(keymap.route(CHAT, "alt+t"), { kind: "action", action: "tabs.new" });
-  assert.deepEqual(keymap.route(CHAT, "ctrl+n"), { kind: "owner" }, "its old key is free");
-  assert.equal(keymap.hint("tabs.new"), "Ctrl+T");
+  assert.deepEqual(keymap.route(CHAT, "ctrl+shift+k"), { kind: "action", action: "tabs.new" });
+  assert.deepEqual(keymap.route(CHAT, "ctrl+n"), { kind: "action", action: "transcript.search" }, "its default taken");
+  assert.deepEqual(keymap.route(CHAT, "ctrl+f"), { kind: "action", action: "transcript.search" }, "the taker keeps its default");
+  assert.equal(keymap.defaultTakenBy("tabs.new"), "transcript.search");
+  assert.deepEqual(keymap.liveKeys("tabs.new"), ["t", "shift+k"]);
+  assert.equal(keymap.hint("tabs.new"), "Ctrl+T", "its first live key");
   assert.equal(keymap.hint("items.prev"), "Ctrl+Shift+↑", "a default key with Shift");
-  assert.equal(keymap.keyOf("tabs.open"), "o", "Ctrl/Alt+Z is undo's");
-  assert.equal(keymap.keyOf("model.select"), "l", "D is closing a tab's");
-  assert.equal(keymap.keyOf("tools.expand"), "e", "a key without modifiers");
-  assert.equal(keymap.problems.length, 4, keymap.problems.join("\n"));
-  assert.ok(keymap.problems.some((line) => line.startsWith("keys.nothing.here: no such action")));
+  assert.equal(new Keymap({ "keys.transcript.search": ["n"] }).hint("tabs.new"), "—", "no key left");
+  assert.deepEqual(keymap.problems, []);
+});
+
+test("own keys the policy does not take are left out and said", () => {
+  const keymap = new Keymap({
+    "keys.nothing.here": ["x"],
+    "keys.tabs.open": ["z", "enter", "m", "space", "ctrl+e", "o", "y"],
+    "keys.tabs.close": ["y"],
+    "keys.tools.expand": "x",
+  });
+  assert.deepEqual(keymap.ownKeys("tabs.open"), ["y"]);
+  assert.deepEqual(keymap.ownKeys("tabs.close"), [], "Y is the first action's");
+  assert.deepEqual(keymap.ownKeys("tools.expand"), []);
+  const said = keymap.problems.join("\n");
+  for (const expected of [
+    "keys.nothing.here: no such action",
+    "keys.tabs.open: Ctrl+Z edits the message",
+    "keys.tabs.open: Ctrl+Enter is the chat's: Send",
+    "keys.tabs.open: Ctrl+M is Enter in a terminal without the kitty protocol",
+    "keys.tabs.open: Ctrl+Space is the model list's",
+    'keys.tabs.open: a key is written without Ctrl and Alt ("k", "shift+k"), got "ctrl+e"',
+    "keys.tabs.open: Ctrl+O is its default already",
+    "keys.tabs.close: Ctrl+Y is tabs.open's",
+    "keys.tools.expand: a list of keys is expected",
+  ]) {
+    assert.ok(said.includes(expected), `${expected} in\n${said}`);
+  }
 });
 
 test("global keys meet neither editing nor the chat's own keys", () => {

@@ -11,15 +11,22 @@ import { editingKeys } from "#client/input/editing.ts";
 import { keymapOf, type Keymap, type KeyRow } from "#client/input/policy.ts";
 import { keyLabel } from "#client/input/actions.ts";
 import { layoutOf } from "#protocol/layout.ts";
+import { decode } from "#protocol/documents/document.ts";
+import { CLIENT_SETTINGS } from "#protocol/documents/kinds.ts";
 import { readKey } from "#tui/key-read.ts";
 
-/** The client's keymap: its overrides (`keys.<action>`) applied, as the window takes them. */
+/** The client's keymap: its own keys (`keys.<action>`) with the defaults, as the window takes them. */
 function clientKeymap(home: string): Keymap {
   const path = layoutOf(home).clientSettings;
   let values: Record<string, unknown> = {};
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
-    values = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
+    // read through its declaration: an earlier format as this one
+    const decoded = decode(CLIENT_SETTINGS, JSON.parse(readFileSync(path, "utf8")) as unknown);
+    if (decoded.ok) {
+      values = decoded.value;
+    } else {
+      throw new Error(decoded.detail);
+    }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       // no settings kept: the keys as they come

@@ -135,12 +135,19 @@ export const ROUTER_CONFIG = defineDocument({
   initial: () => ({ listen: "", proxy: false, routes: {} }),
 });
 
-/** A client's interface settings (`settings` of its store): flat dotted keys ("ui.theme"). */
+/**
+ * A client's interface settings (`settings` of its store): flat dotted keys ("ui.theme"). Format 2:
+ * an action's own keys (`keys.<action>`) are a list, kept beside its default; format 1 held one key
+ * in the default's place, which becomes the list's one.
+ */
 export const CLIENT_SETTINGS = defineDocument({
   kind: "client-settings",
-  version: 1,
+  version: 2,
   schema: Type.Record(Str(), Unknown()),
-  migrations: { 1: ADOPT },
+  migrations: {
+    1: ADOPT,
+    2: (previous) => Object.fromEntries(Object.entries(previous).map(([key, value]) => [key, key.startsWith("keys.") && typeof value === "string" ? [value] : value])),
+  },
   initial: () => ({}),
 });
 

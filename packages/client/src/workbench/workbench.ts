@@ -21,6 +21,7 @@ import { keymapOf, type Keymap } from "../input/policy.ts";
 import type { AgentModel, TranscriptItem } from "../model/agent-model.ts";
 import { agentKey, hubUnavailable, type ClientModel, type HubAgent, type HubApi } from "../model/client-model.ts";
 import { HubDialog } from "./hub-dialog.ts";
+import { KeysDialog } from "./keys-dialog.ts";
 import type { TerminalModel } from "../model/terminal-model.ts";
 import { Prefetch, PREFETCH_RECHECK_MS, prefetchMode, type PrefetchTarget } from "../model/prefetch.ts";
 import { watchStalls } from "#protocol/stall-watch.ts";
@@ -199,6 +200,8 @@ export type EditorZone =
   | { kind: "picker"; picker: Picker }
   /** The /hub dialog: a hub's network access and devices, adding a device. */
   | { kind: "hub"; dialog: HubDialog }
+  /** /cfg:keys: the operator's own keys of the actions. */
+  | { kind: "keys"; dialog: KeysDialog }
   /** The keys of what the main zone shows in place of the editor (choosing a folder). */
   | { kind: "hint"; hints: KeyHint[] }
   /** An extension's component drawn in the agent (terminal clients only; others say they cannot show it). */
@@ -248,7 +251,7 @@ export type Zones = {
 };
 
 /** Where typed text goes now. */
-export type InputTarget = "editor" | "dialog" | "picker" | "component" | "search" | "task" | "subagent" | "newSession";
+export type InputTarget = "editor" | "dialog" | "picker" | "component" | "keys" | "search" | "task" | "subagent" | "newSession";
 
 
 export type Screen = {
@@ -407,7 +410,8 @@ export const CLIENT_COMMANDS: { name: string; description: string }[] = [
   { name: "logout", description: "Remove a provider's login on this session's hub" },
   { name: "hub", description: "The hub's network access and devices; add a device (a link and its QR code)" },
   { name: "tree", description: "Move to another point of the session's tree" },
-  { name: "settings", description: "Theme, message queues" },
+  { name: "settings", description: "Theme, message queues, keys" },
+  { name: "cfg:keys", description: "Your keys for the actions: press one on a row to set it" },
   { name: "bash", description: "Run a command yourself; the model sees it and its output" },
   { name: "bash-quiet", description: "Run a command yourself, kept out of the model's context" },
   { name: "export", description: "The session as an HTML page (optionally: where to write it)" },
@@ -515,6 +519,8 @@ export class Workbench {
   picker: Picker | undefined;
   /** The /hub dialog, in the editor's place. */
   hubDialog: HubDialog | undefined;
+  /** /cfg:keys, in the editor's place. */
+  keysDialog: KeysDialog | undefined;
   overlays: OverlayKind[] = [];
   /**
    * The open search: its tab, query, the block of its current match (undefined: none yet), where
@@ -920,8 +926,11 @@ export class Workbench {
       // no dialog, or it shows the latest already
     }
     const searching = this.searchOf(tab, agent);
+    const keys = this.keysDialog;
     const editorZone: EditorZone =
-      dialog !== undefined
+      keys !== undefined
+        ? { kind: "keys", dialog: keys }
+        : dialog !== undefined
         ? { kind: "hub", dialog }
         : searching !== undefined
         ? { kind: "search", search: searching.zone }
@@ -968,6 +977,8 @@ export class Workbench {
           ? "picker"
           : editorZone.kind === "hint"
             ? "newSession"
+            : editorZone.kind === "keys"
+            ? "keys"
             : componentOverlay !== undefined || editorZone.kind === "component"
             ? "component"
             : editorZone.kind === "interaction" || editorZone.kind === "hub"
@@ -1078,6 +1089,9 @@ export class Workbench {
         return true;
       case "/settings":
         await this.settingsPicker();
+        return true;
+      case "/cfg:keys":
+        this.openKeysDialog();
         return true;
       case "/export":
         await this.exportSession(rest === "" ? undefined : rest);
@@ -1190,6 +1204,7 @@ export class Workbench {
     const own = this.uiSettings();
     const items: PickerItem[] = [
       { value: "theme", label: `theme: ${theme}`, description: "this client" },
+      { value: "keys", label: "keys…", description: "this client's keys for the actions (/cfg:keys)" },
       ...own.map((setting) => ({ value: `ui:${setting.value}`, label: setting.label, ...(setting.description !== undefined ? { description: setting.description } : {}) })),
       ...(state !== undefined
         ? [
@@ -1203,7 +1218,9 @@ export class Workbench {
       title: "Settings",
       items,
       choose: async (value) => {
-        if (value === "theme") {
+        if (value === "keys") {
+          this.openKeysDialog();
+        } else if (value === "theme") {
           this.openPicker({
             id: "theme",
             title: "Theme",
@@ -1666,6 +1683,9 @@ export class Workbench {
     } else if (this.hubDialog !== undefined) {
       this.hubDialog.close();
       return true;
+    } else if (this.keysDialog !== undefined) {
+      this.keysDialog.close();
+      return true;
     } else {
       return false;
     }
@@ -1908,6 +1928,21 @@ export class Workbench {
       });
       this.client.changed();
     }
+  }
+
+  /** /cfg:keys in the editor's place: the actions' keys, the client's own set by a press. */
+  openKeysDialog(): void {
+    this.picker = undefined;
+    this.keysDialog = new KeysDialog({
+      keymap: () => this.keymap(),
+      save: (entries) => this.client.ui.setMany(entries),
+      changed: () => this.client.changed(),
+      close: () => {
+        this.keysDialog = undefined;
+        this.client.changed();
+      },
+    });
+    this.client.changed();
   }
 
   /** A read-only list in the editor's place (a report, the hub's log). */

@@ -150,6 +150,46 @@ export const scenario = defineScenario({
       },
     },
     {
+      name: "/cfg:keys: a key pressed on a row is set at once, the action answers to it with Ctrl and Alt; taking a default strikes it; Backspace gives it back",
+      async run({ clients: { tui } }) {
+        await tui.type("/cfg:keys");
+        await tui.submit();
+        await tui.waitForText((screen) => screen.includes("Open a session of this hub") && screen.includes("press a key"));
+        assert.equal(tui.screen().input, "keys");
+        // on New session's slot: Ctrl+T, set at once
+        await tui.press("\x14");
+        await tui.waitForText((screen) => screen.includes("Ctrl+T: New session"));
+        assert.deepEqual(tui.client.ui.get("keys.tabs.new"), ["t"]);
+        // on Open a session's: Ctrl+N, New session's default, which is struck
+        await tui.press("\x1b[B");
+        await tui.press("\x0e");
+        await tui.waitForText((screen) => screen.includes("Ctrl+N: no longer New session's, now Open a session of this hub's"));
+        assert.deepEqual(tui.client.ui.get("keys.tabs.open"), ["n"]);
+        await tui.press("\x1b");
+        await tui.waitForText(() => tui.screen().input === "editor");
+
+        // the key acts, with Alt as with Ctrl: a new session's folder
+        await tui.press("\x1bt");
+        await tui.waitForText((screen) => screen.includes("folder ⇒"));
+        await tui.press("\x1b");
+        await tui.waitForText(() => tui.screen().input === "editor");
+
+        // Backspace on each own key: the defaults are the actions' again
+        tui.workbench.openKeysDialog();
+        await tui.waitForText((screen) => screen.includes("press a key"));
+        await tui.press("\x1b[D");
+        await tui.press("\x7f");
+        await tui.waitForText((screen) => screen.includes("Ctrl+T removed from New session"));
+        await tui.press("\x1b[B");
+        await tui.press("\x1b[D");
+        await tui.press("\x7f");
+        await tui.waitForText((screen) => screen.includes("Ctrl+N removed from Open a session of this hub"));
+        assert.deepEqual([tui.client.ui.get("keys.tabs.new"), tui.client.ui.get("keys.tabs.open")], [undefined, undefined]);
+        await tui.press("\x1b");
+        await tui.waitForText(() => tui.screen().input === "editor");
+      },
+    },
+    {
       name: "/export writes the session as an HTML page on its hub",
       async run({ clients: { tui } }) {
         await tui.type("/export");

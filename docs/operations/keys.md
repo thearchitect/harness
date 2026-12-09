@@ -102,10 +102,31 @@ Without Home, End, PgUp and PgDn keys: Fn with the arrows. ⌘↑ and ⌘↓ go 
 beginning and end (in a browser always; in a terminal when it sends them as Ctrl+Home/End). A
 terminal's ⌘V pastes text only; a picture from the clipboard is Ctrl+V.
 
-## Another key for an action
+## Your own keys: /cfg:keys
 
-A client's settings may give a global action another key (`keys.<action>`,
-[settings.md](settings.md#interface-settings)), still taken with Ctrl and with Alt.
+`/cfg:keys` (or `keys…` in `/settings`) lists the global actions in the field's place, each with
+its keys as chips: its default first, then the client's own keys for it, then an empty slot.
+
+| Key | What it does |
+|---|---|
+| ↑ ↓ | Another action (its slot) |
+| ← → | Another key of the action |
+| a key with Ctrl or Alt | Set at once: on the slot it is added (a new slot follows), on an own key it replaces it, on the default it is added |
+| Enter | The slot: another key |
+| Backspace | The own key selected goes |
+| Esc | Close |
+
+Those keys alone are the dialog's; any other key is set. A key is set with Ctrl or Alt and the action
+takes it with both (Ctrl+K and Alt+K alike); Shift is kept (Ctrl+Shift+K). It is read as every key
+is ([In any layout](#in-any-layout)): in a Russian layout Ctrl with the key that types к is Ctrl+K.
+
+A default stays: it is struck while another action's own key has it, and is the action's again
+once that key goes there. A key another action has as its own moves here. Not set: a key without
+Ctrl or Alt, Ctrl and Alt together, editing's and the chat's keys, Ctrl+Space (the model list's),
+Ctrl+I, J, M and [ (Tab, a new line, Enter and Esc in a terminal without the kitty protocol). The
+keys are this client's (`keys.<action>`, [settings.md](settings.md#interface-settings)): every window
+of it takes them at once. The app on a phone shows them and removes them by touch; a key is set from
+a keyboard (the TUI or a browser).
 
 ## What harness receives: `harness keys`
 

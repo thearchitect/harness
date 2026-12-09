@@ -1,7 +1,7 @@
 // The product's screens, compared with their reviewed baselines (tests/fixtures/screens/) and
 // checked against the rules of layout (capture/screens.ts): the bundle's real TUI and the web app
 // its hub serves, the same screens in both — a session with an answer and a tool, choosing a new
-// session's folder, the model list, the panel, the session's terminal — at three terminal sizes and
+// session's folder, the model list, the panel, the session's terminal, the actions' keys — at three terminal sizes and
 // three windows (phone, tablet, desktop), in the dark and the light theme; the TUI by its cell grid,
 // a page by its accessibility snapshot, text styles and regions. The sheet of the run
 // (.test-reports/<run>/screens/<theme>/index.html) is for looking at; HARNESS_UPDATE_SCREENS=1
@@ -57,6 +57,8 @@ type State = {
   /** What makes the session's state once, before both clients show it (typed in the TUI). */
   setup?: (tui: ProductTui, home: StandHome) => Promise<void>;
   action?: GlobalActionId;
+  /** A client command that brings the state, sent from the message field. */
+  command?: string;
   shows: string;
   /** What fills in after `shows` appears, waited for in each client before its screens are taken. */
   ready?: { tui: (cells: Cell[][]) => boolean; web: (page: Page) => Promise<unknown> };
@@ -86,6 +88,8 @@ const STATES: State[] = [
   { name: "search", action: "transcript.search", shows: "search", then: { type: "line", shows: "2 of 2", web: "Search the session" }, leave: "escape" },
   // the help: the keys first, then harness's documents
   { name: "help", action: "help.open", shows: "Keys, commands and what this session loaded", leave: "escape" },
+  // the actions' keys: an own key, a default another action's own key took (the clients' settings)
+  { name: "keys", command: "/cfg:keys", shows: "press a key", leave: "escape" },
   // a subagent (on Claude Code) in the foreground: its transcript in the session's, marked on the left
   {
     name: "foreground",
@@ -217,7 +221,8 @@ describe("the product's screens", { skip }, () => {
       // the theme is each client's own: this machine's TUI's, and the browser's at the hub that serves it
       {
         const layout = layoutOf(home.dataDir);
-        const settings = `${JSON.stringify({ "ui.theme": theme })}\n`;
+        // own keys of the actions: Ctrl+Y opens a session too, Ctrl+U expands tool output (the queue's default struck)
+        const settings = `${JSON.stringify({ "ui.theme": theme, "keys.tabs.open": ["y"], "keys.tools.expand": ["u"] })}\n`;
         mkdirSync(layout.client, { recursive: true });
         writeFileSync(layout.clientSettings, settings);
         mkdirSync(join(layout.clients, "browser"), { recursive: true });
@@ -240,6 +245,9 @@ describe("the product's screens", { skip }, () => {
         // the TUI: there, at each size
         if (state.action !== undefined) {
           await tui.act(state.action);
+        } else if (state.command !== undefined) {
+          await tui.type(state.command);
+          await tui.submit();
         } else {
           // the session itself
         }
@@ -280,6 +288,9 @@ describe("the product's screens", { skip }, () => {
         // the web: the same, at each window (a browser tab keeps Ctrl+letter: Alt alike)
         if (state.action !== undefined) {
           await web.key(`alt+${GLOBAL_ACTIONS[state.action].key}`);
+        } else if (state.command !== undefined) {
+          await web.page.getByRole("textbox", { name: "Message" }).fill(state.command);
+          await web.submit();
         } else {
           // the session itself
         }
