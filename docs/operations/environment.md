@@ -10,7 +10,8 @@ with `harness keys --check`.
 - **Keys** ([keys.md](keys.md)): every global key with Ctrl and with Alt (Option on a Mac); the
   chat's Ctrl+Enter, Ctrl+Home/End, Shift+Tab; Ctrl+Shift+↑/↓; editing with Ctrl/Alt+←/→ and
   Ctrl/Alt+Backspace. A key is the character it types, or its place where that character names no
-  key: Ctrl+N in a Russian layout is Ctrl with the key that types т ([keys.md](keys.md#in-any-layout)).
+  key: in a Russian layout Ctrl+N is Ctrl with the key of N on a US keyboard
+  ([keys.md](keys.md#in-any-layout)).
 - **The kitty keyboard protocol**: harness asks for it; it tells Ctrl+Enter from Enter,
   Ctrl+Backspace from Ctrl+H, Ctrl+Shift+arrows, and reports keys whatever the layout. Without it those
   keys are lost (keys.md says which way is left).

@@ -63,7 +63,8 @@ The message field and every single-line field.
 A key is the character it types: in Dvorak, Ctrl+N is the key that types N. Where that character
 cannot name a key, the key is the one at its place on the keyboard (the PC-101 layout's key there):
 
-- another script's letter: Ctrl+N in a Russian layout is Ctrl with the key that types т;
+- another script's letter: in a Russian layout Ctrl+N is Ctrl with the key that types a Cyrillic
+  letter there, the key of N on a US keyboard;
 - a character composed by a modifier: a Mac's Option+N (a dead ˜) is Alt+N;
 - a non-US layout's punctuation at another punctuation's place: Russian – PC's key that types `.`
   is Ctrl+/ there, German's `-` too (its `/`, Shift+7, is Ctrl+/ as well).
@@ -124,7 +125,7 @@ marked `not in this session`, until its last key goes.
 
 Those keys alone are the dialog's; any other key is set. A key is set with Ctrl or Alt and the action
 takes it with both (Ctrl+K and Alt+K alike); Shift is kept (Ctrl+Shift+K). It is read as every key
-is ([In any layout](#in-any-layout)): in a Russian layout Ctrl with the key that types к is Ctrl+K.
+is ([In any layout](#in-any-layout)): in a Russian layout Ctrl with the key of K on a US keyboard is Ctrl+K.
 
 A default stays: it is struck while another action's own key has it, and is the action's again
 once that key goes there. A key another action has as its own moves here. Not set: a key without
