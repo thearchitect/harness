@@ -4,17 +4,28 @@
 // keymap's `route`, and do what it says.
 //
 // A keymap is the client's: the global actions' default keys (actions.ts) and the operator's own
-// (`keys.<action id>` in the client's settings: a list of keys, each taken with Ctrl and with Alt;
-// /cfg:keys sets them). An own key that is another action's default takes it: that default is
-// struck. One the policy refuses (refusal), one another action has already, one naming no action, is
-// left out and said in `problems`.
+// for actions and for commands (`keys.<action id>`, `keys./<command>` in the client's settings: a
+// list of keys, each taken with Ctrl and with Alt; /cfg:keys sets them). An own key that is an
+// action's default takes it: that default is struck. One the policy refuses (refusal), one another
+// action or command has already, one naming no action, is left out and said in `problems`. Whether a
+// command is there is the session's: the keymap routes its key, the workbench runs it or says why not.
 
 import { CHAT_ACTIONS, EDITING_HELP, GLOBAL_ACTIONS, globalKeys, hintOf, keyLabel, LIST_KEYS, type ActionId, type GlobalActionId, type KeyGroup } from "./actions.ts";
 import { editingKeys } from "./editing.ts";
 import type { KeyRead } from "./keys.ts";
 import type { Mode } from "./modes.ts";
 
-export type Route = { kind: "action"; action: ActionId } | { kind: "owner" };
+export type Route = { kind: "action"; action: ActionId } | { kind: "command"; name: string } | { kind: "owner" };
+
+/** What an own key is for: a global action, or a command (`/name`, run without arguments). */
+export type KeyTarget = GlobalActionId | `/${string}`;
+
+/** A target as the operator reads it: an action's description, a command's `/name`. */
+export function targetLabel(target: KeyTarget): string {
+  return target.startsWith("/") ? target : GLOBAL_ACTIONS[target as GlobalActionId].description;
+}
+
+const isCommand = (target: string): target is `/${string}` => target.startsWith("/");
 
 const CHAT_KEYS: ReadonlyMap<string, ActionId> = new Map(Object.entries(CHAT_ACTIONS).flatMap(([action, spec]) => spec.keys.map((key) => [key, action as ActionId] as const)));
 
@@ -61,52 +72,59 @@ export function refusal(key: string): string | undefined {
 export class Keymap {
   /** Own keys left out, and why. */
   readonly problems: string[] = [];
-  /** Each action's own keys, in their order. */
-  private readonly own = new Map<GlobalActionId, string[]>();
-  /** The action that took a default, by the action whose default it was. */
-  private readonly taken = new Map<GlobalActionId, GlobalActionId>();
+  /** Each target's own keys, in their order: the actions', then the commands' that have any. */
+  private readonly own = new Map<KeyTarget, string[]>();
+  /** The target whose own key took a default, by the action whose default it was. */
+  private readonly taken = new Map<GlobalActionId, KeyTarget>();
+  /** Each own key's target. */
+  private readonly owners = new Map<string, KeyTarget>();
   private readonly global = new Map<string, ActionId>();
+  /** The commands' keys (with Ctrl and with Alt) by the command they run. */
+  private readonly commandKeys = new Map<string, string>();
 
   constructor(settings: Record<string, unknown> = {}) {
     const actions = Object.keys(GLOBAL_ACTIONS) as GlobalActionId[];
+    const commands: KeyTarget[] = [];
     for (const setting of Object.keys(settings).filter((name) => name.startsWith(KEY_SETTING))) {
-      if (!(actions as string[]).includes(setting.slice(KEY_SETTING.length))) {
-        this.problems.push(`${setting}: no such action (${actions.join(", ")})`);
+      const target = setting.slice(KEY_SETTING.length);
+      if (isCommand(target) && target.length > 1) {
+        commands.push(target);
+      } else if (!(actions as string[]).includes(target)) {
+        this.problems.push(`${setting}: no such action (${actions.join(", ")}), nor a command (/name)`);
       } else {
         // read below, in the actions' order
       }
     }
-    // an own key is the first action's that has it, in the actions' order
-    const owners = new Map<string, GlobalActionId>();
-    for (const action of actions) {
-      const setting = `${KEY_SETTING}${action}`;
+    // an own key is the first target's that has it: the actions in their order, then the commands
+    for (const target of [...actions, ...commands]) {
+      const setting = `${KEY_SETTING}${target}`;
       const value = settings[setting];
       if (value === undefined) {
-        this.own.set(action, []);
+        this.own.set(target, []);
       } else if (!Array.isArray(value) || value.some((key) => typeof key !== "string")) {
-        this.own.set(action, []);
+        this.own.set(target, []);
         this.problems.push(`${setting}: a list of keys is expected (each taken with Ctrl and with Alt), got ${JSON.stringify(value)}`);
       } else {
         const keys: string[] = [];
         for (const key of value as string[]) {
           const refused = refusal(key);
-          const other = owners.get(key);
+          const other = this.owners.get(key);
           if (refused !== undefined) {
             this.problems.push(`${setting}: ${refused}`);
-          } else if (key === GLOBAL_ACTIONS[action].key) {
+          } else if (!isCommand(target) && key === GLOBAL_ACTIONS[target].key) {
             this.problems.push(`${setting}: ${hintOf(key)} is its default already`);
           } else if (other !== undefined) {
             this.problems.push(`${setting}: ${hintOf(key)} is ${other}'s`);
           } else {
-            owners.set(key, action);
+            this.owners.set(key, target);
             keys.push(key);
           }
         }
-        this.own.set(action, keys);
+        this.own.set(target, keys);
       }
     }
     for (const action of actions) {
-      const taker = owners.get(GLOBAL_ACTIONS[action].key);
+      const taker = this.owners.get(GLOBAL_ACTIONS[action].key);
       if (taker !== undefined) {
         this.taken.set(action, taker);
       } else {
@@ -118,21 +136,37 @@ export class Keymap {
         this.global.set(name, action);
       }
     }
+    for (const command of commands) {
+      for (const name of this.ownKeys(command).flatMap(globalKeys)) {
+        this.commandKeys.set(name, command.slice(1));
+      }
+    }
   }
 
-  /** An action's own keys (the client's), in their order. */
-  ownKeys(action: GlobalActionId): string[] {
-    return [...(this.own.get(action) ?? [])];
+  /** A target's own keys (the client's), in their order. */
+  ownKeys(target: KeyTarget): string[] {
+    return [...(this.own.get(target) ?? [])];
   }
 
-  /** The action whose own key took this action's default; undefined while the default is its own. */
-  defaultTakenBy(action: GlobalActionId): GlobalActionId | undefined {
+  /** The commands that have own keys, as targets (`/name`). */
+  commandTargets(): KeyTarget[] {
+    return [...this.own.keys()].filter((target) => isCommand(target) && (this.own.get(target)?.length ?? 0) > 0);
+  }
+
+  /** The target whose own key this is; undefined: nobody's own. */
+  ownerOf(key: string): KeyTarget | undefined {
+    return this.owners.get(key);
+  }
+
+  /** The target whose own key took this action's default; undefined while the default is its own. */
+  defaultTakenBy(action: GlobalActionId): KeyTarget | undefined {
     return this.taken.get(action);
   }
 
-  /** The keys an action answers to (each with Ctrl and with Alt): its default unless taken, then its own. */
-  liveKeys(action: GlobalActionId): string[] {
-    return [...(this.taken.has(action) ? [] : [GLOBAL_ACTIONS[action].key]), ...this.ownKeys(action)];
+  /** The keys a target answers to (each with Ctrl and with Alt): an action's default unless taken, then its own. */
+  liveKeys(target: KeyTarget): string[] {
+    const ownDefault = !isCommand(target) && !this.taken.has(target) ? [GLOBAL_ACTIONS[target].key] : [];
+    return [...ownDefault, ...this.ownKeys(target)];
   }
 
   /** How a global action's first key reads in hints: `Ctrl+N` (Alt works alike); `—` for none. */
@@ -141,14 +175,14 @@ export class Keymap {
     return first !== undefined ? hintOf(first) : "—";
   }
 
-  /** Every key the policy may route to an action (the TUI matches a key's bytes against these). */
+  /** Every key the policy may route (the TUI matches a key's bytes against these). */
   routedKeys(): string[] {
-    return [...this.global.keys(), ...CHAT_KEYS.keys()];
+    return [...this.global.keys(), ...this.commandKeys.keys(), ...CHAT_KEYS.keys()];
   }
 
-  /** Whether the policy may route a key: a global action's or the chat's. */
+  /** Whether the policy may route a key: a global action's, a command's or the chat's. */
   routes(key: string | undefined): boolean {
-    return key !== undefined && (this.global.has(key) || CHAT_KEYS.has(key));
+    return key !== undefined && (this.global.has(key) || this.commandKeys.has(key) || CHAT_KEYS.has(key));
   }
 
   /**
@@ -172,6 +206,7 @@ export class Keymap {
 
   route(mode: Mode, key: string | undefined): Route {
     const global = key !== undefined ? this.global.get(key) : undefined;
+    const command = key !== undefined ? this.commandKeys.get(key) : undefined;
     const chat = key !== undefined ? CHAT_KEYS.get(key) : undefined;
     switch (mode.kind) {
       case "capture":
@@ -182,11 +217,11 @@ export class Keymap {
         if (mode.completing && key !== undefined && COMPLETION_KEYS.has(key)) {
           return { kind: "owner" }; // the open completion's: choose, page, put in, close
         } else {
-          return global !== undefined ? { kind: "action", action: global } : chat !== undefined ? { kind: "action", action: chat } : { kind: "owner" };
+          return global !== undefined ? { kind: "action", action: global } : command !== undefined ? { kind: "command", name: command } : chat !== undefined ? { kind: "action", action: chat } : { kind: "owner" };
         }
       case "dialog":
       case "panel":
-        return global !== undefined && !CHAT_ONLY.has(global) ? { kind: "action", action: global } : { kind: "owner" };
+        return global !== undefined && !CHAT_ONLY.has(global) ? { kind: "action", action: global } : command !== undefined ? { kind: "command", name: command } : { kind: "owner" };
       default:
         throw new Error(`unknown mode: ${JSON.stringify(mode satisfies never)}`);
     }
@@ -213,6 +248,10 @@ export class Keymap {
         // a key taken with Ctrl and with Alt reads as the Ctrl one
         const shown = spec.keys.filter((key) => !(key.startsWith("alt+") && (spec.keys as readonly string[]).includes(`ctrl+${key.slice("alt+".length)}`)));
         return { group: "chat", id: id as ActionId, keys: [...spec.keys], label: read(shown), description: spec.description };
+      }),
+      ...this.commandTargets().map((target): KeyRow => {
+        const own = this.ownKeys(target);
+        return { group: "commands", id: undefined, keys: own.flatMap(globalKeys), label: own.map(hintOf).join(" "), description: target };
       }),
       ...EDITING_HELP.map((row): KeyRow => ({ group: "editing", id: undefined, keys: row.keys, label: read(row.keys), description: row.description })),
       ...LIST_KEYS.map((row): KeyRow => ({ group: "lists", id: undefined, keys: row.keys, label: read(row.keys), description: row.description })),

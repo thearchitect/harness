@@ -1,30 +1,38 @@
-// /cfg:keys, the same model in every UI: the global actions, each with its keys as chips — its
-// default first (struck while another action's own key has it), its own keys (the client's
-// settings, policy.ts Keymap), an empty slot last. A key pressed on the selected chip is set at once:
-// on the slot it is added (a new slot follows), on an own key it replaces it, on the default it is
-// added (a default stays). The key is the one the chord reads as (keys.ts KeyRead), taken with Ctrl
-// and with Alt alike. ↑↓ choose an action (its slot), ←→ a chip, Enter the slot, Backspace removes an
+// /cfg:keys, the same model in every UI: the global actions, then the commands (the client's own and
+// the active session's: its extensions', prompts', skills'; a command with keys the session does not
+// have stays listed, marked), each with its keys as chips — an action's default first (struck while
+// another's own key has it), the own keys (the client's settings, policy.ts Keymap), an empty slot
+// last. A key pressed on the selected chip is set at once: on the slot it is added (a new slot
+// follows), on an own key it replaces it, on the default it is added (a default stays). The key is the
+// one the chord reads as (keys.ts KeyRead), taken with Ctrl and with Alt alike; a command's key runs
+// it without arguments. ↑↓ choose a row (its slot), ←→ a chip, Enter the slot, Backspace removes an
 // own key, Esc closes; those keys alone, without Ctrl or Alt, are the dialog's.
 
 import { GLOBAL_ACTIONS, hintOf, type GlobalActionId } from "#client/input/actions.ts";
 import type { KeyRead } from "#client/input/keys.ts";
-import { KEY_SETTING, refusal, type Keymap } from "#client/input/policy.ts";
+import { KEY_SETTING, refusal, targetLabel, type Keymap, type KeyTarget } from "#client/input/policy.ts";
 
-export type KeyChip = { kind: "default"; key: string; takenBy?: GlobalActionId } | { kind: "own"; key: string } | { kind: "slot" };
+export type KeyChip = { kind: "default"; key: string; takenBy?: KeyTarget } | { kind: "own"; key: string } | { kind: "slot" };
 
-export type KeysRow = { action: GlobalActionId; label: string; chips: KeyChip[] };
+/** A row: an action, or a command (`source`: whose it is; `present`: the session has it). */
+export type KeysRow = { kind: "action"; target: KeyTarget; label: string; chips: KeyChip[] } | { kind: "command"; target: KeyTarget; label: string; source: string; present: boolean; chips: KeyChip[] };
 
 export type KeysLine = { level: "info" | "warning"; text: string };
 
+/** A command as the dialog lists it. */
+export type KeysCommand = { name: string; source: string };
+
 export type KeysDialogDeps = {
   keymap(): Keymap;
+  /** The commands a key may run: the client's, the active session's. */
+  commands(): Promise<KeysCommand[]>;
   /** Writes settings, several at once (undefined removes one). */
   save(entries: Record<string, unknown>): Promise<void>;
   changed(): void;
   close(): void;
 };
 
-export const KEYS_HINT = "↑↓ action · ←→ key · press a key: set it · Enter another · Backspace remove · Esc close · Alt works as Ctrl";
+export const KEYS_HINT = "↑↓ row · ←→ key · press a key: set it · Enter another · Backspace remove · Esc close · Alt works as Ctrl";
 
 /** What a chord sets: a key without Ctrl and Alt (`k`, `shift+k`), why it does not, or nothing (a modifier alone). */
 export type Chord = { kind: "key"; key: string } | { kind: "refused"; why: string } | { kind: "none" };
@@ -52,43 +60,66 @@ export function chordOf(read: KeyRead): Chord {
   }
 }
 
-const describe = (action: GlobalActionId): string => GLOBAL_ACTIONS[action].description;
+const ACTIONS = Object.keys(GLOBAL_ACTIONS) as GlobalActionId[];
 
 export class KeysDialog {
   private readonly deps: KeysDialogDeps;
-  /** The selected action's row and chip. */
+  /** The selected row and chip. */
   row = 0;
   chip: number;
   /** What the last key did; undefined: the selected chip's own line. */
   message: KeysLine | undefined;
+  /** The commands listed; undefined while they are asked for. */
+  commands: KeysCommand[] | undefined;
+  /** Settles once the commands are listed (or their failure said). */
+  readonly loaded: Promise<void>;
 
   constructor(deps: KeysDialogDeps) {
     this.deps = deps;
     this.chip = this.slotOf(0);
+    this.loaded = deps
+      .commands()
+      .catch((error: unknown) => {
+        this.message = { level: "warning", text: `the session's commands: ${error instanceof Error ? error.message : String(error)}` };
+        return [];
+      })
+      .then((commands) => {
+        this.commands = commands;
+        this.deps.changed();
+      });
   }
 
   rows(): KeysRow[] {
     const keymap = this.deps.keymap();
-    return (Object.keys(GLOBAL_ACTIONS) as GlobalActionId[]).map((action) => {
+    const chipsOf = (target: KeyTarget, first: KeyChip[]): KeyChip[] => [...first, ...keymap.ownKeys(target).map((key): KeyChip => ({ kind: "own", key })), { kind: "slot" }];
+    const actions = ACTIONS.map((action): KeysRow => {
       const takenBy = keymap.defaultTakenBy(action);
-      const chips: KeyChip[] = [
-        { kind: "default", key: GLOBAL_ACTIONS[action].key, ...(takenBy !== undefined ? { takenBy } : {}) },
-        ...keymap.ownKeys(action).map((key): KeyChip => ({ kind: "own", key })),
-        { kind: "slot" },
-      ];
-      return { action, label: describe(action), chips };
+      return { kind: "action", target: action, label: targetLabel(action), chips: chipsOf(action, [{ kind: "default", key: GLOBAL_ACTIONS[action].key, ...(takenBy !== undefined ? { takenBy } : {}) }]) };
     });
+    const listed = this.commands ?? [];
+    const absent = keymap
+      .commandTargets()
+      .filter((target) => !listed.some((command) => `/${command.name}` === target))
+      .map((target): KeysCommand & { present: false } => ({ name: target.slice(1), source: "", present: false }));
+    const commands = [...listed.map((command) => ({ ...command, present: true })), ...absent].map((command): KeysRow => {
+      const target: KeyTarget = `/${command.name}`;
+      return { kind: "command", target, label: target, source: command.source, present: command.present, chips: chipsOf(target, []) };
+    });
+    return [...actions, ...commands];
   }
 
   /** The line under the rows: what the last key did, else what the selected chip is. */
   line(): KeysLine | undefined {
-    const chip = this.rows()[this.row]?.chips[this.chip];
+    const row = this.rows()[this.row];
+    const chip = row?.chips[this.chip];
     if (this.message !== undefined) {
       return this.message;
     } else if (chip?.kind === "default" && chip.takenBy !== undefined) {
-      return { level: "info", text: `${hintOf(chip.key)} is ${describe(chip.takenBy)}'s now: remove it there to have it back` };
+      return { level: "info", text: `${hintOf(chip.key)} is ${targetLabel(chip.takenBy)}'s now: remove it there to have it back` };
+    } else if (row?.kind === "command" && !row.present) {
+      return { level: "info", text: `${row.label} is not in this session: its key says so there` };
     } else if (chip?.kind === "slot") {
-      return { level: "info", text: "press a key with Ctrl or Alt to add it" };
+      return { level: "info", text: row?.kind === "command" ? `press a key with Ctrl or Alt to run ${row.label} by it` : "press a key with Ctrl or Alt to add it" };
     } else {
       return undefined;
     }
@@ -102,7 +133,7 @@ export class KeysDialog {
     return Math.max(0, (this.rows()[row]?.chips.length ?? 1) - 1);
   }
 
-  /** ↑↓: another action, its slot. */
+  /** ↑↓: another row, its slot. */
   move(delta: number): void {
     const count = this.rows().length;
     this.row = (this.row + delta + count) % count;
@@ -111,7 +142,7 @@ export class KeysDialog {
     this.deps.changed();
   }
 
-  /** ←→: another chip of the action. */
+  /** ←→: another chip of the row. */
   moveChip(delta: number): void {
     this.chip = Math.min(this.slotOf(this.row), Math.max(0, this.chip + delta));
     this.message = undefined;
@@ -146,8 +177,10 @@ export class KeysDialog {
     if (row === undefined || chip === undefined) {
       return; // no row
     } else if (chip.kind === "own") {
-      const rest = this.deps.keymap().ownKeys(row.action).filter((key) => key !== chip.key);
-      await this.save({ [`${KEY_SETTING}${row.action}`]: rest.length > 0 ? rest : undefined }, { level: "info", text: `${hintOf(chip.key)} removed from ${row.label}` });
+      const rest = this.deps.keymap().ownKeys(row.target).filter((key) => key !== chip.key);
+      await this.save({ [`${KEY_SETTING}${row.target}`]: rest.length > 0 ? rest : undefined }, { level: "info", text: `${hintOf(chip.key)} removed from ${row.label}` });
+      // a command not in this session goes with its last key
+      this.row = Math.min(this.row, this.rows().length - 1);
       this.chip = Math.min(this.chip, this.slotOf(this.row));
     } else if (chip.kind === "default") {
       this.say({ level: "info", text: "a default stays: another action's own key takes it" });
@@ -169,29 +202,30 @@ export class KeysDialog {
     } else {
       const key = chord.key;
       const keymap = this.deps.keymap();
-      const action = row.action;
-      if (keymap.liveKeys(action).includes(key)) {
+      const target = row.target;
+      if (keymap.liveKeys(target).includes(key)) {
         this.say({ level: "info", text: `${hintOf(key)} is ${row.label}'s already` });
       } else {
         const entries: Record<string, unknown> = {};
-        // the key leaves the action that has it as its own
-        const from = (Object.keys(GLOBAL_ACTIONS) as GlobalActionId[]).find((other) => other !== action && keymap.ownKeys(other).includes(key));
-        if (from !== undefined) {
+        // the key leaves the action or command that has it as its own
+        const from = keymap.ownerOf(key);
+        if (from !== undefined && from !== target) {
           const rest = keymap.ownKeys(from).filter((other) => other !== key);
           entries[`${KEY_SETTING}${from}`] = rest.length > 0 ? rest : undefined;
         } else {
           // nobody's own key
         }
-        // its own default comes back as the default (struck no longer), another key is an own one
-        const own = keymap.ownKeys(action);
+        // an action's own default comes back as the default (struck no longer), another key is an own one
+        const own = keymap.ownKeys(target);
         const index = chip.kind === "own" ? own.indexOf(chip.key) : -1;
-        const keys = key === GLOBAL_ACTIONS[action].key ? own.filter((_, at) => at !== index) : index >= 0 ? own.map((other, at) => (at === index ? key : other)) : [...own, key];
-        entries[`${KEY_SETTING}${action}`] = keys.length > 0 ? keys : undefined;
-        // a default with this key is struck: it is this action's now
-        const struck = (Object.keys(GLOBAL_ACTIONS) as GlobalActionId[]).find((other) => other !== action && GLOBAL_ACTIONS[other].key === key);
-        const text = from !== undefined ? `${hintOf(key)} moved from ${describe(from)} to ${row.label}` : struck !== undefined ? `${hintOf(key)}: no longer ${describe(struck)}'s, now ${row.label}'s` : `${hintOf(key)}: ${row.label}`;
+        const ownDefault = row.kind === "action" && key === GLOBAL_ACTIONS[target as GlobalActionId].key;
+        const keys = ownDefault ? own.filter((_, at) => at !== index) : index >= 0 ? own.map((other, at) => (at === index ? key : other)) : [...own, key];
+        entries[`${KEY_SETTING}${target}`] = keys.length > 0 ? keys : undefined;
+        // a default with this key is struck: it is this row's now
+        const struck = ACTIONS.find((other) => other !== target && GLOBAL_ACTIONS[other].key === key);
+        const text = from !== undefined && from !== target ? `${hintOf(key)} moved from ${targetLabel(from)} to ${row.label}` : struck !== undefined ? `${hintOf(key)}: no longer ${targetLabel(struck)}'s, now ${row.label}'s` : `${hintOf(key)}: ${row.label}`;
         await this.save(entries, { level: "info", text });
-        this.chip = 1 + keys.indexOf(key);
+        this.chip = (row.kind === "action" ? 1 : 0) + keys.indexOf(key);
       }
     }
     this.deps.changed();

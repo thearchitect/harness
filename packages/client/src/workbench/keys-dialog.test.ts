@@ -1,20 +1,22 @@
 // /cfg:keys: each action's chips (its default, its own keys, the slot); a key pressed on a chip is set
 // at once — added on the slot or the default, replacing an own one — moved from the action that had
 // it, striking a default it takes; Backspace removes an own key; what is refused is said; a key is the
-// one the chord reads as, whatever the layout.
+// one the chord reads as, whatever the layout. The commands follow the actions: the client's and the
+// session's, one with keys the session does not have marked; their keys move as the actions' do.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { KeyRead } from "#client/input/keys.ts";
 import { domKeyRead } from "#client/input/keys.ts";
 import { keymapOf } from "#client/input/policy.ts";
-import { KeysDialog } from "./keys-dialog.ts";
+import { KeysDialog, type KeysCommand } from "./keys-dialog.ts";
 
-/** A dialog over settings of its own: what it saved, and in how many writes. */
-function dialogOf(initial: Record<string, unknown> = {}) {
+/** A dialog over settings of its own, and the commands it is told: what it saved, and in how many writes. */
+function dialogOf(initial: Record<string, unknown> = {}, commands: KeysCommand[] = []) {
   const state = { values: initial, writes: 0, closed: false };
   const dialog = new KeysDialog({
     keymap: () => keymapOf(state.values),
+    commands: async () => commands,
     save: async (entries) => {
       const next = { ...state.values };
       for (const [key, value] of Object.entries(entries)) {
@@ -36,7 +38,7 @@ function dialogOf(initial: Record<string, unknown> = {}) {
 }
 
 const ctrl = (key: string): KeyRead => ({ character: `ctrl+${key}` });
-const rowOf = (dialog: KeysDialog, action: string): number => dialog.rows().findIndex((row) => row.action === action);
+const rowOf = (dialog: KeysDialog, target: string): number => dialog.rows().findIndex((row) => row.target === target);
 
 test("chips: the default, the own keys, the slot; ↑↓ land on the slot, Enter goes there", () => {
   const { dialog } = dialogOf({ "keys.tabs.open": ["y"] });
@@ -132,4 +134,46 @@ test("the key set is the one the chord reads as: a Russian layout's by its place
   dialog.toSlot();
   await dialog.press(web("Slash", "."));
   assert.deepEqual(state.values["keys.tabs.new"], ["k", "y", "."]);
+});
+
+test("the commands after the actions: no default, their keys set and moved as the actions'; one not in the session stays until its last key goes", async () => {
+  const { dialog, state } = dialogOf({ "keys./gone": ["k"] }, [
+    { name: "cfg:keys", source: "harness" },
+    { name: "skill:web", source: "skill" },
+  ]);
+  assert.equal(dialog.commands, undefined, "asked for");
+  await dialog.loaded;
+  const rows = dialog.rows();
+  const first = rows.findIndex((row) => row.kind === "command");
+  assert.equal(first, rows.filter((row) => row.kind === "action").length, "after every action");
+  assert.deepEqual(
+    rows.slice(first).map((row) => (row.kind === "command" ? [row.label, row.source, row.present] : [])),
+    [
+      ["/cfg:keys", "harness", true],
+      ["/skill:web", "skill", true],
+      ["/gone", "", false],
+    ],
+  );
+  assert.deepEqual(rows[rowOf(dialog, "/skill:web")]?.chips, [{ kind: "slot" }]);
+
+  // a key on a command; the same key on an action moves it there
+  dialog.select(rowOf(dialog, "/skill:web"), 0);
+  await dialog.press(ctrl("y"));
+  assert.deepEqual(state.values["keys./skill:web"], ["y"]);
+  assert.equal(dialog.line()?.text, "Ctrl+Y: /skill:web");
+  dialog.select(0, 1);
+  await dialog.press(ctrl("y"));
+  assert.deepEqual([state.values["keys./skill:web"], state.values["keys.tabs.new"]], [undefined, ["y"]]);
+  assert.equal(dialog.line()?.text, "Ctrl+Y moved from /skill:web to New session");
+  // a command takes an action's default: struck
+  dialog.select(rowOf(dialog, "/cfg:keys"), 0);
+  await dialog.press(ctrl("f"));
+  assert.deepEqual(dialog.rows()[rowOf(dialog, "transcript.search")]?.chips[0], { kind: "default", key: "f", takenBy: "/cfg:keys" });
+
+  // the command not in this session: said, and gone with its last key
+  dialog.select(rowOf(dialog, "/gone"), 0);
+  assert.equal(dialog.line()?.text, "/gone is not in this session: its key says so there");
+  await dialog.remove();
+  assert.equal(rowOf(dialog, "/gone"), -1);
+  assert.equal(dialog.row, dialog.rows().length - 1, "the selection stays in the rows");
 });

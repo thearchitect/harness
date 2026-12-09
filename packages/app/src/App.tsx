@@ -552,7 +552,7 @@ function WorkbenchApp() {
         terminal: screenRef.current?.terminal?.program.kind === "shell",
         prompt: screenRef.current?.terminal?.program.kind === "prompt",
         completing: completing.current,
-      }), () => keymapOf(connected?.client.ui.values ?? {})),
+      }), () => keymapOf(connected?.client.ui.values ?? {}), (command) => void connected?.workbench.runCommand(command, () => undefined)),
     [act, connected],
   );
 

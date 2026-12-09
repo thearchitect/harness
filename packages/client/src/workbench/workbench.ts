@@ -411,12 +411,18 @@ export const CLIENT_COMMANDS: { name: string; description: string }[] = [
   { name: "hub", description: "The hub's network access and devices; add a device (a link and its QR code)" },
   { name: "tree", description: "Move to another point of the session's tree" },
   { name: "settings", description: "Theme, message queues, keys" },
-  { name: "cfg:keys", description: "Your keys for the actions: press one on a row to set it" },
+  { name: "cfg:keys", description: "Your keys for the actions and commands: press one on a row to set it" },
   { name: "bash", description: "Run a command yourself; the model sees it and its output" },
   { name: "bash-quiet", description: "Run a command yourself, kept out of the model's context" },
   { name: "export", description: "The session as an HTML page (optionally: where to write it)" },
   { name: "quit", description: "Quit (a hub this window holds stops with it)" },
 ];
+
+/**
+ * The client's commands no key is given (/cfg:keys): those that are actions already (their keys are
+ * the actions'), and those that do nothing without an argument.
+ */
+const NO_KEY_COMMANDS = new Set(["new", "open", "help", "model", "quit", "logout", "bash", "bash-quiet"]);
 
 /** Tasks or subagents as the strip lists them: the newest first (of two started in the same millisecond, the one listed later). */
 function newestFirst<T extends { startedAt: number }>(rows: readonly T[]): T[] {
@@ -1935,6 +1941,15 @@ export class Workbench {
     this.picker = undefined;
     this.keysDialog = new KeysDialog({
       keymap: () => this.keymap(),
+      commands: async () => {
+        const all = (await this.commands()) as { name: string; source?: string }[];
+        const own = new Set(CLIENT_COMMANDS.map((command) => command.name));
+        const order = ["harness", "extension", "prompt", "skill"];
+        return all
+          .filter((command) => !NO_KEY_COMMANDS.has(command.name))
+          .map((command) => ({ name: command.name, source: own.has(command.name) ? "harness" : (command.source ?? "") }))
+          .sort((a, b) => (a.source === "harness" && b.source === "harness" ? 0 : order.indexOf(a.source) - order.indexOf(b.source) || a.name.localeCompare(b.name)));
+      },
       save: (entries) => this.client.ui.setMany(entries),
       changed: () => this.client.changed(),
       close: () => {
@@ -1943,6 +1958,36 @@ export class Workbench {
       },
     });
     this.client.changed();
+  }
+
+  /**
+   * A command by its key (/cfg:keys): the client's own as typed, else the active session's — sent to
+   * the session itself, never to a task chosen in the list, the draft untouched — once the session
+   * says it has it (an unknown `/name` would reach the model as text).
+   */
+  async runCommand(name: string, quit: () => void): Promise<void> {
+    if (CLIENT_COMMANDS.some((command) => command.name === name)) {
+      await this.clientCommand(`/${name}`, quit);
+    } else {
+      const tab = await this.servedTab();
+      if (tab?.agent === undefined) {
+        this.notify("warning", this.noSession());
+      } else {
+        const api = this.client.connection(tab.hub);
+        const agentId = tab.agent.id;
+        try {
+          const { commands } = await api.call<{ commands: { name: string }[] }>(agentId, { type: "get_commands" });
+          if (!commands.some((command) => command.name === name)) {
+            this.notify("warning", `no /${name} in this session`);
+          } else {
+            const variant = this.client.full.get(agentKey(tab.hub, agentId))?.state.variant ?? "advanced";
+            await api.call(agentId, { type: "harness_prompt", text: `/${name}`, mode: modeOfText(`/${name}`, variant).mode });
+          }
+        } catch (error) {
+          this.notify("error", error instanceof Error ? error.message : String(error));
+        }
+      }
+    }
   }
 
   /** A read-only list in the editor's place (a report, the hub's log). */

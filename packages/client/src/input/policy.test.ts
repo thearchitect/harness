@@ -73,6 +73,26 @@ test("a client's own keys: each with Ctrl and Alt beside the default; one that i
   assert.deepEqual(keymap.problems, []);
 });
 
+test("a command's own keys run it, with Ctrl and Alt, where global actions act; one taking a default strikes it; the help lists them", () => {
+  const keymap = new Keymap({ "keys./skill:web": ["y"], "keys./probe-widget": ["n"] });
+  for (const key of ["ctrl+y", "alt+y"]) {
+    assert.deepEqual(keymap.route(CHAT, key), { kind: "command", name: "skill:web" }, key);
+  }
+  assert.deepEqual(keymap.route(DIALOG, "ctrl+y"), { kind: "command", name: "skill:web" });
+  assert.deepEqual(keymap.route(PANEL, "ctrl+y"), { kind: "command", name: "skill:web" });
+  assert.deepEqual(keymap.route({ kind: "capture", owner: "terminal" }, "ctrl+y"), { kind: "owner" });
+  assert.deepEqual(keymap.route(CHAT, "ctrl+n"), { kind: "command", name: "probe-widget" });
+  assert.equal(keymap.defaultTakenBy("tabs.new"), "/probe-widget");
+  assert.deepEqual(
+    keymap.keyList().filter((row) => row.group === "commands").map((row) => [row.label, row.description]),
+    [
+      ["Ctrl+Y", "/skill:web"],
+      ["Ctrl+N", "/probe-widget"],
+    ],
+  );
+  assert.deepEqual(new Keymap({ "keys.tabs.open": ["y"], "keys./skill:web": ["y"] }).problems, ["keys./skill:web: Ctrl+Y is tabs.open's"], "an action's key before a command's");
+});
+
 test("own keys the policy does not take are left out and said", () => {
   const keymap = new Keymap({
     "keys.nothing.here": ["x"],

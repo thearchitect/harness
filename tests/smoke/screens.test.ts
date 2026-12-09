@@ -89,7 +89,17 @@ const STATES: State[] = [
   // the help: the keys first, then harness's documents
   { name: "help", action: "help.open", shows: "Keys, commands and what this session loaded", leave: "escape" },
   // the actions' keys: an own key, a default another action's own key took (the clients' settings)
-  { name: "keys", command: "/cfg:keys", shows: "press a key", leave: "escape" },
+  {
+    name: "keys",
+    command: "/cfg:keys",
+    shows: "press a key",
+    // the session's commands listed
+    ready: {
+      tui: (cells) => !cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("reading the session's commands")),
+      web: (page) => page.getByText("reading the session's commands…").waitFor({ state: "detached" }),
+    },
+    leave: "escape",
+  },
   // a subagent (on Claude Code) in the foreground: its transcript in the session's, marked on the left
   {
     name: "foreground",

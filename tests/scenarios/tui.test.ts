@@ -190,6 +190,32 @@ export const scenario = defineScenario({
       },
     },
     {
+      name: "/cfg:keys: a key on a command of the session's extension runs it without arguments; a command the session has not is said, not sent",
+      async run({ clients: { tui } }) {
+        tui.workbench.openKeysDialog();
+        const dialog = tui.workbench.keysDialog;
+        assert.ok(dialog !== undefined);
+        await dialog.loaded;
+        await tui.waitForText((screen) => !screen.includes("reading the session's commands"));
+        const row = dialog.rows().findIndex((candidate) => candidate.label === "/probe-widget");
+        assert.ok(row >= 0, "the extension's command listed");
+        dialog.select(row, 0);
+        await tui.press("\x19"); // Ctrl+Y
+        await tui.waitForText((screen) => screen.includes("Ctrl+Y: /probe-widget"));
+        await tui.press("\x1b");
+        await tui.waitForText(() => tui.screen().input === "editor");
+
+        await tui.press("\x1by"); // Alt+Y alike
+        await tui.waitForText((screen) => screen.includes("probe widget"));
+        assert.equal(tui.app.editorText(), "", "the draft untouched");
+
+        await tui.client.ui.setMany({ "keys./probe-widget": undefined, "keys./not-here": ["y"] });
+        await tui.press("\x19");
+        await tui.waitForText((screen) => screen.includes("no /not-here in this session"));
+        await tui.client.ui.set("keys./not-here", undefined);
+      },
+    },
+    {
       name: "/export writes the session as an HTML page on its hub",
       async run({ clients: { tui } }) {
         await tui.type("/export");

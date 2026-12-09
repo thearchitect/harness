@@ -1235,8 +1235,13 @@ export class App {
     });
     const keymap = this.workbench.keymap();
     const routed = keymap.route(mode, keyNameOf(data, keymap, mode));
-    if (routed.kind === "owner" || routed.action === "editor.newline") {
+    if (routed.kind === "owner") {
       return undefined; // the editor's, the dialog's, the list's, the captor's
+    } else if (routed.kind === "command") {
+      void this.workbench.runCommand(routed.name, () => this.onQuit());
+      return { consume: true };
+    } else if (routed.action === "editor.newline") {
+      return undefined; // the editor's own new line
     } else {
       void this.act(routed.action);
       return { consume: true };

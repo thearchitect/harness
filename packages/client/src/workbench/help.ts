@@ -8,7 +8,7 @@ import type { Keymap } from "../input/policy.ts";
 import { inventoryTables, sharedTables, short, type TableDraft, type TableItem } from "../model/tables.ts";
 
 /** The keys' groups as the help shows them, in order. */
-const KEY_GROUPS: KeyGroup[] = ["global", "chat", "editing", "lists"];
+const KEY_GROUPS: KeyGroup[] = ["global", "chat", "commands", "editing", "lists"];
 
 /** Under the keys: what every group's keys share. */
 export const KEYS_FOOTER = [
@@ -20,7 +20,9 @@ export const KEYS_FOOTER = [
 /** The help's tables; `key` tells them from the session's other items. `inventory`: what the session loaded, shown with them. */
 export function helpItems(key: string, keymap: Keymap, clientCommands: { name: string; description: string }[], inventory?: Inventory): TableItem[] {
   const rows = keymap.keyList();
-  const keys = KEY_GROUPS.map(
+  // the commands' keys, when the client has any
+  const groups = KEY_GROUPS.filter((group) => rows.some((row) => row.group === group));
+  const keys = groups.map(
     (group, index): TableDraft => ({
       kind: "local",
       key: `${key}:keys:${group}`,
@@ -28,7 +30,7 @@ export function helpItems(key: string, keymap: Keymap, clientCommands: { name: s
       head: [group, ""],
       rows: rows.filter((row) => row.group === group).map((row) => [row.label, row.description]),
       errors: [],
-      footer: index === KEY_GROUPS.length - 1 ? KEYS_FOOTER : [],
+      footer: index === groups.length - 1 ? KEYS_FOOTER : [],
       wrap: undefined,
     }),
   );

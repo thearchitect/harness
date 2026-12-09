@@ -21,7 +21,7 @@
   "──────────────────│ Write the message in an…   Ctrl+G   +",
   "  session         │ Terminal                   Ctrl+/   +",
   "                  │press a key with Ctrl or Alt to add it",
-  "                  │↑↓ action · ←→ key · press a key: set it · Enter another · B…",
+  "                  │↑↓ row · ←→ key · press a key: set it · Enter another · Back…",
   "                  │ ✻ you shall not pass ✻ alice@harness ✻ session xxxxxxxx-xxx…",
   "                  │ local:~~~~~~~~~~~~~~~~~~~~~~~~/project scenario/scripted · …",
   "                  │ mc: 00.0K (00%) · idle"

@@ -53,14 +53,21 @@ function inStrip(): boolean {
   return focused?.closest('[aria-label="sessions"], [aria-label="hubs"], [aria-label="items"]') !== null && focused !== null;
 }
 
-/** The workbench's keys in the window's mode (`inputs`: the UI's state but the strip, found here). */
-export function listenKeys(act: (action: ActionId) => void, inputs: () => Omit<ModeInputs, "strip">, keymap: () => Keymap): () => void {
+/**
+ * The workbench's keys in the window's mode (`inputs`: the UI's state but the strip, found here): an
+ * action to `act`, a command's key (/cfg:keys) to `run`.
+ */
+export function listenKeys(act: (action: ActionId) => void, inputs: () => Omit<ModeInputs, "strip">, keymap: () => Keymap, run: (command: string) => void): () => void {
   const down = (event: KeyboardEvent): void => {
     seen(event);
     const mode = modeOf({ ...inputs(), strip: inStrip() });
     const routed = keymap().route(mode, nameOf(event, keymap(), mode));
     if (routed.kind === "owner") {
       return; // the field's, the dialog's, the list's, the captor's
+    } else if (routed.kind === "command") {
+      event.preventDefault();
+      event.stopPropagation();
+      run(routed.name);
     } else if (FIELD_OWN.has(routed.action) || (routed.action === "clipboard.paste" && event.ctrlKey)) {
       return; // the field sends and breaks lines; the browser pastes
     } else {

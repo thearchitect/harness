@@ -174,7 +174,7 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "/cfg:keys: a key pressed on a row is set at once and kept in this client's store; the action answers to it; a × removes it",
+      name: "/cfg:keys: a key pressed on a row is set at once and kept in this client's store; the action answers to it, a command runs by it; a × removes it",
       async run({ stand, clients: { web } }) {
         const kept = (): Record<string, unknown> => {
           const dir = layoutOf(stand.dataDir).clients;
@@ -204,6 +204,19 @@ export const scenario = defineScenario({
         await web.page.getByRole("button", { name: "remove Ctrl+T" }).click();
         await web.page.getByText("Ctrl+T removed from New session").waitFor();
         await until(() => kept()["keys.tabs.new"] === undefined, "the key gone from the store");
+
+        // a key on the session's extension's command runs it without arguments
+        await web.page.getByLabel("command /probe-widget").getByRole("button", { name: "add a key" }).click();
+        await web.key("alt+y");
+        await web.page.getByText("Ctrl+Y: /probe-widget").waitFor();
+        await web.page.keyboard.press("Escape");
+        await web.waitForScreen((screen) => screen.input === "editor");
+        await web.key("alt+y");
+        await web.page.getByText("probe widget").first().waitFor();
+        await field.fill("/cfg:keys");
+        await web.submit();
+        await web.page.getByRole("button", { name: "remove Ctrl+Y" }).click();
+        await until(() => kept()["keys./probe-widget"] === undefined, "the command's key gone from the store");
         await web.page.keyboard.press("Escape");
         await web.waitForScreen((screen) => screen.input === "editor");
       },

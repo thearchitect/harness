@@ -7,7 +7,7 @@ import type { Capture, ModeInputs } from "#client/input/modes.ts";
 import type { Keymap } from "#client/input/policy.ts";
 import type { KeyModes } from "#client/terminal-keys.ts";
 
-export function listenKeys(_act: (action: ActionId) => void, _inputs: () => Omit<ModeInputs, "strip">, _keymap: () => Keymap): () => void {
+export function listenKeys(_act: (action: ActionId) => void, _inputs: () => Omit<ModeInputs, "strip">, _keymap: () => Keymap, _run: (command: string) => void): () => void {
   return () => undefined;
 }
 

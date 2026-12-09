@@ -71,7 +71,7 @@ export type ChatActionId = keyof typeof CHAT_ACTIONS;
 export type ActionId = GlobalActionId | ChatActionId;
 
 /** The groups the help and the panel list keys in. */
-export type KeyGroup = "global" | "chat" | "editing" | "lists";
+export type KeyGroup = "global" | "chat" | "commands" | "editing" | "lists";
 
 /** The keys of a global action: its key with Ctrl and with Alt. */
 export function globalKeys(key: string): [string, string] {

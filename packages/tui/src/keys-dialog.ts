@@ -1,5 +1,6 @@
 // /cfg:keys in the editor's place (client/workbench/keys-dialog.ts draws the same everywhere): a row
-// per action, its description, then its keys as chips — the default (struck while another action has
+// per action, its description, then the commands under their heading (whose each is, dim; one not
+// in this session marked), each with its keys as chips — the default (struck while another action has
 // its key), its own, the slot; the selected chip on the selection's background. The rows scroll with
 // the selection as a list does; a row's chips that do not fit are cut (`…`), the selected row's slide
 // to keep the selected chip in sight (`‹ ›`). Esc, ↑↓, ←→, Enter and Backspace alone are the dialog's;
@@ -86,7 +87,9 @@ export class KeysDialogView implements Component, Focusable {
     const theme = this.theme();
     const dialog = this.dialog;
     const rows = dialog.rows();
-    const labelWidth = Math.min(Math.max(...rows.map((row) => visibleWidth(row.label))), Math.floor(width * 0.4));
+    const titleOf = (row: (typeof rows)[number]): string => (row.kind === "command" ? `${row.label} ${row.present ? row.source : "not in this session"}`.trimEnd() : row.label);
+    const labelWidth = Math.min(Math.max(...rows.map((row) => visibleWidth(titleOf(row)))), Math.floor(width * 0.4));
+    const firstCommand = rows.findIndex((row) => row.kind === "command");
     this.top = Math.min(Math.max(0, this.top, dialog.row - VISIBLE + 1), dialog.row, Math.max(0, rows.length - VISIBLE));
     const out: string[] = [];
     this.lines = [];
@@ -94,10 +97,17 @@ export class KeysDialogView implements Component, Focusable {
       if (index < this.top || index >= this.top + VISIBLE) {
         continue; // out of sight
       } else {
+        if (index === firstCommand) {
+          out.push(theme.fg("muted", cut(" commands", width)));
+          this.lines.push(undefined);
+        } else {
+          // not the first command
+        }
         const selectedRow = index === dialog.row;
         const marker = selectedRow ? theme.fg("accent", "▌") : " ";
-        const label = cut(row.label, labelWidth);
-        const prefix = `${marker}${label}${" ".repeat(labelWidth - visibleWidth(label))}  `;
+        const title = cut(titleOf(row), labelWidth);
+        const label = row.kind === "command" && title.startsWith(row.label) ? `${row.label}${theme.fg("dim", title.slice(row.label.length))}` : title;
+        const prefix = `${marker}${label}${" ".repeat(Math.max(0, labelWidth - visibleWidth(label)))}  `;
         const room = Math.max(1, width - visibleWidth(prefix));
         // the chips as they are drawn, each with its width
         const chips = row.chips.map((chip, at) => {
@@ -135,6 +145,12 @@ export class KeysDialogView implements Component, Focusable {
         out.push(cut(line, width));
         this.lines.push({ row: index, chips: placed });
       }
+    }
+    if (dialog.commands === undefined) {
+      out.push(theme.fg("muted", cut(" reading the session's commands…", width)));
+      this.lines.push(undefined);
+    } else {
+      // the commands are listed
     }
     const said = dialog.line();
     if (said !== undefined) {

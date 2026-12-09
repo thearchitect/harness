@@ -36,7 +36,7 @@
   "                  │ Write the message in an editor             Ctrl+G   +",
   "                  │ Terminal                                   Ctrl+/   +",
   "                  │press a key with Ctrl or Alt to add it",
-  "                  │↑↓ action · ←→ key · press a key: set it · Enter another · Backspace remove · Esc close · Alt works …",
+  "                  │↑↓ row · ←→ key · press a key: set it · Enter another · Backspace remove · Esc close · Alt works as …",
   "                  │─────────────────────────────────────────────────────────────────────────────────────────────────────",
   "                  │ ✻ you shall not pass ✻ alice@harness ✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
   "                  │ local:~~~~~~~~~~~~~~~~~~~~~~~~/project                         scenario/scripted · ctx 00% · $0.000",

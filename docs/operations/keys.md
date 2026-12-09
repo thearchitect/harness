@@ -105,7 +105,13 @@ terminal's ⌘V pastes text only; a picture from the clipboard is Ctrl+V.
 ## Your own keys: /cfg:keys
 
 `/cfg:keys` (or `keys…` in `/settings`) lists the global actions in the field's place, each with
-its keys as chips: its default first, then the client's own keys for it, then an empty slot.
+its keys as chips: its default first, then the client's own keys for it, then an empty slot. Under
+them the commands: the client's (but those that are actions already, and those that need an
+argument) and the active session's — its extensions', prompts' and skills', each with whose it is;
+a command has no default. A command's key runs it without arguments in the active session (never
+in a task chosen in the list; the message being written stays), as if typed; one the session does
+not have is said, not sent. A command with keys that this session does not have stays listed,
+marked `not in this session`, until its last key goes.
 
 | Key | What it does |
 |---|---|
@@ -124,7 +130,7 @@ A default stays: it is struck while another action's own key has it, and is the 
 once that key goes there. A key another action has as its own moves here. Not set: a key without
 Ctrl or Alt, Ctrl and Alt together, editing's and the chat's keys, Ctrl+Space (the model list's),
 Ctrl+I, J, M and [ (Tab, a new line, Enter and Esc in a terminal without the kitty protocol). The
-keys are this client's (`keys.<action>`, [settings.md](settings.md#interface-settings)): every window
+keys are this client's (`keys.<action>`, `keys./<command>`, [settings.md](settings.md#interface-settings)): every window
 of it takes them at once. The app on a phone shows them and removes them by touch; a key is set from
 a keyboard (the TUI or a browser).
 
