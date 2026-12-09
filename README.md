@@ -87,8 +87,8 @@ bundle).
   its exit puts the text back, from any client), F searches the session (in the field's place: ↑
   older, ↓ newer, Enter stays at the match, Esc goes back), L chooses the model, E expands tool
   output, V pastes (text or a picture), Q quits. The message is edited by arrows, Home/End,
-  Ctrl+←/→, Backspace and Delete (Ctrl: words), Ctrl+Z undo; keys are named by their place, so
-  they work in any keyboard layout. One mode owns the keyboard at a time: the chat, a dialog, the
+  Ctrl+←/→, Backspace and Delete (Ctrl: words), Ctrl+Z undo; a key is the character it types, or
+  its place where that names no key, so they work in any keyboard layout. One mode owns the keyboard at a time: the chat, a dialog, the
   panel or the strip, or a terminal (every key is its own but Ctrl+/). A client may give an action
   another key (`keys.<action>` in its settings:
   [docs/operations/settings.md](docs/operations/settings.md#interface-settings)); every key:

@@ -107,10 +107,13 @@ dependency goes into `nix/npm/package.json` and its regenerated lock.
   store of decisions, no resource of a project skipped.
 - Input follows one policy (`packages/client/src/input/`): exactly one mode
   owns the keyboard — chat, dialog, panel or capture. Global actions are
-  Ctrl+key and Alt+key alike, always both, never other duplicates, and act in
+  Ctrl+key and Alt+key alike, always both, never other duplicates (a key read
+  at a place guessed where the terminal does not report it is no duplicate:
+  `docs/operations/keys.md`), and act in
   every mode but capture; capture (terminal, prompt editor, an extension's
   component) takes all input but its own exit. Unmodified keys belong to the
   mode; Esc goes back one level. Field editing uses no letter chords. A key
+  is the character it types, or its place where that names no key; it
   works the same on macOS and Linux, in any keyboard layout, and is as
   comfortable on a Mac's keyboard as on a TKL keyboard attached to a Mac;
   hints and the help show Ctrl+… alone and say once that Alt works as Ctrl.

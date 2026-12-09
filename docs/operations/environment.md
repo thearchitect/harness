@@ -9,8 +9,8 @@ with `harness keys --check`.
 
 - **Keys** ([keys.md](keys.md)): every global key with Ctrl and with Alt (Option on a Mac); the
   chat's Ctrl+Enter, Ctrl+Home/End, Shift+Tab; Ctrl+Shift+↑/↓; editing with Ctrl/Alt+←/→ and
-  Ctrl/Alt+Backspace. A key is meant by its place on the keyboard: Ctrl+N in a Russian layout is
-  Ctrl+N, not Ctrl with the Cyrillic letter on that key.
+  Ctrl/Alt+Backspace. A key is the character it types, or its place where that character names no
+  key: Ctrl+N in a Russian layout is Ctrl with the key that types т ([keys.md](keys.md#in-any-layout)).
 - **The kitty keyboard protocol**: harness asks for it; it tells Ctrl+Enter from Enter,
   Ctrl+Backspace from Ctrl+H, Ctrl+Shift+arrows, and reports keys whatever the layout. Without it those
   keys are lost (keys.md says which way is left).
@@ -30,12 +30,12 @@ A key goes OS → terminal → multiplexer (if any) → harness. Each may take i
    default); in a layout other than US it sends the layout's character with Alt (Alt and the
    Cyrillic letter for Alt+N).
 3. **The multiplexer** takes its own bindings, and passes the rest as it understands them: zellij
-   passes the kitty protocol's first level only, so a key's layout-free name does not get through
-   it; tmux passes extended keys only when told to.
+   passes the kitty protocol's first level only, so a key's place does not get through it (harness
+   guesses it: [keys.md](keys.md#in-any-layout)); tmux passes extended keys only when told to.
 4. **harness** names what arrives (`harness keys`) and acts by its policy (keys.md).
 
-The rule: fix a key where it is lost, by the physical key (a terminal's `KeyN`-style binding), so
-it holds in every layout; never by documenting an exception.
+The rule: fix a key where it is lost; never by documenting an exception. A key that arrives as
+another layout's character is not lost: harness reads it by its place, told or guessed.
 
 ## Finding it
 
@@ -62,19 +62,12 @@ keybind = alt+arrow_right=unbind
 # ⌘↑/⌘↓: the transcript's beginning and end (Ctrl+Home/End)
 keybind = super+arrow_up=csi:1;5H
 keybind = super+arrow_down=csi:1;5F
-# every layout: Ctrl and Alt with the physical key (one line per letter harness uses: N O D S L R U E F G V H Q Z)
-keybind = ctrl+KeyN=text:\x0e
-keybind = alt+KeyN=esc:n
-keybind = ctrl+Slash=text:\x1f
-keybind = ctrl+Backslash=text:\x1c
-keybind = alt+Slash=esc:/
-keybind = alt+Backslash=esc:\
 ```
 
-A Ctrl letter's byte is its position in the alphabet (`\x01` A … `\x1a` Z). `text:` takes escapes
-(`\x1c`), `esc:` sends its text as written (`esc:\` is ESC and one backslash). A multiplexer's own
-Ctrl+Shift keys in another layout: `keybind = ctrl+shift+KeyT=csi:116;6u` (the key's code, 6 =
-Ctrl+Shift), so it sees `t`.
+No binding per key or layout: Ghostty reports a key's place (the kitty protocol's base layout
+key), and where a multiplexer drops it harness guesses it. A multiplexer's own Ctrl+Shift keys in
+another layout are the multiplexer's to read: `keybind = ctrl+shift+KeyT=csi:116;6u` (the key's
+code, 6 = Ctrl+Shift) makes zellij see `t`.
 
 ### Other terminals
 
@@ -88,14 +81,14 @@ Ctrl+Shift), so it sees `t`.
 - **Windows Terminal**: no kitty protocol: Ctrl+Enter and Ctrl+Backspace are lost (Alt+Enter,
   Alt+Backspace).
 
-Terminals that cannot bind by physical key leave Alt with another layout's character: Ctrl works
-there (it is sent by the key in most terminals), or the layout is switched for the key.
+A terminal that sends Alt with another layout's character (no kitty protocol) is read by the place
+harness guesses for it.
 
 ### Multiplexers
 
 - **zellij**: `support_kitty_keyboard_protocol true` (its default); its own bindings on keys harness
-  does not use (Ctrl+Shift+letters are free: harness uses Shift with arrows only). In another
-  layout it sees the layout's characters: bind by physical key in the terminal (above).
+  does not use (Ctrl+Shift+letters are free: harness uses Shift with arrows only). It passes no
+  key's place: harness guesses it ([keys.md](keys.md#in-any-layout)).
 - **tmux**: `set -s extended-keys on`, `set -as terminal-features 'xterm*:extkeys'`,
   `set -g allow-passthrough on` (pictures), `set -g mouse on`.
 
@@ -110,7 +103,7 @@ Option+←/→ by words once the terminal sends Alt+←/→:
 ### Browsers
 
 A browser keeps some keys (Ctrl+N, Ctrl+T, Ctrl+W, Alt+Home…): their Alt or Ctrl twin works
-([keys.md](keys.md)). The web app names keys by their place (`KeyN`), so every layout works there.
+([keys.md](keys.md)). The web app reads keys as every client does, the browser telling each key's place (`KeyN`), so every layout works there.
 On a Mac ⌘ counts as Ctrl, ⌘↑/⌘↓ are the transcript's ends, ⌘V pastes a picture too.
 
 ## Checking a stack by itself

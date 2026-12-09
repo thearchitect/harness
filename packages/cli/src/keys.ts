@@ -6,12 +6,12 @@
 
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { isKeyRelease, parseKey, ProcessTerminal } from "@earendil-works/pi-tui";
+import { isKeyRelease, ProcessTerminal } from "@earendil-works/pi-tui";
 import { editingKeys } from "#client/input/editing.ts";
 import { keymapOf, type Keymap, type KeyRow } from "#client/input/policy.ts";
 import { keyLabel } from "#client/input/actions.ts";
 import { layoutOf } from "#protocol/layout.ts";
-import { keyNameOf } from "#tui/app.ts";
+import { readKey } from "#tui/key-read.ts";
 
 /** The client's keymap: its overrides (`keys.<action>`) applied, as the window takes them. */
 function clientKeymap(home: string): Keymap {
@@ -40,16 +40,18 @@ export function escapeBytes(data: string): string {
     .join("");
 }
 
-/** One key received: its bytes, its name, what the chat does with it. */
-export type Received = { bytes: string; key: string | undefined; route: string };
+/** One key received: its bytes, its name, whether that is the place harness guessed for it, what the chat does with it. */
+export type Received = { bytes: string; key: string | undefined; guessed: boolean; route: string };
 
 /** What a key's bytes are to harness: the name the window reads, the chat's action, editing, or nothing of harness's. */
 export function received(data: string, keymap: Keymap): Received {
-  const routed = keyNameOf(data, keymap);
-  const key = routed ?? parseKey(data);
-  const route = keymap.route({ kind: "chat", completing: false }, routed);
+  const chat = { kind: "chat", completing: false } as const;
+  const read = readKey(data, keymap);
+  const key = keymap.resolve(read, chat);
+  const route = keymap.route(chat, key);
   const editing = key !== undefined && editingKeys().includes(key);
-  return { bytes: escapeBytes(data), key, route: route.kind === "action" ? route.action : editing ? "editing" : "-" };
+  const guessed = key !== undefined && key === read.guessed && key !== read.character && key !== read.place;
+  return { bytes: escapeBytes(data), key, guessed, route: route.kind === "action" ? route.action : editing ? "editing" : "-" };
 }
 
 function listLine(row: KeyRow): string {
@@ -173,7 +175,7 @@ function monitor(keymap: Keymap, json: boolean): Promise<void> {
           return; // a release acts never: not a key of harness
         } else {
           const key = received(data, keymap);
-          say(json ? JSON.stringify(key) : `${key.bytes.padEnd(20)} ${(key.key ?? "?").padEnd(20)} ${key.route}`);
+          say(json ? JSON.stringify(key) : `${key.bytes.padEnd(20)} ${`${key.key ?? "?"}${key.guessed ? " (place guessed)" : ""}`.padEnd(20)} ${key.route}`);
           interrupts = key.key === "ctrl+c" ? interrupts + 1 : 0;
           if (interrupts === 2) {
             terminal.stop();

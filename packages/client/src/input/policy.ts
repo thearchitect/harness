@@ -1,6 +1,7 @@
 // The one policy of the keyboard: a key in a mode either acts (a workbench action) or belongs to
-// the mode's owner (the field, the dialog, the list, the terminal). Both UIs turn their key into its
-// name (pi-tui's: `ctrl+n`, `alt+/`, `shift+tab`), ask their keymap's `route`, and do what it says.
+// the mode's owner (the field, the dialog, the list, the terminal). Both UIs read their key (keys.ts
+// KeyRead: its character, its place, the place guessed for it), take its name by `resolve`, ask their
+// keymap's `route`, and do what it says.
 //
 // A keymap is the client's: the global actions' keys (actions.ts), each overridable in the client's
 // settings (`keys.<action id>`: a key, still taken with Ctrl and with Alt). An override that names no
@@ -9,6 +10,7 @@
 
 import { CHAT_ACTIONS, EDITING_HELP, GLOBAL_ACTIONS, globalKeys, hintOf, keyLabel, LIST_KEYS, type ActionId, type GlobalActionId, type KeyGroup } from "./actions.ts";
 import { editingKeys } from "./editing.ts";
+import type { KeyRead } from "./keys.ts";
 import type { Mode } from "./modes.ts";
 
 export type Route = { kind: "action"; action: ActionId } | { kind: "owner" };
@@ -78,6 +80,30 @@ export class Keymap {
   /** Every key the policy may route to an action (the TUI matches a key's bytes against these). */
   routedKeys(): string[] {
     return [...this.global.keys(), ...CHAT_KEYS.keys()];
+  }
+
+  /** Whether the policy may route a key: a global action's or the chat's. */
+  routes(key: string | undefined): boolean {
+    return key !== undefined && (this.global.has(key) || CHAT_KEYS.has(key));
+  }
+
+  /**
+   * A key's name from its read: its character's when the policy has that key, else its place's, else
+   * the place guessed for it — but a guessed Alt in the session's terminal, whose shell keeps Alt+.
+   * and Alt+- for itself. A key the policy has none of goes by the first name it has (to show).
+   */
+  resolve(read: KeyRead, mode: Mode): string | undefined {
+    const shell = mode.kind === "capture" && mode.owner === "terminal" && read.guessed?.startsWith("alt+") === true;
+    const guessed = shell ? undefined : read.guessed;
+    if (this.routes(read.character)) {
+      return read.character;
+    } else if (this.routes(read.place)) {
+      return read.place;
+    } else if (this.routes(guessed)) {
+      return guessed;
+    } else {
+      return read.character ?? read.place ?? guessed;
+    }
   }
 
   route(mode: Mode, key: string | undefined): Route {

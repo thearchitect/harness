@@ -8,9 +8,13 @@ import { checked, escapeBytes, keysToCheck, received } from "./keys.ts";
 
 test("a key's bytes: escaped, named, routed in the chat", () => {
   assert.equal(escapeBytes("\x1bn"), "\\en");
-  assert.deepEqual(received("\x0e", DEFAULT_KEYMAP), { bytes: "\\x0e", key: "ctrl+n", route: "tabs.new" });
-  assert.deepEqual(received("\x1b[1;5H", DEFAULT_KEYMAP), { bytes: "\\e[1;5H", key: "ctrl+home", route: "transcript.top" });
+  assert.deepEqual(received("\x0e", DEFAULT_KEYMAP), { bytes: "\\x0e", key: "ctrl+n", guessed: false, route: "tabs.new" });
+  assert.deepEqual(received("\x1b[1;5H", DEFAULT_KEYMAP), { bytes: "\\e[1;5H", key: "ctrl+home", guessed: false, route: "transcript.top" });
   assert.equal(received("\x08", DEFAULT_KEYMAP).route, "help.open");
+  // Russian – PC's Ctrl+/ (its key types .): by the place the terminal tells, or the one guessed
+  assert.deepEqual(received("\x1b[46::47;5u", DEFAULT_KEYMAP), { bytes: "\\e[46::47;5u", key: "ctrl+/", guessed: false, route: "terminal.toggle" });
+  assert.deepEqual(received("\x1b[46;5u", DEFAULT_KEYMAP), { bytes: "\\e[46;5u", key: "ctrl+/", guessed: true, route: "terminal.toggle" });
+  assert.equal(received("\x1b[44::109;5u", DEFAULT_KEYMAP).key, "ctrl+,", "AZERTY's , at m: as typed, no key of harness");
 });
 
 test("the check: every key once, in the list's order, typing left out; a key judged by its name", () => {

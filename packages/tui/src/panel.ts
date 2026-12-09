@@ -36,8 +36,8 @@ export type PanelOptions = {
   /** The selection leaves a text field. */
   leave: (id: PanelId) => void;
   close: () => void;
-  /** The keys that close it besides Esc (the panel's own shortcut). */
-  closeKeys: readonly string[];
+  /** Whether a key closes it besides Esc: the panel's own shortcut, read as the policy reads keys. */
+  closes: (data: string) => boolean;
 };
 
 export class HarnessPanel implements Component, Focusable {
@@ -77,7 +77,7 @@ export class HarnessPanel implements Component, Focusable {
     const count = items.length;
     const index = this.selectedIndex(items);
     const current = items[index];
-    if (matchesKey(data, "escape") || this.options.closeKeys.some((key) => matchesKey(data, key as never))) {
+    if (matchesKey(data, "escape") || this.options.closes(data)) {
       this.options.close();
     } else if (count === 0) {
       // nothing to move to or apply

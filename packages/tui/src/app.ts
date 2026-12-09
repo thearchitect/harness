@@ -13,7 +13,6 @@ import {
   Input,
   isKeyRelease,
   isKittyProtocolActive,
-  matchesKey,
   ProcessTerminal,
   setKeybindings,
   Text,
@@ -31,7 +30,8 @@ import type { ClientModel } from "#client/model/client-model.ts";
 import type { AgentModel } from "#client/model/agent-model.ts";
 import { CHAT_ACTIONS, globalKeys, type ActionId, type GlobalActionId } from "#client/input/actions.ts";
 import { EDITING_KEYS } from "#client/input/editing.ts";
-import { modeOf } from "#client/input/modes.ts";
+import { modeOf, type Mode } from "#client/input/modes.ts";
+import { readKey } from "./key-read.ts";
 import { DEFAULT_KEYMAP, type Keymap } from "#client/input/policy.ts";
 import { LEFT_STRIP_MIN, subagentHeading, type EditorZone, type OverlayKind, type Screen, type StatusLine, type Tab, type TabKey, type Workbench } from "#client/workbench/workbench.ts";
 import type { ScrollAnchor, TabView } from "#client/workbench/view-state.ts";
@@ -138,39 +138,17 @@ export function installKeybindings(keymap: Keymap = DEFAULT_KEYMAP): void {
 }
 
 /**
- * A key's name among those the policy routes (pi-tui's matchesKey reads the kitty protocol's base
- * layout key, so Ctrl+N is Ctrl+N in a Russian layout). Without the kitty protocol Ctrl+/ comes as
- * 0x1f, the byte of Ctrl+- too: harness reads it as Ctrl+/ (Ctrl+- is no key of harness).
+ * A key's name in a mode, as the policy reads it (key-read.ts): its character's, its place's, the
+ * place guessed for it — the first the keymap has a key for (Keymap.resolve).
  */
-export function keyNameOf(data: string, keymap: Keymap = DEFAULT_KEYMAP): string | undefined {
-  if (data === "\x1f") {
-    return "ctrl+/";
-  } else {
-    return routedKeysOf(keymap).find((key) => matchesKey(data, key as never));
-  }
+export function keyNameOf(data: string, keymap: Keymap = DEFAULT_KEYMAP, mode: Mode = CHAT_MODE): string | undefined {
+  return keymap.resolve(readKey(data, keymap), mode);
 }
 
-// characters before named keys: pi-tui also reads the legacy ESC p and ESC n as Alt+↑ and Alt+↓,
-// while terminals send those as CSI sequences and ESC p as Alt+P
-const routedOrder = new WeakMap<Keymap, string[]>();
-
-function routedKeysOf(keymap: Keymap): string[] {
-  const known = routedOrder.get(keymap);
-  if (known !== undefined) {
-    return known;
-  } else {
-    const ordered = keymap.routedKeys().sort((a, b) => Number(baseLength(a) > 1) - Number(baseLength(b) > 1));
-    routedOrder.set(keymap, ordered);
-    return ordered;
-  }
-}
+const CHAT_MODE: Mode = { kind: "chat", completing: false };
 
 /** Lines of the page before kept in sight when PgUp/PgDn turn it (pi-tui's own overlap). */
 const PAGE_OVERLAP = 4;
-
-function baseLength(key: string): number {
-  return key.endsWith("+") ? 1 : (key.split("+").at(-1)?.length ?? 0);
-}
 
 function statusColor(theme: Theme, line: StatusLine): string {
   switch (line.level) {
@@ -1116,7 +1094,7 @@ export class App {
           edit: (id, text) => (id === "name" ? this.workbench.editSessionName(text) : undefined),
           leave: (id) => (id === "name" ? void this.workbench.commitSessionName() : undefined),
           close: () => this.workbench.closeOverlay("panel"),
-          closeKeys: globalKeys(this.workbench.keymap().keyOf("panel.toggle")),
+          closes: (data) => this.workbench.keymap().globalActionOf(keyNameOf(data, this.workbench.keymap(), { kind: "panel" }) ?? "") === "panel.toggle",
         });
         const handle = this.tui.showOverlay(panel, { width: PANEL_WIDTH, minWidth: PANEL_MIN_WIDTH, anchor: "top-right" });
         this.tui.setFocus(panel);
@@ -1228,7 +1206,7 @@ export class App {
   private onKey(data: string): { consume: boolean } | undefined {
     if (this.client.log.debugging) {
       // the bytes as the terminal sent them: the next key that misbehaves shows in the log
-      this.client.log.debug("key", { bytes: JSON.stringify(data), name: keyNameOf(data, this.workbench.keymap()), release: isKeyRelease(data) });
+      this.client.log.debug("key", { bytes: JSON.stringify(data), read: readKey(data, this.workbench.keymap()), release: isKeyRelease(data) });
     } else {
       // keys are logged at debug only
     }
@@ -1250,7 +1228,7 @@ export class App {
       completing: this.editor.isShowingAutocomplete(),
     });
     const keymap = this.workbench.keymap();
-    const routed = keymap.route(mode, keyNameOf(data, keymap));
+    const routed = keymap.route(mode, keyNameOf(data, keymap, mode));
     if (routed.kind === "owner" || routed.action === "editor.newline") {
       return undefined; // the editor's, the dialog's, the list's, the captor's
     } else {

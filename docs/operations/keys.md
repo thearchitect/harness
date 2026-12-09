@@ -1,9 +1,9 @@
 # Keys
 
 The same keys in every client — the TUI, the app, a browser — on macOS and Linux, in any keyboard
-layout: a key is named by its place on the keyboard, not by the character it types. A new session
-shows them (with the client's commands) at its start; Ctrl+H (`/help`) shows them again, with
-what the session loaded, and harness's documents.
+layout ([In any layout](#in-any-layout)). A new session shows them (with the client's commands) at
+its start; Ctrl+H (`/help`) shows them again, with what the session loaded, and harness's
+documents.
 
 Every global key works with Ctrl and with Alt alike (Option on a Mac): where one does not reach
 harness (a browser keeps Ctrl+N, macOS keeps Ctrl+↑ for Mission Control), the other does. The keys
@@ -57,6 +57,29 @@ The message field and every single-line field.
 | Backspace / Delete | Delete a character |
 | Ctrl+Backspace / Ctrl+Delete | Delete a word |
 | Ctrl+Z | Undo |
+
+## In any layout
+
+A key is the character it types: in Dvorak, Ctrl+N is the key that types N. Where that character
+cannot name a key, the key is the one at its place on the keyboard (the PC-101 layout's key there):
+
+- another script's letter: Ctrl+N in a Russian layout is Ctrl with the key that types т;
+- a character composed by a modifier: a Mac's Option+N (a dead ˜) is Alt+N;
+- a non-US layout's punctuation at another punctuation's place: Russian – PC's key that types `.`
+  is Ctrl+/ there, German's `-` too (its `/`, Shift+7, is Ctrl+/ as well).
+
+A Latin letter or digit, and punctuation at a letter's place, are never taken by their place: in
+Dvorak the key that types B is Ctrl+B, no key of harness, wherever Ctrl+N is on a US keyboard.
+
+The place comes from the terminal (the kitty keyboard protocol's base layout key) or the browser.
+Where the terminal does not tell it (zellij passes the protocol's first level only; a legacy Alt
+sends the layout's character), harness guesses it: another script's letter by the standard layout
+of its script (xkeyboard-config's), the punctuation non-US layouts have where the US one has `/` and
+`\` (`. - = !` and `# * '`) as those. A guessed key is no key of its own: hints and the help do not
+list it, `harness keys` marks it `(place guessed)`; in the session's terminal a guessed Alt is the
+shell's (its Alt+. and Alt+-), Ctrl+/ still leaves it. A browser takes a Mac Option chord's character
+from the layout it saw typing (and from `navigator.keyboard` where the browser has it); before
+any typing there, Option goes by its place.
 
 ## Lists
 

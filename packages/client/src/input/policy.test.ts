@@ -1,12 +1,13 @@
 // The keyboard's policy: every action routes in the modes it acts in; captors keep every key but
 // their way out; global keys meet neither editing nor the chat's own; in every profile each action
-// has a key that arrives, or a way named; a browser names keys by their place (any layout).
+// has a key that arrives, or a way named; a browser reads a key as its character, else by its place
+// (any layout).
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CHAT_ACTIONS, GLOBAL_ACTIONS, globalKeys, type ActionId } from "./actions.ts";
 import { editingKeys } from "./editing.ts";
-import { domKeyName } from "./keys.ts";
+import { domKeyRead } from "./keys.ts";
 import { modeOf, type Mode } from "./modes.ts";
 import { PROFILES } from "./profiles.ts";
 import { DEFAULT_KEYMAP, Keymap } from "./policy.ts";
@@ -124,27 +125,38 @@ test("modes: one at a time, captors first", () => {
   assert.deepEqual(modeOf({ ...base, prompt: true }), { kind: "capture", owner: "prompt" });
 });
 
-test("a browser names keys by their place: Ctrl+N in a Russian layout too; Shift only where it is a key of its own", () => {
-  const key = (code: string, key: string, mods: Partial<{ ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean }> = {}) =>
-    domKeyName({ code, key, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...mods });
-  assert.equal(key("KeyN", "т", { ctrlKey: true }), "ctrl+n");
-  assert.equal(key("KeyN", "˜", { altKey: true }), "alt+n", "a Mac's Option prints a character: its place still names it");
-  assert.equal(key("Slash", ".", { ctrlKey: true }), "ctrl+/");
-  assert.equal(key("Backslash", "\\", { altKey: true }), "alt+\\");
-  assert.equal(key("Digit3", "3", { altKey: true }), "alt+3");
-  assert.equal(key("Tab", "Tab", { shiftKey: true }), "shift+tab");
-  assert.equal(key("Enter", "Enter", { ctrlKey: true }), "ctrl+enter");
-  assert.equal(key("KeyA", "A", { shiftKey: true }), "a");
-  assert.equal(key("PageDown", "PageDown", { metaKey: true }), "ctrl+pageDown");
-  assert.equal(key("ArrowUp", "ArrowUp", { altKey: true, shiftKey: true }), "alt+shift+up", "as the TUI names it: the global key of the session's previous item");
-  assert.equal(key("ShiftLeft", "Shift", { shiftKey: true }), undefined);
+type Mods = Partial<{ ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean }>;
+
+/** A browser's keydown as the chat reads it; `layout`: the characters the page saw the keys type. */
+const web = (code: string, key: string, mods: Mods = {}, layout: Map<string, string> = new Map(), mac = false): string | undefined =>
+  DEFAULT_KEYMAP.resolve(domKeyRead({ code, key, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...mods }, mac, layout), CHAT);
+
+test("a browser reads a key as the character it types, else by its place: any layout; Shift where it is a key's own", () => {
+  assert.equal(web("KeyN", "т", { ctrlKey: true }), "ctrl+n", "another script's letter: its place");
+  assert.equal(web("KeyN", "˜", { altKey: true }), "alt+n", "a Mac's Option composes a character: its place, the layout not seen yet");
+  assert.equal(web("Slash", ".", { ctrlKey: true }), "ctrl+/", "Russian – PC: . at /");
+  assert.equal(web("Slash", "-", { ctrlKey: true }), "ctrl+/", "German: - at /");
+  assert.equal(web("Digit7", "/", { ctrlKey: true, shiftKey: true }), "ctrl+/", "German: / typed with Shift+7");
+  assert.equal(web("Backslash", "\\", { altKey: true }), "alt+\\");
+  assert.equal(web("KeyL", "n", { ctrlKey: true }), "ctrl+n", "Dvorak: the letter typed");
+  assert.ok(!DEFAULT_KEYMAP.routes(web("KeyN", "b", { ctrlKey: true })), "Dvorak: b at n is no Ctrl+N");
+  assert.ok(!DEFAULT_KEYMAP.routes(web("KeyQ", "'", { ctrlKey: true })), "Dvorak: ' at q is no Ctrl+Q");
+  assert.equal(web("KeyL", "¬", { altKey: true }, new Map([["KeyL", "n"]]), true), "alt+n", "Dvorak's Option: the letter its key was seen typing");
+  assert.equal(web("Digit3", "3", { altKey: true }), "alt+3");
+  assert.equal(web("Tab", "Tab", { shiftKey: true }), "shift+tab");
+  assert.equal(web("Enter", "Enter", { ctrlKey: true }), "ctrl+enter");
+  assert.equal(web("KeyA", "A", { shiftKey: true }), "a");
+  assert.equal(web("KeyK", "K", { ctrlKey: true, shiftKey: true }), "ctrl+shift+k");
+  assert.equal(web("PageDown", "PageDown", { metaKey: true }), "ctrl+pageDown");
+  assert.equal(web("ArrowUp", "ArrowUp", { altKey: true, shiftKey: true }), "alt+shift+up", "as the TUI names it: the global key of the session's previous item");
+  assert.equal(web("ShiftLeft", "Shift", { shiftKey: true }), undefined);
 });
 
 test("a Mac's Cmd+↑/↓ in a browser are the transcript's beginning and end; elsewhere Ctrl+↑ stays the previous session", () => {
-  const cmd = (code: string, mac: boolean) => domKeyName({ code, key: code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: true }, mac);
+  const cmd = (code: string, mac: boolean) => web(code, code, { metaKey: true }, new Map(), mac);
   assert.equal(cmd("ArrowUp", true), "ctrl+home");
   assert.equal(cmd("ArrowDown", true), "ctrl+end");
   assert.equal(cmd("ArrowUp", false), "ctrl+up");
-  assert.equal(cmd("KeyN", true), "ctrl+n", "Cmd+N stays Ctrl+N");
-  assert.equal(domKeyName({ code: "ArrowUp", key: "ArrowUp", ctrlKey: true, altKey: false, shiftKey: false, metaKey: false }, true), "ctrl+up", "a Mac's Ctrl+↑ is Ctrl+↑");
+  assert.equal(web("KeyN", "n", { metaKey: true }, new Map(), true), "ctrl+n", "Cmd+N stays Ctrl+N");
+  assert.equal(web("ArrowUp", "ArrowUp", { ctrlKey: true }, new Map(), true), "ctrl+up", "a Mac's Ctrl+↑ is Ctrl+↑");
 });

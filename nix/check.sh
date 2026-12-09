@@ -19,7 +19,7 @@ else
   # variables are a running harness's (its home, its agents' directory, its editor…), not the tests'
   for name in $(env | sed -n 's/^\(HARNESS_[A-Za-z0-9_]*\)=.*/\1/p'); do
     case "$name" in
-      HARNESS_CHECK_INSIDE | HARNESS_NPM_MODULES | HARNESS_APP_MODULES | HARNESS_MANIFEST | HARNESS_APP_WEB | HARNESS_BUNDLE) ;;
+      HARNESS_CHECK_INSIDE | HARNESS_NPM_MODULES | HARNESS_APP_MODULES | HARNESS_MANIFEST | HARNESS_APP_WEB | HARNESS_BUNDLE | HARNESS_XKB_SYMBOLS | HARNESS_KEYSYMDEF) ;;
       HARNESS_UPDATE_* | HARNESS_TEST_* | HARNESS_KEEP_HOMES | HARNESS_LIVE_*) ;;
       *) unset "$name" ;;
     esac

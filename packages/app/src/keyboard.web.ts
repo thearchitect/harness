@@ -1,12 +1,13 @@
-// The keyboard on web: each keydown named by its physical key (input/keys.ts) and routed by the one
+// The keyboard on web: each keydown read as every client reads keys (input/keys.ts: the character it
+// types, else its place; a Mac's Option by the layout seen typing) and routed by the one
 // policy (input/policy.ts) in the mode the window is in — an action of the workbench, or the key of
 // whoever owns the keyboard now (the message field, a dialog, a list, a captor). Keys are looked at
 // on the way down (React Native Web's fields keep theirs from bubbling); the browser's own (Ctrl+C
 // copying a selection, Ctrl+V pasting) are left to it.
 
 import type { ActionId } from "#client/input/actions.ts";
-import { domKeyName } from "#client/input/keys.ts";
-import { modeOf, type Capture, type ModeInputs } from "#client/input/modes.ts";
+import { domKeyRead } from "#client/input/keys.ts";
+import { modeOf, type Capture, type Mode, type ModeInputs } from "#client/input/modes.ts";
 import type { Keymap } from "#client/input/policy.ts";
 import { bracketedPaste, LEGACY, terminalKey, type KeyModes } from "#client/terminal-keys.ts";
 
@@ -15,6 +16,36 @@ const FIELD_OWN = new Set<ActionId>(["editor.submit", "editor.newline"]);
 
 /** Whether the browser runs on a Mac: Cmd+↑/↓ are then the transcript's beginning and end. */
 const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+
+/**
+ * The layout as this page saw it type: the character of each key (`code`) pressed without a modifier,
+ * and where the browser tells it (`navigator.keyboard`, Chromium) the whole layout at once. A Mac's
+ * Option composes a character (Option+N is a dead ˜): the key's own character comes from here.
+ */
+const layout = new Map<string, string>();
+
+type LayoutMap = { forEach(each: (value: string, key: string) => void): void };
+
+function readLayout(): void {
+  const keyboard = (navigator as { keyboard?: { getLayoutMap?: () => Promise<LayoutMap> } }).keyboard;
+  void keyboard
+    ?.getLayoutMap?.()
+    .then((map) => map.forEach((value, code) => layout.set(code, value)))
+    .catch(() => undefined); // not allowed here (a frame): the layout comes from typing alone
+}
+
+function seen(event: KeyboardEvent): void {
+  if (!event.ctrlKey && !event.altKey && !event.metaKey && event.key.length === 1) {
+    layout.set(event.code, event.key.toLowerCase());
+  } else {
+    // a chord, or a key without a character: the layout is not seen in it
+  }
+}
+
+/** A keydown's name in a mode: the first of its read the keymap has a key for. */
+function nameOf(event: KeyboardEvent, keymap: Keymap, mode: Mode): string | undefined {
+  return keymap.resolve(domKeyRead(event, MAC, layout), mode);
+}
 
 /** Whether the keyboard is in the strip (its lists have the focus). */
 function inStrip(): boolean {
@@ -25,8 +56,9 @@ function inStrip(): boolean {
 /** The workbench's keys in the window's mode (`inputs`: the UI's state but the strip, found here). */
 export function listenKeys(act: (action: ActionId) => void, inputs: () => Omit<ModeInputs, "strip">, keymap: () => Keymap): () => void {
   const down = (event: KeyboardEvent): void => {
+    seen(event);
     const mode = modeOf({ ...inputs(), strip: inStrip() });
-    const routed = keymap().route(mode, domKeyName(event, MAC));
+    const routed = keymap().route(mode, nameOf(event, keymap(), mode));
     if (routed.kind === "owner") {
       return; // the field's, the dialog's, the list's, the captor's
     } else if (FIELD_OWN.has(routed.action) || (routed.action === "clipboard.paste" && event.ctrlKey)) {
@@ -37,8 +69,13 @@ export function listenKeys(act: (action: ActionId) => void, inputs: () => Omit<M
       act(routed.action);
     }
   };
+  readLayout();
   window.addEventListener("keydown", down, true);
-  return () => window.removeEventListener("keydown", down, true);
+  window.addEventListener("focus", readLayout);
+  return () => {
+    window.removeEventListener("keydown", down, true);
+    window.removeEventListener("focus", readLayout);
+  };
 }
 
 /**
@@ -50,7 +87,8 @@ export function listenKeys(act: (action: ActionId) => void, inputs: () => Omit<M
 export function listenComponentKeys(send: (bytes: string) => void, owner: Capture, keymap: () => Keymap, bracketed: () => boolean = () => true, modes: () => KeyModes = () => LEGACY): () => void {
   const onKey = (event: KeyboardEvent): void => {
     const bytes = terminalKey({ key: event.key, ctrl: event.ctrlKey, alt: event.altKey, shift: event.shiftKey, meta: event.metaKey }, modes());
-    if (keymap().route({ kind: "capture", owner }, domKeyName(event, MAC)).kind === "action" || bytes === undefined) {
+    const mode: Mode = { kind: "capture", owner };
+    if (keymap().route(mode, nameOf(event, keymap(), mode)).kind === "action" || bytes === undefined) {
       return; // the way out, or no key a terminal sends
     } else {
       event.preventDefault();

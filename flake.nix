@@ -85,6 +85,9 @@
             HARNESS_NPM_MODULES = "${bundle.passthru.npmTools}/node_modules";
             HARNESS_APP_MODULES = "${bundle.passthru.appModules}/node_modules";
             HARNESS_TEST_CLAUDE = "${claudeCodeFor pkgs}/bin/claude";
+            # the layouts the TUI guesses other scripts' letters' places by (write-layout-places.ts)
+            HARNESS_XKB_SYMBOLS = "${pkgs.xkeyboard_config}/share/X11/xkb/symbols";
+            HARNESS_KEYSYMDEF = "${pkgs.xorgproto}/include/X11/keysymdef.h";
             packages = [
               bundle.passthru.harnessDev
               bundle.passthru.harnessTest

@@ -39,6 +39,15 @@ whatever magic-context's settings, its RPC `compact` and `set_auto_compaction` f
 session state has no auto-compaction to show or switch. magic-context's compaction-off mode
 (`compaction.enabled: false`) is not supported: a session starts with an error saying so.
 
+A deviation from pi-tui's semantics: how a key is read ([keys](operations/keys.md#in-any-layout)).
+pi-tui names a key by the character it types and by its place (the kitty protocol's base layout
+key) only where that character is not ASCII; harness takes its place also for punctuation at
+another punctuation's place (Russian – PC's `.` at `/`), guesses the place where the terminal
+tells none (a script's standard layout, generated from xkeyboard-config; `/` and `\` for a non-US
+layout's punctuation), and in a browser reads a Mac Option chord by the layout seen typing
+(`packages/client/src/input/keys.ts`, `packages/tui/src/key-read.ts`). pi-tui's components keep
+its own reading.
+
 ## Packages
 
 ```

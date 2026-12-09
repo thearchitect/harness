@@ -8,6 +8,8 @@
   nodejs,
   git,
   procps,
+  xkeyboard_config,
+  xorgproto,
   bundle,
   claudeCode,
 }:
@@ -44,6 +46,8 @@ stdenvNoCC.mkDerivation {
       HARNESS_APP_WEB=${bundle.passthru.appWeb} \
       HARNESS_BUNDLE=${bundle} \
       HARNESS_TEST_CLAUDE=${claudeCode}/bin/claude \
+      HARNESS_XKB_SYMBOLS=${xkeyboard_config}/share/X11/xkb/symbols \
+      HARNESS_KEYSYMDEF=${xorgproto}/include/X11/keysymdef.h \
       bash nix/check.sh; then
       # each failed scenario's report and log into the build's log: the build directory goes with the
       # build, and a failure is read from its report, never found again by a rerun

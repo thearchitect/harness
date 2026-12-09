@@ -123,8 +123,8 @@ export class WebDriver {
   }
 
   /**
-   * A key by pi-tui's name (`ctrl+n`, `alt+/`, `escape`, `pageDown`), as a browser reports it: by
-   * the key's place (`KeyN`, `Slash`), so the app's code-based keys see what a keyboard sends.
+   * A key by pi-tui's name (`ctrl+n`, `alt+/`, `escape`, `pageDown`), as a browser reports a US
+   * keyboard's: the key's place (`KeyN`, `Slash`) and the character it types there.
    */
   async key(id: string): Promise<void> {
     const parts = id.endsWith("++") ? [...id.slice(0, -2).split("+"), "+"] : id.split("+");
