@@ -6,6 +6,11 @@
 //
 // A file counts as changed when its content differs from what it was when loaded (its absence a
 // content too: an AGENTS.md that appears or goes counts); a write that leaves it as it was does not.
+// A changed file written again is told again (the list as it was): the session reloads by every
+// change, and during a run its instructions' new text reaches the model.
+//
+// The instruction files are those pi reads along the directories, and every one the session loaded
+// (those referenced too: referenced-instructions.ts).
 //
 // A system's watch is a hint, not the record: it starts late (what changed before it runs is not
 // told) and may name either file of a rename or none. So the files are compared when the watch
@@ -43,6 +48,8 @@ export class ResourceWatch {
   private watched = new Map<string, Watched>();
   private watchers: { close(): void }[] = [];
   private changed: ChangedResource[] = [];
+  /** The content each changed file had when the list was last told. */
+  private toldContent = new Map<string, string | undefined>();
   private cwd = "";
 
   constructor(onChange: (changed: ChangedResource[]) => void, watchDirectory: WatchDirectory = (dir, listener) => watch(dir, listener)) {
@@ -79,6 +86,9 @@ export class ResourceWatch {
         add(join(dir, name), "instructions");
       }
     }
+    for (const file of loader.getAgentsFiles().agentsFiles) {
+      add(file.path, "instructions");
+    }
     for (const skill of loader.getSkills().skills) {
       add(skill.filePath, "skill");
     }
@@ -96,6 +106,7 @@ export class ResourceWatch {
     add(join(this.cwd, ".harness", "settings.json"), "settings");
     this.watched = watched;
     this.changed = [];
+    this.toldContent = new Map();
     this.onChange([]);
 
     // a directory's watch tells changes of its files (a file replaced by a rename too)
@@ -127,16 +138,24 @@ export class ResourceWatch {
   /** The files' contents against what was loaded: the list of changed ones, told when it differs. */
   private check(paths: string[]): void {
     let changed = this.changed;
+    let rewritten = false;
     for (const path of paths) {
       const watched = this.watched.get(path);
       if (watched !== undefined) {
-        const differs = contentOf(path) !== watched.content;
+        const content = contentOf(path);
+        const differs = content !== watched.content;
         const shown = path.startsWith(`${this.cwd}/`) ? relative(this.cwd, path) : path;
         const listed = changed.some((resource) => resource.path === shown);
         if (differs && !listed) {
           changed = [...changed, { path: shown, absolute: path, kind: watched.kind }];
+          this.toldContent.set(path, content);
         } else if (!differs && listed) {
           changed = changed.filter((resource) => resource.path !== shown);
+          this.toldContent.delete(path);
+        } else if (differs && this.toldContent.get(path) !== content) {
+          // changed again since it was told: the same list, told again
+          rewritten = true;
+          this.toldContent.set(path, content);
         } else {
           // as it was told
         }
@@ -144,9 +163,9 @@ export class ResourceWatch {
         // not one of the session's
       }
     }
-    if (changed !== this.changed) {
-      this.changed = changed;
-      this.onChange(changed);
+    if (changed !== this.changed || rewritten) {
+      this.changed = changed === this.changed ? [...changed] : changed;
+      this.onChange(this.changed);
     } else {
       // nothing new
     }

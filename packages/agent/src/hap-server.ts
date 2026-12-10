@@ -83,7 +83,16 @@ export class HapServer {
     this.streamSeq = options.streamSeq;
     this.bridge = new ComponentBridge((event) => this.emit(event), getTheme);
     this.agentDir = options.agentDir;
-    this.resources = new ResourceWatch((changed) => this.controller.resourcesChanged(changed));
+    this.resources = new ResourceWatch((changed) => {
+      this.controller.resourcesChanged(changed);
+      if (changed.length > 0) {
+        // what the session loaded changed: it reloads by itself, as Ctrl+R asks (the extension's /reload)
+        this.log.info("resources_changed", { paths: changed.map((resource) => resource.path) });
+        this.runCommand("/reload");
+      } else {
+        // loaded again, or back as it was: nothing to reload
+      }
+    });
   }
 
   private get session(): AgentSession {
@@ -167,6 +176,15 @@ export class HapServer {
     // what this session loaded: its changes are told from here, and the session records the set
     this.resources.reset(session, this.agentDir);
     this.recordInventory();
+  }
+
+  /** An extension's command, at once; its end is logged (`command_end`), its failure told. */
+  private runCommand(text: string): void {
+    const name = /^\/(\S+)/.exec(text)?.[1] ?? text;
+    void this.session
+      .prompt(text, { source: "rpc" })
+      .then(() => this.log.info("command_end", { command: name }))
+      .catch((error: unknown) => this.emit({ type: "harness_ui", method: "notify", level: "error", message: `/${name}: ${error instanceof Error ? error.message : String(error)}` }));
   }
 
   /**
@@ -341,7 +359,7 @@ export class HapServer {
         const name = /^\/(\S+)/.exec(request.text)?.[1];
         if (name !== undefined && session.extensionRunner.getRegisteredCommands().some((command) => command.invocationName === name)) {
           // an extension's command runs at once, as in pi, and may stay open (a dialog): the session takes messages meanwhile
-          void session.prompt(request.text, { source: "rpc" }).catch((error: unknown) => this.emit({ type: "harness_ui", method: "notify", level: "error", message: `/${name}: ${error instanceof Error ? error.message : String(error)}` }));
+          this.runCommand(request.text);
           return { disposition: "handled" };
         } else {
           // a message: in turn

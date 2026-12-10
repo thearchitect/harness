@@ -49,7 +49,7 @@
   "                  │ Previous task or subagent of the session (back to it)                      Ctrl+Shift+↑   +",
   "                  │ The strip                                                                  Ctrl+S   +",
   "                  │ Choose the model                                                           Ctrl+L   +",
-  "                  │ Reload what the session loaded (AGENTS.md, skills, settings…); during a…   Ctrl+R   +",
+  "                  │ Reload what the session loaded (AGENTS.md, skills, settings…); a change…   Ctrl+R   +",
   "                  │ The queued messages back into the field                                    Ctrl+U   +",
   "                  │ Expand tool output                                                         Ctrl+E   Ctrl+U   +",
   "                  │ Search                                                                     Ctrl+F   +",

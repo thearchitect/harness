@@ -23,7 +23,7 @@ way out.
 | Ctrl+Shift+↓ / ↑ | Next / previous task or subagent of the session |
 | Ctrl+S | The keyboard into the strip (sessions, tasks) |
 | Ctrl+L | Choose the model |
-| Ctrl+R | Reload what the session loaded |
+| Ctrl+R | Reload what the session loaded (a change of what it loaded reloads by itself) |
 | Ctrl+U | The queued messages back into the field |
 | Ctrl+E | Expand tool output |
 | Ctrl+F | Search the session |

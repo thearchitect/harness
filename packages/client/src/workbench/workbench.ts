@@ -166,15 +166,15 @@ export function subagentHeading(main: Extract<MainZone, { kind: "subagent" }>): 
     .join(" · ");
 }
 
-/** What changed of what the session loaded, in one line: until a reload, or while one waits for the run's end. */
-export function changedLine(state: HarnessState, hint: string): string | undefined {
+/** What changed of what the session loaded, in one line: while it reloads by itself, or waits for the run's end to. */
+export function changedLine(state: HarnessState): string | undefined {
   const names = state.changed.map((resource) => resource.path).join(", ");
   if (state.changed.length === 0) {
     return undefined;
   } else if (state.reloadPending) {
     return `⚠ changed: ${names} · the instructions went to the model, the rest reloads when the run ends`;
   } else {
-    return `⚠ changed: ${names} · ${hint} reload`;
+    return `⚠ changed: ${names} · reloading`;
   }
 }
 
@@ -968,7 +968,7 @@ export class Workbench {
           queue: [...(queue?.steering ?? []).map((text) => ({ kind: "steer" as const, text })), ...(queue?.followUp ?? []).map((text) => ({ kind: "next" as const, text }))],
           queueHint: `${this.keymap().hint("queue.edit")} edit`,
           running: agent?.running === true ? runningLabel(agent.state.mode) : undefined,
-          changed: agent !== undefined ? changedLine(agent.state, this.keymap().hint("resources.reload")) : undefined,
+          changed: agent !== undefined ? changedLine(agent.state) : undefined,
           status: this.statusLines(this.tabs(), tab, agent),
           widgets: Object.values(agent?.widgets ?? {}).flat(),
         },

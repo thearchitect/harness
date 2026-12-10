@@ -7,10 +7,15 @@ import type { ChangedResource } from "#protocol/state.ts";
 
 export const INSTRUCTIONS_MESSAGE_TYPE = "harness-instructions";
 
+/** A changed file's text now; undefined when it is gone. */
+export function instructionsText(path: string): string | undefined {
+  return existsSync(path) ? readFileSync(path, "utf8") : undefined;
+}
+
 /** The message: each changed file's new text, or that it is gone. */
 export function instructionsMessage(changed: ChangedResource[]): string {
   const files = changed.map((resource) => {
-    const text = existsSync(resource.absolute) ? readFileSync(resource.absolute, "utf8") : undefined;
+    const text = instructionsText(resource.absolute);
     return text !== undefined ? `<instructions path="${resource.path}">\n${text.trimEnd()}\n</instructions>` : `<instructions path="${resource.path}" removed="true" />`;
   });
   return [

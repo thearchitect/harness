@@ -13,7 +13,7 @@ import type { BeforeAgentStartEventResult, ExtensionAPI, ExtensionContext, Exten
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ChangedResource, HarnessState, Lane, RunMode, SubagentLaunch, Variant } from "#protocol/state.ts";
-import { INSTRUCTIONS_MESSAGE_TYPE, instructionsMessage } from "./core/instructions.ts";
+import { INSTRUCTIONS_MESSAGE_TYPE, instructionsMessage, instructionsText } from "./core/instructions.ts";
 import type { ExtensionHost } from "./host.ts";
 import { createAuthorizer, isScratchPath, scratchWorkspaceRoot, type Authorize } from "./core/authorize.ts";
 import { Interrupts } from "./core/interrupts.ts";
@@ -114,6 +114,8 @@ type Live = { pi: ExtensionAPI; ctx: ExtensionContext | undefined };
 
 export function createHarnessExtension(host: ExtensionHost): { factory: ExtensionFactory; controller: HarnessController } {
   const store = new StateStore((state) => host.publishState(state));
+  // the instructions' text the model was sent during the run a reload waits for, by file
+  const sentInstructions = new Map<string, string | undefined>();
   const interrupts = new Interrupts();
   // the session's tasks live as long as the agent process: a reload keeps them
   const book = new TaskBook((tasks) => store.update({ tasks }));
@@ -291,8 +293,13 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     },
 
     resourcesChanged(changed) {
-      // a reload makes the list empty: nothing is pending any more
-      store.update(changed.length === 0 ? { changed, reloadPending: false } : { changed });
+      if (changed.length === 0) {
+        // a reload makes the list empty: nothing is pending any more, the model has read nothing since
+        sentInstructions.clear();
+        store.update({ changed, reloadPending: false });
+      } else {
+        store.update({ changed });
+      }
     },
 
     async report() {
@@ -648,21 +655,31 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       },
     });
 
+    // The session runs it by itself at every change of what it loaded (the agent's resource watch), and
+    // Ctrl+R too: idle, it reloads at once; during a run the instructions' new text reaches the model at
+    // its next step — each text once — and one reload follows the run, however many changes came.
     pi.registerCommand("reload", {
-      description: "Reload this session's extensions, skills, prompts, context files and settings",
+      description: "Reload this session's extensions, skills, prompts, context files and settings (a change reloads by itself)",
       handler: async (_args, ctx) => {
         if (!ctx.isIdle()) {
-          // during a run: the changed instructions reach the model at its next step, the rest after the run
-          const instructions = store.current.changed.filter((resource) => resource.kind === "instructions");
-          if (instructions.length > 0) {
+          const sent = (path: string): boolean => sentInstructions.has(path) && sentInstructions.get(path) === instructionsText(path);
+          const fresh = store.current.changed.filter((resource) => resource.kind === "instructions" && !sent(resource.absolute));
+          if (fresh.length > 0) {
+            for (const resource of fresh) {
+              sentInstructions.set(resource.absolute, instructionsText(resource.absolute));
+            }
             pi.sendMessage(
-              { customType: INSTRUCTIONS_MESSAGE_TYPE, content: instructionsMessage(instructions), display: true, details: { paths: instructions.map((resource) => resource.path) } },
+              { customType: INSTRUCTIONS_MESSAGE_TYPE, content: instructionsMessage(fresh), display: true, details: { paths: fresh.map((resource) => resource.path) } },
               { deliverAs: "steer" },
             );
           } else {
-            // nothing the model reads now: the rest waits for the run's end
+            // the model has their text: nothing to send now
           }
-          store.update({ reloadPending: true });
+          if (store.current.reloadPending) {
+            return; // a reload waits for this run's end already
+          } else {
+            store.update({ reloadPending: true });
+          }
         } else {
           // idle: at once
         }

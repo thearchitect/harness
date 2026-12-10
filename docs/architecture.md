@@ -56,6 +56,12 @@ directory — and those they name in turn, each right after the file that names 
 its real path (`packages/agent/src/referenced-instructions.ts`). The system prompt says a file
 applies to its own directory and below, a referenced one too, not to where it is referenced from.
 
+A deviation from pi's semantics: a session reloads what it loaded by itself. pi reads its
+instructions, skills, prompts, extensions and settings when it starts and on `/reload`; harness
+watches those files (`packages/agent/src/resource-watch.ts`) and runs `/reload` at every change of
+one: idle, at once; during a run the instructions' new text reaches the model at its next step,
+each text once, and one reload follows the run.
+
 ## Packages
 
 ```

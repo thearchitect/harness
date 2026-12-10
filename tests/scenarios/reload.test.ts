@@ -2,9 +2,9 @@
 // entry) — whole in a new session, then only what changed. A TUI started again shows a session with
 // messages as it was, without the client's help; `/reload` loads the session's resources again after
 // the run — a skill added to the project shows as a change and is in the model's next request;
-// nothing changed, nothing shown. A changed AGENTS.md is told above the editor until a reload; a
-// reload during a run sends its new text to the model at its next step, and reloads the rest when
-// the run ends.
+// nothing changed, nothing shown. A changed AGENTS.md reloads by itself: at once when idle; during
+// a run each new text goes to the model at its next step, once, and the session reloads when the
+// run ends.
 
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -112,37 +112,55 @@ test("a TUI started again: the session as it was, what it loaded at its start, n
   );
 });
 
-test("a changed AGENTS.md stays above the editor until a reload; during a run its new text reaches the model at its next step, the rest after the run", async () => {
+test("a changed AGENTS.md reloads by itself: idle at once; during a run each new text reaches the model at its next step once, one reload after the run", async () => {
   const stand = await createStand({ projectFiles: { "AGENTS.md": "Rule: the first.\n" } });
   stands.push(stand);
   const tui = await start(stand);
   await tui.waitForText(() => loadedTables(tui).length === 2, 30_000);
   const changed = (): string | undefined => tui.screen().zones.aboveEditor.changed;
+  /** How many /reload commands ended: one that waits for the run's end ends with it. */
+  const ended = (): number => readLogs(stand.layout.log, { sources: ["agent"] }).filter((record) => record.event === "command_end" && record.command === "reload").length;
+  /** How many instructions' messages a request holds. */
+  const messages = (request: unknown): number => JSON.stringify(request).split("The project's instructions changed during this run").length - 1;
+
+  // idle: reloaded at once, by itself
+  writeFileSync(join(stand.project, "AGENTS.md"), "Rule: the second.\n");
+  await tui.waitForText(() => reloads(tui) === 1, 30_000);
+  await tui.waitForText(() => changed() === undefined, 30_000);
 
   stand.script([
-    { toolCalls: [{ name: "bash", args: { command: "echo working" } }], until: "reload asked" },
+    { toolCalls: [{ name: "bash", args: { command: "echo working" } }], until: "rules written" },
     { text: "working by the new rule" },
   ]);
   await tui.type("go");
   await tui.submit();
   await tui.waitForText(() => model(tui)?.running === true, 30_000);
-  writeFileSync(join(stand.project, "AGENTS.md"), "Rule: the second.\n");
-  await tui.waitForText(() => /changed: AGENTS\.md .*reload/.test(changed() ?? ""), 30_000);
-
-  await tui.act("resources.reload");
+  // the idle reload's command ended; the run's first change waits for the run's end
+  assert.equal(ended(), 1);
+  writeFileSync(join(stand.project, "AGENTS.md"), "Rule: the third.\n");
   await tui.waitForText(() => /went to the model/.test(changed() ?? ""), 30_000);
-  stand.open("reload asked");
+  // written again during the run: its new text goes too, no second reload waits
+  writeFileSync(join(stand.project, "AGENTS.md"), "Rule: the fourth.\n");
+  await tui.waitForText(() => ended() === 2, 30_000);
+  // Ctrl+R: a text the model has is not sent again
+  await tui.act("resources.reload");
+  await tui.waitForText(() => ended() === 3, 30_000);
+
+  stand.open("rules written");
   await tui.waitForText((text) => text.includes("working by the new rule"), 30_000);
-  // the run's next request had the new text; after the run the session reloaded, nothing is changed any more
-  const asked = stand.requests().filter((request) => (request as { agent: string }).agent === "main");
-  assert.match(JSON.stringify(asked.at(-1)), /Rule: the second\./);
-  await tui.waitForText(() => changed() === undefined, 30_000);
+  // the run's next request had both new texts, each once; after the run the session reloaded once
+  const asked = stand.requests().filter((request) => (request as { agent: string }).agent === "main").at(-1);
+  assert.match(JSON.stringify(asked), /Rule: the third\./);
+  assert.match(JSON.stringify(asked), /Rule: the fourth\./);
+  assert.equal(messages(asked), 2);
+  await tui.waitForText(() => changed() === undefined && reloads(tui) === 2, 30_000);
   stand.script([{ text: "again" }]);
   await tui.type("once more");
   await tui.submit();
   await tui.waitForText((text) => text.includes("again"), 30_000);
+  assert.equal(reloads(tui), 2, "one reload for the run's changes");
   // the prompt's sections as reloaded (pi patches the changed section after its cached head)
-  assert.match(JSON.stringify(stand.requests().at(-1)), /Rule: the second\./);
+  assert.match(JSON.stringify(stand.requests().at(-1)), /Rule: the fourth\./);
 });
 
 test("/reload: after the run, the project's new skill as a change and in the model's next request; nothing changed, nothing shown", async () => {

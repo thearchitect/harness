@@ -12,5 +12,6 @@ Where harness takes them from, in this order of precedence:
    bundled tools (the manifest's `skills`, e.g. cage's).
 
 A new or changed skill is picked up when an agent starts (a new session, or a session opened
-again), or on `/reload` in a running session: its `loaded` table shows the new set. Check it by
+again); in a running session a skill it loaded reloads by itself when its file changes (after the
+run, if one is going), a new one on `/reload` (Ctrl+R): its `loaded` table shows the new set. Check it by
 asking the model what skills it sees.

@@ -20,7 +20,7 @@ export const GLOBAL_ACTIONS = {
   "items.prev": { key: "shift+up", description: "Previous task or subagent of the session (back to it)" },
   "strip.tabs": { key: "s", description: "The strip" },
   "model.select": { key: "l", description: "Choose the model" },
-  "resources.reload": { key: "r", description: "Reload what the session loaded (AGENTS.md, skills, settings…); during a run the instructions go to the model at once" },
+  "resources.reload": { key: "r", description: "Reload what the session loaded (AGENTS.md, skills, settings…); a change reloads by itself" },
   "queue.edit": { key: "u", description: "The queued messages back into the field" },
   "tools.expand": { key: "e", description: "Expand tool output" },
   "transcript.search": { key: "f", description: "Search" },

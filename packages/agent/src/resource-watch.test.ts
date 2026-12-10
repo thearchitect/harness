@@ -6,16 +6,22 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import type { ChangedResource } from "#protocol/state.ts";
 import { ResourceWatch, type WatchDirectory } from "./resource-watch.ts";
 
-function sessionIn(cwd: string): AgentSession {
+/** A session in `cwd` that loaded the instruction files `agentsFiles` (those referenced among them). */
+function sessionIn(cwd: string, agentsFiles: string[] = []): AgentSession {
   return {
     sessionManager: { getCwd: () => cwd },
-    resourceLoader: { getSkills: () => ({ skills: [] }), getPrompts: () => ({ prompts: [] }), getExtensions: () => ({ extensions: [] }) },
+    resourceLoader: {
+      getSkills: () => ({ skills: [] }),
+      getPrompts: () => ({ prompts: [] }),
+      getExtensions: () => ({ extensions: [] }),
+      getAgentsFiles: () => ({ agentsFiles: agentsFiles.map((path) => ({ path, content: "" })) }),
+    },
   } as unknown as AgentSession;
 }
 
@@ -25,14 +31,20 @@ function replace(path: string, text: string): void {
   renameSync(`${path}.tmp-write`, path);
 }
 
-/** A stand: a project with its AGENTS.md, a watch whose system events the test fires. */
-function stand(): { project: string; told: ChangedResource[][]; watch: ResourceWatch; fire: (dir: string) => void; close: () => void } {
+/**
+ * A stand: a project with its AGENTS.md, and one it references outside (`referenced`); a watch whose
+ * system events the test fires.
+ */
+function stand(): { project: string; referenced: string; told: ChangedResource[][]; watch: ResourceWatch; fire: (dir: string) => void; close: () => void } {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "resource-watch-")));
   const project = join(root, "project");
   const agentDir = join(root, "agent");
+  const referenced = join(root, "hosts", "AGENTS.md");
   mkdirSync(project);
   mkdirSync(agentDir);
-  writeFileSync(join(project, "AGENTS.md"), "Rule: the first.");
+  mkdirSync(join(root, "hosts"));
+  writeFileSync(join(project, "AGENTS.md"), "Rule: the first. The hosts' rules: ../hosts/AGENTS.md.");
+  writeFileSync(referenced, "Hosts' rule.");
   const told: ChangedResource[][] = [];
   const listeners = new Map<string, () => void>();
   const watchDirectory: WatchDirectory = (dir, listener) => {
@@ -40,9 +52,10 @@ function stand(): { project: string; told: ChangedResource[][]; watch: ResourceW
     return { close: () => listeners.delete(dir) };
   };
   const watch = new ResourceWatch((changed) => told.push(changed), watchDirectory);
-  watch.reset(sessionIn(project), agentDir);
+  watch.reset(sessionIn(project, [join(project, "AGENTS.md"), referenced]), agentDir);
   return {
     project,
+    referenced,
     told,
     watch,
     fire: (dir) => {
@@ -70,9 +83,29 @@ test("an instruction file replaced by a rename is told changed at the directory'
     assert.deepEqual(paths(last), ["AGENTS.md"]);
     assert.equal(last[0]?.kind, "instructions");
 
-    replace(join(project, "AGENTS.md"), "Rule: the first.");
+    replace(join(project, "AGENTS.md"), "Rule: the first. The hosts' rules: ../hosts/AGENTS.md.");
     fire(project);
     assert.deepEqual(told.at(-1), []);
+  } finally {
+    close();
+  }
+});
+
+test("a referenced instruction file is watched too; written again while changed, it is told again", () => {
+  const { referenced, told, fire, close } = stand();
+  try {
+    replace(referenced, "Hosts' rule, second.");
+    fire(dirname(referenced));
+    assert.deepEqual(paths(told.at(-1)), [referenced]);
+    assert.equal(told.at(-1)?.[0]?.kind, "instructions");
+    const count = told.length;
+
+    replace(referenced, "Hosts' rule, third.");
+    fire(dirname(referenced));
+    assert.equal(told.length, count + 1, "its new text is a change to tell");
+    assert.deepEqual(paths(told.at(-1)), [referenced]);
+    fire(dirname(referenced));
+    assert.equal(told.length, count + 1, "the same text is not told again");
   } finally {
     close();
   }

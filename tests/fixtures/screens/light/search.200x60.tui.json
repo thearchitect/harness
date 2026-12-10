@@ -1,9 +1,9 @@
 {
  "columns": 200,
  "rows": [
-  "  inprocess       │ /simple               Toggle the simple mode (one mode, no PLAN/BUILD switching); new sessions start with the last    harness",
-  "+ add             │                       choice",
-  "──────────────────│ /reload               Reload this session's extensions, skills, prompts, context files and settings                   harness",
+  "  inprocess       │                       choice",
+  "+ add             │ /reload               Reload this session's extensions, skills, prompts, context files and settings (a change         harness",
+  "──────────────────│                       reloads by itself)",
   "  project         │ /-                    Stop the running bash call (or task wait, or the subagent in the foreground) and steer the      harness",
   "+ new             │                       message",
   "                  │ /skill:web-research   Web search and page reading                                                                     harness",
@@ -63,9 +63,9 @@
   "                  │ mc: 00.0K (00%) · idle"
  ],
  "styles": [
-  "-/#dfe7ec/////*18 #9aa2a7/-/////*1 -/-/////*1 #879095/-/////*7 -/-/////*15 #879095/-/////*92 -/-/////*4 #879095/-/////*7 -/-/////*55",
-  "#879095/-/////*5 -/-/////*13 #9aa2a7/-/////*1 -/-/////*23 #879095/-/////*6 -/-/////*152",
-  "#9aa2a7/-/////*19 -/-/////*1 #879095/-/////*7 -/-/////*15 #879095/-/////*77 -/-/////*19 #879095/-/////*7 -/-/////*55",
+  "-/#dfe7ec/////*18 #9aa2a7/-/////*1 -/-/////*23 #879095/-/////*6 -/-/////*152",
+  "#879095/-/////*5 -/-/////*13 #9aa2a7/-/////*1 -/-/////*1 #879095/-/////*7 -/-/////*15 #879095/-/////*87 -/-/////*9 #879095/-/////*7 -/-/////*55",
+  "#9aa2a7/-/////*19 -/-/////*23 #879095/-/////*18 -/-/////*140",
   "-/#dfe7ec/////*2 #ff8b3d/#dfe7ec/////*7 -/#dfe7ec/////*9 #9aa2a7/-/////*1 -/-/////*1 #879095/-/////*2 -/-/////*20 #879095/-/////*90 -/-/////*6 #879095/-/////*7 -/-/////*55",
   "#879095/-/////*5 -/-/////*13 #9aa2a7/-/////*1 -/-/////*23 #879095/-/////*7 -/-/////*151",
   "-/-/////*18 #9aa2a7/-/////*1 -/-/////*1 #879095/-/////*19 -/-/////*3 #879095/-/////*27 -/-/////*69 #879095/-/////*7 -/-/////*55",

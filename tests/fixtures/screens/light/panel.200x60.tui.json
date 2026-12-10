@@ -1,10 +1,10 @@
 {
  "columns": 200,
  "rows": [
-  "  inprocess       │ /madness              Toggle full write/edit permission bypass; new sessions start with the last choice               harness     ┃  harness",
-  "+ add             │ /simple               Toggle the simple mode (one mode, no PLAN/BUILD switching); new sessions start with the last    harness     ┃",
-  "──────────────────│                       choice                                                                                                      ┃  MODE",
-  "  project         │ /reload               Reload this session's extensions, skills, prompts, context files and settings                   harness     ┃▌ madness                                ━━○ off",
+  "  inprocess       │ /simple               Toggle the simple mode (one mode, no PLAN/BUILD switching); new sessions start with the last    harness     ┃  harness",
+  "+ add             │                       choice                                                                                                      ┃",
+  "──────────────────│ /reload               Reload this session's extensions, skills, prompts, context files and settings (a change         harness     ┃  MODE",
+  "  project         │                       reloads by itself)                                                                                          ┃▌ madness                                ━━○ off",
   "+ new             │ /-                    Stop the running bash call (or task wait, or the subagent in the foreground) and steer the      harness     ┃  simple                                 ━━○ off",
   "                  │                       message                                                                                                     ┃",
   "                  │ /skill:web-research   Web search and page reading                                                                     harness     ┃  SESSION",
@@ -63,10 +63,10 @@
   "                  │ mc: 00.0K (00%) · idle                                                                                                            ┃  esc close"
  ],
  "styles": [
-  "-/#dfe7ec/////*18 #9aa2a7/-/////*1 -/-/////*1 #879095/-/////*8 -/-/////*14 #879095/-/////*81 -/-/////*15 #879095/-/////*7 -/-/////*5 #8a72cb/-/////*1 -/-/////*2 #7459b4/-/b////*7 -/-/////*40",
-  "#879095/-/////*5 -/-/////*13 #9aa2a7/-/////*1 -/-/////*1 #879095/-/////*7 -/-/////*15 #879095/-/////*92 -/-/////*4 #879095/-/////*7 -/-/////*5 #8a72cb/-/////*1 -/-/////*49",
-  "#9aa2a7/-/////*19 -/-/////*23 #879095/-/////*6 -/-/////*102 #8a72cb/-/////*1 -/-/////*2 #677176/-/////*4 -/-/////*43",
-  "-/#dfe7ec/////*2 #ff8b3d/#dfe7ec/////*7 -/#dfe7ec/////*9 #9aa2a7/-/////*1 -/-/////*1 #879095/-/////*7 -/-/////*15 #879095/-/////*77 -/-/////*19 #879095/-/////*7 -/-/////*5 #8a72cb/-/////*1 #7459b4/#dfe7ec/////*1 -/#dfe7ec/////*1 #7459b4/#dfe7ec/////*7 -/#dfe7ec/////*32 #879095/#dfe7ec/////*7 -/#dfe7ec/////*1",
+  "-/#dfe7ec/////*18 #9aa2a7/-/////*1 -/-/////*1 #879095/-/////*7 -/-/////*15 #879095/-/////*92 -/-/////*4 #879095/-/////*7 -/-/////*5 #8a72cb/-/////*1 -/-/////*2 #7459b4/-/b////*7 -/-/////*40",
+  "#879095/-/////*5 -/-/////*13 #9aa2a7/-/////*1 -/-/////*23 #879095/-/////*6 -/-/////*102 #8a72cb/-/////*1 -/-/////*49",
+  "#9aa2a7/-/////*19 -/-/////*1 #879095/-/////*7 -/-/////*15 #879095/-/////*87 -/-/////*9 #879095/-/////*7 -/-/////*5 #8a72cb/-/////*1 -/-/////*2 #677176/-/////*4 -/-/////*43",
+  "-/#dfe7ec/////*2 #ff8b3d/#dfe7ec/////*7 -/#dfe7ec/////*9 #9aa2a7/-/////*1 -/-/////*23 #879095/-/////*18 -/-/////*90 #8a72cb/-/////*1 #7459b4/#dfe7ec/////*1 -/#dfe7ec/////*1 #7459b4/#dfe7ec/////*7 -/#dfe7ec/////*32 #879095/#dfe7ec/////*7 -/#dfe7ec/////*1",
   "#879095/-/////*5 -/-/////*13 #9aa2a7/-/////*1 -/-/////*1 #879095/-/////*2 -/-/////*20 #879095/-/////*90 -/-/////*6 #879095/-/////*7 -/-/////*5 #8a72cb/-/////*1 -/-/////*41 #879095/-/////*7 -/-/////*1",
   "-/-/////*18 #9aa2a7/-/////*1 -/-/////*23 #879095/-/////*7 -/-/////*101 #8a72cb/-/////*1 -/-/////*49",
   "-/-/////*18 #9aa2a7/-/////*1 -/-/////*1 #879095/-/////*19 -/-/////*3 #879095/-/////*27 -/-/////*69 #879095/-/////*7 -/-/////*5 #8a72cb/-/////*1 -/-/////*2 #677176/-/////*7 -/-/////*40",
