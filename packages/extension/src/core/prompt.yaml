@@ -199,6 +199,13 @@ tool_guidelines:
     `questions` only independent decisions, and ask one that depends on another answer in a later call.
 
 guidelines:
+  # Gives each instruction file its scope: a referenced one (packages/agent/src/referenced-instructions.ts)
+  # lies outside the cwd's path and must not rule the work where it is referenced from.
+  instructions_scope: >-
+    A file in <project_context> applies to work in the directory that holds it and everything below it
+    (the agent directory's file applies everywhere); a file another one references comes right after it
+    and applies the same way: to its own subtree, not to where it is referenced from.
+
   # Keeps every file change on write/edit and lsp_refactor, so mutation gates, review and diffs apply.
   file_edit: >-
     Change file contents only with the `edit` and `write` tools — `edit` for changes to existing files,

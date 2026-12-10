@@ -14,7 +14,9 @@ import {
   type CreateAgentSessionRuntimeFactory,
   type ExtensionFactory,
 } from "@earendil-works/pi-coding-agent";
+import { homedir } from "node:os";
 import { cwdSessionsDir } from "#protocol/layout.ts";
+import { withReferenced } from "./referenced-instructions.ts";
 import { piSettings } from "#store/pi-files.ts";
 
 export type RuntimeOptions = {
@@ -55,6 +57,8 @@ export async function createHarnessRuntime(options: RuntimeOptions): Promise<Age
         additionalExtensionPaths: options.extensionPaths,
         additionalSkillPaths: options.skillPaths,
         extensionFactories,
+        // the instruction files those pi reads reference, after them (referenced-instructions.ts)
+        agentsFilesOverride: (base) => ({ agentsFiles: withReferenced(base.agentsFiles, homedir()) }),
       },
     });
     const diagnostics = [

@@ -7,7 +7,7 @@
 //   HARNESS_BUNDLE=$(readlink -f result) HARNESS_UPDATE_GOLDEN=1 nix/check.sh tests/smoke/prompt.test.ts
 
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -69,7 +69,10 @@ describe("what the bundle sends to models", { skip }, () => {
   test("the session's system prompt and tools; the MCP server reached through codemode; a subagent's prompt and tools in Claude Code", async () => {
     const stand = await createStand({ bundle: bundle ?? "", mcpProbe: true });
     stands.push(stand);
-    writeFileSync(join(stand.project, "AGENTS.md"), "Project rule: run the local checks.\n");
+    // the project's instructions, and those of its documents they reference (after them)
+    writeFileSync(join(stand.project, "AGENTS.md"), "Project rule: run the local checks. The documents' rules: `docs/AGENTS.md`.\n");
+    mkdirSync(join(stand.project, "docs"), { recursive: true });
+    writeFileSync(join(stand.project, "docs", "AGENTS.md"), "Documents' rule: one sentence a line.\n");
     stand.script([
       { toolCalls: [{ name: "codemode", args: { code: 'const r = await tools.mcp__probe__echo({ text: "hi" }); text(r.content[0].text);' } }] },
       // waited for: its result comes back in the call

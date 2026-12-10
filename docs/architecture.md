@@ -48,6 +48,14 @@ layout's punctuation), and in a browser reads a Mac Option chord by the layout s
 (`packages/client/src/input/keys.ts`, `packages/tui/src/key-read.ts`). pi-tui's components keep
 its own reading.
 
+A deviation from pi's semantics: the instruction files a session loads. pi reads the agent
+directory's AGENTS.md or CLAUDE.md and those along the directories up from the cwd; harness adds
+every existing AGENTS*.md and CLAUDE*.md one of them names by its path — a markdown link, a path in
+backticks or a bare one; `~/` from the home directory, a relative one from the naming file's
+directory — and those they name in turn, each right after the file that names it, every file once by
+its real path (`packages/agent/src/referenced-instructions.ts`). The system prompt says a file
+applies to its own directory and below, a referenced one too, not to where it is referenced from.
+
 ## Packages
 
 ```
