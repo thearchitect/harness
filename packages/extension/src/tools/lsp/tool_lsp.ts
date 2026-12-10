@@ -328,11 +328,11 @@ export function registerLspTools(
     name: "lsp_refactor",
     label: "Refactor",
     description: [
-      "Apply refactoring operations in order, each on the state the previous ones left: rename a symbol everywhere in the repository (all packages, modules, crates), move a file updating imports and module paths (Go files move only within their directory; a file no language server handles is moved as is), apply a code action listed by lsp_code_actions (organize imports, quick fix; without lines: the whole file), or replace exact text (edit semantics: oldText must occur exactly once).",
+      "Apply refactoring operations in order, each on the state the previous ones left: rename a symbol everywhere in the repository (all packages, modules, crates), move a source file updating imports and module paths (Go files move only within their directory; other files move with `mv`), apply a code action listed by lsp_code_actions (organize imports, quick fix; without lines: the whole file), or replace exact text (edit semantics: oldText must occur exactly once).",
       "Paths are relative to the cwd or absolute. Pass the operations inline, or `plan`: the path of a JSON file with the same array in the session workspace. The whole list is approved once; each operation is then computed by the language servers and written atomically.",
       "A failing operation stops the run: the operations before it stay applied, and a plan file is cut down to the failed operation and the rest, so fix its first entry and run the same plan again. The result shows the diff of what was applied.",
     ].join(" "),
-    promptSnippet: "Rename symbols, move files, apply code actions and exact text edits across the repository (TypeScript/JavaScript, Go, Rust), one operation or a plan file of hundreds",
+    promptSnippet: "Rename symbols, move source files, apply code actions and exact text edits across the repository (TypeScript/JavaScript, Go, Rust), one operation or a plan file of hundreds",
     parameters: Type.Object({
       operations: Type.Optional(Type.Array(operationSchema, { minItems: 1, description: "Operations, applied in order" })),
       plan: Type.Optional(Type.String({ description: "Path of a JSON file holding the operations array (session workspace)" })),

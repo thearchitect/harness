@@ -144,7 +144,7 @@ sections:
 
     ## Refactoring
 
-    Rename symbols and move source files with `lsp_refactor`, not `edit` or `mv`: it updates every reference and import the language servers know. Afterwards `rg` for the old names in strings, documentation and configuration, then run the project's build. More than about 20 operations go into a plan file in `{{WORKSPACE_TMP}}/refactor/`.
+    Rename symbols and move TypeScript/JavaScript, Go and Rust source files with `lsp_refactor`, not `edit` or `mv`: it updates every reference and import the language servers know. Other files — documents, scripts, configuration, data — move with `mv`. Afterwards `rg` for the old names in strings, documentation and configuration, then run the project's build. More than about 20 operations go into a plan file in `{{WORKSPACE_TMP}}/refactor/`.
 
     Before a large refactoring — a plan file, or renames across generated code — secure the working tree: a commit, a stash, or confirmation that it is clean. In Plan Mode agree on it as part of the plan; in Build Mode carry out the agreed one without asking again.
 
@@ -202,12 +202,14 @@ guidelines:
   # Keeps every file change on write/edit and lsp_refactor, so mutation gates, review and diffs apply.
   file_edit: >-
     Change file contents only with the `edit` and `write` tools — `edit` for changes to existing files,
-    `write` for new files or complete rewrites — and with `lsp_refactor` for renames, file moves, code
-    actions and the edits that belong to them. Never create or modify files through bash (redirects,
-    heredocs, `sed -i`, `perl -pi`, `tee`, Python/Node scripts, copying over existing files): such changes
-    bypass mutation gates, user review, and diffs. Exception: running tools whose job is to produce files
-    (formatters, code generators, package managers, builds, git operations). If a change would need a script, such as a mechanical replacement across many files,
-    ask first.
+    `write` for new files or complete rewrites — and with `lsp_refactor` for renaming symbols, moving
+    source files whose imports must follow (TypeScript/JavaScript, Go, Rust), code actions and the edits
+    that belong to them. Any other file that already exists is copied, moved or renamed with `cp`/`mv`,
+    not retyped through `write`. Never create or modify files through bash otherwise (redirects,
+    heredocs, `sed -i`, `perl -pi`, `tee`, Python/Node scripts): such changes bypass mutation gates, user
+    review, and diffs. Exception: running tools whose job is to produce files (formatters, code
+    generators, package managers, builds, git operations). If a change would need a script, such as a
+    mechanical replacement across many files, ask first.
 
   # Keeps edit/write diffs visible: nested codemode calls hide them inside the collapsed script output.
   direct_edit: >-
