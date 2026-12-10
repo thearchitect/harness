@@ -19,7 +19,7 @@ import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { HubConnection } from "#client/connection.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
-import { browserExecutable, canShowWindow, majorVersion, regularUserAgent, reopenedNote, toContent } from "./browser.ts";
+import { browserExecutable, canShowWindow, majorVersion, regularUserAgent, reopenedNote, toContent } from "#extension/browser/browser.ts";
 
 describe("pure parts", () => {
   test("browserExecutable: the user's browser wins over the bundled one", () => {
@@ -65,7 +65,7 @@ describe("pure parts", () => {
 
 describe("the server and the browser host", () => {
   const manifest = JSON.parse(readFileSync(process.env.HARNESS_MANIFEST ?? "", "utf8")) as { bin: Record<string, string> };
-  const server = join(dirname(fileURLToPath(import.meta.url)), "server.ts");
+  const server = join(dirname(fileURLToPath(import.meta.url)), "browser-mcp.ts");
   let stand: Stand;
   let hub: HubConnection;
   let client: McpClient;
@@ -161,7 +161,8 @@ describe("the server and the browser host", () => {
       const active = await client.callTool("run", { tab: "active", script: 'await page.goto("data:text/html,<title>operator</title>"); return await page.title();' });
       assert.equal(text(active), "operator");
 
-      const dialog = await client.callTool("run", { script: 'await page.evaluate(() => setTimeout(() => alert("hello"), 0)); await page.waitForEvent("dialog"); return "asked";' });
+      // the alert holds the page's script until it is answered: dismissed, the evaluate returns
+      const dialog = await client.callTool("run", { script: 'await page.evaluate(() => alert("hello")); return "asked";' });
       assert.equal(dialog.isError, undefined, text(dialog));
       assert.match(text(dialog), /alert dialog of tab t\d+ was dismissed: hello\nasked/);
       assert.equal(text(await client.callTool("run", { script: "return 1;" })), "1", "told once");

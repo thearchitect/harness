@@ -2,7 +2,7 @@
  * harness - the `browser` MCP server (stdio): a session's side of the machine's browsers. It holds
  * no browser: every call goes to the hub of its machine (its unix socket, HARNESS_HOME) as
  * `browser_call`, for HARNESS_CALLER — the agent it works for — and the hub's browser host runs it
- * (host.ts). deps.ts registers it with codemode exposure; a machine lends it to another hub's
+ * (extension/browser/host.ts). The extension's deps.ts registers it with codemode exposure; a machine lends it to another hub's
  * sessions as `browser-on-<machine>` (the hub starts it there with the caller of that session).
  *
  * Tools:

@@ -153,7 +153,7 @@ function lightpandaServer(bin: Manifest["bin"]): McpServerConfig {
 }
 
 /**
- * The machine's browsers (browser/server.ts, a client of its hub's browser host): the ones the
+ * The machine's browsers (cli/browser-mcp.ts, a client of its hub's browser host): the ones the
  * operator works in, and a session's own profiles. HARNESS_HOME and HARNESS_CALLER (the agent's) name
  * the hub and the agent it works for.
  */
@@ -162,7 +162,7 @@ function browserServer(bin: Manifest["bin"]): McpServerConfig {
     description:
       "Real Chromium of this machine: the browsers the operator works in (default, and the ones they made), or a session's own profile; Playwright code on a tab, shown to the operator; for logins, bot checks, sites Lightpanda cannot render",
     command: bin.node,
-    args: [join(EXTENSION_DIR, "browser", "server.ts")],
+    args: [join(EXTENSION_DIR, "..", "..", "cli", "src", "browser-mcp.ts")],
     env: { HARNESS_HOME: "${HARNESS_HOME}", HARNESS_CALLER: "${HARNESS_CALLER}" },
     timeout: 120,
     exposure: "codemode",

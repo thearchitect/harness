@@ -1,8 +1,9 @@
 // MCP servers across machines (docs/architecture.md): channels whose messages are an MCP server's
 // JSON-RPC, passed through without being read.
 //
-// - A channel to a server of this machine: the hub starts one of its bundled servers (deps.ts) with
-//   HARNESS_CALLER, its stdout's lines are the channel's messages, the messages are its stdin's.
+// - A channel to a server of this machine: the hub starts one of its bundled servers with
+//   HARNESS_CALLER (through the extension's launcher, extension/mcp-launch.ts: the hub does not
+//   import the extension), its stdout's lines are the channel's messages, the messages its stdin's.
 // - A channel to a server of a machine a client lends (mcp_offer): the hub asks that client
 //   (chan_open); the client opens it on its own hub and passes the messages both ways.
 //
@@ -10,23 +11,21 @@
 // that goes ends its channels: a lender's with "the machine is not reachable", the server of a
 // local channel stops.
 
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import type { Connection } from "./hub.ts";
 import type { TelemetryEvent } from "./telemetry.ts";
 import { HarnessError } from "#protocol/errors.ts";
 import { LineDecoder } from "#protocol/framing.ts";
 import type { McpServerOffer } from "#protocol/hub.ts";
-import { bundledMcpServers, readManifest } from "#extension/deps.ts";
 
 /** What machines lend now, by machine (the agents' harness_offers). */
 export type Offers = { machine: string; servers: McpServerOffer[] }[];
 
 type Channel = { asker: Connection } & ({ kind: "local"; process: ChildProcess } | { kind: "relay"; lender: Connection; machine: string });
 
-/** `${NAME}` in a bundled server's environment: the hub's value of NAME (HARNESS_CALLER: the caller's). */
-function resolveEnv(env: Record<string, string>, from: Record<string, string | undefined>): Record<string, string> {
-  return Object.fromEntries(Object.entries(env).map(([key, value]) => [key, value.replace(/\$\{([A-Z_][A-Z0-9_]*)\}/g, (_, name: string) => from[name] ?? "")]));
-}
+/** The extension's launcher of the bundle's MCP servers, in this checkout or bundle. */
+const LAUNCHER = fileURLToPath(new URL("../../extension/src/mcp-launch.ts", import.meta.url));
 
 export class McpChannels {
   private readonly env: Record<string, string | undefined>;
@@ -40,6 +39,8 @@ export class McpChannels {
   private readonly lenders = new Map<string, { connection: Connection | undefined; servers: McpServerOffer[] }>();
   private readonly channels = new Map<string, Channel>();
   private counter = 0;
+  /** This machine's servers, asked of the launcher once. */
+  private known: McpServerOffer[] | undefined;
 
   constructor(options: { env: Record<string, string | undefined>; offered: (offers: Offers) => void; log: (event: TelemetryEvent) => void }) {
     this.env = options.env;
@@ -49,12 +50,8 @@ export class McpChannels {
 
   /** The servers this machine lends (its bundled ones). */
   servers(): McpServerOffer[] {
-    const bundle = readManifest(this.env);
-    if ("problem" in bundle) {
-      return [];
-    } else {
-      return Object.entries(bundledMcpServers(bundle.manifest.bin)).map(([name, config]) => ({ name, description: config.description ?? name }));
-    }
+    this.known ??= JSON.parse(execFileSync(process.execPath, [LAUNCHER, "--list"], { env: this.env, encoding: "utf8" })) as McpServerOffer[];
+    return this.known;
   }
 
   offers(): Offers {
@@ -75,13 +72,10 @@ export class McpChannels {
     this.counter += 1;
     const id = `c${this.counter}`;
     if (machine === undefined) {
-      const bundle = readManifest(this.env);
-      const config = "problem" in bundle ? undefined : bundledMcpServers(bundle.manifest.bin)[server];
-      if (config === undefined || !("command" in config) || config.command === undefined) {
-        throw new HarnessError("not_found", `no MCP server ${server} on this machine${"problem" in bundle ? ` (${bundle.problem})` : ""}`);
+      if (!this.servers().some((candidate) => candidate.name === server)) {
+        throw new HarnessError("not_found", `no MCP server ${server} on this machine (${this.servers().map((candidate) => candidate.name).join(", ")})`);
       } else {
-        const env = { ...this.env, ...resolveEnv(config.env ?? {}, { ...this.env, HARNESS_CALLER: caller }), HARNESS_CALLER: caller };
-        const child = spawn(config.command, config.args ?? [], { env, stdio: ["pipe", "pipe", "inherit"] });
+        const child = spawn(process.execPath, [LAUNCHER, server], { env: { ...this.env, HARNESS_CALLER: caller }, stdio: ["pipe", "pipe", "inherit"] });
         const channel: Channel = { asker, kind: "local", process: child };
         this.channels.set(id, channel);
         const decoder = new LineDecoder();
