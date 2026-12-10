@@ -4,8 +4,8 @@
  *
  * Launched through Patchright (a pipe: no debugging port) in a window, or headless where no window
  * can be shown (a server; the tests). Without Playwright's flags that stand in the way of a browser
- * one works in: extensions load, sync and the system's keychain work, downloads go where the
- * browser puts them.
+ * one works in: extensions load, sync works, in a window the system's keychain too; downloads go
+ * where the browser puts them.
  *
  * Every tab has an owner: the operator (a tab they opened, and every tab the browser had when it
  * opened), or a caller (an agent: `<hub>/<agent>`); a popup belongs to its opener's owner. A caller
@@ -18,7 +18,14 @@ import { chromium, type BrowserContext, type Page } from "patchright";
 import { AsyncFunction, DEFAULT_TIMEOUT_MS, describe, toContent, type Content } from "./browser.ts";
 
 /** Playwright's default flags that a browser one works in cannot have (patchright-core 1.64). */
-export const DAILY_BROWSER_BLOCKERS = ["--disable-extensions", "--disable-sync", "--password-store=basic", "--use-mock-keychain", "--disable-background-networking"];
+export const DAILY_BROWSER_BLOCKERS = ["--disable-extensions", "--disable-sync", "--disable-background-networking"];
+
+/**
+ * The system's keychain, for a browser in a window only: the operator's session has one. A headless
+ * browser (a server, the tests' stands with a home of their own) keeps Playwright's stand-ins — a
+ * real keychain there is not found, and macOS asks the operator about it.
+ */
+export const KEYCHAIN_BLOCKERS = ["--password-store=basic", "--use-mock-keychain"];
 
 const OPERATOR = "operator";
 
@@ -225,7 +232,7 @@ export class SharedBrowser {
       executablePath: this.executable,
       headless: this.headless,
       viewport: null,
-      ignoreDefaultArgs: DAILY_BROWSER_BLOCKERS,
+      ignoreDefaultArgs: this.headless ? DAILY_BROWSER_BLOCKERS : [...DAILY_BROWSER_BLOCKERS, ...KEYCHAIN_BLOCKERS],
     });
     context.setDefaultTimeout(DEFAULT_TIMEOUT_MS);
     const watch = (page: Page): void => {
