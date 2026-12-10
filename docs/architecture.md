@@ -16,9 +16,29 @@
   started it; there is no uid switching. On a machine of several users (the Fly image) each
   user's hub sits behind the machine's router (`harness hub router`, `packages/hub/src/router.ts`):
   one address, each connection passed to its hub by its credential's route, no state of its own.
+- **Browser host** (`packages/extension/src/browser/host.ts`): a child of the hub, one per
+  machine, started at the first use of a browser and stopped with the hub. It keeps the machine's
+  browsers the operator works in (named profiles, `browser-profiles`) and the sessions' own
+  profiles; the hub speaks to it on file descriptor 3 (`packages/hub/src/browsers.ts`), clients and
+  the `browser` MCP server through the hub (`browser_*`) ([operations/browser.md](operations/browser.md)).
 - **Clients**: the TUI (`harness`, `packages/tui`), the app, test drivers. A client reaches its
   machine's hub (the running one, or one it runs inside itself) and any number of other
   machines' hubs at once.
+
+### MCP servers across machines
+
+A hub's sessions can use an MCP server of another machine — the operator's browser for a session on
+a server — through a client connected to both: the window lends its home hub's bundled servers that
+the operator allowed for a hub (`mcp.offerTo`) to that hub (`mcp_offer`); the hub tells its agents
+(`harness_offers`), whose extension registers each as `<server>-on-<machine>`, run by the bridge
+(`harness mcp bridge`, `packages/cli/src/mcp-bridge.ts`). The bridge opens a channel at its hub
+(`channel_open`); the hub asks the lending client (`chan_open`), which opens one at its home hub,
+where the server runs for the caller (`HARNESS_CALLER`); the server's JSON-RPC passes through, not
+read (`chan`), and a side that ends ends the other (`chan_end`). This is the one place a hub asks a
+client for something: a deviation from "a client asks, a hub answers" that only the operator's
+allowance opens, and only while the window is there — a closed window makes its machine unreachable,
+its servers' calls fail with why, and the bridge opens a channel again at the next call (giving the
+new server the client's `initialize` first) when the window is back.
 
 ## pi as the library
 

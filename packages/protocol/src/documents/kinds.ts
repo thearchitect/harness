@@ -180,4 +180,16 @@ export const REMOTES = defineDocument({
 });
 
 /** Every document, by kind: the tests check each against its fixtures, `harness doctor` checks the files. */
-export const DOCUMENTS: readonly DocumentDef[] = [HOME, HUB_SETTINGS, WORKSPACE, DEVICES, PAIRINGS, DEFAULTS, MODEL_REFS, HUB_CONFIG, ROUTER_CONFIG, CLIENT_SETTINGS, WINDOW, REMOTES];
+/**
+ * browser/profiles.json: the machine's own browsers (its hub's browser host), by id — the profile's
+ * directory is browser/profiles/<id> — with the name the operator gave; `default` is always there.
+ */
+export const BROWSER_PROFILES = defineDocument({
+  kind: "browser-profiles",
+  version: 1,
+  schema: Obj({ profiles: Type.Array(Obj({ id: Str(), name: Str(), created: Num() })) }),
+  migrations: { 1: ADOPT },
+  initial: () => ({ profiles: [{ id: "default", name: "default", created: 0 }] }),
+});
+
+export const DOCUMENTS: readonly DocumentDef[] = [HOME, HUB_SETTINGS, WORKSPACE, DEVICES, PAIRINGS, DEFAULTS, MODEL_REFS, HUB_CONFIG, ROUTER_CONFIG, CLIENT_SETTINGS, WINDOW, REMOTES, BROWSER_PROFILES];

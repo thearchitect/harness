@@ -74,6 +74,12 @@ the component, `harness_component_render` carries its ANSI lines after every ren
 client sends keys (`harness_component_input`) and its width (`harness_component_resize`), and
 `harness_component_close` ends it on every client.
 
+## Lent MCP servers
+
+`harness_offers { machines: [{ machine, servers }] }` tells an agent the MCP servers clients lend its
+hub now ([hub.md](hub.md#mcp-channels)); the agent registers each as `<server>-on-<machine>` and
+removes what is no longer lent.
+
 ## Versions
 
 `harness_hello` carries the agent's protocol version and harness version. A hub refuses agents

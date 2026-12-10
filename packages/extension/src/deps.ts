@@ -70,8 +70,8 @@ export function bundledSkills(bundle: { manifest: Manifest } | { problem: string
 }
 
 /** The manifest the bundle points at, or the reason it is unusable. */
-export function readManifest(): { manifest: Manifest } | { problem: string } {
-  const path = process.env.HARNESS_MANIFEST;
+export function readManifest(env: NodeJS.ProcessEnv = process.env): { manifest: Manifest } | { problem: string } {
+  const path = env.HARNESS_MANIFEST;
   if (path === undefined || path === "") {
     return { problem: "the agent was not started from the harness bundle (HARNESS_MANIFEST is unset)" };
   } else {
@@ -152,14 +152,18 @@ function lightpandaServer(bin: Manifest["bin"]): McpServerConfig {
   };
 }
 
-/** A real Chromium for the hard cases of web research (browser/server.ts). HARNESS_BROWSER replaces the bundled browser. */
+/**
+ * The machine's browsers (browser/server.ts, a client of its hub's browser host): the ones the
+ * operator works in, and a session's own profiles. HARNESS_HOME and HARNESS_CALLER (the agent's) name
+ * the hub and the agent it works for.
+ */
 function browserServer(bin: Manifest["bin"]): McpServerConfig {
   return {
     description:
-      "Real Chromium for hard cases: logins, bot checks, sites Lightpanda cannot render; Playwright code on a live page, shown to the operator on request",
+      "Real Chromium of this machine: the browsers the operator works in (default, and the ones they made), or a session's own profile; Playwright code on a tab, shown to the operator; for logins, bot checks, sites Lightpanda cannot render",
     command: bin.node,
     args: [join(EXTENSION_DIR, "browser", "server.ts")],
-    env: { HARNESS_BUNDLED_BROWSER: bin.browser },
+    env: { HARNESS_HOME: "${HARNESS_HOME}", HARNESS_CALLER: "${HARNESS_CALLER}" },
     timeout: 120,
     exposure: "codemode",
   };

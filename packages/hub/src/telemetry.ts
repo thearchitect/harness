@@ -49,6 +49,11 @@ export type TelemetryEvent =
   /** The hub's thread was held this long (protocol/stall-watch.ts). */
   | { event: "loop_stall"; ms: number }
   | { event: "attachments_removed"; count: number }
+  | { event: "browser_host_start"; pid: number | undefined }
+  | { event: "browser_host_exit"; code: number | null }
+  | { event: "browser_caller_gone_failed"; agent: string; error: string }
+  | { event: "mcp_offer"; connection: string; machine: string; servers: string[] }
+  | { event: "channel_open"; channel: string; server: string; caller: string; pid?: number; machine?: string; lender?: string }
   | { event: "logs_removed"; count: number };
 
 /** Events that tell of something going wrong. */

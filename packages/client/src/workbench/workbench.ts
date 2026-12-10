@@ -22,6 +22,8 @@ import type { AgentModel, TranscriptItem } from "../model/agent-model.ts";
 import { agentKey, hubUnavailable, type ClientModel, type HubAgent, type HubApi } from "../model/client-model.ts";
 import { HubDialog } from "./hub-dialog.ts";
 import { KeysDialog } from "./keys-dialog.ts";
+import { BrowsersDialog } from "./browsers-dialog.ts";
+import { OFFER_SETTING } from "../model/mcp-lending.ts";
 import type { TerminalModel } from "../model/terminal-model.ts";
 import { Prefetch, PREFETCH_RECHECK_MS, prefetchMode, type PrefetchTarget } from "../model/prefetch.ts";
 import { watchStalls } from "#protocol/stall-watch.ts";
@@ -202,6 +204,7 @@ export type EditorZone =
   | { kind: "hub"; dialog: HubDialog }
   /** /cfg:keys: the operator's own keys of the actions. */
   | { kind: "keys"; dialog: KeysDialog }
+  | { kind: "browsers"; dialog: BrowsersDialog }
   /** The keys of what the main zone shows in place of the editor (choosing a folder). */
   | { kind: "hint"; hints: KeyHint[] }
   /** An extension's component drawn in the agent (terminal clients only; others say they cannot show it). */
@@ -251,7 +254,7 @@ export type Zones = {
 };
 
 /** Where typed text goes now. */
-export type InputTarget = "editor" | "dialog" | "picker" | "component" | "keys" | "search" | "task" | "subagent" | "newSession";
+export type InputTarget = "editor" | "dialog" | "picker" | "component" | "keys" | "browsers" | "search" | "task" | "subagent" | "newSession";
 
 
 export type Screen = {
@@ -412,6 +415,7 @@ export const CLIENT_COMMANDS: { name: string; description: string }[] = [
   { name: "tree", description: "Move to another point of the session's tree" },
   { name: "settings", description: "Theme, message queues, keys" },
   { name: "cfg:keys", description: "Your keys for the actions and commands: press one on a row to set it" },
+  { name: "browser", description: "Your browsers on this machine: open, make, rename, remove" },
   { name: "bash", description: "Run a command yourself; the model sees it and its output" },
   { name: "bash-quiet", description: "Run a command yourself, kept out of the model's context" },
   { name: "export", description: "The session as an HTML page (optionally: where to write it)" },
@@ -527,6 +531,8 @@ export class Workbench {
   hubDialog: HubDialog | undefined;
   /** /cfg:keys, in the editor's place. */
   keysDialog: KeysDialog | undefined;
+  /** /browser in the editor's place: the machine's browsers. */
+  browsersDialog: BrowsersDialog | undefined;
   overlays: OverlayKind[] = [];
   /**
    * The open search: its tab, query, the block of its current match (undefined: none yet), where
@@ -933,9 +939,12 @@ export class Workbench {
     }
     const searching = this.searchOf(tab, agent);
     const keys = this.keysDialog;
+    const browsers = this.browsersDialog;
     const editorZone: EditorZone =
       keys !== undefined
         ? { kind: "keys", dialog: keys }
+        : browsers !== undefined
+        ? { kind: "browsers", dialog: browsers }
         : dialog !== undefined
         ? { kind: "hub", dialog }
         : searching !== undefined
@@ -985,6 +994,8 @@ export class Workbench {
             ? "newSession"
             : editorZone.kind === "keys"
             ? "keys"
+            : editorZone.kind === "browsers"
+            ? "browsers"
             : componentOverlay !== undefined || editorZone.kind === "component"
             ? "component"
             : editorZone.kind === "interaction" || editorZone.kind === "hub"
@@ -1098,6 +1109,9 @@ export class Workbench {
         return true;
       case "/cfg:keys":
         this.openKeysDialog();
+        return true;
+      case "/browser":
+        this.openBrowsersDialog();
         return true;
       case "/export":
         await this.exportSession(rest === "" ? undefined : rest);
@@ -1692,6 +1706,9 @@ export class Workbench {
     } else if (this.keysDialog !== undefined) {
       this.keysDialog.close();
       return true;
+    } else if (this.browsersDialog !== undefined) {
+      this.browsersDialog.close();
+      return true;
     } else {
       return false;
     }
@@ -1929,6 +1946,51 @@ export class Workbench {
         notify: (message) => this.notify("info", message),
         close: () => {
           this.hubDialog = undefined;
+          this.client.changed();
+        },
+      });
+      this.client.changed();
+    }
+  }
+
+  /**
+   * /browser in the editor's place: the browsers of the machine the window is on (its home hub; the
+   * active tab's without one), and the switch that lends this machine's browser to the hub the active
+   * session runs on when that is another.
+   */
+  openBrowsersDialog(): void {
+    const home = this.client.home !== undefined && this.client.connections.has(this.client.home) ? this.client.home : undefined;
+    const hub = home ?? this.activeTab()?.hub;
+    if (hub === undefined) {
+      this.notify("warning", "no hub to ask for browsers");
+    } else {
+      const api = (): ReturnType<Workbench["client"]["connection"]> => this.client.connection(hub);
+      const offerTo = (): Record<string, string[]> => {
+        const value = this.client.ui.get(OFFER_SETTING);
+        return typeof value === "object" && value !== null ? (value as Record<string, string[]>) : {};
+      };
+      this.picker = undefined;
+      this.browsersDialog = new BrowsersDialog({
+        hub,
+        list: () => api().request("browser_list", {}),
+        create: (name) => api().request("browser_create", { name }),
+        rename: (id, name) => api().request("browser_rename", { id, name }),
+        remove: (id) => api().request("browser_remove", { id }),
+        open: (name) => api().request("browser_open", { name }),
+        onBrowsers: (listener) => api().connection.onEvent((event) => (event.ev === "browsers" ? listener(event.list) : undefined)),
+        borrower: () => {
+          const active = this.activeTab()?.hub;
+          return home !== undefined && active !== undefined && active !== home ? active : undefined;
+        },
+        shared: (other) => (offerTo()[other] ?? []).includes("browser"),
+        share: async (other, on) => {
+          const current = offerTo();
+          const servers = (current[other] ?? []).filter((server) => server !== "browser");
+          await this.client.ui.set(OFFER_SETTING, { ...current, [other]: on ? [...servers, "browser"] : servers });
+        },
+        changed: () => this.client.changed(),
+        close: () => {
+          this.browsersDialog = undefined;
           this.client.changed();
         },
       });

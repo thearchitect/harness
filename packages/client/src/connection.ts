@@ -4,7 +4,7 @@
 
 import type { ProtocolError } from "#protocol/errors.ts";
 import type { HapRecord } from "#protocol/hap.ts";
-import type { ClientCapability, HubEvent, HubFrame, HubOp, HubOps, Transport } from "#protocol/hub.ts";
+import type { ClientCapability, ClientFrame, HubEvent, HubFrame, HubOp, HubOps, Transport } from "#protocol/hub.ts";
 import { PROTOCOL_VERSION } from "#protocol/version.ts";
 
 export type { Transport };
@@ -20,6 +20,9 @@ export class RequestError extends Error {
 
 export type Welcome = Extract<HubFrame, { k: "welcome" }>;
 
+/** A channel's frame from the hub (hub.ts). */
+export type ChannelFrame = Extract<HubFrame, { k: "chan_open" | "chan" | "chan_end" }>;
+
 type Waiter = { resolve(data: unknown): void; reject(error: Error): void };
 
 export class HubConnection {
@@ -29,6 +32,7 @@ export class HubConnection {
   private readonly eventListeners = new Set<(event: HubEvent) => void>();
   private readonly hapListeners = new Set<(agent: string, record: HapRecord) => void>();
   private readonly closeListeners = new Set<(reason: string) => void>();
+  private readonly channelListeners = new Set<(frame: ChannelFrame) => void>();
   private counter = 0;
   /** Unique among connections: a request's id is one in the client's, the hub's and the agent's logs. */
   private readonly tag = Math.random().toString(36).slice(2, 8);
@@ -118,9 +122,27 @@ export class HubConnection {
         }
         break;
       }
+      case "chan_open":
+      case "chan":
+      case "chan_end":
+        for (const listener of this.channelListeners) {
+          listener(frame);
+        }
+        break;
       default:
         break; // a frame of a newer protocol: ignored
     }
+  }
+
+  /** The frames of channels: one the hub asks this client to open (chan_open), messages, ends. */
+  onChannel(listener: (frame: ChannelFrame) => void): () => void {
+    this.channelListeners.add(listener);
+    return () => this.channelListeners.delete(listener);
+  }
+
+  /** A message of a channel, or its end on this client's side. */
+  sendChannel(frame: Extract<ClientFrame, { k: "chan" | "chan_end" }>): void {
+    this.transport.send(frame);
   }
 
   request<K extends HubOp>(op: K, args: HubOps[K]["args"]): Promise<HubOps[K]["result"]> {

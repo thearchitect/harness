@@ -47,7 +47,15 @@ export const FRAME_SCHEMAS = {
     },
     "A HAP record for an agent; requests are answered by the agent with the same id.",
   ),
+  chan: Obj({ k: Type.Literal("chan"), id: Str("The channel"), data: Str("One message (an MCP server's JSON-RPC message)") }, "A message of a channel: channel_open's, or one the hub opened with chan_open."),
+  chan_end: Obj(
+    { k: Type.Literal("chan_end"), id: Str("The channel"), error: Opt(Str("Why this side could not go on")) },
+    "This side of a channel ends, after its last message; the other side ends its own.",
+  ),
 } as const;
+
+const BrowserName = Str("A browser's name: not empty, at most 40 characters, without / and @");
+const McpOffer = Type.Object({ name: Str(), description: Str() });
 
 const Mode = Type.Union([Type.Literal("plan"), Type.Literal("build"), Type.Literal("simple")], { description: "The run's mode" });
 
@@ -166,6 +174,32 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
   device_pair: Obj({ name: Opt(Str("The device's name; else the one it gives when it pairs")) }, "A one-time code for a new device, for ten minutes. → { id, code, expires, link? }"),
   device_rename: Obj({ name: Str(), to: Str() }, "Renames a paired device. → HubStatus"),
   device_revoke: Obj({ name: Str() }, "Revokes a paired device; its connections close at once. → HubStatus"),
+  browser_list: Obj({}, "The machine's browsers (its hub's browser host): id, name, whether open; `default` is always there. → { revision, browsers }"),
+  browser_create: Obj({ name: BrowserName }, "A new browser of the machine, with a profile of its own; the operator's (refused to agents). → { revision, browsers }"),
+  browser_rename: Obj({ id: Str(), name: BrowserName }, "Renames a browser (open or not); `default` keeps its name; the operator's. → { revision, browsers }"),
+  browser_remove: Obj({ id: Str() }, "Removes a browser and its profile; an open one closes first; `default` stays; the operator's. → { revision, browsers }"),
+  browser_open: Obj({ name: Opt(Str("Default: default")) }, "Opens a browser's window for the operator, or brings it to the front. → { revision, browsers }"),
+  browser_call: Obj(
+    {
+      caller: Str("Who calls: <hub>/<agent>, through other hubs prefixed with theirs; the owner of the tabs it opens"),
+      browser: Opt(Str("A browser's name (default: default)")),
+      profile: Opt(Str("A session's own profile directory instead of a browser")),
+      op: Type.Union([Type.Literal("run"), Type.Literal("show"), Type.Literal("tabs")]),
+      tab: Opt(Str("The caller's own tab (none), active (the operator's), or a tab's id")),
+      url: Opt(Str("Navigate there first")),
+      script: Opt(Str("run: the body of an async function of page and context")),
+    },
+    "A model's call on a browser of the machine (the browser MCP server's): run a script, show a tab, list the tabs. → { content }",
+  ),
+  mcp_servers_list: Obj({}, "The MCP servers this machine can lend another hub's sessions (its bundled ones). → { servers }"),
+  mcp_offer: Obj(
+    { machine: Str("The lending machine's name"), servers: Type.Array(McpOffer, { description: "What it lends; none withdraws" }) },
+    "A client lends its machine's MCP servers to this hub's sessions (as <name>@<machine>) while it is connected. → {}",
+  ),
+  channel_open: Obj(
+    { machine: Opt(Str("A lending machine; none: this hub's own")), server: Str("The MCP server's name there"), caller: Str("Who calls (the server's HARNESS_CALLER)") },
+    "A channel to an MCP server, its messages as chan frames: this machine's (the hub starts it), or a lending client's (the hub opens it there with chan_open). → { channel }",
+  ),
 };
 
 const Image = Type.Object({ type: Type.Literal("image"), data: Str("base64"), mimeType: Str() });
@@ -285,6 +319,12 @@ export const HUB_FRAME_SCHEMAS = {
   res: Obj({ k: Type.Literal("res"), id: Str(), ok: Type.Boolean(), data: Opt(Any("The operation's result")), error: Opt(Any("{ code, message }")) }, "The answer to a req."),
   evt: Obj({ k: Type.Literal("evt"), event: Any("A hub event (see Hub events)") }, "A hub event."),
   hap: Obj({ k: Type.Literal("hap"), agent: Str(), rec: Any("A HAP record of the agent") }, "A record of an agent this connection follows in full (and answers to its requests)."),
+  chan_open: Obj(
+    { k: Type.Literal("chan_open"), id: Str("The channel"), server: Str("An MCP server the client's machine lends"), caller: Str("Who calls") },
+    "The hub asks a lending client for a channel to an MCP server of its machine; the client opens it on its own hub (channel_open) and passes the messages, or ends it with an error.",
+  ),
+  chan: Obj({ k: Type.Literal("chan"), id: Str(), data: Str("One message") }, "A message of a channel."),
+  chan_end: Obj({ k: Type.Literal("chan_end"), id: Str(), error: Opt(Str("Why")) }, "The hub's side of a channel ends, after its last message."),
 } as const;
 
 export const HUB_EVENT_SCHEMAS = {
@@ -305,6 +345,7 @@ export const HUB_EVENT_SCHEMAS = {
   editor_closed: Obj({ ev: Type.Literal("editor_closed"), session: Str(), text: Str("The file's text: the draft now") }, "A session's prompt editor exited (to every client of the user)."),
   hub: Obj({ ev: Type.Literal("hub"), status: Any("HubStatus") }, "The network access or the devices changed (one paired, connected, was revoked)."),
   workspace: Obj({ ev: Type.Literal("workspace"), workspace: Any("{ revision, tabs }") }, "The workspace changed: a tab opened, moved, closed, seen; a draft written."),
+  browsers: Obj({ ev: Type.Literal("browsers"), list: Any("{ revision, browsers }") }, "The machine's browsers changed: one created, renamed, removed, opened or closed."),
 } as const;
 
 export const HAP_EVENT_SCHEMAS = {
@@ -344,7 +385,7 @@ function check(schema: TSchema, value: unknown, what: string): Checked {
 /** A client frame, and for a request also its operation's arguments. */
 export function checkClientFrame(frame: unknown): Checked {
   const k = (frame as { k?: unknown } | null)?.k;
-  if (k !== "hello" && k !== "req" && k !== "hap") {
+  if (k !== "hello" && k !== "req" && k !== "hap" && k !== "chan" && k !== "chan_end") {
     return { ok: false, error: `unknown frame ${JSON.stringify(k)}` };
   } else {
     const shape = check(FRAME_SCHEMAS[k], frame, `${k} frame`);

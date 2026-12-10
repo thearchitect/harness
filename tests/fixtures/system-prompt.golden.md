@@ -312,7 +312,7 @@ Every user message, every text you write and every tool result in this conversat
 
 <mcp_servers>
 MCP servers whose tools are not declared to you. Call the tools of `codemode` servers from codemode scripts.
-- mcp__browser (codemode): Real Chromium for hard cases: logins, bot checks, sites Lightpanda cannot render; Playwright code on a live page, shown to the operator on request
+- mcp__browser (codemode): Real Chromium of this machine: the browsers the operator works in (default, and the ones they made), or a session's own profile; Playwright code on a tab, shown to the operator; for logins, bot checks, sites Lightpanda cannot render
 - mcp__lightpanda (codemode): Headless JS-capable browser: web search, open pages, render to markdown, links, clicks, forms
 - mcp__probe (codemode): The test MCP server
 </mcp_servers>

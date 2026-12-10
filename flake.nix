@@ -102,6 +102,10 @@
               pkgs.unzip
               pkgs.findutils
               pkgs.coreutils
+              # the shells whose completion scripts the smoke tests parse
+              pkgs.bash
+              pkgs.zsh
+              pkgs.fish
             ];
           };
         }

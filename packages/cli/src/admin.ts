@@ -4,6 +4,7 @@
 //   harness hub network [on|off] [--listen h:p] [--proxy|--no-proxy] [--url U]   its network access
 //   harness connect <ssh://[user@]host[:port] | https://hub/#pair=<code> | https://hub>   another hub
 //   harness remote list|remove <name>           the hubs this client connects to
+//   harness browser run [name] | list           this machine's browsers (its hub's browser host)
 // The hub's commands go to the running hub (they act at once: a revoked device is disconnected);
 // secrets are printed once, never stored in clear.
 
@@ -73,6 +74,34 @@ async function localHub(home: string): Promise<HubConnection> {
     throw new Error(`no hub runs for ${process.env.USER ?? "this user"}@${hostname()} (start the service, or open harness)`);
   } else {
     return await HubConnection.open(await unixTransport(path), "cli");
+  }
+}
+
+/** `harness browser run [name]`, `harness browser list`: this machine's browsers, through its running hub (never started here). */
+export async function browserAdmin(home: string, args: string[]): Promise<void> {
+  const [action, name, ...rest] = args;
+  if (rest.length > 0 || (action !== "run" && action !== "list") || (action === "list" && name !== undefined)) {
+    usage("harness browser run [name] | harness browser list");
+  } else {
+    const hub = await localHub(home);
+    try {
+      if (action === "list") {
+        const { browsers } = await hub.request("browser_list", {});
+        for (const browser of browsers) {
+          print(`${browser.name}\t${browser.open ? "open" : "closed"}`);
+        }
+      } else {
+        const { browsers } = await hub.request("browser_list", {});
+        if (name !== undefined && !browsers.some((browser) => browser.name === name)) {
+          throw new Error(`no browser ${name} (${browsers.map((browser) => browser.name).join(", ")}): /browser in a window makes one`);
+        } else {
+          await hub.request("browser_open", name !== undefined ? { name } : {});
+          print(`${name ?? "default"}: open`);
+        }
+      }
+    } finally {
+      hub.close();
+    }
   }
 }
 

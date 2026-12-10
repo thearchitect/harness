@@ -33,6 +33,7 @@
   replaceVars,
   runtimeShell,
   ghostty-bin,
+  installShellFiles,
   gopls,
   rust-analyzer,
   # The shell parser of the check that refuses commands cutting their output (tools/output-cut.ts).
@@ -522,6 +523,11 @@ let
 
   # launcher <sources shell expression> → body of the `harness` command.
   launcher = appDir: ''
+    # a Tab of the shell: the completions alone, nothing of the window loads
+    if [ "''${1-}" = __complete ]; then
+      shift
+      exec ${lib.getExe nodejs} ${appDir}/packages/cli/src/complete.ts "$@"
+    fi
     export HARNESS_MANIFEST=${manifest}
     export HARNESS_APP_WEB="''${HARNESS_APP_WEB:-${appBuild.web}}"
     export PI_SKIP_VERSION_CHECK=1
@@ -609,6 +615,14 @@ stdenvNoCC.mkDerivation {
   pname = "harness";
   version = harnessVersion;
   dontUnpack = true;
+  # the shell's completions of harness (packages/cli/src/complete.ts), where the profiles find them
+  nativeBuildInputs = [ installShellFiles ];
+  postInstall = ''
+    installShellCompletion --cmd harness \
+      --bash <(HOME=$TMPDIR $out/bin/harness completions bash) \
+      --zsh <(HOME=$TMPDIR $out/bin/harness completions zsh) \
+      --fish <(HOME=$TMPDIR $out/bin/harness completions fish)
+  '';
   installPhase = ''
     runHook preInstall
     mkdir -p $out/bin $out/share/harness

@@ -13,6 +13,7 @@ import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { AgentModel } from "./agent-model.ts";
 import { storedSession, storedState, type StoredEntry } from "#protocol/stored-view.ts";
 import { TerminalModel } from "./terminal-model.ts";
+import { McpLending, OFFER_SETTING } from "./mcp-lending.ts";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import { ClientSettings } from "../settings/client-settings.ts";
 
@@ -90,7 +91,21 @@ export class ClientModel {
   constructor(ui: ClientSettings = new ClientSettings()) {
     this.ui = ui;
     ui.onChange(() => this.changed());
+    this.lending = new McpLending({
+      home: () => this.home,
+      connections: this.connections,
+      offerTo: () => {
+        const value = this.ui.get(OFFER_SETTING);
+        return typeof value === "object" && value !== null ? (value as Record<string, string[]>) : {};
+      },
+      warn: (event, fields) => this.log.warn(event, fields),
+    });
+    // the connections and the client's settings change here: what this machine lends follows
+    this.onChange(() => this.lending.sync());
   }
+
+  /** This machine's MCP servers lent to the other hubs this client reaches (mcp-lending.ts). */
+  private readonly lending: McpLending;
 
   /** Every hub this client reaches, by name. */
   readonly connections = new Map<string, HubApi>();

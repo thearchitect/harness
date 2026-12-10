@@ -52,6 +52,7 @@ import { hintLine, PickerView } from "./picker.ts";
 import { LoginView } from "./login.ts";
 import { HubDialogView } from "./hub-dialog.ts";
 import { KeysDialogView } from "./keys-dialog.ts";
+import { BrowsersDialogView } from "./browsers-dialog.ts";
 import { MainScroll, MainSlot } from "./main-area.ts";
 import { TaskHeadingView } from "./task-heading.ts";
 import { TerminalView } from "./terminal-view.ts";
@@ -879,6 +880,8 @@ export class App {
                 ? `hub:${zone.dialog.hub}`
                 : zone.kind === "keys"
                 ? "keys"
+                : zone.kind === "browsers"
+                ? `browsers:${zone.dialog.hub}`
                 : zone.kind === "search"
                   ? "search"
                   : `picker:${zone.picker.id}:${zone.picker.scope ?? 0}`;
@@ -929,6 +932,9 @@ export class App {
         }
         case "keys":
           this.showDialog(new KeysDialogView(getTheme, zone.dialog, () => this.workbench.keymap(), () => this.tui.requestRender()), () => "keys");
+          break;
+        case "browsers":
+          this.showDialog(new BrowsersDialogView(getTheme, zone.dialog, () => this.workbench.keymap(), () => this.tui.requestRender()), () => `browsers of ${zone.dialog.hub}`);
           break;
         case "search": {
           const actions = { query: (text: string) => this.workbench.setSearch(text), step: (direction: 1 | -1) => this.workbench.stepSearch(direction), end: (how: "stay" | "back") => this.workbench.endSearch(how) };

@@ -52,6 +52,10 @@
     "1": { "version": 1, "tabs": {} },
     "2": { "version": 2, "tabs": { "local/s1": { "scroll": { "key": "m3", "offset": 2 }, "expanded": true, "open": ["m4"], "selected": "t1", "terminal": true } }, "active": { "hub": "local", "sessionId": "s1" }, "hub": "local" }
   },
+  "browser-profiles": {
+    "0": { "profiles": [{ "id": "default", "name": "default", "created": 0 }] },
+    "1": { "version": 1, "profiles": [{ "id": "default", "name": "default", "created": 0 }, { "id": "b1", "name": "work", "created": 1796000000000 }] }
+  },
   "remotes": {
     "0": [{ "name": "remote", "url": "wss://h.example", "token": "artem.t0k" }, { "name": "workstation", "ssh": "workstation" }],
     "1": { "version": 1, "remotes": [] }

@@ -9,6 +9,8 @@
 //                                                image): each connection to its hub by its credential
 //   harness connect <address>                    another machine's hub (ssh://, a pairing link)
 //   harness remote list|remove                   other machines' hubs this client connects to
+//   harness browser run [name] | list            this machine's browsers
+//   (every command: commands.ts, `harness --help`; the shell's completions: complete.ts)
 //
 // The TUI connects to the user's running hub (~/.harness/run/hub.sock), or runs the hub
 // itself — agents as its children, the same socket for other clients — while it is open.
@@ -38,7 +40,10 @@ import { networkOf } from "#hub/network.ts";
 import { readRouterConfig, startRouter } from "#hub/router.ts";
 import { listenUnix, socketAlive, socketPath } from "#hub/endpoints/unix.ts";
 import { sshTransport } from "#hub/endpoints/transports.ts";
-import { connect, hubAdmin, remoteAdmin, toldOnStderr } from "./admin.ts";
+import { browserAdmin, connect, hubAdmin, remoteAdmin, toldOnStderr } from "./admin.ts";
+import { helpText } from "./commands.ts";
+import { completeCommand, completionScript } from "./complete.ts";
+import { mcpBridge } from "./mcp-bridge.ts";
 import { claudeBridge } from "./claude-bridge.ts";
 import { keysCommand } from "./keys.ts";
 import { canExecUpdate, checkUpdates, detectInstall, execUpdate, updateHint, updateLines, type Install, type UpdateState } from "./update.ts";
@@ -439,6 +444,22 @@ async function main(): Promise<void> {
     case "keys":
       await keysCommand(harnessHome(), rest);
       break;
+    case "browser":
+      await browserAdmin(harnessHome(), rest);
+      break;
+    case "mcp":
+      if (rest[0] === "bridge") {
+        mcpBridge(rest[1], rest[2]);
+      } else {
+        throw new Error("usage: harness mcp bridge <machine> <server>");
+      }
+      break;
+    case "completions":
+      process.stdout.write(completionScript(rest[0] ?? ""));
+      break;
+    case "__complete":
+      await completeCommand(rest);
+      break;
     case "doctor":
       doctorCommand(harnessHome(), rest);
       break;
@@ -448,26 +469,7 @@ async function main(): Promise<void> {
       break;
     case "--help":
     case "-h":
-      process.stdout.write(
-        [
-          "harness [dir] [-c] [--session <id>] [-m <model>]   the TUI: without dir the window as it was (no tabs:",
-          "                                            choose a folder); with dir a new session in it (. is here);",
-          "                                            -c the latest of dir; model: provider/family[:thinking] or an id",
-          "harness hub [--config F]                    the user's hub as a service (without a window)",
-          "harness hub attach                          stdio to this machine's running hub (what ssh runs)",
-          "harness hub device add|list|rename|revoke …  devices paired with the hub",
-          "harness hub agents                          the hub's agents, and whether they work (a restart stops them)",
-          "harness hub network [on|off] [--listen h:p] [--proxy] [--url U]   its network access (behind a TLS proxy)",
-          "harness hub router --config F               a machine's one address in front of its users' hubs",
-          "harness connect <ssh://user@host | link>    another machine's hub, over SSH or by a pairing link",
-          "harness remote list|remove <name>           other machines' hubs this client connects to",
-          "harness app                                 the app in a window, on this user's hub",
-          "harness keys [--list|--check [--wait s] [--skip k,…] [--out f]] [--json]  what harness receives from this terminal, key by key; --list: the keys it expects; --check: each asked for in turn, what came told",
-          "harness doctor [--project dir] [--fix] [--all] [--json]  the state of what harness keeps: its files by format, broken ones set aside, sessions, left-over locks; --fix restores last good copies",
-          "harness claude-bridge mcp                   run by Claude Code for harness (claude-code models)",
-          "",
-        ].join("\n"),
-      );
+      process.stdout.write(helpText());
       break;
     default:
       await runTui(process.argv.slice(2));

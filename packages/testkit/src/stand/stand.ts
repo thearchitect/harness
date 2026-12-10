@@ -17,6 +17,7 @@ import { gatePath, type ScriptedTurn } from "./scenario-model.ts";
 import type { ClaudeTurn } from "../fakes/anthropic-api.ts";
 import type { Server } from "node:net";
 import { UNTIL_GUARD_MS } from "../wait.ts";
+import { bundledBrowser } from "../capture/rasterize.ts";
 
 const SCENARIO_MODEL_PATH = fileURLToPath(new URL("./scenario-model.ts", import.meta.url));
 const PROBE_EXTENSION_PATH = fileURLToPath(new URL("./probe-extension.ts", import.meta.url));
@@ -102,6 +103,8 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
       ...home.env,
       // agents of a stand run the checkout without the bundle's MCP servers and packages, or a bundle with all of them
       HARNESS_MANIFEST: options.bundle !== undefined ? join(options.bundle, "share/harness/manifest.json") : "",
+      // the machine's browsers of a stand without a bundle: the development shell's bundle's browser
+      ...(options.bundle === undefined && bundledBrowser() !== undefined ? { HARNESS_BROWSER: bundledBrowser() } : {}),
     },
     summaryIntervalMs: 20,
     clock: options.clock,
@@ -228,6 +231,8 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
       HARNESS_CLAUDE: options.claudeCommand ?? claudeCommand,
       HARNESS_TEST_CLAUDE_DIR: claudeDir,
       HARNESS_TEST_GATES: `${scenarioPath}.gates`,
+      // the machine's browsers of a stand show no windows
+      HARNESS_BROWSER_HEADLESS: "1",
       // must never reach Claude: harness runs it on the user's subscription only
       ANTHROPIC_API_KEY: "sk-must-not-pass",
   };

@@ -1,19 +1,20 @@
 /**
- * harness - the real browser behind the `browser` MCP server (server.ts).
+ * harness - a session's own browser profile (the browser host's, host.ts).
  *
  * Chromium driven through Patchright - the Playwright API without automation
- * marks (no navigator.webdriver, no Runtime.enable) - on a persistent profile,
- * so cookies and logins survive. Headless by default, with the user agent of
- * the regular browser; `show` reopens the same profile in a visible window for
- * the operator, and the model keeps working in it until the operator closes it.
+ * marks (no navigator.webdriver, no Runtime.enable) - on a profile in the
+ * session's workspace, so cookies and logins survive the session's calls.
+ * Headless by default, with the user agent of the regular browser; `show`
+ * reopens the same profile in a visible window for the operator, and the model
+ * keeps working in it until the operator closes it.
  *
  * Switching between headless and visible restarts the browser: cookies and
  * storage persist in the profile, in-page state does not. Each switch is made
  * visible to the model: `show` returns the window's page, and a `run` that has
  * to reopen a closed browser says so before its result.
  *
- * One browser at a time, owned by the server process: pi starts the server
- * with the session and stops it on exit, which closes the browser.
+ * One browser at a time per caller (a session's agent): another profile closes
+ * the current one; the host closes it when the caller is gone.
  */
 
 import { chromium, errors, type BrowserContext, type Page } from "patchright";
@@ -22,7 +23,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 
 /** Patchright's default action and navigation timeout, in ms. */
-const DEFAULT_TIMEOUT_MS = 30_000;
+export const DEFAULT_TIMEOUT_MS = 30_000;
 /** How long `show` lets a page settle before outlining it, in ms. */
 const SETTLE_TIMEOUT_MS = 5_000;
 /** The longest page outline `show` returns, in characters. */
@@ -139,11 +140,11 @@ type Session = {
   closed: boolean;
 };
 
-const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as new (
+export const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as new (
   ...params: string[]
 ) => (page: Page, context: BrowserContext) => Promise<unknown>;
 
-export class Browser {
+export class IsolatedBrowser {
   private readonly executable: string;
   /** The open browser, or the last one when it closed under the server (its `lastUrl` is reopened). */
   private session: Session | undefined;
@@ -312,7 +313,7 @@ async function livePage(session: Session): Promise<void> {
 }
 
 /** The page as the operator sees it: URL, title and outline, after it settled. */
-async function describe(page: Page): Promise<string> {
+export async function describe(page: Page): Promise<string> {
   let settled: string;
   try {
     await page.waitForLoadState("networkidle", { timeout: SETTLE_TIMEOUT_MS });

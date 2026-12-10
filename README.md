@@ -13,7 +13,10 @@ on their PATH, not on yours (bundled tools: see Install). The bundled MCP server
 `lightpanda` (search and reading), `browser` (a real Chromium through Patchright for logins and
 bot checks; Chromium from cache.nixos.org on Linux, Google Chrome from Google on macOS),
 `playwright` and `chromium-devtools` (your own browser; registered disabled, enable them in
-`/mcp`).
+`/mcp`). The browsers you work in with the models (`/browser`, `harness browser run|list`), and a
+session on another machine working in this one's: [docs/operations/browser.md](docs/operations/browser.md).
+The shells' completions of `harness` (bash, zsh, fish) come with the package
+(`harness completions <shell>` prints one to install by hand).
 
 On macOS the bundle also brings Ghostty and a Finder item: right-click a folder → **Harness**
 opens a Ghostty window running `harness` in that folder. On PATH: `ghostty`, `harness-open

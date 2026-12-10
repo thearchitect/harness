@@ -1,0 +1,127 @@
+// The command line's commands as data (no module of the window or the hub is loaded here): the help
+// (`harness --help`), the dispatch in main.ts, and the shell's completions (complete.ts) are made of
+// them. A command: its words, its flags, its arguments, one line of help.
+
+/** What a value completes to: files, directories, fixed words, or a list read at the moment of completing. */
+export type ValueKind = { kind: "file" } | { kind: "dir" } | { kind: "words"; words: string[] } | { kind: "dynamic"; list: DynamicList } | { kind: "none" };
+
+/** The lists read while completing (complete.ts): this client's remote hubs, this machine's browsers and devices. */
+export type DynamicList = "remotes" | "browsers" | "devices";
+
+export type Flag = { name: string; short?: string; value?: ValueKind; help: string };
+
+export type Command = {
+  /** Its words after `harness`: `["hub", "device", "add"]`; `[]` for the window itself. */
+  path: string[];
+  /** The usage after its words: `[dir] [-c]`. */
+  usage: string;
+  help: string;
+  flags?: Flag[];
+  /** Its positional arguments in order; the last one repeats when `rest`. */
+  args?: ValueKind[];
+  rest?: boolean;
+  /** Not in the help or the completions (run by harness itself). */
+  hidden?: boolean;
+};
+
+const MODEL: Flag = { name: "model", short: "m", value: { kind: "none" }, help: "provider/family[:thinking] or an id" };
+
+export const COMMANDS: readonly Command[] = [
+  {
+    path: [],
+    usage: "[dir] [-c] [--session <id>] [-m <model>]",
+    help: "the TUI: without dir the window as it was; with dir a new session in it (. is here); -c the latest of dir",
+    flags: [{ name: "continue", short: "c", help: "the latest session of dir" }, { name: "session", value: { kind: "none" }, help: "a session by its id" }, MODEL],
+    args: [{ kind: "dir" }],
+  },
+  { path: ["hub"], usage: "[--config F]", help: "the user's hub as a service (without a window)", flags: [{ name: "config", value: { kind: "file" }, help: "its configuration" }] },
+  { path: ["hub", "attach"], usage: "", help: "stdio to this machine's running hub (what ssh runs)" },
+  { path: ["hub", "device", "add"], usage: "[name]", help: "pair a device with the hub" },
+  { path: ["hub", "device", "list"], usage: "", help: "the devices paired with the hub" },
+  { path: ["hub", "device", "rename"], usage: "<name> <new>", help: "rename a device", args: [{ kind: "dynamic", list: "devices" }, { kind: "none" }] },
+  { path: ["hub", "device", "revoke"], usage: "<name>", help: "revoke a device (it is disconnected at once)", args: [{ kind: "dynamic", list: "devices" }] },
+  { path: ["hub", "agents"], usage: "", help: "the hub's agents, and whether they work (a restart stops them)" },
+  {
+    path: ["hub", "network"],
+    usage: "[on|off] [--listen h:p] [--proxy] [--url U]",
+    help: "its network access (behind a TLS proxy)",
+    flags: [
+      { name: "listen", value: { kind: "none" }, help: "host:port" },
+      { name: "proxy", help: "behind a TLS proxy" },
+      { name: "no-proxy", help: "not behind a proxy" },
+      { name: "url", value: { kind: "none" }, help: "its public address" },
+    ],
+    args: [{ kind: "words", words: ["on", "off"] }],
+  },
+  { path: ["hub", "router"], usage: "--config F", help: "a machine's one address in front of its users' hubs", flags: [{ name: "config", value: { kind: "file" }, help: "its configuration" }] },
+  { path: ["connect"], usage: "<ssh://user@host | link>", help: "another machine's hub, over SSH or by a pairing link", args: [{ kind: "none" }] },
+  { path: ["remote", "list"], usage: "", help: "other machines' hubs this client connects to" },
+  { path: ["remote", "remove"], usage: "<name>", help: "forget a hub this client connects to", args: [{ kind: "dynamic", list: "remotes" }] },
+  { path: ["browser", "run"], usage: "[name]", help: "open one of this machine's browsers (default), or bring it to the front", args: [{ kind: "dynamic", list: "browsers" }] },
+  { path: ["browser", "list"], usage: "", help: "this machine's browsers, open or closed" },
+  { path: ["app"], usage: "", help: "the app in a window, on this user's hub" },
+  {
+    path: ["logs"],
+    usage: "[options]",
+    help: "the logs of the hub, its agents and this client",
+  },
+  {
+    path: ["keys"],
+    usage: "[--list|--check [--wait s] [--skip k,…] [--out f]] [--json]",
+    help: "what harness receives from this terminal, key by key; --list: the keys it expects; --check: each asked for in turn",
+    flags: [
+      { name: "list", help: "the keys harness expects" },
+      { name: "check", help: "each key asked for in turn" },
+      { name: "wait", value: { kind: "none" }, help: "seconds to wait for each key" },
+      { name: "skip", value: { kind: "none" }, help: "keys not asked for" },
+      { name: "out", value: { kind: "file" }, help: "where the report goes" },
+      { name: "json", help: "as JSON" },
+    ],
+  },
+  {
+    path: ["doctor"],
+    usage: "[--project dir] [--fix] [--all] [--json]",
+    help: "the state of what harness keeps: its files by format, broken ones set aside, sessions, left-over locks",
+    flags: [
+      { name: "project", value: { kind: "dir" }, help: "a project's sessions too" },
+      { name: "fix", help: "restore last good copies" },
+      { name: "all", help: "every project's sessions" },
+      { name: "json", help: "as JSON" },
+    ],
+  },
+  { path: ["completions"], usage: "bash|zsh|fish", help: "the shell's completions of harness, to install by hand", args: [{ kind: "words", words: ["bash", "zsh", "fish"] }] },
+  { path: ["claude-bridge"], usage: "mcp", help: "run by Claude Code for harness (claude-code models)", hidden: true },
+  { path: ["mcp", "bridge"], usage: "<machine> <server>", help: "an MCP server another machine lends, over stdio (run by a session)", hidden: true },
+  { path: ["__complete"], usage: "<shell> <word> <words…>", help: "the completions of a command line (run by the shell's script)", hidden: true },
+];
+
+/** `harness --help`: every command but the hidden ones, aligned. */
+export function helpText(): string {
+  const shown = COMMANDS.filter((command) => command.hidden !== true);
+  const heads = shown.map((command) => ["harness", ...command.path, command.usage].filter((part) => part !== "").join(" "));
+  const width = Math.min(48, Math.max(...heads.map((head) => head.length)) + 2);
+  const lines = shown.map((command, index) => {
+    const head = heads[index] ?? "";
+    return head.length < width ? `${head.padEnd(width)}${command.help}` : `${head}\n${" ".repeat(width)}${command.help}`;
+  });
+  return `${[...lines, "harness --version                             its version", ""].join("\n")}`;
+}
+
+/** The command a command line names (its longest matching words), and the words after them. */
+export function commandOf(argv: readonly string[]): { command: Command; rest: string[] } {
+  let best: Command | undefined;
+  for (const command of COMMANDS) {
+    const matches = command.path.length > 0 && command.path.every((word, index) => argv[index] === word);
+    if (matches && (best === undefined || command.path.length > best.path.length)) {
+      best = command;
+    } else {
+      // another command
+    }
+  }
+  const window = COMMANDS.find((command) => command.path.length === 0);
+  if (window === undefined) {
+    throw new Error("the window's command is missing");
+  } else {
+    return best !== undefined ? { command: best, rest: argv.slice(best.path.length) } : { command: window, rest: [...argv] };
+  }
+}

@@ -190,6 +190,33 @@ export const scenario = defineScenario({
       },
     },
     {
+      name: "/browser: the machine's browsers in the editor's place; + new makes one of the name typed and opens it; a rename on leaving the row; Ctrl+D twice removes it",
+      async run({ clients: { tui } }) {
+        await tui.type("/browser");
+        await tui.submit();
+        await tui.waitForText((screen) => screen.includes("browsers of") && screen.includes("default") && screen.includes("+ new"));
+        assert.equal(tui.screen().input, "browsers");
+        await tui.press("\x1b[B"); // + new
+        await tui.type("work");
+        await tui.press("\r");
+        await tui.waitForText((screen) => screen.includes("work: open"));
+        // renamed: typed into the selected row, applied by leaving it
+        for (let left = 4; left > 0; left -= 1) {
+          await tui.press("\x7f");
+        }
+        await tui.type("shop");
+        await tui.press("\x1b[A");
+        await tui.waitForText((screen) => screen.includes("work is shop now"));
+        await tui.press("\x1b[B");
+        await tui.press("\x04");
+        await tui.waitForText((screen) => screen.includes("remove shop"));
+        await tui.press("\x04");
+        await tui.waitForText((screen) => screen.includes("shop: removed"));
+        await tui.press("\x1b");
+        await tui.waitForText(() => tui.screen().input === "editor");
+      },
+    },
+    {
       name: "/cfg:keys: a key on a command of the session's extension runs it without arguments; a command the session has not is said, not sent",
       async run({ clients: { tui } }) {
         tui.workbench.openKeysDialog();

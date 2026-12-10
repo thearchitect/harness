@@ -1,0 +1,118 @@
+// The hub's side of the machine's browsers: its browser host (extension/browser/host.ts) as a child
+// process, started at the first request and again after it ended; requests in, answers back by id,
+// the list's changes to every client (`browsers`). The host stops with the hub, and its browsers
+// with it.
+
+import { spawn, type ChildProcess } from "node:child_process";
+import { createWriteStream, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import type { Duplex } from "node:stream";
+import { fileURLToPath } from "node:url";
+import type { HostRecord, HostRequest } from "#protocol/browsers.ts";
+import { HarnessError } from "#protocol/errors.ts";
+import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
+import type { BrowserList } from "#protocol/hub.ts";
+import type { TelemetryEvent } from "./telemetry.ts";
+
+/** The host of this checkout or bundle. */
+export function defaultHostCommand(): string[] {
+  return [process.execPath, fileURLToPath(new URL("../../extension/src/browser/host.ts", import.meta.url))];
+}
+
+type Running = { process: ChildProcess; stream: Duplex; pending: Map<number, { resolve: (data: unknown) => void; reject: (error: Error) => void }> };
+
+export class Browsers {
+  private readonly options: { command: string[]; env: Record<string, string | undefined>; logPath: string; told: (list: BrowserList) => void; log: (event: TelemetryEvent) => void };
+  private running: Running | undefined;
+  private counter = 0;
+
+  constructor(options: Browsers["options"]) {
+    this.options = options;
+  }
+
+  /** One request to the host, started when it is not running. */
+  request(request: HostRequest): Promise<unknown> {
+    const running = this.running ?? this.start();
+    this.counter += 1;
+    const id = this.counter;
+    return new Promise((resolve, reject) => {
+      running.pending.set(id, { resolve, reject });
+      running.stream.write(encodeRecord({ id, request }));
+    });
+  }
+
+  /** A request only for a running host (one that is not running has nothing to do with it). */
+  async ifRunning(request: HostRequest): Promise<void> {
+    if (this.running !== undefined) {
+      await this.request(request);
+    } else {
+      // not running: nothing of it to change
+    }
+  }
+
+  /** Stops the host (its browsers close) and waits for its exit. */
+  async stop(): Promise<void> {
+    const running = this.running;
+    if (running === undefined) {
+      return; // not running
+    } else {
+      const exited = new Promise<void>((resolve) => running.process.once("exit", () => resolve()));
+      running.stream.end();
+      await exited;
+    }
+  }
+
+  private start(): Running {
+    mkdirSync(dirname(this.options.logPath), { recursive: true });
+    const log = createWriteStream(this.options.logPath, { flags: "a" });
+    const [executable, ...args] = this.options.command;
+    if (executable === undefined) {
+      throw new HarnessError("internal", "the browser host's command is empty");
+    } else {
+      const child = spawn(executable, args, { env: this.options.env, stdio: ["ignore", "pipe", "pipe", "pipe"] });
+      child.stdout?.pipe(log, { end: false });
+      child.stderr?.pipe(log, { end: false });
+      const stream = child.stdio[3] as Duplex;
+      const running: Running = { process: child, stream, pending: new Map() };
+      const decoder = new LineDecoder();
+      stream.on("data", (chunk: Buffer) => {
+        for (const line of decoder.push(chunk)) {
+          const decoded = decodeRecord(line);
+          const record = decoded.ok ? (decoded.record as HostRecord) : undefined;
+          if (record === undefined) {
+            log.write(`[hub] malformed record from the browser host\n`);
+          } else if ("event" in record) {
+            this.options.told(record.list);
+          } else {
+            const waiting = running.pending.get(record.id);
+            running.pending.delete(record.id);
+            if (waiting === undefined) {
+              log.write(`[hub] an answer to no request: ${record.id}\n`);
+            } else if (record.ok) {
+              waiting.resolve(record.data);
+            } else {
+              waiting.reject(new HarnessError("invalid_record", record.error));
+            }
+          }
+        }
+      });
+      stream.on("error", (error) => log.write(`[hub] the browser host's stream failed: ${error.message}\n`));
+      child.on("exit", (code) => {
+        this.options.log({ event: "browser_host_exit", code });
+        if (this.running === running) {
+          this.running = undefined;
+        } else {
+          // replaced meanwhile
+        }
+        for (const waiting of running.pending.values()) {
+          waiting.reject(new HarnessError("internal", `the browser host ended (exit ${String(code)}); its log: ${this.options.logPath}`));
+        }
+        running.pending.clear();
+        log.end();
+      });
+      this.options.log({ event: "browser_host_start", pid: child.pid });
+      this.running = running;
+      return running;
+    }
+  }
+}

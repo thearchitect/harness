@@ -46,11 +46,22 @@ A login, a CAPTCHA or bot check, or a site Lightpanda cannot render: go to the r
 ## Hard cases: a real browser
 
 Logins, CAPTCHAs and bot checks, sites Lightpanda cannot render: `mcp__browser` (codemode) drives
-Chromium through Patchright — the Playwright API without automation marks — on a live page with a
-persistent profile.
+Chromium through Patchright — the Playwright API without automation marks — on a live page. Two
+kinds of browser:
 
-- Profile: `<session workspace>/browser/<site>`, one per site.
-- `run({ profile, url, script })`: `script` is the body of an async function with `page` and
+- **The operator's browsers** (`browser`: `default`, or another the operator made with `/browser`;
+  `list` names them). The operator works in them with you: their logins are there. You work in a
+  tab of your own (`run` without `tab`), in a window of your own. `tabs` lists every tab and whose
+  it is; `tab: "active"` is the one the operator has in sight. Read or act in an operator's tab only
+  when the operator points at it; never navigate or close it unasked. Need another browser? Ask the
+  operator to make it: you cannot.
+- **A session's own profile** (`profile: <session workspace>/browser/<site>`, one per site):
+  headless, for work of this session alone.
+- A server `browser-on-<machine>` is the browser of the operator's machine, lent to this session's
+  hub: the operator works there — prefer it to `browser`, the browsers of the session's machine.
+  It has no session profiles.
+
+- `run({ browser | profile, tab, url, script })`: `script` is the body of an async function with `page` and
   `context`; it returns the result. The page stays open between calls. `script` is a string inside
   your codemode script: write it in a template literal and use plain quotes inside it.
 - Inspect with `return await page.locator("body").ariaSnapshot()`; act with role locators
@@ -58,7 +69,9 @@ persistent profile.
 - See the page with `return await page.screenshot()` — the viewport; `{ fullPage: true }` for the
   whole page; `page.locator("…").screenshot()` for one element. Prefer a screenshot over the outline
   when the look matters: a CAPTCHA, an overlay, the layout.
-- The operator is needed — a login, a CAPTCHA, a check you cannot pass: first tell the operator with
+- The operator is needed — a login, a CAPTCHA, a check you cannot pass. In an operator's browser:
+  `show({ browser })` brings your tab to their front; ask with `ask_user` what to do there. With a
+  session's profile: first tell the operator with
   `ask_user` that you are about to open a visible browser window and why (options: open / not now);
   on "not now", do not open it and report that the task waits for this step. Then `show({ profile })`
   reopens the browser in a visible window and returns that page — reopening resets in-page state, so

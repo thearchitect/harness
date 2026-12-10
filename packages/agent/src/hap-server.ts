@@ -331,6 +331,9 @@ export class HapServer {
       this.onNodeFrame(record.frame);
     } else if (record.type === "harness_clients") {
       this.bridge.setClients(Number(record.componentBridge ?? 0));
+    } else if (record.type === "harness_offers") {
+      // the MCP servers other machines lend this session now
+      this.controller.mcpOffers((record.machines ?? []) as { machine: string; servers: { name: string; description: string }[] }[]);
     } else {
       const command = record as unknown as RpcCommand;
       this.log.info("command", { req: command.id, type: command.type, ...(command.type === "prompt" || command.type === "steer" || command.type === "follow_up" ? { text: (command as { message?: unknown }).message } : {}) });

@@ -61,6 +61,26 @@ id (its file is written with its first message). A stored session's tab opens on
 way, `agent_start { sessionFile }`: its agent runs in the directory its header names, never in one
 a client gives; both show `starting…` until their agent is up.
 
+## Browsers
+
+The machine's browsers are the hub's browser host's ([operations/browser.md](../operations/browser.md)):
+`browser_list` names them; `browser_create`, `browser_rename`, `browser_remove` change them (from a
+client only: an agent gets `forbidden`); `browser_open` opens one or brings it to the front;
+`browser_call { caller, browser | profile, op: run | show | tabs }` is a model's call, for its agent
+(`caller`, `<hub>/<agent>`). Every change is told to every connection as `browsers`, with its
+revision: of two lists, a client keeps the later.
+
+## MCP channels
+
+A client lends its home hub's MCP servers to another hub: `mcp_offer { machine, servers }` (an empty
+list withdraws them; what a closed connection lent stays lent, unreachable, until withdrawn). A
+channel to a server: `channel_open { server, caller }` runs one of this hub's bundled servers for
+the caller; `channel_open { machine, server, caller }` reaches one a client lends — the hub sends that
+client `chan_open { id, server, caller }`. Then `chan { id, data }` frames carry the server's JSON-RPC
+both ways, a line each, passed through; `chan_end { id, error? }` ends it after the sender's last
+message, and the other side ends its own. A connection that closes ends its channels; a lender's end
+with "the machine is not reachable". `mcp_servers_list` names this hub's bundled servers.
+
 ## Errors
 
 Every failed request names a code (`packages/protocol/src/errors.ts`): `unauthorized`,

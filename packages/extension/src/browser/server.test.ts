@@ -1,17 +1,24 @@
 /**
- * The browser MCP server: its pure parts, and the server itself over stdio
- * against the bundle's browser ($HARNESS_MANIFEST, as nix/check.sh's shell sets it),
- * offline on data: pages and without a display.
+ * The browser MCP server and the machine's browser host behind it: the pure parts, then the server
+ * over stdio as an agent runs it — a client of a stand's hub (its unix socket), whose browser host
+ * runs the bundle's browser ($HARNESS_MANIFEST, as nix/check.sh's shell sets it) headless, offline
+ * on data: pages.
+ *
+ * - A session's own profile: no automation marks, the page stays, a screenshot, a closed browser
+ *   reopened with a note, a failing script, no window without a display.
+ * - The machine's browsers: `default` is there; a caller works in a tab of its own that stays; the
+ *   operator's tab is theirs (a dialog left to them, `active` names it); a dialog of the caller's
+ *   tab is dismissed and told; the operator makes, renames and removes browsers, `default` stays.
  */
 
 import { McpClient, StdioTransport, type CallToolResult } from "@earendil-works/pi-mcp";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import type { HubConnection } from "#client/connection.ts";
+import { createStand, type Stand } from "#testkit/stand/stand.ts";
 import { browserExecutable, canShowWindow, majorVersion, regularUserAgent, reopenedNote, toContent } from "./browser.ts";
 
 describe("pure parts", () => {
@@ -40,7 +47,6 @@ describe("pure parts", () => {
   test("canShowWindow: Linux needs a display, macOS always has one", () => {
     assert.equal(canShowWindow("linux", {}), false);
     assert.equal(canShowWindow("linux", { DISPLAY: ":0" }), true);
-    assert.equal(canShowWindow("linux", { WAYLAND_DISPLAY: "wayland-0" }), true);
     assert.equal(canShowWindow("darwin", {}), true);
   });
 
@@ -57,21 +63,23 @@ describe("pure parts", () => {
   });
 });
 
-describe("server over stdio", () => {
+describe("the server and the browser host", () => {
   const manifest = JSON.parse(readFileSync(process.env.HARNESS_MANIFEST ?? "", "utf8")) as { bin: Record<string, string> };
   const server = join(dirname(fileURLToPath(import.meta.url)), "server.ts");
-  let home: string;
+  let stand: Stand;
+  let hub: HubConnection;
   let client: McpClient;
 
   before(async () => {
-    home = await mkdtemp(join(tmpdir(), "harness-browser-test-"));
+    // the stand's hub starts its browser host with the bundle's browser (the stand's own default)
+    stand = await createStand({});
+    hub = await stand.connect("unix");
     client = new McpClient({ name: "browser-test", version: "1.0.0", requestTimeoutMs: 60_000 });
     await client.connect(
       new StdioTransport({
         command: manifest.bin.node,
         args: [server],
-        // no DISPLAY: `show` must refuse; no HARNESS_BROWSER: the bundled browser runs
-        env: { HOME: home, PATH: process.env.PATH ?? "", HARNESS_BUNDLED_BROWSER: manifest.bin.browser },
+        env: { HOME: stand.root, PATH: process.env.PATH ?? "", HARNESS_HOME: stand.dataDir, HARNESS_CALLER: "test/a1" },
         inheritEnv: false,
       }),
     );
@@ -79,69 +87,106 @@ describe("server over stdio", () => {
 
   after(async () => {
     await client.close();
-    await rm(home, { recursive: true, force: true });
+    await stand.down();
   });
 
-  const text = (result: CallToolResult): string =>
-    result.content.map((block) => (block.type === "text" ? block.text : `[${block.type}]`)).join("\n");
+  const text = (result: CallToolResult): string => result.content.map((block) => (block.type === "text" ? block.text : `[${block.type}]`)).join("\n");
 
-  test("lists run and show", async () => {
-    assert.deepEqual((await client.listTools()).map((tool) => tool.name).sort(), ["run", "show"]);
+  test("lists list, run, show and tabs", async () => {
+    assert.deepEqual((await client.listTools()).map((tool) => tool.name).sort(), ["list", "run", "show", "tabs"]);
   });
 
-  test("run: no automation marks, the regular user agent", async () => {
-    const result = await client.callTool("run", {
-      profile: join(home, "profile"),
-      url: "data:text/html,<p id=x>one</p>",
-      script: "return { webdriver: await page.evaluate(() => navigator.webdriver), ua: await page.evaluate(() => navigator.userAgent) };",
+  describe("a session's own profile", () => {
+    const profile = (): string => join(stand.root, "profile");
+
+    test("run: no automation marks, the regular user agent", async () => {
+      const result = await client.callTool("run", {
+        profile: profile(),
+        url: "data:text/html,<p id=x>one</p>",
+        script: "return { webdriver: await page.evaluate(() => navigator.webdriver), ua: await page.evaluate(() => navigator.userAgent) };",
+      });
+      assert.equal(result.isError, undefined, text(result));
+      const seen = JSON.parse(text(result)) as { webdriver: boolean; ua: string };
+      assert.equal(seen.webdriver, false);
+      assert.doesNotMatch(seen.ua, /Headless/);
+      assert.match(seen.ua, /Chrome\/\d+\.0\.0\.0/);
     });
-    assert.equal(result.isError, undefined, text(result));
-    const seen = JSON.parse(text(result)) as { webdriver: boolean; ua: string };
-    assert.equal(seen.webdriver, false);
-    assert.doesNotMatch(seen.ua, /Headless/);
-    assert.match(seen.ua, /Chrome\/\d+\.0\.0\.0/);
-  });
 
-  test("run: the page stays open between calls", async () => {
-    const profile = join(home, "profile");
-    const first = await client.callTool("run", {
-      profile,
-      url: "data:text/html,<p id=x>one</p>",
-      script: 'await page.evaluate(() => { document.getElementById("x").textContent = "two"; }); return "changed";',
+    test("run: the page stays open between calls; a screenshot comes back as an image", async () => {
+      const first = await client.callTool("run", {
+        profile: profile(),
+        url: "data:text/html,<p id=x>one</p>",
+        script: 'await page.evaluate(() => { document.getElementById("x").textContent = "two"; }); return "changed";',
+      });
+      assert.equal(first.isError, undefined, text(first));
+      assert.equal(text(await client.callTool("run", { profile: profile(), script: 'return await page.locator("#x").textContent();' })), "two");
+      assert.equal((await client.callTool("run", { profile: profile(), script: "return await page.screenshot();" })).content[0]?.type, "image");
     });
-    assert.equal(first.isError, undefined, text(first));
-    const second = await client.callTool("run", { profile, script: 'return await page.locator("#x").textContent();' });
-    assert.equal(text(second), "two");
+
+    test("run: a browser closed in the meantime reopens headless at its last page, with a note", async () => {
+      const url = "data:text/html,<p id=x>before close</p>";
+      const closing = await client.callTool("run", { profile: profile(), url, script: "await context.close();" });
+      assert.equal(closing.isError, undefined, text(closing));
+      const reopened = await client.callTool("run", { profile: profile(), script: "return page.url();" });
+      assert.deepEqual(reopened.content, [
+        { type: "text", text: reopenedNote(url) },
+        { type: "text", text: url },
+      ]);
+    });
+
+    test("run: a failing script is an error result; show: no window where the browsers are headless", async () => {
+      const failed = await client.callTool("run", { profile: profile(), script: 'throw new Error("boom");' });
+      assert.equal(failed.isError, true);
+      assert.match(text(failed), /boom/);
+      const shown = await client.callTool("show", { profile: profile() });
+      assert.equal(shown.isError, true);
+      assert.match(text(shown), /no display/);
+    });
   });
 
-  test("run: a screenshot comes back as an image", async () => {
-    const result = await client.callTool("run", { profile: join(home, "profile"), script: "return await page.screenshot();" });
-    assert.equal(result.content[0]?.type, "image");
-  });
+  describe("the machine's browsers", () => {
+    test("default is there; a caller's own tab stays between calls", async () => {
+      assert.equal(text(await client.callTool("list", {})), "default");
+      const first = await client.callTool("run", { url: "data:text/html,<p id=x>own</p>", script: "return page.url();" });
+      assert.equal(first.isError, undefined, text(first));
+      assert.equal(text(await client.callTool("run", { script: 'return await page.locator("#x").textContent();' })), "own");
+      assert.equal(text(await client.callTool("list", {})), "default (open)");
+    });
 
-  test("run: a browser closed in the meantime reopens headless at its last page, with a note", async () => {
-    const profile = join(home, "profile");
-    const url = "data:text/html,<p id=x>before close</p>";
-    const closing = await client.callTool("run", { profile, url, script: "await context.close();" });
-    assert.equal(closing.isError, undefined, text(closing));
-    const reopened = await client.callTool("run", { profile, script: "return page.url();" });
-    assert.deepEqual(reopened.content, [
-      { type: "text", text: reopenedNote(url) },
-      { type: "text", text: url },
-    ]);
-  });
+    test("the operator's tab is theirs: active names it, its dialog is left to them; the caller's dialog is dismissed and told", async () => {
+      await hub.request("browser_open", {});
+      const tabs = text(await client.callTool("tabs", {}));
+      assert.match(tabs, /yours/);
+      assert.match(tabs, /operator/);
+      const active = await client.callTool("run", { tab: "active", script: 'await page.goto("data:text/html,<title>operator</title>"); return await page.title();' });
+      assert.equal(text(active), "operator");
 
-  test("run: a failing script is an error result", async () => {
-    const result = await client.callTool("run", { profile: join(home, "profile"), script: 'throw new Error("boom");' });
-    assert.equal(result.isError, true);
-    assert.match(text(result), /boom/);
-  });
+      const dialog = await client.callTool("run", { script: 'await page.evaluate(() => setTimeout(() => alert("hello"), 0)); await page.waitForEvent("dialog"); return "asked";' });
+      assert.equal(dialog.isError, undefined, text(dialog));
+      assert.match(text(dialog), /alert dialog of tab t\d+ was dismissed: hello\nasked/);
+      assert.equal(text(await client.callTool("run", { script: "return 1;" })), "1", "told once");
+    });
 
-  // Only a platform that can lack a display has this scenario: macOS always has one (canShowWindow).
-  const alwaysDisplay = canShowWindow(process.platform, {});
-  test("show: refused without a display", { skip: alwaysDisplay ? "this platform always has a display" : false }, async () => {
-    const result = await client.callTool("show", { profile: join(home, "profile") });
-    assert.equal(result.isError, true);
-    assert.match(text(result), /no display/);
+    test("the operator makes, renames and removes browsers; default stays; a name taken is refused", async () => {
+      const made = await hub.request("browser_create", { name: "work" });
+      const work = made.browsers.find((browser) => browser.name === "work");
+      assert.ok(work !== undefined);
+      await assert.rejects(hub.request("browser_create", { name: "work" }), /work is taken/);
+      await assert.rejects(hub.request("browser_create", { name: "a/b" }), /without \/ and @/);
+      const renamed = await hub.request("browser_rename", { id: work.id, name: "shop" });
+      assert.deepEqual(
+        renamed.browsers.map((browser) => browser.name),
+        ["default", "shop"],
+      );
+      await assert.rejects(hub.request("browser_rename", { id: "default", name: "main" }), /default keeps its name/);
+      await assert.rejects(hub.request("browser_remove", { id: "default" }), /default stays/);
+      const unknown = await client.callTool("run", { browser: "nowhere", script: "return 1;" });
+      assert.match(text(unknown), /no browser nowhere on this machine \(default, shop\)/);
+      const removed = await hub.request("browser_remove", { id: work.id });
+      assert.deepEqual(
+        removed.browsers.map((browser) => browser.name),
+        ["default"],
+      );
+    });
   });
 });

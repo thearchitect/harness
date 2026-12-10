@@ -100,6 +100,17 @@ const STATES: State[] = [
     },
     leave: "escape",
   },
+  // the machine's browsers: default, the new row with its field
+  {
+    name: "browsers",
+    command: "/browser",
+    shows: "+ new",
+    ready: {
+      tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("default")),
+      web: (page) => page.getByLabel("browser row default").waitFor(),
+    },
+    leave: "escape",
+  },
   // a subagent (on Claude Code) in the foreground: its transcript in the session's, marked on the left
   {
     name: "foreground",

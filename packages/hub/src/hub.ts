@@ -43,6 +43,9 @@ import { checkClientFrame } from "#protocol/schemas.ts";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import { SummaryTracker } from "./summary.ts";
 import { Telemetry } from "./telemetry.ts";
+import { Browsers, defaultHostCommand } from "./browsers.ts";
+import { McpChannels, type Offers } from "./mcp-channels.ts";
+import type { HostRequest } from "#protocol/browsers.ts";
 
 /**
  * One client connection, whatever carries it. The hub is its user's alone: whoever reached it (a
@@ -76,6 +79,8 @@ export type HubConfig = {
   idleUnloadMs?: number;
   /** At most this many agents (default MAX_AGENTS). */
   maxAgents?: number;
+  /** How to start the browser host (default: this checkout's or bundle's). */
+  browserHostCommand?: string[];
   /** Entries of an attach's snapshot; older ones load page by page (default SNAPSHOT_ENTRIES). */
   snapshotEntries?: number;
   /** Who runs the hub (welcome's `host`): a client window holding it, or a service (default). */
@@ -159,6 +164,10 @@ export class Hub {
   private readonly clientStates: ClientStates;
   private sweepTimer: unknown;
   private closing = false;
+  /** The machine's browsers (its browser host). */
+  private readonly browsers: Browsers;
+  /** Channels to MCP servers: of this machine, or of machines clients lend. */
+  private readonly mcp: McpChannels;
 
   constructor(config: HubConfig) {
     this.config = config;
@@ -191,6 +200,15 @@ export class Hub {
     this.workspace = new Workspace(config.dataDir, report);
     this.workspace.onChange((workspace) => this.broadcast({ ev: "workspace", workspace }));
     this.attachments = new Attachments(config.dataDir);
+    const childEnv = { ...process.env, HARNESS_HOME: config.dataDir, ...config.agentEnv };
+    this.browsers = new Browsers({
+      command: config.browserHostCommand ?? defaultHostCommand(),
+      env: childEnv,
+      logPath: join(config.dataDir, "log", "browser-host.stderr"),
+      told: (list) => this.broadcast({ ev: "browsers", list }),
+      log: (event) => this.telemetry.log(event),
+    });
+    this.mcp = new McpChannels({ env: childEnv, offered: (offers) => this.tellOffers(offers), log: (event) => this.telemetry.log(event) });
     this.scheduleSweep(0);
     if (config.idleMarker !== undefined) {
       // a marker left by a hub before this one says nothing of this one
@@ -322,6 +340,7 @@ export class Hub {
   disconnect(connection: Connection): void {
     this.connections.delete(connection.id);
     this.terminals.disconnect(connection);
+    this.mcp.disconnect(connection);
     this.telemetry.log({ event: "disconnect", connection: connection.id });
     for (const entry of this.agents.values()) {
       entry.attachments.delete(connection);
@@ -373,6 +392,12 @@ export class Hub {
           break;
         case "hap":
           this.forward(connection, frame.agent, frame.rec as AgentRecord);
+          break;
+        case "chan":
+          this.mcp.data(connection, frame.id, frame.data);
+          break;
+        case "chan_end":
+          this.mcp.end(connection, frame.id, frame.error);
           break;
         default:
           connection.send({ k: "res", id: "", ok: false, error: { code: "invalid_record", message: `unknown frame ${String((frame satisfies never as { k: string }).k)}` } });
@@ -655,6 +680,35 @@ export class Hub {
         this.revokeDevice(name);
         return this.status() as HubOps[K]["result"];
       }
+      case "browser_list":
+        return (await this.browsers.request({ op: "list" })) as HubOps[K]["result"];
+      case "browser_create":
+      case "browser_rename":
+      case "browser_remove": {
+        if (connection.agent !== undefined) {
+          throw new HarnessError("forbidden", "the operator makes, renames and removes browsers");
+        } else {
+          const request = (op === "browser_create" ? { op: "create", ...args } : op === "browser_rename" ? { op: "rename", ...args } : { op: "remove", ...args }) as HostRequest;
+          return (await this.browsers.request(request)) as HubOps[K]["result"];
+        }
+      }
+      case "browser_open": {
+        const { name } = args as HubOps["browser_open"]["args"];
+        return (await this.browsers.request({ op: "open", ...(name !== undefined ? { name } : {}) })) as HubOps[K]["result"];
+      }
+      case "browser_call":
+        return (await this.browsers.request({ op: "call", args: args as HubOps["browser_call"]["args"] })) as HubOps[K]["result"];
+      case "mcp_servers_list":
+        return { servers: this.mcp.servers() } as HubOps[K]["result"];
+      case "mcp_offer": {
+        const { machine, servers } = args as HubOps["mcp_offer"]["args"];
+        this.mcp.offer(connection, machine, servers);
+        return {} as HubOps[K]["result"];
+      }
+      case "channel_open": {
+        const { machine, server, caller } = args as HubOps["channel_open"]["args"];
+        return { channel: this.mcp.open(connection, machine, server, caller) } as HubOps[K]["result"];
+      }
       default:
         throw new HarnessError("invalid_record", `unknown operation ${String(op satisfies never)}`);
     }
@@ -821,7 +875,8 @@ export class Hub {
         sessionId: newId,
         parentSession: child?.parent.info.sessionFile,
         subagent: child?.launch,
-        env: { ...process.env, HARNESS_HOME: this.config.dataDir, HARNESS_LOG_LEVEL: this.telemetry.level(), ...this.config.agentEnv },
+        // HARNESS_CALLER: who the agent's browser and lent MCP servers are working for
+        env: { ...process.env, HARNESS_HOME: this.config.dataDir, HARNESS_LOG_LEVEL: this.telemetry.level(), HARNESS_CALLER: `${this.config.name}/${id}`, ...this.config.agentEnv },
         logPath: join(this.config.dataDir, "log", "agents", `${id}.stderr`),
       });
       const summary = new SummaryTracker(this.clock.now());
@@ -905,9 +960,13 @@ export class Hub {
       for (const record of early.splice(0)) {
         this.fromAgent(entry, record);
       }
+      // the MCP servers other machines lend now
+      link.send({ type: "harness_offers", machines: this.mcp.offers() });
       link.onExit((code, error) => {
         this.agents.delete(id);
         this.locks.release(entry.info.sessionId);
+        // its session's own browser closes (when the host runs: nothing to close otherwise)
+        void this.browsers.ifRunning({ op: "caller_gone", caller: `${this.config.name}/${id}` }).catch((failure: unknown) => this.telemetry.log({ event: "browser_caller_gone_failed", agent: id, error: String(failure) }));
         this.agentConnections.get(id)?.close();
         // a closed parent takes its subagents with it, except background ones: they finish and report
         for (const other of [...this.agents.values()]) {
@@ -1086,6 +1145,13 @@ export class Hub {
     this.broadcast({ ev: "summary", agent: entry.info.id, summary: entry.summary.current });
   }
 
+  /** What machines lend the agents now: to every agent (its extension registers them as MCP servers). */
+  private tellOffers(offers: Offers): void {
+    for (const entry of this.agents.values()) {
+      entry.link.send({ type: "harness_offers", machines: offers });
+    }
+  }
+
   /** Events go to every connection through the handshake. */
   private broadcast(event: HubEvent): void {
     for (const { connection, welcomed } of this.connections.values()) {
@@ -1120,6 +1186,8 @@ export class Hub {
     }
     await this.network.close();
     await Promise.all([...this.agents.values()].map((entry) => entry.link.stop()));
+    this.mcp.close();
+    await this.browsers.stop();
     this.terminals.closeAll();
     this.locks.releaseAll();
     for (const { connection } of this.connections.values()) {

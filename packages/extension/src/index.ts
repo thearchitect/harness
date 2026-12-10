@@ -9,7 +9,7 @@
  * HarnessState there. How things look is presentation/'s.
  */
 
-import type { BeforeAgentStartEventResult, ExtensionAPI, ExtensionContext, ExtensionFactory, InputEventResult, NormalizedBuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
+import type { BeforeAgentStartEventResult, ExtensionAPI, ExtensionContext, ExtensionFactory, InputEventResult, McpServerConfig, NormalizedBuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ChangedResource, HarnessState, Lane, RunMode, SubagentLaunch, Variant } from "#protocol/state.ts";
@@ -86,6 +86,8 @@ export type HarnessController = {
   interrupt(reason: string): number;
   /** The operator wrote during the run: the waits in flight end, so the model reads it at once. */
   operatorWrote(): number;
+  /** The MCP servers other machines lend now (the hub's harness_offers): registered as `<server>@<machine>`. */
+  mcpOffers(machines: { machine: string; servers: { name: string; description: string }[] }[]): void;
   /** What changed of what the session loaded (the agent watches it): shown above the editor until a reload. */
   resourcesChanged(changed: ChangedResource[]): void;
   /** The dependencies report: the bundle, Claude Code, bundled versions. */
@@ -114,6 +116,9 @@ type Live = { pi: ExtensionAPI; ctx: ExtensionContext | undefined };
 
 export function createHarnessExtension(host: ExtensionHost): { factory: ExtensionFactory; controller: HarnessController } {
   const store = new StateStore((state) => host.publishState(state));
+  // what other machines lend this session (harness_offers), and what of it is registered
+  let offers: { machine: string; servers: { name: string; description: string }[] }[] = [];
+  const lent = new Set<string>();
   // the instructions' text the model was sent during the run a reload waits for, by file
   const sentInstructions = new Map<string, string | undefined>();
   const interrupts = new Interrupts();
@@ -292,6 +297,15 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       return interrupts.endWaits("the operator wrote: answer them; the task goes on, its end will be told");
     },
 
+    mcpOffers(machines) {
+      offers = machines;
+      if (live !== undefined) {
+        lend(live.pi);
+      } else {
+        // registered when the extension loads
+      }
+    },
+
     resourcesChanged(changed) {
       if (changed.length === 0) {
         // a reload makes the list empty: nothing is pending any more, the model has read nothing since
@@ -357,6 +371,49 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     },
   };
 
+  /**
+   * The MCP servers other machines lend this session (the hub's harness_offers), registered as
+   * `<server>-on-<machine>` (pi's server names: letters, digits, `-`, `_`): each the bridge
+   * (cli/mcp-bridge.ts) to that machine's server. What is no longer lent goes.
+   */
+  const lend = (pi: ExtensionAPI): void => {
+    const wanted = new Map(
+      offers.flatMap(({ machine, servers }) =>
+        servers.map((server): [string, McpServerConfig] => [
+          lentServerName(server.name, machine),
+          {
+            description: `On the operator's machine ${machine}, where the operator works: prefer it. ${server.description}`,
+            command: process.execPath,
+            args: [join(HARNESS_SRC, "packages", "cli", "src", "mcp-bridge.ts"), machine, server.name],
+            env: { HARNESS_HOME: "${HARNESS_HOME}", HARNESS_CALLER: "${HARNESS_CALLER}" },
+            timeout: 120,
+            exposure: "codemode",
+          },
+        ]),
+      ),
+    );
+    for (const name of [...lent]) {
+      if (!wanted.has(name)) {
+        pi.unregisterMcpServer(name);
+        lent.delete(name);
+      } else {
+        // still lent
+      }
+    }
+    for (const [name, config] of wanted) {
+      if (!lent.has(name)) {
+        try {
+          pi.registerMcpServer(name, config);
+          lent.add(name);
+        } catch (error) {
+          live?.ctx?.ui.notify(`harness: ${name} is not available: ${error instanceof Error ? error.message : String(error)}`, "error");
+        }
+      } else {
+        // registered already
+      }
+    }
+  };
+
   const factory: ExtensionFactory = (pi) => {
     live = { pi, ctx: undefined };
     const refs = new ModelRefs(pi, (model) => store.update({ model }));
@@ -382,6 +439,9 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     };
 
     registerExtensionParts(pi, host, interrupts, authorizeWithComment);
+    // a reload registers again what machines lend now (the registry is the new extension's)
+    lent.clear();
+    lend(pi);
     registerTaskTools(pi, {
       book,
       journal,
@@ -713,6 +773,11 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   };
 
   return { factory, controller };
+}
+
+/** The name a server another machine lends has here: `<server>-on-<machine>`, in pi's letters. */
+export function lentServerName(server: string, machine: string): string {
+  return `${server}-on-${machine}`.replace(/[^A-Za-z0-9_-]/g, "-");
 }
 
 /** How Claude Code runs the bridge to this agent: this process's node on the CLI's claude-bridge.ts. */

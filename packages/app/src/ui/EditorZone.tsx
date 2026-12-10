@@ -15,6 +15,7 @@ import { fontOf, useTheme } from "../theme/theme.tsx";
 import { InteractionBlock } from "./Interactions.tsx";
 import { HubDialogBlock } from "./HubDialog.tsx";
 import { KeysDialogBlock } from "./KeysDialog.tsx";
+import { BrowsersDialogBlock } from "./BrowsersDialog.tsx";
 import { ChatField } from "./ChatField.tsx";
 import type { CompletionSource } from "#client/input/completion.ts";
 import type { DeviceActions } from "./Shell.tsx";
@@ -432,6 +433,12 @@ export function EditorZoneView(props: {
             return (
               <Dialog title="keys">
                 <KeysDialogBlock dialog={zone.dialog} />
+              </Dialog>
+            );
+          case "browsers":
+            return (
+              <Dialog title={`browsers of ${zone.dialog.hub}`}>
+                <BrowsersDialogBlock dialog={zone.dialog} />
               </Dialog>
             );
           case "search":

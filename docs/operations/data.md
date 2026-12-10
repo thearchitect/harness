@@ -14,6 +14,7 @@ format, what happens to a broken file, and how to check a home (`harness doctor`
 | Paired devices, pairing codes | `~/.harness/hub/devices.json`, `pairings.json` | harness (`devices`, `pairings`) |
 | What new sessions start with | `~/.harness/hub/defaults.json` | harness (`defaults`) |
 | magic-context's model references | `~/.harness/hub/model-refs.json` | harness (`model-refs`) |
+| This machine's browsers: their names; their profiles | `~/.harness/browser/profiles.json`; `~/.harness/browser/profiles/<id>/` | harness (`browser-profiles`); Chromium's |
 | A service's configuration | `~/.harness/hub/config.json` or `--config` | harness (`hub-config`), written by the system |
 | A router's configuration | `--config` | harness (`router-config`), written by the system |
 | A web client's settings, window, hubs | `~/.harness/hub/clients/<device>/*.json` | harness (`client-settings`, `window`, `remotes`) |

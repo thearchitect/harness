@@ -4,7 +4,7 @@
 
 Frames between a client and a hub, one JSON object per line ([behavior](../hub.md)).
 
-Protocol version: 5.
+Protocol version: 6.
 
 ## Client frames
 
@@ -40,6 +40,26 @@ A HAP record for an agent; requests are answered by the agent with the same id.
 | `k` | `"hap"` | yes |  |
 | `agent` | string | yes | The agent id |
 | `rec` | { type } | yes | The HAP record for the agent |
+
+### `chan`
+
+A message of a channel: channel_open's, or one the hub opened with chan_open.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `k` | `"chan"` | yes |  |
+| `id` | string | yes | The channel |
+| `data` | string | yes | One message (an MCP server's JSON-RPC message) |
+
+### `chan_end`
+
+This side of a channel ends, after its last message; the other side ends its own.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `k` | `"chan_end"` | yes |  |
+| `id` | string | yes | The channel |
+| `error` | string |  | Why this side could not go on |
 
 ## Hub frames
 
@@ -97,6 +117,37 @@ A record of an agent this connection follows in full (and answers to its request
 | `k` | `"hap"` | yes |  |
 | `agent` | string | yes |  |
 | `rec` | any | yes | A HAP record of the agent |
+
+### `chan_open`
+
+The hub asks a lending client for a channel to an MCP server of its machine; the client opens it on its own hub (channel_open) and passes the messages, or ends it with an error.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `k` | `"chan_open"` | yes |  |
+| `id` | string | yes | The channel |
+| `server` | string | yes | An MCP server the client's machine lends |
+| `caller` | string | yes | Who calls |
+
+### `chan`
+
+A message of a channel.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `k` | `"chan"` | yes |  |
+| `id` | string | yes |  |
+| `data` | string | yes | One message |
+
+### `chan_end`
+
+The hub's side of a channel ends, after its last message.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `k` | `"chan_end"` | yes |  |
+| `id` | string | yes |  |
+| `error` | string |  | Why |
 
 ## Operations
 
@@ -425,6 +476,84 @@ Revokes a paired device; its connections close at once. → HubStatus
 |---|---|---|---|
 | `name` | string | yes |  |
 
+### `browser_list`
+
+The machine's browsers (its hub's browser host): id, name, whether open; `default` is always there. → { revision, browsers }
+
+No fields.
+
+### `browser_create`
+
+A new browser of the machine, with a profile of its own; the operator's (refused to agents). → { revision, browsers }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | A browser's name: not empty, at most 40 characters, without / and @ |
+
+### `browser_rename`
+
+Renames a browser (open or not); `default` keeps its name; the operator's. → { revision, browsers }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `name` | string | yes | A browser's name: not empty, at most 40 characters, without / and @ |
+
+### `browser_remove`
+
+Removes a browser and its profile; an open one closes first; `default` stays; the operator's. → { revision, browsers }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes |  |
+
+### `browser_open`
+
+Opens a browser's window for the operator, or brings it to the front. → { revision, browsers }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `name` | string |  | Default: default |
+
+### `browser_call`
+
+A model's call on a browser of the machine (the browser MCP server's): run a script, show a tab, list the tabs. → { content }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `caller` | string | yes | Who calls: <hub>/<agent>, through other hubs prefixed with theirs; the owner of the tabs it opens |
+| `browser` | string |  | A browser's name (default: default) |
+| `profile` | string |  | A session's own profile directory instead of a browser |
+| `op` | `"run"` \| `"show"` \| `"tabs"` | yes |  |
+| `tab` | string |  | The caller's own tab (none), active (the operator's), or a tab's id |
+| `url` | string |  | Navigate there first |
+| `script` | string |  | run: the body of an async function of page and context |
+
+### `mcp_servers_list`
+
+The MCP servers this machine can lend another hub's sessions (its bundled ones). → { servers }
+
+No fields.
+
+### `mcp_offer`
+
+A client lends its machine's MCP servers to this hub's sessions (as <name>@<machine>) while it is connected. → {}
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `machine` | string | yes | The lending machine's name |
+| `servers` | { name, description }[] | yes | What it lends; none withdraws |
+
+### `channel_open`
+
+A channel to an MCP server, its messages as chan frames: this machine's (the hub starts it), or a lending client's (the hub opens it there with chan_open). → { channel }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `machine` | string |  | A lending machine; none: this hub's own |
+| `server` | string | yes | The MCP server's name there |
+| `caller` | string | yes | Who calls (the server's HARNESS_CALLER) |
+
 ## Hub events
 
 ### `agents`
@@ -507,3 +636,12 @@ The workspace changed: a tab opened, moved, closed, seen; a draft written.
 |---|---|---|---|
 | `ev` | `"workspace"` | yes |  |
 | `workspace` | any | yes | { revision, tabs } |
+
+### `browsers`
+
+The machine's browsers changed: one created, renamed, removed, opened or closed.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `ev` | `"browsers"` | yes |  |
+| `list` | any | yes | { revision, browsers } |

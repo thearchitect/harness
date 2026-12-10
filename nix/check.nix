@@ -10,6 +10,9 @@
   procps,
   xkeyboard_config,
   xorgproto,
+  bash,
+  zsh,
+  fish,
   bundle,
   claudeCode,
 }:
@@ -31,6 +34,10 @@ stdenvNoCC.mkDerivation {
     nodejs
     git
     procps # ps: the lsp tests find the servers they started
+    # the shells whose completion scripts the smoke tests parse
+    bash
+    zsh
+    fish
   ]
   ++ bundle.passthru.toolchain;
   dontConfigure = true;

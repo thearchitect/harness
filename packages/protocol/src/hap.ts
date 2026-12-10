@@ -242,7 +242,11 @@ export type HapEvent =
  * Hub → agent: the clients attached in full; and the hub's frames for the agent's own connection
  * to its hub (an agent is a client of its hub for its subagents).
  */
-export type HubToAgentRecord = { type: "harness_clients"; componentBridge: number } | { type: "harness_hub"; frame: unknown };
+export type HubToAgentRecord =
+  | { type: "harness_clients"; componentBridge: number }
+  | { type: "harness_hub"; frame: unknown }
+  /** The MCP servers other machines lend the hub's sessions now (whole, at the agent's start and at every change). */
+  | { type: "harness_offers"; machines: { machine: string; servers: { name: string; description: string }[] }[] };
 
 /**
  * Agent → hub: a frame of the agent's own client connection to its hub (hub.ts ClientFrame); the
