@@ -7,7 +7,7 @@
 // run ends.
 
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { HubConnection } from "#client/connection.ts";
@@ -122,9 +122,14 @@ test("a changed AGENTS.md reloads by itself: idle at once; during a run each new
   const ended = (): number => readLogs(stand.layout.log, { sources: ["agent"] }).filter((record) => record.event === "command_end" && record.command === "reload").length;
   /** How many instructions' messages a request holds. */
   const messages = (request: unknown): number => JSON.stringify(request).split("The project's instructions changed during this run").length - 1;
+  /** AGENTS.md written whole at once (a file put in place): the watch never reads it half written. */
+  const rules = (text: string): void => {
+    writeFileSync(join(stand.project, "AGENTS.md.new"), text);
+    renameSync(join(stand.project, "AGENTS.md.new"), join(stand.project, "AGENTS.md"));
+  };
 
   // idle: reloaded at once, by itself
-  writeFileSync(join(stand.project, "AGENTS.md"), "Rule: the second.\n");
+  rules("Rule: the second.\n");
   await tui.waitForText(() => reloads(tui) === 1, 30_000);
   await tui.waitForText(() => changed() === undefined, 30_000);
 
@@ -137,10 +142,11 @@ test("a changed AGENTS.md reloads by itself: idle at once; during a run each new
   await tui.waitForText(() => model(tui)?.running === true, 30_000);
   // the idle reload's command ended; the run's first change waits for the run's end
   assert.equal(ended(), 1);
-  writeFileSync(join(stand.project, "AGENTS.md"), "Rule: the third.\n");
+  rules("Rule: the third.\n");
+  // the reload waiting for the run's end is told once its text went (a file put whole is told once)
   await tui.waitForText(() => /went to the model/.test(changed() ?? ""), 30_000);
-  // written again during the run: its new text goes too, no second reload waits
-  writeFileSync(join(stand.project, "AGENTS.md"), "Rule: the fourth.\n");
+  // written again during the run: its new text goes too, no second reload waits (its command ends once it went)
+  rules("Rule: the fourth.\n");
   await tui.waitForText(() => ended() === 2, 30_000);
   // Ctrl+R: a text the model has is not sent again
   await tui.act("resources.reload");
