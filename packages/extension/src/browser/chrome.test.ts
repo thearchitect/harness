@@ -8,11 +8,22 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { WebSocket } from "ws";
 import { withinCallLimit } from "./browser.ts";
+import { browserFonts } from "./host.ts";
 import { Chrome, type Message } from "./chrome.ts";
 import { Relay } from "./relay.ts";
 
 const root = mkdtempSync(join(tmpdir(), "chrome-"));
 after(() => rmSync(root, { recursive: true, force: true }));
+
+test("the browsers get the bundle's fonts where the system has no fontconfig (Chrome aborts without one), and only there", () => {
+  const none = join(root, "no-fonts.conf");
+  assert.deepEqual(browserFonts({}, "/bundle/fonts.conf", none), { FONTCONFIG_FILE: "/bundle/fonts.conf" });
+  assert.deepEqual(browserFonts({ FONTCONFIG_FILE: "/mine.conf" }, "/bundle/fonts.conf", none), {}, "one named stays");
+  assert.deepEqual(browserFonts({}, undefined, none), {}, "none bundled (macOS)");
+  const system = join(root, "fonts.conf");
+  writeFileSync(system, "<fontconfig/>");
+  assert.deepEqual(browserFonts({}, "/bundle/fonts.conf", system), {}, "the system's");
+});
 
 test("a call ends within its limit, with why; one that ends in time is its result", async () => {
   assert.equal(await withinCallLimit(Promise.resolve("done"), 1_000), "done");

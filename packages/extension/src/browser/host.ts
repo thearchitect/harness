@@ -15,7 +15,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Socket } from "node:net";
 import { BROWSER_PROFILES } from "#protocol/documents/kinds.ts";
@@ -295,10 +295,20 @@ export class BrowserHost {
   }
 }
 
+/** FONTCONFIG_FILE for the browsers when nothing names a fontconfig and the system has none. */
+export function browserFonts(env: NodeJS.ProcessEnv, bundled: string | undefined, systemConfig = "/etc/fonts/fonts.conf"): { FONTCONFIG_FILE?: string } {
+  if (env.FONTCONFIG_FILE !== undefined || bundled === undefined || existsSync(systemConfig)) {
+    return {}; // named, nothing bundled (macOS), or the system's
+  } else {
+    return { FONTCONFIG_FILE: bundled };
+  }
+}
+
 /** The host as a process: its hub on fd 3. */
 function main(): void {
   const home = process.env.HARNESS_HOME;
-  // the user's HARNESS_BROWSER, else the bundle's; the spawner: the stands' HARNESS_BROWSER_SPAWN, else the bundle's
+  // the user's HARNESS_BROWSER, else the bundle's; the spawner and the fonts: the stands' HARNESS_BROWSER_SPAWN and
+  // HARNESS_BROWSER_FONTS, else the bundle's
   const bundle = readManifest(process.env);
   const executable = browserExecutable({ ...process.env, HARNESS_BUNDLED_BROWSER: "manifest" in bundle ? bundle.manifest.bin.browser : undefined });
   const spawner = process.platform === "darwin" ? (process.env.HARNESS_BROWSER_SPAWN ?? ("manifest" in bundle ? bundle.manifest.bin.browserSpawn : undefined)) : undefined;
@@ -323,8 +333,12 @@ function main(): void {
       spawner,
       headless: process.env[HEADLESS_ENV] === "1" || !canShowWindow(process.platform, process.env),
       sandbox: process.env[SANDBOX_ENV] !== "0",
-      // the browsers' environment: the host's, without what is the host's own
-      env: Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "HARNESS_MANIFEST" && key !== HEADLESS_ENV && key !== SANDBOX_ENV)),
+      // the browsers' environment: the host's, without what is the host's own; fonts where the
+      // system has no fontconfig (a server, a build's sandbox), without which Chrome aborts
+      env: {
+        ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !["HARNESS_MANIFEST", "HARNESS_BROWSER_SPAWN", "HARNESS_BROWSER_FONTS", HEADLESS_ENV, SANDBOX_ENV].includes(key))),
+        ...browserFonts(process.env, process.env.HARNESS_BROWSER_FONTS ?? ("manifest" in bundle ? bundle.manifest.bin.browserFonts : undefined)),
+      },
       told: (list) => write({ event: "browsers", list }),
       log: (level, event, fields) => logger.log(level, event, fields),
       report: (problem) => logger.error("document_problem", { problem }),

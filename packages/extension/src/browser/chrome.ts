@@ -225,7 +225,8 @@ export async function launchProfile(kind: ProfileKind, dir: string, options: { w
   const args = launchArgs(kind, { dir, window: options.window, platform: process.platform, sandbox: runtime.sandbox, ...(options.userAgent !== undefined ? { userAgent: options.userAgent } : {}) });
   const chrome = await Chrome.launch({ executable: runtime.executable, spawner: runtime.spawner, env: runtime.env, args: [...args, ...(options.url !== undefined ? [options.url] : [])] });
   runtime.log("info", "browser_launch", { kind, dir, pid: chrome.pid, window: options.window, seeded: made, spawner: runtime.spawner !== undefined });
-  chrome.onExit((exit) => runtime.log(exit.code === 0 ? "info" : "warn", "browser_exit", { kind, dir, ...exit }));
+  // an end that is no close: what Chrome wrote last says why
+  chrome.onExit((exit) => runtime.log(exit.code === 0 ? "info" : "warn", "browser_exit", { kind, dir, ...exit, ...(exit.code !== 0 ? { stderr: chrome.stderrTail().trim() } : {}) }));
   return chrome;
 }
 

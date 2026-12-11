@@ -550,7 +550,10 @@ let
         browser = lib.getExe browser;
         cage = "${cage}/bin/cage"; # cage sets no meta.mainProgram
       }
-      // lib.optionalAttrs stdenv.hostPlatform.isDarwin { browserSpawn = lib.getExe browserSpawn; };
+      // lib.optionalAttrs stdenv.hostPlatform.isDarwin { browserSpawn = lib.getExe browserSpawn; }
+      # Linux: the fonts a browser falls back to where the system has no fontconfig (a server, a
+      # build's sandbox): Chrome aborts drawing its own pages without one
+      // lib.optionalAttrs stdenv.hostPlatform.isLinux { browserFonts = "${documentsFonts}"; };
       # The operator's packages for harness (their names and versions: the prompt
       # and the dependencies report) and their PATH entries (nix/smoke.sh, bundle.test.ts).
       agentPackages = map (p: {

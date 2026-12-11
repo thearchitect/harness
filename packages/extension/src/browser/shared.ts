@@ -273,13 +273,16 @@ export class SharedBrowser {
             let timer: NodeJS.Timeout | undefined;
             const late = new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), VISIBILITY_LIMIT_MS)));
             // a discarded tab, or one with a dialog open, does not answer (and is not loaded by the asking)
-            const answer = await Promise.race([chrome.send("Runtime.evaluate", { expression: "document.visibilityState", returnByValue: true }, sessionId).catch(() => undefined), late]);
+            const answer = await Promise.race([chrome.send("Runtime.evaluate", { expression: "document.visibilityState", returnByValue: true }, sessionId).catch((error: unknown) => ({ error: String(error) })), late]);
             clearTimeout(timer);
-            return (answer?.result as { value?: unknown } | undefined)?.value === "visible";
+            const value = answer !== undefined && "result" in answer ? (answer.result as { value?: unknown } | undefined)?.value : undefined;
+            this.runtime.log("info", "tab_visibility", { browser: this.dir, tab: this.idOf(targetId), visibility: value ?? (answer === undefined ? "no answer" : answer) });
+            return value === "visible";
           } finally {
             await chrome.send("Target.detachFromTarget", { sessionId }).catch(() => undefined);
           }
-        } catch {
+        } catch (error) {
+          this.runtime.log("info", "tab_visibility", { browser: this.dir, tab: this.idOf(targetId), visibility: `not attached: ${String(error)}` });
           return false; // closed meanwhile
         }
       }),

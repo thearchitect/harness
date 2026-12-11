@@ -174,7 +174,13 @@ describe("the server and the browser host", () => {
       assert.match(tabs, /yours/);
       assert.match(tabs, /operator/);
       const active = await client.callTool("run", { tab: "active", script: 'await page.goto("data:text/html,<title>operator</title>"); return await page.title();' });
-      assert.equal(text(active), "operator");
+      // the browser's own account of the tabs it asked, when they did not answer as expected
+      const told = (): string =>
+        readLogs(stand.layout.log, { sources: ["browser"] })
+          .filter((record) => /tab_|browser_launch|browser_exit/.test(String(record.event)))
+          .map((record) => JSON.stringify(record))
+          .join("\n");
+      assert.equal(text(active), "operator", `${tabs}\n${told()}`);
 
       // the alert holds the page's script until it is answered: dismissed, the evaluate returns
       const dialog = await client.callTool("run", { script: 'await page.evaluate(() => alert("hello")); return "asked";' });

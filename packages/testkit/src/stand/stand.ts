@@ -105,9 +105,10 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
       ...home.env,
       // agents of a stand run the checkout without the bundle's MCP servers and packages, or a bundle with all of them
       HARNESS_MANIFEST: options.bundle !== undefined ? join(options.bundle, "share/harness/manifest.json") : "",
-      // the machine's browsers of a stand without a bundle: the development shell's bundle's browser (and its spawner)
+      // the machine's browsers of a stand without a bundle: the development shell's bundle's browser (its spawner, its fonts)
       ...(options.bundle === undefined && bundledBrowser() !== undefined ? { HARNESS_BROWSER: bundledBrowser() } : {}),
       ...(options.bundle === undefined && bundledBin("browserSpawn") !== undefined ? { HARNESS_BROWSER_SPAWN: bundledBin("browserSpawn") } : {}),
+      ...(options.bundle === undefined && bundledBin("browserFonts") !== undefined ? { HARNESS_BROWSER_FONTS: bundledBin("browserFonts") } : {}),
     },
     summaryIntervalMs: 20,
     clock: options.clock,

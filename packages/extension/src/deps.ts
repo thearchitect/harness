@@ -29,6 +29,8 @@ export type Manifest = {
   bin: Record<BinId, string> & {
     /** macOS: runs the browser as its own responsible process (nix/browser-spawn.c). */
     browserSpawn?: string;
+    /** Linux: a fontconfig file for the browser where the system has none (browser/host.ts). */
+    browserFonts?: string;
   };
   /** Package directories: pi, the bundled pi packages, and typescript (the API tools/lsp loads). */
   packages: Record<string, string>;
