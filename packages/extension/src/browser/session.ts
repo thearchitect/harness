@@ -15,7 +15,7 @@
 
 import { resolve } from "node:path";
 import type { BrowserContext, Page } from "patchright";
-import { BLANK, describe, reopenedNote, runScript, targetOf, userAgentOf, type Content, type Runtime } from "./browser.ts";
+import { BLANK, describe, reopenedNote, runScript, targetOf, userAgentOf, withinCallLimit, type Content, type Runtime } from "./browser.ts";
 import { launchProfile, type Chrome } from "./chrome.ts";
 import { PatchrightLink } from "./attach.ts";
 import { PROFILE_POLICY } from "./profile-policy.ts";
@@ -106,12 +106,12 @@ export class SessionBrowser {
     }
   }
 
-  /** `work` on the session's page; the page and where it is, kept. */
+  /** `work` on the session's page, within the call's limit; the page and where it is, kept. */
   private async attached<T>(open: Open, work: (context: BrowserContext, page: Page) => Promise<T>): Promise<T> {
     const started = Date.now();
     const page = await this.livePage(open);
     try {
-      return await work(open.link.context, page);
+      return await withinCallLimit(work(open.link.context, page));
     } finally {
       this.runtime.log("info", "browser_call", { browser: open.profile, ms: Date.now() - started });
     }

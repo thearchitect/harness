@@ -16,6 +16,30 @@ const SETTLE_TIMEOUT_MS = 5_000;
 const OUTLINE_LIMIT = 8_000;
 export const BLANK = "about:blank";
 
+/**
+ * How long a call of a model may take: below what its MCP client waits (120 s), so the model is told
+ * why. A script that does not end by then is left to its page; the browser takes the next call.
+ */
+export const CALL_LIMIT_MS = 100_000;
+
+/** `work` within the call's limit; one that does not end is told so (it goes on, unawaited). */
+export async function withinCallLimit<T>(work: Promise<T>, limitMs = CALL_LIMIT_MS): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`the script did not end within ${Math.round(limitMs / 1000)} s; it goes on in its page, and the browser takes the next call. A wait for what never comes (a selector, a condition, an event) wants a timeout of its own.`)),
+      limitMs,
+    );
+  });
+  // its own end, after the limit, is nobody's
+  work.catch(() => undefined);
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /* ----------------------------------------------------------------------------
  * Pure parts
  * ------------------------------------------------------------------------- */

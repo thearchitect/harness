@@ -34,7 +34,10 @@
   auto-attaching itself, as Playwright's own relay of its extension does: a tab no model works in has
   no debugger, so Chrome discards and throttles it as any (Memory Saver), and a dialog in it (which
   blocks a page Patchright would attach to) stands in no model's way. The host keeps the tabs itself
-  (discovery on the browser's session) and asks a tab's visibility on a session of its own. A
+  (discovery on the browser's session) and asks a tab's visibility on a session of its own; a
+  model's tab is a background tab of the operator's front window. Each browser takes its calls one
+  at a time, apart from the others; a call ends within its limit (a script that does not end is left
+  to its page). A
   deviation from Playwright: harness launches the browser, with its own flags, and attaches
   Patchright to chosen tabs.
 - **Clients**: the TUI (`harness`, `packages/tui`), the app, test drivers. A client reaches its

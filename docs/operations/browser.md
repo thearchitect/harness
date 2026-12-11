@@ -66,7 +66,8 @@ the microphone, macOS asks for **Google Chrome**, once.
 
 A model is attached only to the tabs it works in:
 
-- **its own tab**, in a window of its own (opened behind yours), and the tabs it opens from it: they
+- **its own tab**, a background tab of your front window (the tab you are on stays in sight), and
+  the tabs it opens from it: they
   stay attached while its session lives — their dialogs are dismissed and told to the model — and
   close when it ends;
 - **a tab of yours** you point it at ("this tab": `active`, or by its id) — for that call alone;

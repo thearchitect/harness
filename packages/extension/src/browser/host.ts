@@ -62,7 +62,8 @@ export class BrowserHost {
   private readonly shared = new Map<string, SharedBrowser>();
   private readonly sessions = new Map<string, SessionBrowser>();
   private revision = 0;
-  private queue: Promise<unknown> = Promise.resolve();
+  /** Each lane's last request: a browser's calls, a session's own profile's, the profiles' file, one at a time each. */
+  private readonly lanes = new Map<string, Promise<unknown>>();
 
   constructor(options: HostOptions) {
     this.home = options.home;
@@ -83,41 +84,54 @@ export class BrowserHost {
     return { revision: this.revision, browsers: profiles.map((profile) => ({ id: profile.id, name: profile.name, open: this.shared.get(profile.id)?.open ?? false })) };
   }
 
+  /**
+   * A request in its lane: one browser's calls wait for one another, not for another browser's or a
+   * session's own profile's (a call ends within its limit: browser.ts CALL_LIMIT_MS).
+   */
   handle(request: HostRequest): Promise<unknown> {
-    return this.serialized(async () => {
-      switch (request.op) {
-        case "list":
-          return this.list();
-        case "create":
-          return this.create(request.name);
-        case "rename":
-          return this.rename(request.id, request.name);
-        case "remove":
-          return this.remove(request.id);
-        case "open":
+    switch (request.op) {
+      case "list":
+        return Promise.resolve(this.list());
+      case "create":
+        return this.inLane("profiles", async () => this.create(request.name));
+      case "rename":
+        return this.inLane("profiles", async () => this.rename(request.id, request.name));
+      case "remove":
+        return this.inLane("profiles", () => this.remove(request.id));
+      case "open":
+        return this.inLane(`browser:${request.name ?? DEFAULT_BROWSER}`, async () => {
           await this.browser(request.name ?? DEFAULT_BROWSER).front();
           return this.list();
-        case "call":
-          return { content: await this.call(request.args) };
-        case "caller_gone":
+        });
+      case "call": {
+        const args = request.args;
+        const lane = args.profile !== undefined ? `session:${args.caller}` : `browser:${args.browser ?? DEFAULT_BROWSER}`;
+        return this.inLane(lane, async () => ({ content: await this.call(args) }));
+      }
+      case "caller_gone":
+        return this.inLane(`session:${request.caller}`, async () => {
           await this.callerGone(request.caller);
           return {};
-        default:
-          throw new Error(`unknown request ${JSON.stringify(request satisfies never)}`);
-      }
-    });
+        });
+      default:
+        return Promise.reject(new Error(`unknown request ${JSON.stringify(request satisfies never)}`));
+    }
   }
 
   async close(): Promise<void> {
     await Promise.all([...this.shared.values(), ...this.sessions.values()].map((browser) => browser.close().catch(() => undefined)));
   }
 
-  private serialized<T>(work: () => Promise<T>): Promise<T> {
-    const result = this.queue.then(work, work);
-    this.queue = result.then(
+  private inLane<T>(lane: string, work: () => Promise<T>): Promise<T> {
+    const before = this.lanes.get(lane) ?? Promise.resolve();
+    const result = before.then(work, work);
+    const settled = result.then(
       () => undefined,
       () => undefined,
     );
+    this.lanes.set(lane, settled);
+    // a lane with nothing after it is forgotten
+    void settled.then(() => (this.lanes.get(lane) === settled ? this.lanes.delete(lane) : undefined));
     return result;
   }
 

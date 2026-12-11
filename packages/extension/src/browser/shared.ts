@@ -15,12 +15,13 @@
  *
  * Every tab has an owner: the operator (a tab they opened, and every tab the browser had when it
  * opened), or a caller (an agent: `<hub>/<agent>`); a popup is its opener's owner's. A caller works
- * in a tab of its own, in a window of its own opened behind the operator's. When a caller is gone,
+ * in a tab of its own, a background tab of the operator's front window (the operator's tab stays the
+ * one in sight; a background tab renders and takes clicks as a tab in sight). When a caller is gone,
  * its tabs close.
  */
 
 import type { Dialog, Page } from "patchright";
-import { BLANK, describe, runScript, type Content, type Runtime } from "./browser.ts";
+import { BLANK, describe, runScript, withinCallLimit, type Content, type Runtime } from "./browser.ts";
 import { launchProfile, type Chrome, type Message } from "./chrome.ts";
 import { PatchrightLink, UnresponsiveTab } from "./attach.ts";
 import { PROFILE_POLICY } from "./profile-policy.ts";
@@ -170,13 +171,17 @@ export class SharedBrowser {
     await this.chrome?.close();
   }
 
-  /** `work` with Patchright on the browser; the operator's tabs it showed for the call, taken back after. */
+  /**
+   * `work` with Patchright on the browser, within the call's limit (a script that does not end is
+   * left to its page: the call ends, the browser takes the next one); the operator's tabs it showed
+   * for the call, taken back after.
+   */
   private async call<T>(caller: string, work: (link: PatchrightLink) => Promise<T>): Promise<T> {
     const link = await this.ensureLink();
     const started = Date.now();
     this.calling = caller;
     try {
-      return await work(link);
+      return await withinCallLimit(work(link));
     } finally {
       this.calling = undefined;
       const forCall = [...this.shown].filter(([, why]) => why === "call").map(([targetId]) => targetId);
@@ -242,10 +247,10 @@ export class SharedBrowser {
     }
   }
 
-  /** A caller's own tab, made: in a window of its own, opened behind the operator's. */
+  /** A caller's own tab, made: a background tab of the operator's front window. */
   private async make(caller: string, url: string): Promise<string> {
     const chrome = await this.ensure();
-    const { targetId } = (await chrome.send("Target.createTarget", { url, newWindow: true, background: true })) as { targetId: string };
+    const { targetId } = (await chrome.send("Target.createTarget", { url, background: true })) as { targetId: string };
     this.tabsFound.set(targetId, { url, title: "" });
     this.owners.set(targetId, caller);
     if (!this.own.has(caller)) {

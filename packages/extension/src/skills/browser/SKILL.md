@@ -22,7 +22,8 @@ to need one (a login, a CAPTCHA, a site that cannot be read otherwise), say so a
 
 ## Tabs in the operator's browsers
 
-- You work in a tab of your own (`run` without `tab`), in a window of your own. It and the tabs you
+- You work in a tab of your own (`run` without `tab`), a background tab of the operator's window:
+  the operator sees it in their tab strip and stays on their own tab. It and the tabs you
   open from it (popups, `context.newPage()`) are yours and stay attached to you: their dialogs are
   dismissed and told in your next result. When your session ends, they close.
 - `tabs` lists every tab — its id, whose it is, whether you are attached to it, its title and
@@ -46,6 +47,8 @@ to need one (a login, a CAPTCHA, a site that cannot be read otherwise), say so a
   whole page; `page.locator("…").screenshot()` for one element. Prefer a screenshot over the outline
   when the look matters: a CAPTCHA, an overlay, the layout.
 - Keep a human pace: one page at a time, no parallel crawling.
+- A call ends within 100 s: a script that waits for what never comes is cut off there (it goes on in
+  its page). Give every wait a timeout of its own.
 
 ## When the operator is needed
 

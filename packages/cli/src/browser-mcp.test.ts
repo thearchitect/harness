@@ -181,6 +181,21 @@ describe("the server and the browser host", () => {
       assert.equal(dialog.isError, undefined, text(dialog));
       assert.match(text(dialog), /alert dialog of tab t\d+ was dismissed: hello\nasked/);
       assert.equal(text(await client.callTool("run", { script: "return 1;" })), "1", "told once");
+
+      // the caller's tab is a background tab of the operator's window: the operator's stays the one in sight
+      const windowOf = 'const session = await context.newCDPSession(page); const { windowId } = await session.send("Browser.getWindowForTarget"); await session.detach(); return String(windowId);';
+      const own = text(await client.callTool("run", { script: windowOf }));
+      assert.equal(text(await client.callTool("run", { tab: "active", script: windowOf })), own, "one window");
+      assert.equal(text(await client.callTool("run", { tab: "active", script: "return await page.title();" })), "operator", "the operator's tab in sight");
+    });
+
+    test("a script that does not end holds its own browser alone: another browser and the list answer meanwhile", async () => {
+      await hub.request("browser_create", { name: "stuck" });
+      const hanging = other.callTool("run", { browser: "stuck", script: "await new Promise(() => undefined);" });
+      hanging.catch(() => undefined);
+      // the browser's first call is under way (it opened): the hanging script holds its lane alone
+      await until(async () => /stuck \(open\)/.test(text(await client.callTool("list", {}))), "the stuck browser open");
+      assert.equal(text(await client.callTool("run", { script: "return 2 + 2;" })), "4", "default answers");
     });
 
     test("the operator makes, renames and removes browsers; default stays; a name taken is refused", async () => {
@@ -192,16 +207,16 @@ describe("the server and the browser host", () => {
       const renamed = await hub.request("browser_rename", { id: work.id, name: "shop" });
       assert.deepEqual(
         renamed.browsers.map((browser) => browser.name),
-        ["default", "shop"],
+        ["default", "stuck", "shop"],
       );
       await assert.rejects(hub.request("browser_rename", { id: "default", name: "main" }), /default keeps its name/);
       await assert.rejects(hub.request("browser_remove", { id: "default" }), /default stays/);
       const unknown = await client.callTool("run", { browser: "nowhere", script: "return 1;" });
-      assert.match(text(unknown), /no browser nowhere on this machine \(default, shop\)/);
+      assert.match(text(unknown), /no browser nowhere on this machine \(default, stuck, shop\)/);
       const removed = await hub.request("browser_remove", { id: work.id });
       assert.deepEqual(
         removed.browsers.map((browser) => browser.name),
-        ["default"],
+        ["default", "stuck"],
       );
     });
   });

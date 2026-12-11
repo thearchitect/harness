@@ -7,11 +7,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { WebSocket } from "ws";
+import { withinCallLimit } from "./browser.ts";
 import { Chrome, type Message } from "./chrome.ts";
 import { Relay } from "./relay.ts";
 
 const root = mkdtempSync(join(tmpdir(), "chrome-"));
 after(() => rmSync(root, { recursive: true, force: true }));
+
+test("a call ends within its limit, with why; one that ends in time is its result", async () => {
+  assert.equal(await withinCallLimit(Promise.resolve("done"), 1_000), "done");
+  await assert.rejects(withinCallLimit(new Promise(() => undefined), 20), /the script did not end within 0 s; it goes on in its page/);
+});
 
 test("a browser that dies at launch is told at once, with what it wrote, while its child keeps the pipe", async () => {
   const fake = join(root, "dying-browser");
