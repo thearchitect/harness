@@ -11,6 +11,8 @@ export const ERROR_CODES = [
   "agent_failed",
   /** A change made from a value another client changed meanwhile (settings_set ifRevision). */
   "conflict",
+  /** A stored session whose folder is gone (moved, removed): it goes on only forked into another (session_fork). */
+  "folder_gone",
   "internal",
 ] as const;
 

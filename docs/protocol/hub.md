@@ -59,7 +59,11 @@ A new session has its id before any agent: `session_new` gives it at once, the c
 tab on it, and `agent_start { cwd, sessionId }` starts the agent that creates the session with that
 id (its file is written with its first message). A stored session's tab opens on its file the same
 way, `agent_start { sessionFile }`: its agent runs in the directory its header names, never in one
-a client gives; both show `starting…` until their agent is up.
+a client gives; both show `starting…` until their agent is up. A stored session whose directory is
+gone is refused with `folder_gone`: it goes on forked into another, `session_fork { sessionFile, cwd }`
+— the library's fork (`SessionManager.forkFrom`, as its command line forks): a new session in `cwd` with the
+whole history, its header's parent the original, which stays as it was; its agent starts on it as
+on any stored session ([operations/sessions.md](../operations/sessions.md)).
 
 ## Browsers
 
@@ -85,4 +89,4 @@ with "the machine is not reachable". `mcp_servers_list` names this hub's bundled
 
 Every failed request names a code (`packages/protocol/src/errors.ts`): `unauthorized`,
 `forbidden`, `not_found`, `version_mismatch`, `session_locked`, `invalid_record`,
-`agent_failed`, `conflict`, `internal`.
+`agent_failed`, `conflict`, `folder_gone`, `internal`.

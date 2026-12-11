@@ -1,5 +1,6 @@
-// Choosing where a new session starts, in the chat zone: the folders of recent sessions (newest
-// first) under `folder ⇒`, which browses the hub's directories. No field and no focus: typing
+// Choosing where a new session starts — or where a session is forked to (/fork; a session whose folder
+// is gone), the same choice under its own heading — in the chat zone: the folders of recent sessions
+// (newest first) under `folder ⇒`, which browses the hub's directories. No field and no focus: typing
 // filters (pi-tui's fuzzy matching), ↑/↓ choose, → opens a folder (its directories replace the list),
 // ← goes up, `/` opens the best match, Enter starts the session in the chosen folder, Esc cancels.
 // Listings come from the hub (dirs_list) and are fetched ahead for the chosen row and the parent,
@@ -37,6 +38,8 @@ export type NewSessionDeps = {
   list(path: string, hidden: boolean): Promise<Listing | "denied">;
   sessions(): Promise<SessionListItem[]>;
   create(path: string): Promise<void>;
+  /** What the choice is for, as its title says it (default: a new session on the hub). */
+  heading?: string;
   cancel(): void;
   changed(): void;
   now(): number;
@@ -147,7 +150,8 @@ export class NewSession {
   private chosen = false;
 
   title(): string {
-    return this.mode === "recent" || this.path === undefined ? `New session on ${this.hub}` : `New session on ${this.hub} · ${this.label(this.path)}`;
+    const heading = this.deps.heading ?? `New session on ${this.hub}`;
+    return this.mode === "recent" || this.path === undefined ? heading : `${heading} · ${this.label(this.path)}`;
   }
 
   rows(): NewSessionRow[] {

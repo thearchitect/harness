@@ -4,7 +4,7 @@
 
 Frames between a client and a hub, one JSON object per line ([behavior](../hub.md)).
 
-Protocol version: 6.
+Protocol version: 7.
 
 ## Client frames
 
@@ -196,6 +196,15 @@ A new session's id, at once, before any agent: its tab opens on it and its agent
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `cwd` | string | yes | The session's directory; ~ is the hub user's home |
+
+### `session_fork`
+
+The session forked into another folder by the library (as pi --fork): a new session with its whole history, the original kept as it was; its agent starts on it (agent_start sessionFile). → { sessionId, sessionFile, cwd }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `sessionFile` | string | yes | The stored session to fork, from sessions_list |
+| `cwd` | string | yes | The folder the fork works in; ~ is the hub user's home; it must exist |
 
 ### `agent_start`
 

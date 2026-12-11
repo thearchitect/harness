@@ -93,6 +93,12 @@ export type HubOps = {
   /** A new session's id, at once: its tab opens on it, its agent starts on it (agent_start sessionId). */
   session_new: { args: { cwd: string }; result: { sessionId: string; cwd: string } };
   /**
+   * A stored session forked into `cwd` by the library (`SessionManager.forkFrom`, as `pi --fork`):
+   * a new session with its whole history, its parent the original, which stays as it was; its agent
+   * starts on it (agent_start sessionFile).
+   */
+  session_fork: { args: { sessionFile: string; cwd: string }; result: { sessionId: string; sessionFile: string; cwd: string } };
+  /**
    * A stored session by its file (its directory is its header's), or a new one in `cwd` (`sessionId`:
    * with that id, session_new's). `subagent`: started by an agent for its subagent (the hub sets the
    * parent; a subagent starts none).
@@ -266,6 +272,7 @@ export const HUB_OPS: readonly HubOp[] = [
   "docs_list",
   "docs_read",
   "session_new",
+  "session_fork",
   "agent_start",
   "agent_attach",
   "agent_detach",

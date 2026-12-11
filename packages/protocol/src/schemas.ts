@@ -74,6 +74,13 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     { cwd: Str("The session's directory; ~ is the hub user's home") },
     "A new session's id, at once, before any agent: its tab opens on it and its agent starts on it (agent_start sessionId). → { sessionId, cwd }",
   ),
+  session_fork: Obj(
+    {
+      sessionFile: Str("The stored session to fork, from sessions_list"),
+      cwd: Str("The folder the fork works in; ~ is the hub user's home; it must exist"),
+    },
+    "The session forked into another folder by the library (as pi --fork): a new session with its whole history, the original kept as it was; its agent starts on it (agent_start sessionFile). → { sessionId, sessionFile, cwd }",
+  ),
   agent_start: Obj(
     {
       cwd: Opt(Str("A new session's directory; ~ is the hub user's home; none with sessionFile (a stored session's is its header's)")),

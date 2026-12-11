@@ -36,7 +36,7 @@ import { transcribe } from "./transcribe.ts";
 import type { SubagentLaunch } from "#protocol/state.ts";
 import { compatibleProtocol, PROTOCOL_VERSION } from "#protocol/version.ts";
 import { AgentLink, type AgentRecord } from "./agent-link.ts";
-import { listSessions, readSession, SessionLocks } from "./sessions.ts";
+import { forkSession, isDirectory, listSessions, readSession, SessionLocks } from "./sessions.ts";
 import { Terminals } from "./terminals.ts";
 import { SettingsStore } from "./settings.ts";
 import { checkClientFrame } from "#protocol/schemas.ts";
@@ -474,6 +474,12 @@ export class Hub {
         // the library's own form of a session id: its file is named by it when the agent writes it
         return { sessionId: uuidv7(), cwd: this.expandHome(cwd) } as HubOps[K]["result"];
       }
+      case "session_fork": {
+        const { sessionFile, cwd } = args as HubOps["session_fork"]["args"];
+        const fork = forkSession(this.config.dataDir, sessionFile, this.expandHome(cwd));
+        this.telemetry.log({ event: "session_fork", from: sessionFile, session: fork.sessionId, cwd: fork.cwd });
+        return fork as HubOps[K]["result"];
+      }
       case "agent_start": {
         const start = args as HubOps["agent_start"]["args"];
         const parent = connection.agent !== undefined ? this.agents.get(connection.agent) : undefined;
@@ -864,6 +870,9 @@ export class Hub {
       const cwd = "file" in target ? sessionCwd(target.file) : target.cwd;
       if (cwd === undefined) {
         throw new HarnessError("invalid_record", `session file ${sessionFile}: its header names no directory`);
+      } else if (!isDirectory(cwd)) {
+        // pi's own check of a session's directory (getMissingSessionCwdIssue): gone, it goes on only forked
+        throw new HarnessError("folder_gone", `the folder of this session is gone: ${cwd}`);
       } else {
         // the directory it runs in
       }

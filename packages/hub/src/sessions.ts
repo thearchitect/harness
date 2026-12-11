@@ -101,6 +101,49 @@ export function readSession(dataDir: string, file: string, cursor: string | unde
   }
 }
 
+/** Whether a path is a directory there now. */
+export function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false; // nothing there
+  }
+}
+
+/**
+ * A stored session forked into `cwd` by the library, as `pi --fork` forks one: a new session file in
+ * `cwd`'s directory of sessions with the whole history, its header's parent the original, which
+ * stays as it was. Its agent starts it as any stored session; magic-context takes the original's
+ * state on that start (its parent). Only session files of this node, into a folder that is there.
+ */
+export function forkSession(dataDir: string, file: string, cwd: string): { sessionId: string; sessionFile: string; cwd: string } {
+  const source = resolve(file);
+  const target = resolve(cwd);
+  if (!source.startsWith(`${resolve(sessionsDir(dataDir))}/`) || !source.endsWith(".jsonl")) {
+    throw new HarnessError("forbidden", `${file} is not a session file of this node`);
+  } else if (!isFile(source)) {
+    throw new HarnessError("not_found", `no session file ${file}`);
+  } else if (!isDirectory(target)) {
+    throw new HarnessError("not_found", `no folder ${cwd} to fork the session into`);
+  } else {
+    const fork = SessionManager.forkFrom(source, target, cwdSessionsDir(dataDir, target));
+    const sessionFile = fork.getSessionFile();
+    if (sessionFile === undefined) {
+      throw new HarnessError("internal", `the fork of ${file} has no file`);
+    } else {
+      return { sessionId: fork.getSessionId(), sessionFile, cwd: target };
+    }
+  }
+}
+
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false; // nothing there
+  }
+}
+
 /** A session file's current branch, kept while its file is unchanged. */
 function readBranch(path: string, mtime: number): { id: string }[] {
   const known = READ.get(path);

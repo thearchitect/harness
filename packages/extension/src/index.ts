@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ChangedResource, HarnessState, Lane, RunMode, SubagentLaunch, Variant } from "#protocol/state.ts";
 import { INSTRUCTIONS_MESSAGE_TYPE, instructionsMessage, instructionsText } from "./core/instructions.ts";
+import { MOVED_MESSAGE_TYPE, movedMessage, movedSession } from "./core/moved.ts";
 import type { ExtensionHost } from "./host.ts";
 import { createAuthorizer, isScratchPath, scratchWorkspaceRoot, type Authorize } from "./core/authorize.ts";
 import { Interrupts } from "./core/interrupts.ts";
@@ -485,6 +486,17 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       book.attach(pi);
       journal.attach(pi, ctx);
       restoreTasks(ctx);
+      // a fork into another folder: the model learns where its history's paths were (moved.ts)
+      try {
+        const moved = movedSession(ctx.sessionManager.getHeader(), ctx.sessionManager.getCwd(), ctx.sessionManager.getEntries() as { type?: string; customType?: string; details?: unknown }[]);
+        if (moved !== undefined) {
+          pi.sendMessage({ customType: MOVED_MESSAGE_TYPE, content: movedMessage(moved), display: true, details: moved }, { deliverAs: "nextTurn" });
+        } else {
+          // no fork into another folder, or told already
+        }
+      } catch (error) {
+        ctx.ui.notify(`harness: the session's earlier folder could not be told to the model: ${error instanceof Error ? error.message : String(error)}`, "warning");
+      }
       // magic-context's models derived from references are derived again (the newest of their families)
       if (launch === undefined) {
         try {

@@ -1,0 +1,179 @@
+// A session forked into another folder (docs/operations/sessions.md, "Moving a project"): the
+// library's own fork (session_fork: SessionManager.forkFrom, as `pi --fork`) — a new session with
+// the whole history, its parent the original, which stays byte for byte. Its first start there tells
+// the model, once, where the history's paths were; a fork into its own folder tells nothing. A
+// stored session whose folder is gone does not start (folder_gone): /fork's folder choice opens for
+// it, and the fork takes its tab's place with its draft.
+
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { after, describe, test } from "node:test";
+import { RequestError } from "#client/connection.ts";
+import { ClientModel } from "#client/model/client-model.ts";
+import { Workbench } from "#client/workbench/workbench.ts";
+import { cwdSessionsDir } from "#protocol/layout.ts";
+import { createStand, nextRecord, type Stand } from "#testkit/stand/stand.ts";
+import { until } from "#testkit/wait.ts";
+
+const MOVED = "This session was forked from a session in";
+
+const stands: Stand[] = [];
+const clients: ClientModel[] = [];
+after(async () => {
+  for (const client of clients) {
+    client.dispose();
+  }
+  for (const stand of stands) {
+    await stand.down();
+  }
+});
+
+/** A folder beside the stand's project. */
+function folder(stand: Stand, name: string): string {
+  const path = join(dirname(stand.project), name);
+  mkdirSync(path, { recursive: true });
+  return path;
+}
+
+type Client = Awaited<ReturnType<Stand["connect"]>>;
+
+/** An agent on a session (a stored one, or a new one in `cwd`) that answers one message; its session file. */
+async function talk(stand: Stand, client: Client, start: { sessionFile: string } | { cwd: string }, text: string): Promise<{ agent: string; sessionFile: string; request: string }> {
+  const { agent } = await client.request("agent_start", start);
+  await client.request("agent_attach", { agent: agent.id, level: "full" });
+  stand.script([{ text: `answer to ${text}` }]);
+  const before = stand.requests().length;
+  const end = nextRecord(client, agent.id, (record) => record.type === "agent_end");
+  await client.call(agent.id, { type: "harness_prompt", text, mode: "plan" });
+  await end;
+  const { agents } = await client.request("agents_list", {});
+  const sessionFile = agents.find((candidate) => candidate.id === agent.id)?.sessionFile ?? "";
+  return { agent: agent.id, sessionFile, request: JSON.stringify(stand.requests().slice(before).at(-1)) };
+}
+
+const told = (request: string): number => request.split(MOVED).length - 1;
+
+describe("a session forked into another folder", () => {
+  test("the library's fork: whole history, its parent the original kept as it was; the model told once where the history's paths were", async () => {
+    const stand = await createStand();
+    stands.push(stand);
+    const client = await stand.connect();
+    const original = await talk(stand, client, { cwd: stand.project }, "first message");
+    await client.request("agent_close", { agent: original.agent });
+    const before = readFileSync(original.sessionFile, "utf8");
+
+    const moved = folder(stand, "moved");
+    const fork = await client.request("session_fork", { sessionFile: original.sessionFile, cwd: moved });
+    assert.equal(fork.cwd, moved);
+    assert.equal(dirname(fork.sessionFile), cwdSessionsDir(stand.layout.sessions, moved), "in the new folder's sessions");
+    const header = JSON.parse(readFileSync(fork.sessionFile, "utf8").split("\n")[0] ?? "{}") as { id: string; cwd: string; parentSession: string };
+    assert.deepEqual([header.id, header.cwd, header.parentSession], [fork.sessionId, moved, original.sessionFile]);
+    assert.match(readFileSync(fork.sessionFile, "utf8"), /first message/, "the whole history");
+    assert.equal(readFileSync(original.sessionFile, "utf8"), before, "the original as it was");
+
+    // its first message: the model learns where the history's paths were (that folder still there)
+    const first = await talk(stand, client, { sessionFile: fork.sessionFile }, "in the new place");
+    assert.equal(told(first.request), 1);
+    assert.ok(first.request.includes(`${MOVED} ${stand.project} (that folder still exists: it is another copy)`), first.request);
+    assert.ok(first.request.includes(`never change files under ${stand.project}`));
+    // started again: told already
+    await client.request("agent_close", { agent: first.agent });
+    assert.equal(told((await talk(stand, client, { sessionFile: fork.sessionFile }, "once more")).request), 1, "the one message, in the history");
+
+    // a fork of the fork into a third folder: told of the second folder
+    const third = folder(stand, "third");
+    const again = await client.request("session_fork", { sessionFile: fork.sessionFile, cwd: third });
+    const told3 = await talk(stand, client, { sessionFile: again.sessionFile }, "third place");
+    assert.ok(told3.request.includes(`${MOVED} ${moved}`), told3.request);
+
+    // into its own folder: nothing to tell
+    const same = await client.request("session_fork", { sessionFile: original.sessionFile, cwd: stand.project });
+    assert.equal(told((await talk(stand, client, { sessionFile: same.sessionFile }, "same place")).request), 0);
+  });
+
+  test("a stored session whose folder is gone does not start; forking into a folder that is not there is refused", async () => {
+    const stand = await createStand();
+    stands.push(stand);
+    const client = await stand.connect();
+    const gone = folder(stand, "gone");
+    const session = await talk(stand, client, { cwd: gone }, "before it went");
+    await client.request("agent_close", { agent: session.agent });
+    rmSync(gone, { recursive: true });
+
+    await assert.rejects(client.request("agent_start", { sessionFile: session.sessionFile }), (error: unknown) => error instanceof RequestError && error.code === "folder_gone" && error.message.includes(gone));
+    await assert.rejects(client.request("session_fork", { sessionFile: session.sessionFile, cwd: join(stand.project, "nowhere") }), (error: unknown) => error instanceof RequestError && error.code === "not_found");
+    await assert.rejects(client.request("session_fork", { sessionFile: "/etc/passwd.jsonl", cwd: stand.project }), (error: unknown) => error instanceof RequestError && error.code === "forbidden");
+
+    // forked out of the gone folder: that folder no longer exists, the model is told so
+    const fork = await client.request("session_fork", { sessionFile: session.sessionFile, cwd: stand.project });
+    const first = await talk(stand, client, { sessionFile: fork.sessionFile }, "here now");
+    assert.ok(first.request.includes(`${MOVED} ${gone} (that folder no longer exists)`), first.request);
+    assert.ok(!first.request.includes("never change files under"));
+  });
+});
+
+describe("/fork in the window", () => {
+  /** The window's folder choice, as its main zone shows it. */
+  const choiceOf = (workbench: Workbench) => {
+    const main = workbench.screen(120, { mode: "plan" }).zones.main;
+    return main.kind === "newSession" ? main.choice : undefined;
+  };
+
+  /** Chooses `path` among the choice's recent folders. */
+  const chooseFolder = async (workbench: Workbench, path: string): Promise<void> => {
+    const choice = choiceOf(workbench);
+    assert.ok(choice !== undefined, "the folder choice is open");
+    await until(() => choice.rows().some((row) => row.kind === "dir" && row.path === path), `${path} among the recent folders`);
+    const index = choice.rows().findIndex((row) => row.kind === "dir" && row.path === path);
+    for (let step = choice.selected; step < index; step += 1) {
+      await choice.key("down");
+    }
+    await choice.key("enter");
+  };
+
+  test("the session forked into a folder chosen as a new session's: the fork takes its tab with its draft; a gone folder opens the choice", async () => {
+    const stand = await createStand();
+    stands.push(stand);
+    const client = new ClientModel();
+    clients.push(client);
+    await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
+    const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
+
+    // a session in another folder makes it a recent one
+    const elsewhere = folder(stand, "elsewhere");
+    await workbench.newTab("local", elsewhere);
+    stand.script([{ text: "elsewhere answered" }]);
+    await workbench.prompt("elsewhere", "plan");
+    await until(() => JSON.stringify(client.full.get(`local/${workbench.activeTab()?.agent?.id ?? ""}`)?.items ?? []).includes("elsewhere answered"), "answered");
+
+    await workbench.newTab("local", stand.project);
+    stand.script([{ text: "original answered" }]);
+    await workbench.prompt("the original", "plan");
+    await until(() => JSON.stringify(client.full.get(`local/${workbench.activeTab()?.agent?.id ?? ""}`)?.items ?? []).includes("original answered"), "answered");
+    const original = workbench.activeTab();
+    assert.ok(original !== undefined);
+    workbench.setDraft(original, "half written");
+    await workbench.flushDrafts();
+
+    await workbench.clientCommand("/fork", () => undefined);
+    assert.match(choiceOf(workbench)?.title() ?? "", /^Fork .* into$/);
+    await chooseFolder(workbench, elsewhere);
+    await until(() => workbench.activeTab()?.cwd === elsewhere && workbench.activeTab()?.agent !== undefined, "the fork's tab, its agent up");
+    const fork = workbench.activeTab();
+    assert.notEqual(fork?.sessionId, original.sessionId);
+    assert.ok(!workbench.tabs().some((tab) => tab.sessionId === original.sessionId), "the original's tab is gone");
+    assert.equal(workbench.draftText(fork ?? original), "half written", "its draft came along");
+
+    // its folder gone: activating its tab opens the choice for a fork
+    const forkFile = fork?.agent?.sessionFile ?? "";
+    await client.connection("local").request("agent_close", { agent: fork?.agent?.id ?? "" });
+    await until(() => workbench.activeTab()?.agent === undefined, "its agent stopped");
+    rmSync(elsewhere, { recursive: true });
+    await workbench.activate(workbench.tabs().findIndex((tab) => tab.sessionId === fork?.sessionId));
+    await until(() => (choiceOf(workbench)?.title() ?? "").startsWith(`${elsewhere} is gone: fork`), "the choice for a fork");
+    await chooseFolder(workbench, stand.project);
+    await until(() => workbench.activeTab()?.cwd === stand.project && workbench.activeTab()?.agent !== undefined, "forked back here");
+    assert.ok(forkFile !== "");
+  });
+});

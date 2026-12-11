@@ -1,0 +1,31 @@
+# Sessions
+
+A session is the hub's: its file lives on the hub's machine under
+`~/.harness/hub/sessions/--<its folder>--/` (pi's format), its agent runs there, in the folder its
+file names. Its tab, its draft and what the window shows are the workspace's and the client's
+([architecture.md](../architecture.md)).
+
+## Moving a project
+
+A session works in the folder it started in. To go on with it in another folder — a project moved
+or copied, a session to be carried into another checkout — fork it there:
+
+- **`/fork`** opens the choice of a new session's folder (the recent folders, `folder ⇒` to browse)
+  under the heading `Fork <session> into`; Enter on a folder forks the session there. The fork takes
+  the session's place among the tabs, with its draft; the original stays on the hub as it was, out of
+  the tabs (Ctrl+O opens it again). A session that is working is forked once it is idle.
+- **A session whose folder is gone** (moved, removed) does not start: its tab opens the same choice
+  under `<folder> is gone: fork <session> into`. Nothing else can be done with it there.
+
+The fork is the library's own, as its command line forks a session: a new session with a new id and
+the whole history, its header's parent the original. Started in the new folder:
+
+- **magic-context takes the original's state** — the session's history it compressed, its tags,
+  notes and facts — by its own inheritance for pi's forks: the session goes on as it was;
+- **the model is told once**, with your next message, where the history's paths were: that the
+  session works in the new folder now, that paths under the old one refer to the old location, and,
+  when the old folder still exists (a copy), never to change files there. The message shows in the
+  transcript.
+
+A project's memory in magic-context follows the project by its git repository; a folder without
+git is known by its path, and its memory does not follow it to another.

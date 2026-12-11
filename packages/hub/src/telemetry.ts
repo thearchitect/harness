@@ -25,6 +25,8 @@ export type TelemetryEvent =
   | { event: "op"; connection: string; req: string; op: string; ms: number; args?: unknown; error?: string }
   | { event: "hap"; connection: string; agent: string; req: string; type: string; forwarded?: string }
   | { event: "agent_start"; agent: string; session: string; cwd: string; requested?: string }
+  /** A stored session forked into another folder (session_fork). */
+  | { event: "session_fork"; from: string; session: string; cwd: string }
   | { event: "agent_exit"; agent: string; code: number | null; error?: string }
   /** An agent that started a session not its own, or one locked by another agent: stopped. */
   | { event: "agent_refused"; agent: string; session: string; error: string }

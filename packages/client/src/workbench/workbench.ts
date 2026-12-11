@@ -413,6 +413,7 @@ export const CLIENT_COMMANDS: { name: string; description: string }[] = [
   { name: "logout", description: "Remove a provider's login on this session's hub" },
   { name: "hub", description: "The hub's network access and devices; add a device (a link and its QR code)" },
   { name: "tree", description: "Move to another point of the session's tree" },
+  { name: "fork", description: "Fork this session into a folder you choose: its whole history in a new session, the original kept" },
   { name: "settings", description: "Theme, message queues, keys" },
   { name: "cfg:keys", description: "Your keys for the actions and commands: press one on a row to set it" },
   { name: "browser", description: "Your browsers on this machine: open, make, rename, remove" },
@@ -847,7 +848,73 @@ export class Workbench {
 
   /** Choosing where a new session starts on a hub, in the chat zone (new-session.ts). */
   openNewSession(node: string): void {
+    // the new session's tab takes the choice's place at once (activate); its agent starts in it
+    this.openFolderChoice(node, undefined, async (path) => {
+      await this.newTab(node, path);
+    });
+  }
+
+  /** /fork: the active session forked into a folder chosen as a new session's is. */
+  private forkActive(): void {
+    const tab = this.activeTab();
+    const file = tab?.agent?.sessionFile ?? tab?.sessionFile;
+    const model = tab?.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : undefined;
+    if (tab === undefined) {
+      this.notify("warning", "no session to fork");
+    } else if (file === undefined || file === "" || (model !== undefined && !talked(model))) {
+      this.notify("warning", "nothing to fork: the session has no message yet");
+    } else if (model?.running === true) {
+      this.notify("warning", "the session is working: fork it when it is idle");
+    } else {
+      this.openForkChoice(tab, file, undefined);
+    }
+  }
+
+  /**
+   * Choosing the folder a session is forked into: the choice of a new session's folder under its own
+   * heading — /fork's, or (`gone`) that the session's folder is gone and it goes on only forked.
+   */
+  private openForkChoice(tab: Tab, file: string, gone: string | undefined): void {
+    const heading = gone !== undefined ? `${gone} is gone: fork ${tab.title} into` : `Fork ${tab.title} into`;
+    this.openFolderChoice(tab.hub, heading, async (path) => {
+      await this.forkInto(tab, file, path);
+    });
+  }
+
+  /**
+   * A session forked into `cwd` on its hub (session_fork: the library's fork, as `pi --fork`): the
+   * fork takes the original's place among the tabs with its draft, its agent starts on it. The
+   * original stays as it was, on its hub, out of the tabs.
+   */
+  private async forkInto(tab: Tab, file: string, cwd: string): Promise<void> {
+    const fork = await this.client.connection(tab.hub).request("session_fork", { sessionFile: file, cwd });
+    const record: TabRecord = { hub: tab.hub, sessionId: fork.sessionId, sessionFile: fork.sessionFile, cwd: fork.cwd };
+    const draft = this.draftText(tab);
+    this.client.log.info("session_forked", { hub: tab.hub, from: tab.sessionId, session: fork.sessionId, cwd: fork.cwd });
+    if (tab.draft) {
+      this.drafts = this.drafts.filter((candidate) => !sameTab(candidate, tab));
+    } else {
+      // a shared tab: replaced in the workspace below
+    }
+    this.draftsPending.delete(`${tab.hub}/${tab.sessionId}`);
+    await this.updateTabs(tab.hub, (records) => {
+      const at = records.findIndex((candidate) => sameTab(candidate, tab));
+      return at === -1 ? [...records, record] : records.map((candidate, index) => (index === at ? record : candidate));
+    });
+    if (draft !== "") {
+      const workspace = await this.client.connection(tab.hub).request("workspace_draft_set", { tab: { sessionId: record.sessionId, sessionFile: fork.sessionFile, cwd: fork.cwd }, text: draft, keep: true });
+      this.client.applyWorkspace(tab.hub, workspace);
+    } else {
+      // nothing typed to carry over
+    }
+    await this.activate(this.tabIndex(record));
+    await this.agentFor(record, "wait");
+  }
+
+  /** A folder chosen on a hub, in the chat zone (new-session.ts): for a new session, or a fork. */
+  private openFolderChoice(node: string, heading: string | undefined, create: (path: string) => Promise<void>): void {
     const choice = new NewSession(node, {
+      ...(heading !== undefined ? { heading } : {}),
       list: (path, hidden) =>
         this.client
           .connection(node)
@@ -860,10 +927,7 @@ export class Workbench {
             }
           }),
       sessions: () => this.client.sessions(node),
-      // the new session's tab takes the choice's place at once (activate); its agent starts in it
-      create: async (path) => {
-        await this.newTab(node, path);
-      },
+      create,
       cancel: () => {
         if (this.activeTab() !== undefined) {
           this.newSessionChoice = undefined;
@@ -1103,6 +1167,9 @@ export class Workbench {
         return true;
       case "/tree":
         await this.treePicker();
+        return true;
+      case "/fork":
+        this.forkActive();
         return true;
       case "/settings":
         await this.settingsPicker();
@@ -3086,6 +3153,13 @@ export class Workbench {
         await this.startOn(tab, { cwd: tab.cwd, sessionId: tab.sessionId }).catch((again: unknown) => this.notify("error", `tab ${tab.title}: ${again instanceof Error ? again.message : String(again)}`));
       } else if (error instanceof RequestError && error.code === "not_found") {
         await this.removeGoneTab(tab);
+      } else if (error instanceof RequestError && error.code === "folder_gone" && tab.sessionFile !== undefined) {
+        // the session goes on only forked into another folder: chosen when its tab is in sight
+        if (this.activeKey !== undefined && sameTab(this.activeKey, tab)) {
+          this.openForkChoice(tab, tab.sessionFile, tab.cwd);
+        } else {
+          this.notify("warning", `tab ${tab.title}: its folder ${tab.cwd} is gone; open it to fork it into another`);
+        }
       } else {
         this.notify("error", `tab ${tab.title}: ${error instanceof Error ? error.message : String(error)}`);
       }

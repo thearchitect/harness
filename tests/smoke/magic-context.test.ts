@@ -78,4 +78,31 @@ describe("magic-context in the bundle", { skip }, () => {
       60_000,
     );
   });
+
+  test("a session forked into another folder (session_fork, as pi --fork) takes the original's state: magic-context's own inheritance on its start", async () => {
+    const stand = await createStand({ bundle: bundle ?? "" });
+    stands.push(stand);
+    const client = await stand.connect();
+    const { agent } = await client.request("agent_start", { cwd: stand.project });
+    await client.request("agent_attach", { agent: agent.id, level: "full" });
+    stand.script([{ text: "answered" }]);
+    const end = nextRecord(client, agent.id, (record) => record.type === "agent_end");
+    await client.call(agent.id, { type: "harness_prompt", text: "before the move", mode: "plan" });
+    await end;
+    const { agents } = await client.request("agents_list", {});
+    const sessionFile = agents.find((candidate) => candidate.id === agent.id)?.sessionFile ?? "";
+    await client.request("agent_close", { agent: agent.id });
+
+    const moved = join(stand.project, "..", "moved");
+    mkdirSync(moved, { recursive: true });
+    const fork = await client.request("session_fork", { sessionFile, cwd: moved });
+    await client.request("agent_start", { sessionFile: fork.sessionFile });
+    // magic-context's log (its own place under the agents' TMPDIR) tells the inheritance
+    const logs = (): string =>
+      readdirSync(stand.env.TMPDIR ?? "", { recursive: true, encoding: "utf8" })
+        .filter((file) => file.endsWith("magic-context.log"))
+        .map((file) => readFileSync(join(stand.env.TMPDIR ?? "", file), "utf8"))
+        .join("\n");
+    await until(() => new RegExp(`clone-inheritance: migrated .*dest=${fork.sessionId}`).test(logs()), `magic-context took the original's state for ${fork.sessionId}: ${logs().slice(-2000)}`, 60_000);
+  });
 });
