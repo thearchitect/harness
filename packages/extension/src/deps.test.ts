@@ -1,5 +1,5 @@
-// The skills a bundled tool brings: the documents skill exactly when the documents tools are
-// installed; none outside the bundle.
+// The skills a bundled tool brings: the browser skill with the bundle's browser server; the
+// documents skill exactly when the documents tools are installed; none outside the bundle.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -16,10 +16,10 @@ const manifest = (documents: "none" | "hidden" | "path" | undefined): { manifest
   },
 });
 
-test("the documents skill comes with the documents tools, not without them", () => {
-  assert.deepEqual(bundledSkills(manifest("hidden")), ["documents"]);
-  assert.deepEqual(bundledSkills(manifest("path")), ["documents"]);
-  assert.deepEqual(bundledSkills(manifest("none")), []);
-  assert.deepEqual(bundledSkills(manifest(undefined)), [], "a manifest of a bundle before them");
+test("the documents skill comes with the documents tools, not without them; the browser's with the bundle", () => {
+  assert.deepEqual(bundledSkills(manifest("hidden")), ["browser", "documents"]);
+  assert.deepEqual(bundledSkills(manifest("path")), ["browser", "documents"]);
+  assert.deepEqual(bundledSkills(manifest("none")), ["browser"]);
+  assert.deepEqual(bundledSkills(manifest(undefined)), ["browser"], "a manifest of a bundle before them");
   assert.deepEqual(bundledSkills({ problem: "not from the bundle" }), []);
 });

@@ -32,6 +32,11 @@ import { readManifest } from "../deps.ts";
 
 /** Forces the machine's browsers headless (the tests' stands, which show no windows). */
 export const HEADLESS_ENV = "HARNESS_BROWSER_HEADLESS";
+/**
+ * `0`: Chrome runs without its sandbox here — the process runs inside a sandbox of its own that
+ * Chrome's cannot nest in (a Nix build's, where the tests run; a container's).
+ */
+export const SANDBOX_ENV = "HARNESS_BROWSER_SANDBOX";
 
 export type HostOptions = {
   home: string;
@@ -40,6 +45,8 @@ export type HostOptions = {
   /** macOS: the spawner the browsers run through (nix/browser-spawn.c). */
   spawner: string | undefined;
   headless: boolean;
+  /** Whether Chrome can have its sandbox here (not inside a sandbox it cannot nest in). */
+  sandbox: boolean;
   env: NodeJS.ProcessEnv;
   told: (list: BrowserList) => void;
   log: Runtime["log"];
@@ -258,6 +265,7 @@ export class BrowserHost {
         env: this.options.env,
         runDir: layoutOf(this.home).run,
         display: !this.headless,
+        sandbox: this.options.sandbox,
         log: this.options.log,
       };
     } else {
@@ -300,8 +308,9 @@ function main(): void {
       executable: "path" in executable ? executable.path : { problem: executable.problem },
       spawner,
       headless: process.env[HEADLESS_ENV] === "1" || !canShowWindow(process.platform, process.env),
+      sandbox: process.env[SANDBOX_ENV] !== "0",
       // the browsers' environment: the host's, without what is the host's own
-      env: Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "HARNESS_MANIFEST" && key !== HEADLESS_ENV)),
+      env: Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "HARNESS_MANIFEST" && key !== HEADLESS_ENV && key !== SANDBOX_ENV)),
       told: (list) => write({ event: "browsers", list }),
       log: (level, event, fields) => logger.log(level, event, fields),
       report: (problem) => logger.error("document_problem", { problem }),

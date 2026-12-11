@@ -12,7 +12,7 @@ const root = mkdtempSync(join(tmpdir(), "profile-policy-"));
 after(() => rmSync(root, { recursive: true, force: true }));
 
 test("the operator's browser in a window: the sandbox, the keychain, the tabs restored, no marks of automation", () => {
-  const args = launchArgs("persistent", { dir: "/p", window: true, platform: "darwin" });
+  const args = launchArgs("persistent", { dir: "/p", window: true, platform: "darwin", sandbox: true });
   assert.ok(args.includes("--remote-debugging-pipe") && args.includes("--user-data-dir=/p"));
   assert.ok(args.includes("--disable-blink-features=AutomationControlled"));
   assert.ok(args.includes("--restore-last-session"));
@@ -22,13 +22,14 @@ test("the operator's browser in a window: the sandbox, the keychain, the tabs re
 });
 
 test("a session's own profile, headless: the regular user agent, kept working behind; no sandbox only on Linux", () => {
-  const mac = launchArgs("session", { dir: "/s", window: false, platform: "darwin", userAgent: "UA" });
+  const mac = launchArgs("session", { dir: "/s", window: false, platform: "darwin", sandbox: true, userAgent: "UA" });
   assert.ok(mac.includes("--headless=new") && mac.includes("--user-agent=UA") && mac.includes("--use-mock-keychain"));
   assert.ok(mac.includes("--disable-renderer-backgrounding"));
   assert.ok(!mac.includes("--restore-last-session"));
   assert.ok(!mac.includes("--no-sandbox"), "macOS has its sandbox headless too");
-  assert.ok(launchArgs("session", { dir: "/s", window: false, platform: "linux" }).includes("--no-sandbox"));
-  assert.ok(!launchArgs("session", { dir: "/s", window: true, platform: "linux" }).includes("--no-sandbox"));
+  assert.ok(launchArgs("session", { dir: "/s", window: false, platform: "linux", sandbox: true }).includes("--no-sandbox"));
+  assert.ok(!launchArgs("session", { dir: "/s", window: true, platform: "linux", sandbox: true }).includes("--no-sandbox"));
+  assert.ok(launchArgs("persistent", { dir: "/p", window: true, platform: "darwin", sandbox: false }).includes("--no-sandbox"), "inside a sandbox Chrome's cannot nest in");
   assert.equal(PROFILE_POLICY.persistent.attachment, "chosen");
   assert.equal(PROFILE_POLICY.session.attachment, "all");
 });

@@ -20,8 +20,9 @@
  * Preferences): a profile that exists is never touched; the operator changes them as in any Chrome.
  */
 
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { writeAtomic } from "#store/atomic.ts";
 
 export type ProfileKind = "persistent" | "session";
 
@@ -82,6 +83,8 @@ export type LaunchPlace = {
   /** In a window (else headless). */
   window: boolean;
   platform: NodeJS.Platform;
+  /** Whether Chrome can have its sandbox here: not inside a sandbox it cannot nest in (host.ts SANDBOX_ENV). */
+  sandbox: boolean;
   /** The regular browser's user agent, for a headless one (sites treat HeadlessChrome as a bot). */
   userAgent?: string;
 };
@@ -101,7 +104,8 @@ export function launchArgs(kind: ProfileKind, place: LaunchPlace): string[] {
     ...(policy.restoreLastSession ? ["--restore-last-session"] : []),
     ...(policy.keepBackgroundWorking ? ["--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"] : []),
     // Linux without a display (a server, a container) has no sandbox Chrome can run in
-    ...(headless && place.platform === "linux" ? ["--no-sandbox"] : []),
+    // ...nor a process inside a sandbox Chrome's cannot nest in (a Nix build, a container)
+    ...(!place.sandbox || (headless && place.platform === "linux") ? ["--no-sandbox"] : []),
     // headless: no keychain of a session to ask (macOS would ask the operator for one); a desktop's
     // window size (Chrome's headless default is a small one, which sites take for a phone)
     ...(headless ? ["--headless=new", "--window-size=1280,720", "--password-store=basic", "--use-mock-keychain", ...(place.userAgent !== undefined ? [`--user-agent=${place.userAgent}`] : [])] : []),
@@ -114,10 +118,10 @@ export function seed(kind: ProfileKind, dir: string): boolean {
     return false;
   } else {
     const policy = PROFILE_POLICY[kind];
-    mkdirSync(join(dir, "Default"), { recursive: true, mode: 0o700 });
-    writeFileSync(join(dir, "Default", "Preferences"), JSON.stringify(policy.preferences));
+    // Chrome's files, written whole before Chrome ever reads them
+    writeAtomic(join(dir, "Default", "Preferences"), JSON.stringify(policy.preferences));
     if (Object.keys(policy.localState).length > 0) {
-      writeFileSync(join(dir, "Local State"), JSON.stringify(policy.localState));
+      writeAtomic(join(dir, "Local State"), JSON.stringify(policy.localState));
     } else {
       // nothing of the browser's own to start with
     }

@@ -177,5 +177,7 @@ export type Runtime = {
   runDir: string;
   /** Whether a window can be shown (else every browser is headless). */
   display: boolean;
+  /** Whether Chrome can have its sandbox here (host.ts SANDBOX_ENV). */
+  sandbox: boolean;
   log: (level: "info" | "warn" | "error", event: string, fields: Record<string, unknown>) => void;
 };
