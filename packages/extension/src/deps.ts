@@ -26,7 +26,10 @@ type BinId = "lightpanda" | "tsgo" | "gopls" | "rust-analyzer" | "shfmt" | "play
 export type Manifest = {
   harness: string;
   versions: Record<string, string>;
-  bin: Record<BinId, string>;
+  bin: Record<BinId, string> & {
+    /** macOS: runs the browser as its own responsible process (nix/browser-spawn.c). */
+    browserSpawn?: string;
+  };
   /** Package directories: pi, the bundled pi packages, and typescript (the API tools/lsp loads). */
   packages: Record<string, string>;
   /** SKILL.md files generated from bundled tools (cage: `cage skill`). */
@@ -55,14 +58,15 @@ export function bundledSkills(bundle: { manifest: Manifest } | { problem: string
   if (!("manifest" in bundle)) {
     return []; // outside the bundle: its tools are not there
   } else {
+    // the browser server is the bundle's: its skill with it
     const documents = bundle.manifest.bundled?.documents?.mode;
     switch (documents) {
       case "hidden":
       case "path":
-        return ["documents"];
+        return ["browser", "documents"];
       case "none":
       case undefined:
-        return [];
+        return ["browser"];
       default:
         throw new Error(`unknown mode of the documents tools: ${String(documents satisfies never)}`);
     }
@@ -160,7 +164,7 @@ function lightpandaServer(bin: Manifest["bin"]): McpServerConfig {
 function browserServer(bin: Manifest["bin"]): McpServerConfig {
   return {
     description:
-      "Real Chromium of this machine: the browsers the operator works in (default, and the ones they made), or a session's own profile; Playwright code on a tab, shown to the operator; for logins, bot checks, sites Lightpanda cannot render",
+      "Real Chrome of this machine: the browsers the operator works in (default, and the ones they made), or a session's own profile; Playwright code on a tab, shown to the operator. Only when the operator asks you to work in a browser, never on your own initiative (the browser skill)",
     command: bin.node,
     args: [join(EXTENSION_DIR, "..", "..", "cli", "src", "browser-mcp.ts")],
     env: { HARNESS_HOME: "${HARNESS_HOME}", HARNESS_CALLER: "${HARNESS_CALLER}" },

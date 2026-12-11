@@ -31,6 +31,7 @@ const PROFILE = z
 const TAB = z.string().optional().describe("Your own tab (default), active (the operator's tab in sight: only when the operator points at it), or a tab's id from tabs");
 
 const RULES = [
+  "Only when the operator asks you to work in a browser; never on your own initiative (the browser skill says how).",
   "Work in your own tab. The operator's tabs you see in tabs; read or act in one only when the operator points at it, and never navigate or close it unasked.",
   "A browser-on-<machine> server is a browser of the operator's machine: the operator works there, prefer it.",
 ].join(" ");
@@ -110,8 +111,9 @@ function serve(hub: () => Promise<HubConnection>, caller: string): void {
       "show",
       {
         description: [
-          "Bring a tab to the operator's front (default: your own) and return its page - URL, title and outline.",
+          "Bring a tab to the operator's front (default: your own) and return its page - URL, title and outline; a tab Memory Saver discarded loads again.",
           "With `profile`: reopens the session's own profile in a visible window (in-page state resets; fails where no window can be shown).",
+          RULES,
         ].join(" "),
         inputSchema: z.object({ browser: BROWSER, profile: PROFILE, tab: TAB, url: z.string().optional().describe("Open this page first") }),
       },
@@ -120,7 +122,7 @@ function serve(hub: () => Promise<HubConnection>, caller: string): void {
 
     server.registerTool(
       "tabs",
-      { description: `The tabs of a browser of this machine: id, whose (operator, yours, another session's), whether the operator has it in sight, title and address. ${RULES}`, inputSchema: z.object({ browser: BROWSER }) },
+      { description: `The tabs of a browser of this machine, from its own list (attached to none): id, whose (operator, yours, another session's), whether you are attached to it, title and address; a tab Memory Saver discards gets a new id. ${RULES}`, inputSchema: z.object({ browser: BROWSER }) },
       async ({ browser }) => call({ op: "tabs", ...(browser !== undefined ? { browser } : {}) }),
     );
 

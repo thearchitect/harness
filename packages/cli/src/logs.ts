@@ -1,7 +1,7 @@
 // `harness logs`: this machine's log (the hub's, its agents', the TUI windows', and what the hub's
 // clients sent), every source merged by time.
 //
-//   harness logs [--since 1h|30m|2d|<ISO>] [--follow] [--source hub,agent,tui,app]
+//   harness logs [--since 1h|30m|2d|<ISO>] [--follow] [--source hub,agent,tui,app,browser]
 //                [--agent <id>] [--session <id>] [--json]
 
 import { parseArgs } from "node:util";

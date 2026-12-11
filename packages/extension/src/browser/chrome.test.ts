@@ -1,0 +1,84 @@
+// A browser harness runs: one that dies at launch is an error at once, even while a child of it
+// keeps the protocol's pipe open (Chrome's helpers do); the relay a model reaches it through.
+
+import assert from "node:assert/strict";
+import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { WebSocket } from "ws";
+import { Chrome, type Message } from "./chrome.ts";
+import { Relay } from "./relay.ts";
+
+const root = mkdtempSync(join(tmpdir(), "chrome-"));
+after(() => rmSync(root, { recursive: true, force: true }));
+
+test("a browser that dies at launch is told at once, with what it wrote, while its child keeps the pipe", async () => {
+  const fake = join(root, "dying-browser");
+  // its child inherits the pipe's ends and outlives it, as a helper of Chrome does
+  writeFileSync(fake, "#!/bin/sh\nsleep 30 &\necho 'the end of the browser' >&2\nkill -ABRT $$\n");
+  chmodSync(fake, 0o755);
+  await assert.rejects(Chrome.launch({ executable: fake, args: [], spawner: undefined, env: process.env }), /the browser did not start[\s\S]*the end of the browser/);
+});
+
+/** A browser of the protocol's messages only: what the relay sends it, what it is made to say. */
+function fakeChrome() {
+  const sent: Message[] = [];
+  let relay: ((message: Message, raw: string) => void) | undefined;
+  const chrome = {
+    alive: true,
+    send: async (method: string, params: Record<string, unknown> = {}) => {
+      sent.push({ method, params });
+      return method === "Target.attachToTarget" ? { sessionId: "S-shown" } : {};
+    },
+    connect: (listener: (message: Message, raw: string) => void) => {
+      relay = listener;
+      return { write: (raw: string) => sent.push(JSON.parse(raw) as Message), end: () => (relay = undefined) };
+    },
+    onExit: () => undefined,
+  } as unknown as Chrome;
+  const say = (message: Message): void => relay?.(message, JSON.stringify(message));
+  return { chrome, sent, say };
+}
+
+test("the relay (chosen): the user's socket alone; Patchright sees the tabs shown to it, its auto-attaching answered here, what it attached detached after", async () => {
+  const { chrome, sent, say } = fakeChrome();
+  const socket = join(root, "relay.sock");
+  const relay = await Relay.open(chrome, socket, "chosen", async () => "T-made");
+  assert.equal(statSync(socket).mode & 0o777, 0o600);
+
+  const client = new WebSocket(relay.endpoint);
+  const received: Message[] = [];
+  client.on("message", (data) => received.push(JSON.parse(data.toString()) as Message));
+  await new Promise((resolve) => client.once("open", resolve));
+  const next = (): Promise<Message> => new Promise((resolve) => client.once("message", (data) => resolve(JSON.parse(data.toString()) as Message)));
+
+  // auto-attaching is answered here, never passed on
+  let answer = next();
+  client.send(JSON.stringify({ id: 1, method: "Target.setAutoAttach", params: { autoAttach: true, waitForDebuggerOnStart: true, flatten: true } }));
+  assert.deepEqual(await answer, { id: 1, result: {} });
+  assert.ok(!sent.some((message) => message.method === "Target.setAutoAttach"));
+
+  // the host's own session is not Patchright's; a tab shown to it is
+  say({ method: "Target.attachedToTarget", params: { sessionId: "S-host", targetInfo: { targetId: "T-operator" } } });
+  await relay.show("T-own");
+  answer = next();
+  say({ method: "Target.attachedToTarget", params: { sessionId: "S-own", targetInfo: { targetId: "T-own" } } });
+  assert.equal(((await answer).params as { sessionId: string }).sessionId, "S-own");
+  say({ method: "Runtime.consoleAPICalled", sessionId: "S-host", params: {} });
+  answer = next();
+  say({ method: "Page.loadEventFired", sessionId: "S-own", params: {} });
+  assert.equal((await answer).method, "Page.loadEventFired");
+  assert.ok(!received.some((message) => message.sessionId === "S-host" || (message.params as { sessionId?: string } | undefined)?.sessionId === "S-host"), "the host's session stays the host's");
+
+  // a tab Patchright makes is made by the host
+  answer = next();
+  client.send(JSON.stringify({ id: 2, method: "Target.createTarget", params: { url: "about:blank" } }));
+  assert.deepEqual(await answer, { id: 2, result: { targetId: "T-made" } });
+
+  // gone: no auto-attaching, its sessions detached
+  client.close();
+  assert.equal(await relay.close(), 1);
+  assert.ok(sent.some((message) => message.method === "Target.setAutoAttach" && (message.params as { autoAttach: boolean }).autoAttach === false));
+  assert.ok(sent.some((message) => message.method === "Target.detachFromTarget" && (message.params as { sessionId: string }).sessionId === "S-own"));
+});

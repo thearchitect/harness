@@ -31,6 +31,11 @@ Resolve relative paths against the skill's directory (parent of SKILL.md). Use a
     <location>/nix/store/<hash>-harness-app/packages/extension/src/skills/testing/SKILL.md</location>
   </skill>
   <skill>
+    <name>browser</name>
+    <description>Work in a real browser — the operator&apos;s browsers or a session&apos;s own profile. Read when the operator asks you to work in a browser; never use one on your own initiative.</description>
+    <location>/nix/store/<hash>-harness-app/packages/extension/src/skills/browser/SKILL.md</location>
+  </skill>
+  <skill>
     <name>documents</name>
     <description>Read when a task reads, converts or creates documents: Word, Excel, PowerPoint, PDF, OpenDocument, RTF, EPUB, HTML reports.</description>
     <location>/nix/store/<hash>-harness-app/packages/extension/src/skills/documents/SKILL.md</location>
@@ -312,7 +317,7 @@ Every user message, every text you write and every tool result in this conversat
 
 <mcp_servers>
 MCP servers whose tools are not declared to you. Call the tools of `codemode` servers from codemode scripts.
-- mcp__browser (codemode): Real Chromium of this machine: the browsers the operator works in (default, and the ones they made), or a session's own profile; Playwright code on a tab, shown to the operator; for logins, bot checks, sites Lightpanda cannot render
+- mcp__browser (codemode): Real Chrome of this machine: the browsers the operator works in (default, and the ones they made), or a session's own profile; Playwright code on a tab, shown to the operator. Only when the operator asks you to work in a browser, never on your own i…
 - mcp__lightpanda (codemode): Headless JS-capable browser: web search, open pages, render to markdown, links, clicks, forms
 - mcp__probe (codemode): The test MCP server
 </mcp_servers>

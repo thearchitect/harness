@@ -1,8 +1,10 @@
 // The machine's browsers as the hub and its browser host speak of them: the names the operator
 // gives (checked the same in the host and in a client's dialog), and the host's stream with its hub
-// (JSON lines on fd 3: requests with ids and their answers, the list's changes as events).
+// (JSON lines on fd 3: requests with ids and their answers, the list's changes as events, the host's
+// log records for the hub's log).
 
 import type { BrowserCallArgs, BrowserInfo, BrowserList } from "./hub.ts";
+import type { LogRecord } from "./log.ts";
 
 export const DEFAULT_BROWSER = "default";
 
@@ -40,7 +42,11 @@ export type HostRequest =
   | { op: "call"; args: BrowserCallArgs }
   | { op: "caller_gone"; caller: string };
 
-/** What the host writes: an answer to a request, or the list after a change. */
-export type HostRecord = { id: number; ok: true; data: unknown } | { id: number; ok: false; error: string } | { event: "browsers"; list: BrowserList };
+/** What the host writes: an answer to a request, the list after a change, a record of its log (source `browser`). */
+export type HostRecord =
+  | { id: number; ok: true; data: unknown }
+  | { id: number; ok: false; error: string }
+  | { event: "browsers"; list: BrowserList }
+  | { log: LogRecord };
 
 export type { BrowserInfo, BrowserList };

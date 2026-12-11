@@ -1,19 +1,23 @@
 # Browsers
 
-harness gives the models a real Chromium (Patchright: the Playwright API without automation marks)
-in two kinds:
+harness gives the models a real Chrome (Patchright: the Playwright API without automation marks) in
+two kinds:
 
 - **The machine's browsers**: `default` and the ones you make. You work in them, and the models with
-  you: logins, extensions and the system's keychain work, downloads go where the browser puts them.
-  Each has its own profile (`~/.harness/browser/profiles/<id>`, its name in
-  `~/.harness/browser/profiles.json`).
+  you: logins, extensions and the system's keychain work, downloads go where the browser puts them,
+  and Chrome's tabs of the last session come back when one opens. Each has its own profile
+  (`~/.harness/browser/profiles/<id>`, its name in `~/.harness/browser/profiles.json`).
 - **A session's own profile** (`<session workspace>/browser/<site>`): headless, for one session's
   work; a model shows it to you in a window when it needs you.
 
+A model works in a browser only when you ask it to: the `browser` skill tells it how, and its tools
+say so.
+
 Both are kept by the **browser host**, a child of your hub: it starts at the first use, and stops
-with the hub — the browsers close with it, their profiles stay. A hub held by a harness window lives
-as long as that window; run the hub as a service for browsers that stay
-([hub.md](hub.md)). Where no window can be shown (a server), the browsers run headless.
+with the hub — the browsers close with it (as Chrome closes: the session saved), their profiles
+stay. A hub held by a harness window lives as long as that window; run the hub as a service for
+browsers that stay ([hub.md](hub.md)). Where no window can be shown (a server), the browsers run
+headless. Its log is in the hub's: `harness logs --source browser`.
 
 ## Opening and managing them
 
@@ -36,13 +40,43 @@ harness browser run [name]   # open one (default), or bring it to the front
 harness browser list         # the browsers, open or closed
 ```
 
+## A new browser
+
+A browser made by harness (and `default`, the first time) starts with:
+
+| Setting | Value |
+|---|---|
+| Theme | dark |
+| Tabs | on the side (vertical) |
+| Forward button, bookmarks bar on every tab | shown |
+| Translating pages, saving passwords | off (sync brings your passwords) |
+| Memory Saver | on, at its most |
+| Energy Saver | on battery |
+| Chrome's internal pages (`chrome://discards`, …) | on |
+
+Notifications, the sites' permissions and the downloads' folder are Chrome's own. You change any of it
+as in any Chrome; harness never touches a profile that exists. The rest of your settings comes with
+signing in to your Google account in it (sync).
+
+A browser runs with Chrome's sandbox (but on Linux without a display: a server, a container), and on
+macOS as its own app for the system's privacy checks: the first time a page asks for the camera or
+the microphone, macOS asks for **Google Chrome**, once.
+
 ## Working with a model
 
-A model works in a tab of its own, in a window of its own (opened behind yours). It sees your tabs in
-a list — their titles and addresses — and reads or acts in one only when you point at it ("this
-tab"); it never navigates or closes your tabs unasked. A dialog of your tab (alert, confirm) is
-yours; one of the model's tab is dismissed and told to the model. Models do not make browsers: they
-ask you.
+A model is attached only to the tabs it works in:
+
+- **its own tab**, in a window of its own (opened behind yours), and the tabs it opens from it: they
+  stay attached while its session lives — their dialogs are dismissed and told to the model — and
+  close when it ends;
+- **a tab of yours** you point it at ("this tab": `active`, or by its id) — for that call alone;
+- **every other tab**: never. Chrome treats it as any tab: Memory Saver discards it, Energy Saver
+  throttles it, a dialog in it (alert, confirm) is yours and stands in no model's way.
+
+The model sees your tabs in a list (their titles and addresses, from the browser's own list) and
+never navigates or closes your tabs unasked. A tab Memory Saver discarded, or one with a dialog open,
+does not answer until it loads again or the dialog is answered: the model is told so and asks you
+(a click brings it back). Models do not make browsers: they ask you.
 
 ## A session on another machine
 

@@ -17,7 +17,7 @@ import { gatePath, type ScriptedTurn } from "./scenario-model.ts";
 import type { ClaudeTurn } from "../fakes/anthropic-api.ts";
 import type { Server } from "node:net";
 import { UNTIL_GUARD_MS } from "../wait.ts";
-import { bundledBrowser } from "../capture/rasterize.ts";
+import { bundledBin, bundledBrowser } from "../capture/rasterize.ts";
 
 const SCENARIO_MODEL_PATH = fileURLToPath(new URL("./scenario-model.ts", import.meta.url));
 const PROBE_EXTENSION_PATH = fileURLToPath(new URL("./probe-extension.ts", import.meta.url));
@@ -62,6 +62,8 @@ export type StandHome = {
 export type Stand = StandHome & {
   hub: Hub;
   connect(via?: "inproc" | "unix"): Promise<HubConnection>;
+  /** The hub stopped (its agents, its browser host), the stand's files kept until `down()`. */
+  stop(): Promise<void>;
   down(): Promise<void>;
 };
 
@@ -103,8 +105,9 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
       ...home.env,
       // agents of a stand run the checkout without the bundle's MCP servers and packages, or a bundle with all of them
       HARNESS_MANIFEST: options.bundle !== undefined ? join(options.bundle, "share/harness/manifest.json") : "",
-      // the machine's browsers of a stand without a bundle: the development shell's bundle's browser
+      // the machine's browsers of a stand without a bundle: the development shell's bundle's browser (and its spawner)
       ...(options.bundle === undefined && bundledBrowser() !== undefined ? { HARNESS_BROWSER: bundledBrowser() } : {}),
+      ...(options.bundle === undefined && bundledBin("browserSpawn") !== undefined ? { HARNESS_BROWSER_SPAWN: bundledBin("browserSpawn") } : {}),
     },
     summaryIntervalMs: 20,
     clock: options.clock,
@@ -115,6 +118,19 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
   });
   const connections: HubConnection[] = [];
   let server: Server | undefined;
+  let stopped = false;
+  const stop = async (): Promise<void> => {
+    if (!stopped) {
+      stopped = true;
+      for (const connection of connections) {
+        connection.close();
+      }
+      server?.close();
+      await hub.close();
+    } else {
+      // stopped already
+    }
+  };
   return {
     ...home,
     hub,
@@ -130,12 +146,9 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
       connections.push(connection);
       return connection;
     },
+    stop,
     async down() {
-      for (const connection of connections) {
-        connection.close();
-      }
-      server?.close();
-      await hub.close();
+      await stop();
       home.remove();
     },
   };

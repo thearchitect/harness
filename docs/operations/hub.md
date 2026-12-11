@@ -215,5 +215,5 @@ One request carries the same id from the client through the hub to the agent. Co
 secrets' values are masked. `log.level` (`error`, `warn`, `info` by default, `debug`) and
 `log.retentionDays` (3) are settings; old days are removed at the hub's start and hourly.
 
-`harness logs [--since 1h] [--follow] [--source hub,agent,tui,app] [--agent <id>] [--session <id>]
+`harness logs [--since 1h] [--follow] [--source hub,agent,tui,app,browser] [--agent <id>] [--session <id>]
 [--json]` prints them merged by time; the panel's `logs` row shows the last day's.

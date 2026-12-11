@@ -443,6 +443,22 @@ let
     fi
   '';
 
+  # macOS: runs the browser as its own responsible process for the privacy checks (browser-spawn.c),
+  # so a page asking for the camera asks in the browser's name instead of killing it.
+  browserSpawn = stdenv.mkDerivation {
+    pname = "harness-browser-spawn";
+    version = harnessVersion;
+    src = ./browser-spawn.c;
+    dontUnpack = true;
+    buildPhase = ''
+      $CC -O2 -Wall -Wextra -Werror -o harness-browser-spawn $src
+    '';
+    installPhase = ''
+      install -Dm755 harness-browser-spawn $out/bin/harness-browser-spawn
+    '';
+    meta.mainProgram = "harness-browser-spawn";
+  };
+
   # Read by deps.ts: absolute paths and versions of everything it registers or reports.
   manifest = writeText "harness-manifest.json" (
     builtins.toJSON {
@@ -495,7 +511,8 @@ let
         node = lib.getExe nodejs;
         browser = lib.getExe browser;
         cage = "${cage}/bin/cage"; # cage sets no meta.mainProgram
-      };
+      }
+      // lib.optionalAttrs stdenv.hostPlatform.isDarwin { browserSpawn = lib.getExe browserSpawn; };
       # The operator's packages for harness (their names and versions: the prompt
       # and the dependencies report) and their PATH entries (nix/smoke.sh, bundle.test.ts).
       agentPackages = map (p: {

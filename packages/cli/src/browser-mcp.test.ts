@@ -19,6 +19,10 @@ import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { HubConnection } from "#client/connection.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
+import { until } from "#testkit/wait.ts";
+import { bundledBin } from "#testkit/capture/rasterize.ts";
+import { execFileSync } from "node:child_process";
+import { readLogs } from "#hub/log-files.ts";
 import { browserExecutable, canShowWindow, majorVersion, regularUserAgent, reopenedNote, toContent } from "#extension/browser/browser.ts";
 
 describe("pure parts", () => {
@@ -69,24 +73,34 @@ describe("the server and the browser host", () => {
   let stand: Stand;
   let hub: HubConnection;
   let client: McpClient;
+  /** A second session's server: another caller. */
+  let other: McpClient;
+
+  /** The browser server as an agent runs it, for a caller. */
+  const serverFor = async (caller: string): Promise<McpClient> => {
+    const connected = new McpClient({ name: "browser-test", version: "1.0.0", requestTimeoutMs: 60_000 });
+    await connected.connect(
+      new StdioTransport({
+        command: manifest.bin.node,
+        args: [server],
+        env: { HOME: stand.root, PATH: process.env.PATH ?? "", HARNESS_HOME: stand.dataDir, HARNESS_CALLER: caller },
+        inheritEnv: false,
+      }),
+    );
+    return connected;
+  };
 
   before(async () => {
     // the stand's hub starts its browser host with the bundle's browser (the stand's own default)
     stand = await createStand({});
     hub = await stand.connect("unix");
-    client = new McpClient({ name: "browser-test", version: "1.0.0", requestTimeoutMs: 60_000 });
-    await client.connect(
-      new StdioTransport({
-        command: manifest.bin.node,
-        args: [server],
-        env: { HOME: stand.root, PATH: process.env.PATH ?? "", HARNESS_HOME: stand.dataDir, HARNESS_CALLER: "test/a1" },
-        inheritEnv: false,
-      }),
-    );
+    client = await serverFor("test/a1");
+    other = await serverFor("test/a2");
   });
 
   after(async () => {
     await client.close();
+    await other.close();
     await stand.down();
   });
 
@@ -125,7 +139,8 @@ describe("the server and the browser host", () => {
 
     test("run: a browser closed in the meantime reopens headless at its last page, with a note", async () => {
       const url = "data:text/html,<p id=x>before close</p>";
-      const closing = await client.callTool("run", { profile: profile(), url, script: "await context.close();" });
+      // closed as the operator's Cmd+Q does (the browser's own close)
+      const closing = await client.callTool("run", { profile: profile(), url, script: 'await (await context.newCDPSession(page)).send("Browser.close").catch(() => undefined); return "closing";' });
       assert.equal(closing.isError, undefined, text(closing));
       const reopened = await client.callTool("run", { profile: profile(), script: "return page.url();" });
       assert.deepEqual(reopened.content, [
@@ -189,5 +204,108 @@ describe("the server and the browser host", () => {
         ["default"],
       );
     });
+  });
+
+  describe("the model attached to the tabs it works in, and no other", () => {
+    /** A line of tabs() whose title is `title`. */
+    const tabLine = async (caller: McpClient, title: string): Promise<string | undefined> => text(await caller.callTool("tabs", {})).split("\n").find((line) => line.includes(` ${title} — `));
+    const idOf = (line: string | undefined): string => /^(t\d+)/.exec(line ?? "")?.[1] ?? "";
+
+    test("its own tab stays attached; an operator's tab it named is attached for that call alone; a tab it makes is its own", async () => {
+      assert.match((await tabLine(client, "operator")) ?? "", /^t\d+ {2}operator {2}operator/, "the operator's tab, attached for the call that named it, is not any more");
+      const made = await client.callTool("run", { script: 'const made = await context.newPage(); await made.goto("data:text/html,<title>made</title>"); return "made";' });
+      assert.equal(text(made), "made");
+      assert.match((await tabLine(client, "made")) ?? "", /yours, attached/);
+      assert.ok((await tabLine(other, "made"))?.includes("test/a1, attached"), "another caller's");
+    });
+
+    test("Memory Saver discards an operator's tab while a model works in its own: the tab does not answer until it loads again", async () => {
+      // an operator's tab behind another one (a tab in sight is not discarded)
+      const operator = idOf(await tabLine(client, "operator"));
+      const opened = await client.callTool("run", { tab: operator, script: 'await page.evaluate(() => window.open("data:text/html,<title>behind</title>", "_blank")); return "opened";' });
+      assert.equal(text(opened), "opened", text(opened));
+
+      // another model's own tab: chrome://discards (the profile's start lets it open); the operator's tabs are not attached
+      const discarded = await other.callTool("run", {
+        url: "chrome://discards",
+        // the page clicks "Urgent Discard" on a hidden tab of the operator as soon as its table lists one
+        script: [
+          "const title = await page.evaluate(() => new Promise((resolve) => { const tick = () => { const found = (() => { const all = []; const walk = (node) => { for (const element of node.querySelectorAll('*')) { all.push(element); if (element.shadowRoot) walk(element.shadowRoot); } }; walk(document); return all.filter((element) => element.tagName === 'TR').find((candidate) => / hidden /.test(candidate.innerText.replace(/\\s+/g, ' ')) && /(operator|behind)/.test(candidate.innerText)); })(); if (found === undefined) { requestAnimationFrame(tick); } else { const title = /behind/.test(found.innerText) ? 'behind' : 'operator'; [...found.querySelectorAll('*')].find((element) => /urgent discard/i.test(element.textContent) && element.children.length === 0).click(); resolve(title); } }; tick(); }));",
+          "return title;",
+        ].join("\n"),
+      });
+      const title = text(discarded);
+      assert.match(title, /^(operator|behind)$/, title);
+
+      // the discarded tab is a new target: listed anew, it does not answer; show loads it again
+      const line = await tabLine(client, title);
+      assert.ok(line !== undefined, `${title} is listed`);
+      const failed = await client.callTool("run", { tab: idOf(line), script: "return await page.title();" });
+      assert.equal(failed.isError, true);
+      assert.match(text(failed), /does not answer: Memory Saver discarded it, or a dialog is open in it/);
+      const shown = await client.callTool("show", { tab: idOf(line) });
+      assert.equal(shown.isError, undefined, text(shown));
+    });
+
+    test("a dialog of an operator's tab, open while no model is attached, stands in no model's way; one of its own tab is dismissed and told", async () => {
+      const behind = idOf((await tabLine(client, "behind")) ?? (await tabLine(client, "operator")));
+      // the alert comes in the page's next task (a message to itself): after the evaluate answered
+      const later = (message: string): string => `await page.evaluate(() => { const channel = new MessageChannel(); channel.port1.onmessage = () => alert(${JSON.stringify(message)}); channel.port2.postMessage(0); }); return "set";`;
+      await client.callTool("run", { tab: behind, script: later("the operator's") });
+      assert.equal(text(await client.callTool("run", { script: "return 2;" })), "2", "its own tab answers");
+      const blocked = await client.callTool("run", { tab: behind, script: "return await page.title();" });
+      assert.match(text(blocked), /does not answer/);
+
+      await client.callTool("run", { script: later("its own") });
+      const told: string[] = [];
+      await until(async () => {
+        told.push(text(await client.callTool("run", { script: "return 3;" })));
+        return told.some((result) => /alert dialog of tab t\d+ was dismissed: its own/.test(result));
+      }, "its own tab's dialog told");
+    });
+  });
+});
+
+describe("a new browser of the machine", () => {
+  test("keeps what it was seeded with once Chrome has run it; on macOS it answers to the privacy checks itself", async () => {
+    const stand = await createStand({});
+    try {
+      const hub = await stand.connect("unix");
+      await hub.request("browser_open", {});
+      const dir = join(stand.dataDir, "browser", "profiles", "default");
+      const spawner = bundledBin("browserSpawn");
+      if (process.platform === "darwin" && spawner !== undefined) {
+        const chrome = execFileSync("ps", ["-axo", "pid=,args="], { encoding: "utf8" })
+          .split("\n")
+          .find((line) => line.includes(`--user-data-dir=${dir}`) && !line.includes("--type=") && !line.includes("harness-browser-spawn"));
+        const pid = /^\s*(\d+)/.exec(chrome ?? "")?.[1];
+        assert.ok(pid !== undefined, "the browser's process");
+        assert.equal(execFileSync(spawner, ["--responsible", pid], { encoding: "utf8" }).trim(), pid, "its own responsible process");
+      } else {
+        // no privacy checks of the kind on this system
+      }
+      // the hub stops its host, which closes the browser as Chrome closes: its preferences written
+      await stand.stop();
+    } finally {
+      await stand.stop();
+    }
+    const preferences = JSON.parse(readFileSync(join(stand.dataDir, "browser", "profiles", "default", "Default", "Preferences"), "utf8")) as Record<string, any>;
+    // the host's log in the hub's: the launch (through the spawner on macOS) and the end
+    const logged = readLogs(stand.layout.log, { sources: ["browser"] });
+    await stand.down();
+    const launch = logged.find((record) => record.event === "browser_launch");
+    assert.equal(launch?.kind, "persistent");
+    assert.equal(launch?.spawner, process.platform === "darwin" && bundledBin("browserSpawn") !== undefined);
+    assert.ok(logged.some((record) => record.event === "browser_exit" && record.code === 0), "closed as Chrome closes");
+    assert.equal(preferences.browser?.theme?.color_scheme2, 2, "dark");
+    assert.equal(preferences.vertical_tabs?.enabled, true, "tabs on the side");
+    assert.equal(preferences.browser?.show_forward_button, true);
+    assert.equal(preferences.bookmark_bar?.show_on_all_tabs, true);
+    assert.equal(preferences.translate?.enabled, false);
+    assert.equal(preferences.credentials_enable_service, false);
+    assert.equal(preferences.performance_tuning?.high_efficiency_mode?.state, 2, "Memory Saver");
+    assert.equal(preferences.performance_tuning?.high_efficiency_mode?.aggressiveness, 2);
+    assert.equal(preferences.performance_tuning?.battery_saver_mode?.state, 2, "Energy Saver on battery");
+    assert.equal(preferences.profile?.exit_type, "Normal", "closed as Chrome closes, nothing reset");
   });
 });

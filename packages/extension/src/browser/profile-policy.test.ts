@@ -1,0 +1,53 @@
+// The one policy of the browsers: the flags each kind is launched with on each platform, and a new
+// profile seeded (one that exists, never).
+
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { launchArgs, PROFILE_POLICY, seed } from "./profile-policy.ts";
+
+const root = mkdtempSync(join(tmpdir(), "profile-policy-"));
+after(() => rmSync(root, { recursive: true, force: true }));
+
+test("the operator's browser in a window: the sandbox, the keychain, the tabs restored, no marks of automation", () => {
+  const args = launchArgs("persistent", { dir: "/p", window: true, platform: "darwin" });
+  assert.ok(args.includes("--remote-debugging-pipe") && args.includes("--user-data-dir=/p"));
+  assert.ok(args.includes("--disable-blink-features=AutomationControlled"));
+  assert.ok(args.includes("--restore-last-session"));
+  for (const absent of ["--no-sandbox", "--use-mock-keychain", "--password-store=basic", "--enable-automation", "--headless=new", "--disable-renderer-backgrounding"]) {
+    assert.ok(!args.includes(absent), absent);
+  }
+});
+
+test("a session's own profile, headless: the regular user agent, kept working behind; no sandbox only on Linux", () => {
+  const mac = launchArgs("session", { dir: "/s", window: false, platform: "darwin", userAgent: "UA" });
+  assert.ok(mac.includes("--headless=new") && mac.includes("--user-agent=UA") && mac.includes("--use-mock-keychain"));
+  assert.ok(mac.includes("--disable-renderer-backgrounding"));
+  assert.ok(!mac.includes("--restore-last-session"));
+  assert.ok(!mac.includes("--no-sandbox"), "macOS has its sandbox headless too");
+  assert.ok(launchArgs("session", { dir: "/s", window: false, platform: "linux" }).includes("--no-sandbox"));
+  assert.ok(!launchArgs("session", { dir: "/s", window: true, platform: "linux" }).includes("--no-sandbox"));
+  assert.equal(PROFILE_POLICY.persistent.attachment, "chosen");
+  assert.equal(PROFILE_POLICY.session.attachment, "all");
+});
+
+test("a new profile is seeded by its kind; one that exists is left as it is", () => {
+  const fresh = join(root, "fresh");
+  assert.equal(seed("persistent", fresh), true);
+  const preferences = JSON.parse(readFileSync(join(fresh, "Default", "Preferences"), "utf8")) as Record<string, any>;
+  assert.equal(preferences.browser.theme.color_scheme2, 2);
+  assert.equal(preferences.vertical_tabs.enabled, true);
+  assert.equal(preferences.translate.enabled, false);
+  assert.equal(preferences.credentials_enable_service, false);
+  assert.deepEqual(preferences.performance_tuning, { high_efficiency_mode: { state: 2, aggressiveness: 2 }, battery_saver_mode: { state: 2 } });
+  assert.deepEqual(JSON.parse(readFileSync(join(fresh, "Local State"), "utf8")), { internal_only_uis_enabled: true });
+
+  const existing = join(root, "existing");
+  mkdirSync(join(existing, "Default"), { recursive: true });
+  writeFileSync(join(existing, "Default", "Preferences"), "{}");
+  assert.equal(seed("persistent", existing), false);
+  assert.equal(readFileSync(join(existing, "Default", "Preferences"), "utf8"), "{}");
+  assert.equal(existsSync(join(existing, "Local State")), false);
+});

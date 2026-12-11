@@ -19,8 +19,24 @@
 - **Browser host** (`packages/extension/src/browser/host.ts`): a child of the hub, one per
   machine, started at the first use of a browser and stopped with the hub. It keeps the machine's
   browsers the operator works in (named profiles, `browser-profiles`) and the sessions' own
-  profiles; the hub speaks to it on file descriptor 3 (`packages/hub/src/browsers.ts`), clients and
-  the `browser` MCP server through the hub (`browser_*`) ([operations/browser.md](operations/browser.md)).
+  profiles; the hub speaks to it on file descriptor 3 (`packages/hub/src/browsers.ts`: requests,
+  the list's changes, its log's records — source `browser`), clients and the `browser` MCP server
+  through the hub (`browser_*`) ([operations/browser.md](operations/browser.md)). How each kind of
+  profile runs is one table (`browser/profile-policy.ts`): its flags, a new profile's settings,
+  which tabs Patchright is attached to. harness runs Chrome itself (`browser/chrome.ts`) — on the
+  protocol's pipe, no debugging port; on macOS through `harness-browser-spawn`
+  (`nix/browser-spawn.c`), so that Chrome answers to the privacy checks (camera, microphone) itself,
+  not the app that started harness; its end is its process's exit, not its pipe's (a helper of
+  Chrome may keep the pipe). Patchright reaches it through a relay (`browser/relay.ts`, a unix
+  socket of the user's) with `connectOverCDP({ noDefaults: true })`, for as long as the browser is
+  open. For the operator's browsers the relay shows Patchright only the tabs a model works in — its
+  own, their popups, an operator's tab for the call that names it — and answers Patchright's
+  auto-attaching itself, as Playwright's own relay of its extension does: a tab no model works in has
+  no debugger, so Chrome discards and throttles it as any (Memory Saver), and a dialog in it (which
+  blocks a page Patchright would attach to) stands in no model's way. The host keeps the tabs itself
+  (discovery on the browser's session) and asks a tab's visibility on a session of its own. A
+  deviation from Playwright: harness launches the browser, with its own flags, and attaches
+  Patchright to chosen tabs.
 - **Clients**: the TUI (`harness`, `packages/tui`), the app, test drivers. A client reaches its
   machine's hub (the running one, or one it runs inside itself) and any number of other
   machines' hubs at once.

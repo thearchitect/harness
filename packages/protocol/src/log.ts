@@ -1,14 +1,14 @@
 // The one log of harness: JSON records, one per line, from every part — the hub, its agents, the
-// TUI and the app — each record naming its source and the ids that tie a request together from the
+// TUI, the app and the hub's browser host — each record naming its source and the ids that tie a request together from the
 // client through the hub to the agent (`client`, `connection`, `req`, `agent`, `session`). Content
 // is written (messages, answers, tool output, typing into a terminal); the values of secrets never
 // are: `maskSecrets` replaces them wherever a record carries them.
 
 export type LogLevel = "error" | "warn" | "info" | "debug";
 
-export type LogSource = "hub" | "agent" | "tui" | "app";
+export type LogSource = "hub" | "agent" | "tui" | "app" | "browser";
 
-export const LOG_SOURCES: readonly LogSource[] = ["hub", "agent", "tui", "app"];
+export const LOG_SOURCES: readonly LogSource[] = ["hub", "agent", "tui", "app", "browser"];
 
 export type LogRecord = {
   /** ISO time. */

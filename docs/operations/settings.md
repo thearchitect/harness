@@ -26,7 +26,7 @@
     hub.sock            #   the hub's socket
     hub.lock            #   who holds the hub (a window's or the service's pid)
     locks/              #   one agent per session
-  log/<source>/<day>.jsonl  # the log: hub, agent, tui, app (hub.md); log/agents/<id>.stderr
+  log/<source>/<day>.jsonl  # the log: hub, agent, tui, app, browser (hub.md); log/agents/<id>.stderr
 ```
 
 A new version starts from what it finds in the home: it converts nothing of earlier versions.

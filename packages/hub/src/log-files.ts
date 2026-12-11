@@ -1,5 +1,5 @@
 // The log on disk (protocol/log.ts): ~/.harness/log/<source>/<YYYY-MM-DD>.jsonl, a file per day for
-// each source (hub, agent, tui, app), written by the hub, its agents and the TUI on this machine,
+// each source (hub, agent, tui, app, browser), written by the hub (its browser host's too), its agents and the TUI on this machine,
 // and by the hub for the clients that send theirs (logs_put). Days older than `log.retentionDays`
 // are removed (agents' raw stderr in log/agents too). Reading merges every source by time.
 

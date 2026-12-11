@@ -207,6 +207,7 @@ export class Hub {
       logPath: join(config.dataDir, "log", "browser-host.stderr"),
       told: (list) => this.broadcast({ ev: "browsers", list }),
       log: (event) => this.telemetry.log(event),
+      put: (record) => this.telemetry.put([record], {}),
     });
     this.mcp = new McpChannels({ env: childEnv, offered: (offers) => this.tellOffers(offers), log: (event) => this.telemetry.log(event) });
     this.scheduleSweep(0);

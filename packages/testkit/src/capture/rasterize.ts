@@ -67,11 +67,16 @@ html,body{margin:0;background:${colors.bg}}
 
 /** The bundle's browser (manifest bin.browser), or undefined outside a bundle. */
 export function bundledBrowser(): string | undefined {
+  return bundledBin("browser");
+}
+
+/** A bundled executable of the development shell's bundle (its manifest's `bin`). */
+export function bundledBin(id: string): string | undefined {
   const manifest = process.env.HARNESS_MANIFEST;
   if (manifest === undefined || manifest === "") {
     return undefined;
   } else {
-    return (JSON.parse(readFileSync(manifest, "utf8")) as { bin?: { browser?: string } }).bin?.browser;
+    return (JSON.parse(readFileSync(manifest, "utf8")) as { bin?: Record<string, string | undefined> }).bin?.[id];
   }
 }
 
