@@ -45,6 +45,11 @@ Resolve relative paths against the skill's directory (parent of SKILL.md). Use a
     <description>Work with secrets stored in cage (SSH/age-encrypted .env and blob secrets in .cage/) without ever seeing their values — inspect, create, generate, import, move, rename, remove, use in commands.</description>
     <location>/nix/store/<hash>-cage-skill/cage/SKILL.md</location>
   </skill>
+  <skill>
+    <name>git-review</name>
+    <description>Review a branch or a range of commits in the working copy with git review — the reviewed changes staged, your fixes unstaged and committed on top with `git review commit`. Read when the operator asks to review a branch, commits or a pull request locally, or a repository is in a review (`git review status`).</description>
+    <location>/nix/store/<hash>-git-review-share/git-review/SKILL.md</location>
+  </skill>
 </available_skills>
 </skills>
 

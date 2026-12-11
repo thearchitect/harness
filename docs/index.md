@@ -25,6 +25,7 @@ commands), harness's documents say what holds here.
 | Install and configure harness: a flake of your own, the bundled tools, your packages for harness | [operations/install.md](operations/install.md) |
 | Run a hub, pair devices | [operations/hub.md](operations/hub.md) |
 | The browsers you work in with the models (`/browser`, `harness browser`); a session on another machine in this one's | [operations/browser.md](operations/browser.md) |
+| Reviewing a branch in the working copy, fixes committed on top (`git review`) | [operations/git-review.md](operations/git-review.md) |
 | Open the app (`harness app`, a hub's address), its settings | [operations/app.md](operations/app.md) |
 | NixOS | [operations/nixos.md](operations/nixos.md) |
 | Fly.io | [operations/fly.md](operations/fly.md) |

@@ -13,6 +13,7 @@
   bash,
   zsh,
   fish,
+  mandoc,
   bundle,
   claudeCode,
 }:
@@ -28,6 +29,8 @@ stdenvNoCC.mkDerivation {
       ../package.json
       ../tsconfig.json
       ./check.sh
+      # git review's script: its selftest (tests/git-review.test.ts)
+      ./git-review
     ];
   };
   nativeBuildInputs = [
@@ -38,6 +41,8 @@ stdenvNoCC.mkDerivation {
     bash
     zsh
     fish
+    # man: git review --help opens the bundle's manual page
+    mandoc
   ]
   ++ bundle.passthru.toolchain;
   dontConfigure = true;

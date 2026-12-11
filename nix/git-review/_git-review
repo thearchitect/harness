@@ -1,0 +1,36 @@
+#compdef git-review
+# zsh completion of git review (nix/git-review/git-review.sh): git's own completion calls
+# _git-review for `git review …` (the subcommand is the second word, as for git-review itself).
+
+local -a subcommands
+subcommands=(
+	'start:show a range of commits of the branch as staged changes'
+	'commit:commit your edits on top of the branch, the review going on'
+	'end:return to the branch with your edits, unstaged'
+	'status:the branch and the commits under review'
+	'forget:drop the review state'
+	'skill:the guide for an agent'
+	'selftest:run the tests'
+	'help:the usage'
+)
+
+if (( CURRENT == 2 )); then
+	_describe -t commands 'git review command' subcommands
+else
+	case $words[2] in
+		start)
+			if (( $+functions[__git_commits] )); then
+				__git_commits
+			else
+				_message 'a commit'
+			fi
+			;;
+		commit)
+			_arguments '(-m --message)'{-m,--message}'[the message]:message' \
+				'--no-verify[skip the hooks]' \
+				'(-q --quiet)'{-q,--quiet}'[quiet]' \
+				'*:path:_files'
+			;;
+		*) ;;
+	esac
+fi

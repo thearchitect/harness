@@ -106,6 +106,8 @@
               pkgs.bash
               pkgs.zsh
               pkgs.fish
+              # man: git review --help opens the bundle's manual page
+              pkgs.mandoc
             ];
           };
         }

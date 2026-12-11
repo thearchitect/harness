@@ -30,6 +30,9 @@
   writeText,
   writeShellScriptBin,
   runCommand,
+  writeShellApplication,
+  git,
+  coreutils,
   replaceVars,
   runtimeShell,
   ghostty-bin,
@@ -429,6 +432,41 @@ let
     grep -q '^name: cage$' $out/cage/SKILL.md
   '';
 
+  # git review (nix/git-review/): a branch's commits as staged changes in the working copy, the
+  # operator's edits on top; on PATH as git's subcommand. Its tests are its selftest
+  # (tests/git-review.test.ts); shellcheck runs here.
+  gitReview = writeShellApplication {
+    name = "git-review";
+    runtimeInputs = [
+      git
+      coreutils
+    ];
+    text = builtins.readFile ./git-review/git-review.sh;
+  };
+  # Its manual page (git review --help opens it), its shells' completions, its skill — its own
+  # (`git review skill`), as cage's.
+  gitReviewShare = runCommand "git-review-share" { } ''
+    export HOME=$TMPDIR
+    mkdir -p $out/share/man/man1 $out/share/bash-completion/completions $out/share/zsh/site-functions \
+      $out/share/fish/vendor_completions.d $out/git-review
+    if ${gitReview}/bin/git-review help | grep -q -e '^[.]' -e '[\]'; then
+      echo "git review help has a line roff would read as a request: its manual page would be wrong" >&2
+      exit 1
+    fi
+    {
+      printf '%s\n' '.TH GIT-REVIEW 1 "" "harness ${harnessVersion}" "git review"' '.SH NAME' \
+        'git-review \- review a range of commits of the current branch in the working copy itself' \
+        '.SH DESCRIPTION' '.nf'
+      ${gitReview}/bin/git-review help
+      printf '%s\n' '.fi'
+    } > $out/share/man/man1/git-review.1
+    cp ${./git-review/git-review.bash} $out/share/bash-completion/completions/git-review
+    cp ${./git-review/_git-review} $out/share/zsh/site-functions/_git-review
+    cp ${./git-review/git-review.fish} $out/share/fish/vendor_completions.d/git-review.fish
+    ${gitReview}/bin/git-review skill > $out/git-review/SKILL.md
+    grep -q '^name: git-review$' $out/git-review/SKILL.md
+  '';
+
   # shfmt's syntax tree is a contract of tools/output-cut.ts: operators as their text ("|", ">").
   # A shfmt that encodes them otherwise (3.13 and before: numbers) fails the build, never the check.
   shfmtChecked = runCommand "shfmt-format-checked-${shfmt.version}" { } ''
@@ -523,6 +561,7 @@ let
       # Skills generated from bundled tools (index.ts registers them).
       skills = {
         cage = "${cageSkill}/cage/SKILL.md";
+        git-review = "${gitReviewShare}/git-review/SKILL.md";
       };
     }
   );
@@ -656,6 +695,13 @@ stdenvNoCC.mkDerivation {
     ln -s ${lightpandaCli}/bin/lightpanda $out/bin/lightpanda
     ln -s ${nodeModules}/.bin/playwright-mcp $out/bin/playwright-mcp
     ln -s ${chromeDevtoolsMcpCli}/bin/chrome-devtools-mcp $out/bin/chrome-devtools-mcp
+    # git review: git's subcommand, with its manual page and completions
+    ln -s ${gitReview}/bin/git-review $out/bin/git-review
+    mkdir -p $out/share/man/man1 $out/share/bash-completion/completions $out/share/zsh/site-functions $out/share/fish/vendor_completions.d
+    ln -s ${gitReviewShare}/share/man/man1/git-review.1 $out/share/man/man1/git-review.1
+    ln -s ${gitReviewShare}/share/bash-completion/completions/git-review $out/share/bash-completion/completions/git-review
+    ln -s ${gitReviewShare}/share/zsh/site-functions/_git-review $out/share/zsh/site-functions/_git-review
+    ln -s ${gitReviewShare}/share/fish/vendor_completions.d/git-review.fish $out/share/fish/vendor_completions.d/git-review.fish
     ln -s ${manifest} $out/share/harness/manifest.json
     # the app's web build (hubs and `harness app` serve it)
     ln -s ${appBuild.web} $out/share/harness/app-web

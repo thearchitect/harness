@@ -15,6 +15,8 @@ bot checks; Chromium from cache.nixos.org on Linux, Google Chrome from Google on
 `playwright` and `chromium-devtools` (your own browser; registered disabled, enable them in
 `/mcp`). The browsers you work in with the models (`/browser`, `harness browser run|list`), and a
 session on another machine working in this one's: [docs/operations/browser.md](docs/operations/browser.md).
+`git review` reviews a branch in the working copy — its commits staged, your fixes committed on top
+without leaving the review: [docs/operations/git-review.md](docs/operations/git-review.md).
 The shells' completions of `harness` (bash, zsh, fish) come with the package
 (`harness completions <shell>` prints one to install by hand).
 
