@@ -19,7 +19,7 @@ else
   # variables are a running harness's (its home, its agents' directory, its editor…), not the tests'
   for name in $(env | sed -n 's/^\(HARNESS_[A-Za-z0-9_]*\)=.*/\1/p'); do
     case "$name" in
-      HARNESS_CHECK_INSIDE | HARNESS_NPM_MODULES | HARNESS_APP_MODULES | HARNESS_MANIFEST | HARNESS_APP_WEB | HARNESS_BUNDLE | HARNESS_XKB_SYMBOLS | HARNESS_KEYSYMDEF | HARNESS_BROWSER_SANDBOX) ;;
+      HARNESS_CHECK_INSIDE | HARNESS_CHECK_GUARD_SECONDS | HARNESS_NPM_MODULES | HARNESS_APP_MODULES | HARNESS_MANIFEST | HARNESS_APP_WEB | HARNESS_BUNDLE | HARNESS_XKB_SYMBOLS | HARNESS_KEYSYMDEF | HARNESS_BROWSER_SANDBOX) ;;
       HARNESS_UPDATE_* | HARNESS_TEST_* | HARNESS_KEEP_HOMES | HARNESS_LIVE_*) ;;
       *) unset "$name" ;;
     esac
@@ -39,4 +39,38 @@ else
   tests=('packages/**/*.test.ts' 'tests/**/*.test.ts')
 fi
 # every test has a guard against hanging: a test that hangs fails with its name instead of holding the run
-node --test --test-concurrency=4 --test-timeout=300000 "${tests[@]}"
+node --test --test-concurrency=4 --test-timeout=300000 "${tests[@]}" &
+run=$!
+
+# so has the run: a test file whose process does not end (its test past its timeout, its teardown
+# waiting) holds the run past any test's guard. A run that has not ended in its time
+# (HARNESS_CHECK_GUARD_SECONDS, 40 minutes by default; a whole run takes a few) shows the machine's
+# load and what runs, then is interrupted: the runner names the files it was running and fails.
+guard=${HARNESS_CHECK_GUARD_SECONDS:-2400}
+(
+  waited=0
+  while kill -0 "$run" 2>/dev/null; do
+    if ((waited >= guard)); then
+      echo "=== the tests did not end in ${guard} s: the machine's load and what runs" >&2
+      uptime >&2
+      if [[ -r /proc/meminfo ]]; then
+        grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo >&2
+      else
+        : # macOS: ps's memory columns say it
+      fi
+      ps -eo pid,ppid,pcpu,pmem,rss,etime,args >&2
+      # the runner stops on SIGTERM, naming the files it was running (it lets a test go on past SIGINT)
+      kill -TERM "$run"
+      exit 0
+    else
+      sleep 5
+      waited=$((waited + 5))
+    fi
+  done
+) &
+if wait "$run"; then
+  status=0
+else
+  status=$?
+fi
+exit "$status"
