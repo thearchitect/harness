@@ -8,11 +8,10 @@ import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:f
 import { createLock, lockIdentity, lockNonce, removeLock } from "./lockfile.ts";
 import { branchPage } from "#protocol/entries.ts";
 import { withLanes } from "#protocol/lanes.ts";
-import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { HarnessError } from "#protocol/errors.ts";
 import { cwdSessionsDir as cwdSessionsDirOf, layoutOf } from "#protocol/layout.ts";
-import type { SessionListItem } from "#protocol/hub.ts";
+import type { SessionIndex, SessionSummary } from "./session-index.ts";
 
 export function sessionsDir(dataDir: string): string {
   return layoutOf(dataDir).sessions;
@@ -24,55 +23,18 @@ function cwdSessionsDir(dataDir: string, cwd: string): string {
 }
 
 /**
- * The user's saved sessions: of one directory, or all. pi keeps them per directory
- * (sessions/--<cwd>--/*.jsonl); its lists with a directory given read that directory alone, so all
- * of them are read directory by directory.
+ * The user's saved sessions: of one cwd, or all. pi keeps them per cwd (sessions/--<cwd>--/*.jsonl);
+ * the index reads only the files changed since it last did.
  */
-export async function listSessions(dataDir: string, cwd?: string): Promise<Omit<SessionListItem, "agent">[]> {
-  const sessions =
-    cwd !== undefined
-      ? await SessionManager.list(cwd, cwdSessionsDir(dataDir, cwd))
-      : (
-          await Promise.all(
-            (await readdir(sessionsDir(dataDir), { withFileTypes: true }).catch(() => []))
-              .filter((entry) => entry.isDirectory())
-              .map((entry) => SessionManager.listAll(join(sessionsDir(dataDir), entry.name))),
-          )
-        ).flat();
-  return sessions
-    .flatMap((session) => {
-      let mtime: number;
-      try {
-        mtime = statSync(session.path).mtimeMs;
-      } catch {
-        return []; // gone since it was listed
-      }
-      return [
-        {
-          id: session.id,
-          path: session.path,
-          cwd: session.cwd,
-          name: session.name,
-          created: session.created.getTime(),
-          modified: session.modified.getTime(),
-          mtime,
-          messageCount: session.messageCount,
-          firstMessage: session.firstMessage,
-        },
-      ];
-    })
-    .sort((a, b) => b.modified - a.modified);
+export function listSessions(index: SessionIndex, dataDir: string, cwd?: string): Promise<SessionSummary[]> {
+  return index.list(cwd !== undefined ? { dir: cwdSessionsDir(dataDir, cwd), cwd } : undefined);
 }
-
-/** The branches of session files read last, by path (a client reads one page after another). */
-const READ = new Map<string, { mtime: number; branch: { id: string }[] }>();
-const READ_KEPT = 16;
 
 /**
  * A stored session's entries without its agent (session_read): the page of its current branch that
  * harness_snapshot and harness_entries_before would give. Only files under the sessions directory.
  */
-export function readSession(dataDir: string, file: string, cursor: string | undefined, limit: number): { entries: unknown[]; cursor?: string; mtime: number } {
+export function readSession(index: SessionIndex, dataDir: string, file: string, cursor: string | undefined, limit: number): { entries: unknown[]; cursor?: string; mtime: number } {
   const path = resolve(file);
   if (!path.startsWith(`${resolve(sessionsDir(dataDir))}/`) || !path.endsWith(".jsonl")) {
     throw new HarnessError("forbidden", `${file} is not a session file of this node`);
@@ -83,19 +45,15 @@ export function readSession(dataDir: string, file: string, cursor: string | unde
     } catch {
       throw new HarnessError("not_found", `no session file ${file}`);
     }
-    const branch = readBranch(path, mtime);
-    const page = branchPage(branch, cursor, limit);
-    if (page === undefined) {
+    const branch = index.branch(path);
+    const page = branch !== undefined ? branchPage(branch, cursor, limit) : undefined;
+    if (branch === undefined) {
+      throw new HarnessError("not_found", `${file} is no session file`);
+    } else if (page === undefined) {
       throw new HarnessError("not_found", `entry ${cursor} is not on the current branch of ${file}`);
     } else {
-      // its foreground subagents' entries, as its agent gives them
-      const entries = withLanes(branch as { id: string; type: string }[], { entries: page.entries as { id: string; type: string }[], first: page.cursor === undefined }, (child) => {
-        try {
-          return readBranch(child, statSync(child).mtimeMs) as { id: string; type: string }[];
-        } catch {
-          return undefined; // the subagent's session file is gone
-        }
-      });
+      // its foreground subagents' entries, as its agent gives them (undefined: the subagent's file is gone)
+      const entries = withLanes(branch as { id: string; type: string }[], { entries: page.entries as { id: string; type: string }[], first: page.cursor === undefined }, (child) => index.branch(child) as { id: string; type: string }[] | undefined);
       return { entries, ...(page.cursor !== undefined ? { cursor: page.cursor } : {}), mtime };
     }
   }
@@ -144,17 +102,6 @@ function isFile(path: string): boolean {
   }
 }
 
-/** A session file's current branch, kept while its file is unchanged. */
-function readBranch(path: string, mtime: number): { id: string }[] {
-  const known = READ.get(path);
-  const branch = known !== undefined && known.mtime === mtime ? known.branch : SessionManager.open(path).getBranch();
-  READ.delete(path);
-  READ.set(path, { mtime, branch });
-  for (const old of [...READ.keys()].slice(0, Math.max(0, READ.size - READ_KEPT))) {
-    READ.delete(old);
-  }
-  return branch;
-}
 
 export class SessionLocks {
   private readonly dir: string;
