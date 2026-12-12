@@ -1,7 +1,8 @@
 # The check of every push to master and every pull request: `nix flake check` on
 # Linux — the bundle builds, the type check, unit, integration and smoke tests
-# pass (nix/check.nix). Heavy pipelines (native app targets, the full system
-# matrix, updates, releases) are started by hand with `gh workflow run`.
+# pass (nix/check.nix). Dependency updates (update.yml) and the full system
+# matrix (compatibility.yml) run daily on a schedule; the native app targets
+# are disabled on GitHub and started by hand with `gh workflow run`.
 name: check
 
 on:
