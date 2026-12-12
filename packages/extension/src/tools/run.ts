@@ -4,7 +4,7 @@
 // the order they came) — with each stream's size as it grows. What the model is told of it is
 // command-result.ts's.
 
-import { getShellConfig, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { getShellConfig, SHELL_COMMAND_ENV_VAR, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
 import { createWriteStream, mkdirSync, type WriteStream } from "node:fs";
 import { delimiter, join } from "node:path";
@@ -132,12 +132,21 @@ export type Spawner = (command: string, options: { cwd: string; env: Record<stri
 /** The shell bash runs in (its settings', else bash, else sh), its prefix before the command, in a group of its own. */
 export const spawnShell: Spawner = (command, options) => {
   const shell = getShellConfig(options.shell.shellPath);
-  return nodeSpawn(shell.shell, [...shell.args, `${options.shell.commandPrefix}\n${command}`], {
-    cwd: options.cwd,
-    env: options.env,
-    detached: true,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
+  const script = `${options.shell.commandPrefix}\n${command}`;
+  // how the shell takes its command, as the library's shell configuration says
+  const transport = shell.commandTransport ?? "argv";
+  const spawnWith = (args: string[], env: Record<string, string | undefined>): ChildProcess => nodeSpawn(shell.shell, args, { cwd: options.cwd, env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+  switch (transport) {
+    case "argv":
+      return spawnWith([...shell.args, script], options.env);
+    case "env":
+      return spawnWith(shell.args, { ...options.env, [SHELL_COMMAND_ENV_VAR]: script });
+    case "stdin":
+      // stdin is the command's own input (task_send writes to it): a shell reading its command there cannot run one
+      throw new Error(`the shell ${shell.shell} takes its command on stdin, which belongs to the command here: set another shell (shellPath)`);
+    default:
+      throw new Error(`unknown command transport ${JSON.stringify(transport satisfies never)}`);
+  }
 };
 
 /** Signals a command's whole process group. */
