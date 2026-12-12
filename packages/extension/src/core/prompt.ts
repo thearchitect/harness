@@ -28,14 +28,14 @@ import { formatSkillsForPrompt, getDocsPath, type NormalizedBuildSystemPromptOpt
 import type { RunMode } from "#protocol/state.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { APP_ROOT, appPath } from "#protocol/app-root.ts";
 import YAML from "yaml";
 
 /** prompt.yaml `sections`, rendered as <name> blocks in this order after <tools> and <rules>. */
 const SECTION_NAMES = ["mode_policies", "engineering_principles", "code_exploration", "harness_docs"] as const;
 
 /** The sources' root: the checkout, or share/harness/src of the bundle. */
-export const HARNESS_SRC = fileURLToPath(new URL("../../../..", import.meta.url)).replace(/\/$/, "");
+export const HARNESS_SRC = APP_ROOT;
 
 /** Where the prompt's documentation paths point: harness's documents, its sources, pi's documents of this bundle. */
 export function documentationPaths(): { docs: string; src: string; piDocs: string } {
@@ -91,7 +91,7 @@ function loadPromptConfig(): PromptConfig {
   };
 
   const raw: unknown = parseYaml(
-    readFileSync(fileURLToPath(new URL("./prompt.yaml", import.meta.url)), "utf8"),
+    readFileSync(appPath("packages", "extension", "src", "core", "prompt.yaml"), "utf8"),
   );
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     return fail("top level must be a mapping");

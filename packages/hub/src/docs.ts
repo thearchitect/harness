@@ -4,11 +4,11 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, normalize, relative, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { appPath } from "#protocol/app-root.ts";
 import { HarnessError } from "#protocol/errors.ts";
 
 /** The documents of this bundle: the checkout's `docs/`, or share/harness/src/docs of the bundle. */
-export const HARNESS_DOCS = fileURLToPath(new URL("../../../docs", import.meta.url)).replace(/\/$/, "");
+export const HARNESS_DOCS = appPath("docs");
 
 /** A document shown whole up to this size, as display_file shows a file. */
 const MAX_BYTES = 256 * 1024;

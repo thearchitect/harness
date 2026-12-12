@@ -304,8 +304,8 @@ export function browserFonts(env: NodeJS.ProcessEnv, bundled: string | undefined
   }
 }
 
-/** The host as a process: its hub on fd 3. */
-function main(): void {
+/** The host as a process (its entry: host-main.ts): its hub on fd 3. */
+export function runBrowserHost(): void {
   const home = process.env.HARNESS_HOME;
   // the user's HARNESS_BROWSER, else the bundle's; the spawner and the fonts: the stands' HARNESS_BROWSER_SPAWN and
   // HARNESS_BROWSER_FONTS, else the bundle's
@@ -370,6 +370,3 @@ function main(): void {
   }
 }
 
-if (import.meta.main) {
-  main();
-}

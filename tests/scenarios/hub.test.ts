@@ -9,7 +9,7 @@ import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { entry } from "#protocol/app-root.ts";
 import { HubConnection } from "#client/connection.ts";
 import { ClientModel } from "#client/model/client-model.ts";
 import { wsTransport } from "#client/ws-transport.ts";
@@ -19,7 +19,7 @@ import { WebDriver } from "#testkit/drivers/web.ts";
 import { bundledBrowser } from "#testkit/capture/rasterize.ts";
 import { redeemPairing } from "#cli/admin.ts";
 
-const MAIN = fileURLToPath(new URL("../../packages/cli/src/main.ts", import.meta.url));
+const MAIN = entry("cli");
 
 /** The stand's hub with its network on (a free port on loopback): its http base. */
 async function networkOn(stand: Stand, client: HubConnection): Promise<string> {

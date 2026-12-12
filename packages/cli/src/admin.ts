@@ -63,8 +63,9 @@ export async function redeemPairing(url: string, code: string, name?: string): P
 
 /** A QR code in the terminal: two modules per character (half blocks). */
 export async function qrTerminal(text: string): Promise<string> {
-  const { toString } = await import("qrcode");
-  return toString(text, { type: "terminal", small: true });
+  // a CommonJS package: its module.exports, the one export a bundle's chunk gives it too
+  const qrcode = (await import("qrcode")).default;
+  return qrcode.toString(text, { type: "terminal", small: true });
 }
 
 /** The running hub of this machine, for its commands. */

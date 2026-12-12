@@ -50,8 +50,9 @@ export function pairingLink(url: string, code: string): string {
 
 /** A link's QR code for clients to draw: `size`×`size` modules, row by row, "1" dark. */
 export async function qrModules(text: string): Promise<{ size: number; modules: string }> {
-  const { create } = await import("qrcode");
-  const { modules } = create(text, { errorCorrectionLevel: "M" });
+  // a CommonJS package: its module.exports, the one export a bundle's chunk gives it too
+  const qrcode = (await import("qrcode")).default;
+  const { modules } = qrcode.create(text, { errorCorrectionLevel: "M" });
   return { size: modules.size, modules: [...modules.data].map((dark) => (dark !== 0 ? "1" : "0")).join("") };
 }
 

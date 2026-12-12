@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
 import { bundledMcpServers, readManifest } from "./deps.ts";
 
 /** `${NAME}` in a server's environment: this process's value of NAME. */
-export function resolveEnv(env: Record<string, string>, from: Record<string, string | undefined>): Record<string, string> {
+function resolveEnv(env: Record<string, string>, from: Record<string, string | undefined>): Record<string, string> {
   return Object.fromEntries(Object.entries(env).map(([key, value]) => [key, value.replace(/\$\{([A-Z_][A-Z0-9_]*)\}/g, (_, name: string) => from[name] ?? "")]));
 }
 
@@ -33,6 +33,4 @@ function main(argument: string | undefined): void {
   }
 }
 
-if (import.meta.main) {
-  main(process.argv[2]);
-}
+main(process.argv[2]);

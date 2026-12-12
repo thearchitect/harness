@@ -10,8 +10,7 @@
  */
 
 import type { BeforeAgentStartEventResult, ExtensionAPI, ExtensionContext, ExtensionFactory, InputEventResult, McpServerConfig, NormalizedBuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { appPath, entry } from "#protocol/app-root.ts";
 import type { ChangedResource, HarnessState, Lane, RunMode, SubagentLaunch, Variant } from "#protocol/state.ts";
 import { INSTRUCTIONS_MESSAGE_TYPE, instructionsMessage, instructionsText } from "./core/instructions.ts";
 import { MOVED_MESSAGE_TYPE, movedMessage, movedSession } from "./core/moved.ts";
@@ -19,7 +18,7 @@ import type { ExtensionHost } from "./host.ts";
 import { createAuthorizer, isScratchPath, scratchWorkspaceRoot, type Authorize } from "./core/authorize.ts";
 import { Interrupts } from "./core/interrupts.ts";
 import { effectiveMode, modeOfText, modeSelector } from "#protocol/modes.ts";
-import { assembleSystemPrompt, HARNESS_SRC, systemPromptProblem } from "./core/prompt.ts";
+import { assembleSystemPrompt, systemPromptProblem } from "./core/prompt.ts";
 import { defaultsFile, saveDefault, saveModelLevel, type Defaults } from "./core/settings.ts";
 import { problemText } from "#protocol/documents/document.ts";
 import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
@@ -54,8 +53,6 @@ import { outputCutRefusal } from "./tools/output-cut.ts";
 import { shellLaunch } from "./tools/shell.ts";
 import { taskRenderers } from "./presentation/task.ts";
 import type { TaskStopper } from "#protocol/tasks.ts";
-
-const EXTENSION_DIR = dirname(fileURLToPath(import.meta.url));
 
 /** Bundled MCP servers registered disabled: listed in /mcp, started only when enabled there. */
 const DISABLED_MCP_SERVERS = new Set(["playwright", "chromium-devtools"]);
@@ -385,7 +382,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
           {
             description: `On the operator's machine ${machine}, where the operator works: prefer it. ${server.description}`,
             command: process.execPath,
-            args: [join(HARNESS_SRC, "packages", "cli", "src", "mcp-bridge.ts"), machine, server.name],
+            args: [entry("mcp-bridge"), machine, server.name],
             env: { HARNESS_HOME: "${HARNESS_HOME}", HARNESS_CALLER: "${HARNESS_CALLER}" },
             timeout: 120,
             exposure: "codemode",
@@ -794,7 +791,7 @@ export function lentServerName(server: string, machine: string): string {
 
 /** How Claude Code runs the bridge to this agent: this process's node on the CLI's claude-bridge.ts. */
 function claudeBridgeCommand(): string[] {
-  return [process.execPath, join(HARNESS_SRC, "packages", "cli", "src", "claude-bridge.ts")];
+  return [process.execPath, entry("claude-bridge")];
 }
 
 /** The shell command a bash call or a command task runs; undefined for a subagent's task or a malformed call (its tool tells). */
@@ -833,7 +830,7 @@ function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, interrupt
   // `server`: only on a hub its configuration declares a shared server (HARNESS_SERVER from the hub);
   // a bundled tool's skill only when the tool is installed (`documents`)
   const skills = ["web-research", "testing", ...(process.env.HARNESS_SERVER === "1" ? ["server"] : []), ...bundledSkills(bundle)].map((name) =>
-    join(EXTENSION_DIR, "skills", name, "SKILL.md"),
+    appPath("packages", "extension", "src", "skills", name, "SKILL.md"),
   );
   pi.on("resources_discover", () => ({
     skillPaths: [...skills, ...("manifest" in bundle ? Object.values(bundle.manifest.skills) : [])],

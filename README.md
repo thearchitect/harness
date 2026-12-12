@@ -135,7 +135,8 @@ harness-test [unit|integration|gallery|up …]   # the test harness (docs/extend
 nix develop --command nix flake check          # before every commit (AGENTS.md)
 ```
 
-The sources run as TypeScript on node (types stripped, no build step). npm dependencies come from
+The sources are TypeScript that node runs as it is (types stripped); the bundle builds its process
+entries into `dist/` (`nix/dist.ts`, AGENTS.md). npm dependencies come from
 `nix/npm` (never edit its lock by hand); the checkout's `node_modules` is a symlink to the
 bundle's. The plan of the platform and its progress: `plans/harness-platform-plan.md`.
 

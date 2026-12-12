@@ -16,7 +16,7 @@
   started it; there is no uid switching. On a machine of several users (the Fly image) each
   user's hub sits behind the machine's router (`harness hub router`, `packages/hub/src/router.ts`):
   one address, each connection passed to its hub by its credential's route, no state of its own.
-- **Browser host** (`packages/extension/src/browser/host.ts`): a child of the hub, one per
+- **Browser host** (`packages/extension/src/browser/host.ts`, its process `host-main.ts`): a child of the hub, one per
   machine, started at the first use of a browser and stopped with the hub. It keeps the machine's
   browsers the operator works in (named profiles, `browser-profiles`) and the sessions' own
   profiles; the hub speaks to it on file descriptor 3 (`packages/hub/src/browsers.ts`: requests,
@@ -67,6 +67,17 @@ logins, the extension API and the loader of extensions, skills, prompts and them
 tools, codemode and MCP, the package manager (`/packages`), and in the TUI pi-tui's components
 and pi's renderers. The library is named harness by its `piConfig` (written by the build): its
 directory is `~/.harness/agent` (`HARNESS_CODING_AGENT_DIR`), a project's is `.harness/`.
+
+How it is loaded: one graph of modules per process. In the sources harness imports pi as any
+library; the bundle builds each process entry (`packages/protocol/src/app-root.ts` `ENTRIES`) with
+pi inside it in pi's bundled-host mode (`PI_BUNDLED_NODE`, `nix/dist.ts`): the extensions pi loads
+get the process's pi, pi-ai and typebox (pi's virtual modules), pi's codemode runs the worker built
+beside the entries, pi-ai's Bedrock and login flows load as chunks of their own
+(`registerLazyBedrockProvider`, `registerLazyOAuthFlows`). pi-tui stays in node_modules: packages
+import it by their own native imports too, and the window draws with that one instance. pi's
+internal modules harness uses (its theme instance, controller, keybindings) are imported by their
+files' paths; pi-ask-user, whose tool definition harness takes, is compiled to JS when the
+bundle's packages are installed.
 
 What is harness's own: the hub and its protocol, the clients and their interface (keys, settings,
 the window), the workspace, the documents. No pi CLI runs, and there is no project trust: every

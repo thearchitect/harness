@@ -12,12 +12,12 @@
 // local channel stops.
 
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import type { Connection } from "./hub.ts";
 import type { TelemetryEvent } from "./telemetry.ts";
 import { HarnessError } from "#protocol/errors.ts";
 import { LineDecoder } from "#protocol/framing.ts";
 import type { McpServerOffer } from "#protocol/hub.ts";
+import { entry } from "#protocol/app-root.ts";
 
 /** What machines lend now, by machine (the agents' harness_offers). */
 export type Offers = { machine: string; servers: McpServerOffer[] }[];
@@ -25,7 +25,7 @@ export type Offers = { machine: string; servers: McpServerOffer[] }[];
 type Channel = { asker: Connection } & ({ kind: "local"; process: ChildProcess } | { kind: "relay"; lender: Connection; machine: string });
 
 /** The extension's launcher of the bundle's MCP servers, in this checkout or bundle. */
-const LAUNCHER = fileURLToPath(new URL("../../extension/src/mcp-launch.ts", import.meta.url));
+const LAUNCHER = entry("mcp-launch");
 
 export class McpChannels {
   private readonly env: Record<string, string | undefined>;

@@ -9,10 +9,10 @@ import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdirSync } from "node:fs";
 import { PassThrough } from "node:stream";
-import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
 import { ANTHROPIC_MODELS } from "@earendil-works/pi-ai/providers/anthropic.models";
 import type { Api, AssistantMessage, Message, Model, TranscriptContext } from "@earendil-works/pi-ai";
+import { entry } from "#protocol/app-root.ts";
 import { ManualClock } from "#protocol/clock.ts";
 import { createStandHome } from "#testkit/stand/stand.ts";
 import { gone, until } from "#testkit/wait.ts";
@@ -20,7 +20,7 @@ import type { Interactions } from "../../host.ts";
 import { CLAUDE_CODE_API, CLAUDE_CODE_PROVIDER } from "./provider.ts";
 import { ClaudeCodeSession, IDLE_STOP_MS } from "./session.ts";
 
-const BRIDGE = [process.execPath, fileURLToPath(new URL("../../../../cli/src/claude-bridge.ts", import.meta.url))];
+const BRIDGE = [process.execPath, entry("claude-bridge")];
 
 const home = createStandHome();
 after(() => home.remove());

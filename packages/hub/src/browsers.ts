@@ -7,7 +7,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { createWriteStream, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Duplex } from "node:stream";
-import { fileURLToPath } from "node:url";
+import { entry } from "#protocol/app-root.ts";
 import type { HostRecord, HostRequest } from "#protocol/browsers.ts";
 import { HarnessError } from "#protocol/errors.ts";
 import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
@@ -17,7 +17,7 @@ import type { TelemetryEvent } from "./telemetry.ts";
 
 /** The host of this checkout or bundle. */
 export function defaultHostCommand(): string[] {
-  return [process.execPath, fileURLToPath(new URL("../../extension/src/browser/host.ts", import.meta.url))];
+  return [process.execPath, entry("browser-host")];
 }
 
 type Running = { process: ChildProcess; stream: Duplex; pending: Map<number, { resolve: (data: unknown) => void; reject: (error: Error) => void }> };

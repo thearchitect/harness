@@ -1,10 +1,8 @@
 // Themes for clients that draw them themselves (the app): pi resolves a theme — its own dark and
 // light, or the user's `~/.harness/agent/themes/*.json` (AGENT_DIR_ENV) — to hex colors. pi's theme
-// module is not among its package exports; it is loaded from the package directory.
+// module is not among its package exports: it is imported by its file's path, when first asked for
+// (a literal import: the module pi's own modules use, in the sources and in a bundle alike).
 
-import { getPackageDir } from "@earendil-works/pi-coding-agent";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import type { ThemeColors } from "#protocol/hub.ts";
 import { AGENT_DIR_ENV, layoutOf } from "#protocol/layout.ts";
 
@@ -18,7 +16,7 @@ type ThemeModule = {
 let module: Promise<ThemeModule> | undefined;
 
 function themes(): Promise<ThemeModule> {
-  module ??= import(pathToFileURL(join(getPackageDir(), "dist/modes/interactive/theme/theme.js")).href) as Promise<ThemeModule>;
+  module ??= import("../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js");
   return module;
 }
 

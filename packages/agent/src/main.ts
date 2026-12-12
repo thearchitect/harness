@@ -11,6 +11,8 @@
 // records and ends its side of the stream (channel.ts: half-open), then exits.
 
 import { parseArgs } from "node:util";
+import { registerLazyBedrockProvider } from "@earendil-works/pi-ai/lazy-bedrock-provider";
+import { registerLazyOAuthFlows } from "@earendil-works/pi-ai/lazy-oauth";
 import { openChannel, stderrNow } from "./channel.ts";
 import { HapOutput } from "./hap-output.ts";
 import { decodeRecord, LineDecoder } from "#protocol/framing.ts";
@@ -28,6 +30,10 @@ import { createHarnessRuntime } from "./runtime.ts";
 import { mcDefaults, mcPaths } from "#extension/magic-context/config.ts";
 
 async function main(): Promise<void> {
+  // pi-ai's Bedrock and login flows load on first use by literal imports: in the bundle, chunks of its own
+  registerLazyBedrockProvider();
+  registerLazyOAuthFlows();
+
   const { values } = parseArgs({
     options: {
       cwd: { type: "string" },

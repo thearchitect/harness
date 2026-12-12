@@ -16,10 +16,7 @@ import type { McpServerConfig } from "@earendil-works/pi-coding-agent";
 import type { Toolchain } from "./tools/lsp/index.ts";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-
-const EXTENSION_DIR = dirname(fileURLToPath(import.meta.url));
+import { entry } from "#protocol/app-root.ts";
 
 type BinId = "lightpanda" | "tsgo" | "gopls" | "rust-analyzer" | "shfmt" | "playwright-mcp" | "chrome-devtools-mcp" | "node" | "browser" | "cage";
 
@@ -168,7 +165,7 @@ function browserServer(bin: Manifest["bin"]): McpServerConfig {
     description:
       "Real Chrome of this machine: the browsers the operator works in (default, and the ones they made), or a session's own profile; Playwright code on a tab, shown to the operator. Only when the operator asks you to work in a browser, never on your own initiative (the browser skill)",
     command: bin.node,
-    args: [join(EXTENSION_DIR, "..", "..", "cli", "src", "browser-mcp.ts")],
+    args: [entry("browser-mcp")],
     env: { HARNESS_HOME: "${HARNESS_HOME}", HARNESS_CALLER: "${HARNESS_CALLER}" },
     timeout: 120,
     exposure: "codemode",

@@ -8,7 +8,7 @@ import { existsSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, hostname, tmpdir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { entry } from "#protocol/app-root.ts";
 import { HarnessError, toProtocolError } from "#protocol/errors.ts";
 import { uuidv7 } from "@earendil-works/pi-ai";
 
@@ -137,9 +137,9 @@ export const MAX_AGENTS = 32;
 /** How often the idle marker is brought in line with the hub. */
 export const IDLE_MARK_EVERY_MS = 15_000;
 
-/** The agent of this checkout or bundle: node running packages/agent/src/main.ts. */
+/** The agent of this checkout or bundle: node running its entry. */
 export function defaultAgentCommand(): string[] {
-  return [process.execPath, fileURLToPath(new URL("../../agent/src/main.ts", import.meta.url))];
+  return [process.execPath, entry("agent")];
 }
 
 export class Hub {

@@ -204,7 +204,3 @@ export function mcpBridge(machine: string | undefined, server: string | undefine
     });
   }
 }
-
-if (import.meta.main) {
-  mcpBridge(process.argv[2], process.argv[3]);
-}

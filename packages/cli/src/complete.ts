@@ -222,14 +222,3 @@ export async function completeCommand(args: readonly string[]): Promise<void> {
   const completion = await complete(words, Number(index), machineLists(home));
   process.stdout.write(`${completionLines(shell, completion).join("\n")}\n`);
 }
-
-if (import.meta.main) {
-  completeCommand(process.argv.slice(2)).then(
-    () => process.exit(0),
-    // a Tab prints only candidates: a failure gives none
-    () => {
-      process.stdout.write(":none\n");
-      process.exit(0);
-    },
-  );
-}

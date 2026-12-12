@@ -13,6 +13,7 @@
 
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { Worker } from "node:worker_threads";
+import { entry } from "#protocol/app-root.ts";
 import type { HubHost, Transport } from "#protocol/hub.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { socketAlive, socketPath } from "./endpoints/unix.ts";
@@ -200,7 +201,7 @@ export class LocalHub {
       ...(this.takenOver !== undefined ? { takenOver: this.takenOver } : {}),
     };
     this.takenOver = undefined;
-    const worker = new Worker(new URL("./hub-worker.ts", import.meta.url), { workerData: data });
+    const worker = new Worker(entry("hub-worker"), { workerData: data });
     const asked = new Map<number, (activity: HubActivity) => void>();
     let markClosed = (): void => undefined;
     const closed = new Promise<void>((resolve) => (markClosed = resolve));

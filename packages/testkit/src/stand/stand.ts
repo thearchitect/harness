@@ -100,7 +100,7 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
     harnessVersion: "test",
     // the same on every machine: screens compare between them
     account: { user: "alice", hostname: "harness" },
-    agentCommand: options.bundle !== undefined ? [process.execPath, join(options.bundle, "share/harness/src/packages/agent/src/main.ts")] : undefined,
+    agentCommand: options.bundle !== undefined ? [process.execPath, join(options.bundle, "share/harness/src/dist/agent.js")] : undefined,
     agentEnv: {
       ...home.env,
       // agents of a stand run the checkout without the bundle's MCP servers and packages, or a bundle with all of them

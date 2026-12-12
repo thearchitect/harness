@@ -50,9 +50,15 @@ The development loop is local; CI is a second check, never the first.
   loop, then the fix follows.
 
 `master` is what users install and update to, and CI checks it only after the
-push. The sources run as TypeScript on node (types stripped, no build step):
-a new package directory or source file needs no Nix change; a new npm
-dependency goes into `nix/npm/package.json` and its regenerated lock.
+push. The sources are TypeScript that node runs as it is (types stripped):
+unit tests and `harness-dev` run them. The bundle builds the process entries
+(`packages/protocol/src/app-root.ts` `ENTRIES`) with esbuild into `dist/`
+(`nix/dist.ts`, pi's bundled-host mode); smoke tests, the golden path and the
+screens run the bundle. A module is loaded only through the graph of imports
+the build follows, and harness's own files are found only through
+`app-root.ts` (`tests/module-graph.test.ts`). A new package directory or source
+file needs no Nix change, a new process entry is one line in `ENTRIES`; a new
+npm dependency goes into `nix/npm/package.json` and its regenerated lock.
 
 ## Invariants
 

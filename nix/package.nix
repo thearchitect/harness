@@ -80,9 +80,10 @@ let
   # Components
   # --------------------------------------------------------------------------
 
-  # The harness sources as node runs them (TypeScript, types stripped by node):
-  # packages/ resolve each other through package.json `imports` and their npm
-  # dependencies (nix/npm) through node_modules next to it.
+  # The harness sources (TypeScript; packages/ resolve each other through package.json
+  # `imports` and their npm dependencies, nix/npm, through node_modules next to it) and
+  # their process entries built into dist/ (nix/dist.ts): processes run dist/<entry>.js,
+  # prompts, skills and documents are read from the sources beside it.
   app = stdenvNoCC.mkDerivation {
     pname = "harness-app";
     version = harnessVersion;
@@ -97,7 +98,14 @@ let
         ../README.md
       ];
     };
-    dontBuild = true;
+    nativeBuildInputs = [ nodejs ];
+    buildPhase = ''
+      runHook preBuild
+      ln -s ${nodeModules} node_modules
+      node ${./dist.ts} ${lib.getExe esbuild} .
+      rm node_modules
+      runHook postBuild
+    '';
     # docs/ links into pi/ (../pi/coding-agent/docs/…): the pi packages of this bundle, so the
     # links point at the documents of the pi that runs.
     installPhase = ''
@@ -145,12 +153,14 @@ let
         rm -f $out/package.json $out/package-lock.json $out/node_modules/.package-lock.json
         # pi-ask-user ships TypeScript only (node strips no types in node_modules) and harness takes
         # its tool definition as a library, by a plain import: its own files compiled into
-        # harness.js at its root (its createRequire reads ./package.json from there; a name with no
-        # TypeScript of its own, so harness type-checks its declaration, not pi-ask-user's sources),
-        # every package it imports left an import (the process's one pi, one typebox: the name
-        # pi's loader gives @sinclair/typebox)
+        # harness.js at its root (a name with no TypeScript of its own, so harness type-checks its
+        # declaration, not pi-ask-user's sources), every package it imports left an import (the
+        # process's one pi, one typebox: the name pi's loader gives @sinclair/typebox). Its
+        # createRequire reads ./package.json beside it: its own URL is fixed here, so the module
+        # finds it wherever it is bundled into
         ${lib.getExe esbuild} $out/node_modules/pi-ask-user/index.ts --bundle --format=esm --platform=node \
           --packages=external --alias:@sinclair/typebox=typebox --log-level=warning \
+          "--define:import.meta.url=\"file://$out/node_modules/pi-ask-user/harness.js\"" \
           --outfile=$out/node_modules/pi-ask-user/harness.js
         # pi's way to rename a fork (its docs/cli-integration.md, "Fork and rebrand Pi"): the
         # library names itself harness, keeps its agent directory in ~/.harness/agent
@@ -590,12 +600,12 @@ let
     exec ${nodeModules}/.bin/chrome-devtools-mcp "$@"
   '';
 
-  # launcher <sources shell expression> → body of the `harness` command.
-  launcher = appDir: ''
+  # launcher <entry of a process: name → its file, a shell expression> → body of the `harness` command.
+  launcher = entry: ''
     # a Tab of the shell: the completions alone, nothing of the window loads
     if [ "''${1-}" = __complete ]; then
       shift
-      exec ${lib.getExe nodejs} ${appDir}/packages/cli/src/complete.ts "$@"
+      exec ${lib.getExe nodejs} ${entry "complete"} "$@"
     fi
     export HARNESS_MANIFEST=${manifest}
     export HARNESS_APP_WEB="''${HARNESS_APP_WEB:-${appBuild.web}}"
@@ -609,7 +619,7 @@ let
         fd
       ]
     }:$PATH:${lib.makeBinPath ((lib.concatMap toolPackages (lib.attrValues installedTools)) ++ agentPackages)}"
-    exec ${lib.getExe nodejs} ${appDir}/packages/cli/src/main.ts "$@"
+    exec ${lib.getExe nodejs} ${entry "cli"} "$@"
   '';
 
   # harness-dev: the same command (same pinned pi, packages and tools) running
@@ -637,10 +647,17 @@ let
         : # a node_modules of the developer's own
       fi
     ''
-    + launcher ''"$HARNESS_DEV_DIR"''
+    + launcher (
+      name:
+      {
+        complete = ''"$HARNESS_DEV_DIR"/packages/cli/src/complete-main.ts'';
+        cli = ''"$HARNESS_DEV_DIR"/packages/cli/src/main.ts'';
+      }
+      .${name}
+    )
   );
 
-  harness = writeShellScriptBin "harness" (launcher app);
+  harness = writeShellScriptBin "harness" (launcher (name: "${app}/dist/${name}.js"));
 
   # harness-test: the test harness of a checkout (packages/testkit/src/control/cli.ts) with the
   # bundle's node_modules and manifest (its browser draws the screenshots).

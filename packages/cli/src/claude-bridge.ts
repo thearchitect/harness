@@ -53,7 +53,3 @@ export async function claudeBridge(mode: string | undefined): Promise<void> {
       process.exit(2);
   }
 }
-
-if (import.meta.main) {
-  void claudeBridge(process.argv[2]);
-}
