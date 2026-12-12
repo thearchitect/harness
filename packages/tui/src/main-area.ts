@@ -1,8 +1,9 @@
 // The main area: one component at a time (the transcript, a task's output, choosing a folder), in a
 // scroll view. The slot hands its component's lines through untouched — a container would copy a
-// long transcript at every frame. The scroll view tells the transcript when it moves (pi-tui
-// redraws a scroll by itself without asking the components, and the transcript draws only what is
-// in sight), and keeps the place in sight when lines above it change height.
+// long transcript at every frame. While the transcript is shown its model decides the place
+// (transcript-viewport.ts): the reader's scrolling goes to it, and the transcript puts the scroll
+// view where it says at each frame. The scroll view tells when it moves (pi-tui redraws a scroll by
+// itself without asking the components).
 
 import { ScrollView, type Component, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 
@@ -31,10 +32,21 @@ export class MainSlot implements Component {
 }
 
 /** ScrollView's own fields this view reaches (pi-tui keeps them private). */
-type ScrollState = { currentScrollTop: number };
+type ScrollState = { currentScrollTop: number; followingEnd: boolean };
+
+/** What decides the place of the component shown (the transcript's model): the reader's scrolling goes to it. */
+export type ScrollDriver = {
+  scrollBy(lines: number): number;
+  scrollTo(line: number): void;
+  jump(target: "start" | "end"): void;
+  /** The place for the height the layout gives (known only after the component drew): its top line. */
+  topFor(height: number): number;
+};
 
 export class MainScroll extends ScrollView {
   private readonly moved: () => void;
+  /** The model of the component shown, when it has one; otherwise the scroll view keeps its own place. */
+  driver: ScrollDriver | undefined;
 
   constructor(slot: MainSlot, moved: () => void) {
     super(slot, { follow: "end", primary: true });
@@ -42,35 +54,59 @@ export class MainScroll extends ScrollView {
   }
 
   override scrollTo(scrollTop: number, options?: { disableFollow?: boolean }): void {
-    super.scrollTo(scrollTop, options);
+    if (this.driver !== undefined) {
+      this.driver.scrollTo(scrollTop);
+    } else {
+      super.scrollTo(scrollTop, options);
+    }
     this.moved();
   }
 
   override scrollBy(lines: number): number {
-    const rest = super.scrollBy(lines);
+    const rest = this.driver !== undefined ? this.driver.scrollBy(lines) : super.scrollBy(lines);
     this.moved();
     return rest;
   }
 
   override scrollToStart(): void {
-    super.scrollToStart();
+    if (this.driver !== undefined) {
+      this.driver.jump("start");
+    } else {
+      super.scrollToStart();
+    }
     this.moved();
   }
 
   override scrollToEnd(): void {
-    super.scrollToEnd();
+    if (this.driver !== undefined) {
+      this.driver.jump("end");
+    } else {
+      super.scrollToEnd();
+    }
     this.moved();
   }
 
   /**
-   * Lines above the place in sight changed height while drawing: the place moves with them (the
-   * layout clamps it to the new height right after). Following the end, the end stays.
+   * The layout's heights. The transcript draws before the layout gives it its height: a new height
+   * takes its place for that height in this frame, and draws it again after (the blocks it brings).
    */
-  keepPlace(lines: number): void {
-    if (!this.isFollowingEnd) {
-      (this as unknown as ScrollState).currentScrollTop += lines;
+  override updateLayout(contentHeight: number, viewportHeight: number, requestRender: () => void): void {
+    const before = this.viewportHeight;
+    super.updateLayout(contentHeight, viewportHeight, requestRender);
+    const driver = this.driver;
+    if (driver !== undefined && this.viewportHeight !== before) {
+      const state = this as unknown as ScrollState;
+      state.currentScrollTop = Math.max(0, Math.min(driver.topFor(this.viewportHeight), Math.max(0, contentHeight - this.viewportHeight)));
+      setImmediate(requestRender); // after this frame: a request made while it is drawn is part of it
     } else {
-      // the end is in sight whatever moved above
+      // the same height, or the scroll view keeps its own place
     }
+  }
+
+  /** The place the component's model decided, as it draws (the layout clamps it to the height right after). */
+  place(top: number, following: boolean): void {
+    const state = this as unknown as ScrollState;
+    state.currentScrollTop = top;
+    state.followingEnd = following;
   }
 }

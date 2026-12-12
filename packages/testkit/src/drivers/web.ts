@@ -26,6 +26,8 @@ export type WebScreen = {
   status: string[];
   /** Whether the chat's completion has every answer it asked for (Workbench.completionsAnswered). */
   completionsAnswered: boolean;
+  /** Whether the shown session's transcript has all its entries. */
+  transcriptComplete: boolean;
 };
 
 export class WebDriver {

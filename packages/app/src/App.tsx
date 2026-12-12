@@ -334,6 +334,8 @@ function WorkbenchApp() {
       extensionStatus: screen?.zones.extensionStatus,
       // read when asked, not when drawn: the completion's asks are answered between frames
       completionsAnswered: connected?.workbench.completionsAnswered() ?? true,
+      // whether the shown session's transcript has all its entries (its source read them)
+      transcriptComplete: screen?.agent?.complete ?? true,
     });
   }, [screen, connected]);
 
@@ -565,6 +567,7 @@ function WorkbenchApp() {
         if (!(await connected.workbench.clientCommand(text, () => undefined))) {
           const variant = screen?.agent?.state.variant ?? "advanced";
           const { mode, text: message } = modeOfText(text, variant);
+          transcriptPager.current?.("bottom"); // the message sent and its answer in sight
           await connected.workbench.prompt(message, mode);
         } else {
           // the client ran it

@@ -65,6 +65,16 @@ export const scenario = defineScenario({
         assert.equal(row[start]?.bg, accent ?? row[start]?.bg);
         assert.equal(row[start + 8]?.bg, violet ?? row[start + 8]?.bg, "its line on the violet background");
         assert.ok(lines.some((line) => line.includes("\u258c")), "the current block's bar");
+
+        // a smaller window: the match in the middle of it too
+        tui.terminal.resizeTo(80, 24);
+        await tui.settle();
+        const small = (await tui.waitForText((text) => text.includes("3 of 3"))).split("\n");
+        const smallAt = small.findIndex((line) => line.includes("needle three"));
+        const smallBorder = small.findIndex((line) => line.includes("search") && line.includes("3 of 3"));
+        assert.ok(Math.abs(smallAt - Math.floor((smallBorder - 1) / 2)) <= 2, `the match's line in the middle of the smaller window: line ${smallAt} of ${smallBorder}\n${small.join("\n")}`);
+        tui.terminal.resizeTo(120, 30);
+        await tui.settle();
       },
     },
     {

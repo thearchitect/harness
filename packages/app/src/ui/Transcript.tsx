@@ -1,21 +1,23 @@
 // The transcript in the chat zone: user messages, answers (thinking, Markdown, tool rows with their
 // results), the operator's commands, extensions' messages, harness's mode chips and finish banners,
-// summaries; the answer in flight at the end. A virtualized list: older entries load at the top, the
-// view follows new ones until the user scrolls up, then "Jump to latest" brings it back.
+// summaries; the answer in flight at the end. Virtual: the client's model of where the transcript is
+// seen (transcript-viewport.ts) names the rows to draw and the room of the others; the view follows
+// new ones until the user scrolls up, then "Jump to latest" brings it back.
 
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import * as Clipboard from "expo-clipboard";
-import { FlatList, Platform, Pressable, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { Platform, Pressable, ScrollView, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { gapText, type AgentModel, type Message, type ToolRun, type TranscriptItem } from "#client/model/agent-model.ts";
+import { TranscriptViewport } from "#client/model/transcript-viewport.ts";
 import type { ScrollAnchor } from "#client/workbench/view-state.ts";
 import type { SearchView } from "#client/workbench/workbench.ts";
 import { columnWidths, TABLE_NARROW, TABLE_SHARE } from "#client/model/tables.ts";
-import { centerMatch, paintSearch } from "./search-marks";
+import { matchOffset, paintSearch } from "./search-marks";
 import { CLOCK_TICK_MS, formatDuration } from "#client/spinner.ts";
 import { MODE_TEXT, isRunMode } from "#protocol/modes.ts";
 import type { Lane } from "#protocol/state.ts";
 import { charWidth, lineHeight, useTheme, type Token } from "../theme/theme.tsx";
-import { onReaderScroll } from "./web-events";
+import { layoutHeight, ownScrolling } from "./web-events";
 
 /** Lines of the page before kept in sight when PgUp/PgDn turn it (the TUI's too). */
 const PAGE_OVERLAP = 4;
@@ -521,10 +523,48 @@ function CustomEntry({ type, data }: { type: string; data: unknown }) {
   }
 }
 
+/** The room above the first row and after each. */
+const ROW_GAP = 8;
+/** The room above the first row: a row of the transcript's model of its own. */
+const HEAD_ROW = "#head";
+
 /**
- * A session's transcript. `anchor` is where its tab left it (the end it followed, or the entry at
- * its top): it comes back when the transcript is shown, older entries loading until that entry is
- * there; `onAnchor` hears where it is as the operator scrolls.
+ * A row's height until the page measures it: its least, a line of the chat's text and the room after
+ * it. Short rather than tall: a row in sight taller than its estimate takes room below the view's top
+ * row, which stays; one shorter would leave the view past the end, taken back to it.
+ */
+function estimateOf(line: number): number {
+  return line + ROW_GAP;
+}
+
+/**
+ * A row of the list, its height (the room after it included) told as it changes (onLayout, after the
+ * frame); its node kept in `nodes`, read in the frame that lays it out where the page can (web).
+ */
+function Measured({ rowKey, onHeight, nodes, children }: { rowKey: string; onHeight: (key: string, height: number) => void; nodes: Map<string, unknown>; children: ReactNode }) {
+  return (
+    <View
+      ref={(node) => {
+        if (node !== null) {
+          nodes.set(rowKey, node);
+        } else {
+          nodes.delete(rowKey);
+        }
+      }}
+      onLayout={(event) => onHeight(rowKey, event.nativeEvent.layout.height)}
+      style={{ paddingBottom: ROW_GAP }}
+    >
+      {children}
+    </View>
+  );
+}
+
+/**
+ * A session's transcript. Where it is seen is the client's one model of it (transcript-viewport.ts):
+ * this view draws the rows it names, between the room of the others, tells it the rows' heights as
+ * the page measures them, and puts the page's scroll where it says — in the same frame. `anchor` is
+ * where its tab left it (the end it followed, or the entry at its top): the model takes the view
+ * there, waiting for the entry while it loads; `onAnchor` hears where it is as the operator scrolls.
  */
 export function Transcript({
   agent,
@@ -559,24 +599,24 @@ export function Transcript({
   reveal?: { key: string; seq: number } | undefined;
 }) {
   const theme = useTheme();
-  const list = useRef<FlatList<Row>>(null);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const frame = useRef<ComponentRef<typeof View>>(null);
-  const [following, setFollowingState] = useState(anchor === undefined || anchor === "follow");
-  // what the list's events decide by: the reader's last choice at once, not at the next render (a
-  // content size change right after a PgUp would take the list back to its end)
-  const followingNow = useRef(following);
-  /**
-   * Whether the reader has scrolled since the list last followed its end: only the reader's own
-   * scroll leaves the end; one the layout makes (a resize, rows measured) is taken back to it.
-   */
-  const reader = useRef(false);
-  const setFollowing = (value: boolean): void => {
-    followingNow.current = value;
-    // following again (at the end, Jump to latest, the view put back): the reader's scroll is over
-    reader.current = reader.current && !value;
-    setFollowingState(value);
-  };
-  useEffect(() => onReaderScroll((list.current as unknown as { getScrollableNode?: () => unknown } | null)?.getScrollableNode?.(), () => (reader.current = true)), []);
+  const line = lineHeight(theme.chat);
+  // where the transcript is seen, this view's own (one per tab or subagent: its key), from the tab's
+  // place; the session's model made anew (its agent following it) keeps it
+  const [viewport] = useState(() => {
+    const view = new TranscriptViewport();
+    if (anchor !== undefined && anchor !== "follow") {
+      view.jump({ key: anchor.key, offset: anchor.offset });
+    } else {
+      // the end, followed
+    }
+    return view;
+  });
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
+  const [height, setHeight] = useState(0);
+  /** Where this view last put the page's scroll: a scroll event elsewhere is the reader's. */
+  const placed = useRef(0);
   const known = useRef(new Map<string, Row>());
   const settled = useMemo(() => rowsOf(agent, known.current), [agent, agent.items, agent.tools.size, agent.running]);
   // the message being written, and its calls with their arguments so far
@@ -595,41 +635,85 @@ export function Transcript({
         : settled,
     [settled, agent.streaming, agent.laneStreaming],
   );
-  const top = useRef<string | undefined>(undefined);
-  const restoring = useRef(anchor !== undefined && anchor !== "follow" ? anchor.key : undefined);
-  const onViewable = useRef(({ viewableItems }: { viewableItems: { key: string }[] }) => {
-    top.current = viewableItems[0]?.key;
+  // the model's rows: the room above the first, then the rows, each with its estimate until measured
+  const rowsSet = useRef<{ view: TranscriptViewport; rows: Row[] } | undefined>(undefined);
+  if (rowsSet.current?.view !== viewport || rowsSet.current.rows !== rows) {
+    viewport.setRows([{ key: HEAD_ROW, estimate: ROW_GAP }, ...rows.map((row) => ({ key: row.key, estimate: estimateOf(line) }))]);
+    rowsSet.current = { view: viewport, rows };
+  } else {
+    // the same rows
+  }
+  viewport.resize(height);
+  /** The page's scroll where the model says, at once (in the frame being laid out). */
+  const place = (): void => {
+    const top = viewport.top;
+    if (Math.abs(top - placed.current) >= 1) {
+      placed.current = top;
+      scroll.current?.scrollTo({ y: top, animated: false });
+    } else {
+      // there already (a scroll the reader is making goes on)
+    }
+  };
+  useLayoutEffect(place);
+  useEffect(() => ownScrolling((scroll.current as unknown as { getScrollableNode?: () => unknown } | null)?.getScrollableNode?.()), []);
+  /** Where the reader is now, told to the tab; near the top, the entries above it come first. */
+  const moved = (): void => {
+    onAnchor?.(viewport.anchor);
+    const first = agent.items.find((item) => item.kind !== "local" && item.kind !== "document");
+    if (first?.kind === "gap" && viewport.top < 2 * height) {
+      onLoadOlder();
+    } else {
+      // far from the top, or all of it loaded
+    }
+    redraw();
+  };
+  // a row measured: the model knows its height, and the page's scroll moves with the rows above it
+  const measured = (key: string, rowHeight: number): void => {
+    if (viewport.setHeight(key, rowHeight)) {
+      place();
+      redraw();
+    } else {
+      // the height it had
+    }
+  };
+  // the rows drawn, measured in the frame that lays them out (before it is painted, where the page can):
+  // the rows they push away come into the next pass of the same frame
+  const nodes = useRef(new Map<string, unknown>()).current;
+  useLayoutEffect(() => {
+    // the window's own height first: what is in sight is decided by it
+    const own = layoutHeight((scroll.current as unknown as { getScrollableNode?: () => unknown } | null)?.getScrollableNode?.());
+    if (own !== undefined && own !== height) {
+      setHeight(own);
+    } else {
+      // known (or told by onLayout)
+    }
+    let changed = false;
+    for (const [key, node] of nodes) {
+      const rowHeight = layoutHeight(node);
+      changed = (rowHeight !== undefined && viewport.setHeight(key, rowHeight)) || changed;
+    }
+    if (changed) {
+      place();
+      redraw();
+    } else {
+      // as the model has them
+    }
   });
   // PgUp/PgDn (the chat's transcript.pageUp/pageDown): the window's transcript turns a page;
   // Ctrl+Home/End (transcript.top/bottom): to its beginning (its older entries loaded by the app
   // first), to its end following it again
-  const scrolled = useRef({ offset: 0, height: 0 });
   // registered in the commit that draws the transcript: a PgUp pressed as it appears turns its page
   useLayoutEffect(() => {
     if (primary === true) {
       const page = (move: TranscriptMove): void => {
-        // the reader's own scroll: the list stops going to its end (back at it, its scroll follows again)
-        reader.current = true;
         if (move === "top") {
-          setFollowing(false);
-          list.current?.scrollToOffset({ offset: 0, animated: false });
+          viewport.jump("start");
         } else if (move === "bottom") {
-          setFollowing(true);
-          list.current?.scrollToEnd({ animated: false });
+          viewport.jump("end");
         } else {
-          // where the list is now (a page's scroll node), else as its last scroll event told
-          const node = (list.current as unknown as { getScrollableNode?: () => unknown } | null)?.getScrollableNode?.() as { scrollTop?: unknown; clientHeight?: unknown } | undefined;
-          const offset = typeof node?.scrollTop === "number" ? node.scrollTop : scrolled.current.offset;
-          const height = typeof node?.clientHeight === "number" ? node.clientHeight : scrolled.current.height;
-          const overlap = PAGE_OVERLAP * lineHeight(theme.chat);
-          const step = Math.max(lineHeight(theme.chat), height - overlap);
-          if (move === -1) {
-            setFollowing(false);
-          } else {
-            // a page down: the scroll tells whether it reached the end
-          }
-          list.current?.scrollToOffset({ offset: Math.max(0, offset + move * step), animated: false });
+          viewport.scrollBy(move * Math.max(line, height - PAGE_OVERLAP * line));
         }
+        moved();
       };
       transcriptPager.current = page;
       return () => {
@@ -642,163 +726,117 @@ export function Transcript({
     } else {
       return undefined; // a subagent's transcript beside the main one
     }
-  }, [primary, theme.chat]);
+  });
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>): void => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-    scrolled.current = { offset: contentOffset.y, height: layoutMeasurement.height };
-    const atEnd = contentOffset.y + layoutMeasurement.height >= contentSize.height - 24;
-    if (atEnd) {
-      setFollowing(true);
-    } else if (followingNow.current && !reader.current) {
-      // the layout moved the list short of its end (rows measured, the window resized): back to it
-      list.current?.scrollToEnd({ animated: false });
-      return;
+    const y = contentOffset.y;
+    // the page clamps its scroll to its height while the rows it shows are still measured: not the reader
+    const clamped = y < placed.current && y >= contentSize.height - layoutMeasurement.height - 1;
+    if (Math.abs(y - placed.current) < 1) {
+      // where this view put it
+    } else if (clamped) {
+      // short of where this view put it until the rows are measured: put there again then
+      placed.current = y;
     } else {
-      setFollowing(false);
-    }
-    if (restoring.current === undefined) {
-      onAnchor?.(atEnd || top.current === undefined ? "follow" : { key: top.current, offset: 0 });
-    } else {
-      // the tab's own place is coming back
+      // the reader's own scroll: the model takes it (at the end it follows the end again)
+      placed.current = y;
+      if (y >= contentSize.height - layoutMeasurement.height - 1) {
+        viewport.jump("end"); // the page's end (its height in whole pixels): followed
+      } else {
+        viewport.scrollTo(y);
+      }
+      moved();
     }
   };
-  // the tab's place: its entry at the top once the entry is loaded
+  // the tab's place waits for its entry: the session's other ranges come first
   useEffect(() => {
-    const key = restoring.current;
-    if (key === undefined) {
-      return; // following the end
+    if (viewport.waiting && !agent.complete) {
+      onLoadOlder();
     } else {
-      const index = rows.findIndex((row) => row.key === key);
-      if (index >= 0) {
-        restoring.current = undefined;
-        setTimeout(() => list.current?.scrollToIndex({ index, animated: false, viewPosition: 0 }), 0);
-      } else if (!agent.complete) {
-        onLoadOlder(); // not loaded yet: its source reads on
-      } else {
-        restoring.current = undefined; // the entry is gone
-      }
+      // there, or its entry is gone
     }
-  }, [rows]);
+  }, [viewport, agent.complete]);
   // the search: its marks on the rows drawn, its current match's line in the middle once per change
   const opened = useMemo(() => new Set([...(open ?? []), ...(search?.opened ?? [])]), [open, search?.opened]);
   const colors = { line: theme.colors.customMessageBg, hit: theme.colors.accent };
-  const repaint = (): void => paintSearch(frame.current, search, colors);
+  // the rows drawn change as the view moves: their marks after each frame
   useEffect(() => {
-    const handle = requestAnimationFrame(repaint);
+    const handle = requestAnimationFrame(() => paintSearch(frame.current, search, colors));
     return () => cancelAnimationFrame(handle);
-  }, [rows, search, theme]);
+  });
+  // the current match in the middle, once per change: its row brought into the rows drawn first, then
+  // its first occurrence's line (measured on the page) in the middle
   const centered = useRef<number | undefined>(undefined);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const current = search?.current;
     if (search === undefined || current === undefined || centered.current === search.center) {
-      return; // nothing to show, or shown
+      // nothing to show, or shown
+    } else if (viewport.startOf(current) === undefined) {
+      // not loaded yet: the rows come
     } else {
-      const index = rows.findIndex((row) => ownerOf(row) === current);
-      if (index >= 0) {
-        centered.current = search.center;
-        // not following while the match is brought into sight (the end would take the view back)
-        setFollowing(false);
-        list.current?.scrollToIndex({ index, animated: false, viewPosition: 0.5 });
-        // the row drawn (opened): its first occurrence in the middle; then the view follows if it is at
-        // the end (a list that fits shows its end: no scroll event comes to say so)
-        requestAnimationFrame(() => requestAnimationFrame(() => {
-          const node = (list.current as unknown as { getScrollableNode?: () => unknown } | null)?.getScrollableNode?.();
-          centerMatch(node, frame.current, current, search);
-          repaint();
-          const view = node as { scrollTop?: unknown; clientHeight?: unknown; scrollHeight?: unknown } | undefined;
-          if (typeof view?.scrollTop === "number" && typeof view.clientHeight === "number" && typeof view.scrollHeight === "number") {
-            setFollowing(view.scrollTop + view.clientHeight >= view.scrollHeight - 24);
-          } else {
-            // no DOM list (the app): its scroll events tell
-          }
-        }));
-      } else {
-        // not loaded yet: the rows come
-      }
+      const offset = matchOffset(frame.current, current, search);
+      viewport.jump({ key: current, offset: offset ?? 0, align: "center" });
+      centered.current = offset !== undefined ? search.center : undefined;
+      redraw();
     }
-  }, [search, rows]);
+  });
   // a document the help shows: from its first line
   const revealed = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    if (reveal === undefined || reveal.seq === revealed.current) {
-      return; // nothing to bring into sight
+  useLayoutEffect(() => {
+    if (reveal === undefined || reveal.seq === revealed.current || viewport.startOf(reveal.key) === undefined) {
+      // nothing to bring into sight, shown, or its row comes with the next rows
     } else {
-      const index = rows.findIndex((row) => row.key === reveal.key);
-      if (index >= 0) {
-        revealed.current = reveal.seq;
-        setFollowing(false);
-        reader.current = true;
-        setTimeout(() => list.current?.scrollToIndex({ index, animated: false, viewPosition: 0 }), 0);
-      } else {
-        // its row comes with the next rows
-      }
+      revealed.current = reveal.seq;
+      viewport.jump({ key: reveal.key });
+      redraw();
     }
-  }, [reveal, rows]);
+  });
   // the view put back (a search left with Esc)
   const restored = useRef(restore ?? 0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (restore === undefined || restore === restored.current) {
-      return; // nothing put back
+      // nothing put back
     } else {
       restored.current = restore;
-      if (anchor === undefined || anchor === "follow") {
-        setFollowing(true);
-        list.current?.scrollToEnd({ animated: false });
-      } else {
-        restoring.current = anchor.key;
-        const index = rows.findIndex((row) => row.key === anchor.key);
-        if (index >= 0) {
-          restoring.current = undefined;
-          list.current?.scrollToIndex({ index, animated: false, viewPosition: 0 });
-        } else {
-          // its entry is loading: the restoring effect takes it
-        }
-      }
+      viewport.jump(anchor === undefined || anchor === "follow" ? "end" : { key: anchor.key, offset: anchor.offset });
+      redraw();
     }
   }, [restore]);
+  const range = viewport.range(Math.max(height, 10 * line));
   return (
     <View ref={frame} style={{ flex: 1 }}>
-      <FlatList
-        ref={list}
+      <ScrollView
+        ref={scroll}
         accessibilityLabel="transcript"
-        data={rows}
-        keyExtractor={(row) => row.key}
-        extraData={search}
-        renderItem={({ item: row }) => (
-          <MarkedRow
-            row={row}
-            expanded={expanded || opened.has(ownerOf(row))}
-            current={search?.current === ownerOf(row)}
-            matching={search?.matching.has(ownerOf(row)) === true}
-            onChoose={(key) => onChooseMatch?.(key)}
-            onDownload={onDownload}
-          />
-        )}
-        contentContainerStyle={{ gap: 8, padding: 8 }}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingHorizontal: 8 }}
+        onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
         onScroll={onScroll}
-        onScrollBeginDrag={() => (reader.current = true)}
-        scrollEventThrottle={64}
-        onViewableItemsChanged={onViewable.current}
-        onMomentumScrollEnd={repaint}
-        onScrollToIndexFailed={({ index }) => setTimeout(() => list.current?.scrollToIndex({ index, animated: false, viewPosition: 0 }), 50)}
-        onContentSizeChange={() => {
-          if (followingNow.current) {
-            list.current?.scrollToEnd({ animated: false });
-          } else {
-            // the reader is elsewhere
-          }
-        }}
-        onStartReached={agent.items.find((item) => item.kind !== "local" && item.kind !== "document")?.kind === "gap" ? onLoadOlder : undefined}
-        onStartReachedThreshold={2}
-        maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
-      />
-      {!following ? (
+        scrollEventThrottle={16}
+      >
+        <View style={{ height: range.before }} />
+        {range.from === 0 ? <View style={{ height: ROW_GAP }} /> : null}
+        {rows.slice(Math.max(0, range.from - 1), Math.max(0, range.to - 1)).map((row) => (
+          <Measured key={row.key} rowKey={row.key} onHeight={measured} nodes={nodes}>
+            <MarkedRow
+              row={row}
+              expanded={expanded || opened.has(ownerOf(row))}
+              current={search?.current === ownerOf(row)}
+              matching={search?.matching.has(ownerOf(row)) === true}
+              onChoose={(key) => onChooseMatch?.(key)}
+              onDownload={onDownload}
+            />
+          </Measured>
+        ))}
+        <View style={{ height: range.after }} />
+      </ScrollView>
+      {!viewport.following && !viewport.atEnd ? (
         <View style={{ position: "absolute", right: 12, bottom: 8 }}>
           <Button
             label="Jump to latest"
             onPress={() => {
-              setFollowing(true);
-              list.current?.scrollToEnd({ animated: false });
+              viewport.jump("end");
+              moved();
             }}
           />
         </View>

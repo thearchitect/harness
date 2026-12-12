@@ -436,7 +436,7 @@ function Main({ screen, workbench, onLoadOlder, device }: { screen: Screen; work
         <View style={{ flex: 1 }}>
           <T color="dim" lines={1}>{subagentHeading(main)}</T>
           {main.agent !== undefined ? (
-            <Transcript agent={main.agent} expanded={screen.toolsExpanded} onLoadOlder={() => (main.agent !== undefined ? onLoadOlder(main.agent) : undefined)} onDownload={device.download} />
+            <Transcript key={main.id} agent={main.agent} expanded={screen.toolsExpanded} onLoadOlder={() => (main.agent !== undefined ? onLoadOlder(main.agent) : undefined)} onDownload={device.download} />
           ) : null}
         </View>
       );

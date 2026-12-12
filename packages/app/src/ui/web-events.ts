@@ -10,9 +10,14 @@ export type RowEvents = {
   drag?: { index: number; onDrop: (from: number) => void };
 };
 
-/** The reader's own scrolling of a list's scrollable node: a native list tells it by its drag (onScrollBeginDrag). */
-export function onReaderScroll(_node: unknown, _listener: () => void): () => void {
-  return () => undefined;
+/** A phone tells a view's height by its onLayout, after the frame: nothing to read before it. */
+export function layoutHeight(_node: unknown): number | undefined {
+  return undefined;
+}
+
+/** A native scroll view moves only as it is told: no anchoring of its own to turn off. */
+export function ownScrolling(_node: unknown): void {
+  // nothing to turn off
 }
 
 /** Touch moves through lists itself; hardware keyboards come with the native builds. */

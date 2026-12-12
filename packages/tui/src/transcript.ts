@@ -4,8 +4,10 @@
 // width; the transcript's lines are one array kept in step block by block, so a frame draws only
 // the blocks in sight (and those that changed), whatever the session's length. Blocks not drawn
 // yet stand there with their last known (or an estimated) height until they come into sight or the
-// background draws them (renderAhead). Every agent keeps its blocks: switching tabs draws nothing
-// again.
+// background draws them (renderAhead). Where the transcript is seen is the client's model of it
+// (transcript-viewport.ts): the view draws the blocks it names and tells it their heights; the
+// scroll view shows the place it decides. Every agent keeps its blocks and its place: switching
+// tabs draws nothing again.
 
 import {
   AssistantMessageComponent,
@@ -23,6 +25,8 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Container, Markdown, sliceByColumn, Spacer, Text, type Component, type MarkdownTheme, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { gapText, type AgentModel, type Message, type TranscriptItem } from "#client/model/agent-model.ts";
+import { TranscriptViewport, type ViewportJump } from "#client/model/transcript-viewport.ts";
+import type { ScrollAnchor } from "#client/workbench/view-state.ts";
 import type { Lane } from "#protocol/state.ts";
 import { occurrences } from "#client/workbench/search.ts";
 import type { SearchView } from "#client/workbench/workbench.ts";
@@ -79,8 +83,11 @@ export type TranscriptOptions = {
   openLink: (item: TranscriptItem & { kind: "document" }, href: string) => void;
 };
 
-/** The part of the transcript in sight: its first line and how many. */
-export type Window = { top: number; height: number; followingEnd: boolean };
+/** The scroll view around the transcript: its height, and the place the transcript's model decided. */
+export type TranscriptScroll = { height: () => number; place: (top: number, following: boolean) => void };
+
+/** The row of the message streaming now, after the items' (its lines are the transcript's last). */
+const LIVE_ROW = "#live";
 
 /** One transcript item (or the message streaming now): its components once made, its lines once drawn. */
 type Block = {
@@ -109,17 +116,18 @@ class BlockStore {
   readonly calls = new Map<string, Block>();
   /** The message streaming now and its tool calls, drawn after the items. */
   live: Block | undefined;
-  /** The transcript's lines at `width` (the live block's last), and where each block starts in them. */
+  /** The transcript's lines at `width` (the live block's last); where each block starts in them is the viewport's. */
   lines: string[] = [];
-  starts: number[] = [];
+  /** Whether the lines stand for the blocks as they are (blocks put in above others lay them out again). */
+  laidOut = false;
+  /** Where this agent's transcript is seen: its place, its blocks' heights. */
+  readonly viewport = new TranscriptViewport();
   /** How many lines at the end are the live block's. */
   liveShown = 0;
   width = 0;
   expanded = false;
   /** Draws since this store was shown (counted by tests). */
   drawn = 0;
-  /** The item at the view's top line before blocks were put in or taken out above it: the view stays on it. */
-  keep: { key: string; offset: number } | undefined;
 
   constructor(model: AgentModel) {
     this.model = model;
@@ -134,10 +142,8 @@ export class TranscriptView implements Component {
   private readonly options: TranscriptOptions;
   private readonly stores = new Map<AgentModel, BlockStore>();
   private store: BlockStore | undefined;
-  /** Where the transcript is seen (the scroll view around it); the end when unknown. */
-  private window: () => Window = () => ({ top: 0, height: 0, followingEnd: true });
-  /** Moves the scroll by lines (blocks above the window changed height). */
-  private shift: (lines: number) => void = () => undefined;
+  /** The scroll view around the transcript (none until attached: then nothing is in sight but the end). */
+  private scroll: TranscriptScroll = { height: () => 0, place: () => undefined };
   expanded = false;
   /** Blocks drawn (lines made) since the start: for tests that the work does not grow with a session. */
   blockDraws = 0;
@@ -232,7 +238,7 @@ export class TranscriptView implements Component {
           const original = store.lines[line] ?? "";
           const current = block.key === view.current;
           let marked = paintLine(original, width, view.matcher, colors, current) ?? original;
-          const start = store.starts[index] ?? 0;
+          const start = store.viewport.startAt(index);
           if (!labelled.has(index) && line === Math.max(start, top)) {
             labelled.add(index);
             const shows = (block.lines ?? []).some((candidate) => occurrences(visibleText(candidate), view.matcher).length > 0);
@@ -264,24 +270,29 @@ export class TranscriptView implements Component {
     }
   }
 
-  /** The line of a block where the query first occurs (its first line when none is drawn); undefined when not loaded. */
-  matchLine(key: string): number | undefined {
-    const start = this.lineOf(key);
+  /** The line of a block where the query first occurs, counted in the block, its block drawn (0 when none is); undefined when not loaded. */
+  matchOffset(key: string): number | undefined {
     const store = this.store;
     const view = this.searchView;
-    const block = store?.byKey.get(key);
-    if (start === undefined || block === undefined || view === undefined) {
-      return start;
+    const index = store !== undefined ? store.blocks.findIndex((block) => block.key === key) : -1;
+    const block = store?.blocks[index];
+    if (store === undefined || block === undefined || this.drawnWidth === 0) {
+      return undefined;
     } else {
-      const at = (block.lines ?? []).findIndex((line) => occurrences(visibleText(line), view.matcher).length > 0);
-      return start + Math.max(0, at);
+      if (block.lines === undefined || block.width !== this.drawnWidth) {
+        this.ensureLaidOut(store, this.drawnWidth);
+        this.place(store, index, this.drawnWidth);
+      } else {
+        // drawn
+      }
+      const at = view !== undefined ? (block.lines ?? []).findIndex((line) => occurrences(visibleText(line), view.matcher).length > 0) : 0;
+      return Math.max(0, at);
     }
   }
 
-  /** The scroll view around the transcript: where it is seen, and how to keep that place. */
-  attach(window: () => Window, shift: (lines: number) => void): void {
-    this.window = window;
-    this.shift = shift;
+  /** The scroll view around the transcript: its height, and where to put it. */
+  attach(scroll: TranscriptScroll): void {
+    this.scroll = scroll;
   }
 
   /** The trailing arguments of pi's message components: markdown theme, output pad, transformers. */
@@ -372,13 +383,6 @@ export class TranscriptView implements Component {
       const appended = known.length <= items.length && known.every((item, index) => items[index]?.key === item.key);
       const prepended = !appended && known.length <= items.length && known.every((item, index) => items[items.length - known.length + index]?.key === item.key);
       const offset = appended ? 0 : items.length - known.length;
-      // blocks put in or taken out anywhere but at the end: the view stays on the item at its top
-      const window = this.window();
-      if (!appended && !window.followingEnd && store.keep === undefined) {
-        store.keep = this.itemAt(window.top);
-      } else {
-        // appended (nothing above moves), the end followed, or a place kept already
-      }
       if (appended || prepended) {
         // an item made again (a notice with each page) finds its block by its key, wherever the blocks of the new items go
         known.forEach((item, index) => (items[offset + index] !== item ? this.replaceBlock(store, items[offset + index] as TranscriptItem) : undefined));
@@ -387,7 +391,7 @@ export class TranscriptView implements Component {
       }
       if (appended) {
         // the new blocks go at the end, before the live block's lines; nothing else moves
-        const laidOut = store.width !== 0 && store.starts.length === store.blocks.length;
+        const laidOut = store.width !== 0 && store.laidOut;
         if (laidOut) {
           store.lines.length -= store.liveShown;
           store.liveShown = 0;
@@ -398,7 +402,6 @@ export class TranscriptView implements Component {
           this.addBlock(store, item, store.blocks.length);
           if (laidOut) {
             const block = store.blocks[store.blocks.length - 1];
-            store.starts.push(store.lines.length);
             for (let row = 0; row < (block?.height ?? 0); row += 1) {
               store.lines.push("");
             }
@@ -426,9 +429,10 @@ export class TranscriptView implements Component {
             this.addBlock(store, item, store.blocks.length);
           }
         }
-        store.width = 0; // laid out again at the next draw
+        store.laidOut = false; // laid out again at the next draw
       }
       store.items = [...items];
+      this.syncRows(store);
       this.syncLive(store);
       this.syncTools(store);
       this.tui.requestRender();
@@ -455,10 +459,16 @@ export class TranscriptView implements Component {
     store.byKey.set(item.key, block);
     this.noteCalls(store, block);
     if (!appending) {
-      store.width = 0; // inserted before others: laid out again at the next draw
+      store.laidOut = false; // inserted before others: laid out again at the next draw
     } else {
       // the caller places an appended block
     }
+  }
+
+  /** The viewport's rows: the blocks with their heights (drawn or estimated), then the streaming message's. */
+  private syncRows(store: BlockStore): void {
+    store.viewport.setRows([...store.blocks.map((block) => ({ key: block.key, estimate: block.height })), { key: LIVE_ROW, estimate: 0 }]);
+    store.viewport.setHeight(LIVE_ROW, store.liveShown);
   }
 
   /** The calls of an assistant message's block, so their results find it. */
@@ -809,9 +819,7 @@ export class TranscriptView implements Component {
     this.unpaint(); // the marks are of the lines as they were
     store.liveShown = 0;
     const lines: string[] = [];
-    const starts: number[] = [];
     for (const block of store.blocks) {
-      starts.push(lines.length);
       const shown = block.width === width ? block.lines : undefined;
       if (shown !== undefined) {
         for (const line of shown) {
@@ -825,23 +833,22 @@ export class TranscriptView implements Component {
       }
     }
     store.lines = lines;
-    store.starts = starts;
     store.width = width;
+    store.laidOut = true;
+    this.syncRows(store);
   }
 
-  /** The block at a line of the laid-out lines (binary search over the starts). */
-  private blockAt(store: BlockStore, line: number): number {
-    let low = 0;
-    let high = store.blocks.length - 1;
-    while (low < high) {
-      const middle = Math.ceil((low + high) / 2);
-      if ((store.starts[middle] ?? 0) <= line) {
-        low = middle;
-      } else {
-        high = middle - 1;
-      }
+  private ensureLaidOut(store: BlockStore, width: number): void {
+    if (store.width !== width || !store.laidOut) {
+      this.layout(store, width);
+    } else {
+      // laid out at this width
     }
-    return low;
+  }
+
+  /** The block at a line of the laid-out lines (the streaming message's lines: past the blocks). */
+  private blockAt(store: BlockStore, line: number): number {
+    return store.viewport.indexAt(line);
   }
 
   /** Replaces a block's place in the lines with what it draws now; the blocks after it move. */
@@ -852,19 +859,29 @@ export class TranscriptView implements Component {
     } else {
       this.unpaint(); // lines move: the marks are put back first
       const before = block.lines !== undefined && block.width === width ? block.lines.length : block.height;
-      const start = store.starts[index] ?? 0;
+      const start = store.viewport.startAt(index);
       const fresh = block.lines !== undefined && block.width === width ? block.lines : this.draw(store, block, index, width);
       spliceLines(store.lines, start, before, fresh);
-      const delta = fresh.length - before;
-      if (delta !== 0) {
-        for (let after = index + 1; after < store.starts.length; after += 1) {
-          store.starts[after] = (store.starts[after] ?? 0) + delta;
-        }
-      } else {
-        // the same height: nothing moves
-      }
-      return delta;
+      // the blocks after it move; one above the view moves the view with it (the viewport keeps its row)
+      store.viewport.setHeight(block.key, fresh.length);
+      return fresh.length - before;
     }
+  }
+
+  /** Draws the blocks of the viewport's range not drawn at `width`; false when there were none. */
+  private drawInSight(store: BlockStore, width: number, overscan: number): boolean {
+    const range = store.viewport.range(overscan);
+    let drew = false;
+    for (let index = range.from; index < Math.min(range.to, store.blocks.length); index += 1) {
+      const block = store.blocks[index];
+      if (block !== undefined && (block.lines === undefined || block.width !== width)) {
+        this.place(store, index, width);
+        drew = true;
+      } else {
+        // drawn at this width
+      }
+    }
+    return drew;
   }
 
   render(width: number): string[] {
@@ -875,25 +892,10 @@ export class TranscriptView implements Component {
       this.unpaint();
       store.drawn += 1;
       this.drawnWidth = width;
-      if (store.width !== width || store.starts.length !== store.blocks.length) {
-        this.layout(store, width);
-      } else {
-        // laid out at this width
-      }
-      const keep = store.keep;
-      store.keep = undefined;
-      const kept = keep !== undefined ? store.byKey.get(keep.key) : undefined;
-      if (keep !== undefined && kept !== undefined && !this.window().followingEnd) {
-        // the item that was at the top stays there
-        const line = (store.starts[store.blocks.indexOf(kept)] ?? 0) + keep.offset;
-        if (line !== this.window().top) {
-          this.shift(line - this.window().top);
-        } else {
-          // in place
-        }
-      } else {
-        // nothing kept, or the end followed
-      }
+      this.ensureLaidOut(store, width);
+      const view = store.viewport;
+      const height = Math.max(1, this.scroll.height());
+      view.resize(height);
       // the streaming message after the items: drawn at every frame, at the end of the lines
       store.lines.length -= store.liveShown;
       store.liveShown = 0;
@@ -906,6 +908,7 @@ export class TranscriptView implements Component {
       } else {
         // nothing streams
       }
+      view.setHeight(LIVE_ROW, store.liveShown);
       // a tool running draws itself again as it goes (its Elapsed): its block is drawn anew each frame
       for (const [callId, waiting] of store.tools) {
         if (store.model.tools.get(callId)?.done === false) {
@@ -914,45 +917,13 @@ export class TranscriptView implements Component {
           // not started, or its result is on its way
         }
       }
-      // the blocks in sight (and a screen around) drawn; those above that change height keep the view in place
-      const window = this.window();
-      const height = Math.max(1, window.height);
-      let shift = 0;
-      if (window.followingEnd) {
-        // from the end upward, by the lines as they are drawn: a block drawn at another height than
-        // its estimate moves what is in sight, so the screens at the end are counted after each
-        for (let index = store.blocks.length - 1; index >= 0 && (index === store.blocks.length - 1 || (store.starts[index + 1] ?? 0) > store.lines.length - 2 * height); index -= 1) {
-          const block = store.blocks[index];
-          if (block !== undefined && (block.lines === undefined || block.width !== width)) {
-            this.place(store, index, width);
-          } else {
-            // drawn at this width
-          }
-        }
-      } else {
-        const top = window.top;
-        const from = this.blockAt(store, Math.max(0, top - height));
-        const firstSeen = this.blockAt(store, top);
-        for (let index = from; index < store.blocks.length && (store.starts[index] ?? 0) <= top + 2 * height + shift; index += 1) {
-          const block = store.blocks[index];
-          if (block !== undefined && (block.lines === undefined || block.width !== width)) {
-            const delta = this.place(store, index, width);
-            if (index < firstSeen) {
-              shift += delta;
-            } else {
-              // in sight or below: the view shows it as it is now
-            }
-          } else {
-            // drawn at this width
-          }
-        }
+      // the blocks in sight and a screen around them drawn; as they take their heights the view
+      // stays on its row, so what is in sight is known again after each pass
+      while (this.drawInSight(store, width, height)) {
+        // the next pass: the blocks now in sight
       }
-      if (shift !== 0) {
-        this.shift(shift);
-      } else {
-        // nothing above moved
-      }
-      const top = window.followingEnd ? Math.max(0, store.lines.length - height) : window.top + shift;
+      const top = view.top;
+      this.scroll.place(top, view.following);
       this.paint(store, top, height, width);
       this.paintImage(store, top, height);
       return store.lines;
@@ -973,25 +944,14 @@ export class TranscriptView implements Component {
     const started = Date.now();
     const stores = [...(this.store !== undefined ? [this.store] : []), ...[...this.stores.values()].filter((store) => store !== this.store)];
     for (const store of stores) {
-      if (store.width !== width || store.starts.length !== store.blocks.length) {
-        this.layout(store, width);
-      } else {
-        // laid out at this width
-      }
-      const shown = store === this.store;
-      const window = this.window();
-      const near = shown ? this.blockAt(store, window.followingEnd ? Math.max(0, store.lines.length - window.height) : window.top) : store.blocks.length - 1;
-      // outward from the view: below and above in turn
+      this.ensureLaidOut(store, width);
+      // outward from the view (the view stays on its row as blocks above it take their heights): below and above in turn
+      const near = Math.min(store.blocks.length - 1, store.viewport.indexAt(store.viewport.top));
       for (let distance = 0; distance < store.blocks.length; distance += 1) {
         for (const index of [near + distance, near - distance - 1]) {
           const block = store.blocks[index];
           if (block !== undefined && (block.lines === undefined || block.width !== width)) {
-            const delta = this.place(store, index, width);
-            if (shown && index < near && !window.followingEnd && delta !== 0) {
-              this.shift(delta);
-            } else {
-              // below the view, or another agent's
-            }
+            this.place(store, index, width);
             if (Date.now() - started >= budgetMs) {
               return true;
             } else {
@@ -1018,49 +978,53 @@ export class TranscriptView implements Component {
     return this.store?.lines.length ?? 0;
   }
 
-  /** The item drawn at a line, and the line's offset in it (where a tab's scroll is kept); undefined past the end. */
-  itemAt(line: number): { key: string; offset: number } | undefined {
-    const store = this.store;
-    const width = this.drawnWidth;
-    if (store === undefined || store.blocks.length === 0 || width === 0) {
-      return undefined;
-    } else {
-      if (store.width !== width || store.starts.length !== store.blocks.length) {
-        this.layout(store, width);
-      } else {
-        // laid out
-      }
-      if (line >= store.lines.length) {
-        return undefined;
-      } else {
-        const index = this.blockAt(store, line);
-        const block = store.blocks[index];
-        return block !== undefined ? { key: block.key, offset: line - (store.starts[index] ?? 0) } : undefined;
-      }
-    }
+  // ── where it is seen (the shown agent's viewport) ───────────────────────────
+
+  /** Where the shown transcript is, to be kept with its tab: the end followed, or the item at its top and how far into it. */
+  get anchor(): ScrollAnchor {
+    const anchor = this.store?.viewport.anchor ?? "follow";
+    return anchor !== "follow" && anchor.key === LIVE_ROW ? "follow" : anchor;
   }
 
-  /** The first line of an item, its block drawn (to scroll to it); undefined when not loaded or not drawn yet. */
-  lineOf(key: string): number | undefined {
-    const store = this.store;
-    const block = store?.byKey.get(key);
-    const width = this.drawnWidth;
-    if (store === undefined || block === undefined || width === 0) {
-      return undefined;
-    } else {
-      if (store.width !== width || store.starts.length !== store.blocks.length) {
-        this.layout(store, width);
-      } else {
-        // laid out
-      }
-      const index = store.blocks.indexOf(block);
-      if (block.lines === undefined || block.width !== width) {
-        this.place(store, index, width);
-      } else {
-        // drawn
-      }
-      return store.starts[index];
-    }
+  /** Whether the view follows the end. */
+  get following(): boolean {
+    return this.store?.viewport.following ?? true;
+  }
+
+  /** The line at the view's top. */
+  get top(): number {
+    return this.store?.viewport.top ?? 0;
+  }
+
+  /** Whether a jump waits for its item (not loaded yet). */
+  get waiting(): boolean {
+    return this.store?.viewport.waiting ?? false;
+  }
+
+  /** Takes the view to the end (followed), the start, or an item (at the top, or a line of it in the middle). */
+  jump(target: ViewportJump): void {
+    this.store?.viewport.jump(target);
+    this.tui.requestRender();
+  }
+
+  /** The reader's scroll by lines (the wheel, a page): the rest it could not go is returned. */
+  scrollBy(lines: number): number {
+    const rest = this.store?.viewport.scrollBy(lines) ?? lines;
+    this.tui.requestRender();
+    return rest;
+  }
+
+  /** The place's top line for a height the layout gives the transcript. */
+  topFor(height: number): number {
+    const view = this.store?.viewport;
+    view?.resize(height);
+    return view?.top ?? 0;
+  }
+
+  /** The reader's scroll to a line (the scroll bar). */
+  scrollTo(line: number): void {
+    this.store?.viewport.scrollTo(line);
+    this.tui.requestRender();
   }
 
   // ── the pointer ─────────────────────────────────────────────────────────────
@@ -1070,10 +1034,10 @@ export class TranscriptView implements Component {
     if (store === undefined || event.y < 0 || event.y >= store.lines.length) {
       return undefined;
     } else {
-      // the component under the line, the event in its own lines
+      // the component under the line (the streaming message's past the blocks), the event in its own lines
       const index = this.blockAt(store, event.y);
-      const block = store.blocks[index];
-      let at = store.starts[index] ?? 0;
+      const block = store.blocks[index] ?? store.live;
+      let at = store.viewport.startAt(index);
       for (const component of block?.components ?? []) {
         const height = component.render(event.width).length;
         if (event.y < at + height) {

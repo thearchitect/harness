@@ -73,8 +73,6 @@ import { copyToClipboard, getTheme, mermaidTransformer, openBrowser, piKeybindin
 
 // the strips: narrow, the transcript has the width
 const LEFT_WIDTH = 18;
-/** A tab's scroll comes back within this many frames of its transcript being drawn. */
-const SCROLL_TRIES = 20;
 /** Drawing ahead in the background: slices this long, this far apart (keys and frames come between). */
 const AHEAD_SLICE_MS = 8;
 const AHEAD_PAUSE_MS = 16;
@@ -262,8 +260,6 @@ export class App {
   private shownTab: TabKey | undefined;
   /** The scroll of a tab that came back, applied once its transcript is drawn. */
   private pendingScroll: ScrollAnchor | undefined;
-  /** Scrolls to a place tried again after the next frame (scrollToLine). */
-  private scrollTries = 0;
   /** What the editor zone shows now: the editor, an interaction or a picker (by id). */
   private editorShown = "editor";
   private editorComponent: Component | undefined;
@@ -325,8 +321,9 @@ export class App {
     // a tab's scroll being put back (its entry drawn, older ones loading) is the window's own waiting
     // (a scroll waits for its transcript's agent: until it comes, that is what the window waits on)
     this.idle.waitingOn = () => {
-      const restoring = this.pendingScroll !== undefined && this.screen?.agent !== undefined && this.screen.tab?.agent !== undefined && this.screen.zones.main.kind === "transcript";
-      return [...(restoring || this.scrollTries > 0 ? ["scroll"] : []), ...(this.loadingOlder ? ["older entries"] : [])];
+      const transcript = this.screen?.agent !== undefined && this.screen.tab?.agent !== undefined && this.screen.zones.main.kind === "transcript";
+      const restoring = transcript && (this.pendingScroll !== undefined || (this.transcript.waiting && this.screen?.agent?.complete === false));
+      return [...(restoring ? ["scroll"] : []), ...(this.loadingOlder ? ["older entries"] : [])];
     };
     // the theme as pi applies it (before any component draws): the user's UI theme or pi's setting,
     // the system theme from the terminal's colors (asked at start), light/dark switches followed
@@ -362,11 +359,11 @@ export class App {
       this.tui.requestRender();
       setImmediate(() => (this.screen !== undefined && this.screen.zones.main.kind === "transcript" ? this.loadOlderAtTop(this.screen) : undefined));
     });
-    // the transcript draws what is in sight: the scroll view tells it where that is
-    this.transcript.attach(
-      () => ({ top: this.transcriptScroll.scrollTop, height: this.transcriptScroll.viewportHeight || this.tui.terminal.rows, followingEnd: this.transcriptScroll.isFollowingEnd }),
-      (lines) => this.transcriptScroll.keepPlace(lines),
-    );
+    // the transcript's model decides where it is seen: the scroll view tells its height and shows that place
+    this.transcript.attach({
+      height: () => this.transcriptScroll.viewportHeight || this.tui.terminal.rows,
+      place: (top, following) => this.transcriptScroll.place(top, following),
+    });
     const main = new VStack([
       { component: this.mainHeading, basis: "auto", shrink: 1 },
       { component: this.transcriptScroll, basis: 0, grow: 1, minSize: 3 },
@@ -477,74 +474,35 @@ export class App {
     const shown = this.shownTab;
     if (shown === undefined || this.pendingScroll !== undefined || this.screen?.zones.main.kind !== "transcript") {
       return; // nothing shown, its scroll not applied yet, or not its transcript
-    } else if (this.transcriptScroll.isFollowingEnd) {
-      this.workbench.updateView(shown, { scroll: "follow" });
     } else {
-      const at = this.transcript.itemAt(this.transcriptScroll.scrollTop);
-      this.workbench.updateView(shown, { scroll: at ?? "follow" });
+      this.workbench.updateView(shown, { scroll: this.transcript.anchor });
     }
   }
 
-  /** A tab's scroll back: the end it followed, or its entry at the top (older entries load until it is drawn). */
+  /**
+   * A tab's scroll back: the end it followed, or its entry at the top — the transcript's model takes
+   * the view there, waiting for the entry while it is not loaded (its session's ranges read meanwhile).
+   */
   private restoreScroll(screen: Screen): void {
     const anchor = this.pendingScroll;
     const agent = screen.agent;
     const tab = screen.tab;
     if (anchor === undefined || agent === undefined || tab?.agent === undefined) {
-      return; // nothing to restore, or nothing drawn yet
-    } else if (anchor === "follow") {
-      this.pendingScroll = undefined;
-      this.transcriptScroll.scrollToEnd();
-    } else if (this.transcript.width === 0) {
-      // not drawn yet: its places are known after the first frame
-      this.idle.afterFrame(() => this.refresh());
-      this.tui.requestRender();
+      return; // nothing to restore, or nothing shown yet
     } else {
-      const line = this.transcript.lineOf(anchor.key);
-      if (line !== undefined) {
-        this.pendingScroll = undefined;
-        this.scrollToLine(() => {
-          const start = this.transcript.lineOf(anchor.key);
-          return start !== undefined ? start + anchor.offset : undefined;
-        }, 0);
-      } else if (!agent.complete && !this.loadingOlder) {
+      this.pendingScroll = undefined;
+      this.transcript.jump(anchor === "follow" ? "end" : { key: anchor.key, offset: anchor.offset });
+      if (this.transcript.waiting && !agent.complete && !this.loadingOlder) {
         // not loaded yet: the session's other ranges come, the entry among them
         this.loadingOlder = true;
         void (this.client.sourceOf(agent)?.load() ?? Promise.resolve())
-          .catch(() => (this.pendingScroll = "follow"))
+          .catch((error: unknown) => this.workbench.notify("error", `older entries: ${error instanceof Error ? error.message : String(error)}`))
           .finally(() => {
             this.loadingOlder = false;
             this.refresh();
           });
-      } else if (agent.complete) {
-        this.pendingScroll = undefined; // the entry is gone
       } else {
-        // a load is on its way
-      }
-    }
-  }
-
-  /**
-   * Scrolls the transcript to a place once the scroll view knows the transcript's height: it learns
-   * it when it draws, so a line past the height it knew is tried again after the next frames. The
-   * place is found again at each try: blocks above drawn meanwhile (their estimates replaced) move it.
-   */
-  private scrollToLine(target: () => number | undefined, tries: number): void {
-    const line = target();
-    if (line === undefined) {
-      return; // the place is gone (another tab, its entries reloaded)
-    } else {
-      this.transcriptScroll.scrollTo(line, { disableFollow: true });
-      this.tui.requestRender();
-      if (this.transcriptScroll.scrollTop !== line && tries < SCROLL_TRIES) {
-        // tried again once the frame asked for is drawn (the window waits on it meanwhile)
-        this.scrollTries += 1;
-        this.idle.afterFrame(() => {
-          this.scrollTries -= 1;
-          this.scrollToLine(target, tries + 1);
-        });
-      } else {
-        // there, or the transcript is shorter than the line
+        // there, or its entry is gone (the view stays where it is)
       }
     }
   }
@@ -690,8 +648,7 @@ export class App {
           // a document the help shows: from its first line
           const key = screen.reveal.key;
           this.revealed = screen.reveal.seq;
-          this.transcript.show(screen.agent);
-          this.scrollToLine(() => this.transcript.lineOf(key), 0);
+          this.transcript.jump({ key });
         } else {
           // nothing to bring into sight
         }
@@ -741,6 +698,8 @@ export class App {
 
   private swapMain(component: Component): void {
     this.mainArea.show(component);
+    // the transcript's model decides its place; other components keep the scroll view's own
+    this.transcriptScroll.driver = component === this.transcript ? this.transcript : undefined;
   }
 
   /**
@@ -782,8 +741,7 @@ export class App {
     } else {
       // all of it is here
     }
-    this.transcriptScroll.scrollTo(0, { disableFollow: true });
-    this.tui.requestRender();
+    this.transcript.jump("start");
   }
 
   /** The last Screen.reveal scrolled to. */
@@ -797,7 +755,7 @@ export class App {
     const source = agent !== undefined ? this.client.sourceOf(agent) : undefined;
     if (this.loadingOlder || agent === undefined || tab?.agent === undefined || source === undefined || first?.kind !== "gap") {
       return; // loading, nothing older, or nothing shown
-    } else if (this.transcriptScroll.scrollTop >= 2 * this.transcriptScroll.viewportHeight || (this.transcriptScroll.isFollowingEnd && !this.transcriptFits())) {
+    } else if (this.transcript.top >= 2 * this.transcriptScroll.viewportHeight || (this.transcript.following && !this.transcriptFits())) {
       return; // two screens or more from the top (a transcript shorter than the screen is at its top while it follows the end)
     } else {
       // the entries just above come first; what arrives above keeps the view where it is (TranscriptView)
@@ -825,17 +783,12 @@ export class App {
     } else if (search.current === undefined || search.center === this.centered) {
       // nothing to show, or shown
     } else {
-      const current = search.current;
-      const top = (): number | undefined => {
-        const line = this.transcript.matchLine(current);
-        const height = this.transcriptScroll.viewportHeight || this.tui.terminal.rows;
-        return line !== undefined ? Math.max(0, Math.min(line - Math.floor(height / 2), this.transcript.height - height)) : undefined;
-      };
-      if (top() !== undefined) {
+      const offset = this.transcript.matchOffset(search.current);
+      if (offset !== undefined) {
         this.centered = search.center;
-        this.scrollToLine(top, 0);
+        this.transcript.jump({ key: search.current, offset, align: "center" });
       } else {
-        // its block is not loaded or drawn yet: the next screen tries again
+        // its block is not loaded, or nothing is drawn yet: the next screen tries again
       }
     }
   }
@@ -1144,6 +1097,11 @@ export class App {
       this.editor.addToHistory(text);
       this.editor.setText("");
       const { mode, text: message } = modeOfText(text, this.screen?.agent?.state.variant ?? "advanced");
+      if (this.screen?.zones.main.kind === "transcript") {
+        this.transcript.jump("end"); // the message sent and its answer in sight
+      } else {
+        // a task or a subagent shown: it stays
+      }
       await this.workbench.prompt(message, mode);
     }
   }

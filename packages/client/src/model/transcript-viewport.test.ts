@@ -1,0 +1,109 @@
+// The transcript's one model of scrolling (transcript-viewport.ts), without an interface: rows that
+// change height or arrive above the view do not move what is in sight; the end is followed until the
+// reader scrolls away and again once back at it; jumps to the start, a row, the middle, a row not
+// loaded yet; the part to draw and the room around it.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { TranscriptViewport, type ViewportRow } from "./transcript-viewport.ts";
+
+const rows = (count: number, estimate = 10, prefix = "r"): ViewportRow[] => Array.from({ length: count }, (_, index) => ({ key: `${prefix}${index}`, estimate }));
+
+function viewport(count: number, height = 50): TranscriptViewport {
+  const view = new TranscriptViewport();
+  view.resize(height);
+  view.setRows(rows(count));
+  return view;
+}
+
+test("the end followed: new rows and taller rows keep it in sight; the reader's scroll up leaves it, back at the end follows again", () => {
+  const view = viewport(100);
+  assert.equal(view.top, 950);
+  assert.ok(view.following);
+
+  view.setRows(rows(101));
+  assert.equal(view.top, 960, "a new row: still at the end");
+  view.setHeight("r100", 30);
+  assert.equal(view.top, 980, "the last row drawn taller: still at the end");
+
+  assert.equal(view.scrollBy(-100), 0);
+  assert.equal(view.top, 880);
+  assert.ok(!view.following);
+  view.setRows(rows(110));
+  assert.equal(view.top, 880, "rows below do not move a view that left the end");
+  assert.deepEqual(view.anchor, { key: "r88", offset: 0 });
+
+  assert.equal(view.scrollBy(10_000), 10_000 - (view.total - 50 - 880));
+  assert.ok(view.following, "at the end again: followed");
+});
+
+test("rows above the view that change height, or arrive, keep the row at its top where it is", () => {
+  const view = viewport(100);
+  view.scrollTo(500);
+  assert.deepEqual(view.anchor, { key: "r50", offset: 0 });
+
+  view.setHeight("r10", 40);
+  assert.equal(view.top, 530, "a row above drawn taller: the view moves with it");
+  assert.deepEqual(view.anchor, { key: "r50", offset: 0 });
+  view.setHeight("r60", 40);
+  assert.equal(view.top, 530, "a row below: nothing moves");
+
+  view.setRows([...rows(20, 10, "older"), ...rows(100)]);
+  assert.equal(view.top, 730, "a range of older rows above: the view stays on its row");
+  assert.equal(view.startOf("r10"), 300, "a row measured keeps its height among other rows");
+});
+
+test("jumps: the start, a row at the top, a row in the middle; one not loaded yet waits for its rows", () => {
+  const view = viewport(100);
+  view.jump("start");
+  assert.equal(view.top, 0);
+  assert.ok(!view.following);
+
+  view.jump({ key: "r40", offset: 3 });
+  assert.equal(view.top, 403);
+  view.jump({ key: "r40", offset: 3, align: "center" });
+  assert.equal(view.top, 403 - 25, "its line in the middle");
+  view.jump({ key: "r99", align: "center" });
+  assert.equal(view.top, 950, "past the end: the view stops at the edge");
+
+  view.jump({ key: "early", offset: 0 });
+  assert.ok(view.waiting);
+  assert.equal(view.top, 950, "the view stays meanwhile");
+  view.setRows([{ key: "early", estimate: 10 }, ...rows(100)]);
+  assert.ok(!view.waiting);
+  assert.equal(view.top, 0, "its row came: the view is there");
+
+  view.jump({ key: "later" });
+  view.scrollBy(10);
+  assert.ok(!view.waiting, "the reader's own scroll wins over a jump waiting");
+  view.jump("end");
+  assert.ok(view.following);
+});
+
+test("the part to draw: the rows in sight and the overscan around them, the room of the others above and below", () => {
+  const view = viewport(100);
+  view.scrollTo(500);
+  assert.deepEqual(view.range(50), { from: 45, to: 60, before: 450, after: 400 });
+  view.jump("end");
+  assert.deepEqual(view.range(50), { from: 90, to: 100, before: 900, after: 0 });
+  assert.deepEqual(new TranscriptViewport().range(50), { from: 0, to: 0, before: 0, after: 0 });
+});
+
+test("rows without height (drawn with another) and a transcript shorter than the view", () => {
+  const view = new TranscriptViewport();
+  view.resize(50);
+  view.setRows([{ key: "a", estimate: 4 }, { key: "result", estimate: 0 }, { key: "b", estimate: 4 }]);
+  assert.equal(view.top, 0);
+  assert.ok(view.atEnd);
+  assert.deepEqual(view.rowAt(4), { key: "b", offset: 0 }, "a row of no height is never at a position");
+  view.scrollBy(-5);
+  assert.ok(view.following, "all of it in sight: the end is followed");
+});
+
+test("the row at the top gone (another branch): the view stays on the row now where it was", () => {
+  const view = viewport(100);
+  view.scrollTo(500);
+  view.setRows(rows(100, 10, "other"));
+  assert.equal(view.top, 500);
+  assert.deepEqual(view.anchor, { key: "other50", offset: 0 });
+});

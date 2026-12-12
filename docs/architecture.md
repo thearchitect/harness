@@ -127,7 +127,7 @@ testkit ──► all (tests only)
 |---|---|
 | `protocol` | Types and schemas of HAP and the hub protocol, framing, versions, errors, model references; the formats of every document and session entry harness keeps (`documents/`). Isomorphic. |
 | `store` | Every file harness keeps: atomic durable writes, locks, documents with their last good copy, migration and corruption handling, pi's settings storage, session files kept before pi migrates them, the home's layout. ([data](extending/data.md)) |
-| `client` | `HubConnection`, `ClientModel` (hubs, agents, summaries, full transcripts of followed agents), `Workbench` (the screen every UI draws: tabs, items, zones, actions), the keymap. Isomorphic. |
+| `client` | `HubConnection`, `ClientModel` (hubs, agents, summaries, full transcripts of followed agents), `TranscriptSource` (a session's entries read by ranges, nearest to where its window looks first), `TranscriptViewport` (where a transcript is seen: its place, the rows' heights, the part to draw, the jumps, the end followed — the TUI in lines, the web and the app in pixels, each only telling it what it measured and drawing what it names), `Workbench` (the screen every UI draws: tabs, items, zones, actions), the keymap. Isomorphic. |
 | `extension` | harness inside pi: modes and the gate, the prompt, interactions through the host, HarnessState, the session's tasks (commands, subagents) and journal, tools, model references, presentation (renderers and TUI dialogs). Knows nothing of hubs. |
 | `agent` | The pi runtime of a session, the HAP server, the extension UI context, the component bridge. |
 | `hub` | The hub: agents, sessions, locks, endpoints, paired devices, settings, terminals, the event log. |

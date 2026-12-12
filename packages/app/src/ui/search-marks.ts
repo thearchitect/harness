@@ -7,7 +7,7 @@ export function paintSearch(_root: unknown, _search: SearchView | undefined, _co
   // no page to mark
 }
 
-/** The list scrolls to the row itself (scrollToIndex, viewPosition 0.5): nothing finer here. */
-export function centerMatch(_scroller: unknown, _root: unknown, _key: string, _search: SearchView): boolean {
-  return true;
+/** The row's own top in the middle: nothing finer here. */
+export function matchOffset(_root: unknown, _key: string, _search: SearchView): number | undefined {
+  return 0;
 }

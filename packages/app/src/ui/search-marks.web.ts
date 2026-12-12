@@ -83,16 +83,17 @@ export function paintSearch(root: unknown, search: SearchView | undefined, color
 }
 
 /**
- * Moves the scroll of `scroller` so the first occurrence in the row `key` (the row itself when none
- * is drawn) is in its middle; the browser stops at the ends. False when the row is not drawn yet.
+ * How far into the row `key` the middle of its first occurrence is (the row's own middle when none is
+ * drawn), in pixels: the transcript's model puts that line in the middle. Undefined when the row is
+ * not drawn yet.
  */
-export function centerMatch(scroller: unknown, root: unknown, key: string, search: SearchView): boolean {
-  if (!(scroller instanceof HTMLElement) || !(root instanceof Element)) {
-    return false;
+export function matchOffset(root: unknown, key: string, search: SearchView): number | undefined {
+  if (!(root instanceof Element)) {
+    return undefined;
   } else {
     const rows = [...root.querySelectorAll(`[data-search-key="${CSS.escape(key)}"]`)];
     if (rows.length === 0) {
-      return false;
+      return undefined;
     } else {
       let rect: DOMRect | undefined;
       for (const row of rows) {
@@ -108,10 +109,9 @@ export function centerMatch(scroller: unknown, root: unknown, key: string, searc
           }
         }
       }
-      const target = rect ?? (rows[0] as Element).getBoundingClientRect();
-      const frame = scroller.getBoundingClientRect();
-      scroller.scrollTop += target.top + target.height / 2 - (frame.top + frame.height / 2);
-      return true;
+      const row = (rows[0] as Element).getBoundingClientRect();
+      const target = rect ?? row;
+      return Math.round(target.top + target.height / 2 - row.top);
     }
   }
 }

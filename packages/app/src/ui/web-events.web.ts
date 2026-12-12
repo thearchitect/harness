@@ -15,24 +15,23 @@ export type RowEvents = {
 const DRAG_TYPE = "application/x-harness-row";
 
 /**
- * The reader's own scrolling of a list's scrollable node — the wheel, a touch, the scrollbar taken by
- * the pointer, a scrolling key — as opposed to a scroll the page's layout makes (a resize, rows
- * measured).
+ * A node's height as laid out now, read in the frame being laid out (a phone's comes by onLayout):
+ * fractional, as the page lays it out (rounded heights would add up to another length than the page's).
  */
-export function onReaderScroll(node: unknown, listener: () => void): () => void {
+export function layoutHeight(node: unknown): number | undefined {
+  return node instanceof HTMLElement ? node.getBoundingClientRect().height : undefined;
+}
+
+/**
+ * A scrollable node whose place its own model decides (the transcript's): the browser's scroll
+ * anchoring, which moves the place itself when content above changes height, is off.
+ */
+export function ownScrolling(node: unknown): void {
   const element = node as HTMLElement | null | undefined;
-  if (element === null || element === undefined || typeof element.addEventListener !== "function") {
-    return () => undefined;
+  if (element !== null && element !== undefined && element.style !== undefined) {
+    element.style.overflowAnchor = "none";
   } else {
-    const events = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
-    for (const event of events) {
-      element.addEventListener(event, listener, { passive: true });
-    }
-    return () => {
-      for (const event of events) {
-        element.removeEventListener(event, listener);
-      }
-    };
+    // not a page's node
   }
 }
 
