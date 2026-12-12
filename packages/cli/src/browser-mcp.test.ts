@@ -15,7 +15,7 @@ import { McpClient, StdioTransport, type CallToolResult } from "@earendil-works/
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { after, before, describe, test } from "node:test";
+import { after, afterEach, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { HubConnection } from "#client/connection.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
@@ -96,6 +96,16 @@ describe("the server and the browser host", () => {
     hub = await stand.connect("unix");
     client = await serverFor("test/a1");
     other = await serverFor("test/a2");
+  });
+
+  // a test that failed shows what the browser host did meanwhile (its log in the hub's)
+  afterEach((context) => {
+    if (context.passed) {
+      // nothing to tell
+    } else {
+      const records = readLogs(stand.layout.log, { sources: ["browser"] }).slice(-60);
+      context.diagnostic(`the browser host's last records:\n${records.map((record) => JSON.stringify(record)).join("\n")}`);
+    }
   });
 
   after(async () => {
@@ -241,22 +251,22 @@ describe("the server and the browser host", () => {
     });
 
     test("Memory Saver discards an operator's tab while a model works in its own: the tab does not answer until it loads again", async () => {
-      // an operator's tab behind another one (a tab in sight is not discarded)
-      const operator = idOf(await tabLine(client, "operator"));
-      const opened = await client.callTool("run", { tab: operator, script: 'await page.evaluate(() => window.open("data:text/html,<title>behind</title>", "_blank")); return "opened";' });
-      assert.equal(text(opened), "opened", text(opened));
+      // the operator's tab behind another one (a tab in sight is not discarded): the model's own, brought to the front
+      const shownOwn = await client.callTool("show", {});
+      assert.equal(shownOwn.isError, undefined, text(shownOwn));
 
       // another model's own tab: chrome://discards (the profile's start lets it open); the operator's tabs are not attached
       const discarded = await other.callTool("run", {
         url: "chrome://discards",
         // the page clicks "Urgent Discard" on a hidden tab of the operator as soon as its table lists one
         script: [
-          "const title = await page.evaluate(() => new Promise((resolve) => { const tick = () => { const found = (() => { const all = []; const walk = (node) => { for (const element of node.querySelectorAll('*')) { all.push(element); if (element.shadowRoot) walk(element.shadowRoot); } }; walk(document); return all.filter((element) => element.tagName === 'TR').find((candidate) => / hidden /.test(candidate.innerText.replace(/\\s+/g, ' ')) && /(operator|behind)/.test(candidate.innerText)); })(); if (found === undefined) { requestAnimationFrame(tick); } else { const title = /behind/.test(found.innerText) ? 'behind' : 'operator'; [...found.querySelectorAll('*')].find((element) => /urgent discard/i.test(element.textContent) && element.children.length === 0).click(); resolve(title); } }; tick(); }));",
+          // (its table, when 600 frames show none: what it lists instead)
+          "const title = await page.evaluate(() => new Promise((resolve) => { let frames = 0; const rows = () => { const all = []; const walk = (node) => { for (const element of node.querySelectorAll('*')) { all.push(element); if (element.shadowRoot) walk(element.shadowRoot); } }; walk(document); return all.filter((element) => element.tagName === 'TR'); }; const tick = () => { frames += 1; const found = rows().find((candidate) => / hidden /.test(candidate.innerText.replace(/\\s+/g, ' ')) && /operator/.test(candidate.innerText)); if (found !== undefined) { const title = 'operator'; [...found.querySelectorAll('*')].find((element) => /urgent discard/i.test(element.textContent) && element.children.length === 0).click(); resolve(title); } else if (frames > 600) { resolve('none hidden: ' + rows().map((row) => row.innerText.replace(/\\s+/g, ' ')).join(' | ')); } else { requestAnimationFrame(tick); } }; tick(); }));",
           "return title;",
         ].join("\n"),
       });
       const title = text(discarded);
-      assert.match(title, /^(operator|behind)$/, title);
+      assert.equal(title, "operator", title);
 
       // the discarded tab is a new target: listed anew, it does not answer; show loads it again
       const line = await tabLine(client, title);
@@ -269,7 +279,7 @@ describe("the server and the browser host", () => {
     });
 
     test("a dialog of an operator's tab, open while no model is attached, stands in no model's way; one of its own tab is dismissed and told", async () => {
-      const behind = idOf((await tabLine(client, "behind")) ?? (await tabLine(client, "operator")));
+      const behind = idOf(await tabLine(client, "operator"));
       // the alert comes in the page's next task (a message to itself): after the evaluate answered
       const later = (message: string): string => `await page.evaluate(() => { const channel = new MessageChannel(); channel.port1.onmessage = () => alert(${JSON.stringify(message)}); channel.port2.postMessage(0); }); return "set";`;
       await client.callTool("run", { tab: behind, script: later("the operator's") });

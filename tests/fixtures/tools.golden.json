@@ -1,7 +1,7 @@
 [
   {
     "name": "ask_secret",
-    "description": "Ask the operator for a secret (token, password, API key) in a masked dialog. The value never reaches you: it is kept in memory for this session only (lost when the agent exits), every bash command of the session gets it as the environment variable `name`, and tool results show it as ****************. Works in PLAN and BUILD: nothing is written to disk. Call it only on the operator's explicit command.\n\nCodemode: `tools.ask_secret(args)` resolves to a string.",
+    "description": "Ask the operator for a secret (token, password, API key) in a masked dialog. The value never reaches you: it is kept in memory for this session only (lost when the agent exits), every bash command of the session gets it as the environment variable `name`, and tool results show it as ****************. Works in PLAN and BUILD: nothing is written to disk. Call it only on the operator's explicit command.",
     "parameters": {
       "type": "object",
       "required": [
@@ -173,7 +173,7 @@
   },
   {
     "name": "codemode",
-    "description": "Run JavaScript that calls other tools. The input is raw JavaScript (not JSON, no code fence), run as an async function body in a QuickJS sandbox: top-level `await` and `return` work. No Node, file system, network, or timers.\n- `await tools.<name>({ ...args })` resolves to a string, or an object if the tool's declaration says so, and rejects with an Error on failure. A tool whose declaration returns an object resolves on failure too when it returned that object; check its fields. Calls still running when the script ends are cancelled.\n- Optional first line: `// @options: {\"max_output_tokens\": 10000, \"timeout_ms\": 60000}`\n\nGlobals:\n- `text(value)`, `image(dataUrlOrImageBlock)`, `console.log(...)`, and top-level `return` add output; `exit()` ends the script. With several text items, each starts with a `==> text N/M <==` line, and `console` lines follow the other output in one `<console_output>` block. `image()` also saves the image to a temp file and the result names its path.\n- `store(key, value)` and `load(key)` keep JSON values across codemode calls.\n- `ALL_TOOLS`, `await searchTools(query, { limit?, namespace? })`, `await describeTool(name)`, `await describeNamespace(name)`: find unlisted tools, such as MCP tools.\n- `models`: classifiers and image generation. Read /nix/store/<hash>-harness-npm-tools/node_modules/@earendil-works/pi-coding-agent/docs/codemode.md first.",
+    "description": "Run JavaScript in a sandbox: the input is the raw body of an async function (not JSON, no code fence). Tools are `await tools.<name>(args)`: the tools you are offered, and the tools and namespaces in the `codemode` section. Calls resolve to JSON values, or text for tools without an output type, and reject on failure, unless a tool with an output type resolves with a value reporting it (check its fields). Only what you `return` or `text()` comes back, so filter, join and count inside the script.\nBefore first use, `return await api(...)` shows APIs: a namespace (signatures, or its tool names when it is large), tools by name (with their whole documentation), or `{ query: \"what you want to do\", namespace? }` to search. Ask for everything you need in one call; \"…\" marks text cut short.\nAlso: `console.log()`, `image(dataUrlOrImageBlock)`, `exit()`, `store(key, value)`/`load(key)` across calls, an optional first line `// @options: {\"max_output_tokens\": 10000, \"timeout_ms\": 60000}`.\n`models`: classifiers and image generation, described in the same file. When a script does not work as described: /nix/store/<hash>-harness-npm-tools/node_modules/@earendil-works/pi-coding-agent/docs/codemode.md.",
     "parameters": {
       "type": "object",
       "required": [
@@ -189,7 +189,7 @@
   },
   {
     "name": "ctx_expand",
-    "description": "Recover original content that is no longer on your desk. It takes two kinds of number, and they are never interchangeable:\n- `tag=N`: the number from a §N§ tag or a `[dropped §N§]` placeholder. Returns that one item whole: a text, or a tool call with its full input and output.\n- `message=N`, `start`/`end`: message ordinals, the positions shown in `<session-history>` headings (`## start-end`) and in `ctx_search` hits. An ordinal counts whole messages; a tag counts each text and tool result separately, so the same number points at different things.\n\nEarlier turns are summarized in <session-history> under `## start-end · date · title` headings; each heading stands for the raw messages in that ordinal range. When the summary isn't enough — exact wording, a value, an error message, the reasoning behind a decision — expand the range: ctx_expand(start=120, end=245). Also works around a ctx_search message hit: start=N-10, end=N+5. Ranges after the last compartment are your live tail — already visible, not expandable.\n\nReturns the raw transcript as [N] U:/A: lines, capped at ~15K tokens; an oversized range returns the head and says where to continue.\n\nFiner recovery:\n- verbose=true lists each message separately with its ordinal and a per-part preview (tool calls with output sizes) so you can pick one.\n- message=N returns that one message in full — every text part and every tool call's complete input and output — from stored history. This is the way back to a tool output you released with ctx_reduce; if the message was deleted from history it says so.\n\nCodemode: `tools.ctx_expand(args)` resolves to a string.",
+    "description": "Recover original content that is no longer on your desk. It takes two kinds of number, and they are never interchangeable:\n- `tag=N`: the number from a §N§ tag or a `[dropped §N§]` placeholder. Returns that one item whole: a text, or a tool call with its full input and output.\n- `message=N`, `start`/`end`: message ordinals, the positions shown in `<session-history>` headings (`## start-end`) and in `ctx_search` hits. An ordinal counts whole messages; a tag counts each text and tool result separately, so the same number points at different things.\n\nEarlier turns are summarized in <session-history> under `## start-end · date · title` headings; each heading stands for the raw messages in that ordinal range. When the summary isn't enough — exact wording, a value, an error message, the reasoning behind a decision — expand the range: ctx_expand(start=120, end=245). Also works around a ctx_search message hit: start=N-10, end=N+5. Ranges after the last compartment are your live tail — already visible, not expandable.\n\nReturns the raw transcript as [N] U:/A: lines, capped at ~15K tokens; an oversized range returns the head and says where to continue.\n\nFiner recovery:\n- verbose=true lists each message separately with its ordinal and a per-part preview (tool calls with output sizes) so you can pick one.\n- message=N returns that one message in full — every text part and every tool call's complete input and output — from stored history. This is the way back to a tool output you released with ctx_reduce; if the message was deleted from history it says so.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -226,7 +226,7 @@
   },
   {
     "name": "ctx_note",
-    "description": "Session notes are pending intentions: work you intend to return to, with its findings attached.\n\nUse notes for:\n- A finding to revisit when you return to the intended work\n- A decision with its reasoning, when follow-up work remains\n- A backlog item with evidence already found\n- Something the user explicitly asks you to note\n\nDon't use notes for: the next few steps; a plan you are actively executing; restart/fold insurance; or a record of how things stand (world-state, a design at a point in time) with nothing you intend to do about it — that goes stale silently; a fact worth keeping is memory, the rest is nothing. Use todos for active work. If the detail already lives in a file, record the path and what to inspect — don't copy the file into a note. Durable project facts belong in ctx_memory, not notes.\n\nFirst line is the title (under 80 chars), followed by detail. Operations:\n- write: save a new note (content required)\n- read: one row per note — `#id · age · title` — newest first; rows untouched 30+ days are marked stale. Pass note_ids to read full bodies; limit/offset page; filter selects other statuses.\n- update: change one note (note_ids=[N])\n- dismiss: retire 1–50 notes (note_ids). Dismiss a note when its work lands or is abandoned; a queue you never dismiss from stops being read.\n\nCodemode: `tools.ctx_note(args)` resolves to a string.",
+    "description": "Session notes are pending intentions: work you intend to return to, with its findings attached.\n\nUse notes for:\n- A finding to revisit when you return to the intended work\n- A decision with its reasoning, when follow-up work remains\n- A backlog item with evidence already found\n- Something the user explicitly asks you to note\n\nDon't use notes for: the next few steps; a plan you are actively executing; restart/fold insurance; or a record of how things stand (world-state, a design at a point in time) with nothing you intend to do about it — that goes stale silently; a fact worth keeping is memory, the rest is nothing. Use todos for active work. If the detail already lives in a file, record the path and what to inspect — don't copy the file into a note. Durable project facts belong in ctx_memory, not notes.\n\nFirst line is the title (under 80 chars), followed by detail. Operations:\n- write: save a new note (content required)\n- read: one row per note — `#id · age · title` — newest first; rows untouched 30+ days are marked stale. Pass note_ids to read full bodies; limit/offset page; filter selects other statuses.\n- update: change one note (note_ids=[N])\n- dismiss: retire 1–50 notes (note_ids). Dismiss a note when its work lands or is abandoned; a queue you never dismiss from stops being read.",
     "parameters": {
       "type": "object",
       "required": [
@@ -309,7 +309,7 @@
   },
   {
     "name": "ctx_reduce",
-    "description": "Stamp an item on your desk as no longer needed for the work ahead. Not a delete: stamping QUEUES it, the item stays fully readable until Magic Context clears stamped items in one sweep, and the newest tags are protected so stamping recent output is harmless. A cleared item goes to the archive — a recent one leaves a `[dropped §N§]` placeholder, an older one leaves nothing — and `ctx_expand(tag=N)` is the way back. So the question before stamping is not \"have I finished reading this?\" but \"does this need to stay on my desk for what comes next?\" — a file you read and will keep editing stays; the grep that found it goes.\n\nStamp: file reads, search results and tool outputs the work ahead no longer needs; build/test output after you acted on it; repeated or redundant dumps; data written to disk; status/log output that only confirmed what you expected; a large block pasted inside a user message once you have used it.\nKeep: user messages (never stamp one for its directive), your own conversation text, unresolved errors, raw evidence you haven't extracted yet, and outputs whose exact wording may still matter.\n\nLook at each tag before stamping it; never blanket-stamp a range like \"1-50\". Many small targeted stamps beat one sweep. `drop` accepts \"3-5\", \"1,2,9\", \"1-5,8,12-15\".\n\nCodemode: `tools.ctx_reduce(args)` resolves to a string.",
+    "description": "Stamp an item on your desk as no longer needed for the work ahead. Not a delete: stamping QUEUES it, the item stays fully readable until Magic Context clears stamped items in one sweep, and the newest tags are protected so stamping recent output is harmless. A cleared item goes to the archive — a recent one leaves a `[dropped §N§]` placeholder, an older one leaves nothing — and `ctx_expand(tag=N)` is the way back. So the question before stamping is not \"have I finished reading this?\" but \"does this need to stay on my desk for what comes next?\" — a file you read and will keep editing stays; the grep that found it goes.\n\nStamp: file reads, search results and tool outputs the work ahead no longer needs; build/test output after you acted on it; repeated or redundant dumps; data written to disk; status/log output that only confirmed what you expected; a large block pasted inside a user message once you have used it.\nKeep: user messages (never stamp one for its directive), your own conversation text, unresolved errors, raw evidence you haven't extracted yet, and outputs whose exact wording may still matter.\n\nLook at each tag before stamping it; never blanket-stamp a range like \"1-50\". Name every tag you mean in one call; a small item is not worth a call of its own. `drop` accepts \"3-5\", \"1,2,9\", \"1-5,8,12-15\".",
     "parameters": {
       "type": "object",
       "properties": {
@@ -323,7 +323,7 @@
   },
   {
     "name": "ctx_search",
-    "description": "Search the archive — everything that ever happened in this project, not just what is on your desk.\n\nRetrieval matches meaning and exact words and fuses them, so phrase `query` as a natural-language question that still carries the exact terms you expect in the answer (paths, symbols, config keys, error strings); a bare keyword stack finds less.\n- \"where is the opencode source code path?\"  (a location you once knew)\n- \"why did we choose SQLite over postgres?\"  (a decision and its reasons)\n- \"how does the dreamer lease work?\"  (a mechanism discussed or implemented earlier)\n- Not: \"upload client retry backoff config\"\n\nResults only contain what you CANNOT currently see — memories already in <project-memory> and the live tail are filtered out. A query that is just memory ids (`#7234`, `12, 34`) resolves them directly.\n\nSources (omit for all):\n- memory — rules, constraints, conventions; \"what's our convention for X\"\n- message — the raw conversation behind compacted history; \"did we discuss this\"; hits carry ordinals for ctx_expand(start=N-10, end=N+5)\n- git_commit — commit history; \"when did this change\" (pair with message for regression hunts)\n- primer — reusable project Q&A the dreamer distils from recurring questions; \"have we answered this before\"\n- note — parked follow-ups with their recorded text; \"did we leave a follow-up\"\nUse from/to to restrict every source to an inclusive UTC date range.\n\nCodemode: `tools.ctx_search(args)` resolves to a string.",
+    "description": "Search the archive — everything that ever happened in this project, not just what is on your desk.\n\nRetrieval matches meaning and exact words and fuses them, so phrase `query` as a natural-language question that still carries the exact terms you expect in the answer (paths, symbols, config keys, error strings); a bare keyword stack finds less.\n- \"where is the opencode source code path?\"  (a location you once knew)\n- \"why did we choose SQLite over postgres?\"  (a decision and its reasons)\n- \"how does the dreamer lease work?\"  (a mechanism discussed or implemented earlier)\n- Not: \"upload client retry backoff config\"\n\nResults only contain what you CANNOT currently see — memories already in <project-memory> and the live tail are filtered out. A query that is just memory ids (`#7234`, `12, 34`) resolves them directly.\n\nSources (omit for all):\n- memory — rules, constraints, conventions; \"what's our convention for X\"\n- message — the raw conversation behind compacted history; \"did we discuss this\"; hits carry ordinals for ctx_expand(start=N-10, end=N+5)\n- git_commit — commit history; \"when did this change\" (pair with message for regression hunts)\n- primer — reusable project Q&A the dreamer distils from recurring questions; \"have we answered this before\"\n- note — parked follow-ups with their recorded text; \"did we leave a follow-up\"\nUse from/to to restrict every source to an inclusive UTC date range.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -377,7 +377,7 @@
   },
   {
     "name": "display_file",
-    "description": "Show a text file or an image (PNG, JPEG, GIF, WebP) to the operator in the chat. You get only a one-line confirmation, never the content. Text: lines offset..offset+limit-1 (1-based; default the whole file), at most 2000 lines or 256 KB per call; Markdown is rendered, code highlighted.\n\nCodemode: `tools.display_file(args)` resolves to a string.",
+    "description": "Show a text file or an image (PNG, JPEG, GIF, WebP) to the operator in the chat. You get only a one-line confirmation, never the content. Text: lines offset..offset+limit-1 (1-based; default the whole file), at most 2000 lines or 256 KB per call; Markdown is rendered, code highlighted.",
     "parameters": {
       "type": "object",
       "required": [
@@ -401,7 +401,7 @@
   },
   {
     "name": "edit",
-    "description": "Edit a single file using exact text replacement. Every edits[].oldText must match a unique, non-overlapping region of the original file. If two changes affect the same block or nearby lines, merge them into one edit instead of emitting overlapping edits. Do not include large unchanged regions just to connect distant changes.\n\nCodemode: `tools.edit(args)` resolves to a string.",
+    "description": "Edit a single file using exact text replacement. Every edits[].oldText must match a unique, non-overlapping region of the original file. If two changes affect the same block or nearby lines, merge them into one edit instead of emitting overlapping edits. Do not include large unchanged regions just to connect distant changes.",
     "parameters": {
       "type": "object",
       "required": [
@@ -1035,7 +1035,7 @@
   },
   {
     "name": "ollama_web_fetch",
-    "description": "Fetch and extract text content from a web page URL using Ollama Cloud's web fetch API. Returns the page title, a 3000-char slice of the content, and links. Pages are cached for 24h. Pass offset=N to continue reading from char N (the output tells you the next offset), or full=true to get all remaining content from offset in one call. A failed URL is cached for 15 min — retrying it within the failure TTL (15 min) costs 0 API calls and fails the same way; pass refresh=true to force a live retry. Requires an Ollama Cloud API key.\n\nCodemode: `tools.ollama_web_fetch(args)` resolves to a string.",
+    "description": "Fetch and extract text content from a web page URL using Ollama Cloud's web fetch API. Returns the page title, a 3000-char slice of the content, and links. Pages are cached for 24h. Pass offset=N to continue reading from char N (the output tells you the next offset), or full=true to get all remaining content from offset in one call. A failed URL is cached for 15 min — retrying it within the failure TTL (15 min) costs 0 API calls and fails the same way; pass refresh=true to force a live retry. Requires an Ollama Cloud API key.",
     "parameters": {
       "type": "object",
       "required": [
@@ -1068,7 +1068,7 @@
   },
   {
     "name": "ollama_web_search",
-    "description": "Search the web for real-time information using Ollama Cloud's web search API. Returns up to max_results results (default 5, max 10; title, URL, 500-char snippet; [truncated] means the source is longer — pass expand=<index> to get that result's full content from the cached search, 0 extra API calls). Results are cached for 24h: the same query within that window costs 0 API calls. Pass refresh=true to bypass the cache and re-call the API (e.g. results look stale). Requires an Ollama Cloud API key.\n\nCodemode: `tools.ollama_web_search(args)` resolves to a string.",
+    "description": "Search the web for real-time information using Ollama Cloud's web search API. Returns up to max_results results (default 5, max 10; title, URL, 500-char snippet; [truncated] means the source is longer — pass expand=<index> to get that result's full content from the cached search, 0 extra API calls). Results are cached for 24h: the same query within that window costs 0 API calls. Pass refresh=true to bypass the cache and re-call the API (e.g. results look stale). Requires an Ollama Cloud API key.",
     "parameters": {
       "type": "object",
       "required": [
@@ -1101,7 +1101,7 @@
   },
   {
     "name": "project_tree",
-    "description": "The whole directory tree of a project in one call, as sorted paths, one per line: every directory, ending with /, with the number of files directly in it and the first line of its .dirinfo.md after \" - \", plus the files of the listed directory itself (manifests, entry points). The first line is the listed directory. Use it in two steps: first without arguments, the full tree of the project, to see its modules and decide where to look; then, only where you need the files, path with files: true for each such directory, which lists every file of that subtree. Paths start with path as given (relative to the cwd when path is omitted), so they go straight to read. Leaves out what .ignore, .gitignore and the repository's info/exclude ignore (global git excludes are not read), plus .git and session workspaces; hidden entries are listed, symlinks are not. Unreadable directories and rule files are marked in place, never skipped silently.\n\nCodemode: `tools.project_tree(args)` resolves to a string.",
+    "description": "The whole directory tree of a project in one call, as sorted paths, one per line: every directory, ending with /, with the number of files directly in it and the first line of its .dirinfo.md after \" - \", plus the files of the listed directory itself (manifests, entry points). The first line is the listed directory. Use it in two steps: first without arguments, the full tree of the project, to see its modules and decide where to look; then, only where you need the files, path with files: true for each such directory, which lists every file of that subtree. Paths start with path as given (relative to the cwd when path is omitted), so they go straight to read. Leaves out what .ignore, .gitignore and the repository's info/exclude ignore (global git excludes are not read), plus .git and session workspaces; hidden entries are listed, symlinks are not. Unreadable directories and rule files are marked in place, never skipped silently.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1142,7 +1142,7 @@
   },
   {
     "name": "send_file",
-    "description": "Send one file to the operator's devices (download or share), with a comment that says what it is. For several files or a directory, pack them first: zip -r /tmp/<name>.zip <paths>, then send the zip. At most 40 MB.\n\nCodemode: `tools.send_file(args)` resolves to a string.",
+    "description": "Send one file to the operator's devices (download or share), with a comment that says what it is. For several files or a directory, pack them first: zip -r /tmp/<name>.zip <paths>, then send the zip. At most 40 MB.",
     "parameters": {
       "type": "object",
       "required": [
@@ -1178,7 +1178,7 @@
   },
   {
     "name": "task_output",
-    "description": "Read a command task's output, running or ended: `stream` combined (default), stdout or stderr; from a byte offset (`next` continues; a page of whole lines), the last lines (50 when nothing else is asked), or the lines matching a pattern. A subagent's result is its report (task_status).\n\nCodemode: `tools.task_output(args)` resolves to a string.",
+    "description": "Read a command task's output, running or ended: `stream` combined (default), stdout or stderr; from a byte offset (`next` continues; a page of whole lines), the last lines (50 when nothing else is asked), or the lines matching a pattern. A subagent's result is its report (task_status).",
     "parameters": {
       "type": "object",
       "required": [
@@ -1393,7 +1393,7 @@
   },
   {
     "name": "web_fetch",
-    "description": "Fetch one HTTP(S) web page as Markdown using DeepSeek's standalone Fetch API. Works with any active Pi model when a DeepSeek API key is configured.\n\nCodemode: `tools.web_fetch(args)` resolves to a string.",
+    "description": "Fetch one HTTP(S) web page as Markdown using DeepSeek's standalone Fetch API. Works with any active Pi model when a DeepSeek API key is configured.",
     "parameters": {
       "type": "object",
       "required": [
@@ -1411,7 +1411,7 @@
   },
   {
     "name": "web_search",
-    "description": "Search the live web with DeepSeek's Search API. Returns ranked pages with links and summaries.\n\nCodemode: `tools.web_search(args)` resolves to a string.",
+    "description": "Search the live web with DeepSeek's Search API. Returns ranked pages with links and summaries.",
     "parameters": {
       "type": "object",
       "required": [
@@ -1442,7 +1442,7 @@
   },
   {
     "name": "write",
-    "description": "Write content to a file. Creates the file if it doesn't exist, overwrites if it does. Automatically creates parent directories.\n\nCodemode: `tools.write(args)` resolves to a string.",
+    "description": "Write content to a file. Creates the file if it doesn't exist, overwrites if it does. Automatically creates parent directories.",
     "parameters": {
       "type": "object",
       "required": [

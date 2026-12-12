@@ -97,10 +97,10 @@ describe("what the bundle sends to models", { skip }, () => {
     // the order of the sections: harness's, then the other extensions'
     const names = sectionNames(prompt);
     assert.deepEqual(names.slice(names.indexOf("tools"), names.indexOf("tools") + 6), ["tools", "rules", "mode_policies", "engineering_principles", "code_exploration", "harness_docs"]);
-    for (const name of ["project_context", "skills", "cwd", "magic_context", "mcp_servers"]) {
+    for (const name of ["project_context", "skills", "cwd", "magic_context", "codemode"]) {
       assert.ok(names.includes(name), `<${name}> in ${names.join(", ")}`);
     }
-    assert.ok(names.indexOf("magic_context") > names.indexOf("harness_docs") && names.indexOf("mcp_servers") > names.indexOf("harness_docs"));
+    assert.ok(names.indexOf("magic_context") > names.indexOf("harness_docs") && names.indexOf("codemode") > names.indexOf("harness_docs"));
     // every tool the prompt lists is declared; the bundle's packages' tools are there
     const declared = tools.map((tool) => tool.name);
     for (const line of section(prompt, "tools").split("\n")) {
@@ -114,7 +114,10 @@ describe("what the bundle sends to models", { skip }, () => {
     for (const location of section(prompt, "skills").matchAll(/<location>([^<]+)<\/location>/g)) {
       assert.ok(existsSync(location[1] ?? ""), location[1]);
     }
-    assert.match(section(prompt, "mcp_servers"), /probe/);
+    // the MCP servers are codemode's namespaces, each with what it says of itself: the browser's rule
+    // (only when the operator asks) reaches the model there, whether or not its tools are declared
+    assert.match(section(prompt, "codemode"), /probe/);
+    assert.match(section(prompt, "codemode"), /browser[^\n]*Only when the operator asks you to work in a browser/);
     assert.match(section(prompt, "project_context"), /Project rule: run the local checks\./);
 
     golden("system-prompt.golden.md", normalized(prompt, stand));

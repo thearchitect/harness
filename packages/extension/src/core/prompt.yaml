@@ -228,10 +228,9 @@ guidelines:
 
   # Keeps discovery from changing model-facing tool declarations and their cache prefix.
   codemode_discovery: >-
-    Discover undeclared tools inside `codemode` without loading new model declarations: use
-    `describeTool(name)` for an exact known name, `describeNamespace(name)` to list a server's tools, or
-    `searchTools(query, { namespace })` for capability search. Search is fuzzy, not exact-name resolution.
-    Reuse schemas already known; callable tools do not need activation before scripts call them.
+    Look up undeclared tools inside `codemode` with `api(…)` — a namespace, a tool's name, or
+    `{ query, namespace }` — without loading new model declarations. Reuse what you looked up already;
+    callable tools need no activation before scripts call them.
 
   # Keeps codemode output readable (no JSON-escaped text) without discarding result status or metadata.
   # The mechanism comes first: every rule below follows from it. A literal block (not folded) keeps

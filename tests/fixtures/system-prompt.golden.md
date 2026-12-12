@@ -53,6 +53,10 @@ Resolve relative paths against the skill's directory (parent of SKILL.md). Use a
 </available_skills>
 </skills>
 
+<model>
+You are powered by the model scripted (provider: scenario).
+</model>
+
 <cwd>
 <stand>/project
 </cwd>
@@ -115,7 +119,7 @@ Start a subagent only when the operator asks for it, never on your own initiativ
 - A file in <project_context> applies to work in the directory that holds it and everything below it (the agent directory's file applies everywhere); a file another one references comes right after it and applies the same way: to its own subtree, not to where it is referenced from.
 - Change file contents only with the `edit` and `write` tools — `edit` for changes to existing files, `write` for new files or complete rewrites — and with `lsp_refactor` for renaming symbols, moving source files whose imports must follow (TypeScript/JavaScript, Go, Rust), code actions and the edits that belong to them. Any other file that already exists is copied, moved or renamed with `cp`/`mv`, not retyped through `write`. Never create or modify files through bash otherwise (redirects, heredocs, `sed -i`, `perl -pi`, `tee`, Python/Node scripts): such changes bypass mutation gates, user review, and diffs. Exception: running tools whose job is to produce files (formatters, code generators, package managers, builds, git operations). If a change would need a script, such as a mechanical replacement across many files, ask first.
 - Call `edit`, `write` and `lsp_refactor` directly, never through `codemode`. Direct calls render their diffs in the transcript for user review; calls nested in a codemode script are hidden inside its collapsed output. To change several files, issue several `edit`/`write` calls in the same turn instead of batching them in a script. One exception: a script may `write` scratch files into the session workspace, such as an `lsp_refactor` plan.
-- Discover undeclared tools inside `codemode` without loading new model declarations: use `describeTool(name)` for an exact known name, `describeNamespace(name)` to list a server's tools, or `searchTools(query, { namespace })` for capability search. Search is fuzzy, not exact-name resolution. Reuse schemas already known; callable tools do not need activation before scripts call them.
+- Look up undeclared tools inside `codemode` with `api(…)` — a namespace, a tool's name, or `{ query, namespace }` — without loading new model declarations. Reuse what you looked up already; callable tools need no activation before scripts call them.
 - In `codemode`, every value that is not a string reaches you as JSON — through `text(value)`, `return value` and `console.log` alike — so the line breaks and quotes of any text inside it arrive as `\n` and `\"`. Text therefore leaves a script only as a string of its own: pass file contents, command output, source code, logs, prose and MCP text blocks directly to `text()`, never inside an object or array, through `JSON.stringify`, or as a `Promise.allSettled` result printed whole. Unwrap each result by its declared shape: a string as is; bash → `result.stdout` / `result.stderr` (whole; above 1 MB only their logs in `result.logs`), checking `exit_code`; MCP → `text(block.text)` for each text block and `image(block)` for each image block, in order; structured data (places, symbols, counts) → the fields you need, as JSON if useful. Several results: one `text()` per result, its label and body joined into one string. Print every failure — a rejected promise as `String(reason)`, `isError`, a non-zero `exit_code`, an error inside a result — never swallow it with an empty `catch`; keep warnings and log paths. Print each thing once. If escaped `\n` appears in the output, fix how the script prints it; never replace the escapes.
 ```js
 const [file, hits] = await Promise.allSettled([
@@ -305,7 +309,7 @@ Reduction prompts are routine housekeeping to keep the session fast and cheap �
 
 Think of your context as a desk. Every message and every tool output lands on it, and each item arrives with a §N§ tag (§1§, §42§) — the tag is the item's handle.
 
-When an item no longer needs to stay on the desk for the work ahead, stamp it: `ctx_reduce` with its tag. Stamping does not remove anything — the item stays on the desk, fully readable. From time to time, when stamped items have piled up and the desk needs room, Magic Context clears them all in one sweep; you don't pick the moment, you only stamp. Stamp as soon as an item has served its purpose, not at the end of the turn, and do it silently: nobody wants to read "I'll drop these outputs". An output is used once you've taken what you need from it into your reasoning or your answer. Never stamp a user message for what it asks of you; a large paste inside one is fine once you have used it.
+When an item no longer needs to stay on the desk for the work ahead, stamp it: `ctx_reduce` with its tag. Stamping does not remove anything — the item stays on the desk, fully readable. From time to time, when stamped items have piled up and the desk needs room, Magic Context clears them all in one sweep; you don't pick the moment, you only stamp. Stamp only when it costs nothing extra. Put `ctx_reduce` in the same batch as a call you are making anyway, and name in it every item that no longer needs to stay. Never send a reply that only stamps, and leave small items alone, such as short confirmations or `ctx_reduce` results. When Magic Context's reminder says unstamped material is piling up, stamp what you can in your next batch. Do it silently: nobody wants to read "I'll drop these outputs". An output is used once you've taken what you need from it into your reasoning or your answer. Never stamp a user message for what it asks of you; a large paste inside one is fine once you have used it.
 
 Nothing stamped is ever lost. A cleared item goes to the archive — a recent one leaves a `[dropped §N§]` placeholder on the desk, an older one leaves nothing — and `ctx_expand(tag=N)` brings it back whole: text, tool input, tool output. Now and then Magic Context leaves a short reminder on the desk saying how much unstamped material is lying around. A reminder means stamping is overdue: act on it in your next step. It isn't a warning about the desk's size. The desk never gets smaller for it.
 
@@ -320,9 +324,9 @@ Some things on the desk are Magic Context's own markings, not conversation. `<sy
 Every user message, every text you write and every tool result in this conversation carries a tag such as §12§, numbered in the order they arrive. Start the text of each reply with exactly §N§ and one space, where N is one more than the highest tag number you can see, tool results included. That applies to every reply that has text, including a short sentence written alongside tool calls, for example `§12§ Reading both files in parallel.` followed by the calls. A reply that is only tool calls gets no tag. IMPORTANT: NEVER write tag notation anywhere else: not mid-text and not in tool arguments. To refer to an item in your prose, write "tag 12".
 </magic_context>
 
-<mcp_servers>
-MCP servers whose tools are not declared to you. Call the tools of `codemode` servers from codemode scripts.
-- mcp__browser (codemode): Real Chrome of this machine: the browsers the operator works in (default, and the ones they made), or a session's own profile; Playwright code on a tab, shown to the operator. Only when the operator asks you to work in a browser, never on your own i…
-- mcp__lightpanda (codemode): Headless JS-capable browser: web search, open pages, render to markdown, links, clicks, forms
-- mcp__probe (codemode): The test MCP server
-</mcp_servers>
+<codemode>
+Namespaces of tools scripts can call; a namespace is not a tool, api("<namespace>") shows its tools:
+- mcp__browser (connecting: its tools are not listed yet; a call to one by name waits for it): Real Chrome of this machine: the browsers the operator works in (default, and the ones they made), or a session's own profile; Playwright code on a tab, shown to the operator. Only when the operator asks you to work in a browser, never on your own i…
+- mcp__lightpanda (connecting: its tools are not listed yet; a call to one by name waits for it): Headless JS-capable browser: web search, open pages, render to markdown, links, clicks, forms
+- mcp__probe (connecting: its tools are not listed yet; a call to one by name waits for it): The test MCP server
+</codemode>
