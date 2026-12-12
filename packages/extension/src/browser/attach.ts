@@ -53,7 +53,8 @@ export class PatchrightLink {
     counter += 1;
     const relay = await Relay.open(chrome, join(runDir, `browser-${process.pid}-${counter}.sock`), mode, hooks.create);
     try {
-      const browser = await chromium.connectOverCDP(relay.endpoint, { noDefaults: true, timeout: DEFAULT_TIMEOUT_MS });
+      // isLocal: the browser runs on this machine (the host's child), so files go to it directly
+      const browser = await chromium.connectOverCDP(relay.endpoint, { noDefaults: true, isLocal: true, timeout: DEFAULT_TIMEOUT_MS });
       const context = browser.contexts()[0];
       if (context === undefined) {
         throw new Error("the browser has no context to work in");
