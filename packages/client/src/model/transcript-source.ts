@@ -5,6 +5,11 @@
 // ranges nearest the place the window looks at first (`focus`: the end, the start, an entry), then
 // farther ones on both sides. A focus moved while loading puts its ranges first; loading then goes
 // on. A branch that is not the one loaded (another entry at a known index) is read anew.
+//
+// A client may keep a copy of what it read (`cache`, a TUI's files, a page's IndexedDB): the first
+// entries of the branch, shown at once when the session is loaded again; its last entry is checked
+// against the branch on its hub (the same id at its index: the rest is read; another: the branch is
+// read anew), and what is read beyond it is kept in the copy once loading ends.
 
 import type { HubOps } from "#protocol/hub.ts";
 import type { AgentModel } from "./agent-model.ts";
@@ -19,6 +24,41 @@ export type RangeRead = HubOps["session_read"]["result"];
 
 /** Reads a range of the session's file (session_read): `from` and `to` as Array.slice takes them. */
 export type ReadRange = (from: number, to?: number) => Promise<RangeRead>;
+
+/** Entries of a branch from its index `from` (a foreground lane's among them, after the entry they follow). */
+export type BranchEntries = { from: number; entries: unknown[] };
+
+/** A session's branch as a client keeps it between its runs: its first `count` entries. */
+export type CachedBranch = { count: number; entries: unknown[] };
+
+/** Where a client keeps its copies of transcripts, by hub and session (the TUI's files, a page's IndexedDB). */
+export type TranscriptCache = {
+  load(hub: string, sessionId: string): Promise<CachedBranch | undefined>;
+  save(hub: string, sessionId: string, branch: CachedBranch): Promise<void>;
+  drop(hub: string, sessionId: string): Promise<void>;
+};
+
+/** One session's copy in a cache. */
+export type SessionCache = {
+  load(): Promise<CachedBranch | undefined>;
+  save(branch: CachedBranch): Promise<void>;
+  drop(): Promise<void>;
+};
+
+/** A range's entries by the branch index of each own entry: it and the lane's entries that follow it. */
+function byIndex(range: BranchEntries): Map<number, unknown[]> {
+  const groups = new Map<number, unknown[]>();
+  let index = range.from - 1;
+  for (const entry of range.entries) {
+    if ((entry as { lane?: unknown }).lane === undefined) {
+      index += 1;
+      groups.set(index, [entry]);
+    } else {
+      groups.get(index)?.push(entry); // a lane's entry: with the entry it came after
+    }
+  }
+  return groups;
+}
 
 /** The range to read next for a focus: in the gap nearest to it, the part nearest to it. */
 export function nextRange(gaps: readonly { from: number; to: number }[], focus: number, size: number): { from: number; to: number } | undefined {
@@ -44,18 +84,27 @@ export class TranscriptSource {
   private running: Promise<void> | undefined;
   private stopped = false;
   /** Each range read, as it came, and undefined when the branch is read anew (a stored session derives its state from them). */
-  private readonly listeners = new Set<(range: RangeRead | undefined) => void>();
+  private readonly listeners = new Set<(range: BranchEntries | undefined) => void>();
   /** The file's modification time as last read. */
   mtime: number | undefined;
+  /** The client's copy of this session (none: nothing kept between runs). */
+  private readonly cache: SessionCache | undefined;
+  /** Whether the copy was looked at (once, before the first range is read). */
+  private cacheRead = false;
+  /** How many entries the copy holds (what was saved or found there). */
+  private cached = 0;
+  /** The entries placed, by branch index (each own entry with its lane's after it): the copy is made of them. */
+  private readonly entries = new Map<number, unknown[]>();
 
-  constructor(model: AgentModel, read: ReadRange, focus: Focus = "end") {
+  constructor(model: AgentModel, read: ReadRange, focus: Focus = "end", cache?: SessionCache) {
     this.model = model;
     this.read = read;
     this.where = focus;
+    this.cache = cache;
   }
 
   /** Told of each range read into the model, and (undefined) of a branch read anew. */
-  onRange(listener: (range: RangeRead | undefined) => void): () => void {
+  onRange(listener: (range: BranchEntries | undefined) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
@@ -100,18 +149,78 @@ export class TranscriptSource {
     await this.load();
   }
 
+  /** What was read from the branch's start on without a gap: what the client's copy keeps. */
+  private prefix(): CachedBranch {
+    const entries: unknown[] = [];
+    let count = 0;
+    for (let group = this.entries.get(0); group !== undefined; group = this.entries.get(count)) {
+      entries.push(...group);
+      count += 1;
+    }
+    return { count, entries };
+  }
+
+  private keep(range: BranchEntries): void {
+    for (const [index, group] of byIndex(range)) {
+      this.entries.set(index, group);
+    }
+  }
+
+  /**
+   * The client's copy shown first: its entries placed, then its last entry checked against the
+   * branch on the hub (read with it: the rest of the branch is read after; another entry there reads
+   * the branch anew). A copy that does not fit what is loaded (another branch) is dropped.
+   */
+  private async fromCache(cache: SessionCache): Promise<void> {
+    const copy = await cache.load();
+    if (copy === undefined || copy.count === 0) {
+      // nothing kept
+    } else if (this.model.placeRange({ from: 0, entries: copy.entries, count: Math.max(copy.count, this.model.count) })) {
+      this.keep({ from: 0, entries: copy.entries });
+      this.cached = copy.count;
+      this.tell({ from: 0, entries: copy.entries });
+      this.place(await this.read(copy.count - 1, copy.count));
+    } else {
+      await cache.drop(); // of another branch than the one loaded
+    }
+  }
+
+  /** What was read beyond the copy is kept in it (once loading ends). */
+  private async toCache(cache: SessionCache): Promise<void> {
+    const prefix = this.prefix();
+    if (prefix.count > this.cached) {
+      this.cached = prefix.count;
+      await cache.save(prefix);
+    } else {
+      // the copy has all of it already
+    }
+  }
+
+  private tell(range: BranchEntries | undefined): void {
+    for (const listener of this.listeners) {
+      listener(range);
+    }
+  }
+
   stop(): void {
     this.stopped = true;
   }
 
   private async loadAll(): Promise<void> {
-    while (!this.stopped) {
-      const range = this.nextToRead();
-      if (range === undefined) {
-        return;
-      } else {
-        this.place(await this.read(range.from, range.to));
-      }
+    const cache = this.cache;
+    if (cache !== undefined && !this.cacheRead) {
+      this.cacheRead = true;
+      await this.fromCache(cache);
+    } else {
+      // no copy kept, or looked at already
+    }
+    for (let range = this.nextToRead(); range !== undefined && !this.stopped; range = this.nextToRead()) {
+      this.place(await this.read(range.from, range.to));
+    }
+    if (cache !== undefined && !this.stopped) {
+      await this.toCache(cache);
+    } else {
+      // nothing to keep, or stopped
     }
   }
 
@@ -130,15 +239,14 @@ export class TranscriptSource {
   private place(range: RangeRead): void {
     this.mtime = range.mtime;
     if (this.model.placeRange(range)) {
-      for (const listener of this.listeners) {
-        listener(range);
-      }
+      this.keep(range);
+      this.tell(range);
     } else {
       this.model.resetBranch();
       this.mtime = undefined;
-      for (const listener of this.listeners) {
-        listener(undefined);
-      }
+      this.entries.clear();
+      this.cached = 0;
+      this.tell(undefined);
     }
   }
 }

@@ -214,9 +214,29 @@ export type EditorZone =
 
 /**
  * The search's dialog: the query, the current match's place among the blocks that match (1-based;
- * 0: none), whether the session is still loading (more may come), whether the last step went round.
+ * 0: none), how much of the session is read while the rest comes (more may match), whether the last
+ * step went round.
  */
-export type SearchZone = { query: string; position: number; total: number; loading: boolean; wrapped: boolean };
+export type SearchZone = { query: string; position: number; total: number; read: SearchRead | undefined; wrapped: boolean };
+
+/** How much of a session the search has looked through while the rest is read: entries of the branch. */
+export type SearchRead = { entries: number; of: number };
+
+/** The words of where a search stands, every client's: `no match`, `2 of 5`, and how much is read while the rest comes. */
+export function searchCountText(zone: SearchZone): string {
+  const reading = zone.read !== undefined ? ` · read ${zone.read.entries} of ${zone.read.of}` : "";
+  return zone.total === 0 ? `${zone.read !== undefined ? "no match yet" : "no match"}${reading}` : `${zone.position} of ${zone.total}${zone.read !== undefined ? "+" : ""}${reading}`;
+}
+
+/** What of a session is read, while some of it is not (undefined: all of it). */
+function readOf(agent: AgentModel | undefined): SearchRead | undefined {
+  if (agent === undefined || agent.complete) {
+    return undefined;
+  } else {
+    const missing = agent.gaps.reduce((sum, gap) => sum + gap.to - gap.from, 0);
+    return { entries: agent.count - missing, of: agent.count };
+  }
+}
 
 /**
  * What the transcript shows of the search: the rule (smart case), the block of the current match,
@@ -1524,7 +1544,7 @@ export class Workbench {
       }
       const position = state.current !== undefined ? matches.keys.indexOf(state.current) + 1 : 0;
       return {
-        zone: { query: state.query, position, total: matches.keys.length, loading: agent !== undefined && !agent.complete, wrapped: state.wrapped },
+        zone: { query: state.query, position, total: matches.keys.length, read: readOf(agent), wrapped: state.wrapped },
         view: {
           matcher: matcherOf(state.query),
           current: state.current,
@@ -1549,6 +1569,10 @@ export class Workbench {
       const origin = this.view(tab).scroll;
       this.searchState = { tab, query: "", current: undefined, origin, wrapped: false, center: 0 };
       this.setSearch(this.lastQuery);
+      // the whole session is searched: what is not read yet is read now (loading ahead may be off)
+      const shown = this.shownModel();
+      const source = shown !== undefined ? this.client.sourceOf(shown) : undefined;
+      void source?.load().catch((error: unknown) => this.notify("error", `the session's entries: ${error instanceof Error ? error.message : String(error)}`));
     }
   }
 

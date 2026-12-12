@@ -1,6 +1,7 @@
 // A document in its file: written whole (never half a file), its last good copy kept; an earlier
 // format migrated and the earlier file kept; a newer one read-only; a broken file set aside, its last
-// good copy restored or its initial state taken, and told; a shared file only read.
+// good copy restored or its initial state taken, and told; a shared file only read; a cache keeps no
+// copies and drops what is not current.
 
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -8,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
-import { REMOTES, WORKSPACE } from "#protocol/documents/kinds.ts";
+import { REMOTES, TRANSCRIPT_CACHE, WORKSPACE } from "#protocol/documents/kinds.ts";
 import { DocumentFile, DocumentReadOnly } from "./document-file.ts";
 
 function setup(): { dir: string; path: string; problems: DocumentProblem[]; file: DocumentFile<typeof WORKSPACE.schema> } {
@@ -77,4 +78,25 @@ test("a shared file: migrated in memory only; a broken one is an error, left as 
   writeFileSync(path, "{");
   assert.throws(() => shared.read(), /remotes\.json/);
   assert.equal(readFileSync(path, "utf8"), "{");
+});
+
+test("a cache: written without a last good copy; broken or of another format, removed silently, its initial state taken", () => {
+  const dir = mkdtempSync(join(tmpdir(), "doc-"));
+  const path = join(dir, "s1.json");
+  const problems: DocumentProblem[] = [];
+  const cache = new DocumentFile(TRANSCRIPT_CACHE, path, { cache: true, report: (problem) => problems.push(problem) });
+  assert.deepEqual(cache.read(), { count: 0, entries: [] });
+  cache.write({ count: 1, entries: [{ id: "e1" }] });
+  cache.write({ count: 2, entries: [{ id: "e1" }, { id: "e2" }] });
+  assert.equal(cache.read().count, 2);
+  assert.deepEqual(readdirSync(dir), ["s1.json"], "no last good copy");
+
+  writeFileSync(path, "{");
+  assert.deepEqual(cache.read(), { count: 0, entries: [] });
+  assert.ok(!existsSync(path), "a broken one removed");
+  writeFileSync(path, JSON.stringify({ version: 2, count: 1, entries: [] }));
+  assert.deepEqual(cache.read(), { count: 0, entries: [] });
+  assert.ok(!existsSync(path), "a newer one removed");
+  assert.deepEqual(readdirSync(dir), [], "nothing set aside");
+  assert.deepEqual(problems, [], "nothing told");
 });

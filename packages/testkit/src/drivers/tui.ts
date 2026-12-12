@@ -10,6 +10,7 @@ import type { HubConnection } from "#client/connection.ts";
 import type { ActionId } from "#client/input/actions.ts";
 import type { ClientModel } from "#client/model/client-model.ts";
 import type { ClientLog } from "#client/model/client-log.ts";
+import type { TranscriptCache } from "#client/model/transcript-source.ts";
 import type { Screen, Workbench } from "#client/workbench/workbench.ts";
 import type { ViewStateStore } from "#client/workbench/view-state.ts";
 import { memoryClientStore, type ClientStore } from "#client/settings/client-settings.ts";
@@ -33,6 +34,8 @@ export type TuiDriverOptions = {
   connectRemote?: (remote: Remote) => Promise<HubConnection>;
   /** What the window starts with, as `harness` was called (by default the window as it was left, then a new session in `cwd`). */
   start?: WindowStart;
+  /** Where the window keeps its copies of transcripts (none by default: read from the hub each time). */
+  transcriptCache?: TranscriptCache;
 };
 
 export class TuiDriver {
@@ -78,6 +81,7 @@ export class TuiDriver {
       extensions: [],
       holdsHome: () => false,
       ...(options.viewStore !== undefined ? { viewStore: options.viewStore } : {}),
+      ...(options.transcriptCache !== undefined ? { transcriptCache: options.transcriptCache } : {}),
       ownLog: false,
       onQuit: () => undefined,
       onProblem: (message) => {

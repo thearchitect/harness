@@ -22,6 +22,7 @@
     settings.json       #   its interface settings (below)
     remotes.json        #   other machines' hubs and this device's tokens (0600)
     window.json         #   the TUI windows' state on this machine (below)
+    cache/<hub>/<session>.json  # copies of transcripts: a window opened again shows them at once
   run/                  # while processes live (0700)
     hub.sock            #   the hub's socket
     hub.lock            #   who holds the hub (a window's or the service's pid)
@@ -85,7 +86,7 @@ A client's own (its store); one set of keys for every client, each drawing those
 | `ui.images.show`, `ui.images.widthCells` | Images in a terminal, and how wide (the library's defaults). |
 | `ui.mermaid` | Mermaid blocks: `off`, `final`, `streaming` (the library's default). |
 | `ui.scrollOff.vertical`, `ui.scrollOff.horizontal` | How far a field's cursor stays from its edges while the text goes on: lines in the chat's field (2), characters in single-line fields (10); at the text's ends the cursor comes to the edge. |
-| `ui.prefetch` | What the client loads ahead in the background, whole, so a session opens at once: `all` (default: the window's tabs, then every stored session of its hubs' lists, newest first), `tabs` (the window's tabs only), `off`. |
+| `ui.prefetch` | What the client loads ahead in the background, whole, so a session opens at once: `all` (default: the window's tabs, then every stored session of its hubs' lists, newest first), `tabs` (the window's tabs only), `off`. A session shown is read nearest to where its window looks first; what was read is kept in the client's copy (`client/cache/`, a browser's IndexedDB), from which a window opened again shows it, its hub asked only for what came since. |
 | `ui.transcript.cacheBlocks` | How many transcript blocks (entries) keep their drawn components in the TUI; past it the least recently drawn ones let them go and are made again when seen. Default: no limit. |
 | `mcp.offerTo` | The MCP servers of this machine each other hub's sessions may use through this client (`{ "<hub>": ["browser"] }`): they get them as `<server>-on-<machine>`, their calls run here; the share row of `/browser` switches `browser` ([browser.md](browser.md#a-session-on-another-machine)). |
 | `keys./<command>` | A command's keys (`"keys./skill:web-research": ["w"]`), each taken with Ctrl and with Alt: the command runs without arguments in the active session; `/cfg:keys` sets them ([keys.md](keys.md#your-own-keys-cfgkeys)). An action's own key comes first: a command's key that an action has already is left out and the status line says why. |

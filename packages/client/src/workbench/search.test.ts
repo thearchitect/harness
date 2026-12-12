@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { TranscriptItem } from "../model/agent-model.ts";
 import { findMatches, itemText, matcherOf, occurrences, startingMatch } from "./search.ts";
+import { searchCountText } from "./workbench.ts";
 
 const items: TranscriptItem[] = [
   { kind: "message", key: "u1", message: { role: "user", content: "deploy to fly" } },
@@ -41,5 +42,13 @@ describe("the session's search", () => {
     assert.equal(keys[startingMatch(items, keys, "r1")], "a1");
     assert.equal(keys[startingMatch(items, keys, "u1")], "u1");
     assert.equal(startingMatch(items, [], undefined), -1);
+  });
+
+  test("where it stands, in every client's words: how much is read while the rest comes", () => {
+    const zone = { query: "q", position: 2, total: 5, wrapped: false };
+    assert.equal(searchCountText({ ...zone, read: undefined }), "2 of 5");
+    assert.equal(searchCountText({ ...zone, read: { entries: 1200, of: 5000 } }), "2 of 5+ · read 1200 of 5000");
+    assert.equal(searchCountText({ ...zone, total: 0, position: 0, read: { entries: 1200, of: 5000 } }), "no match yet · read 1200 of 5000");
+    assert.equal(searchCountText({ ...zone, total: 0, position: 0, read: undefined }), "no match");
   });
 });

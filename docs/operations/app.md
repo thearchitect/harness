@@ -47,7 +47,8 @@ dialogs' frame, the last query in its field; the message's draft waits under it.
 again, the whole session by what it holds: messages, thinking, a call's name and arguments (by
 their values: a script reads as written), a tool's output (collapsed too), extensions' data. Small
 letters match any case, a capital matches exactly. The frame's line says where it stands (`3 of
-12`, `+ · loading…` while older entries load, `wrapped` after going round, `no match`).
+12`; `3 of 12+ · read 1200 of 5000` while the rest of the session is read — opening the search reads
+it — and a match there comes as it arrives; `wrapped` after going round, `no match`).
 
 The first match is the nearest at or above where the view was. `↑` (or `Ctrl+F` again) goes to
 the older match, `↓` to the newer; the current match's block opens (its output and arguments) and

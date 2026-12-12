@@ -59,5 +59,9 @@
   "remotes": {
     "0": [{ "name": "remote", "url": "wss://h.example", "token": "artem.t0k" }, { "name": "workstation", "ssh": "workstation" }],
     "1": { "version": 1, "remotes": [] }
+  },
+  "transcript-cache": {
+    "0": { "count": 0, "entries": [] },
+    "1": { "version": 1, "count": 1, "entries": [{ "type": "message", "id": "e1", "parentId": null, "timestamp": "2026-12-12T00:00:00.000Z", "message": { "role": "user", "content": "hello", "timestamp": 1 } }] }
   }
 }

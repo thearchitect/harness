@@ -179,7 +179,6 @@ export const REMOTES = defineDocument({
   wrap: (raw) => ({ remotes: raw }),
 });
 
-/** Every document, by kind: the tests check each against its fixtures, `harness doctor` checks the files. */
 /**
  * browser/profiles.json: the machine's own browsers (its hub's browser host), by id — the profile's
  * directory is browser/profiles/<id> — with the name the operator gave; `default` is always there.
@@ -192,4 +191,18 @@ export const BROWSER_PROFILES = defineDocument({
   initial: () => ({ profiles: [{ id: "default", name: "default", created: 0 }] }),
 });
 
-export const DOCUMENTS: readonly DocumentDef[] = [HOME, HUB_SETTINGS, WORKSPACE, DEVICES, PAIRINGS, DEFAULTS, MODEL_REFS, HUB_CONFIG, ROUTER_CONFIG, CLIENT_SETTINGS, WINDOW, REMOTES, BROWSER_PROFILES];
+/**
+ * A TUI's copy of a session's transcript (client/cache/<hub>/<session id>.json): the first `count`
+ * entries of its branch as its hub's session_read gives them, so a window opened again shows them
+ * before its hub is asked for the rest. A cache: what does not decode is dropped (the hub has it).
+ */
+export const TRANSCRIPT_CACHE = defineDocument({
+  kind: "transcript-cache",
+  version: 1,
+  schema: Obj({ count: Type.Integer({ minimum: 0 }), entries: Type.Array(Type.Unknown()) }),
+  migrations: { 1: ADOPT },
+  initial: () => ({ count: 0, entries: [] }),
+});
+
+/** Every document, by kind: the tests check each against its fixtures, `harness doctor` checks the files. */
+export const DOCUMENTS: readonly DocumentDef[] = [HOME, HUB_SETTINGS, WORKSPACE, DEVICES, PAIRINGS, DEFAULTS, MODEL_REFS, HUB_CONFIG, ROUTER_CONFIG, CLIENT_SETTINGS, WINDOW, REMOTES, BROWSER_PROFILES, TRANSCRIPT_CACHE];

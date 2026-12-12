@@ -5,7 +5,7 @@
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { matchesKey, visibleWidth, type Component, type Focusable, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
-import type { SearchZone } from "#client/workbench/workbench.ts";
+import { searchCountText, type SearchZone } from "#client/workbench/workbench.ts";
 import { LineField } from "#extension/presentation/tui/line-field.ts";
 
 export type SearchActions = {
@@ -19,10 +19,9 @@ export function searchCount(theme: Theme, zone: SearchZone): string {
   if (zone.query === "") {
     return theme.fg("dim", "type to search the session");
   } else if (zone.total === 0) {
-    return theme.fg("warning", zone.loading ? "no match yet · loading…" : "no match");
+    return theme.fg("warning", searchCountText(zone));
   } else {
-    const count = `${zone.position} of ${zone.total}${zone.loading ? "+ · loading…" : ""}`;
-    return `${zone.wrapped ? `${theme.fg("dim", "wrapped")} ` : ""}${theme.fg("accent", count)}`;
+    return `${zone.wrapped ? `${theme.fg("dim", "wrapped")} ` : ""}${theme.fg("accent", searchCountText(zone))}`;
   }
 }
 

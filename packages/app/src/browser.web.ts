@@ -6,7 +6,62 @@
 import type { ClientStore } from "#client/settings/client-settings.ts";
 import { hubClientStore, type StateRequest } from "#client/settings/stores.ts";
 import type { LogStore } from "#client/model/client-log.ts";
+import type { CachedBranch, TranscriptCache } from "#client/model/transcript-source.ts";
+import { decode, encode } from "#protocol/documents/document.ts";
+import { TRANSCRIPT_CACHE } from "#protocol/documents/kinds.ts";
 import { maskSecrets } from "#protocol/log.ts";
+
+/** The browser's IndexedDB of transcripts: the `transcript-cache` document of each session, by hub and session. */
+function transcriptDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("harness-transcripts", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("branches");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("IndexedDB would not open"));
+  });
+}
+
+/** One request of the store, as a promise. */
+function requested<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("IndexedDB request failed"));
+  });
+}
+
+/**
+ * The page's copies of transcripts (transcript-source.ts) in this browser's IndexedDB; one in another
+ * format or that does not decode is removed (its hub has the session). None in a private window.
+ */
+export function transcriptCache(): TranscriptCache | undefined {
+  if (typeof indexedDB === "undefined") {
+    return undefined;
+  } else {
+    const database = transcriptDatabase();
+    const branches = async (mode: IDBTransactionMode): Promise<IDBObjectStore> => (await database).transaction("branches", mode).objectStore("branches");
+    const key = (hub: string, sessionId: string): string => `${hub}\u0000${sessionId}`;
+    return {
+      load: async (hub, sessionId): Promise<CachedBranch | undefined> => {
+        const stored = await requested((await branches("readonly")).get(key(hub, sessionId)));
+        const decoded = stored !== undefined ? decode(TRANSCRIPT_CACHE, stored) : undefined;
+        if (decoded === undefined) {
+          return undefined; // none kept
+        } else if (decoded.ok && decoded.from === TRANSCRIPT_CACHE.version) {
+          return decoded.value.count > 0 ? decoded.value : undefined;
+        } else {
+          await requested((await branches("readwrite")).delete(key(hub, sessionId))); // another format, or broken
+          return undefined;
+        }
+      },
+      save: async (hub, sessionId, branch) => {
+        await requested((await branches("readwrite")).put(encode(TRANSCRIPT_CACHE, branch), key(hub, sessionId)));
+      },
+      drop: async (hub, sessionId) => {
+        await requested((await branches("readwrite")).delete(key(hub, sessionId)));
+      },
+    };
+  }
+}
 
 /** The browser's IndexedDB of the log: one store of records, by time. */
 function logDatabase(): Promise<IDBDatabase> {

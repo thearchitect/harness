@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { keepScrollOff } from "./web-events";
 import { Pressable, Text, TextInput, View, type TextInputKeyPressEvent } from "react-native";
-import { filterPickerItems, pickerHints, type EditorZone as Zone, type KeyHint, type ModelRow, type Picker, type PickerItem, type SearchZone, type StatusLine, type Zones } from "#client/workbench/workbench.ts";
+import { filterPickerItems, pickerHints, searchCountText, type EditorZone as Zone, type KeyHint, type ModelRow, type Picker, type PickerItem, type SearchZone, type StatusLine, type Zones } from "#client/workbench/workbench.ts";
 import { LineField } from "./LineField.tsx";
 import { SPINNER_MS, spinnerFrame } from "#client/spinner.ts";
 import type { RunMode } from "#protocol/state.ts";
@@ -282,12 +282,12 @@ function SearchBlock({ search, actions }: { search: SearchZone; actions: SearchA
       </T>
     ) : search.total === 0 ? (
       <T color="warning" lines={1}>
-        {search.loading ? "no match yet · loading…" : "no match"}
+        {searchCountText(search)}
       </T>
     ) : (
       <T lines={1}>
         {search.wrapped ? <T color="dim">wrapped </T> : null}
-        <T color="accent">{`${search.position} of ${search.total}${search.loading ? "+ · loading…" : ""}`}</T>
+        <T color="accent">{searchCountText(search)}</T>
       </T>
     );
   return (

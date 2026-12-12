@@ -12,6 +12,12 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { HubConnection } from "#client/connection.ts";
 import { agentKey } from "#client/model/client-model.ts";
 import { inProcessTransport } from "#hub/endpoints/transports.ts";
+import type { Transport } from "#protocol/hub.ts";
+import { layoutOf } from "#protocol/layout.ts";
+import { tuiTranscriptCache } from "#tui/transcript-cache.ts";
+import { until } from "#testkit/wait.ts";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { TuiDriver } from "#testkit/drivers/tui.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
 
@@ -140,4 +146,54 @@ test("long sessions: loaded ahead whole, a frame draws what is in sight, the fir
   await tui.waitForText(() => tui.screen().agent?.complete === true && entries(tui.screen().agent) === ENTRIES, 60_000);
   await tui.press("\x1b[1;5F"); // Ctrl+End: the tab kept its place up at the first message
   await tui.waitForText((screen) => screen.includes(`gamma answer ${ENTRIES / 2 - 1}`) && screen.includes("Cache miss"));
+});
+
+test("a window opened again shows a session from its copy: its hub is asked for the copy's last entry, not for what the copy has", async () => {
+  const stand = await createStand({});
+  stands.push(stand);
+  const session = longSession(stand, "kept");
+  const cacheHome = mkdtempSync(join(tmpdir(), "tc-"));
+  const node = (tui: TuiDriver): string => tui.client.home ?? "";
+  const open = async (reads: unknown[]): Promise<TuiDriver> => {
+    const tui = await TuiDriver.start(
+      async () => {
+        // the hub's transport, its session reads counted
+        const transport = inProcessTransport(stand.hub);
+        const counted: Transport = {
+          send: (frame) => {
+            if (frame.k === "req" && frame.op === "session_read") {
+              reads.push(frame.args);
+            } else {
+              // another request
+            }
+            transport.send(frame);
+          },
+          onFrame: (listener) => transport.onFrame(listener),
+          onClose: (listener) => transport.onClose(listener),
+          close: () => transport.close(),
+        };
+        return HubConnection.open(counted, "tui", undefined, ["component-bridge"]);
+      },
+      { cwd: stand.project, transcriptCache: tuiTranscriptCache(cacheHome) },
+    );
+    drivers.push(tui);
+    await tui.workbench.openSession(node(tui), { id: session.id, path: session.path, cwd: stand.project });
+    await tui.waitForText(() => tui.screen().agent?.complete === true && entries(tui.screen().agent) === ENTRIES, 60_000);
+    return tui;
+  };
+
+  // the first window reads the session from its hub and keeps a copy
+  const first = await open([]);
+  const file = join(layoutOf(cacheHome).transcriptCache, encodeURIComponent(node(first)), `${session.id}.json`);
+  await until(() => existsSync(file), "the copy written");
+  const kept = (JSON.parse(readFileSync(file, "utf8")) as { count: number }).count;
+  assert.ok(kept > 0, "the entries read from the hub are in the copy");
+
+  // the next shows it from the copy: the hub is asked for the copy's last entry alone
+  const reads: unknown[] = [];
+  await open(reads);
+  assert.deepEqual(
+    reads.map((args) => ({ from: (args as { from: number }).from, to: (args as { to?: number }).to })),
+    [{ from: kept - 1, to: kept }],
+  );
 });

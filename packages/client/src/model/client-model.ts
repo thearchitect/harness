@@ -11,7 +11,7 @@ import { errorFields, Logger } from "#protocol/log.ts";
 import { RequestError, type HubConnection } from "../connection.ts";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { AgentModel } from "./agent-model.ts";
-import { TranscriptSource } from "./transcript-source.ts";
+import { TranscriptSource, type SessionCache, type TranscriptCache } from "./transcript-source.ts";
 import { storedSession, storedState, type StoredEntry } from "#protocol/stored-view.ts";
 import { TerminalModel } from "./terminal-model.ts";
 import { McpLending, OFFER_SETTING } from "./mcp-lending.ts";
@@ -107,6 +107,34 @@ export class ClientModel {
 
   /** This machine's MCP servers lent to the other hubs this client reaches (mcp-lending.ts). */
   private readonly lending: McpLending;
+
+  /** Where this client keeps its copies of transcripts between its runs (none: read from the hubs each time). */
+  transcriptCache: TranscriptCache | undefined;
+
+  /** A session's copy in the client's cache; its id read when the copy is used (an agent's comes with its snapshot). */
+  private sessionCache(node: string, sessionId: () => string | undefined): SessionCache | undefined {
+    const cache = this.transcriptCache;
+    const failed = (action: string) => (error: unknown): undefined => {
+      this.log.warn("transcript_cache_failed", { hub: node, sessionId: sessionId(), action, ...errorFields(error) });
+      return undefined;
+    };
+    return cache !== undefined
+      ? {
+          load: async () => {
+            const id = sessionId();
+            return id !== undefined ? await cache.load(node, id).catch(failed("load")) : undefined;
+          },
+          save: async (branch) => {
+            const id = sessionId();
+            await (id !== undefined ? cache.save(node, id, branch).catch(failed("save")) : undefined);
+          },
+          drop: async () => {
+            const id = sessionId();
+            await (id !== undefined ? cache.drop(node, id).catch(failed("drop")) : undefined);
+          },
+        }
+      : undefined;
+  }
 
   /** Every hub this client reaches, by name. */
   readonly connections = new Map<string, HubApi>();
@@ -601,14 +629,19 @@ export class ClientModel {
 
   /** A followed agent's source: its older entries read from its session's file. */
   private agentSource(node: string, model: AgentModel): TranscriptSource {
-    return new TranscriptSource(model, (from, to) => {
-      const file = model.session?.sessionFile;
-      if (file === undefined) {
-        throw new Error(`agent ${model.agentId} of ${node} has no session file to read`);
-      } else {
-        return this.connection(node).request("session_read", { file, from, ...(to !== undefined ? { to } : {}) });
-      }
-    });
+    return new TranscriptSource(
+      model,
+      (from, to) => {
+        const file = model.session?.sessionFile;
+        if (file === undefined) {
+          throw new Error(`agent ${model.agentId} of ${node} has no session file to read`);
+        } else {
+          return this.connection(node).request("session_read", { file, from, ...(to !== undefined ? { to } : {}) });
+        }
+      },
+      "end",
+      this.sessionCache(node, () => model.session?.sessionId),
+    );
   }
 
   /** Every entry of a followed agent's branch, the nearest to where its window looks first. */
@@ -669,7 +702,12 @@ export class ClientModel {
       }
     } else {
       const model = new AgentModel("");
-      const source = new TranscriptSource(model, (from, to) => this.connection(node).request("session_read", { file, from, ...(to !== undefined ? { to } : {}) }));
+      const source = new TranscriptSource(
+        model,
+        (from, to) => this.connection(node).request("session_read", { file, from, ...(to !== undefined ? { to } : {}) }),
+        "end",
+        this.sessionCache(node, () => session.sessionId),
+      );
       // its state and view from every entry read, in the branch's order
       const ranges = new Map<number, StoredEntry[]>();
       source.onRange((range) => {

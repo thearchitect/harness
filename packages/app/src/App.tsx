@@ -32,6 +32,7 @@ import {
   showAttention,
   clientStore,
   logStore,
+  transcriptCache,
   VOICE_SUPPORTED,
 } from "./browser";
 import { ClientLog } from "#client/model/client-log.ts";
@@ -63,6 +64,8 @@ async function connect(endpoint: Endpoint): Promise<Connected> {
   // its files' problems in the window's notifications (the workbench takes them once it is up)
   store.problem = (problem) => client.reportProblem(undefined, problem);
   const client: ClientModel = new ClientModel(new ClientSettings(store));
+  // its copies of transcripts between its runs: this browser's IndexedDB, a phone's caches
+  client.transcriptCache = transcriptCache();
   // the app's log: kept on this device (IndexedDB, a phone's files) and on its hub
   const logs = logStore();
   const log = new ClientLog({

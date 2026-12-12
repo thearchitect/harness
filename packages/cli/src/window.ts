@@ -9,6 +9,7 @@ import { hostname } from "node:os";
 import type { HubConnection } from "#client/connection.ts";
 import { ClientLog } from "#client/model/client-log.ts";
 import { ClientModel } from "#client/model/client-model.ts";
+import type { TranscriptCache } from "#client/model/transcript-source.ts";
 import { ClientSettings, memoryClientStore, type ClientStore } from "#client/settings/client-settings.ts";
 import type { ViewStateStore } from "#client/workbench/view-state.ts";
 import { Workbench, type UpdateHook } from "#client/workbench/workbench.ts";
@@ -59,6 +60,8 @@ export type WindowOptions = {
   update?: UpdateHook;
   /** Where the window keeps its view (the TUI's file; none: not kept). */
   viewStore?: ViewStateStore;
+  /** Where the window keeps its copies of transcripts between its runs (the TUI's files; none: read from the hubs each time). */
+  transcriptCache?: TranscriptCache;
   /** Whether the window keeps its log on disk while no hub takes it (the TUI: log/tui). */
   ownLog: boolean;
   onQuit(): void;
@@ -93,6 +96,7 @@ export async function startWindow(options: WindowOptions): Promise<HarnessWindow
   const ui = new ClientSettings(store);
   await ui.load();
   const client = new ClientModel(ui);
+  client.transcriptCache = options.transcriptCache;
   const copyText = options.copyText ?? copyToClipboard;
 
   // the log first: everything after it is logged, to the hub (this machine's keeps log/tui)

@@ -8,6 +8,9 @@ import * as DocumentPicker from "expo-document-picker";
 import { Directory, File, Paths } from "expo-file-system";
 import { logDay, logLine } from "#protocol/log.ts";
 import type { LogStore } from "#client/model/client-log.ts";
+import type { CachedBranch, TranscriptCache } from "#client/model/transcript-source.ts";
+import { decode, encode } from "#protocol/documents/document.ts";
+import { TRANSCRIPT_CACHE } from "#protocol/documents/kinds.ts";
 import * as ImagePicker from "expo-image-picker";
 import * as Linking from "expo-linking";
 import * as Sharing from "expo-sharing";
@@ -72,6 +75,61 @@ export function clientStore(_request: StateRequest): ClientStore {
 }
 
 const REMOTES_KEY = "harness.remotes";
+
+/**
+ * The app's copies of transcripts (transcript-source.ts): the `transcript-cache` document of each
+ * session among the app's caches, `transcripts/<hub>/<session id>.json`; one in another format or
+ * that does not decode is removed (its hub has the session).
+ */
+export function transcriptCache(): TranscriptCache | undefined {
+  const root = new Directory(Paths.cache, "transcripts");
+  const fileOf = (hub: string, sessionId: string): File => new File(root, encodeURIComponent(hub), `${encodeURIComponent(sessionId)}.json`);
+  return {
+    load: async (hub, sessionId): Promise<CachedBranch | undefined> => {
+      const file = fileOf(hub, sessionId);
+      if (!file.exists) {
+        return undefined;
+      } else {
+        let raw: unknown;
+        try {
+          raw = JSON.parse(await file.text());
+        } catch {
+          raw = undefined; // not JSON: removed below
+        }
+        const decoded = decode(TRANSCRIPT_CACHE, raw);
+        if (decoded.ok && decoded.from === TRANSCRIPT_CACHE.version) {
+          return decoded.value.count > 0 ? decoded.value : undefined;
+        } else {
+          file.delete(); // another format, or broken
+          return undefined;
+        }
+      }
+    },
+    save: async (hub, sessionId, branch) => {
+      const file = fileOf(hub, sessionId);
+      const dir = new Directory(root, encodeURIComponent(hub));
+      if (!dir.exists) {
+        dir.create({ intermediates: true });
+      } else {
+        // there already
+      }
+      if (!file.exists) {
+        file.create();
+      } else {
+        // written over
+      }
+      await file.write(JSON.stringify(encode(TRANSCRIPT_CACHE, branch)));
+    },
+    drop: async (hub, sessionId) => {
+      const file = fileOf(hub, sessionId);
+      if (file.exists) {
+        file.delete();
+      } else {
+        // none kept
+      }
+    },
+  };
+}
 
 /** The app's own log (client-log.ts): a file a day among the app's documents, `log/<day>.jsonl`. */
 export function logStore(): LogStore {
