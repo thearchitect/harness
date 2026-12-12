@@ -11,6 +11,7 @@ import { errorFields, Logger } from "#protocol/log.ts";
 import { RequestError, type HubConnection } from "../connection.ts";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { AgentModel } from "./agent-model.ts";
+import { TranscriptSource } from "./transcript-source.ts";
 import { storedSession, storedState, type StoredEntry } from "#protocol/stored-view.ts";
 import { TerminalModel } from "./terminal-model.ts";
 import { McpLending, OFFER_SETTING } from "./mcp-lending.ts";
@@ -506,10 +507,14 @@ export class ClientModel {
       const stored = file !== undefined ? this.stored.get(storedKey(node, file)) : undefined;
       const model = stored?.model ?? new AgentModel(agentId);
       if (stored !== undefined && file !== undefined) {
+        // its source goes on as the agent's: the same file, the same ranges
         model.adopt(agentId);
+        const source = this.sources.get(storedKey(node, file));
         this.stored.delete(storedKey(node, file));
+        this.sources.delete(storedKey(node, file));
+        this.sources.set(key, source ?? this.agentSource(node, model));
       } else {
-        // nothing read before
+        this.sources.set(key, this.agentSource(node, model));
       }
       // following before the attach: its records from now on wait in its replica for the snapshot
       model.reload();
@@ -528,6 +533,8 @@ export class ClientModel {
           }
         } catch (error) {
           this.full.delete(key);
+          this.sources.get(key)?.stop();
+          this.sources.delete(key);
           throw error;
         }
         model.onChange(() => this.changed());
@@ -550,6 +557,8 @@ export class ClientModel {
   async unfollow(node: string, agentId: string): Promise<void> {
     const key = agentKey(node, agentId);
     this.full.delete(key);
+    this.sources.get(key)?.stop();
+    this.sources.delete(key);
     this.recent = this.recent.filter((candidate) => candidate !== key);
     await this.connection(node).request("agent_attach", { agent: agentId, level: "summary" });
     this.changed();
@@ -579,25 +588,41 @@ export class ClientModel {
     }
   }
 
-  async loadOlder(node: string, agentId: string): Promise<void> {
-    const model = this.full.get(agentKey(node, agentId));
-    if (model !== undefined && model.cursor !== undefined) {
-      const older = await this.connection(node).call<{ entries: unknown[]; cursor?: string }>(agentId, { type: "harness_entries_before", cursor: model.cursor, limit: SNAPSHOT_ENTRIES });
-      model.prepend(older.entries, older.cursor);
-    } else {
-      // nothing older, or not followed
-    }
+  /**
+   * Where each session's transcript comes from (transcript-source.ts), by agent key for a followed
+   * agent and by stored key for a session read without its agent.
+   */
+  private readonly sources = new Map<string, TranscriptSource>();
+
+  /** The source of a model shown: its ranges read nearest to where the window looks. */
+  sourceOf(model: AgentModel): TranscriptSource | undefined {
+    return [...this.sources.values()].find((source) => source.model === model);
   }
 
-  /** Every older entry of a followed agent, page by page. */
+  /** A followed agent's source: its older entries read from its session's file. */
+  private agentSource(node: string, model: AgentModel): TranscriptSource {
+    return new TranscriptSource(model, (from, to) => {
+      const file = model.session?.sessionFile;
+      if (file === undefined) {
+        throw new Error(`agent ${model.agentId} of ${node} has no session file to read`);
+      } else {
+        return this.connection(node).request("session_read", { file, from, ...(to !== undefined ? { to } : {}) });
+      }
+    });
+  }
+
+  /** Every entry of a followed agent's branch, the nearest to where its window looks first. */
   async loadAll(node: string, agentId: string): Promise<void> {
-    while (this.full.get(agentKey(node, agentId))?.cursor !== undefined) {
-      await this.loadOlder(node, agentId);
-    }
+    await this.sources.get(agentKey(node, agentId))?.load();
   }
 
-  /** Stored sessions read without their agents (session_read), by node and file. */
-  readonly stored = new Map<string, { model: AgentModel; mtime: number; checked: number }>();
+  /** Stored sessions read without their agents (session_read), by node and file: when they were last checked. */
+  readonly stored = new Map<string, { model: AgentModel; checked: number }>();
+
+  /** The file's modification time a stored session was read at (undefined: not read). */
+  storedMtime(node: string, file: string): number | undefined {
+    return this.sources.get(storedKey(node, file))?.mtime;
+  }
 
   /** The hubs' lists of stored sessions as last read (sessions_list), by node and file: names, files' mtimes. */
   readonly listed = new Map<string, SessionListItem>();
@@ -625,50 +650,41 @@ export class ClientModel {
   }
 
   /**
-   * Reads a stored session whole, page by page, unless what was read is current (its file's mtime);
-   * a changed file is read again into the same model (the items it had stay). Its state and view
-   * come from its entries (protocol/stored-view.ts) as the pages arrive. `session`: its id and folder.
+   * Reads a stored session whole (transcript-source.ts), the part the window looks at first, unless
+   * what was read is current (its file's mtime on its hub's list); a changed file is read on from
+   * what was read (another branch anew). Its state and view come from its entries
+   * (protocol/stored-view.ts) as the ranges arrive. `session`: its id and folder.
    */
   async readStored(node: string, file: string, now: number, session: { sessionId: string; cwd: string }): Promise<void> {
     const key = storedKey(node, file);
-    const known = this.stored.get(key);
+    const known = this.sources.get(key);
     const listed = this.listed.get(key)?.mtime;
-    if (known !== undefined && listed !== undefined && known.mtime === listed && known.model.cursor === undefined) {
-      // the file is as it was read (its hub's list says): nothing to read
-      known.checked = now;
-      return;
-    } else {
-      // not read yet, changed, or not on the list
-    }
-    const api = this.connection(node);
-    const newest = await api.request("session_read", { file, limit: SNAPSHOT_ENTRIES });
-    if (known !== undefined && known.mtime === newest.mtime && known.model.cursor === undefined) {
-      known.checked = now;
-    } else {
-      const model = known?.model ?? new AgentModel("");
-      let entries = newest.entries as StoredEntry[];
-      const derive = (): void => model.setStored(storedState(entries), storedSession(entries, { ...session, sessionFile: file }));
-      // the newest page at once; a page that ends in what was read before joins it (loadNewest)
-      model.loadNewest(newest.entries, newest.cursor);
-      derive();
-      this.stored.set(key, { model, mtime: newest.mtime, checked: now });
-      // the older pages gathered and joined once: a transcript is built once, not once a page
-      let cursor = model.cursor;
-      const older: StoredEntry[][] = [];
-      while (cursor !== undefined && this.stored.get(key)?.model === model) {
-        const page = await api.request("session_read", { file, cursor, limit: SNAPSHOT_ENTRIES });
-        older.unshift(page.entries as StoredEntry[]);
-        cursor = page.cursor;
-      }
-      if (older.length > 0 && this.stored.get(key)?.model === model) {
-        const before = older.flat();
-        model.prepend(before, undefined);
-        entries = [...before, ...entries];
-        derive();
+    const stored = this.stored.get(key);
+    if (known !== undefined && stored !== undefined) {
+      stored.checked = now;
+      if (listed !== undefined && known.mtime === listed && known.model.complete) {
+        return; // the file is as it was read (its hub's list says)
       } else {
-        // nothing older, or the session was read anew meanwhile
+        await (known.mtime !== undefined && known.mtime !== listed ? known.refresh() : known.load());
       }
-      this.changed();
+    } else {
+      const model = new AgentModel("");
+      const source = new TranscriptSource(model, (from, to) => this.connection(node).request("session_read", { file, from, ...(to !== undefined ? { to } : {}) }));
+      // its state and view from every entry read, in the branch's order
+      const ranges = new Map<number, StoredEntry[]>();
+      source.onRange((range) => {
+        if (range === undefined) {
+          ranges.clear();
+        } else {
+          ranges.set(range.from, range.entries as StoredEntry[]);
+          const entries = [...ranges].sort(([a], [b]) => a - b).flatMap(([, part]) => part);
+          model.setStored(storedState(entries), storedSession(entries, { ...session, sessionFile: file }));
+        }
+      });
+      this.sources.set(key, source);
+      this.stored.set(key, { model, checked: now });
+      model.onChange(() => this.changed());
+      await source.load();
     }
   }
 

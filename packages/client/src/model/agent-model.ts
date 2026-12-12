@@ -24,6 +24,8 @@ export type TranscriptItem =
   | { kind: "custom"; key: string; customType: string; data: unknown; lane?: Lane }
   | { kind: "compaction"; key: string; summary: string; tokensBefore?: number; usage?: unknown; lane?: Lane }
   | { kind: "branch"; key: string; summary: string; usage?: unknown; lane?: Lane }
+  /** Entries of the branch not loaded yet, `from` to `to` (transcript-source.ts loads them). */
+  | { kind: "gap"; key: string; from: number; to: number; lane?: undefined }
   /**
    * A line about what a request cost or lost (notices.ts): derived after an answer, a compaction or a
    * branch summary; or the session's own (a request that kept the cache warm: `warm`, back-to-back
@@ -58,6 +60,12 @@ export type TranscriptItem =
 
 /** This window's own items: never the session's. */
 export type WindowItem = TranscriptItem & { kind: "local" | "document" };
+
+/** What a gap of entries not loaded yet says, in every client. */
+export function gapText(gap: { from: number; to: number }): string {
+  const count = gap.to - gap.from;
+  return `⋯ ${count} ${count === 1 ? "entry" : "entries"} loading`;
+}
 
 /** A tool running; `startedAt`: when this client heard it start (undefined: started before it came). */
 export type ToolRun = { toolCallId: string; toolName: string; args: unknown; partialResult?: unknown; result?: unknown; isError?: boolean; done: boolean; startedAt?: number };
@@ -137,8 +145,12 @@ export class AgentModel {
   private readonly itemPlace = new Map<string, number>();
   /** The transcript's tool results by their call. */
   private readonly results = new Map<string, Message>();
-  /** Cursor for older entries (harness_entries_before); undefined at the beginning. */
-  cursor: string | undefined;
+  /** The branch's length as last known (a snapshot, a range read); live entries come after it. */
+  count = 0;
+  /** The ids of the branch's entries loaded, by index: what a range read later must agree with. */
+  private readonly ids: string[] = [];
+  /** The branch index of each item made of an entry, by key (a live record's item has none: it is newer). */
+  private readonly indexOf = new Map<string, number>();
   streaming: Message | undefined;
   /** The message the foreground subagent is writing now, in its lane (its caller waits in the call meanwhile). */
   laneStreaming: { lane: Lane; message: Message } | undefined;
@@ -280,7 +292,7 @@ export class AgentModel {
       this.itemPlace.set(item.key, items.length);
       items.push(item);
       for (const [index, notice] of this.noticesAfter(item).entries()) {
-        items.push({ kind: "notice", key: `${item.key}#notice${index}`, ...notice, ...(item.kind !== "local" && item.lane !== undefined ? { lane: item.lane } : {}) });
+        items.push({ kind: "notice", key: `${item.key}#notice${index}`, ...notice, ...(item.kind !== "local" && item.kind !== "gap" && item.lane !== undefined ? { lane: item.lane } : {}) });
       }
     }
   }
@@ -306,6 +318,10 @@ export class AgentModel {
       }
       case "notice":
         this.noticeScan = item.warm !== undefined ? afterWarming(this.noticeScan, item.warm.entry) : this.noticeScan;
+        return [];
+      case "gap":
+        // what came before the next answer is not loaded: it is not measured against a guess
+        this.noticeScan = {};
         return [];
       case "custom":
       case "local":
@@ -388,25 +404,152 @@ export class AgentModel {
     this.changed();
   }
 
-  /**
-   * The newest entries of the branch (a snapshot's, a page read from the file). The items loaded
-   * before them stay when the branch still has them (the entries before an entry of a branch are its
-   * ancestors), and items already known keep their objects: nothing of them is drawn again.
-   */
-  loadNewest(entries: unknown[], cursor: string | undefined): void {
-    this.inventory = lastInventory(entries as Entry[]) ?? this.inventory;
-    const fresh = (entries as Entry[]).flatMap(itemsOfEntry);
-    const known = new Map(this.base.map((item) => [item.key, item]));
-    const first = fresh[0]?.key;
-    const at = first !== undefined ? this.base.findIndex((item) => item.key === first) : -1;
-    this.setItems([...(at > 0 ? this.base.slice(0, at) : []), ...fresh.map((item) => known.get(item.key) ?? item)]);
-    this.cursor = at > 0 ? this.cursor : cursor;
+  /** The ranges of the branch not loaded yet, in order. */
+  get gaps(): { from: number; to: number }[] {
+    return this.base.flatMap((item) => (item.kind === "gap" ? [{ from: item.from, to: item.to }] : []));
+  }
+
+  /** Whether the whole branch is loaded (nothing loaded yet is not). */
+  get complete(): boolean {
+    return this.count > 0 || this.base.length > 0 ? this.gaps.length === 0 : false;
+  }
+
+  /** The id of the branch's entry at `index`, when loaded. */
+  idAt(index: number): string | undefined {
+    return this.ids[index];
+  }
+
+  /** The branch index of an item made of an entry (undefined: a gap, a live record's, this window's own). */
+  indexOfItem(key: string): number | undefined {
+    return this.indexOf.get(key);
+  }
+
+  /** Everything of the branch forgotten (another branch): what is loaded next starts it anew. */
+  resetBranch(): void {
+    this.ids.length = 0;
+    this.indexOf.clear();
+    this.count = 0;
+    this.inventory = undefined;
+    this.inventoryAt = -1;
+    this.setItems([]);
     this.changed();
   }
 
-  /** Replaces everything with a snapshot (attach, or a resync after compaction); older items still on the branch stay. */
+  /** The branch index of the entry the inventory shown came from: an older range's does not replace it. */
+  private inventoryAt = -1;
+
+  /**
+   * A range of the branch read (protocol/entries.ts): its entries from index `from` (a foreground
+   * lane's entries among them, after the entries they came after), the branch's length `count`. Its
+   * items take the place of the gap they fill, the rest stays as it is, items known keep their
+   * objects (nothing of them is drawn again). False, and nothing changed, when an entry it has is
+   * not the one loaded at its index: another branch (resetBranch, then read again).
+   */
+  placeRange(range: { from: number; entries: unknown[]; count: number }): boolean {
+    // the branch's own entries by index; a lane's go with the entry they follow (its index)
+    const indexed: { entry: Entry; index: number; own: boolean }[] = [];
+    let next = range.from;
+    for (const entry of range.entries as Entry[]) {
+      const own = entry.lane === undefined;
+      indexed.push({ entry, index: own ? next : Math.max(range.from, next - 1), own });
+      next += own ? 1 : 0;
+    }
+    if (range.count < this.count || indexed.some(({ entry, index, own }) => own && this.ids[index] !== undefined && this.ids[index] !== entry.id)) {
+      return false; // a branch only grows: another entry at a known index, or fewer, is another branch
+    } else {
+      // the first run of entries not loaded yet (a range is read within a gap, or after what is loaded)
+      const start = indexed.findIndex(({ index }) => this.ids[index] === undefined);
+      const end = start >= 0 ? indexed.findIndex(({ index }, at) => at > start && this.ids[index] !== undefined) : -1;
+      const placed = start >= 0 ? indexed.slice(start, end >= 0 ? end : undefined) : [];
+      const from = placed[0]?.index ?? next;
+      const to = placed.length > 0 ? from + placed.filter(({ own }) => own).length : next;
+      const items = placed.flatMap(({ entry, index, own }) => {
+        this.ids[index] = own ? entry.id : (this.ids[index] ?? entry.id);
+        return itemsOfEntry(entry).map((item) => {
+          this.indexOf.set(item.key, index);
+          return item;
+        });
+      });
+      const inventory = placed.findLast(({ entry }) => isCustom(ENTRY_TYPES.inventory, entry));
+      if (inventory !== undefined && inventory.index >= this.inventoryAt) {
+        this.inventory = lastInventory([inventory.entry]) ?? this.inventory;
+        this.inventoryAt = inventory.index;
+      } else {
+        // none, or an older one than the inventory shown
+      }
+      const count = Math.max(this.count, range.count, next);
+      this.setItems(placed.length > 0 || count > this.count ? this.withRange(from, to, items, count) : this.base);
+      this.count = count;
+      this.changed();
+      return true;
+    }
+  }
+
+  /**
+   * The session's items with a range's items in place: in the gap they fill, split around them; or
+   * after what is loaded (the branch grew since), before what came live; adjoining gaps joined.
+   */
+  private withRange(from: number, to: number, items: TranscriptItem[], count: number): TranscriptItem[] {
+    const gap = (start: number, end: number): TranscriptItem[] => (end > start ? [{ kind: "gap", key: `gap:${start}`, from: start, to: end }] : []);
+    const at = this.base.findIndex((item) => item.kind === "gap" && item.from <= from && to <= item.to);
+    const filled = at >= 0 ? this.base[at] : undefined;
+    let base: TranscriptItem[];
+    if (filled !== undefined && filled.kind === "gap") {
+      base = [...this.base.slice(0, at), ...gap(filled.from, from), ...items, ...gap(to, filled.to), ...this.base.slice(at + 1)];
+    } else if (from >= this.count) {
+      // after what is loaded: before the items that came live (newer than any range read)
+      const live = this.base.findIndex((item) => item.kind !== "gap" && !this.indexOf.has(item.key));
+      const end = live >= 0 ? live : this.base.length;
+      base = [...this.base.slice(0, end), ...gap(this.count, from), ...items, ...gap(to, count), ...this.base.slice(end)];
+    } else {
+      throw new Error(`entries ${from}–${to} are neither in a gap nor after the ${this.count} loaded`);
+    }
+    // gaps side by side are one
+    return base.reduce<TranscriptItem[]>((joined, item) => {
+      const last = joined.at(-1);
+      if (item.kind === "gap" && last?.kind === "gap" && last.to === item.from) {
+        joined[joined.length - 1] = { ...last, to: item.to };
+      } else {
+        joined.push(item);
+      }
+      return joined;
+    }, []);
+  }
+
+  /**
+   * A snapshot (attach, or a resync after a compaction or a reload): the newest entries of the branch.
+   * What the window loaded before them stays when the branch still has it; what came after them live
+   * is replaced by them; another branch starts anew.
+   */
   loadSnapshot(snapshot: SnapshotData): void {
-    this.loadNewest(snapshot.entries, snapshot.cursor);
+    const first = (snapshot.entries as Entry[]).find((entry) => entry.lane === undefined);
+    if (first !== undefined && this.ids[snapshot.from] !== undefined && this.ids[snapshot.from] !== first.id) {
+      this.resetBranch(); // another branch
+    } else {
+      // the same branch, or nothing loaded
+    }
+    // what the window has from the snapshot's first entry on (what came live among it) is the snapshot's now
+    const known = new Map(this.base.map((item) => [item.key, item]));
+    const kept = this.base.flatMap((item): TranscriptItem[] => {
+      if (item.kind === "gap") {
+        return item.from < snapshot.from ? [{ ...item, to: Math.min(item.to, snapshot.from) }] : [];
+      } else {
+        const index = this.indexOf.get(item.key);
+        if (index !== undefined && index < snapshot.from) {
+          return [item];
+        } else {
+          this.indexOf.delete(item.key);
+          return [];
+        }
+      }
+    });
+    this.ids.length = Math.min(this.ids.length, snapshot.from);
+    this.inventoryAt = Math.min(this.inventoryAt, snapshot.from - 1);
+    this.base = kept;
+    this.count = Math.min(this.count, snapshot.from);
+    this.placeRange({ from: snapshot.from, entries: snapshot.entries, count: snapshot.count });
+    // items known keep their objects: nothing of them is drawn again
+    this.setItems(this.base.map((item) => known.get(item.key) ?? item));
     this.session = snapshot.session;
     this.state = snapshot.state;
     this.interactions = snapshot.interactions;
@@ -455,15 +598,6 @@ export class AgentModel {
       default:
         break; // the child's other records are its own
     }
-  }
-
-  /** Older entries, loaded when the transcript scrolls to its top. */
-  prepend(entries: unknown[], cursor: string | undefined): void {
-    this.inventory = this.inventory ?? lastInventory(entries as Entry[]);
-    const items = (entries as Entry[]).flatMap(itemsOfEntry);
-    this.setItems([...items, ...this.base]);
-    this.cursor = cursor;
-    this.changed();
   }
 
   /** One live record of the agent. */

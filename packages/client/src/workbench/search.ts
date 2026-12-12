@@ -93,6 +93,8 @@ export function itemText(item: TranscriptItem): string {
     case "local":
     case "document":
       break; // this window's own and the session's tables of names: the help, a document, what the session loaded
+    case "gap":
+      break; // not loaded yet: searched when it is
     case "notice":
       out.push(item.text);
       break;

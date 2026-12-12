@@ -90,17 +90,16 @@ export const scenario = defineScenario({
         await tui.client.unfollow(tab.hub, tab.agent.id);
         await tui.workbench.activate(0);
         const agent = tui.screen().agent;
-        assert.ok(agent?.cursor !== undefined, "older entries exist");
-        const loaded = agent.items.length;
-        // page up; at the top each page asks for the next older entries: wait for each load
-        for (let page = 0; tui.screen().agent?.cursor !== undefined; page += 1) {
+        assert.ok(agent !== undefined && agent.items.length > 0, "its newest entries");
+        const loaded = agent.items.filter((item) => item.kind !== "gap").length;
+        // page up; at the top the entries above are read first: wait for each load
+        for (let page = 0; tui.screen().agent?.complete !== true; page += 1) {
           assert.ok(page < 2000, "the older entries never all arrived");
           await tui.press("\x1b[5~");
           await new Promise((resolve) => setImmediate(resolve));
           await tui.app.olderLoad;
         }
-        assert.equal(tui.screen().agent?.cursor, undefined);
-        assert.ok((tui.screen().agent?.items.length ?? 0) > loaded);
+        assert.ok((tui.screen().agent?.items.filter((item) => item.kind !== "gap").length ?? 0) > loaded);
         // Ctrl+Home: the beginning (what the session loaded), the first message a few pages down
         await tui.press("\x1b[1;5H");
         await tui.waitForText((text) => text.includes("loaded"));

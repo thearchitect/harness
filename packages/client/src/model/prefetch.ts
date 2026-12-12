@@ -156,7 +156,8 @@ export class Prefetch {
       // read when not read yet or its file changed (its mtime on the hub's list), else checked once a minute
       const known = this.client.stored.get(storedKey(target.hub, target.file));
       const mtime = this.client.listed.get(storedKey(target.hub, target.file))?.mtime;
-      const changed = known === undefined || (mtime !== undefined ? mtime !== known.mtime : this.now() - known.checked >= PREFETCH_RECHECK_MS);
+      const read = this.client.storedMtime(target.hub, target.file);
+      const changed = known === undefined || !known.model.complete || (mtime !== undefined ? mtime !== read : this.now() - known.checked >= PREFETCH_RECHECK_MS);
       if (changed) {
         this.loaded += 1;
         await this.client.readStored(target.hub, target.file, this.now(), { sessionId: target.sessionId, cwd: target.cwd });

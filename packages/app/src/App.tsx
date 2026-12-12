@@ -503,9 +503,9 @@ function WorkbenchApp() {
       } else if (action === "transcript.pageUp" || action === "transcript.pageDown") {
         transcriptPager.current?.(action === "transcript.pageUp" ? -1 : 1);
       } else if (action === "transcript.top") {
-        // its older entries first: the beginning is the session's
-        const tab = connected.workbench.activeTab();
-        const loading = tab?.agent !== undefined ? connected.client.loadAll(tab.hub, tab.agent.id) : Promise.resolve();
+        // the session's start read first: the beginning is the session's
+        const model = screenRef.current?.agent;
+        const loading = model !== undefined ? (connected.client.sourceOf(model)?.focus("start") ?? Promise.resolve()) : Promise.resolve();
         void loading
           .then(() => transcriptPager.current?.("top"))
           .catch((error: unknown) => connected.workbench.notify("error", `older entries: ${error instanceof Error ? error.message : String(error)}`));
@@ -577,9 +577,14 @@ function WorkbenchApp() {
   submitRef.current = submit;
 
   const loadOlder = (agent: AgentModel): void => {
-    const tab = connected?.workbench.activeTab();
-    if (connected !== undefined && tab !== undefined) {
-      void connected.client.loadOlder(tab.hub, agent.agentId);
+    // the entries just above what is shown first (its source reads them all anyway)
+    // the session's first item (this window's own, the intro, may come before it)
+    const gap = agent.items.find((item) => item.kind !== "local" && item.kind !== "document");
+    const source = connected?.client.sourceOf(agent);
+    if (source !== undefined && gap?.kind === "gap") {
+      void source.focus(gap.to - 1);
+    } else if (source !== undefined) {
+      void source.load();
     } else {
       // nothing to load into
     }

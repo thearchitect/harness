@@ -80,11 +80,12 @@ export type FileItem = { name: string; path: string; kind: "file" | "dir" | "lin
 export type HubOps = {
   sessions_list: { args: { cwd?: string }; result: { sessions: SessionListItem[] } };
   /**
-   * A stored session's entries without its agent, as harness_snapshot and harness_entries_before
-   * give them (the current branch, the newest `limit` before `cursor`); `mtime` tells whether the
-   * file changed since.
+   * A session's entries from its file, running or not (protocol/entries.ts): the current branch from
+   * index `from` to `to` (Array.slice's; a negative one from the end), with the entries of its
+   * foreground subagents' lanes after the entries they came after; the branch's length and leaf, and
+   * the file's `mtime`, tell a reader whether what it read is current.
    */
-  session_read: { args: { file: string; cursor?: string; limit?: number }; result: { entries: unknown[]; cursor?: string; mtime: number } };
+  session_read: { args: { file: string; from: number; to?: number }; result: { entries: unknown[]; from: number; count: number; leaf: string | null; mtime: number } };
   agents_list: { args: Record<string, never>; result: { agents: AgentInfo[] } };
   /** harness's documents of the hub's bundle (the help): `index.md` first, then by path. */
   docs_list: { args: Record<string, never>; result: { docs: { path: string; title: string }[] } };

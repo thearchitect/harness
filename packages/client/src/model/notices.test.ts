@@ -25,13 +25,19 @@ function answer(id: string, at: number, usage: { input: number; cacheRead: numbe
   };
 }
 
+/** A session's whole branch, read in one range. */
+function load(model: AgentModel, entries: unknown[]): void {
+  model.placeRange({ from: 0, entries, count: entries.length });
+}
+
 function notices(model: AgentModel): string[] {
   return model.items.flatMap((item) => (item.kind === "notice" ? [item.text] : []));
 }
 
 test("a cache miss is told against the previous request, its cause named; small ones and the first are not", () => {
   const model = new AgentModel("a");
-  model.loadNewest(
+  load(
+    model,
     [
       answer("1", 0, { input: 100, cacheRead: 0, cacheWrite: 50_000 }),
       answer("2", MINUTE, { input: 200, cacheRead: 50_000 }),
@@ -41,7 +47,6 @@ test("a cache miss is told against the previous request, its cause named; small 
       answer("6", 21 * MINUTE, { input: 50_700, cacheRead: 0 }, "m2"),
       answer("7", 22 * MINUTE, { input: 2000, cacheRead: 49_500 }, "m2"),
     ],
-    undefined,
   );
   assert.deepEqual(notices(model), [
     // without a cache read in the request the read rate is not known here (pi takes it from its catalog): the paid rate whole
@@ -53,13 +58,13 @@ test("a cache miss is told against the previous request, its cause named; small 
 
 test("a compaction starts anew: the next prompt is no miss; its bill is told", () => {
   const model = new AgentModel("a");
-  model.loadNewest(
+  load(
+    model,
     [
       answer("1", 0, { input: 100, cacheRead: 0, cacheWrite: 60_000 }),
       { type: "compaction", id: "c", summary: "s", usage: { input: 60_000, output: 2000, cacheRead: 0, cacheWrite: 0, cost: { input: 0.18, output: 0.03, cacheRead: 0, cacheWrite: 0, total: 0.21 } } },
       answer("2", MINUTE, { input: 8000, cacheRead: 0 }),
     ],
-    undefined,
   );
   assert.deepEqual(notices(model), ["Compaction: 62K tokens billed (~$0.21)"]);
 });
@@ -67,13 +72,13 @@ test("a compaction starts anew: the next prompt is no miss; its bill is told", (
 test("dropped reasoning is told when its count grows, not when a request replays it", () => {
   const dropped = (count: number) => [{ type: "anthropic_input_transformations", details: { transformations: Array.from({ length: count }, () => ({ type: "thinking_dropped", reason: "signature mismatch" })) } }];
   const model = new AgentModel("a");
-  model.loadNewest([answer("1", 0, { input: 10, cacheRead: 0 }, "m1", dropped(1)), answer("2", 1, { input: 10, cacheRead: 0 }, "m1", dropped(1)), answer("3", 2, { input: 10, cacheRead: 0 }, "m1", dropped(3))], undefined);
+  load(model, [answer("1", 0, { input: 10, cacheRead: 0 }, "m1", dropped(1)), answer("2", 1, { input: 10, cacheRead: 0 }, "m1", dropped(1)), answer("3", 2, { input: 10, cacheRead: 0 }, "m1", dropped(3))]);
   assert.deepEqual(notices(model), ["Anthropic dropped 1 thinking block: signature mismatch (details in the session)", "Anthropic dropped 3 thinking blocks: signature mismatch (details in the session)"]);
 });
 
 test("requests that kept the cache warm back to back are one line, their costs summed; a later answer is measured against them", () => {
   const warm = (id: string, at: number) => ({ type: "usage", id, kind: "cache_warm", provider: "p", model: "m1", timestamp: new Date(at).toISOString(), usage: { input: 0, output: 1, cacheRead: 50_000, cacheWrite: 0, cost: { input: 0, output: 0, cacheRead: 0.015, cacheWrite: 0, total: 0.015 } } });
   const model = new AgentModel("a");
-  model.loadNewest([answer("1", 0, { input: 100, cacheRead: 0, cacheWrite: 50_000 }), warm("w1", 4 * MINUTE), warm("w2", 8 * MINUTE), answer("2", 9 * MINUTE, { input: 200, cacheRead: 50_000 })], undefined);
+  load(model, [answer("1", 0, { input: 100, cacheRead: 0, cacheWrite: 50_000 }), warm("w1", 4 * MINUTE), warm("w2", 8 * MINUTE), answer("2", 9 * MINUTE, { input: 200, cacheRead: 50_000 })]);
   assert.deepEqual(notices(model), ["Cache warmed: $0.030"]);
 });

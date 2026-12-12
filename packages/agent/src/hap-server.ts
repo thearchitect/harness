@@ -4,10 +4,11 @@
 // what makes "snapshot + tail" consistent for a client the hub attaches mid-run.
 
 import { type AgentSession, type AgentSessionEvent, type AgentSessionRuntime, type RpcCommand } from "@earendil-works/pi-coding-agent";
+import { existsSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { byCodePoint } from "#protocol/order.ts";
-import type { EntriesBeforeData, HapEvent, HapRequest, SessionView, SnapshotData } from "#protocol/hap.ts";
+import type { HapEvent, HapRequest, SessionView, SnapshotData } from "#protocol/hap.ts";
 import { isHapRequest } from "#protocol/hap.ts";
 import { checkHapRequest } from "#protocol/schemas.ts";
 import { PROTOCOL_VERSION } from "#protocol/version.ts";
@@ -18,7 +19,7 @@ import { login, loginProviders } from "./login.ts";
 import { ensureTheme, createUiContext } from "./ui-context.ts";
 import { ComponentBridge } from "./component-bridge.ts";
 import { getTheme } from "./theme.ts";
-import { branchPage } from "#protocol/entries.ts";
+import { branchRange } from "#protocol/entries.ts";
 import { laneMessages, withLanes } from "#protocol/lanes.ts";
 import type { Logger } from "#protocol/log.ts";
 import { logSessionEvent } from "./agent-log.ts";
@@ -354,8 +355,6 @@ export class HapServer {
     switch (request.type) {
       case "harness_snapshot":
         throw new Error("harness_snapshot is answered in handle(), in one step with its making");
-      case "harness_entries_before":
-        return this.entriesBefore(request.cursor, request.limit);
       case "harness_prompt": {
         // one after another: a message's mode is taken with that message, before the next one sets its own
         const session = this.session;
@@ -489,18 +488,18 @@ export class HapServer {
     }
   }
 
-  /** A page of the branch with its foreground subagents' entries after the entries they came after. */
-  private withLanes<E extends { id: string; type: string }>(branch: readonly E[], entries: readonly E[], cursor: string | undefined): unknown[] {
-    return withLanes(branch, { entries, first: cursor === undefined }, (file) => this.controller.laneBranch(file));
-  }
-
   private snapshot(limit: number): SnapshotData {
     const branch = this.session.sessionManager.getBranch();
-    const page = branchPage(branch, undefined, limit) ?? { entries: [] };
+    // the older entries are read from the session's file; pi writes it at the first message, so a
+    // session without one yet (the operator's commands alone) comes whole
+    const file = this.session.sessionManager.getSessionFile();
+    const range = branchRange(branch, file !== undefined && existsSync(file) ? -limit : 0);
     const lane = this.controller.laneLive();
     return {
-      entries: this.withLanes(branch, page.entries, page.cursor),
-      cursor: page.cursor,
+      // with its foreground subagents' entries after the entries they came after
+      entries: withLanes(branch, { entries: range.entries, first: range.from === 0 }, (file) => this.controller.laneBranch(file)),
+      from: range.from,
+      count: range.count,
       partial: this.partialMessage !== undefined || this.tools.size > 0 ? { message: this.partialMessage, tools: [...this.tools.values()] } : undefined,
       session: this.view(),
       state: this.controller.state(),
@@ -512,16 +511,6 @@ export class HapServer {
       seq: this.streamSeq(),
       messages: laneMessages(branch).length,
     };
-  }
-
-  private entriesBefore(cursor: string, limit: number): EntriesBeforeData {
-    const branch = this.session.sessionManager.getBranch();
-    const page = branchPage(branch, cursor, limit);
-    if (page === undefined) {
-      throw new HarnessError("not_found", `entry ${cursor} is not on the current branch`);
-    } else {
-      return { entries: this.withLanes(branch, page.entries, page.cursor), ...(page.cursor !== undefined ? { cursor: page.cursor } : {}) };
-    }
   }
 
   /** pi's RPC commands, as pi's rpc mode handles them. */

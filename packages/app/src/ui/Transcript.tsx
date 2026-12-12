@@ -6,7 +6,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import * as Clipboard from "expo-clipboard";
 import { FlatList, Platform, Pressable, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
-import type { AgentModel, Message, ToolRun, TranscriptItem } from "#client/model/agent-model.ts";
+import { gapText, type AgentModel, type Message, type ToolRun, type TranscriptItem } from "#client/model/agent-model.ts";
 import type { ScrollAnchor } from "#client/workbench/view-state.ts";
 import type { SearchView } from "#client/workbench/workbench.ts";
 import { columnWidths, TABLE_NARROW, TABLE_SHARE } from "#client/model/tables.ts";
@@ -60,7 +60,7 @@ type Row =
 
 /** A foreground subagent's row: drawn with its mark on the left. */
 function laneOf(row: Row): Lane | undefined {
-  return row.kind === "item" ? (row.item.kind !== "local" ? row.item.lane : undefined) : row.lane;
+  return row.kind === "item" ? (row.item.kind !== "local" && row.item.kind !== "gap" ? row.item.lane : undefined) : row.lane;
 }
 
 /** Whether an item has a row of its own (an empty row would still take a gap). */
@@ -75,6 +75,7 @@ function drawn(item: TranscriptItem): boolean {
     case "local":
     case "document":
     case "notice":
+    case "gap":
       return true;
     default:
       throw new Error(`unknown transcript item: ${JSON.stringify(item satisfies never)}`);
@@ -478,6 +479,13 @@ function ItemView({ item }: { item: TranscriptItem }) {
           {item.text}
         </T>
       );
+    case "gap":
+      // entries not loaded yet (transcript-source.ts reads them)
+      return (
+        <T zone="chat" color="dim">
+          {gapText(item)}
+        </T>
+      );
     default:
       throw new Error(`unknown transcript item: ${JSON.stringify(item satisfies never)}`);
   }
@@ -664,8 +672,8 @@ export function Transcript({
       if (index >= 0) {
         restoring.current = undefined;
         setTimeout(() => list.current?.scrollToIndex({ index, animated: false, viewPosition: 0 }), 0);
-      } else if (agent.cursor !== undefined) {
-        onLoadOlder();
+      } else if (!agent.complete) {
+        onLoadOlder(); // not loaded yet: its source reads on
       } else {
         restoring.current = undefined; // the entry is gone
       }
@@ -780,7 +788,7 @@ export function Transcript({
             // the reader is elsewhere
           }
         }}
-        onStartReached={agent.cursor !== undefined ? onLoadOlder : undefined}
+        onStartReached={agent.items.find((item) => item.kind !== "local" && item.kind !== "document")?.kind === "gap" ? onLoadOlder : undefined}
         onStartReachedThreshold={2}
         maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
       />

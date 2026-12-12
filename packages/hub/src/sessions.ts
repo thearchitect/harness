@@ -6,7 +6,7 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createLock, lockIdentity, lockNonce, removeLock } from "./lockfile.ts";
-import { branchPage } from "#protocol/entries.ts";
+import { branchRange } from "#protocol/entries.ts";
 import { withLanes } from "#protocol/lanes.ts";
 import { join, resolve } from "node:path";
 import { HarnessError } from "#protocol/errors.ts";
@@ -31,10 +31,10 @@ export function listSessions(index: SessionIndex, dataDir: string, cwd?: string)
 }
 
 /**
- * A stored session's entries without its agent (session_read): the page of its current branch that
- * harness_snapshot and harness_entries_before would give. Only files under the sessions directory.
+ * A session's entries from its file (session_read): a range of its current branch, as
+ * harness_snapshot gives its newest (protocol/entries.ts). Only files under the sessions directory.
  */
-export function readSession(index: SessionIndex, dataDir: string, file: string, cursor: string | undefined, limit: number): { entries: unknown[]; cursor?: string; mtime: number } {
+export function readSession(index: SessionIndex, dataDir: string, file: string, from: number, to: number | undefined): { entries: unknown[]; from: number; count: number; leaf: string | null; mtime: number } {
   const path = resolve(file);
   if (!path.startsWith(`${resolve(sessionsDir(dataDir))}/`) || !path.endsWith(".jsonl")) {
     throw new HarnessError("forbidden", `${file} is not a session file of this node`);
@@ -45,16 +45,14 @@ export function readSession(index: SessionIndex, dataDir: string, file: string, 
     } catch {
       throw new HarnessError("not_found", `no session file ${file}`);
     }
-    const branch = index.branch(path);
-    const page = branch !== undefined ? branchPage(branch, cursor, limit) : undefined;
+    const branch = index.branch(path) as { id: string; type: string }[] | undefined;
     if (branch === undefined) {
       throw new HarnessError("not_found", `${file} is no session file`);
-    } else if (page === undefined) {
-      throw new HarnessError("not_found", `entry ${cursor} is not on the current branch of ${file}`);
     } else {
+      const range = branchRange(branch, from, to);
       // its foreground subagents' entries, as its agent gives them (undefined: the subagent's file is gone)
-      const entries = withLanes(branch as { id: string; type: string }[], { entries: page.entries as { id: string; type: string }[], first: page.cursor === undefined }, (child) => index.branch(child) as { id: string; type: string }[] | undefined);
-      return { entries, ...(page.cursor !== undefined ? { cursor: page.cursor } : {}), mtime };
+      const entries = withLanes(branch, { entries: range.entries, first: range.from === 0 }, (child) => index.branch(child) as { id: string; type: string }[] | undefined);
+      return { ...range, entries, mtime };
     }
   }
 }

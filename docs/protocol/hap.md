@@ -29,8 +29,9 @@ Every record of the agent's stream carries its number, `seq`: 1, 2, 3… within 
 the agent's log and its hub frames carry none.
 
 A client that attaches in full gets a snapshot (`harness_snapshot`): the newest entries of the
-current branch with a cursor for older ones (`harness_entries_before`), the message and tool calls
-in flight, the session view, HarnessState, open interactions, statuses and bridged components;
+current branch, the index of the first of them (`from`) and the branch's length (`count`) — the
+older ones it reads from the session's file through the hub (`session_read`, [hub.md](hub.md)) —,
+the message and tool calls in flight, the session view, HarnessState, open interactions, statuses and bridged components;
 `seq`, the last record it includes, and `messages`, the messages of its branch. The hub sends the
 records from the attach on, before and after the snapshot's answer alike; the client keeps its
 copy through a replica (`packages/protocol/src/replica.ts`): records wait while the snapshot is
@@ -44,7 +45,7 @@ writes its last records, ends its side and exits; the hub tells the agent's exit
 ended ([hub.md](hub.md)).
 
 The entries of a foreground subagent's lane ([subagents.md](../extending/subagents.md)) are the
-session's transcript too: the snapshot and the pages (and the hub's `session_read`) put each after
+session's transcript too: the snapshot and the hub's `session_read` put each after
 the session's entry it came after, with an id of its own (`lane:<session>:<id>`) and its `lane`
 (`{ session, name }`); live, `harness_lane` carries them and the
 message the subagent writes, which the snapshot gives as `lane`. A client appends them as they come:

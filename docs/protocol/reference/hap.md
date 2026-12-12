@@ -4,30 +4,19 @@
 
 The records harness adds to pi's RPC between a client and an agent ([behavior](../hap.md)).
 
-Protocol version: 7.
+Protocol version: 8.
 
 ## Requests
 
 ### `harness_snapshot`
 
-The agent's state for a client that attaches: entries (with the entries of its foreground subagents' lanes after the entries they came after), the run in flight (a foreground subagent's: lane), the session view, HarnessState, open interactions and components; seq, the last record of the agent's stream it includes (every record of the stream carries its seq: 1, 2, 3… within the agent's process; answers, the log and hub frames do not), and messages, the messages of its branch.
+The agent's state for a client that attaches: entries (with the entries of its foreground subagents' lanes after the entries they came after), from (the first one's index on the branch; the older ones are read from the session's file: session_read) and count (the branch's length), the run in flight (a foreground subagent's: lane), the session view, HarnessState, open interactions and components; seq, the last record of the agent's stream it includes (every record of the stream carries its seq: 1, 2, 3… within the agent's process; answers, the log and hub frames do not), and messages, the messages of its branch.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"harness_snapshot"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `limit` | integer | yes | The newest entries to include |
-
-### `harness_entries_before`
-
-Older entries of the current branch, for scrolling up.
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `type` | `"harness_entries_before"` | yes |  |
-| `id` | string | yes | Chosen by the client; harness_response carries it back |
-| `cursor` | string | yes | From a snapshot or an earlier answer |
-| `limit` | integer | yes |  |
 
 ### `harness_prompt`
 

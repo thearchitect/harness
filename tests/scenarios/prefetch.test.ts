@@ -96,9 +96,9 @@ test("loading ahead: names from the lists at once, an unchanged session not read
   await until(() => workbench.tabs()[0]?.title === "alpha work", "the tab named from the list").catch((error: unknown) => {
     throw new Error(`${String(error)}: tabs ${JSON.stringify(workbench.tabs().map((tab) => [tab.hub, tab.sessionFile, tab.title]))}, listed ${JSON.stringify([...client.listed.keys()])}, passes ${passes.length}`);
   });
-  assert.equal(client.storedModel("local", alpha.path), undefined, "its file not read yet");
+  assert.equal(client.storedModel("local", alpha.path)?.items.length ?? 0, 0, "its file not read yet");
   release();
-  await until(() => client.storedModel("local", alpha.path) !== undefined && client.storedModel("local", beta.path)?.cursor === undefined && passes.length > 0, "both read whole");
+  await until(() => client.storedModel("local", alpha.path) !== undefined && client.storedModel("local", beta.path)?.complete === true && passes.length > 0, "both read whole");
   const betaItems = client.storedModel("local", beta.path)?.items.length ?? 0;
   assert.equal(betaItems, 2000);
   const counted = new Map(reads);
@@ -110,7 +110,7 @@ test("loading ahead: names from the lists at once, an unchanged session not read
   await until(() => passes.length > before, "the next pass");
   assert.deepEqual(reads, counted, "no session read again");
 
-  // alpha grows: read by its newest page, joined to what was read
+  // alpha grows: read from its last entry read, joined to what was read
   const grown = SessionManager.open(alpha.path);
   grown.appendMessage({ role: "user", content: [{ type: "text", text: "alpha question late" }], timestamp: Date.now() });
   grown.appendMessage(answer("alpha answer late"));
@@ -118,7 +118,7 @@ test("loading ahead: names from the lists at once, an unchanged session not read
   clock.advance(PREFETCH_RECHECK_MS);
   client.changed();
   await until(() => passes.length > again, "the pass after it grew");
-  assert.equal(reads.get(alpha.path), (counted.get(alpha.path) ?? 0) + 1, "one page of alpha");
+  assert.equal(reads.get(alpha.path), (counted.get(alpha.path) ?? 0) + 1, "one range of alpha");
   assert.equal(reads.get(beta.path), counted.get(beta.path), "beta not read");
   const items = JSON.stringify(client.storedModel("local", alpha.path)?.items ?? []);
   assert.ok(items.includes("alpha answer late") && items.includes("alpha work question 0"), "the new entries joined to the old");

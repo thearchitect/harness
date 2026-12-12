@@ -17,7 +17,6 @@ export type ImageAttachment = { type: "image"; data: string; mimeType: string };
 /** Requests a client sends to the agent; each gets one harness_response with the same id. */
 export type HapRequest =
   | { type: "harness_snapshot"; id: string; limit: number }
-  | { type: "harness_entries_before"; id: string; cursor: string; limit: number }
   | { type: "harness_prompt"; id: string; text: string; mode?: RunMode; images?: ImageAttachment[] }
   /** `model`: a model reference (model-ref.ts) the session selects and follows. */
   | { type: "harness_set"; id: string; variant?: Variant; madness?: boolean; model?: string }
@@ -115,7 +114,6 @@ export type HapRequestType = HapRequest["type"];
 
 export const HAP_REQUEST_TYPES: readonly HapRequestType[] = [
   "harness_snapshot",
-  "harness_entries_before",
   "harness_prompt",
   "harness_set",
   "harness_interrupt",
@@ -177,14 +175,16 @@ export type SessionView = {
   usage: { costUsd: number; contextTokens?: number; contextPercent?: number };
 };
 
-/** The latest entries a snapshot brings by default, and a page of older ones: a screen and some scrolling. */
+/** The latest entries a snapshot brings by default: a screen and some scrolling. */
 export const SNAPSHOT_ENTRIES = 200;
 
 export type SnapshotData = {
   /** The newest `limit` session entries of the current branch, oldest first. */
   entries: unknown[];
-  /** Pass to harness_entries_before for the entries before these; absent at the beginning. */
-  cursor?: string;
+  /** The index on the branch of the first of them; the older ones are read from the session's file (session_read). */
+  from: number;
+  /** The branch's length. */
+  count: number;
   /** The assistant message being streamed and the tool executions in flight, if a run is on. */
   partial?: { message?: unknown; tools: { toolCallId: string; toolName: string; args: unknown; partialResult?: unknown }[] };
   session: SessionView;
@@ -209,8 +209,6 @@ export type SnapshotData = {
 export function isStreamRecord(record: { type?: unknown }): boolean {
   return record.type !== "harness_response" && record.type !== "response" && record.type !== "harness_log" && record.type !== "harness_hub";
 }
-
-export type EntriesBeforeData = { entries: unknown[]; cursor?: string };
 
 /** Records the agent emits besides pi's own. */
 export type HapEvent =

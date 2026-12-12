@@ -64,8 +64,12 @@ const Level = Type.Union([Type.Literal("full"), Type.Literal("summary")], { desc
 export const OP_SCHEMAS: Record<HubOp, TSchema> = {
   sessions_list: Obj({ cwd: Opt(Str("Only sessions of this directory")) }, "Sessions stored on the hub, newest first, with the agent serving each and its file's mtime (whether what a client read is current). → { sessions }"),
   session_read: Obj(
-    { file: Str("A session file from sessions_list"), cursor: Opt(Str("From an earlier answer: the entries before it")), limit: Opt(Int("How many entries (200 by default)")) },
-    "A stored session's entries without its agent, as harness_snapshot and harness_entries_before give them: the current branch, oldest first. → { entries, cursor?, mtime }",
+    {
+      file: Str("A session file from sessions_list, or a running agent's"),
+      from: Type.Integer({ description: "The first entry's index on the current branch (negative: from its end)" }),
+      to: Opt(Type.Integer({ description: "The index after the last (negative: from the end); the end when absent" })),
+    },
+    "A session's entries from its file, running or not: a range of the current branch, oldest first, with its foreground subagents' entries after the entries they came after; the branch's length and leaf and the file's mtime say whether what was read is current. → { entries, from, count, leaf, mtime }",
   ),
   agents_list: Obj({}, "The agents running on the hub with their summaries. → { agents }"),
   docs_list: Obj({}, "harness's documents of the hub's bundle, for the operator's help: index.md first, then by path. → { docs: [{ path, title }] }"),
@@ -217,9 +221,8 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
   harness_snapshot: Request(
     "harness_snapshot",
     { limit: Int("The newest entries to include") },
-    "The agent's state for a client that attaches: entries (with the entries of its foreground subagents' lanes after the entries they came after), the run in flight (a foreground subagent's: lane), the session view, HarnessState, open interactions and components; seq, the last record of the agent's stream it includes (every record of the stream carries its seq: 1, 2, 3… within the agent's process; answers, the log and hub frames do not), and messages, the messages of its branch.",
+    "The agent's state for a client that attaches: entries (with the entries of its foreground subagents' lanes after the entries they came after), from (the first one's index on the branch; the older ones are read from the session's file: session_read) and count (the branch's length), the run in flight (a foreground subagent's: lane), the session view, HarnessState, open interactions and components; seq, the last record of the agent's stream it includes (every record of the stream carries its seq: 1, 2, 3… within the agent's process; answers, the log and hub frames do not), and messages, the messages of its branch.",
   ),
-  harness_entries_before: Request("harness_entries_before", { cursor: Str("From a snapshot or an earlier answer"), limit: Int() }, "Older entries of the current branch, for scrolling up."),
   harness_prompt: Request(
     "harness_prompt",
     { text: Str("The message"), mode: Opt(Mode), images: Opt(Type.Array(Image, { description: "Attached images" })) },

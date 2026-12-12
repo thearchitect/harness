@@ -73,6 +73,8 @@ const runningSession = { sessionId: "s", cwd: "/p", thinkingLevel: "off", activi
 function snapshot(): SnapshotData {
   return {
     entries: [{ type: "message", id: "1", message: { role: "user", content: "report later" } }],
+    from: 0,
+    count: 1,
     session: runningSession,
     state: initialHarnessState(),
     interactions: [],

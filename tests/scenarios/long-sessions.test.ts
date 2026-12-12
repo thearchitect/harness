@@ -82,12 +82,20 @@ test("long sessions: loaded ahead whole, a frame draws what is in sight, the fir
   await tui.waitForText(holds(`gamma answer ${ENTRIES / 2 - 1}`));
 
   // loaded ahead whole: the tabs' agents to their first entries, the listed session from its file
+  const state = (): string =>
+    JSON.stringify(
+      [...tui.workbench.tabs().map((tab) => (tab.agent !== undefined ? tui.client.full.get(agentKey(node, tab.agent.id)) : undefined)), tui.client.storedModel(node, sessions[3]?.path)].map((model) =>
+        model === undefined ? null : { complete: model.complete, count: model.count, gaps: model.gaps, entries: entries(model), file: model.session?.sessionFile },
+      ),
+    );
   await tui.waitForText(() => {
     const long = tui.workbench.tabs().filter((tab) => sessions.some((session) => session.id === tab.sessionId));
-    const whole = long.length === 3 && long.every((tab) => tab.agent !== undefined && tui.client.full.get(agentKey(node, tab.agent.id))?.cursor === undefined && entries(tui.client.full.get(agentKey(node, tab.agent.id))) === ENTRIES);
+    const whole = long.length === 3 && long.every((tab) => tab.agent !== undefined && tui.client.full.get(agentKey(node, tab.agent.id))?.complete === true && entries(tui.client.full.get(agentKey(node, tab.agent.id))) === ENTRIES);
     const listed = tui.client.storedModel(node, sessions[3]?.path);
-    return whole && listed !== undefined && listed.cursor === undefined && entries(listed) === ENTRIES;
-  }, 60_000);
+    return whole && listed !== undefined && listed.complete && entries(listed) === ENTRIES;
+  }, 60_000).catch((error: unknown) => {
+    throw new Error(`not loaded whole: ${state()}`, { cause: error });
+  });
 
   // a frame draws what is in sight: paging up draws a few blocks, not the session (the background done first)
   const drawing = Date.now();
@@ -122,14 +130,14 @@ test("long sessions: loaded ahead whole, a frame draws what is in sight, the fir
   assert.equal(entries(model), ENTRIES);
 
   // a tab followed anew shows its newest entries, the older ones loaded ahead in under them while it
-  // is in sight; the notices are made again with each page, the last answer's drawn at the end still
+  // is in sight; the notices are made again with each range, the last answer's drawn at the end still
   const gamma = tui.workbench.tabs().findIndex((candidate) => candidate.sessionId === sessions[2]?.id);
   const gammaAgent = tui.workbench.tabs()[gamma]?.agent;
   assert.ok(gammaAgent !== undefined);
   await tui.client.unfollow(node, gammaAgent.id);
   await tui.workbench.activate(gamma);
-  assert.ok(tui.screen().agent?.cursor !== undefined, "older entries to load");
-  await tui.waitForText(() => tui.screen().agent?.cursor === undefined && entries(tui.screen().agent) === ENTRIES, 60_000);
+  assert.ok(tui.screen().agent?.complete === false, "older entries to load");
+  await tui.waitForText(() => tui.screen().agent?.complete === true && entries(tui.screen().agent) === ENTRIES, 60_000);
   await tui.press("\x1b[1;5F"); // Ctrl+End: the tab kept its place up at the first message
   await tui.waitForText((screen) => screen.includes(`gamma answer ${ENTRIES / 2 - 1}`) && screen.includes("Cache miss"));
 });

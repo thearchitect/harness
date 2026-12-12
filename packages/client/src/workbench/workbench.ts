@@ -1524,7 +1524,7 @@ export class Workbench {
       }
       const position = state.current !== undefined ? matches.keys.indexOf(state.current) + 1 : 0;
       return {
-        zone: { query: state.query, position, total: matches.keys.length, loading: agent?.cursor !== undefined, wrapped: state.wrapped },
+        zone: { query: state.query, position, total: matches.keys.length, loading: agent !== undefined && !agent.complete, wrapped: state.wrapped },
         view: {
           matcher: matcherOf(state.query),
           current: state.current,

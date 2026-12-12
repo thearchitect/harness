@@ -4,7 +4,7 @@
 
 Frames between a client and a hub, one JSON object per line ([behavior](../hub.md)).
 
-Protocol version: 7.
+Protocol version: 8.
 
 ## Client frames
 
@@ -161,13 +161,13 @@ Sessions stored on the hub, newest first, with the agent serving each and its fi
 
 ### `session_read`
 
-A stored session's entries without its agent, as harness_snapshot and harness_entries_before give them: the current branch, oldest first. → { entries, cursor?, mtime }
+A session's entries from its file, running or not: a range of the current branch, oldest first, with its foreground subagents' entries after the entries they came after; the branch's length and leaf and the file's mtime say whether what was read is current. → { entries, from, count, leaf, mtime }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `file` | string | yes | A session file from sessions_list |
-| `cursor` | string |  | From an earlier answer: the entries before it |
-| `limit` | integer |  | How many entries (200 by default) |
+| `file` | string | yes | A session file from sessions_list, or a running agent's |
+| `from` | integer | yes | The first entry's index on the current branch (negative: from its end) |
+| `to` | integer |  | The index after the last (negative: from the end); the end when absent |
 
 ### `agents_list`
 

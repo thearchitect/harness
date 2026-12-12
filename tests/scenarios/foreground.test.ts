@@ -46,6 +46,8 @@ function signature(item: TranscriptItem): string {
       return item.kind;
     case "notice":
       return `${lane}notice:${item.text}`;
+    case "gap":
+      return `gap:${item.from}-${item.to}`;
     default:
       throw new Error(`unknown item: ${JSON.stringify(item satisfies never)}`);
   }
@@ -132,7 +134,7 @@ export const scenario = defineScenario({
         assert.deepEqual(again.items.map(signature), signatures, "the same transcript for a client that attaches again");
 
         // the hub's read of the stored session gives the same lane
-        const read = await raw.api.request("session_read", { file: session.sessionFile });
+        const read = await raw.api.request("session_read", { file: session.sessionFile, from: 0 });
         const readIds = (read.entries as { id: string; display?: boolean }[]).filter((entry) => entry.id.startsWith("lane:") && entry.display !== false).map((entry) => entry.id);
         assert.deepEqual(readIds, again.items.filter((item) => item.key.startsWith("lane:")).map((item) => item.key));
         // the web draws the lane in the session's transcript, the call without its result

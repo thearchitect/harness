@@ -134,6 +134,6 @@ drawn in the session's own, every line marked `▌`; the call waits for its end 
 call, its result opened on demand. Its messages are its child session's own; the session anchors
 them (`harness-lane` entries, `protocol/src/lanes.ts`): each message comes after the session's
 entry that was last when it came, so the session reads the same live (`harness_lane` records),
-in a snapshot and its pages, and in the hub's `session_read` of the stored session. While it runs,
+in a snapshot, and in the hub's `session_read` of the session's file. While it runs,
 the session's editor steers it; `/background` moves it out of the foreground. One task at a time
 is in the foreground.

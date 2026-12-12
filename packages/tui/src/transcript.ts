@@ -22,7 +22,7 @@ import {
   type ToolExecutionOptions,
 } from "@earendil-works/pi-coding-agent";
 import { Container, Markdown, sliceByColumn, Spacer, Text, type Component, type MarkdownTheme, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
-import type { AgentModel, Message, TranscriptItem } from "#client/model/agent-model.ts";
+import { gapText, type AgentModel, type Message, type TranscriptItem } from "#client/model/agent-model.ts";
 import type { Lane } from "#protocol/state.ts";
 import { occurrences } from "#client/workbench/search.ts";
 import type { SearchView } from "#client/workbench/workbench.ts";
@@ -37,7 +37,7 @@ type ToolCall = { type: "toolCall"; id: string; name: string; arguments: unknown
 
 /** The height a block not drawn yet is taken to have: a tool result draws with its call, nothing of its own. */
 function estimatedHeight(item: TranscriptItem): number {
-  return item.kind === "message" && item.message.role === "toolResult" ? 0 : 4;
+  return item.kind === "message" && item.message.role === "toolResult" ? 0 : item.kind === "gap" ? 2 : 4;
 }
 
 /** Replaces `count` lines at `start` with `lines`, in pieces (a long output would overflow one call's arguments). */
@@ -118,6 +118,8 @@ class BlockStore {
   expanded = false;
   /** Draws since this store was shown (counted by tests). */
   drawn = 0;
+  /** The item at the view's top line before blocks were put in or taken out above it: the view stays on it. */
+  keep: { key: string; offset: number } | undefined;
 
   constructor(model: AgentModel) {
     this.model = model;
@@ -370,6 +372,13 @@ export class TranscriptView implements Component {
       const appended = known.length <= items.length && known.every((item, index) => items[index]?.key === item.key);
       const prepended = !appended && known.length <= items.length && known.every((item, index) => items[items.length - known.length + index]?.key === item.key);
       const offset = appended ? 0 : items.length - known.length;
+      // blocks put in or taken out anywhere but at the end: the view stays on the item at its top
+      const window = this.window();
+      if (!appended && !window.followingEnd && store.keep === undefined) {
+        store.keep = this.itemAt(window.top);
+      } else {
+        // appended (nothing above moves), the end followed, or a place kept already
+      }
       if (appended || prepended) {
         // an item made again (a notice with each page) finds its block by its key, wherever the blocks of the new items go
         known.forEach((item, index) => (items[offset + index] !== item ? this.replaceBlock(store, items[offset + index] as TranscriptItem) : undefined));
@@ -440,7 +449,7 @@ export class TranscriptView implements Component {
     } else {
       // an item of its own
     }
-    const block: Block = { key: item.key, item, components: undefined, lines: undefined, width: 0, height: estimatedHeight(item), ...(item.kind !== "local" && item.lane !== undefined ? { lane: item.lane } : {}) };
+    const block: Block = { key: item.key, item, components: undefined, lines: undefined, width: 0, height: estimatedHeight(item), ...(item.kind !== "local" && item.kind !== "gap" && item.lane !== undefined ? { lane: item.lane } : {}) };
     const appending = at === store.blocks.length;
     store.blocks.splice(at, 0, block);
     store.byKey.set(item.key, block);
@@ -648,6 +657,12 @@ export class TranscriptView implements Component {
           // what a request cost or lost: one line, as pi shows it
           const [, pad] = this.md();
           out.push(new Spacer(1), new Text(this.theme().fg(item.level === "warning" ? "warning" : "dim", item.text), pad, 0));
+          break;
+        }
+        case "gap": {
+          // entries not loaded yet (transcript-source.ts reads them)
+          const [, pad] = this.md();
+          out.push(new Spacer(1), new Text(this.theme().fg("dim", gapText(item)), pad, 0));
           break;
         }
         default:
@@ -864,6 +879,20 @@ export class TranscriptView implements Component {
         this.layout(store, width);
       } else {
         // laid out at this width
+      }
+      const keep = store.keep;
+      store.keep = undefined;
+      const kept = keep !== undefined ? store.byKey.get(keep.key) : undefined;
+      if (keep !== undefined && kept !== undefined && !this.window().followingEnd) {
+        // the item that was at the top stays there
+        const line = (store.starts[store.blocks.indexOf(kept)] ?? 0) + keep.offset;
+        if (line !== this.window().top) {
+          this.shift(line - this.window().top);
+        } else {
+          // in place
+        }
+      } else {
+        // nothing kept, or the end followed
       }
       // the streaming message after the items: drawn at every frame, at the end of the lines
       store.lines.length -= store.liveShown;

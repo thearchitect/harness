@@ -462,8 +462,8 @@ export class Hub {
         return { sessions: sessions.map((session) => ({ ...session, agent: served.get(session.id) })) } as HubOps[K]["result"];
       }
       case "session_read": {
-        const { file, cursor, limit } = args as HubOps["session_read"]["args"];
-        return readSession(this.sessionIndex, this.config.dataDir, file, cursor, limit ?? SNAPSHOT_ENTRIES) as HubOps[K]["result"];
+        const { file, from, to } = args as HubOps["session_read"]["args"];
+        return readSession(this.sessionIndex, this.config.dataDir, file, from, to) as HubOps[K]["result"];
       }
       case "agents_list":
         return { agents: this.agentList() } as HubOps[K]["result"];

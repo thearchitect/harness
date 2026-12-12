@@ -14,7 +14,7 @@ const session = {
 };
 
 function snapshot(entries: unknown[]): SnapshotData {
-  return { entries, session, state: initialHarnessState(), interactions: [], status: {}, seq: 0, messages: 0 };
+  return { entries, from: 0, count: entries.filter((entry) => (entry as { lane?: unknown }).lane === undefined).length, session, state: initialHarnessState(), interactions: [], status: {}, seq: 0, messages: 0 };
 }
 
 describe("the agent model", () => {

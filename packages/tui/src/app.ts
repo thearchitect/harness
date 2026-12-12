@@ -507,17 +507,16 @@ export class App {
           const start = this.transcript.lineOf(anchor.key);
           return start !== undefined ? start + anchor.offset : undefined;
         }, 0);
-      } else if (agent.cursor !== undefined && !this.loadingOlder) {
-        // older than what is loaded: the entries before it come first
+      } else if (!agent.complete && !this.loadingOlder) {
+        // not loaded yet: the session's other ranges come, the entry among them
         this.loadingOlder = true;
-        void this.client
-          .loadOlder(tab.hub, tab.agent.id)
+        void (this.client.sourceOf(agent)?.load() ?? Promise.resolve())
           .catch(() => (this.pendingScroll = "follow"))
           .finally(() => {
             this.loadingOlder = false;
             this.refresh();
           });
-      } else if (agent.cursor === undefined) {
+      } else if (agent.complete) {
         this.pendingScroll = undefined; // the entry is gone
       } else {
         // a load is on its way
@@ -772,9 +771,10 @@ export class App {
     const screen = this.screen;
     const tab = screen?.tab;
     const agent = screen?.agent;
-    if (tab?.agent !== undefined && agent !== undefined && agent.cursor !== undefined) {
+    if (tab?.agent !== undefined && agent !== undefined && !agent.complete) {
       try {
-        await this.client.loadAll(tab.hub, tab.agent.id);
+        // the session's start is read first, then the rest
+        await this.client.sourceOf(agent)?.focus("start");
         this.transcript.show(agent);
       } catch (error) {
         this.workbench.notify("error", `older entries: ${error instanceof Error ? error.message : String(error)}`);
@@ -792,25 +792,19 @@ export class App {
   private loadOlderAtTop(screen: Screen): void {
     const agent = screen.agent;
     const tab = screen.tab;
-    const first = agent?.items[0]?.key;
-    if (this.loadingOlder || agent === undefined || tab?.agent === undefined || agent.cursor === undefined || first === undefined) {
+    // the session's first item (this window's own, the intro, may come before it)
+    const first = agent?.items.find((item) => item.kind !== "local" && item.kind !== "document");
+    const source = agent !== undefined ? this.client.sourceOf(agent) : undefined;
+    if (this.loadingOlder || agent === undefined || tab?.agent === undefined || source === undefined || first?.kind !== "gap") {
       return; // loading, nothing older, or nothing shown
     } else if (this.transcriptScroll.scrollTop >= 2 * this.transcriptScroll.viewportHeight || (this.transcriptScroll.isFollowingEnd && !this.transcriptFits())) {
       return; // two screens or more from the top (a transcript shorter than the screen is at its top while it follows the end)
     } else {
+      // the entries just above come first; what arrives above keeps the view where it is (TranscriptView)
       this.loadingOlder = true;
-      this.olderLoad = this.client
-        .loadOlder(tab.hub, tab.agent.id)
-        .then(() => {
-          this.transcript.show(agent);
-          const line = this.transcript.lineOf(first);
-          if (line !== undefined) {
-            this.transcriptScroll.scrollTo(line, { disableFollow: true });
-          } else {
-            // the item is gone (the session changed meanwhile)
-          }
-          this.tui.requestRender();
-        })
+      this.olderLoad = source
+        .focus(first.to - 1)
+        .then(() => this.tui.requestRender())
         .catch((error: unknown) => this.workbench.notify("error", `older entries: ${error instanceof Error ? error.message : String(error)}`))
         .finally(() => {
           this.loadingOlder = false;
