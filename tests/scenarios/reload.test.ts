@@ -19,6 +19,7 @@ import { inProcessTransport } from "#hub/endpoints/transports.ts";
 import { readLogs } from "#hub/log-files.ts";
 import { TuiDriver } from "#testkit/drivers/tui.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
+import { untilValue } from "#testkit/wait.ts";
 
 const stands: Stand[] = [];
 const drivers: TuiDriver[] = [];
@@ -154,8 +155,12 @@ test("a changed AGENTS.md reloads by itself: idle at once; during a run each new
 
   stand.open("rules written");
   await tui.waitForText((text) => text.includes("working by the new rule"), 30_000);
-  // the run's next request had both new texts, each once; after the run the session reloaded once
-  const asked = stand.requests().filter((request) => (request as { agent: string }).agent === "main").at(-1);
+  // both new texts reached the model, each once (pi's steering delivers one message a step: the
+  // second comes with the step after, a request of its own); after the run the session reloaded once
+  const asked = await untilValue(
+    () => stand.requests().find((request) => (request as { agent: string }).agent === "main" && /Rule: the fourth\./.test(JSON.stringify(request))),
+    "the request with the fourth rule",
+  );
   assert.match(JSON.stringify(asked), /Rule: the third\./);
   assert.match(JSON.stringify(asked), /Rule: the fourth\./);
   assert.equal(messages(asked), 2);
