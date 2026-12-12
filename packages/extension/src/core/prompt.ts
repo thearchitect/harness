@@ -29,7 +29,7 @@ import type { RunMode } from "#protocol/state.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { yamlModule } from "./yaml.ts";
+import YAML from "yaml";
 
 /** prompt.yaml `sections`, rendered as <name> blocks in this order after <tools> and <rules>. */
 const SECTION_NAMES = ["mode_policies", "engineering_principles", "code_exploration", "harness_docs"] as const;
@@ -67,7 +67,7 @@ const PI_PROMPT_MARKERS = [
  * rather than producing a prompt with silently missing parts.
  */
 function loadPromptConfig(): PromptConfig {
-  const parseYaml = yamlModule().parse;
+  const parseYaml = YAML.parse;
   const fail = (what: string): never => {
     throw new Error(`harness: prompt.yaml: ${what}`);
   };

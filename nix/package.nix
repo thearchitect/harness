@@ -23,6 +23,7 @@
   fetchurl,
   importNpmLock,
   nodejs,
+  esbuild,
   patchelfUnstable,
   autoPatchelfHook,
   python3,
@@ -142,6 +143,15 @@ let
       # out of the runtime closure.
       postInstall = ''
         rm -f $out/package.json $out/package-lock.json $out/node_modules/.package-lock.json
+        # pi-ask-user ships TypeScript only (node strips no types in node_modules) and harness takes
+        # its tool definition as a library, by a plain import: its own files compiled into
+        # harness.js at its root (its createRequire reads ./package.json from there; a name with no
+        # TypeScript of its own, so harness type-checks its declaration, not pi-ask-user's sources),
+        # every package it imports left an import (the process's one pi, one typebox: the name
+        # pi's loader gives @sinclair/typebox)
+        ${lib.getExe esbuild} $out/node_modules/pi-ask-user/index.ts --bundle --format=esm --platform=node \
+          --packages=external --alias:@sinclair/typebox=typebox --log-level=warning \
+          --outfile=$out/node_modules/pi-ask-user/harness.js
         # pi's way to rename a fork (its docs/cli-integration.md, "Fork and rebrand Pi"): the
         # library names itself harness, keeps its agent directory in ~/.harness/agent
         # (HARNESS_CODING_AGENT_DIR) and a project's resources in <project>/.harness/. Its

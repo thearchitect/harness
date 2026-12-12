@@ -1,36 +1,27 @@
 // What pi's interactive mode gives its components that pi's package does not export: the
 // process-wide theme instance, the theme controller (the terminal's colors and appearance, the
 // system theme), the Mermaid transformer and the app keybindings (`app.*`, whose keys the components'
-// hints show). Loaded from the files of the pinned pi itself, so one instance each;
-// pi-internals.test.ts fails when an update of pi moves one of them.
+// hints show). Imported by their files' paths (pi's package exports none of them): static imports,
+// so one graph of modules — the same instances pi's own modules use, in the sources and in a
+// bundle alike. An update of pi that moves one of them fails here at once: the import does not
+// resolve (pi-internals.test.ts loads this module).
 
 import type { CustomEntry, EntryRenderer, KeybindingsManager, MarkdownTransformer, SettingsManager, Theme } from "@earendil-works/pi-coding-agent";
-import type { Container, KeybindingsConfig, TUI } from "@earendil-works/pi-tui";
+import type { KeybindingsConfig, TUI } from "@earendil-works/pi-tui";
+import { theme } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
+import { InteractiveThemeController } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme-controller.js";
+import { createMermaidMarkdownTransformer } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/mermaid.js";
+import { KeybindingsManager as PiKeybindingsManager } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/core/keybindings.js";
+import { CustomEntryComponent } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/custom-entry.js";
+import { copyToClipboard as piCopyToClipboard, readClipboardFilePaths, readClipboardText } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/clipboard.js";
+import { extensionForImageMimeType, readClipboardImage } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/clipboard-image.js";
+import { openBrowser as piOpenBrowser } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/open-browser.js";
+import { cropKittyImageLine, getKittyImageMetadata, getMaxKittyImageRows, isImageLine } from "../../../node_modules/@earendil-works/pi-tui/dist/terminal-image.js";
 import type { Clipboard } from "./clipboard.ts";
-
-const PI = import.meta.resolve("@earendil-works/pi-coding-agent");
-
-/** The modules, relative to pi's dist/index.js. */
-export const PI_INTERNAL_MODULES = {
-  theme: "./modes/interactive/theme/theme.js",
-  themeController: "./modes/interactive/theme/theme-controller.js",
-  mermaid: "./modes/interactive/components/mermaid.js",
-  keybindings: "./core/keybindings.js",
-  customEntry: "./modes/interactive/components/custom-entry.js",
-  clipboard: "./utils/clipboard.js",
-  clipboardImage: "./utils/clipboard-image.js",
-  openBrowser: "./utils/open-browser.js",
-} as const;
-
-async function load<T>(path: string): Promise<T> {
-  return (await import(new URL(path, PI).href)) as T;
-}
-
-const themeModule = await load<{ theme: Theme }>(PI_INTERNAL_MODULES.theme);
 
 /** The theme pi's components draw with now. */
 export function getTheme(): Theme {
-  return themeModule.theme;
+  return theme;
 }
 
 export type ThemeController = {
@@ -39,13 +30,6 @@ export type ThemeController = {
   getThemeSelection(): string | undefined;
   dispose(): void;
 };
-
-const { InteractiveThemeController } = await load<{
-  InteractiveThemeController: new (
-    ui: TUI,
-    options: { getSettingsManager: () => SettingsManager; showError: (message: string) => void; onChanged: () => void; initialThemeSetting?: string },
-  ) => ThemeController;
-}>(PI_INTERNAL_MODULES.themeController);
 
 /**
  * The theme as pi applies it: the setting (or the system theme, from the terminal's colors), kept in
@@ -63,65 +47,35 @@ export function themeController(
   });
 }
 
-const { createMermaidMarkdownTransformer } = await load<{
-  createMermaidMarkdownTransformer: (options: { getMode: () => ReturnType<SettingsManager["getMermaidRenderingMode"]>; theme?: Theme }) => MarkdownTransformer;
-}>(PI_INTERNAL_MODULES.mermaid);
-
 /** Mermaid code blocks drawn as diagrams, as pi draws them. */
 export function mermaidTransformer(settings: () => SettingsManager): MarkdownTransformer {
   return createMermaidMarkdownTransformer({ getMode: () => settings().getMermaidRenderingMode(), theme: getTheme() });
 }
 
-export type CustomEntryComponent = Container & { hasContent(): boolean; setExpanded(expanded: boolean): void };
-
-const customEntryModule = await load<{ CustomEntryComponent: new (entry: CustomEntry<unknown>, renderer: EntryRenderer, outputPad?: number) => CustomEntryComponent }>(
-  PI_INTERNAL_MODULES.customEntry,
-);
+export type { CustomEntryComponent };
 
 /** An extension's entry as pi draws it: a blank line above, the renderer's content, its key hints. */
 export function customEntryComponent(entry: CustomEntry<unknown>, renderer: EntryRenderer, outputPad: number): CustomEntryComponent {
-  return new customEntryModule.CustomEntryComponent(entry, renderer, outputPad);
+  return new CustomEntryComponent(entry, renderer, outputPad);
 }
-
-const clipboardModule = await load<{ readClipboardFilePaths(): Promise<string[] | null>; readClipboardText(): Promise<string | null>; copyToClipboard(text: string): Promise<void> }>(
-  PI_INTERNAL_MODULES.clipboard,
-);
 
 /** Copies text to the system clipboard as pi does (OSC 52 where the terminal takes it, the native tools otherwise). */
 export function copyToClipboard(text: string): Promise<void> {
-  return clipboardModule.copyToClipboard(text);
+  return piCopyToClipboard(text);
 }
-const clipboardImageModule = await load<{
-  readClipboardImage(): Promise<{ bytes: Uint8Array; mimeType: string } | null>;
-  extensionForImageMimeType(mimeType: string): string | null;
-}>(PI_INTERNAL_MODULES.clipboardImage);
 
 /** The system clipboard as pi reads it (native files, images through wl-paste/xclip/the native module, text). */
 export const systemClipboard: Clipboard = {
-  filePaths: () => clipboardModule.readClipboardFilePaths(),
-  image: () => clipboardImageModule.readClipboardImage(),
-  text: () => clipboardModule.readClipboardText(),
-  extensionOf: (mimeType) => clipboardImageModule.extensionForImageMimeType(mimeType) ?? undefined,
+  filePaths: () => readClipboardFilePaths(),
+  image: () => readClipboardImage(),
+  text: () => readClipboardText(),
+  extensionOf: (mimeType) => extensionForImageMimeType(mimeType) ?? undefined,
 };
-
-const openBrowserModule = await load<{ openBrowser(target: string): void }>(PI_INTERNAL_MODULES.openBrowser);
 
 /** Opens a link in this machine's browser, as pi does (no shell). */
 export function openBrowser(url: string): void {
-  openBrowserModule.openBrowser(url);
+  piOpenBrowser(url);
 }
-
-/** pi-tui's modules, relative to its dist/index.js: what its package does not export. */
-export const PI_TUI_INTERNAL_MODULES = {
-  terminalImage: "./terminal-image.js",
-} as const;
-
-const terminalImageModule = (await import(new URL(PI_TUI_INTERNAL_MODULES.terminalImage, import.meta.resolve("@earendil-works/pi-tui")).href)) as {
-  isImageLine(line: string): boolean;
-  getMaxKittyImageRows(): number;
-  getKittyImageMetadata(line: string): { rows: number } | undefined;
-  cropKittyImageLine(line: string, hiddenRows: number, visibleRows: number): string;
-};
 
 /**
  * A Kitty image line's placement cut to the rows in sight (`hidden` rows above them), as pi-tui's
@@ -129,18 +83,16 @@ const terminalImageModule = (await import(new URL(PI_TUI_INTERNAL_MODULES.termin
  * that reaches past `hidden` rows. The images' registry is pi-tui's own (one module instance).
  */
 export function croppedImageLine(line: string, hidden: number, visible: number): string | undefined {
-  const metadata = terminalImageModule.isImageLine(line) ? terminalImageModule.getKittyImageMetadata(line) : undefined;
-  return metadata !== undefined && hidden < metadata.rows ? terminalImageModule.cropKittyImageLine(line, hidden, Math.min(visible, metadata.rows - hidden)) : undefined;
+  const metadata = isImageLine(line) ? getKittyImageMetadata(line) : undefined;
+  return metadata !== undefined && hidden < metadata.rows ? cropKittyImageLine(line, hidden, Math.min(visible, metadata.rows - hidden)) : undefined;
 }
 
 /** How many rows the tallest image placed so far spans (how far above the view an image's line can be). */
 export function tallestImageRows(): number {
-  return terminalImageModule.getMaxKittyImageRows();
+  return getMaxKittyImageRows();
 }
-
-const keybindingsModule = await load<{ KeybindingsManager: new (userBindings?: KeybindingsConfig) => KeybindingsManager }>(PI_INTERNAL_MODULES.keybindings);
 
 /** pi's keybindings (`tui.*` and `app.*`) with `bindings` over their defaults. */
 export function piKeybindings(bindings: KeybindingsConfig): KeybindingsManager {
-  return new keybindingsModule.KeybindingsManager(bindings);
+  return new PiKeybindingsManager(bindings);
 }

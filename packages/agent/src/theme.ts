@@ -1,12 +1,10 @@
 // pi's process-wide theme instance (what ctx.ui.theme is in pi's own modes). pi exports the theme
-// functions but not this instance, so it is read from the same module file pi loads: one module
-// instance, initialized by initTheme().
+// functions but not this instance, so it is imported from the file pi's own modules import: a static
+// import by its path, one module instance (in the sources and in a bundle), initialized by initTheme().
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
-
-const themeModuleUrl = new URL("./modes/interactive/theme/theme.js", import.meta.resolve("@earendil-works/pi-coding-agent"));
-const themeModule = (await import(themeModuleUrl.href)) as { theme: Theme };
+import { theme } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 
 export function getTheme(): Theme {
-  return themeModule.theme;
+  return theme;
 }

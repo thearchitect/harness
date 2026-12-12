@@ -5,14 +5,14 @@
 // (client/src/ask-user.ts builds the same result).
 
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { createJiti } from "jiti";
+// its own files compiled when the bundle's packages are installed (nix/package.nix): a library
+// import in the process's one graph of modules
+import askUserExtension from "pi-ask-user/harness.js";
 import type { AskUserResult } from "#protocol/interactions.ts";
 import type { Interactions } from "../host.ts";
 
 /** pi-ask-user's tool definition, captured from its extension (it registers nothing else that harness uses). */
-async function loadAskUserTool(): Promise<ToolDefinition> {
-  const jiti = createJiti(import.meta.url);
-  const module = (await jiti.import(import.meta.resolve("pi-ask-user/index.ts"))) as { default: (pi: ExtensionAPI) => void };
+function loadAskUserTool(): ToolDefinition {
   let tool: ToolDefinition | undefined;
   const pi = new Proxy(
     {
@@ -27,7 +27,7 @@ async function loadAskUserTool(): Promise<ToolDefinition> {
       },
     },
   ) as unknown as ExtensionAPI;
-  module.default(pi);
+  askUserExtension(pi);
   if (tool === undefined) {
     throw new Error("pi-ask-user registered no ask_user tool");
   } else {
@@ -35,7 +35,7 @@ async function loadAskUserTool(): Promise<ToolDefinition> {
   }
 }
 
-export const piAskUserTool: ToolDefinition = await loadAskUserTool();
+export const piAskUserTool: ToolDefinition = loadAskUserTool();
 
 /** The result of a dismissed question, as pi-ask-user words it. */
 function cancelled(params: Record<string, unknown>): AskUserResult {
