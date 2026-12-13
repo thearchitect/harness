@@ -150,7 +150,11 @@ describe("/fork in the window", () => {
     await workbench.newTab("local", stand.project);
     stand.script([{ text: "original answered" }]);
     await workbench.prompt("the original", "plan");
-    await until(() => JSON.stringify(client.full.get(`local/${workbench.activeTab()?.agent?.id ?? ""}`)?.items ?? []).includes("original answered"), "answered");
+    // its run ended, not only its answer shown: /fork waits for an idle session
+    await until(() => {
+      const model = client.full.get(`local/${workbench.activeTab()?.agent?.id ?? ""}`);
+      return JSON.stringify(model?.items ?? []).includes("original answered") && model?.running === false;
+    }, "answered, its run ended");
     const original = workbench.activeTab();
     assert.ok(original !== undefined);
     workbench.setDraft(original, "half written");
