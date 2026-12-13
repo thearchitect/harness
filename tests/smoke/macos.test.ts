@@ -39,6 +39,9 @@ describe(
       // `open`, standing in: each call's arguments, one a line
       writeFileSync(join(stand, "open"), `#!/bin/sh\nprintf '%s\\037' "$@" >> ${JSON.stringify(calls)}\nprintf '\\n' >> ${JSON.stringify(calls)}\n`);
       chmodSync(join(stand, "open"), 0o755);
+      // the directory service, standing in: a build's user has no login shell of its own
+      writeFileSync(join(stand, "dscl"), "#!/bin/sh\necho 'UserShell: /bin/sh'\n");
+      chmodSync(join(stand, "dscl"), 0o755);
       const first = join(scratch, "one");
       const second = join(scratch, "two");
       mkdirSync(first);
@@ -58,7 +61,7 @@ describe(
         const rest = args.slice(3);
         assert.deepEqual(rest.slice(0, 6), ["--args", "--single-instance", "--directory", directory, "-o", "update_check_interval=0"]);
         assert.equal(rest[6], "--");
-        assert.deepEqual(rest.slice(8, 11), ["-l", "-i", "-c"]);
+        assert.deepEqual(rest.slice(7, 11), ["/bin/sh", "-l", "-i", "-c"]);
         assert.match(rest[11] ?? "", /^exec \S+\/bin\/harness$/);
       });
 

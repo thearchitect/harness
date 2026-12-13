@@ -91,6 +91,8 @@ export const scenario = defineScenario({
           await web.waitForScreen((screen) => screen.input === "newSession");
           await web.page.getByRole("list", { name: "new session folder" }).getByText(basename(stand.project)).first().click({ timeout: 30_000 });
           await web.page.getByLabel("loaded").getByText("project-skill").waitFor({ timeout: 30_000 });
+          // the help's beginning: drawn once the view is there (the transcript draws what is in sight)
+          await web.key("ctrl+home");
           await web.page.getByLabel("keys: global").getByText("Ctrl+N", { exact: true }).waitFor();
         }
       },
