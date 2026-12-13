@@ -364,7 +364,15 @@ export class ScreenBook {
     writeFileSync(png, await screenshot(gridHtml(normalizeCells(cells), { ...(this.options.terminal !== undefined ? { colors: this.options.terminal } : {}) })));
     const compared = this.compare(file, snapshot, (before: GridSnapshot) => {
       const rows = snapshot.rows.flatMap((row, index) => (row !== before.rows[index] || snapshot.styles[index] !== before.styles[index] ? [index] : []));
-      return `differs from its baseline in rows ${rows.slice(0, 12).join(", ")}${rows.length > 12 ? "…" : ""}${rows[0] !== undefined ? `\n  was: ${before.rows[rows[0]] ?? ""}\n  now: ${snapshot.rows[rows[0]] ?? ""}` : ""}`;
+      const first = rows[0];
+      // the first row that differs: its text, and its styles where the text is the same
+      const shown =
+        first === undefined
+          ? ""
+          : before.rows[first] !== snapshot.rows[first]
+            ? `\n  was: ${before.rows[first] ?? ""}\n  now: ${snapshot.rows[first] ?? ""}`
+            : `\n  text: ${snapshot.rows[first] ?? ""}\n  styles were: ${before.styles[first] ?? ""}\n  styles now:  ${snapshot.styles[first] ?? ""}`;
+      return `differs from its baseline in rows ${rows.slice(0, 12).join(", ")}${rows.length > 12 ? "…" : ""}${shown}`;
     });
     this.shots.push({ name, client: "tui", png, problems: [...compared.problems, ...this.unknown(file, tuiRules(snapshot))], changed: compared.changed });
   }

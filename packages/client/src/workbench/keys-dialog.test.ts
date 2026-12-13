@@ -85,7 +85,7 @@ test("a key another action has: its own moves here in one write, its default is 
   const search = rowOf(dialog, "transcript.search");
   assert.deepEqual(dialog.rows()[search]?.chips[0], { kind: "default", key: "f", takenBy: "tabs.new" });
   assert.equal(dialog.line()?.text, "Ctrl+F: no longer Search's, now New session's");
-  dialog.select(search, 0);
+  dialog.select("transcript.search", 0);
   assert.equal(dialog.line()?.text, "Ctrl+F is New session's now: remove it there to have it back");
 
   // its own default pressed on it: back, struck no longer
@@ -96,13 +96,13 @@ test("a key another action has: its own moves here in one write, its default is 
 
 test("Backspace removes an own key; a default stays; Esc's close is the dialog's", async () => {
   const { dialog, state } = dialogOf({ "keys.tabs.new": ["t", "y"] });
-  dialog.select(0, 1);
+  dialog.select("tabs.new", 1);
   await dialog.remove();
   assert.deepEqual(state.values["keys.tabs.new"], ["y"]);
   assert.equal(dialog.chip, 1, "the chip in its place selected");
   await dialog.remove();
   assert.equal(state.values["keys.tabs.new"], undefined, "no own keys: the setting goes");
-  dialog.select(0, 0);
+  dialog.select("tabs.new", 0);
   await dialog.remove();
   assert.equal(dialog.line()?.text, "a default stays: another action's own key takes it");
   dialog.close();
@@ -157,23 +157,54 @@ test("the commands after the actions: no default, their keys set and moved as th
   assert.deepEqual(rows[rowOf(dialog, "/skill:web")]?.chips, [{ kind: "slot" }]);
 
   // a key on a command; the same key on an action moves it there
-  dialog.select(rowOf(dialog, "/skill:web"), 0);
+  dialog.select("/skill:web", 0);
   await dialog.press(ctrl("y"));
   assert.deepEqual(state.values["keys./skill:web"], ["y"]);
   assert.equal(dialog.line()?.text, "Ctrl+Y: /skill:web");
-  dialog.select(0, 1);
+  dialog.select("tabs.new", 1);
   await dialog.press(ctrl("y"));
   assert.deepEqual([state.values["keys./skill:web"], state.values["keys.tabs.new"]], [undefined, ["y"]]);
   assert.equal(dialog.line()?.text, "Ctrl+Y moved from /skill:web to New session");
   // a command takes an action's default: struck
-  dialog.select(rowOf(dialog, "/cfg:keys"), 0);
+  dialog.select("/cfg:keys", 0);
   await dialog.press(ctrl("f"));
   assert.deepEqual(dialog.rows()[rowOf(dialog, "transcript.search")]?.chips[0], { kind: "default", key: "f", takenBy: "/cfg:keys" });
 
   // the command not in this session: said, and gone with its last key
-  dialog.select(rowOf(dialog, "/gone"), 0);
+  dialog.select("/gone", 0);
   assert.equal(dialog.line()?.text, "/gone is not in this session: its key says so there");
   await dialog.remove();
   assert.equal(rowOf(dialog, "/gone"), -1);
   assert.equal(dialog.row, dialog.rows().length - 1, "the selection stays in the rows");
+});
+
+test("rows that come while the dialog is open move no selection and no ×: both name their row", async () => {
+  let list: (commands: KeysCommand[]) => void = () => undefined;
+  const listed = new Promise<KeysCommand[]>((resolve) => (list = resolve));
+  const state = { values: { "keys./later": ["u"] } as Record<string, unknown> };
+  const dialog = new KeysDialog({
+    keymap: () => keymapOf(state.values),
+    commands: () => listed,
+    save: async (entries) => {
+      state.values = Object.fromEntries(Object.entries({ ...state.values, ...entries }).filter(([, value]) => value !== undefined));
+    },
+    changed: () => undefined,
+    close: () => undefined,
+  });
+
+  // before the session's commands: the bound command, not listed, last; selected
+  dialog.select("/later", 0);
+  const before = dialog.row;
+  list([
+    { name: "probe", source: "extension" },
+    { name: "other", source: "extension" },
+  ]);
+  await dialog.loaded;
+  // two commands listed before it: its row moved, the selection with it
+  assert.equal(rowOf(dialog, "/later"), before + 2);
+  assert.equal(dialog.row, before + 2, "the selection stays on its row");
+
+  // a × drawn before they came removes its own row's key
+  await dialog.removeKey("/later", "u");
+  assert.deepEqual(state.values, {});
 });

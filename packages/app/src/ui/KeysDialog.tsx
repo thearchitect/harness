@@ -109,15 +109,8 @@ export function KeysDialogBlock({ dialog }: { dialog: KeysDialog }) {
                     key={chip.kind === "slot" ? "slot" : `${chip.kind}:${chip.key}`}
                     chip={chip}
                     selected={index === dialog.row && at === dialog.chip}
-                    onSelect={() => dialog.select(index, at)}
-                    onRemove={
-                      chip.kind === "own"
-                        ? () => {
-                            dialog.select(index, at);
-                            void dialog.remove();
-                          }
-                        : undefined
-                    }
+                    onSelect={() => dialog.select(row.target, at)}
+                    onRemove={chip.kind === "own" ? () => void dialog.removeKey(row.target, chip.key) : undefined}
                   />
                 ))}
               </View>

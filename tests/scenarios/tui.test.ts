@@ -227,9 +227,8 @@ export const scenario = defineScenario({
         assert.ok(dialog !== undefined);
         await dialog.loaded;
         await tui.waitForText((screen) => !screen.includes("reading the session's commands"));
-        const row = dialog.rows().findIndex((candidate) => candidate.label === "/probe-widget");
-        assert.ok(row >= 0, "the extension's command listed");
-        dialog.select(row, 0);
+        assert.ok(dialog.rowOf("/probe-widget") >= 0, "the extension's command listed");
+        dialog.select("/probe-widget", 0);
         await tui.press("\x19"); // Ctrl+Y
         await tui.waitForText((screen) => screen.includes("Ctrl+Y: /probe-widget"));
         await tui.press("\x1b");

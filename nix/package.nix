@@ -122,7 +122,7 @@ let
   };
 
   # The app (Expo + React Native): its web build is served by hubs and `harness app`.
-  appBuild = callPackage ./app.nix { inherit harnessVersion nodejs; };
+  appBuild = callPackage ./app.nix { inherit nodejs; };
 
   # pi, the bundled pi packages and the npm-distributed MCP servers, from one
   # generated lockfile (nix/npm). Install scripts are skipped: none of the
@@ -133,9 +133,11 @@ let
   npmTools = importNpmLock.buildNodeModules {
     npmRoot = ./npm;
     inherit nodejs;
+    # named by its own inputs (the lockfile), never by the commit: a change of harness's sources
+    # leaves it built
     derivationArgs = {
       pname = "harness-npm-tools";
-      version = harnessVersion;
+      version = npmVersion "@earendil-works/pi-coding-agent";
       npmRebuildFlags = [ "--ignore-scripts" ];
       nativeBuildInputs = lib.optionals stdenv.hostPlatform.isLinux [
         patchelfUnstable
@@ -474,7 +476,7 @@ let
       exit 1
     fi
     {
-      printf '%s\n' '.TH GIT-REVIEW 1 "" "harness ${harnessVersion}" "git review"' '.SH NAME' \
+      printf '%s\n' '.TH GIT-REVIEW 1 "" "harness" "git review"' '.SH NAME' \
         'git-review \- review a range of commits of the current branch in the working copy itself' \
         '.SH DESCRIPTION' '.nf'
       ${gitReview}/bin/git-review help
@@ -504,8 +506,7 @@ let
   # macOS: runs the browser as its own responsible process for the privacy checks (browser-spawn.c),
   # so a page asking for the camera asks in the browser's name instead of killing it.
   browserSpawn = stdenv.mkDerivation {
-    pname = "harness-browser-spawn";
-    version = harnessVersion;
+    name = "harness-browser-spawn"; # its source alone decides it, not the commit
     src = ./browser-spawn.c;
     dontUnpack = true;
     buildPhase = ''

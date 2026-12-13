@@ -326,7 +326,7 @@ Every user message, every text you write and every tool result in this conversat
 
 <codemode>
 Namespaces of tools scripts can call; a namespace is not a tool, api("<namespace>") shows its tools:
-- mcp__browser (connecting: its tools are not listed yet; a call to one by name waits for it): Real Chrome of this machine: the browsers the operator works in (default, and the ones they made), or a session's own profile; Playwright code on a tab, shown to the operator. Only when the operator asks you to work in a browser, never on your own i…
-- mcp__lightpanda (connecting: its tools are not listed yet; a call to one by name waits for it): Headless JS-capable browser: web search, open pages, render to markdown, links, clicks, forms
-- mcp__probe (connecting: its tools are not listed yet; a call to one by name waits for it): The test MCP server
+- mcp__browser: Real Chrome of this machine: the browsers the operator works in (default, and the ones they made), or a session's own profile; Playwright code on a tab, shown to the operator. Only when the operator asks you to work in a browser, never on your own i…
+- mcp__lightpanda: Headless JS-capable browser: web search, open pages, render to markdown, links, clicks, forms
+- mcp__probe: The test MCP server
 </codemode>

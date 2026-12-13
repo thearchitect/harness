@@ -28,7 +28,9 @@ function normalized(text: string, stand: Stand): string {
     .replaceAll(stand.root, "<stand>")
     // a store path's hash and the harness version in its name (nix/package.nix harnessVersion)
     .replace(/\/nix\/store\/[0-9a-z]{32}-([^/\s"]*?)(-(?:[0-9a-f]{7}(?:-dirty)?|dev))?(?=[/\s"]|$)/g, "/nix/store/<hash>-$1")
-    .replace(/\d{4}-\d{2}-\d{2}--\d{2}-\d{2}--[0-9a-f-]{36}/g, "<session-workspace>");
+    .replace(/\d{4}-\d{2}-\d{2}--\d{2}-\d{2}--[0-9a-f-]{36}/g, "<session-workspace>")
+    // whether an MCP server the script does not use has connected by the request is the machine's pace
+    .replaceAll(" (connecting: its tools are not listed yet; a call to one by name waits for it)", "");
 }
 
 function golden(name: string, actual: string): void {

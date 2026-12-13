@@ -9,7 +9,7 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { isKeyRelease, matchesKey, visibleWidth, type Component, type Focusable, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { hintOf } from "#client/input/actions.ts";
-import type { Keymap } from "#client/input/policy.ts";
+import type { Keymap, KeyTarget } from "#client/input/policy.ts";
 import type { KeyChip, KeysDialog } from "#client/workbench/keys-dialog.ts";
 import { cut } from "#extension/presentation/tui/cut.ts";
 import { readKey } from "./key-read.ts";
@@ -38,8 +38,8 @@ export class KeysDialogView implements Component, Focusable {
   focused = false;
   /** The first row in sight. */
   private top = 0;
-  /** For each drawn line, its row and its chips' columns (start, end). */
-  private lines: ({ row: number; chips: { chip: number; from: number; to: number }[] } | undefined)[] = [];
+  /** For each drawn line, its row (by target) and its chips' columns (start, end). */
+  private lines: ({ row: number; target: KeyTarget; chips: { chip: number; from: number; to: number }[] } | undefined)[] = [];
 
   constructor(theme: () => Theme, dialog: KeysDialog, keymap: () => Keymap, render: () => void) {
     this.theme = theme;
@@ -74,7 +74,7 @@ export class KeysDialogView implements Component, Focusable {
       return undefined;
     } else if (chip !== undefined && (event.type === "move" || (event.type === "click" && event.button === "left"))) {
       const changed = line.row !== this.dialog.row || chip.chip !== this.dialog.chip;
-      this.dialog.select(line.row, chip.chip);
+      this.dialog.select(line.target, chip.chip);
       return { handled: true, render: changed };
     } else {
       return { handled: true };
@@ -143,7 +143,7 @@ export class KeysDialogView implements Component, Focusable {
           }
         }
         out.push(cut(line, width));
-        this.lines.push({ row: index, chips: placed });
+        this.lines.push({ row: index, target: row.target, chips: placed });
       }
     }
     if (dialog.commands === undefined) {

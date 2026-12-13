@@ -213,7 +213,8 @@ lines.on("close", () => process.exit(0));
   return path;
 }
 
-describe("the product's screens", { skip }, () => {
+// the two themes at once: each has its own home, window and browser
+describe("the product's screens", { skip, concurrency: 2 }, () => {
   const homes: StandHome[] = [];
   const tuis: ProductTui[] = [];
   const webs: WebDriver[] = [];

@@ -3,18 +3,27 @@
 Before every commit, with the changes staged (`git add`: the flake builds only
 git-tracked files), run the step's minimum and commit only when it passes:
 
-- `nix build` (a new extension file must be listed in the extension fileset of
-  `nix/package.nix`: the bundle is what users get);
 - `tsc -p .` (and `tsc -p packages/app/tsconfig.json` when the app changed);
 - `nix/check.sh <the tests the change touches>`: it runs them from the
   checkout in the development shell, which it enters itself: the working
-  tree's bundle (its modules, manifest and web build) and the shell's
-  toolchains, never those of the environment it is started from (a running
-  harness exports its own).
+  tree's modules, manifest and web build and the shell's toolchains, never
+  those of the environment it is started from (a running harness exports its
+  own). The shell is made of the sources' dependencies, not of the sources:
+  entering it after an edit builds nothing but what that edit changed (the
+  web build after a change of the app, client or protocol);
+- `nix build` only when the change touches Nix, packaging or a process entry
+  (`ENTRIES`; a new extension file must be listed in the extension fileset of
+  `nix/package.nix`: the bundle is what users get);
+- `harness-test screens --review` when the change touches a UI: its baselines
+  are accepted in its own commit.
+
+The golden path and the bundle's smoke tests run in the long run before the
+push, which takes every commit of the push together.
 
 The development loop is local; CI is a second check, never the first.
 
-- Before a commit: the step's minimum above — the touched tests only.
+- Before a commit: the step's minimum above — the touched tests only, from
+  the checkout.
 - Before a push: the long run on this machine, for its own system, and push
   only when it passes:
 
@@ -30,7 +39,7 @@ The development loop is local; CI is a second check, never the first.
   the push itself.
 - Except for a small, safe change (no protocol, storage, packaging or Nix
   change), when the operator agrees: then the pre-commit minimum plus
-  `golden-path` and `screens`.
+  `golden-path` and `screens` on the bundle.
 - A test that fails sometimes is fixed by its cause (an event waited for,
   never a time); repeated local runs under load show it (`nix build --rebuild`
   of the tests, three times) before the push.
@@ -180,8 +189,8 @@ npm dependency goes into `nix/npm/package.json` and its regenerated lock.
   alike; a driver may give only the effects outside the window (terminal,
   clipboard, browser, where views are kept).
 - The golden path (`tests/smoke/golden-path.test.ts`) runs the bundle's real
-  `bin/harness` in a pseudo-terminal and the web app its hub serves: a change
-  to the start, the protocol, the client or a UI passes it before a commit
+  `bin/harness` in a pseudo-terminal and the web app its hub serves, in the
+  long run before a push; by hand when needed earlier
   (`HARNESS_BUNDLE=$(nix build --print-out-paths) nix/check.sh
   tests/smoke/golden-path.test.ts`).
 - How the product looks is tested: `tests/smoke/screens.test.ts` compares the

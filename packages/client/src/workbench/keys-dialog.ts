@@ -64,8 +64,12 @@ const ACTIONS = Object.keys(GLOBAL_ACTIONS) as GlobalActionId[];
 
 export class KeysDialog {
   private readonly deps: KeysDialogDeps;
-  /** The selected row and chip. */
-  row = 0;
+  /**
+   * The selected row, by its target: rows that come or go (the session's commands listed, a command
+   * gone with its last key) leave the selection on its row; `at` is where it was, for a row gone.
+   */
+  private selected: { target: KeyTarget; at: number } = { target: ACTIONS[0] as KeyTarget, at: 0 };
+  /** The selected chip of the selected row. */
   chip: number;
   /** What the last key did; undefined: the selected chip's own line. */
   message: KeysLine | undefined;
@@ -108,6 +112,23 @@ export class KeysDialog {
     return [...actions, ...commands];
   }
 
+  /** The selected row's index now. */
+  get row(): number {
+    const rows = this.rows();
+    const index = rows.findIndex((row) => row.target === this.selected.target);
+    return index >= 0 ? index : Math.min(this.selected.at, rows.length - 1);
+  }
+
+  private selectRow(index: number): void {
+    const row = this.rows()[index];
+    this.selected = { target: row?.target ?? this.selected.target, at: index };
+  }
+
+  /** The row of a target, or -1. */
+  rowOf(target: KeyTarget): number {
+    return this.rows().findIndex((row) => row.target === target);
+  }
+
   /** The line under the rows: what the last key did, else what the selected chip is. */
   line(): KeysLine | undefined {
     const row = this.rows()[this.row];
@@ -136,7 +157,7 @@ export class KeysDialog {
   /** ↑↓: another row, its slot. */
   move(delta: number): void {
     const count = this.rows().length;
-    this.row = (this.row + delta + count) % count;
+    this.selectRow((this.row + delta + count) % count);
     this.chip = this.slotOf(this.row);
     this.message = undefined;
     this.deps.changed();
@@ -156,12 +177,17 @@ export class KeysDialog {
     this.deps.changed();
   }
 
-  /** A click or a hover: that chip (what the last key did stays said while it is the same one). */
-  select(row: number, chip: number): void {
-    const at = Math.min(this.rows().length - 1, Math.max(0, row));
-    const to = Math.min(this.slotOf(at), Math.max(0, chip));
-    if (at !== this.row || to !== this.chip) {
-      this.row = at;
+  /**
+   * A click or a hover: that chip of that row, named by its target (a row drawn before the commands
+   * came is still the same row; what the last key did stays said while it is the same chip).
+   */
+  select(target: KeyTarget, chip: number): void {
+    const at = this.rowOf(target);
+    const to = at >= 0 ? Math.min(this.slotOf(at), Math.max(0, chip)) : 0;
+    if (at < 0) {
+      // not a row any more: nothing to select
+    } else if (at !== this.row || to !== this.chip) {
+      this.selectRow(at);
       this.chip = to;
       this.message = undefined;
       this.deps.changed();
@@ -179,8 +205,8 @@ export class KeysDialog {
     } else if (chip.kind === "own") {
       const rest = this.deps.keymap().ownKeys(row.target).filter((key) => key !== chip.key);
       await this.save({ [`${KEY_SETTING}${row.target}`]: rest.length > 0 ? rest : undefined }, { level: "info", text: `${hintOf(chip.key)} removed from ${row.label}` });
-      // a command not in this session goes with its last key
-      this.row = Math.min(this.row, this.rows().length - 1);
+      // a command not in this session goes with its last key: the row now where it was
+      this.selectRow(this.row);
       this.chip = Math.min(this.chip, this.slotOf(this.row));
     } else if (chip.kind === "default") {
       this.say({ level: "info", text: "a default stays: another action's own key takes it" });
@@ -188,6 +214,19 @@ export class KeysDialog {
       this.say(undefined); // the slot holds no key
     }
     this.deps.changed();
+  }
+
+  /** A × on a chip: that own key of that row goes, wherever the rows stand now. */
+  async removeKey(target: KeyTarget, key: string): Promise<void> {
+    const at = this.rowOf(target);
+    const chip = at >= 0 ? (this.rows()[at]?.chips.findIndex((candidate) => candidate.kind === "own" && candidate.key === key) ?? -1) : -1;
+    if (chip < 0) {
+      this.deps.changed(); // gone already
+    } else {
+      this.selectRow(at);
+      this.chip = chip;
+      await this.remove();
+    }
   }
 
   /** A key pressed on the selected chip: set at once, or why not. */

@@ -6,7 +6,6 @@
   stdenv,
   importNpmLock,
   nodejs,
-  harnessVersion,
   python3,
   jetbrains-mono,
   iosevka-bin,
@@ -55,12 +54,19 @@ let
         cp ${terminus_font_ttf.src}/COPYING $out/licenses/terminus.txt
       '';
 
+  # Both are named and made by their own inputs, never by the commit: the modules by the app's
+  # lockfile, the web build by the sources it bundles; a change elsewhere leaves them built.
   appModules = importNpmLock.buildNodeModules {
-    npmRoot = ../packages/app;
+    npmRoot = lib.fileset.toSource {
+      root = ../packages/app;
+      fileset = lib.fileset.unions [
+        ../packages/app/package.json
+        ../packages/app/package-lock.json
+      ];
+    };
     inherit nodejs;
     derivationArgs = {
-      pname = "harness-app-modules";
-      version = harnessVersion;
+      name = "harness-app-modules";
       npmRebuildFlags = [ "--ignore-scripts" ];
       postInstall = ''
         rm -f $out/package.json $out/package-lock.json $out/node_modules/.package-lock.json
@@ -69,8 +75,7 @@ let
   };
 
   web = stdenv.mkDerivation {
-    pname = "harness-app-web";
-    version = harnessVersion;
+    name = "harness-app-web";
     src = lib.fileset.toSource {
       root = ../.;
       fileset = lib.fileset.unions [

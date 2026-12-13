@@ -38,8 +38,10 @@ if [[ $# -gt 0 ]]; then
 else
   tests=('packages/**/*.test.ts' 'tests/**/*.test.ts')
 fi
+# test files at once: HARNESS_TEST_CONCURRENCY, else by the machine's cores
+concurrency=${HARNESS_TEST_CONCURRENCY:-$(node -p 'Math.max(2, Math.min(8, require("node:os").availableParallelism() - 2))')}
 # every test has a guard against hanging: a test that hangs fails with its name instead of holding the run
-node --test --test-concurrency=4 --test-timeout=300000 "${tests[@]}" &
+node --test --test-concurrency="$concurrency" --test-timeout=300000 "${tests[@]}" &
 run=$!
 
 # so has the run: a test file whose process does not end (its test past its timeout, its teardown

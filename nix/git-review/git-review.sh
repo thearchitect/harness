@@ -553,8 +553,8 @@ main() {
 #### above the directory. `origin` is a local bare repository: no network.
 
 selftest() {
-	local case_name log failed=0 total=0 line
-	local -a cases=()
+	local case_name log failed=0 total=0 line index
+	local -a cases=() pids=()
 
 	# global: the EXIT trap runs after this function's locals are gone
 	selftest_root=$(mktemp -d "${TMPDIR:-/tmp}/git-review-selftest.XXXXXX")
@@ -568,12 +568,19 @@ selftest() {
 		fi
 	done < <(declare -F)
 
+	# the cases at once (each its own directory and process), their reports in their order
 	for case_name in "${cases[@]}"; do
+		mkdir "$selftest_root/$case_name"
+		(cd "$selftest_root/$case_name" && "$BASH" -o errexit -o nounset -o pipefail "$self" __selftest_case "$case_name") >"$selftest_root/$case_name.log" 2>&1 &
+		pids+=("$!")
+	done
+
+	for index in "${!cases[@]}"; do
+		case_name=${cases[$index]}
 		total=$((total + 1))
 		log="$selftest_root/$case_name.log"
-		mkdir "$selftest_root/$case_name"
 
-		if (cd "$selftest_root/$case_name" && "$BASH" -o errexit -o nounset -o pipefail "$self" __selftest_case "$case_name") >"$log" 2>&1; then
+		if wait "${pids[$index]}"; then
 			echo "ok    $case_name"
 		else
 			failed=$((failed + 1))
