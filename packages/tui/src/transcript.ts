@@ -389,6 +389,9 @@ export class TranscriptView implements Component {
       if (appended) {
         // the new blocks go at the end, before the live block's lines; nothing else moves
         const laidOut = store.width !== 0 && store.laidOut;
+        // the streaming message's rows as last drawn: the viewport keeps them for its key, so the
+        // item it becomes takes as many lines until it is drawn (the lines and the rows agree)
+        const streamed = store.live !== undefined ? { key: store.live.key, rows: store.liveShown } : undefined;
         if (laidOut) {
           store.lines.length -= store.liveShown;
           store.liveShown = 0;
@@ -396,7 +399,7 @@ export class TranscriptView implements Component {
           // laid out at the next draw anyway
         }
         for (const item of items.slice(known.length)) {
-          this.addBlock(store, item, store.blocks.length);
+          this.addBlock(store, item, store.blocks.length, item.key === streamed?.key ? streamed.rows : undefined);
           if (laidOut) {
             const block = store.blocks[store.blocks.length - 1];
             for (let row = 0; row < (block?.height ?? 0); row += 1) {
@@ -436,7 +439,8 @@ export class TranscriptView implements Component {
     }
   }
 
-  private addBlock(store: BlockStore, item: TranscriptItem, at: number): void {
+  /** A block for an item at `at`; `height`: the rows it takes until drawn (else its estimate). */
+  private addBlock(store: BlockStore, item: TranscriptItem, at: number, height?: number): void {
     // a tool result completes the call drawn earlier: that block changes, the result has none of its own
     if (item.kind === "message" && item.message.role === "toolResult") {
       const waiting = store.tools.get(String(item.message.toolCallId));
@@ -450,7 +454,7 @@ export class TranscriptView implements Component {
     } else {
       // an item of its own
     }
-    const block: Block = { key: item.key, item, components: undefined, lines: undefined, width: 0, height: estimatedHeight(item), ...(item.kind !== "local" && item.kind !== "gap" && item.lane !== undefined ? { lane: item.lane } : {}) };
+    const block: Block = { key: item.key, item, components: undefined, lines: undefined, width: 0, height: height ?? estimatedHeight(item), ...(item.kind !== "local" && item.kind !== "gap" && item.lane !== undefined ? { lane: item.lane } : {}) };
     const appending = at === store.blocks.length;
     store.blocks.splice(at, 0, block);
     store.byKey.set(item.key, block);
@@ -469,6 +473,11 @@ export class TranscriptView implements Component {
    */
   private syncRows(store: BlockStore): void {
     store.viewport.setRows([...store.blocks.map((block) => ({ key: block.key, estimate: block.height })), ...(store.live !== undefined ? [{ key: store.live.key, estimate: 0 }] : [])]);
+    // a block's height is the lines it takes in the laid-out lines (drawn, or held for it until it is):
+    // the viewport's row for it is that, whatever it measured of the key before (a block made again)
+    for (const block of store.blocks) {
+      store.viewport.setHeight(block.key, block.height);
+    }
   }
 
   /** The calls of an assistant message's block, so their results find it. */

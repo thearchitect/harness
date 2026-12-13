@@ -355,11 +355,15 @@ export class App {
     this.aboveEditor.addChild(this.nearEditor);
     this.editorZone.addChild(this.editor);
 
-    this.transcriptScroll = new MainScroll(this.mainArea, () => {
-      // near the top, the older entries come next
-      this.tui.requestRender();
-      setImmediate(() => (this.screen !== undefined && this.screen.zones.main.kind === "transcript" ? this.loadOlderAtTop(this.screen) : undefined));
-    });
+    this.transcriptScroll = new MainScroll(
+      this.mainArea,
+      () => {
+        // near the top, the older entries come next
+        this.tui.requestRender();
+        setImmediate(() => (this.screen !== undefined && this.screen.zones.main.kind === "transcript" ? this.loadOlderAtTop(this.screen) : undefined));
+      },
+      () => this.tui.requestRender(),
+    );
     // the transcript's model decides where it is seen: the scroll view tells its height and shows that place
     this.transcript.attach({
       height: () => this.transcriptScroll.viewportHeight || this.tui.terminal.rows,

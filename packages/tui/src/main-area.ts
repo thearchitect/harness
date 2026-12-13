@@ -45,12 +45,15 @@ export type ScrollDriver = {
 
 export class MainScroll extends ScrollView {
   private readonly moved: () => void;
+  /** A frame that draws the components again (the window's requestRender, not a view's frame that reuses their output). */
+  private readonly redraw: () => void;
   /** The model of the component shown, when it has one; otherwise the scroll view keeps its own place. */
   driver: ScrollDriver | undefined;
 
-  constructor(slot: MainSlot, moved: () => void) {
+  constructor(slot: MainSlot, moved: () => void, redraw: () => void) {
     super(slot, { follow: "end", primary: true });
     this.moved = moved;
+    this.redraw = redraw;
   }
 
   override scrollTo(scrollTop: number, options?: { disableFollow?: boolean }): void {
@@ -88,7 +91,9 @@ export class MainScroll extends ScrollView {
 
   /**
    * The layout's heights. The transcript draws before the layout gives it its height: a new height
-   * takes its place for that height in this frame, and draws it again after (the blocks it brings).
+   * takes its place for that height in this frame, and draws it again after (the blocks it brings) —
+   * a frame that renders the components again: the layout's own request (a view's frame) reuses the
+   * transcript's lines as they were drawn for the old height, the blocks the new one brings not drawn.
    */
   override updateLayout(contentHeight: number, viewportHeight: number, requestRender: () => void): void {
     const before = this.viewportHeight;
@@ -97,7 +102,7 @@ export class MainScroll extends ScrollView {
     if (driver !== undefined && this.viewportHeight !== before) {
       const state = this as unknown as ScrollState;
       state.currentScrollTop = Math.max(0, Math.min(driver.topFor(this.viewportHeight), Math.max(0, contentHeight - this.viewportHeight)));
-      setImmediate(requestRender); // after this frame: a request made while it is drawn is part of it
+      setImmediate(this.redraw); // after this frame: a request made while it is drawn is part of it
     } else {
       // the same height, or the scroll view keeps its own place
     }
