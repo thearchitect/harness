@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -48,6 +48,27 @@ describe("the bundle's processes start from their entries, one graph of modules 
       assert.ok(existsSync(join(app, "dist", `${name}.js`)), `dist/${name}.js`);
     }
     assert.ok(existsSync(join(app, "dist", "codemode-worker.js")), "pi's codemode worker");
+  });
+
+  test("a file the bundle's modules find beside themselves is there: workers in dist/, packages that read their own files kept whole", () => {
+    const dist = join(app, "dist");
+    const missing: string[] = [];
+    for (const file of readdirSync(dist).filter((name) => name.endsWith(".js"))) {
+      const source = readFileSync(join(dist, file), "utf8");
+      // new URL(<one name or a choice of names>, import.meta.url): each `./<file>.js` named
+      for (const call of source.matchAll(/new URL\(([^;()]*?),\s*import\.meta\.url\)/g)) {
+        for (const [, name] of (call[1] ?? "").matchAll(/"\.\/([^"]+\.js)"/g)) {
+          if (name !== undefined && !existsSync(join(dist, name))) {
+            missing.push(`${file}: ./${name}`);
+          } else {
+            // there
+          }
+        }
+      }
+    }
+    assert.deepEqual(missing, [], "files the modules start or read beside themselves");
+    // the image codec reads its WebAssembly beside its own module: from node_modules, not bundled
+    assert.deepEqual(readdirSync(dist).filter((name) => name.startsWith("photon")), []);
   });
 
   test("harness: the command's modules", () => {
