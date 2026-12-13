@@ -149,7 +149,7 @@ describe("several users' hubs behind one router", () => {
     const clock = new ManualClock(Date.parse("2026-12-01T00:00:00Z"));
     const dir = mkdtempSync(join(tmpdir(), "idle-"));
     const markers = { artem: join(dir, "artem"), oksana: join(dir, "oksana") };
-    const { locals, router, base, events } = await machine({ clock, markers });
+    const { stands, locals, router, base, events } = await machine({ clock, markers });
     let asleep = false;
     void router.asleep.then(() => (asleep = true));
     const pairing = await locals.artem.request("device_pair", {});
@@ -166,6 +166,8 @@ describe("several users' hubs behind one router", () => {
 
     device.close();
     await until(() => events.some((logged) => logged.event === "disconnect"), "the router to see the device go");
+    // the router's link to the hub closes after: the hub's own count decides its marker
+    await until(() => stands.artem.hub.asleepAllowed(), "artem's hub to see its last client go");
     clock.advance(IDLE_MARK_EVERY_MS);
     assert.equal(existsSync(markers.artem), true, "artem's hub is idle from now");
     clock.advance(9 * MINUTE);
