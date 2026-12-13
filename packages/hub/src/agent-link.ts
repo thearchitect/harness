@@ -166,6 +166,15 @@ export class AgentLink {
     }
   }
 
+  /** Ends the process now (the hub's end, its stop over time). */
+  kill(): void {
+    if (this.exit === undefined) {
+      this.process.kill("SIGKILL");
+    } else {
+      // ended already
+    }
+  }
+
   /** Ends the stream (the agent shuts down on EOF); SIGTERM, then SIGKILL, if it does not exit in time. */
   async stop(graceMs = 5000): Promise<void> {
     if (this.exited) {

@@ -82,6 +82,8 @@ export type HubConfig = {
   maxAgents?: number;
   /** How to start the browser host (default: this checkout's or bundle's). */
   browserHostCommand?: string[];
+  /** The longest a step of the hub's end is waited for (default STOP_STEP_MS). */
+  stopStepMs?: number;
   /** Entries of an attach's snapshot; older ones load page by page (default SNAPSHOT_ENTRIES). */
   snapshotEntries?: number;
   /** Who runs the hub (welcome's `host`): a client window holding it, or a service (default). */
@@ -134,6 +136,8 @@ export const IDLE_UNLOAD_MS = 30 * 60_000;
 const UNLOAD_CHECK_MS = 60_000;
 /** How often old log days and attachments nothing names are looked for. */
 const SWEEP_EVERY_MS = 3600 * 1000;
+/** The longest a step of the hub's end (the network, the agents, the browsers) is waited for. */
+const STOP_STEP_MS = 15_000;
 export const MAX_AGENTS = 32;
 /** How often the idle marker is brought in line with the hub. */
 export const IDLE_MARK_EVERY_MS = 15_000;
@@ -1198,14 +1202,43 @@ export class Hub {
     } else {
       // no marker kept
     }
-    await this.network.close();
-    await Promise.all([...this.agents.values()].map((entry) => entry.link.stop()));
-    this.mcp.close();
-    await this.browsers.stop();
+    // what runs as the hub's own children ends whatever else does: the shells at once, the agents
+    // asked (each its grace, then killed) while the network closes
     this.terminals.closeAll();
+    const agents = [...this.agents.values()].map((entry) => entry.link);
+    const agentsStopped = Promise.all(agents.map((link) => link.stop()));
+    await this.stopStep("network", this.network.close(), () => undefined);
+    await this.stopStep("agents", agentsStopped, () => agents.forEach((link) => link.kill()));
+    this.mcp.close();
+    await this.stopStep("browsers", this.browsers.stop(), () => this.browsers.kill());
     this.locks.releaseAll();
     for (const { connection } of this.connections.values()) {
       connection.close();
+    }
+  }
+
+  /**
+   * A step of the hub's end, bounded: one that does not end within STOP_STEP_MS is told, `late` ends
+   * what it holds (its processes killed), and the end goes on; one that fails is told and left.
+   */
+  private async stopStep(step: "network" | "agents" | "browsers", work: Promise<unknown>, late: () => void): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const over = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), this.config.stopStepMs ?? STOP_STEP_MS)));
+    const outcome = await Promise.race([
+      work.then(
+        () => "done" as const,
+        (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }),
+      ),
+      over,
+    ]);
+    clearTimeout(timer);
+    if (outcome === "late") {
+      this.telemetry.log({ event: "hub_stop_late", step });
+      late();
+    } else if (outcome === "done") {
+      // ended in time
+    } else {
+      this.telemetry.log({ event: "hub_stop_failed", step, error: outcome.error });
     }
   }
 }

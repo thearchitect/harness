@@ -12,6 +12,10 @@ import { formatLogRecord, LogFiles, readLogs, sweepLogs } from "./log-files.ts";
 export type TelemetryEvent =
   | { event: "hub_start"; network: boolean }
   | { event: "hub_stop" }
+  /** A step of the hub's end that did not end in its time: told, what it holds ended, the end goes on. */
+  | { event: "hub_stop_late"; step: "network" | "agents" | "browsers" }
+  /** A step of the hub's end that failed: told, the end goes on. */
+  | { event: "hub_stop_failed"; step: "network" | "agents" | "browsers"; error: string }
   | { event: "hub_restart"; connection: string }
   /** The lock of a window that lived on but never listened, taken over by this one (local.ts). */
   | { event: "hub_lock_stale"; pid: number; ageMs: number }
@@ -59,7 +63,7 @@ export type TelemetryEvent =
   | { event: "logs_removed"; count: number };
 
 /** Events that tell of something going wrong. */
-const WARN = new Set(["loop_stall", "refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale"]);
+const WARN = new Set(["loop_stall", "hub_stop_late", "hub_stop_failed", "refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale"]);
 /** Events that tell of something lost or refused: the operator acts. */
 const ERROR = new Set(["document_problem"]);
 

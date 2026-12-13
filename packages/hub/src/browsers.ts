@@ -59,6 +59,11 @@ export class Browsers {
     }
   }
 
+  /** Ends the host now (the hub's end, its stop over time): its browsers end with its pipes. */
+  kill(): void {
+    this.running?.process.kill("SIGKILL");
+  }
+
   /** Stops the host (its browsers close) and waits for its exit. */
   async stop(): Promise<void> {
     const running = this.running;
