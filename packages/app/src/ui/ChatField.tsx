@@ -23,6 +23,9 @@ const histories = new Map<string, string[]>();
 /** The shown field's way to send (the window's "send" action: its paste markers taken back as Enter's are). */
 export const chatFieldSubmit: { current: (() => void) | undefined } = { current: undefined };
 
+/** The shown field's way to take pasted text (the window's "paste" action: a large paste folded as the browser's is). */
+export const chatFieldPaste: { current: ((text: string) => void) | undefined } = { current: undefined };
+
 /** Rows a page key moves in the completion (pi-tui's list shows five). */
 const PAGE = 5;
 
@@ -271,6 +274,20 @@ export function ChatField(props: {
   };
 
   useFieldEvents(field, onKey, onPaste);
+
+  useEffect(() => {
+    const paste = (text: string): void => {
+      onPaste(text);
+    };
+    chatFieldPaste.current = paste;
+    return () => {
+      if (chatFieldPaste.current === paste) {
+        chatFieldPaste.current = undefined;
+      } else {
+        // another field took its place
+      }
+    };
+  });
 
   const onChangeText = (text: string): void => {
     const before = model.value;

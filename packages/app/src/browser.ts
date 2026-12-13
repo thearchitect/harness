@@ -4,6 +4,7 @@
 // page title, drag and drop or pasted files: attention shows in the strips' glyphs.
 
 import { AudioModule, RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync } from "expo-audio";
+import * as Clipboard from "expo-clipboard";
 import * as DocumentPicker from "expo-document-picker";
 import { Directory, File, Paths } from "expo-file-system";
 import { logDay, logLine } from "#protocol/log.ts";
@@ -272,6 +273,14 @@ export function onAddressChange(listener: () => void): () => void {
     listener();
   });
   return () => subscription.remove();
+}
+
+/** What the clipboard holds, read on the operator's key: its files and its text. */
+export type ClipboardContent = { files: { name: string; base64: string }[]; text: string };
+
+/** The system's clipboard gives the app its text only. */
+export async function readClipboard(): Promise<ClipboardContent> {
+  return { files: [], text: await Clipboard.getStringAsync() };
 }
 
 export function onFilesPasted(_listener: (files: { name: string; base64: string }[]) => void): () => void {

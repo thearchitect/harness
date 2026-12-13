@@ -157,7 +157,10 @@ device has it.
   bookmarks and back/forward move between them.
 - Files dropped on the window or pasted (images) go to the session's hub
   (`~/.harness/hub/attachments/<session>/`) and into the message as `@path`; the draft naming them
-  lasts across restarts and devices.
+  lasts across restarts and devices. The platform's own paste (`Cmd+V` on a Mac, `Ctrl+V`
+  elsewhere) is the browser's; harness's paste key (`Ctrl+V` on a Mac, `Alt+V` everywhere) reads
+  the clipboard itself — a picture as a file, text as the browser's paste (a large one folded); a
+  browser that keeps the clipboard says so.
 - Notifications (off by default, `/settings`) when a session starts waiting or finishes and the
   window is not in front.
 - The strip's width changes by dragging its edge (`ui.panes`); tabs reorder by dragging

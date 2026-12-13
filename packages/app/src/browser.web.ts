@@ -225,6 +225,31 @@ export async function recordVoice(): Promise<() => Promise<{ base64: string; mim
     });
 }
 
+/** What the clipboard holds, read on the operator's key (not the browser's paste): its files and its text. */
+export type ClipboardContent = { files: { name: string; base64: string }[]; text: string };
+
+/**
+ * The clipboard read by the page (`navigator.clipboard.read`): images and other files as files, plain
+ * text as text. Rejects when the browser keeps the clipboard to itself (no permission, no secure page).
+ */
+export async function readClipboard(): Promise<ClipboardContent> {
+  const items = await navigator.clipboard.read();
+  const files: { name: string; base64: string }[] = [];
+  let text = "";
+  for (const item of items) {
+    const binary = item.types.find((type) => type !== "text/plain" && type !== "text/html" && !type.startsWith("web "));
+    if (binary !== undefined) {
+      const blob = await item.getType(binary);
+      files.push({ name: `pasted-${files.length + 1}.${binary.split("/")[1] ?? "bin"}`, base64: await base64Of(blob) });
+    } else if (item.types.includes("text/plain")) {
+      text += await (await item.getType("text/plain")).text();
+    } else {
+      // html alone: nothing the message takes
+    }
+  }
+  return { files, text };
+}
+
 /** Images and files pasted anywhere in the page (text pastes stay the field's). */
 export function onFilesPasted(listener: (files: { name: string; base64: string }[]) => void): () => void {
   const paste = (event: ClipboardEvent): void => {

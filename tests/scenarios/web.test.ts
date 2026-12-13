@@ -115,6 +115,23 @@ export const scenario = defineScenario({
         // kept by its content: the attachment's name is its hash
         await web.page.waitForFunction(() => /\/attachments\/[^/]+\/[0-9a-f]{64}\.png/.test((document.querySelector("textarea") as HTMLTextAreaElement | null)?.value ?? ""));
         await field.fill("");
+
+        // harness's paste key (Alt+V; Ctrl+V on a Mac) reads the clipboard itself: its picture to the
+        // hub as @path, its text into the field (the clipboard is the test's: outside the window)
+        await web.page.evaluate(() => {
+          const items = [
+            new ClipboardItem({ "image/png": new Blob([new Uint8Array([137, 80, 78, 71, 1])], { type: "image/png" }) }),
+            new ClipboardItem({ "text/plain": new Blob(["and its words"], { type: "text/plain" }) }),
+          ];
+          Object.defineProperty(navigator.clipboard, "read", { configurable: true, value: async () => items });
+        });
+        await field.focus();
+        await web.page.keyboard.press("Alt+KeyV");
+        await web.page.waitForFunction(() => {
+          const value = (document.querySelector("textarea") as HTMLTextAreaElement | null)?.value ?? "";
+          return value.includes("and its words") && /\/attachments\/[^/]+\/[0-9a-f]{64}\.png/.test(value);
+        });
+        await field.fill("");
       },
     },
     {

@@ -47,6 +47,14 @@ function nameOf(event: KeyboardEvent, keymap: Keymap, mode: Mode): string | unde
   return keymap.resolve(domKeyRead(event, MAC, layout), mode);
 }
 
+/**
+ * The platform's own paste key (Cmd+V on a Mac, Ctrl+V elsewhere): the browser's paste, whose event
+ * brings files and text alike. The other (Ctrl+V on a Mac, Alt+V) is harness's: it reads the clipboard.
+ */
+function nativePaste(event: KeyboardEvent): boolean {
+  return MAC ? event.metaKey && !event.ctrlKey && !event.altKey : event.ctrlKey && !event.altKey && !event.metaKey;
+}
+
 /** Whether the keyboard is in the strip (its lists have the focus). */
 function inStrip(): boolean {
   const focused = document.activeElement as HTMLElement | null;
@@ -68,8 +76,8 @@ export function listenKeys(act: (action: ActionId) => void, inputs: () => Omit<M
       event.preventDefault();
       event.stopPropagation();
       run(routed.name);
-    } else if (FIELD_OWN.has(routed.action) || (routed.action === "clipboard.paste" && event.ctrlKey)) {
-      return; // the field sends and breaks lines; the browser pastes
+    } else if (FIELD_OWN.has(routed.action) || (routed.action === "clipboard.paste" && nativePaste(event))) {
+      return; // the field sends and breaks lines; the browser pastes on the platform's own key
     } else {
       event.preventDefault();
       event.stopPropagation();

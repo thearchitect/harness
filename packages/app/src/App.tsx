@@ -27,6 +27,7 @@ import {
   onAddressChange,
   onFilesDropped,
   onFilesPasted,
+  readClipboard,
   pickFiles,
   recordVoice,
   requestNotifications,
@@ -46,7 +47,7 @@ import { isLogLevel, LOG_RETENTION_DAYS } from "#protocol/log.ts";
 import { appSettings } from "./settings.ts";
 import { loadFonts } from "./theme/fonts";
 import { charWidth, DEFAULT_THEME, ThemeContext, zoneOf, type Colors, type Theme } from "./theme/theme.tsx";
-import { chatFieldSubmit } from "./ui/ChatField.tsx";
+import { chatFieldPaste, chatFieldSubmit } from "./ui/ChatField.tsx";
 import { Gallery } from "./ui/Gallery.tsx";
 import { Pairing } from "./ui/Pairing.tsx";
 import { T } from "./ui/primitives.tsx";
@@ -526,11 +527,24 @@ function WorkbenchApp() {
       } else if (action === "transcript.bottom") {
         transcriptPager.current?.("bottom");
       } else if (action === "clipboard.paste") {
-        // Alt+V (Ctrl+V is the browser's paste): the clipboard's text into the message
-        void navigator.clipboard
-          ?.readText()
-          .then((text) => setEditorText((current) => `${current}${text}`))
-          .catch(() => connected.workbench.notify("warning", "the browser keeps the clipboard: paste with Ctrl+V"));
+        // harness's paste (the platform's own paste key stays the browser's): files to the session,
+        // text into the field as the browser's paste goes (a large one folded)
+        void readClipboard()
+          .then((content) => {
+            if (content.files.length > 0) {
+              upload(content.files);
+            } else {
+              // no files
+            }
+            if (content.text === "") {
+              // no text
+            } else if (chatFieldPaste.current !== undefined) {
+              chatFieldPaste.current(content.text);
+            } else {
+              setEditorText((current) => `${current}${content.text}`);
+            }
+          })
+          .catch(() => connected.workbench.notify("warning", `the browser keeps the clipboard: paste with ${/Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "") ? "Cmd" : "Ctrl"}+V`));
       } else if (action === "strip.tabs") {
         // the keyboard into the strip (its sessions); a hidden one comes over the screen first
         if (screen?.strips.left === true || screen?.zones.overlays.includes("tabs") === true) {
