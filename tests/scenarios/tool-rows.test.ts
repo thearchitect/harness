@@ -1,0 +1,105 @@
+// A tool's row in the TUI and in the web: the same title, in pi's words for its tools and harness's
+// for its own; then each its body — the TUI the task tools' YAML whole, the web a read's code
+// highlighted, a task's facts in a line with its YAML a click away, codemode's script and nested calls.
+
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { WebDriver } from "#testkit/drivers/web.ts";
+import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
+
+const unavailable = WebDriver.available();
+
+/** Each call, the title both clients show for it, and what the web's row shows beyond it (its row in sight then). */
+const CALLS: { name: string; args: Record<string, unknown>; title: string; web?: (web: WebDriver) => Promise<void> }[] = [
+  {
+    name: "read",
+    args: { path: "src/sum.ts", offset: 1, limit: 3 },
+    title: "read src/sum.ts:1-3",
+    // TypeScript's keyword in the theme's keyword color, apart from the rest of the code
+    async web(web) {
+      const colors = await web.page.evaluate(() => {
+        const keyword = [...document.querySelectorAll("span")].filter((span) => span.textContent === "function").at(-1);
+        const block = keyword?.parentElement;
+        return { keyword: keyword !== undefined ? getComputedStyle(keyword).color : undefined, plain: block !== null && block !== undefined ? getComputedStyle(block).color : undefined };
+      });
+      assert.ok(colors.keyword !== undefined && colors.keyword !== colors.plain, `the keyword colored apart: ${JSON.stringify(colors)}`);
+    },
+  },
+  { name: "bash", args: { command: "echo rows" }, title: "$ echo rows" },
+  { name: "grep", args: { pattern: "sum", path: "src" }, title: "grep /sum/ in src" },
+  { name: "find", args: { pattern: "*.ts", path: "src" }, title: "find *.ts in src" },
+  { name: "ls", args: { path: "src" }, title: "ls src" },
+  {
+    name: "task_start",
+    args: { command: { command: "echo started", timeout_s: 30 } },
+    title: "task_start echo started · ≤ 30s",
+    // its facts in a line; its YAML once clicked
+    async web(web) {
+      const yaml = web.page.getByRole("button", { name: "the task's YAML" }).last();
+      assert.match(await yaml.innerText(), /▸ t\d+/);
+      await yaml.click();
+      await web.page.getByText(/kind: command/).last().waitFor();
+      // the click brought the row into sight (the reader's scroll): the transcript's end again
+      await web.page.getByRole("textbox", { name: "Message" }).focus();
+      await web.key("ctrl+end");
+    },
+  },
+  {
+    name: "codemode",
+    args: { code: "const listed = await tools.bash({ command: 'ls src' });\nreturn 'nested done';" },
+    title: "codemode",
+    // the script and its nested call, done
+    async web(web) {
+      await web.page.getByText("tools.bash", { exact: false }).last().waitFor();
+      await web.page.getByLabel("nested calls").last().getByText("✓", { exact: false }).first().waitFor();
+    },
+  },
+  { name: "task_status", args: {}, title: "task_status" },
+];
+
+export const scenario = defineScenario({
+  name: "tool rows",
+  clients: { tui: { kind: "tui", columns: 160, rows: 120 }, web: { kind: "web" } },
+  steps: [
+    {
+      name: "each tool's title is the same in the TUI and the web; the web's body its own: a read's code highlighted, a task's facts and YAML, codemode's nested calls",
+      async run({ stand, clients: { tui, web } }) {
+        mkdirSync(join(stand.project, "src"), { recursive: true });
+        writeFileSync(join(stand.project, "src", "sum.ts"), "export function sum(a: number, b: number): number {\n  return a + b;\n}\n");
+        // one call a turn: its row at the end of the transcript, in sight in both clients
+        for (const call of CALLS) {
+          stand.script([{ toolCalls: [{ name: call.name, args: call.args }] }, { text: `drew ${call.name}` }]);
+          await tui.type(`call ${call.name}`);
+          await tui.submit();
+          await tui.waitForText((text) => text.includes(`drew ${call.name}`));
+          await tui.settle();
+          assert.ok(tui.text().includes(call.title), `the TUI shows "${call.title}":\n${tui.text()}`);
+          if (call === CALLS[0]) {
+            // the TUI's session, in the web (it joined the workspace with its first message)
+            const title = tui.workbench.activeTab()?.title ?? "";
+            await web.waitForScreen((screen) => screen.tabs.some((tab) => tab.title === title));
+            await web.page.getByRole("tablist", { name: "sessions" }).getByRole("button", { name: title, exact: true }).click();
+          } else {
+            // the web shows it already
+          }
+          await web.waitForText((text) => text.includes(`drew ${call.name}`));
+          const webText = await web.text();
+          assert.ok(webText.includes(call.title), `the web shows "${call.title}":\n${webText}`);
+          await call.web?.(web);
+        }
+        // the TUI: a task tool's result is its YAML whole, never folded
+        const shown = tui.text();
+        const yaml = shown.slice(shown.lastIndexOf("tasks:"));
+        assert.ok(yaml.includes("- id: t1") && yaml.includes("exitCode: 0") && !yaml.includes("more lines"), `task_status's YAML whole:\n${yaml}`);
+      },
+    },
+  ],
+});
+
+if (unavailable !== undefined) {
+  test("tool rows", { skip: unavailable }, () => undefined);
+} else {
+  runScenario(scenario);
+}

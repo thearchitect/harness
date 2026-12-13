@@ -84,8 +84,10 @@ export const scenario = defineScenario({
         await web.page.getByRole("button", { name: "Allow", exact: true }).click();
         await web.page.getByText("written", { exact: true }).waitFor({ timeout: 15_000 });
         assert.equal(existsSync(target), true);
-        // the write's row shows what it added
-        assert.match(await web.page.getByLabel("diff").first().innerText(), /\+ web/);
+        // the write's row shows the file it wrote, as code (no diff of a file that is new)
+        const row = await web.page.getByRole("button", { name: `write ${target}` }).locator("xpath=..").innerText();
+        assert.match(row, /\nweb\b/);
+        assert.doesNotMatch(row, /\+ web/);
       },
     },
     {

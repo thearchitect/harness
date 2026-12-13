@@ -1,0 +1,181 @@
+// What a tool's row shows in the app, built from the call's arguments and the result's details (the
+// hub sends no drawing): the title in the TUI's words — pi's for its tools, harness's for its own —
+// then the body each tool calls for: code highlighted by the file's language (read, write), a diff in
+// one column (edit), a task's facts in a line with its YAML a click away (the task tools), the script
+// and its nested calls (codemode); any other tool as pi draws one it does not know: its name, its
+// arguments as `key=value` on one line.
+
+import { useState, type ReactNode } from "react";
+import { Pressable, View } from "react-native";
+import { timeoutLabel } from "#protocol/task-labels.ts";
+import { useTheme } from "../theme/theme.tsx";
+import { Code, languageOf } from "./Code.tsx";
+import { T } from "./primitives.tsx";
+
+type Args = Record<string, unknown>;
+
+/** A tool's title: its bold part (the name, or bash's whole prompt) and the rest, in the TUI's words. */
+export type ToolTitle = { head: string; rest: string };
+
+function str(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+/** pi's read range: `:start` or `:start-end` (formatReadLineRange). */
+function readRange(offset: unknown, limit: unknown): string {
+  const start = typeof offset === "number" ? offset : offset === undefined || offset === null ? 1 : undefined;
+  if ((offset === undefined || offset === null) && (limit === undefined || limit === null)) {
+    return "";
+  } else if (start === undefined) {
+    return "";
+  } else if (typeof limit !== "number") {
+    return `:${start}`;
+  } else {
+    return `:${start}-${start + limit - 1}`;
+  }
+}
+
+/** pi's collapsed arguments of a tool it has no renderer for: `key=value` pairs, cut at 100 characters. */
+function pairsOf(args: Args): string {
+  const pairs = Object.entries(args)
+    .map(([key, value]) => `${key}=${JSON.stringify(value) ?? String(value)}`)
+    .join(" ");
+  return pairs.length > 100 ? `${pairs.slice(0, 97)}...` : pairs;
+}
+
+export function toolTitle(name: string, args: Args): ToolTitle {
+  switch (name) {
+    case "read":
+      return { head: "read", rest: `${str(args.file_path) ?? str(args.path) ?? ""}${readRange(args.offset, args.limit)}` };
+    case "write":
+    case "edit":
+      return { head: name, rest: str(args.path) ?? "" };
+    case "ls":
+      return { head: "ls", rest: `${str(args.path) || "."}${args.limit !== undefined ? ` (limit ${String(args.limit)})` : ""}` };
+    case "bash": {
+      const timeout = typeof args.timeout === "number" && args.timeout > 0 ? ` (timeout ${args.timeout}s)` : "";
+      return { head: `$ ${str(args.command) ?? ""}`, rest: timeout.trim() };
+    }
+    case "grep":
+      return {
+        head: "grep",
+        rest: `/${str(args.pattern) ?? ""}/ in ${str(args.path) || "."}${str(args.glob) !== undefined ? ` (${str(args.glob)})` : ""}${args.limit !== undefined ? ` limit ${String(args.limit)}` : ""}`,
+      };
+    case "find":
+      return { head: "find", rest: `${str(args.pattern) ?? ""} in ${str(args.path) || "."}${args.limit !== undefined ? ` (limit ${String(args.limit)})` : ""}` };
+    case "display_file": {
+      const range = args.offset !== undefined || args.limit !== undefined ? `:${String(args.offset ?? 1)}${args.limit !== undefined ? `+${String(args.limit)}` : ""}` : "";
+      return { head: "display_file", rest: `${str(args.path) ?? ""}${range}` };
+    }
+    case "task_start": {
+      const subagent = typeof args.subagent === "object" && args.subagent !== null ? (args.subagent as Args) : undefined;
+      const command = typeof args.command === "object" && args.command !== null ? (args.command as Args) : undefined;
+      if (subagent !== undefined) {
+        const how = [str(subagent.mode), str(subagent.model), subagent.foreground === true ? "foreground" : undefined].filter((part): part is string => part !== undefined);
+        return { head: "task_start", rest: `@${str(subagent.name) ?? ""}${how.length > 0 ? ` · ${how.join(" · ")}` : ""}` };
+      } else {
+        const notes = [str(command?.name), timeoutLabel(command?.timeout_s as number | null | undefined)].filter((part): part is string => part !== undefined);
+        return { head: "task_start", rest: `${str(command?.command)?.split("\n")[0] ?? ""}${notes.length > 0 ? ` · ${notes.join(" · ")}` : ""}` };
+      }
+    }
+    case "codemode":
+      return { head: "codemode", rest: "" };
+    default:
+      return { head: name, rest: pairsOf(args) };
+  }
+}
+
+/** The task tools whose result is their YAML (the TUI shows it whole). */
+export const TASK_TOOLS: ReadonlySet<string> = new Set(["task_start", "task_status", "task_send", "task_stop", "task_handle_result_in_plan", "task_output", "event_list"]);
+
+type TaskFacts = { id?: unknown; state?: unknown; result?: unknown; seconds?: unknown; facts?: { exitCode?: unknown; log?: unknown } };
+
+/** A task tool's result in one line: the task's id, state and result, its time and exit code; a list's count. */
+export function taskSummary(details: unknown): string {
+  const value = (typeof details === "object" && details !== null ? details : {}) as { task?: TaskFacts; tasks?: unknown[]; events?: unknown[] };
+  const task = value.task;
+  const parts = [
+    ...(task !== undefined
+      ? [
+          str(task.id),
+          str(task.result) ?? str(task.state),
+          typeof task.seconds === "number" ? `${task.seconds}s` : undefined,
+          task.facts?.exitCode !== undefined ? `exit ${String(task.facts.exitCode)}` : undefined,
+        ]
+      : []),
+    Array.isArray(value.tasks) ? `${value.tasks.length} task${value.tasks.length === 1 ? "" : "s"}` : undefined,
+    Array.isArray(value.events) ? `${value.events.length} event${value.events.length === 1 ? "" : "s"}` : undefined,
+  ].filter((part): part is string => part !== undefined && part !== "");
+  return parts.join(" · ");
+}
+
+/** A task tool's result: its summary line; a click shows its YAML whole, highlighted. */
+export function TaskResult({ text, details, failed }: { text: string; details: unknown; failed: boolean }) {
+  const [open, setOpen] = useState(failed);
+  const summary = taskSummary(details);
+  return (
+    <View>
+      <Pressable accessibilityRole="button" accessibilityLabel="the task's YAML" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)}>
+        <T zone="chat" color="muted">
+          {`${open ? "▾" : "▸"} ${summary !== "" ? summary : "result"}`}
+        </T>
+      </Pressable>
+      {open ? failed ? <T zone="chat" color="error" selectable>{text}</T> : <Code text={text} language="yaml" /> : null}
+    </View>
+  );
+}
+
+/** A file's content as code in its language; `first` lines unless shown whole, the rest said. */
+export function FileCode({ text, path, whole, first }: { text: string; path: string | undefined; whole: boolean; first: number }) {
+  const lines = text.split("\n");
+  const cut = !whole && lines.length > first;
+  return (
+    <View>
+      <Code text={cut ? lines.slice(0, first).join("\n") : text} language={languageOf(path)} />
+      {cut ? (
+        <T zone="chat" color="muted">
+          {`… ${lines.length - first} more lines`}
+        </T>
+      ) : null}
+    </View>
+  );
+}
+
+type NestedCall = { name?: unknown; args?: unknown; durationMs?: unknown; status?: unknown; error?: unknown };
+
+/** A codemode call: its script highlighted, then its nested calls (✓, ✗ or a pending mark, the name, the arguments, the time). */
+export function CodemodeBody({ code, details, children }: { code: string; details: unknown; children?: ReactNode }) {
+  const theme = useTheme();
+  const calls = ((typeof details === "object" && details !== null ? (details as { calls?: unknown }).calls : undefined) ?? []) as NestedCall[];
+  return (
+    <View style={{ gap: 2 }}>
+      {code !== "" ? <Code text={code.trimEnd()} language="javascript" /> : null}
+      {calls.length > 0 ? (
+        <View accessibilityLabel="nested calls">
+          {calls.map((call, index) => {
+            // pi's marks: running …, ok ✓, error ✗, cancelled ⊘
+            const mark = call.status === "ok" ? "✓" : call.status === "error" ? "✗" : call.status === "cancelled" ? "⊘" : "…";
+            const color = mark === "✓" ? theme.colors.success : mark === "✗" ? theme.colors.error : mark === "…" ? theme.colors.warning : theme.colors.muted;
+            return (
+              <T key={index} zone="chat" lines={1}>
+                <T zone="chat" style={{ color }}>
+                  {`${mark} `}
+                </T>
+                <T zone="chat" color="toolTitle">
+                  {str(call.name) ?? ""}
+                </T>
+                <T zone="chat" color="muted">
+                  {typeof call.args === "string" && call.args !== "" ? ` ${call.args}` : ""}
+                </T>
+                <T zone="chat" color="dim">
+                  {typeof call.durationMs === "number" ? ` ${(call.durationMs / 1000).toFixed(1)}s` : ""}
+                </T>
+              </T>
+            );
+          })}
+        </View>
+      ) : null}
+      {children}
+    </View>
+  );
+}

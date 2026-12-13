@@ -37,6 +37,13 @@ script) grow in its block as they arrive, before the call runs; while it runs it
 (`Elapsed 4.2s`), once done it says how long it took (`Took 4.2s`). Text cut to its room ends in
 `…`.
 
+A tool's row has the TUI's title, in its words (`read src/a.ts:1-3`, `$ npm test`,
+`grep /sum/ in src`, `task_start @review · plan`), and the body the app draws from the call and
+its result (`packages/app/src/ui/tools.tsx`): a file read or written as code highlighted by its
+language, an edit's diff in one column, a task tool's facts in a line with its YAML a click away
+(the TUI shows the YAML whole), codemode's script with its nested calls; any other tool its name
+and its arguments, as pi draws one it does not know.
+
 A session is named when the operator names it (the panel's `name`, `/name`); until then its tab
 shows its folder.
 

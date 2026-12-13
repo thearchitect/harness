@@ -51,7 +51,7 @@ import { registerProjectTree } from "./tools/project_tree.ts";
 import { registerSendFile } from "./tools/send_file.ts";
 import { outputCutRefusal } from "./tools/output-cut.ts";
 import { shellLaunch } from "./tools/shell.ts";
-import { taskRenderers } from "./presentation/task.ts";
+import { TASK_TOOLS, taskRenderers, taskToolRenderers } from "./presentation/task.ts";
 import type { TaskStopper } from "#protocol/tasks.ts";
 
 /** Bundled MCP servers registered disabled: listed in /mcp, started only when enabled there. */
@@ -771,8 +771,9 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     pi.registerEntryRenderer<SystemPromptEntryData>(ENTRY.systemPrompt, entryRenderers.systemPrompt);
     pi.registerEntryRenderer(ENTRY.modelRef, entryRenderers.modelRef as never);
 
-    // a subagent's task in the foreground: its transcript is drawn below the call, which shows only the call
-    pi.registerToolRenderer((toolName, next) => (toolName === "task_start" ? (taskRenderers as never) : next()));
+    // a subagent's task in the foreground: its transcript is drawn below the call, which shows only the call;
+    // every task tool's result is its YAML whole
+    pi.registerToolRenderer((toolName, next) => (toolName === "task_start" ? (taskRenderers as never) : TASK_TOOLS.has(toolName) ? taskToolRenderers(next()) : next()));
   };
 
   return { factory, controller };

@@ -30,6 +30,7 @@ export type TranscriptMove = -1 | 1 | "top" | "bottom";
 import { Markdown } from "./Markdown.tsx";
 import { displayDetailsOf, DisplayView, DocumentBlock, ZoomableImage } from "./DisplayView.tsx";
 import { Button, T } from "./primitives.tsx";
+import { CodemodeBody, FileCode, TaskResult, TASK_TOOLS, toolTitle } from "./tools.tsx";
 import { Scrollable } from "./Scrollable";
 import { DETAIL_TYPES, entryValue } from "#protocol/documents/entries.ts";
 
@@ -276,25 +277,39 @@ export function ToolRow({ call, result, live, expanded, onDownload }: { call: Bl
   const quiet = call.name === "task_start" && details?.foreground === true && !failed && !shown;
   // display_file: the file itself, always whole (showing it is the point of the call), as the TUI does
   const shownFile = call.name === "display_file" && done && !failed ? displayDetailsOf(result.details) : undefined;
+  const args = (typeof call.arguments === "object" && call.arguments !== null ? call.arguments : {}) as Record<string, unknown>;
+  const name = call.name ?? "tool";
+  const title = toolTitle(name, args);
+  const path = typeof args.path === "string" ? args.path : typeof args.file_path === "string" ? args.file_path : undefined;
+  // the tools whose body is their own: their arguments are in it, not a JSON of them
+  const own = name === "edit" || name === "write" || name === "codemode" || name === "bash" || TASK_TOOLS.has(name);
+  const resultDetails = done ? result.details : (live?.partialResult as { details?: unknown } | undefined)?.details;
   return (
     <View style={{ backgroundColor: theme.colors[background], paddingHorizontal: 8, paddingVertical: 3 }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${call.name ?? "tool"} ${argumentSummary(call.arguments)}`} accessibilityState={{ expanded: shown }} onPress={() => setOpen(!shown)}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${name} ${argumentSummary(call.arguments)}`} accessibilityState={{ expanded: shown }} onPress={() => setOpen(!shown)}>
         <T zone="chat" color="toolTitle" lines={shown ? undefined : 1}>
           <T zone="chat" bold>
-            {call.name}
-          </T>{" "}
-          {argumentSummary(call.arguments)}
+            {title.head}
+          </T>
+          {title.rest !== "" ? ` ${title.rest}` : ""}
         </T>
       </Pressable>
-      {editsOf(call) !== undefined ? (
+      {name === "edit" && editsOf(call) !== undefined ? (
         <DiffView edits={editsOf(call) ?? []} />
-      ) : shown ? (
+      ) : name === "write" && typeof args.content === "string" ? (
+        <FileCode text={args.content} path={path} whole={shown} first={10} />
+      ) : shown && !own ? (
         <T zone="chat" color="dim" selectable>
           {JSON.stringify(call.arguments, null, 2)}
         </T>
       ) : null}
+      {name === "codemode" ? <CodemodeBody code={typeof args.code === "string" ? args.code : ""} details={resultDetails} /> : null}
       {shownFile !== undefined ? (
         <DisplayView details={shownFile} />
+      ) : TASK_TOOLS.has(name) && done && !quiet ? (
+        <TaskResult text={text} details={result.details} failed={failed} />
+      ) : name === "read" && done && !failed && text !== "" ? (
+        <FileCode text={text} path={path} whole={shown} first={10} />
       ) : text !== "" && !quiet ? (
         <T zone="chat" color="toolOutput" selectable>
           {!shown && lines.length > 6 ? `… ${lines.length - 6} more lines\n` : ""}
@@ -357,27 +372,15 @@ function editsOf(call: Block): Edit[] | undefined {
 
 const DIFF_LINES = 60;
 
-/** Removed and added lines: one column, or side by side when the window is wide. */
+/** Removed and added lines, in one column as the TUI's diff. */
 function DiffView({ edits }: { edits: Edit[] }) {
-  const theme = useTheme();
-  const { width } = useWindowDimensions();
-  const sideBySide = width >= 1200;
   const lines = (text: string, prefix: string): string[] => (text === "" ? [] : text.split("\n").map((line) => `${prefix} ${line}`));
   return (
     <View accessibilityLabel="diff" style={{ gap: 4, paddingVertical: 2 }}>
       {edits.map((edit, index) => {
         const removed = lines(edit.oldText, "-").slice(0, DIFF_LINES);
         const added = lines(edit.newText, "+").slice(0, DIFF_LINES);
-        return sideBySide && removed.length > 0 ? (
-          <View key={index} style={{ flexDirection: "row", gap: 8 }}>
-            <T zone="chat" color="toolDiffRemoved" selectable style={{ flex: 1 }}>
-              {removed.join("\n")}
-            </T>
-            <T zone="chat" color="toolDiffAdded" selectable style={{ flex: 1, borderLeftWidth: 1, borderColor: theme.colors.borderMuted, paddingLeft: 8 }}>
-              {added.join("\n")}
-            </T>
-          </View>
-        ) : (
+        return (
           <View key={index}>
             {removed.length > 0 ? (
               <T zone="chat" color="toolDiffRemoved" selectable>
