@@ -118,7 +118,8 @@ export const scenario = defineScenario({
           await web.waitForScreen((screen) => screen.input === "editor" && screen.tabs.length > 0);
           await web.key("alt+n");
           await web.waitForScreen((screen) => screen.input === "search");
-          await web.key("escape");
+          // the dialog's Esc is its field's (as search.test presses it): the field, once it is there
+          await web.page.getByRole("textbox", { name: "Search the session" }).press("Escape");
           await web.waitForScreen((screen) => screen.input === "editor");
           await web.key("alt+t");
           await web.waitForScreen((screen) => screen.input === "newSession");
