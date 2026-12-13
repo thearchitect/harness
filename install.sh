@@ -79,10 +79,10 @@ fi
 PROFILE_HARNESS="$HOME/.nix-profile/bin/harness"
 [[ -x "$PROFILE_HARNESS" ]] || PROFILE_HARNESS="${XDG_STATE_HOME:-$HOME/.local/state}/nix/profile/bin/harness"
 
-# macOS: the Finder Quick Action "Harness" and Ghostty's settings (macos/).
+# macOS: the Finder Quick Action "Harness" (macos/).
 if [[ "$(uname -s)" == Darwin ]]; then
   "$(dirname "$PROFILE_HARNESS")/harness-setup" ||
-    warn "the macOS integration (Finder's Harness item, Ghostty) failed; rerun it: harness-setup"
+    warn "the macOS integration (Finder's Harness item) failed; rerun it: harness-setup"
 else
   : # no host integration on Linux
 fi

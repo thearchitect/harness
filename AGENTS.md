@@ -133,9 +133,9 @@ npm dependency goes into `nix/npm/package.json` and its regenerated lock.
   works the same on macOS and Linux, in any keyboard layout, and is as
   comfortable on a Mac's keyboard as on a TKL keyboard attached to a Mac;
   hints and the help show Ctrl+… alone and say once that Alt works as Ctrl.
-  A key one of the target environments (Ghostty and zellij on macOS and
-  Linux, a browser, the app) does not deliver is replaced, not documented as
-  an exception.
+  A key one of the target environments (kitty, the bundle's terminal on
+  macOS; Ghostty and zellij on macOS and Linux; a browser, the app) does not
+  deliver is replaced, not documented as an exception.
 - The editor zone has two forms: a completion above the editor (top rule only)
   and a dialog in the editor's place (top and bottom rules), both in the
   theme's `border` color.

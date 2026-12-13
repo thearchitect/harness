@@ -20,7 +20,7 @@ harness pins its own nixpkgs. Configure with `.override { bundled = { … }; age
   `nix flake update harness` and a rebuild. Hubs as services: `nixosModules.default` with
   `services.harness.package` (docs/operations/nixos.md).
 - On macOS, run `harness-setup` after each switch (home-manager activation): the Finder item
-  "Harness" and Ghostty's settings.
+  "Harness".
 
 ## To try it: the script
     curl -fsSL https://raw.githubusercontent.com/thearchitect/harness/master/install.sh | bash
@@ -36,6 +36,6 @@ the flake.
   instead of the bundled one by the `browser` and playwright servers),
   `HARNESS_BROWSER_USER_DATA_DIR` (its profile, for chromium-devtools), `HARNESS_HOME`.
 - macOS: the script runs `harness-setup`: right-click a folder in Finder → **Harness** opens
-  harness in a new Ghostty window there (the first time macOS asks to allow controlling
-  Ghostty). A Ghostty of the user's own (1.3 or later) is used instead of the bundled one.
+  harness in a new kitty window there. A kitty of the user's own (`/Applications` or
+  `~/Applications`) is used instead of the bundled one.
 - Verify: `harness --version`; `harness` opens the TUI.

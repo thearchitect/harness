@@ -3,9 +3,8 @@
 # update from the panel and by a home-manager activation; idempotent.
 #   - the Finder Quick Action "Harness" (~/Library/Services/Harness.workflow):
 #     a copy, macOS does not reliably pick up symlinked services;
-#   - Ghostty's self-update (Sparkle) off when the bundled Ghostty is the user's
-#     only one: Nix updates it, Sparkle would overwrite the store. A Ghostty of
-#     the user's own keeps its settings (they share the defaults domain).
+#   - which kitty the Quick Action opens: the user's own, else the bundled one
+#     (its update check off on each start: Nix updates it).
 set -euo pipefail
 source @macosLib@
 
@@ -22,16 +21,9 @@ else
   echo "Finder: the Harness Quick Action is installed (right-click a folder → Harness)"
 fi
 
-own="$(own_ghostty)"
+own="$(own_kitty)"
 if [[ -z "$own" ]]; then
-  for key in SUEnableAutomaticChecks SUAutomaticallyUpdate; do
-    if defaults read com.mitchellh.ghostty "$key" >/dev/null 2>&1; then
-      : # set already: the user's choice stands
-    else
-      defaults write com.mitchellh.ghostty "$key" -bool false
-    fi
-  done
-  echo "Ghostty: the bundled one, self-update off (Nix updates it)"
+  echo "kitty: the bundled one (Nix updates it)"
 else
-  echo "Ghostty: your own, $own; its update settings are left as they are"
+  echo "kitty: your own, $own"
 fi

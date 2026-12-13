@@ -21,7 +21,8 @@ Rules for every flake that installs harness:
     are on the PATH of harness (its hub, its agents, their commands and terminals), at its end, and
     never on yours; the agents are told which they are. `pkgs.libreoffice` makes the `documents`
     skill convert office documents as they look.
-- On macOS, `harness-setup` after each switch installs the Finder item and Ghostty's settings.
+- On macOS, `harness-setup` after each switch installs the Finder item (it opens kitty: the
+  user's own, else the bundled one).
 
 ### Only Nix
 
@@ -82,7 +83,7 @@ let
 in
 {
   home.packages = [ harness ];
-  # macOS: the Finder item and Ghostty's settings
+  # macOS: the Finder item
   home.activation.harnessSetup = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin (
     lib.hm.dag.entryAfter [ "writeBoundary" ] "${harness}/bin/harness-setup"
   );

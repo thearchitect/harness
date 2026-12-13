@@ -13,7 +13,7 @@
 # the operator's own packages for harness: their bin/ on the PATH of harness
 # (its hub, agents, their commands and terminals) at its end, as the hidden
 # tools, never on the user's; the manifest and the agents' prompt name them.
-# On macOS the bundle also carries Ghostty and the Finder Quick Action
+# On macOS the bundle also carries kitty and the Finder Quick Action
 # "Harness" (macos/): `harness-open`, installed by `harness-setup`.
 {
   lib,
@@ -36,7 +36,7 @@
   coreutils,
   replaceVars,
   runtimeShell,
-  ghostty-bin,
+  kitty,
   installShellFiles,
   gopls,
   rust-analyzer,
@@ -537,7 +537,7 @@ let
         cage = cage.version;
       }
       // lib.mapAttrs (_: tool: tool.version) installedTools
-      // lib.optionalAttrs stdenv.hostPlatform.isDarwin { ghostty = ghostty-bin.version; }
+      // lib.optionalAttrs stdenv.hostPlatform.isDarwin { kitty = kitty.version; }
       // lib.genAttrs piPackages npmVersion;
       # The modes of the bundled tools, the executables "path" links and the
       # agent's PATH entries of the installed ones (nix/smoke.sh checks them).
@@ -680,16 +680,15 @@ let
     exec ${lib.getExe nodejs} "$HARNESS_DEV_DIR/packages/testkit/src/control/cli.ts" "$@"
   '';
 
-  # macOS: Ghostty and the Finder Quick Action "Harness" (macos/). The
+  # macOS: kitty and the Finder Quick Action "Harness" (macos/). The
   # workflow is static and finds harness-open in the Nix profiles, so a
   # profile upgrade updates the behavior without reinstalling it.
-  ghosttyApp = "${ghostty-bin}/Applications/Ghostty.app";
+  kittyApp = "${kitty}/Applications/kitty.app";
   macosLib = ../macos/lib.sh;
   workflow = ../macos/Harness.workflow;
-  openScript = replaceVars ../macos/open.applescript { ghostty = ghosttyApp; };
   harnessOpen = replaceVars ../macos/harness-open.sh {
-    inherit runtimeShell macosLib openScript;
-    ghostty = ghosttyApp;
+    inherit runtimeShell macosLib;
+    kitty = kittyApp;
     harness = "${harness}/bin/harness";
   };
   harnessSetup = replaceVars ../macos/harness-setup.sh {
@@ -749,12 +748,12 @@ stdenvNoCC.mkDerivation {
   ) (lib.attrValues toolsOnPath)
   + lib.optionalString stdenv.hostPlatform.isDarwin ''
     mkdir -p $out/Applications $out/share/harness/macos
-    ln -s ${ghosttyApp} $out/Applications/Ghostty.app
-    ln -s ${lib.getExe ghostty-bin} $out/bin/ghostty
+    ln -s ${kittyApp} $out/Applications/kitty.app
+    ln -s ${kitty}/bin/kitty $out/bin/kitty
+    ln -s ${kitty}/bin/kitten $out/bin/kitten
     install -Dm755 ${harnessOpen} $out/bin/harness-open
     install -Dm755 ${harnessSetup} $out/bin/harness-setup
     ln -s ${workflow} $out/share/harness/macos/Harness.workflow
-    ln -s ${openScript} $out/share/harness/macos/open.applescript
   ''
   + ''
     runHook postInstall

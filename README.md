@@ -20,11 +20,12 @@ without leaving the review: [docs/operations/git-review.md](docs/operations/git-
 The shells' completions of `harness` (bash, zsh, fish) come with the package
 (`harness completions <shell>` prints one to install by hand).
 
-On macOS the bundle also brings Ghostty and a Finder item: right-click a folder → **Harness**
-opens a Ghostty window running `harness` in that folder. On PATH: `ghostty`, `harness-open
+On macOS the bundle also brings kitty and a Finder item: right-click a folder → **Harness**
+opens a kitty window running `harness` in that folder. On PATH: `kitty`, `kitten`, `harness-open
 [DIR...]` (the same from a terminal) and `harness-setup`, which installs the item
-(`~/Library/Services/Harness.workflow`). A Ghostty of your own (1.3 or later) wins over the bundled
-one; with only the bundled one, `harness-setup` turns its self-update off (Nix updates it).
+(`~/Library/Services/Harness.workflow`). A kitty of your own (`/Applications` or
+`~/Applications`) wins over the bundled one; the bundled one is started with its update check off
+(Nix updates it).
 
 ## Install
 
