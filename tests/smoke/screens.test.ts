@@ -296,6 +296,8 @@ describe("the product's screens", { skip, concurrency: 2 }, () => {
           } else {
             // all there once it shows
           }
+          // what came last laid out again (a dialog grown by rows that came: the main area's frame after it)
+          await tui.settle();
           await book.tui(`${state.name}.${size.name}`, tui.cells());
         }
         await tui.resize(120, 40);
