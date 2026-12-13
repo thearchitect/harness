@@ -274,8 +274,11 @@ export type Zones = {
   componentOverlay: BridgedComponent | undefined;
 };
 
-/** Where typed text goes now. */
-export type InputTarget = "editor" | "dialog" | "picker" | "component" | "keys" | "browsers" | "search" | "task" | "subagent" | "newSession";
+/** Where typed text goes now (`image`: a picture shown over the window, a dialog: Esc closes it). */
+export type InputTarget = "editor" | "dialog" | "picker" | "component" | "keys" | "browsers" | "search" | "task" | "subagent" | "newSession" | "image";
+
+/** A picture shown over the window (the window's own view: a click on an image of a row). */
+export type ShownImage = { uri: string; label: string };
 
 
 export type Screen = {
@@ -294,6 +297,8 @@ export type Screen = {
   selected: string;
   zones: Zones;
   input: InputTarget;
+  /** A picture shown over the window (Esc closes it). */
+  image: ShownImage | undefined;
   toolsExpanded: boolean;
   /** What the active tab left: its draft, where it was scrolled (a UI restores them when the tab comes back). */
   view: TabView | undefined;
@@ -556,6 +561,8 @@ export class Workbench {
   /** /browser in the editor's place: the machine's browsers. */
   browsersDialog: BrowsersDialog | undefined;
   overlays: OverlayKind[] = [];
+  /** The picture shown over the window, if any. */
+  private shownImage: ShownImage | undefined;
   /**
    * The open search: its tab, query, the block of its current match (undefined: none yet), where
    * the view was when it opened (Esc returns there), whether the last step went round, and a count
@@ -1072,8 +1079,11 @@ export class Workbench {
         overlays: this.overlays.filter((overlay) => (overlay === "tabs" ? width < LEFT_STRIP_MIN : true)),
         componentOverlay,
       },
+      image: this.shownImage,
       input:
-        editorZone.kind === "picker"
+        this.shownImage !== undefined
+          ? "image"
+          : editorZone.kind === "picker"
           ? "picker"
           : editorZone.kind === "hint"
             ? "newSession"
@@ -1780,9 +1790,27 @@ export class Workbench {
     this.client.changed();
   }
 
-  /** Esc: the search, the topmost overlay, then the picker, close first. */
+  /** Shows a picture over the window: a dialog, Esc closes it (what runs goes on). */
+  showImage(image: ShownImage): void {
+    this.shownImage = image;
+    this.client.changed();
+  }
+
+  closeImage(): void {
+    if (this.shownImage !== undefined) {
+      this.shownImage = undefined;
+      this.client.changed();
+    } else {
+      // none shown
+    }
+  }
+
+  /** Esc: the picture shown, the search, the topmost overlay, then the picker, close first. */
   dismiss(): boolean {
-    if (this.searchState !== undefined) {
+    if (this.shownImage !== undefined) {
+      this.closeImage();
+      return true;
+    } else if (this.searchState !== undefined) {
       this.endSearch("back");
       return true;
     } else if (this.overlays.length > 0) {

@@ -2,28 +2,57 @@
 // help's documents — Markdown drawn, code highlighted as a block, plain text as it is, a picture; the
 // lines shown when not the whole file.
 
-import { useState } from "react";
-import { Image, Linking, Modal, Pressable, View } from "react-native";
+import { createContext, useContext, useEffect } from "react";
+import { Image, Linking, Platform, Pressable, View } from "react-native";
+import type { ShownImage } from "#client/workbench/workbench.ts";
 import { useTheme } from "../theme/theme.tsx";
 import { CodeBlock, Markdown } from "./Markdown.tsx";
 import { T } from "./primitives.tsx";
 import { DETAIL_TYPES, entryValue } from "#protocol/documents/entries.ts";
 
-/** An image of a result: small in the row; a press shows it as large as the window. */
-export function ZoomableImage({ uri }: { uri: string }) {
-  const theme = useTheme();
-  const [zoomed, setZoomed] = useState(false);
+/** How a press on an image shows it over the window: the workbench's (the window's view), given by the shell. */
+export const ShowImage = createContext<(image: ShownImage) => void>(() => undefined);
+
+/** An image of a result: small in the row; a press shows it over the window, as a dialog. */
+export function ZoomableImage({ uri, label = "tool image" }: { uri: string; label?: string }) {
+  const show = useContext(ShowImage);
   return (
-    <>
-      <Pressable accessibilityRole="imagebutton" accessibilityLabel="tool image (press to enlarge)" onPress={() => setZoomed(true)}>
-        <Image source={{ uri }} style={{ width: 320, height: 200 }} resizeMode="contain" />
+    <Pressable accessibilityRole="imagebutton" accessibilityLabel={`${label} (press to enlarge)`} onPress={() => show({ uri, label })}>
+      <Image source={{ uri }} style={{ width: 320, height: 200 }} resizeMode="contain" />
+    </Pressable>
+  );
+}
+
+/**
+ * The picture shown over the window (Screen.image): the window's dialog while it is there — Esc or a
+ * press closes it, and only it (a run goes on).
+ */
+export function ImageOverlay({ image, onClose }: { image: ShownImage; onClose: () => void }) {
+  const theme = useTheme();
+  // a browser's Esc: the dialog's, before any other listener of the page
+  useEffect(() => {
+    if (Platform.OS !== "web") {
+      return undefined; // a phone closes it by a press
+    } else {
+      const key = (event: KeyboardEvent): void => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        } else {
+          // the dialog has no other key
+        }
+      };
+      globalThis.addEventListener("keydown", key, true);
+      return () => globalThis.removeEventListener("keydown", key, true);
+    }
+  }, [onClose]);
+  return (
+    <View accessibilityRole="none" accessibilityLabel="image shown" style={{ position: "absolute", inset: 0, zIndex: 20 } as never}>
+      <Pressable accessibilityLabel="Close the image" onPress={onClose} style={{ flex: 1, backgroundColor: theme.colors.pageBg, padding: 16 }}>
+        <Image accessibilityLabel={`${image.label}, enlarged`} source={{ uri: image.uri }} style={{ flex: 1 }} resizeMode="contain" />
       </Pressable>
-      <Modal visible={zoomed} transparent onRequestClose={() => setZoomed(false)}>
-        <Pressable accessibilityLabel="Close the image" onPress={() => setZoomed(false)} style={{ flex: 1, backgroundColor: theme.colors.pageBg, padding: 16 }}>
-          <Image accessibilityLabel="enlarged image" source={{ uri }} style={{ flex: 1 }} resizeMode="contain" />
-        </Pressable>
-      </Modal>
-    </>
+    </View>
   );
 }
 

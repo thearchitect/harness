@@ -10,6 +10,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import { WebDriver } from "#testkit/drivers/web.ts";
+import { png } from "#testkit/fixtures/png.ts";
 import { readLogs } from "#hub/log-files.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
 import { until } from "#testkit/wait.ts";
@@ -134,6 +135,24 @@ export const scenario = defineScenario({
           return value.includes("and its words") && /\/attachments\/[^/]+\/[0-9a-f]{64}\.png/.test(value);
         });
         await field.fill("");
+      },
+    },
+    {
+      name: "an image of a row, pressed, is shown over the window as a dialog: Esc closes it, the run goes on",
+      async run({ stand, clients: { web } }) {
+        writeFileSync(join(stand.project, "shown.png"), png(64, 48));
+        stand.script([{ toolCalls: [{ name: "read", args: { path: "shown.png" } }] }, { text: "looked at it", pause: "image looked" }]);
+        await web.type("look at the picture");
+        await web.submit();
+        await web.waitForText((text) => text.includes("looked at it"));
+        await web.page.getByLabel(/tool image \(press to enlarge\)/).last().click();
+        await web.page.getByLabel("image shown").waitFor();
+        assert.equal((await web.screen()).input, "image", "the picture owns the keyboard");
+        await web.page.keyboard.press("Escape");
+        await web.page.getByLabel("image shown").waitFor({ state: "detached" });
+        assert.equal((await web.screen()).working, true, "Esc closed the picture, not the run");
+        stand.open("image looked");
+        await web.waitForScreen((screen) => !screen.working);
       },
     },
     {

@@ -48,6 +48,7 @@ import { appSettings } from "./settings.ts";
 import { loadFonts } from "./theme/fonts";
 import { charWidth, DEFAULT_THEME, ThemeContext, zoneOf, type Colors, type Theme } from "./theme/theme.tsx";
 import { chatFieldPaste, chatFieldSubmit } from "./ui/ChatField.tsx";
+import { ShowImage } from "./ui/DisplayView.tsx";
 import { Gallery } from "./ui/Gallery.tsx";
 import { Pairing } from "./ui/Pairing.tsx";
 import { T } from "./ui/primitives.tsx";
@@ -639,7 +640,10 @@ function WorkbenchApp() {
       <T color={error !== undefined ? "error" : "muted"}>{error ?? "connecting…"}</T>
     </View>
   ) : (
-    <Shell screen={screen} workbench={connected.workbench} editorText={editorText} editorTab={editor.tab} onEditorText={setEditorText} onSubmit={submit} onCompleting={onCompleting} onLoadOlder={loadOlder} device={device} panes={connected.client.ui.get("ui.panes")} onPanes={(panes) => void connected.client.ui.set("ui.panes", panes)} />
+    // a press on an image shows it over the window: the workbench's (the window's view)
+    <ShowImage.Provider value={(image) => connected.workbench.showImage(image)}>
+      <Shell screen={screen} workbench={connected.workbench} editorText={editorText} editorTab={editor.tab} onEditorText={setEditorText} onSubmit={submit} onCompleting={onCompleting} onLoadOlder={loadOlder} device={device} panes={connected.client.ui.get("ui.panes")} onPanes={(panes) => void connected.client.ui.set("ui.panes", panes)} />
+    </ShowImage.Provider>
   );
   // the system's bars and keyboard never cover the screen (native; on web the insets are zero)
   return (

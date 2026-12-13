@@ -19,7 +19,7 @@ import { Scrollable } from "./Scrollable";
 import { Button, EndCell, FixedCell, FlexCell, GlyphMark, ListRow, T } from "./primitives.tsx";
 import { TaskView } from "./TaskView.tsx";
 import { Transcript } from "./Transcript.tsx";
-import { documentLinks } from "./DisplayView.tsx";
+import { documentLinks, ImageOverlay } from "./DisplayView.tsx";
 import { focusList, focusMessage, useFocusWithin, useListKeys } from "./web-events";
 
 /** The strip: the hubs block as tall as its rows, then the sessions (two thirds) and the items (a third), divided by rules; each of the two scrolls by itself. */
@@ -638,6 +638,7 @@ export function Shell(props: {
       }
     };
   }, [workbench]);
+  const closeImage = useMemo(() => () => workbench.closeImage(), [workbench]);
   return (
     <View style={{ flex: 1, flexDirection: "row", backgroundColor: theme.colors.pageBg }}>
       {screen.strips.left || overlays.includes("tabs") ? (
@@ -711,6 +712,7 @@ export function Shell(props: {
       ) : null}
       {overlays.includes("panel") ? <Panel workbench={workbench} /> : null}
       {menu !== undefined ? <MenuView menu={menu} onClose={() => setMenu(undefined)} /> : null}
+      {screen.image !== undefined ? <ImageOverlay image={screen.image} onClose={closeImage} /> : null}
     </View>
   );
 }

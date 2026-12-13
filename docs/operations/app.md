@@ -42,7 +42,8 @@ A tool's row has the TUI's title, in its words (`read src/a.ts:1-3`, `$ npm test
 its result (`packages/app/src/ui/tools.tsx`): a file read or written as code highlighted by its
 language, an edit's diff in one column, a task tool's facts in a line with its YAML a click away
 (the TUI shows the YAML whole), codemode's script with its nested calls; any other tool its name
-and its arguments, as pi draws one it does not know.
+and its arguments, as pi draws one it does not know. A press on an image of a row shows it over the
+window, a dialog: Esc or a press closes it, and only it (a run goes on).
 
 A session is named when the operator names it (the panel's `name`, `/name`); until then its tab
 shows its folder.

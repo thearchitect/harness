@@ -2,7 +2,7 @@
 //   chat     a session is open: typing and editing in its field, its own keys (actions.ts CHAT_ACTIONS);
 //            while its completion is open, the completion's keys are the field's (completing)
 //   dialog   something asks in the editor's place (a question, a login, a choice, a list, the folder
-//            of a new session): its keys are its own
+//            of a new session), or a picture is shown over the window: its keys are its own
 //   panel    the panel, or the keyboard in the strip
 //   capture  the terminal, the prompt editor, an extension's component, the keys dialog (/cfg:keys:
 //            a key pressed there is set, not done): every key is theirs but the one that leaves
@@ -15,7 +15,7 @@ export type Mode = { kind: "chat"; completing: boolean } | { kind: "dialog" } | 
 
 /** What the UI knows of itself; `input` is the workbench's (Screen.input). */
 export type ModeInputs = {
-  input: "editor" | "dialog" | "picker" | "component" | "keys" | "browsers" | "search" | "task" | "subagent" | "newSession";
+  input: "editor" | "dialog" | "picker" | "component" | "keys" | "browsers" | "search" | "task" | "subagent" | "newSession" | "image";
   panel: boolean;
   strip: boolean;
   terminal: boolean;
@@ -38,7 +38,7 @@ export function modeOf(inputs: ModeInputs): Mode {
     return { kind: "capture", owner: "browsers" };
   } else if (inputs.panel || inputs.strip) {
     return { kind: "panel" };
-  } else if (inputs.input === "dialog" || inputs.input === "picker" || inputs.input === "newSession" || inputs.input === "search") {
+  } else if (inputs.input === "dialog" || inputs.input === "picker" || inputs.input === "newSession" || inputs.input === "search" || inputs.input === "image") {
     return { kind: "dialog" };
   } else {
     return { kind: "chat", completing: inputs.completing };
