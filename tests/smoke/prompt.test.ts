@@ -77,8 +77,8 @@ describe("what the bundle sends to models", { skip }, () => {
     writeFileSync(join(stand.project, "docs", "AGENTS.md"), "Documents' rule: one sentence a line.\n");
     stand.script([
       { toolCalls: [{ name: "codemode", args: { code: 'const r = await tools.mcp__probe__echo({ text: "hi" }); text(r.content[0].text);' } }] },
-      // waited for: its result comes back in the call
-      { toolCalls: [{ name: "task_start", args: { subagent: { name: "builder", prompt: "Do it.", cwd: ".", mode: "build", model: "claude-code/opus:medium" }, wait: { timeout_s: 600 } } }] },
+      // in the foreground: its result comes back in the call
+      { toolCalls: [{ name: "task_start", args: { subagent: { name: "builder", prompt: "Do it.", cwd: ".", mode: "build", model: "claude-code/opus:medium", foreground: true } } }] },
       { text: "done" },
     ]);
     stand.claude([{ toolCalls: [{ name: "bash", args: { command: "echo from claude" } }] }, { text: "built" }]);

@@ -33,8 +33,8 @@ export function grants(run: RunMode, needed: RunMode): boolean {
   }
 }
 
-/** Who stopped a task: the operator (a client), the model (task_stop), the session ending. */
-export type TaskStopper = "operator" | "model" | "session";
+/** Who stopped a task: the operator (a client), the model (task_stop), the session ending, a command's own timeout. */
+export type TaskStopper = "operator" | "model" | "session" | "timeout";
 
 export type CommandFacts = {
   /** The command line as started. */
@@ -56,6 +56,8 @@ export type CommandFacts = {
   exitCode?: number;
   /** The signal that ended it, when one did. */
   signal?: string;
+  /** Its timeout, in seconds: stopped when it is over (a task with a result); none for a background process. */
+  timeoutS?: number;
 };
 
 export type SubagentFacts = {
@@ -139,9 +141,13 @@ export function taskResult(task: Task, you: "you" | "the model" = "the model"): 
     case "failed":
       return task.kind === "command" ? commandFailure(task.facts) : "failed";
     case "stopped": {
-      const by = task.stoppedBy === "operator" ? "the operator" : task.stoppedBy === "model" ? you : "the session's end";
       const how = task.kind === "command" && task.facts.signal !== undefined ? ` (${task.facts.signal})` : task.kind === "command" && task.facts.exitCode !== undefined ? ` (exit ${task.facts.exitCode})` : "";
-      return `stopped by ${by}${how}`;
+      if (task.stoppedBy === "timeout") {
+        return `stopped by its timeout (${task.kind === "command" ? (task.facts.timeoutS ?? "?") : "?"} s)${how}`;
+      } else {
+        const by = task.stoppedBy === "operator" ? "the operator" : task.stoppedBy === "model" ? you : "the session's end";
+        return `stopped by ${by}${how}`;
+      }
     }
     default:
       throw new Error(`unknown task state: ${String(task.state satisfies never)}`);

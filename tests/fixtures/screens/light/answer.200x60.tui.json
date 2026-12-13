@@ -1,7 +1,7 @@
 {
  "columns": 200,
  "rows": [
-  "  inprocess       │                       message",
+  "  inprocess       │ /-                    Stop the running bash call (or the subagent in the foreground) and steer the message            harness",
   "+ add             │ /skill:web-research   Web search and page reading                                                                     harness",
   "──────────────────│ /skill:testing        Read when you design how a change will be verified — before a plan names its tests or checks,   harness",
   "  project         │                       and before any test is written, changed or run: which kind of test proves what, and what is",
@@ -63,7 +63,7 @@
   "                  │ mc: 00.0K (00%) · idle"
  ],
  "styles": [
-  "-/#dfe7ec/////*18 #9aa2a7/-/////*1 -/-/////*23 #879095/-/////*7 -/-/////*151",
+  "-/#dfe7ec/////*18 #9aa2a7/-/////*1 -/-/////*1 #879095/-/////*2 -/-/////*20 #879095/-/////*84 -/-/////*12 #879095/-/////*7 -/-/////*55",
   "#879095/-/////*5 -/-/////*13 #9aa2a7/-/////*1 -/-/////*1 #879095/-/////*19 -/-/////*3 #879095/-/////*27 -/-/////*69 #879095/-/////*7 -/-/////*55",
   "#9aa2a7/-/////*19 -/-/////*1 #879095/-/////*14 -/-/////*8 #879095/-/////*93 -/-/////*3 #879095/-/////*7 -/-/////*55",
   "-/#dfe7ec/////*2 #ff8b3d/#dfe7ec/////*7 -/#dfe7ec/////*9 #9aa2a7/-/////*1 -/-/////*23 #879095/-/////*91 -/-/////*67",

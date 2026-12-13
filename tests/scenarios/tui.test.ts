@@ -470,7 +470,7 @@ export const scenario = defineScenario({
       name: "the session's tasks: the newest right under session, an ended one with its exit code; the wheel over the strip scrolls its block, not the transcript",
       async run({ stand, clients: { tui } }) {
         const started = Array.from({ length: 24 }, (_, index) => `echo t${index}`);
-        stand.script([{ toolCalls: [...started, "exit 3"].map((command) => ({ name: "task_start", args: { command: { command } } })) }, { text: "started them" }]);
+        stand.script([{ toolCalls: [...started, "exit 3"].map((command) => ({ name: "task_start", args: { command: { command, timeout_s: null } } })) }, { text: "started them" }]);
         await tui.type("start the tasks");
         await tui.submit();
         const tasks = () => tui.screen().items.filter((item) => item.kind === "task");
@@ -521,7 +521,7 @@ export const scenario = defineScenario({
         };
         const shown = async (command: string, text: string): Promise<void> => {
           // the runs a task's end starts take none of these: they are the operator's message's
-          stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command } } }], on: "operator" }, { text: "started", on: "operator" }]);
+          stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command, timeout_s: null } } }], on: "operator" }, { text: "started", on: "operator" }]);
           await tui.type("start it");
           await tui.submit();
           await tui.waitForText(() => tui.screen().agent?.running === false && tui.screen().items.some((item) => item.kind === "task" && item.detail === "0"));

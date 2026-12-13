@@ -131,15 +131,18 @@ const STATES: State[] = [
   {
     name: "task",
     async setup(tui, home) {
+      // the review first, to its end; then the build
       home.script([
-        {
-          toolCalls: [
-            { name: "task_start", args: { subagent: { name: "review", prompt: "review the change", cwd: ".", mode: "plan" }, wait: { timeout_s: 600 } } },
-            { name: "task_start", args: { command: { name: "build", command: "printf 'compiled 3 files\\nall checks pass\\n' && \\\n  echo 'a second line of the command'" } } },
-          ],
-          on: "operator",
-        },
+        { toolCalls: [{ name: "task_start", args: { subagent: { name: "review", prompt: "review the change", cwd: ".", mode: "plan" } } }], on: "operator" },
+        { text: "started the review", on: "operator" },
         { agent: "review", text: "the change looks right" },
+        { text: "reviewed", on: "event" },
+      ]);
+      await tui.type("review it");
+      await tui.submit();
+      await tui.waitForText((text) => text.includes("reviewed") && agentsSettled(text));
+      home.script([
+        { toolCalls: [{ name: "task_start", args: { command: { name: "build", command: "printf 'compiled 3 files\\nall checks pass\\n' && \\\n  echo 'a second line of the command'", timeout_s: 60 } } }], on: "operator" },
         { text: "started the build", on: "operator" },
         // the build's end, handled in the mode it was started in
         { text: "the build passed", on: "event" },

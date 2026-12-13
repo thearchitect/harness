@@ -49,16 +49,28 @@ describe("commands keep their output", () => {
         toolCalls: [
           { name: "bash", args: { command: "seq 1 3" } },
           { name: "bash", args: { command: "seq 1 101" } },
-          { name: "task_start", args: { command: { command: "seq 1 3" }, wait: {} } },
-          { name: "task_start", args: { command: { command: "seq 1 101" }, wait: {} } },
+          { name: "task_start", args: { command: { command: "seq 1 3", timeout_s: 60 } } },
+          { name: "task_start", args: { command: { command: "seq 1 101", timeout_s: 60 } } },
         ],
       },
       { text: "read" },
+      // the tasks' ends come as events, each a run
+      { text: "noted", on: "event" },
+      { text: "noted", on: "event" },
     ]);
     const client = await stand.connect();
     const { agent } = await client.request("agent_start", { cwd: stand.project });
     await client.request("agent_attach", { agent: agent.id, level: "full" });
-    const [smallBash, largeBash, smallTask, largeTask] = await run(client, agent.id, "count", 4); // sequential calls: their ends in their order
+    const [smallBash, largeBash] = await run(client, agent.id, "count", 4); // sequential calls: their ends in their order
+    // a task's end as the model reads it: its event's text
+    const told = (id: string): string | undefined =>
+      (stand.requests() as { context: { messages: { content: string | { type: string; text?: string }[] }[] } }[])
+        .flatMap((request) => request.context.messages)
+        .flatMap((message) => (typeof message.content === "string" ? [message.content] : message.content.map((part) => part.text ?? "")))
+        .find((text) => text.includes(`${id} seq 1 `));
+    await until(() => told("t1") !== undefined && told("t2") !== undefined, "both tasks' ends told");
+    const smallTask = { text: told("t1") };
+    const largeTask = { text: told("t2") };
 
     const sizes3 = "stdout 3 lines, 6 B · stderr 0 lines · combined 3 lines, 6 B";
     assert.match(smallBash?.text ?? "", new RegExp(`^exit 0 · \\d+\\.\\d s\\n${sizes3}\\nlogs: (.+)/\\{stdout,stderr,combined\\}\\.log\\n\\n1\\n2\\n3\\n$`));

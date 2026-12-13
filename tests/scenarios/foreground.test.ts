@@ -2,7 +2,7 @@
 // fake) has its transcript drawn in the session's own, each message after the session's entry that
 // was last when it came — live, after a client attaches again and in the hub's read of the stored
 // session alike; the agent's task text stays in the call, the operator's steering is in the lane;
-// without `foreground` — waited for or not — the transcript stays in the subagent's own window; two
+// without `foreground` the transcript stays in the subagent's own window; two
 // calls of one message run one after the other, their lanes apart.
 
 import assert from "node:assert/strict";
@@ -108,8 +108,14 @@ export const scenario = defineScenario({
         // the session gets an entry of its own meanwhile, then the operator's text in the session steers the subagent
         await raw.api.call(agent, { type: "harness_set", madness: true });
         const child = await raw.client.follow(raw.hub, row.facts.agentId);
-        await tui.workbench.prompt("also add tests", "build");
+        // typed in the editor and sent as the operator sends it: the subagent's, the editor empty after
+        await tui.type("also add tests");
+        await tui.submit();
         await until(child, () => child.session?.queue.steering.some((queued) => queued.includes("also add tests")) === true);
+        const tab = tui.workbench.activeTab();
+        assert.ok(tab !== undefined);
+        assert.equal(tui.workbench.draftText(tab), "", "the draft cleared once sent to the subagent");
+        assert.equal(model.session?.queue.steering.some((queued) => queued.includes("also add tests")) ?? false, false, "not the main agent's");
         writeFileSync(go, "");
         await until(model, () => results(model) > before && model.items.some((item) => item.kind === "custom" && item.customType === "harness-finished" && model.items.indexOf(item) > model.items.length - 3));
 
@@ -148,31 +154,24 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "without foreground, waited for or not: the transcript stays in the subagent's own window",
+      name: "without foreground: the transcript stays in the subagent's own window",
       async run({ stand, clients: { raw }, memo }) {
         const agent = memo.agent as string;
         const model = memo.model as AgentModel;
         const lanes = laned(model).length;
 
         stand.claude([{ text: "in its own window" }]);
-        const before = results(model);
-        stand.script([{ toolCalls: [{ ...builder("quiet", "quietly", {}), args: { ...builder("quiet", "quietly", {}).args, wait: { timeout_s: 600 } } }] }, { text: "ok" }]);
-        await raw.api.call(agent, { type: "harness_prompt", text: "delegate and wait", mode: "build" });
-        await until(model, () => results(model) > before && !model.running);
-        const quiet = model.state.tasks.find((candidate) => candidate.kind === "subagent" && candidate.name === "quiet");
-        assert.equal(quiet?.kind === "subagent" ? quiet.facts.foreground : "", undefined);
-        assert.equal(laned(model).length, lanes);
-        const agentId = quiet?.kind === "subagent" ? quiet.facts.agentId : undefined;
+        const items = model.items.length;
+        stand.script([{ toolCalls: [builder("behind", "behind", {})] }, { text: "started" }, { text: "noted", on: "event" }]);
+        await raw.api.call(agent, { type: "harness_prompt", text: "delegate in the background", mode: "build" });
+        await until(model, () => model.items.slice(items).some((item) => text(item).includes("noted")) && !model.running);
+        const behind = model.state.tasks.find((candidate) => candidate.kind === "subagent" && candidate.name === "behind");
+        assert.equal(behind?.kind === "subagent" ? behind.facts.foreground : "", undefined);
+        assert.equal(laned(model).length, lanes, "a background run is never in the foreground");
+        const agentId = behind?.kind === "subagent" ? behind.facts.agentId : undefined;
         assert.ok(agentId !== undefined);
         const transcript = await raw.client.follow(raw.hub, agentId);
         await until(transcript, () => transcript.items.some((item) => text(item).includes("in its own window")));
-
-        stand.claude([{ text: "in the background" }]);
-        const items = model.items.length;
-        stand.script([{ toolCalls: [builder("behind", "behind", {})] }, { text: "started" }, { text: "noted" }]);
-        await raw.api.call(agent, { type: "harness_prompt", text: "delegate in the background", mode: "build" });
-        await until(model, () => model.items.slice(items).some((item) => text(item).includes("noted")));
-        assert.equal(laned(model).length, lanes, "a background run is never in the foreground");
       },
     },
     {

@@ -15,15 +15,12 @@ import { interruptedError, type Interrupts } from "../core/interrupts.ts";
 import { toYaml } from "../core/yaml.ts";
 import { commandEnv, commandLogDir } from "../tools/run.ts";
 import { shellLaunch } from "../tools/shell.ts";
-import type { Commands, WaitOutcome } from "./command.ts";
+import type { Commands } from "./command.ts";
 import type { Journal } from "./journal.ts";
 import { readLog } from "./log-read.ts";
 import type { Subagents, SubagentWaitOutcome } from "./subagent.ts";
 import type { TaskBook } from "./tasks.ts";
 import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
-
-/** A wait without its own timeout, in seconds. */
-const DEFAULT_WAIT_S = 600;
 
 const MODE = Type.Union([Type.Literal("plan"), Type.Literal("build"), Type.Literal("simple")]);
 
@@ -60,8 +57,7 @@ const EVENT_SCHEMA = Type.Object(
 
 const TASK_RESULT_SCHEMA = Type.Object({
   task: TASK_SCHEMA,
-  wait: Type.Optional(Type.String({ description: "How the wait ended: ended, matched, timed out (the task goes on), ended by the operator (the task goes on), moved to the background" })),
-  line: Type.Optional(Type.String({ description: "The line the wait's pattern matched" })),
+  ended: Type.Optional(Type.String({ description: "A subagent in the foreground: how its run there ended (its end, or moved to the background by the operator)" })),
   event: Type.Optional(EVENT_SCHEMA),
 });
 
@@ -114,77 +110,20 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     }
   };
 
-  /** The event of a task's end the wait took, or its last one when it had ended before. */
-  const endEvent = (task: Task, event: HarnessEvent | undefined): HarnessEvent | undefined => event ?? journal.list({ task: task.id }).at(-1);
-
-  const commandWait = (outcome: WaitOutcome, reason: string | undefined): Record<string, unknown> => {
+  /** How a subagent's run in the foreground ended there: its end (with its event), or moved to the background by the operator. */
+  const foregroundEnd = (outcome: SubagentWaitOutcome): Record<string, unknown> => {
     switch (outcome.kind) {
       case "exit": {
-        const event = endEvent(outcome.task, outcome.event);
-        return { task: taskView(outcome.task), wait: "ended", ...(event !== undefined ? { event: eventView(event) } : {}) };
+        const event = outcome.event ?? journal.list({ task: outcome.task.id }).at(-1);
+        return { task: taskView(outcome.task), ended: "its end", ...(event !== undefined ? { event: eventView(event) } : {}) };
       }
-      case "pattern":
-        return { task: taskView(outcome.task), wait: "matched", line: outcome.line };
-      case "timeout":
-        return { task: taskView(outcome.task), wait: "timed out (the task goes on; its end will be told)" };
-      case "aborted":
-        return { task: taskView(outcome.task), wait: `ended by the operator: ${reason ?? "the call was stopped"} (the task goes on; its end will be told)` };
-      default:
-        throw new Error(`unknown wait outcome: ${JSON.stringify(outcome satisfies never)}`);
-    }
-  };
-
-  const subagentWait = (outcome: SubagentWaitOutcome, reason: string | undefined): Record<string, unknown> => {
-    switch (outcome.kind) {
-      case "exit": {
-        const event = endEvent(outcome.task, outcome.event);
-        return { task: taskView(outcome.task), wait: "ended", ...(event !== undefined ? { event: eventView(event) } : {}) };
-      }
-      case "timeout":
-        return { task: taskView(outcome.task), wait: "timed out (the task goes on in the background; its end will be told)" };
-      case "aborted":
-        return { task: taskView(outcome.task), wait: `ended by the operator: ${reason ?? "the call was stopped"} (the task goes on in the background; its end will be told)` };
       case "moved":
-        return { task: taskView(outcome.task), wait: "moved to the background by the operator (its end will be told)" };
+        return { task: taskView(outcome.task), ended: "moved to the background by the operator (its end will be told)" };
+      case "aborted":
+      case "timeout":
+        throw new Error(`a run in the foreground ends by its end or the operator's move: not by ${outcome.kind}`);
       default:
         throw new Error(`unknown wait outcome: ${JSON.stringify(outcome satisfies never)}`);
-    }
-  };
-
-  /**
-   * Waits for a subagent's task (`begin`: a task just started begins once the wait is in place); a
-   * wait that ends before the task does leaves it in the background.
-   */
-  const waitSubagent = async (id: string, timeoutMs: number | undefined, toolCallId: string, signal: AbortSignal | undefined, begin: boolean): Promise<Record<string, unknown>> => {
-    const interrupt = interrupts.register(toolCallId, "wait");
-    try {
-      const waiting = subagents.wait(id, timeoutMs, signal !== undefined ? AbortSignal.any([signal, interrupt.signal]) : interrupt.signal);
-      if (begin) {
-        await subagents.begin(id);
-      } else {
-        // a task running already
-      }
-      const outcome = await waiting;
-      if (outcome.kind === "timeout" || outcome.kind === "aborted") {
-        await subagents.toBackground(id);
-      } else {
-        // it ended, or the operator moved it
-      }
-      return subagentWait(outcome, interrupt.reason());
-    } finally {
-      interrupts.release(toolCallId);
-    }
-  };
-
-  const waitCommand = async (id: string, condition: { pattern?: RegExp; timeoutMs: number }, toolCallId: string, signal: AbortSignal | undefined): Promise<Record<string, unknown>> => {
-    const interrupt = interrupts.register(toolCallId, "wait");
-    try {
-      const outcome = await commands.wait(id, condition, signal !== undefined ? AbortSignal.any([signal, interrupt.signal]) : interrupt.signal);
-      return commandWait(outcome, interrupt.reason());
-    } catch (error) {
-      throw interruptedError(error, interrupt.reason());
-    } finally {
-      interrupts.release(toolCallId);
     }
   };
 
@@ -192,7 +131,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     name: "task_start",
     label: "Start task",
     description:
-      "Start a task: `command` (a shell command in its own process group with the session's environment and secrets; its output goes into a directory of its own, like bash's: `stdout.log`, `stderr.log`, `combined.log`; its end event gives the exit status, each stream's size and the logs, plus the output itself when the combined output is at most 100 lines and 12 KB) or `subagent` (a task for a named subagent: a session like yours, on the same hub, that sees nothing of this conversation). Exactly one of the two. Returns the task; with `wait` (or a subagent in the `foreground`), after its end.",
+      "Start a task: `command` (a shell command in its own process group with the session's environment and secrets; its output goes into a directory of its own, like bash's: `stdout.log`, `stderr.log`, `combined.log`; its end event gives the exit status, each stream's size and the logs, plus the output itself when the combined output is at most 100 lines and 12 KB) or `subagent` (a task for a named subagent: a session like yours, on the same hub, that sees nothing of this conversation). Exactly one of the two. Returns the task at once (a subagent in the `foreground`: after its end); its end comes as an event.",
     promptSnippet: "Start a task: a command (builds, test suites, installs, deploys, servers, watchers) or a subagent",
     parameters: Type.Object({
       command: Type.Optional(
@@ -201,6 +140,10 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           cwd: Type.Optional(Type.String({ description: "Working directory, relative to the session cwd" })),
           name: Type.Optional(Type.String({ description: "A short name shown to the operator" })),
           watch: Type.Optional(Type.Array(Type.String(), { description: "Regular expressions: a matching output line is an event, once each" })),
+          timeout_s: Type.Union([Type.Number({ minimum: 1 }), Type.Null()], {
+            description:
+              "A number for a task with a result (a build, tests, a deploy, an install): it runs no longer than this, then it is stopped and its end comes as an event. null for a background process (a server, a watcher) that runs until it is stopped.",
+          }),
         }),
       ),
       subagent: Type.Optional(
@@ -215,15 +158,6 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           }),
           foreground: Type.Optional(Type.Boolean({ description: "Only when the operator asks for it: its transcript is drawn in this session's, and the call waits for its end" })),
         }),
-      ),
-      wait: Type.Optional(
-        Type.Object(
-          {
-            timeout_s: Type.Optional(Type.Number({ description: `The longest wait, in seconds (${DEFAULT_WAIT_S} when absent)` })),
-            pattern: Type.Optional(Type.String({ description: "A command's output line to wait for (a regular expression)" })),
-          },
-          { description: "Wait for the task's end (or a command's line), or the timeout, whichever comes first" },
-        ),
       ),
     }),
     outputSchema: TASK_RESULT_SCHEMA as TSchema,
@@ -244,17 +178,11 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           env: commandEnv(ctx, deps.agentDir),
           logDir: commandLogDir(workspace, "tasks", toolCallId),
           watch: (params.command.watch ?? []).map(regex),
+          ...(typeof params.command.timeout_s === "number" ? { timeoutMs: params.command.timeout_s * 1000 } : {}),
         });
-        if (params.wait !== undefined) {
-          const pattern = params.wait.pattern !== undefined ? regex(params.wait.pattern) : undefined;
-          return result(await waitCommand(task.id, { ...(pattern !== undefined ? { pattern } : {}), timeoutMs: (params.wait.timeout_s ?? DEFAULT_WAIT_S) * 1000 }, toolCallId, signal));
-        } else {
-          return result({ task: taskView(task) });
-        }
+        return result({ task: taskView(task) });
       } else if (deps.subagent) {
         throw new Error("a subagent starts no subagents of its own");
-      } else if (params.wait?.pattern !== undefined) {
-        throw new Error("wait.pattern is a command's: a subagent's task is waited for to its end");
       } else {
         const options = params.subagent;
         if (options === undefined) {
@@ -276,14 +204,13 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
             mode,
             ...(model !== undefined ? { model } : {}),
             resultMode,
-            wait: params.wait !== undefined || foreground,
             foreground,
             pi,
             ctx,
           });
           if (foreground) {
             // the operator's: until its end; "/-" stops it, /background moves it
-            const interrupt = interrupts.register(toolCallId, "work");
+            const interrupt = interrupts.register(toolCallId);
             const aborted = signal !== undefined ? AbortSignal.any([signal, interrupt.signal]) : interrupt.signal;
             try {
               const waiting = subagents.wait(task.id, undefined, aborted);
@@ -292,17 +219,15 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
               if (outcome.kind === "aborted") {
                 await subagents.stop(task.id, "operator");
                 const ended = await subagents.wait(task.id, undefined);
-                throw interruptedError(new Error(toYaml(subagentWait(ended, undefined))), interrupt.reason());
+                throw interruptedError(new Error(toYaml(foregroundEnd(ended))), interrupt.reason());
               } else {
                 // its transcript is drawn below the call: the row shows the call alone (presentation/task.ts)
-                const shown = result(subagentWait(outcome, undefined));
+                const shown = result(foregroundEnd(outcome));
                 return outcome.kind === "exit" ? { ...shown, details: { ...shown.details, foreground: true } } : shown;
               }
             } finally {
               interrupts.release(toolCallId);
             }
-          } else if (params.wait !== undefined) {
-            return result(await waitSubagent(task.id, (params.wait.timeout_s ?? DEFAULT_WAIT_S) * 1000, toolCallId, signal, true));
           } else {
             await subagents.begin(task.id);
             return result({ task: taskView(task) });
@@ -325,37 +250,6 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
         return result({ task: taskView(require(params.id)), events: journal.list({ task: params.id }).map(eventView) });
       } else {
         return result({ tasks: book.list().map(taskView) });
-      }
-    },
-  });
-
-  pi.registerTool({
-    name: "task_wait",
-    label: "Wait for task",
-    description: "Wait for a task's end (or a command's output line), or the timeout, whichever comes first. The operator's message ends the wait; the task goes on.",
-    promptSnippet: "Wait for a task's end",
-    parameters: Type.Object({
-      id: Type.String(),
-      timeout_s: Type.Number({ description: "The longest wait, in seconds" }),
-      pattern: Type.Optional(Type.String({ description: "A command's output line to wait for (a regular expression)" })),
-    }),
-    outputSchema: TASK_RESULT_SCHEMA as TSchema,
-    executionMode: "sequential",
-    async execute(toolCallId, params, signal) {
-      const task = require(params.id);
-      switch (task.kind) {
-        case "command": {
-          const pattern = params.pattern !== undefined ? regex(params.pattern) : undefined;
-          return result(await waitCommand(task.id, { ...(pattern !== undefined ? { pattern } : {}), timeoutMs: params.timeout_s * 1000 }, toolCallId, signal));
-        }
-        case "subagent":
-          if (params.pattern !== undefined) {
-            throw new Error("pattern is a command's: a subagent's task is waited for to its end");
-          } else {
-            return result(await waitSubagent(task.id, params.timeout_s * 1000, toolCallId, signal, false));
-          }
-        default:
-          throw new Error(`unknown task kind: ${JSON.stringify(task satisfies never)}`);
       }
     },
   });
@@ -500,7 +394,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     },
   });
   pi.registerCommand("background", {
-    description: "Move the tasks the model waits for (or the one named: /background t3) into the background: the wait ends, the task goes on, its end is told",
+    description: "Move the subagent in the foreground (or the one named: /background t3) into the background: the call ends, the task goes on, its end is told",
     handler: async (args, ctx) => {
       const id = args.trim();
       const named = id !== "" ? require(id) : undefined;
@@ -509,13 +403,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
         await subagents.toBackground(task.id);
         moved.push(task.id);
       }
-      if (named === undefined || named.kind === "command") {
-        const ended = interrupts.endWaits("the operator moved it to the background");
-        moved.push(...(ended > 0 ? [`${ended} wait(s)`] : []));
-      } else {
-        // a subagent's task: moved above
-      }
-      ctx.ui.notify(moved.length > 0 ? `moved to the background: ${moved.join(", ")}` : "nothing is waited for", moved.length > 0 ? "info" : "warning");
+      ctx.ui.notify(moved.length > 0 ? `moved to the background: ${moved.join(", ")}` : "no subagent in the foreground", moved.length > 0 ? "info" : "warning");
     },
   });
 }

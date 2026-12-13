@@ -1,5 +1,5 @@
-// The `task_start` rows: the call shows what starts — a command, or a subagent's `@name` with its
-// mode, model and task — and the result its YAML. A subagent's task in the foreground has its
+// The `task_start` rows: the call shows what starts — a command with its timeout (or that it runs
+// until stopped), or a subagent's `@name` with its mode, model and task — and the result its YAML. A subagent's task in the foreground has its
 // transcript drawn below the call, ending with its last message: collapsed, its row shows only
 // the call (an error always), expanded the result.
 
@@ -7,10 +7,26 @@ import type { Theme, ToolRenderResultOptions } from "@earendil-works/pi-coding-a
 import { Container, Text, type Component } from "@earendil-works/pi-tui";
 
 type TaskStartArgs = {
-  command?: { command?: string; name?: string };
+  command?: { command?: string; name?: string; timeout_s?: number | null };
   subagent?: { name?: string; prompt?: string; mode?: string; model?: string; foreground?: boolean };
-  wait?: unknown;
 };
+
+/** A command's timeout as its row shows it: `≤ 90s`, `≤ 10m`, `≤ 1h30m`; none: until stopped. */
+export function timeoutLabel(seconds: number | null | undefined): string | undefined {
+  if (seconds === null) {
+    return "until stopped";
+  } else if (seconds === undefined) {
+    return undefined; // a call of an earlier version: no timeout said
+  } else if (seconds < 120) {
+    return `≤ ${seconds}s`;
+  } else if (seconds < 3600) {
+    return `≤ ${Math.round(seconds / 60)}m`;
+  } else {
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.round((seconds % 3600) / 60);
+    return `≤ ${hours}h${minutes > 0 ? `${minutes}m` : ""}`;
+  }
+}
 
 type ResultLike = { content: { type: string; text?: string }[]; details?: unknown };
 
@@ -18,7 +34,7 @@ export const taskRenderers = {
   renderCall(args: TaskStartArgs, theme: Theme): Component {
     const title = theme.fg("toolTitle", theme.bold("task_start "));
     if (args.subagent !== undefined) {
-      const how = [args.subagent.mode, args.subagent.model, args.subagent.foreground === true ? "foreground" : undefined, args.wait !== undefined ? "wait" : undefined].filter(
+      const how = [args.subagent.mode, args.subagent.model, args.subagent.foreground === true ? "foreground" : undefined].filter(
         (part): part is string => part !== undefined,
       );
       return new Text(
@@ -30,8 +46,9 @@ export const taskRenderers = {
         0,
       );
     } else {
-      const name = args.command?.name !== undefined ? theme.fg("muted", ` · ${args.command.name}`) : "";
-      return new Text(`${title}${theme.fg("accent", args.command?.command ?? "")}${name}`, 0, 0);
+      const notes = [args.command?.name, timeoutLabel(args.command?.timeout_s)].filter((part): part is string => part !== undefined);
+      const said = notes.length > 0 ? theme.fg("muted", ` · ${notes.join(" · ")}`) : "";
+      return new Text(`${title}${theme.fg("accent", args.command?.command ?? "")}${said}`, 0, 0);
     }
   },
 

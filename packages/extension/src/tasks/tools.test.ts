@@ -1,7 +1,7 @@
-// The model's task tools and the operator's commands: a task's end reaches the model exactly once,
-// in the mode of the run that started the task — told by the journal or in the answer of the wait
-// that took it; `task_start` takes exactly one kind, a subagent's task names its mode, and a
-// subagent starts none; `task_handle_result_in_plan` lowers a running task's result mode;
+// The model's task tools and the operator's commands: `task_start` answers at once and a task's end
+// reaches the model exactly once, as an event, in the mode of the run that started the task; a
+// command says its timeout (a number, or null for a background process); `task_start` takes exactly
+// one kind, a subagent's task names its mode, and a subagent starts none; `task_handle_result_in_plan` lowers a running task's result mode;
 // `task_status` shows the tasks and a task with its events; the operator's /task-status is a grey
 // entry the model never reads.
 
@@ -26,7 +26,7 @@ after(() => rmSync(dir, { recursive: true, force: true }));
 type Sent = { customType: string; options: unknown };
 type Entry = { type: "custom"; customType: string; data: unknown };
 type Result = { content: { type: string; text: string }[]; structuredContent?: Record<string, unknown> };
-type Tool = { name: string; execute(toolCallId: string, params: Record<string, unknown>, signal: AbortSignal | undefined, onUpdate: undefined, ctx: ExtensionContext): Promise<Result> };
+type Tool = { name: string; parameters: { properties: Record<string, { required?: string[] }> }; execute(toolCallId: string, params: Record<string, unknown>, signal: AbortSignal | undefined, onUpdate: undefined, ctx: ExtensionContext): Promise<Result> };
 type Command = { handler(args: string, ctx: ExtensionContext): Promise<void> };
 
 /** The extension API and a session as far as the task tools use them: what they send and record, the tools and commands they register. */
@@ -58,7 +58,7 @@ function setup(options: { subagent?: boolean; agentDir?: string; mode?: "plan" |
   const journal = new Journal();
   book.attach(pi);
   journal.attach(pi, ctx);
-  const commandTasks = new Commands({ book, journal, mode: () => options.mode ?? "build" });
+  const commandTasks = new Commands({ book, journal });
   const subagents = new Subagents({ book, journal, mode: () => options.mode ?? "build", children: {} as ChildAgents, variant: () => "advanced", madness: () => false, publishLane: () => undefined, sessionsDir: join(dir, "sessions") });
   registerTaskTools(pi, {
     book,
@@ -81,14 +81,21 @@ function setup(options: { subagent?: boolean; agentDir?: string; mode?: "plan" |
   };
   /** Resolves when the next message is sent to the model. */
   const nextSent = (): Promise<void> => new Promise((resolve) => sentListeners.push(resolve));
-  return { sent, entries, commands, ctx, call, nextSent };
+  /** A command started and its end told. */
+  const run = async (command: Record<string, unknown>): Promise<Result> => {
+    const told = nextSent();
+    const started = await call("task_start", { command: { timeout_s: 60, ...command } });
+    await told;
+    return started;
+  };
+  return { sent, entries, commands, tools, ctx, call, nextSent, run };
 }
 
 test("a task's end is handled in the mode of the run that started it: idle, it starts a run of that mode", async () => {
   for (const mode of ["plan", "build", "simple"] as const) {
     const { sent, entries, call, nextSent } = setup({ mode });
     const told = nextSent();
-    const started = await call("task_start", { command: { command: "exit 0" } });
+    const started = await call("task_start", { command: { command: "exit 0", timeout_s: 60 } });
     assert.equal((started.structuredContent?.task as { resultMode?: unknown }).resultMode, mode);
     await told;
     assert.deepEqual(sent, [{ customType: EVENT_MESSAGE_TYPE, options: { triggerTurn: true } }], mode);
@@ -103,7 +110,7 @@ test("task_start takes no notify; a subagent's task names its mode, any of the t
 
 test("task_handle_result_in_plan: a running task's end is handled in PLAN; once more, it says so; an ended or unknown task is an error", async () => {
   const { sent, entries, call, nextSent } = setup({ mode: "build" });
-  await call("task_start", { command: { command: "read line", name: "held" } });
+  await call("task_start", { command: { command: "read line", name: "held", timeout_s: null } });
   const lowered = await call("task_handle_result_in_plan", { id: "t1" });
   assert.equal((lowered.structuredContent?.task as { resultMode?: unknown }).resultMode, "plan");
   const again = await call("task_handle_result_in_plan", { id: "t1" });
@@ -117,15 +124,17 @@ test("task_handle_result_in_plan: a running task's end is handled in PLAN; once 
   await assert.rejects(call("task_handle_result_in_plan", { id: "t9" }), /no task t9/);
 });
 
-test("an end the wait took is told by the wait alone, with its event", async () => {
-  const { sent, entries, call } = setup();
-  const result = await call("task_start", { command: { command: "echo done; exit 4" }, wait: { timeout_s: 10 } });
-  assert.equal(result.structuredContent?.wait, "ended");
-  assert.equal((result.structuredContent?.task as { state?: unknown }).state, "failed");
-  assert.equal(((result.structuredContent?.event as { task?: { id?: unknown } }).task)?.id, "t1");
+test("task_start answers at once with the task; its end comes once, as an event; a command says its timeout", async () => {
+  const { sent, entries, tools, run } = setup();
+  const result = await run({ command: "echo done; exit 4", timeout_s: 90 });
+  assert.equal((result.structuredContent?.task as { state?: unknown }).state, "running");
+  assert.equal(((result.structuredContent?.task as { facts?: { timeoutS?: unknown } }).facts)?.timeoutS, 90);
   assert.match(result.content[0]?.text ?? "", /^task:\n {2}id: t1\n/, "the model reads the same object as YAML");
-  assert.deepEqual(sent, [], "no notification besides the wait's answer");
+  assert.deepEqual(sent.length, 1, "its end, once");
   assert.deepEqual(entries.filter((entry) => entry.customType === "harness-event").length, 1, "the journal has it");
+  // the timeout is the model's decision each time: the schema asks for it
+  assert.ok(tools.get("task_start")?.parameters.properties.command?.required?.includes("timeout_s"));
+  assert.equal(tools.get("task_wait"), undefined, "no waits: the end comes as an event");
 });
 
 test("task_start takes exactly one kind; a subagent starts no subagents", async () => {
@@ -137,9 +146,9 @@ test("task_start takes exactly one kind; a subagent starts no subagents", async 
 });
 
 test("task_status lists the tasks; with an id, the task and its events", async () => {
-  const { call } = setup();
-  await call("task_start", { command: { command: "exit 0", name: "first" }, wait: { timeout_s: 10 } });
-  await call("task_start", { command: { command: "exit 1" }, wait: { timeout_s: 10 } });
+  const { call, run } = setup();
+  await run({ command: "exit 0", name: "first" });
+  await run({ command: "exit 1" });
   const list = await call("task_status", {});
   assert.deepEqual(
     (list.structuredContent?.tasks as { id: string; kind: string; state: string }[]).map(({ id, kind, state }) => ({ id, kind, state })),
@@ -155,13 +164,14 @@ test("task_status lists the tasks; with an id, the task and its events", async (
 });
 
 test("the operator's /task-status records every task with its events as a grey entry; nothing reaches the model", async () => {
-  const { sent, entries, commands, ctx, call } = setup();
-  await call("task_start", { command: { command: "exit 0" }, wait: { timeout_s: 10 } });
+  const { sent, entries, commands, ctx, run } = setup();
+  await run({ command: "exit 0" });
+  const before = sent.length;
   await commands.get("task-status")?.handler("", ctx);
   const status = entries.find((entry) => entry.customType === STATUS_ENTRY)?.data as { command: string; text: string } | undefined;
   assert.equal(status?.command, "/task-status");
   assert.match(status?.text ?? "", /id: t1/);
   assert.match(status?.text ?? "", /events:/);
-  assert.deepEqual(sent, []);
+  assert.equal(sent.length, before, "nothing more to the model");
 });
 

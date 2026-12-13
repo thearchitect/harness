@@ -130,7 +130,7 @@ test("a tab without an agent shows its tasks, its mode and its footer from its f
   const shared = (tui: TuiDriver) => tui.client.workspaces.get(hub)?.tabs ?? [];
 
   // a session that built and ran a task; then another one, the active one
-  stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "echo stored" } } }], on: "operator" }, { text: "started it", on: "operator" }]);
+  stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "echo stored", timeout_s: 60 } } }], on: "operator" }, { text: "started it", on: "operator" }]);
   await first.type("!run it");
   await first.submit();
   await first.waitForText(() => first.screen().agent?.running === false && first.screen().items.some((item) => item.kind === "task" && item.detail === "0"), 30_000);

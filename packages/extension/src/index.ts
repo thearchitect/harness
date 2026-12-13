@@ -82,8 +82,6 @@ export type HarnessController = {
   mcSet(setting: MagicContextSetting): MagicContextView;
   /** "/-": stops the long calls in flight and steers the reason; returns how many calls stopped. */
   interrupt(reason: string): number;
-  /** The operator wrote during the run: the waits in flight end, so the model reads it at once. */
-  operatorWrote(): number;
   /** The MCP servers other machines lend now (the hub's harness_offers): registered as `<server>@<machine>`. */
   mcpOffers(machines: { machine: string; servers: { name: string; description: string }[] }[]): void;
   /** What changed of what the session loaded (the agent watches it): shown above the editor until a reload. */
@@ -123,7 +121,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   // the session's tasks live as long as the agent process: a reload keeps them
   const book = new TaskBook((tasks) => store.update({ tasks }));
   const journal = new Journal();
-  const commands = new Commands({ book, journal, mode: () => store.current.mode });
+  const commands = new Commands({ book, journal });
   const subagents = new Subagents({
     book,
     journal,
@@ -289,10 +287,6 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       const stopped = interrupts.interruptAll(reason);
       steer(reason);
       return stopped;
-    },
-
-    operatorWrote() {
-      return interrupts.endWaits("the operator wrote: answer them; the task goes on, its end will be told");
     },
 
     mcpOffers(machines) {
@@ -760,7 +754,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     });
 
     pi.registerCommand("-", {
-      description: "Stop the running bash call (or task wait, or the subagent in the foreground) and steer the message",
+      description: "Stop the running bash call (or the subagent in the foreground) and steer the message",
       handler: async (args, ctx) => {
         const text = args.trim();
         if (text === "") {

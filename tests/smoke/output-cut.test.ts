@@ -29,7 +29,7 @@ describe("commands that cut their output", { skip }, () => {
       {
         toolCalls: [
           { name: "bash", args: { command: "echo ran > ran.txt | head -1" } },
-          { name: "task_start", args: { command: { command: "echo ran > task.txt" } } },
+          { name: "task_start", args: { command: { command: "echo ran > task.txt", timeout_s: 60 } } },
           { name: "codemode", args: { code: 'try { await tools.bash({ command: "echo ran > script.txt; echo $?" }); text("ran"); } catch (error) { text(String(error)); }' } },
         ],
       },

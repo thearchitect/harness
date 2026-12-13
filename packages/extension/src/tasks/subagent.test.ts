@@ -75,7 +75,7 @@ function setup() {
 
   /** A task begun: its prompt sent. */
   const start = async (options: Pick<SubagentStartOptions, "name" | "cwd" | "fork">) => {
-    const task = await subagents.start({ prompt: "the task", mode: "build", resultMode: "build", wait: false, foreground: false, pi, ctx, ...options });
+    const task = await subagents.start({ prompt: "the task", mode: "build", resultMode: "build", foreground: false, pi, ctx, ...options });
     await subagents.begin(task.id);
     return task;
   };

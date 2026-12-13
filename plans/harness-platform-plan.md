@@ -581,7 +581,8 @@ Expo + React Native (раздел 10), на `client`. Цели: iOS и Android (
   - `task_start { command, cwd?, name?, notify?: "wake" | "queue" | "none", wait_for?: { exit? , pattern?, timeout_s? } }`
     → `id`; `notify` по умолчанию — `harness.tasks.notify`.
   - `task_status { id? }` (все или одна), `task_output { id, offset?, tail_lines?, grep? }`,
-    `task_wait { id, exit?, pattern?, timeout_s }` (возврат по первому событию),
+    `task_wait { id, exit?, pattern?, timeout_s }` (возврат по первому событию; **снято**: модель
+    не ждёт задач — конец приходит событием, у команды обязательный `timeout_s`, число или `null`),
     `task_input { id, text }` (stdin), `task_stop { id, signal? }`.
   - Правила — как у bash (режимы, gate не применяется к bash), `executionMode` — как у bash.
 - Уведомления: событие задачи (выход; совпадение `pattern`) →

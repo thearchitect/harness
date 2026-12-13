@@ -369,12 +369,6 @@ export class HapServer {
         const turn = this.prompts.then(
           () =>
             new Promise<{ disposition: unknown }>((resolveResponse, reject) => {
-              if (session.isStreaming) {
-                // a message during the run: the model's waits end, it reads the message at once
-                this.controller.operatorWrote();
-              } else {
-                // a new run: nothing waits
-              }
               if (request.mode !== undefined) {
                 this.controller.setNextMode(request.mode);
               } else {

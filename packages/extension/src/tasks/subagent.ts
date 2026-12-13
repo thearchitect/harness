@@ -34,8 +34,7 @@ export type SubagentStartOptions = {
   model?: string;
   /** The mode its end is handled in: the mode of the run that starts it. */
   resultMode: RunMode;
-  /** The call waits for its end (the foreground waits too). */
-  wait: boolean;
+  /** The operator asked for it in the foreground: the call waits for its end, its transcript drawn in the caller's. */
   foreground: boolean;
   pi: ExtensionAPI;
   ctx: ExtensionContext;
@@ -135,7 +134,7 @@ export class Subagents {
       throw new Error(`${running?.task.id} @${running?.task.name} runs in the foreground: one at a time`);
     } else {
       const placement = this.place(options, last, source);
-      const background = !options.wait && !options.foreground;
+      const background = !options.foreground;
       const session = await SubagentSession.start(this.deps.children, {
         ...placement.at,
         name: options.name,
@@ -355,7 +354,7 @@ export class Subagents {
   }
 
   /**
-   * The task waited for goes on in the background (the operator's /background, a wait's timeout):
+   * The task in the foreground goes on in the background (the operator's /background):
    * the hub keeps its subagent past this agent, its end comes by its event, its lane ends.
    */
   async toBackground(id: string): Promise<SubagentTask> {
@@ -386,7 +385,7 @@ export class Subagents {
     return run?.lane !== undefined ? { task: run.task, lane: run.lane } : undefined;
   }
 
-  /** The tasks being waited for (what /background moves). */
+  /** The task the call waits for: the one in the foreground (what /background moves). */
   awaited(): SubagentTask[] {
     return [...this.runs.values()].filter((run) => run.listeners.size > 0).map((run) => run.task);
   }

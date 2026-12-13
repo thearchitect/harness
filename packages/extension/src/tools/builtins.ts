@@ -135,7 +135,7 @@ export function registerBuiltins(pi: ExtensionAPI, interrupts: Interrupts, agent
       }
     },
     execute: async (toolCallId, params, signal, onUpdate, ctx) => {
-      const interrupt = interrupts.register(toolCallId, "work");
+      const interrupt = interrupts.register(toolCallId);
       const live = liveView(onUpdate);
       // the row runs from the start, before any output: its time counts (as pi's bash does)
       onUpdate?.({ content: [], details: undefined });

@@ -52,7 +52,12 @@ delivered event in the transcript.
 | idle | starts a run of mode R at once |
 | in a run of mode R | joins that run |
 | in a run of another mode | waits for its end, then starts its own run |
-| waiting for the task (`wait`, `task_wait`, the foreground) | told in the answer of the wait; when that run's mode is lower than R, its end also starts a run of mode R |
+| in the call of a subagent in the foreground (that subagent's end) | told in the call's answer; when that run's mode is lower than R, its end also starts a run of mode R |
+
+Nothing else waits: `task_start` answers at once, and the model ends its turn when its next step
+needs a task's result — the end wakes it. A command says what it is: a task with a result has
+`timeout_s`, after which its process group is stopped (SIGTERM, then SIGKILL; its end says
+`stopped by its timeout`); a background process has `timeout_s: null` and runs until it is stopped.
 
 Events wait in order; a run of any mode takes, as it starts, every waiting event of its mode. A run
 an event starts opens with its selector naming it: `<active-mode mode="build" result-of="t5" />`,
@@ -84,10 +89,9 @@ pi.events.emit("harness:event", { source: "quake-alerts", text: "M6.1 near Tokyo
 
 | Tool | What it does |
 |---|---|
-| `task_start` | starts a task: exactly one of `command: { command, cwd?, name?, watch? }` and `subagent: { name, prompt, cwd, mode, fork?, model?, foreground? }`; `wait?: { timeout_s?, pattern? }`; its end is handled in the mode of the run that starts it |
+| `task_start` | starts a task and answers at once: exactly one of `command: { command, timeout_s, cwd?, name?, watch? }` (`timeout_s` a number or `null`) and `subagent: { name, prompt, cwd, mode, fork?, model?, foreground? }`; its end is handled in the mode of the run that starts it |
 | `task_handle_result_in_plan` | a running task's end is handled in PLAN (the operator asked not to act on it) |
 | `task_status` | the tasks, the newest first; with `id`, a task and its events |
-| `task_wait` | waits for a task's end (or a command's line), or the timeout |
 | `task_send` | a command's stdin as given; a subagent's next message |
 | `task_stop` | stops a command's process group or a subagent's run |
 | `task_output` | a command's log, running or ended: `stream` (`combined`, `stdout`, `stderr`), a page of whole lines from a byte `offset`, the last lines, or the lines matching `grep` |
@@ -124,8 +128,9 @@ that never settled).
 
 `/task-status` (every task with its events) and `/event-list` (the journal) print the same objects
 whole, grey in the transcript (a `harness-status` entry: never in the model's context).
-`/background [t3]` moves the tasks the model waits for into the background: the wait ends, the
-task goes on, its end is told by its event. `/-` stops a subagent in the foreground.
+`/background [t3]` moves the subagent in the foreground into the background: the call ends, the
+task goes on, its end is told by its event. `/-` stops a subagent in the foreground. The operator's
+messages while a subagent is in the foreground go to it.
 
 ## Foreground
 

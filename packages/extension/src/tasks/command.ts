@@ -39,15 +39,6 @@ function groupAlive(child: ChildProcess): boolean {
 /** The in-memory output kept per command for waits and the operator's view (the logs keep everything). */
 const TAIL_BYTES = 256 * 1024;
 
-export type WaitCondition = { pattern?: RegExp; timeoutMs: number };
-
-/** How a wait ended: the command's end (with its event, which the wait tells), a matching line, the timeout, the signal. */
-export type WaitOutcome =
-  | { kind: "exit"; task: CommandTask; event: HarnessEvent | undefined }
-  | { kind: "pattern"; task: CommandTask; line: string }
-  | { kind: "timeout"; task: CommandTask }
-  | { kind: "aborted"; task: CommandTask };
-
 type Proc = {
   task: CommandTask;
   process: ChildProcess;
@@ -57,9 +48,11 @@ type Proc = {
   tailStart: number;
   partialLine: string;
   watchers: RegExp[];
-  /** The waits in progress. */
+  /** Told at each piece of output and at the end (the session's end waits for it). */
   listeners: Set<() => void>;
   killTimer?: unknown;
+  /** Its own timeout: it is stopped when that is over. */
+  timeoutTimer?: unknown;
   /** After the shell's exit, the look again at its group while its pipes stay open. */
   groupTimer?: unknown;
   /** Pieces of output read so far (draining after the group ended: drain). */
@@ -80,16 +73,16 @@ export type StartOptions = {
   logDir: string;
   /** Patterns of lines that are events, once each. */
   watch?: RegExp[];
+  /** A task with a result: stopped when this is over (its end tells so); none: a background process, until stopped. */
+  timeoutMs?: number;
 };
 
-/** `mode`: the mode of the run going on (a wait in it takes a task's end when it grants the task's mode). */
-export type CommandsDeps = { book: TaskBook; journal: Journal; mode: () => RunMode; spawner?: Spawner; clock?: Clock; openLog?: OpenLog };
+export type CommandsDeps = { book: TaskBook; journal: Journal; spawner?: Spawner; clock?: Clock; openLog?: OpenLog };
 
 export class Commands {
   private readonly procs = new Map<string, Proc>();
   private readonly book: TaskBook;
   private readonly journal: Journal;
-  private readonly mode: () => RunMode;
   private readonly spawner: Spawner;
   private readonly clock: Clock;
   private readonly openLog: OpenLog | undefined;
@@ -97,7 +90,6 @@ export class Commands {
   constructor(deps: CommandsDeps) {
     this.book = deps.book;
     this.journal = deps.journal;
-    this.mode = deps.mode;
     this.spawner = deps.spawner ?? spawnShell;
     this.clock = deps.clock ?? systemClock;
     this.openLog = deps.openLog;
@@ -129,6 +121,7 @@ export class Commands {
           stderrLog: output.logs.stderr,
           stderrBytes: 0,
           stderrLines: 0,
+          ...(options.timeoutMs !== undefined ? { timeoutS: Math.round(options.timeoutMs / 1000) } : {}),
         },
       },
       process: child,
@@ -150,6 +143,11 @@ export class Commands {
     });
     child.on("exit", (code, signal) => this.afterExit(proc, code ?? undefined, signal ?? undefined));
     child.on("close", (code, signal) => this.finish(proc, code ?? undefined, signal ?? undefined));
+    if (options.timeoutMs !== undefined) {
+      proc.timeoutTimer = this.clock.setTimeout(() => this.stop(id, "timeout"), options.timeoutMs);
+    } else {
+      // a background process: until it is stopped
+    }
     this.book.record(proc.task);
     return proc.task;
   }
@@ -259,6 +257,11 @@ export class Commands {
       } else {
         // its pipes closed with its exit
       }
+      if (proc.timeoutTimer !== undefined) {
+        this.clock.clearTimeout(proc.timeoutTimer);
+      } else {
+        // no timeout of its own
+      }
       const state = proc.task.state === "stopped" ? "stopped" : exitCode === 0 ? "done" : "failed";
       proc.task = {
         ...proc.task,
@@ -272,8 +275,7 @@ export class Commands {
         this.book.record(proc.task);
         const head = `${proc.task.id} ${taskLabel(proc.task)}: ${taskResult(proc.task, "you")} · ${commandSeconds((proc.task.endedAt ?? proc.task.startedAt) - proc.task.startedAt)}`;
         const text = commandResultText(head, proc.output.sizes(), proc.output.logs, proc.output.fitting());
-        // the listeners are the waits in progress: the event is theirs to tell
-        proc.endEvent = this.journal.emit({ source: "task", text, task: proc.task, mode: proc.task.resultMode }, proc.listeners.size > 0 ? { awaitedIn: this.mode() } : {});
+        proc.endEvent = this.journal.emit({ source: "task", text, task: proc.task, mode: proc.task.resultMode });
         for (const listener of proc.listeners) {
           listener();
         }
@@ -302,51 +304,21 @@ export class Commands {
     }
   }
 
-  /** Waits for the first of: the end, a line matching the pattern, the timeout, the signal. */
-  wait(id: string, condition: WaitCondition, signal?: AbortSignal): Promise<WaitOutcome> {
+  /** The command's end, once told (its event): what waits for it in this process (the session's end, a test). */
+  ended(id: string): Promise<HarnessEvent> {
     const proc = this.require(id);
-    if (proc.endEvent !== undefined) {
-      return Promise.resolve({ kind: "exit", task: proc.task, event: undefined });
-    } else {
-      const existing = condition.pattern !== undefined ? proc.tail.split("\n").find((line) => condition.pattern?.test(line)) : undefined;
-      if (existing !== undefined) {
-        return Promise.resolve({ kind: "pattern", task: proc.task, line: existing });
-      } else {
-        return new Promise((resolve) => {
-          let checked = proc.tail.length + proc.tailStart;
-          const done = (outcome: WaitOutcome): void => {
-            proc.listeners.delete(listener);
-            this.clock.clearTimeout(timer);
-            signal?.removeEventListener("abort", onAbort);
-            resolve(outcome);
-          };
-          const listener = (): void => {
-            if (condition.pattern !== undefined) {
-              const fresh = proc.tail.slice(Math.max(0, checked - proc.tailStart));
-              checked = proc.tailStart + proc.tail.length;
-              const line = fresh.split("\n").find((candidate) => condition.pattern?.test(candidate));
-              if (line !== undefined) {
-                done({ kind: "pattern", task: proc.task, line });
-                return;
-              } else {
-                // no match yet
-              }
-            } else {
-              // waiting for the end only
-            }
-            if (proc.endEvent !== undefined) {
-              done({ kind: "exit", task: proc.task, event: proc.endEvent });
-            } else {
-              // still running
-            }
-          };
-          const onAbort = (): void => done({ kind: "aborted", task: proc.task });
-          const timer = this.clock.setTimeout(() => done({ kind: "timeout", task: proc.task }), condition.timeoutMs);
-          proc.listeners.add(listener);
-          signal?.addEventListener("abort", onAbort, { once: true });
-        });
-      }
-    }
+    return new Promise((resolve) => {
+      const listener = (): void => {
+        if (proc.endEvent !== undefined) {
+          proc.listeners.delete(listener);
+          resolve(proc.endEvent);
+        } else {
+          // still running
+        }
+      };
+      proc.listeners.add(listener);
+      listener();
+    });
   }
 
   /** Text for the command's stdin, as given. */

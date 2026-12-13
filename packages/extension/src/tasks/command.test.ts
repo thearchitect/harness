@@ -1,8 +1,7 @@
 // Command tasks: a command runs in its process group, in the session's shell (pipefail, the
-// settings' prefix), to its end — done, failed or stopped — and its end and watched lines are
-// events in the mode the task was started in, taken by the wait in progress (in the mode of its run)
-// or told by the journal; a command the session's records
-// hold as running that no agent runs any more ended with the agent.
+// settings' prefix), to its end — done, failed, stopped, or stopped by its own timeout — and its end
+// and watched lines are events told in the mode the task was started in; a command the session's
+// records hold as running that no agent runs any more ended with the agent.
 
 import assert from "node:assert/strict";
 import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -14,7 +13,7 @@ import type { RunMode } from "#protocol/state.ts";
 import { taskResult, type CommandTask, type HarnessEvent, type Task } from "#protocol/tasks.ts";
 import { shellLaunch, type ShellLaunch } from "../tools/shell.ts";
 import { Commands, type OpenLog } from "./command.ts";
-import type { EmitOptions, Journal } from "./journal.ts";
+import type { Journal } from "./journal.ts";
 import { TaskBook } from "./tasks.ts";
 import { gone, until } from "#testkit/wait.ts";
 
@@ -42,7 +41,7 @@ function manualClock(): Clock & { fire(): void } {
   };
 }
 
-/** How an event went to the journal: taken by a wait in a run of that mode, or to be told in its mode. */
+/** An event the journal was told, and the mode it is told in. */
 type Told = { event: Omit<HarnessEvent, "id" | "at" | "deliver">; delivery: string };
 
 function setup(clock?: Clock, openLog?: OpenLog) {
@@ -50,22 +49,22 @@ function setup(clock?: Clock, openLog?: OpenLog) {
   const told: Told[] = [];
   const listeners: (() => void)[] = [];
   const book = new TaskBook((tasks) => published.push(tasks));
-  // the journal as far as commands use it: what they tell and how
+  // the journal as far as commands use it: what they tell
   const journal = {
-    emit: (event: Omit<HarnessEvent, "id" | "at" | "deliver">, options: EmitOptions = {}): HarnessEvent => {
-      told.push({ event, delivery: options.awaitedIn !== undefined ? `awaited in ${options.awaitedIn}` : `told in ${event.mode}` });
+    emit: (event: Omit<HarnessEvent, "id" | "at" | "deliver">): HarnessEvent => {
+      told.push({ event, delivery: `told in ${event.mode}` });
       for (const listener of listeners.splice(0)) {
         listener();
       }
-      return { ...event, id: `e${told.length}`, at: Date.now(), deliver: options.awaitedIn === undefined };
+      return { ...event, id: `e${told.length}`, at: Date.now(), deliver: true };
     },
   } as unknown as Journal;
   /** Resolves when the next event is told. */
   const nextTold = (): Promise<void> => new Promise((resolve) => listeners.push(resolve));
-  const commands = new Commands({ book, journal, mode: () => "build", ...(clock !== undefined ? { clock } : {}), ...(openLog !== undefined ? { openLog } : {}) });
+  const commands = new Commands({ book, journal, ...(clock !== undefined ? { clock } : {}), ...(openLog !== undefined ? { openLog } : {}) });
   let n = 0;
   const runs = mkdtempSync(join(dir, "runs-"));
-  const start = (command: string, options: { watch?: RegExp[]; shell?: ShellLaunch; resultMode?: RunMode; name?: string } = {}): CommandTask =>
+  const start = (command: string, options: { watch?: RegExp[]; shell?: ShellLaunch; resultMode?: RunMode; name?: string; timeoutMs?: number } = {}): CommandTask =>
     commands.start({
       command,
       cwd: dir,
@@ -75,32 +74,48 @@ function setup(clock?: Clock, openLog?: OpenLog) {
       logDir: join(runs, `run-${++n}`),
       ...(options.watch !== undefined ? { watch: options.watch } : {}),
       ...(options.name !== undefined ? { name: options.name } : {}),
+      ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     });
-  return { commands, book, published, told, nextTold, start, runs };
+  /** The task at its end, with the event that told it. */
+  const end = async (id: string): Promise<{ task: CommandTask; event: HarnessEvent }> => {
+    const event = await commands.ended(id);
+    return { task: event.task as CommandTask, event };
+  };
+  /** The first line of the command's output a pattern matches, once it came. */
+  const lineOf = async (id: string, pattern: RegExp): Promise<string> => {
+    let line: string | undefined;
+    await until(() => {
+      line = commands
+        .output(id, {})
+        .text.split("\n")
+        .find((candidate) => pattern.test(candidate));
+      return line !== undefined;
+    }, `a line ${pattern.source} of ${id}`);
+    return line ?? "";
+  };
+  return { commands, book, published, told, nextTold, start, end, lineOf, runs };
 }
 
 describe("command tasks", () => {
-  test("a command runs to its end: its output in the log and the tail, its end an event the wait that took it tells", async () => {
-    const { commands, told, published, start } = setup();
+  test("a command runs to its end: its output in the log and the tail, its end an event told in its mode", async () => {
+    const { commands, told, published, start, end } = setup();
     const task = start("echo one; echo two >&2; exit 3");
-    const outcome = await commands.wait(task.id, { timeoutMs: 10_000 });
-    assert.equal(outcome.kind, "exit");
-    assert.equal(outcome.task.state, "failed");
-    assert.equal(outcome.task.facts.exitCode, 3);
-    assert.equal(outcome.kind === "exit" && outcome.event?.task?.id, task.id);
+    const ended = await end(task.id);
+    assert.equal(ended.task.state, "failed");
+    assert.equal(ended.task.facts.exitCode, 3);
+    assert.equal(ended.event.task?.id, task.id);
     assert.match(commands.output(task.id, { tailLines: 10 }).text, /one\ntwo/);
     assert.equal(readFileSync(task.facts.log, "utf8"), "one\ntwo\n", "the end is told once the logs are whole");
     assert.equal(readFileSync(task.facts.stdoutLog ?? "", "utf8"), "one\n");
     assert.equal(readFileSync(task.facts.stderrLog ?? "", "utf8"), "two\n");
-    assert.deepEqual(told.map(({ delivery }) => delivery), ["awaited in build"]);
+    assert.deepEqual(told.map(({ delivery }) => delivery), ["told in build"]);
     assert.equal(published.at(-1)?.[0]?.state, "failed");
   });
 
   test("its end tells what a bash call's answer tells: the status, the streams' sizes, the logs, and the output when it is small", async () => {
-    const { commands, start, runs } = setup();
+    const { start, end, runs } = setup();
     const small = start("seq 1 100", { name: "count" });
-    const smallEnd = await commands.wait(small.id, { timeoutMs: 10_000 });
-    const smallText = smallEnd.kind === "exit" ? (smallEnd.event?.text ?? "") : "";
+    const smallText = (await end(small.id)).event.text;
     const [head, sizes, logs, blank, ...output] = smallText.split("\n");
     assert.match(head ?? "", new RegExp(`^${small.id} count: done \\(exit 0\\) · \\d+\\.\\d s$`));
     assert.equal(sizes, "stdout 100 lines, 292 B · stderr 0 lines · combined 100 lines, 292 B");
@@ -109,51 +124,76 @@ describe("command tasks", () => {
     assert.equal(output.join("\n"), Array.from({ length: 100 }, (_, index) => String(index + 1)).join("\n") + "\n");
 
     const large = start("seq 1 101");
-    const largeEnd = await commands.wait(large.id, { timeoutMs: 10_000 });
-    const largeText = largeEnd.kind === "exit" ? (largeEnd.event?.text ?? "") : "";
-    assert.match(largeText, /\nover 100 lines \/ 12 KB: the output waits whole in the logs/);
-    assert.doesNotMatch(largeText, /^1$/m, "not one line of it");
+    const largeEnd = await end(large.id);
+    assert.match(largeEnd.event.text, /\nover 100 lines \/ 12 KB: the output waits whole in the logs/);
+    assert.doesNotMatch(largeEnd.event.text, /^1$/m, "not one line of it");
     assert.equal(largeEnd.task.facts.stdoutLines, 101);
   });
 
   test("its state: exit 0 is done, another exit failed, a stop stopped (by whom, by which signal)", async () => {
-    const { commands, start } = setup();
+    const { commands, start, end } = setup();
     const done = start("exit 0");
-    assert.equal((await commands.wait(done.id, { timeoutMs: 10_000 })).task.state, "done");
+    assert.equal((await end(done.id)).task.state, "done");
     const failed = start("exit 2");
-    const failure = (await commands.wait(failed.id, { timeoutMs: 10_000 })).task;
+    const failure = (await end(failed.id)).task;
     assert.equal(failure.state, "failed");
     assert.equal(taskResult(failure), "failed (exit 2)");
     const long = start("sleep 30");
     commands.stop(long.id, "operator");
-    const stopped = (await commands.wait(long.id, { timeoutMs: 10_000 })).task;
+    const stopped = (await end(long.id)).task;
     assert.equal(stopped.state, "stopped");
     assert.equal(stopped.stoppedBy, "operator");
     assert.equal(stopped.facts.signal, "SIGTERM");
   });
 
-  test("a pipeline fails when any of its commands fails: a failure behind a filter, an output cut short", async () => {
-    const { commands, start } = setup();
-    const hidden = start("false | cat");
-    const hiddenOutcome = await commands.wait(hidden.id, { timeoutMs: 10_000 });
-    assert.equal(hiddenOutcome.task.state, "failed");
-    assert.equal(hiddenOutcome.task.facts.exitCode, 1);
+  test("a task with a result is stopped when its timeout is over, its group with it; one that ends before ends as itself; a background process runs on", async () => {
+    const clock = manualClock();
+    const { commands, book, start, end, lineOf, told } = setup(clock);
+    // over its time: stopped by its timeout, the child of its group too
+    const slow = start("sleep 30 & echo $!; wait", { timeoutMs: 1000 });
+    assert.equal(slow.facts.timeoutS, 1);
+    const child = Number(await lineOf(slow.id, /^\d+$/));
+    clock.fire();
+    const stopped = (await end(slow.id)).task;
+    assert.equal(stopped.stoppedBy, "timeout");
+    assert.equal(taskResult(stopped), "stopped by its timeout (1 s) (SIGTERM)");
+    await until(() => gone(child), `the group's child ${child} gone`);
 
-    const cut = start("yes | head -1");
-    const cutOutcome = await commands.wait(cut.id, { timeoutMs: 10_000 });
-    assert.equal(cutOutcome.task.state, "failed");
-    assert.equal(cutOutcome.task.facts.exitCode, 141);
-    assert.equal(taskResult(cutOutcome.task), "failed (exit 141: SIGPIPE, a reader of its pipeline closed early)");
+    // ended before its time: its own end, once; its timeout gone with it
+    const quick = start("exit 0", { timeoutMs: 60_000 });
+    assert.equal((await end(quick.id)).task.state, "done");
+    clock.fire();
+    assert.equal(told.filter(({ event }) => event.task?.id === quick.id).length, 1, "one end");
+
+    // a background process: no timeout, until it is stopped
+    const server = start("sleep 30");
+    assert.equal(server.facts.timeoutS, undefined);
+    clock.fire();
+    assert.equal(book.get(server.id)?.state, "running");
+    commands.stop(server.id, "model", "SIGKILL");
+    clock.fire();
+    await end(server.id);
+  });
+
+  test("a pipeline fails when any of its commands fails: a failure behind a filter, an output cut short", async () => {
+    const { start, end } = setup();
+    const hidden = (await end(start("false | cat").id)).task;
+    assert.equal(hidden.state, "failed");
+    assert.equal(hidden.facts.exitCode, 1);
+
+    const cut = (await end(start("yes | head -1").id)).task;
+    assert.equal(cut.state, "failed");
+    assert.equal(cut.facts.exitCode, 141);
+    assert.equal(taskResult(cut), "failed (exit 141: SIGPIPE, a reader of its pipeline closed early)");
   });
 
   test("a command runs in bash's shell: the settings' command prefix runs before it", async () => {
-    const { commands, start } = setup();
+    const { commands, start, end } = setup();
     const agentDir = join(dir, "agent");
     mkdirSync(agentDir, { recursive: true });
     writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ shellCommandPrefix: "export GREETING=prefixed" }));
     const task = start("echo $GREETING | cat", { shell: shellLaunch(dir, agentDir) });
-    const outcome = await commands.wait(task.id, { timeoutMs: 10_000 });
-    assert.equal(outcome.task.state, "done");
+    assert.equal((await end(task.id)).task.state, "done");
     assert.match(commands.output(task.id, { tailLines: 10 }).text, /^prefixed$/m);
   });
 
@@ -170,7 +210,7 @@ describe("command tasks", () => {
     assert.equal(told.at(-1)?.delivery, "told in build");
   });
 
-  test("an end no wait takes is told in the mode the task was started in", async () => {
+  test("an end is told in the mode the task was started in", async () => {
     const { told, nextTold, start } = setup();
     const ended = nextTold();
     start("exit 0", { resultMode: "plan" });
@@ -178,37 +218,32 @@ describe("command tasks", () => {
     assert.deepEqual(told.map(({ delivery }) => delivery), ["told in plan"]);
   });
 
-  test("a watched line is an event once, told in the task's mode; a wait returns on a matching line before the end", async () => {
-    const { commands, told, start } = setup();
+  test("a watched line is an event once, told in the task's mode", async () => {
+    const { commands, told, start, end, lineOf } = setup();
     const task = start("echo starting; echo ready on 8080; echo ready again; sleep 30", { watch: [/ready/] });
-    const outcome = await commands.wait(task.id, { pattern: /ready on (\d+)/, timeoutMs: 10_000 });
-    assert.equal(outcome.kind, "pattern");
-    assert.equal(outcome.kind === "pattern" && outcome.line, "ready on 8080");
-    await commands.wait(task.id, { pattern: /ready again/, timeoutMs: 10_000 });
+    await lineOf(task.id, /ready again/);
     const watched = told.filter(({ event }) => event.facts?.line !== undefined);
     assert.deepEqual(
       watched.map(({ event, delivery }) => ({ line: event.facts?.line, delivery })),
       [{ line: "ready on 8080", delivery: "told in build" }],
     );
     commands.stop(task.id, "model");
-    await commands.wait(task.id, { timeoutMs: 10_000 });
+    await end(task.id);
   });
 
   test("stop ends the whole process group, children included", async () => {
-    const { commands, start } = setup();
+    const { commands, start, end, lineOf } = setup();
     const task = start("sleep 30 & echo $!; wait");
-    const started = await commands.wait(task.id, { pattern: /^\d+$/, timeoutMs: 10_000 });
-    assert.equal(started.kind, "pattern");
-    const child = Number(started.kind === "pattern" ? started.line : "");
+    const child = Number(await lineOf(task.id, /^\d+$/));
     assert.ok(child > 1);
     commands.stop(task.id, "model");
-    await commands.wait(task.id, { timeoutMs: 10_000 });
+    await end(task.id);
     // the orphaned child is reaped by init a moment after the group signal
     await until(() => gone(child), `the group's child ${child} gone`);
   });
 
   test("a daemon outside its group that took its pipes along (ssh's ControlMaster) does not hold its end", async () => {
-    const { commands, start } = setup();
+    const { start, end } = setup();
     // a process of its own session, holding the command's stdout and stderr, as a forking daemon
     // does: node itself (a build's sandbox has no sleep on its PATH), its pid in a file once it runs
     const scripts = mkdtempSync(join(tmpdir(), "daemon-"));
@@ -218,50 +253,31 @@ describe("command tasks", () => {
     const task = start(`${JSON.stringify(process.execPath)} ${JSON.stringify(join(scripts, "fork.cjs"))} ${JSON.stringify(join(scripts, "daemon.cjs"))} ${JSON.stringify(pidFile)}; exit 4`);
     await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8") !== "", "the daemon runs");
     const pid = Number(readFileSync(pidFile, "utf8"));
-    const ended = await commands.wait(task.id, { timeoutMs: 10_000 });
-    assert.equal(ended.kind, "exit");
-    assert.equal(ended.task.facts.exitCode, 4);
+    assert.equal((await end(task.id)).task.facts.exitCode, 4);
     assert.ok(pid > 1);
     process.kill(pid, "SIGKILL");
     await until(() => gone(pid), `the daemon ${pid} gone`);
   });
 
   test("text goes to the command's stdin as given; an ended one refuses it", async () => {
-    const { commands, start } = setup();
+    const { commands, start, end } = setup();
     const task = start("read line; echo got:$line");
     commands.send(task.id, "hello\n");
-    const outcome = await commands.wait(task.id, { timeoutMs: 10_000 });
-    assert.equal(outcome.task.state, "done");
+    assert.equal((await end(task.id)).task.state, "done");
     assert.match(commands.output(task.id, {}).text, /got:hello/);
     assert.throws(() => commands.send(task.id, "late\n"), /has ended/);
   });
 
-  test("a wait ends at the timeout (on the clock) and on its signal; the command goes on", async () => {
-    const clock = manualClock();
-    const { commands, start } = setup(clock);
-    const task = start("sleep 30");
-    const waiting = commands.wait(task.id, { timeoutMs: 1000 });
-    clock.fire();
-    assert.equal((await waiting).kind, "timeout");
-    const controller = new AbortController();
-    const interrupted = commands.wait(task.id, { timeoutMs: 1000 }, controller.signal);
-    controller.abort();
-    assert.equal((await interrupted).kind, "aborted");
-    assert.equal(commands.has(task.id) && task.state, "running");
-    commands.stop(task.id, "model", "SIGKILL");
-    await commands.wait(task.id, { timeoutMs: 1000 });
-  });
-
   test("a command tells its name, title, command, log, size and lines; output comes from an offset, at most a limit", async () => {
-    const { commands, start } = setup();
+    const { commands, start, end } = setup();
     const task = start("printf 'one\\ntwo\\nthree'", { name: " build " });
-    const outcome = await commands.wait(task.id, { timeoutMs: 10_000 });
-    assert.equal(outcome.task.name, "build");
-    assert.equal(outcome.task.title, "printf 'one\\ntwo\\nthree'");
-    assert.equal(outcome.task.facts.command, "printf 'one\\ntwo\\nthree'");
-    assert.equal(outcome.task.facts.outputBytes, 13);
-    assert.equal(outcome.task.facts.outputLines, 3);
-    assert.equal(outcome.task.facts.exitCode, 0);
+    const ended = (await end(task.id)).task;
+    assert.equal(ended.name, "build");
+    assert.equal(ended.title, "printf 'one\\ntwo\\nthree'");
+    assert.equal(ended.facts.command, "printf 'one\\ntwo\\nthree'");
+    assert.equal(ended.facts.outputBytes, 13);
+    assert.equal(ended.facts.outputLines, 3);
+    assert.equal(ended.facts.exitCode, 0);
     assert.deepEqual(commands.output(task.id, { offset: 4, limit: 3 }), { text: "two", offset: 4, next: 7, dropped: false });
   });
 
