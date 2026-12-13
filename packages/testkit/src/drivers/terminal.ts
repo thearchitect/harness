@@ -1,9 +1,12 @@
 // A virtual terminal for the TUI under test: pi-tui writes ANSI into a headless xterm of a fixed
 // size, the test reads the screen back (text, cells with colors, raw ANSI) and sends input as the
-// terminal would. Program status (OSC 7501) and the title are recorded for assertions.
+// terminal would. Program status (OSC 7501) and the title are recorded for assertions. The kitty
+// graphics protocol's commands (APC `_G`), which xterm ignores, go to a model of their own
+// (kitty-graphics.ts) with the cursor where they came: where the images are placed.
 
 import type { Terminal as TuiTerminal } from "@earendil-works/pi-tui";
 import xterm from "@xterm/headless";
+import { KittyGraphics, type KittyPlacement } from "./kitty-graphics.ts";
 
 type ProgramStatus = Parameters<TuiTerminal["setProgramStatus"]>[0];
 
@@ -39,9 +42,23 @@ export class VirtualTerminal implements TuiTerminal {
   private input: ((data: string) => void) | undefined;
   private resize: (() => void) | undefined;
   private pending: Promise<void> = Promise.resolve();
+  /** The kitty graphics the program placed. */
+  readonly graphics = new KittyGraphics();
+  /** An APC command begun in one write and not ended in it: the rest comes with the next. */
+  private partial = "";
 
   constructor(columns = 140, rows = 40) {
     this.xterm = new xterm.Terminal({ cols: columns, rows, allowProposedApi: true, scrollback: 0 });
+    // images go with the text as the screen scrolls, and with the screen when it is cleared
+    this.xterm.onScroll(() => this.graphics.scroll(1));
+    this.xterm.parser.registerCsiHandler({ final: "J" }, (params) => {
+      if (params[0] === 2 || params[0] === 3) {
+        this.graphics.clear();
+      } else {
+        // the other erasures leave the images
+      }
+      return false; // xterm erases the text as ever
+    });
   }
 
   start(onInput: (data: string) => void, onResize: () => void): void {
@@ -57,7 +74,53 @@ export class VirtualTerminal implements TuiTerminal {
 
   write(data: string): void {
     this.ansi += data;
-    this.pending = this.pending.then(() => new Promise<void>((resolve) => this.xterm.write(data, resolve)));
+    // the text up to each graphics command goes first: the command takes the cursor it leaves
+    const text = this.partial + data;
+    this.partial = "";
+    let from = 0;
+    for (let start = text.indexOf("\x1b_G"); start >= 0; start = text.indexOf("\x1b_G", from)) {
+      const end = text.indexOf("\x1b\\", start);
+      if (end < 0) {
+        this.partial = text.slice(start);
+        this.toXterm(text.slice(from, start));
+        return;
+      } else {
+        this.toXterm(text.slice(from, start));
+        const command = text.slice(start + 3, end);
+        this.pending = this.pending.then(() => this.graphicsCommand(command));
+        from = end + 2;
+      }
+    }
+    this.toXterm(text.slice(from));
+  }
+
+  /** The placements on the screen now (rows from the top of the screen). */
+  images(): KittyPlacement[] {
+    return [...this.graphics.placements];
+  }
+
+  private toXterm(data: string): void {
+    if (data !== "") {
+      this.pending = this.pending.then(() => new Promise<void>((resolve) => this.xterm.write(data, resolve)));
+    } else {
+      // nothing between two commands
+    }
+  }
+
+  private async graphicsCommand(command: string): Promise<void> {
+    const buffer = this.xterm.buffer.active;
+    const answer = this.graphics.handle(command, { row: buffer.cursorY, column: buffer.cursorX });
+    const moved = this.graphics.moved;
+    if (moved !== undefined) {
+      await new Promise<void>((resolve) => this.xterm.write(`\x1b[${moved.rows}B\x1b[${moved.columns}C`, resolve));
+    } else {
+      // C=1, or not a placement: the cursor stays
+    }
+    if (answer !== undefined) {
+      this.input?.(answer);
+    } else {
+      // nothing to answer
+    }
   }
 
   /** Waits until everything written so far is on the screen. */

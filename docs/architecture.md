@@ -98,6 +98,12 @@ layout's punctuation), and in a browser reads a Mac Option chord by the layout s
 (`packages/client/src/input/keys.ts`, `packages/tui/src/key-read.ts`). pi-tui's components keep
 its own reading.
 
+A fix in pi-tui ahead of its release: a fix harness needs before the library has it is a patch of
+its package, applied when the npm modules are built (`nix/npm/patches/`, each with its reason; the
+build fails if one no longer applies, and it goes once a release carries the fix). Now: an image
+line the transcript cut to its rows in sight is not cut again from the image's top
+(`pi-tui-image-cut.patch`, tests/scenarios/tui-images.test.ts).
+
 A deviation from pi's semantics: the instruction files a session loads. pi reads the agent
 directory's AGENTS.md or CLAUDE.md and those along the directories up from the cwd; harness adds
 every existing AGENTS*.md and CLAUDE*.md one of them names by its path — a markdown link, a path in

@@ -20,7 +20,8 @@ export type ClientKind = "tui" | "raw" | "web";
 /** A step that runs longer has hung (steps wait for events, never for time): beyond a wait's guard (wait.ts), within a test's timeout. */
 const STEP_TIMEOUT_MS = UNTIL_GUARD_MS + 30_000;
 
-export type ClientSpec = { kind: ClientKind; columns?: number; rows?: number };
+/** `graphics`: the TUI's terminal shows images by the kitty graphics protocol (as kitty and Ghostty do). */
+export type ClientSpec = { kind: ClientKind; columns?: number; rows?: number; graphics?: "kitty" };
 
 export type Driver = TuiDriver | RawDriver | WebDriver;
 
@@ -76,7 +77,7 @@ export class ScenarioRun<C extends Record<string, ClientSpec> = Record<string, C
         const open = (): Promise<HubConnection> => HubConnection.open(report.record(name, inProcessTransport(stand.hub)), name, undefined, spec.kind === "tui" ? ["component-bridge"] : undefined);
         switch (spec.kind) {
           case "tui":
-            clients[name] = await TuiDriver.start(open, { cwd: stand.project, columns: spec.columns, rows: spec.rows });
+            clients[name] = await TuiDriver.start(open, { cwd: stand.project, columns: spec.columns, rows: spec.rows, ...(spec.graphics !== undefined ? { graphics: spec.graphics } : {}) });
             break;
           case "raw":
             clients[name] = await RawDriver.open(open);

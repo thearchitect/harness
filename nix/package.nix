@@ -153,6 +153,11 @@ let
       # out of the runtime closure.
       postInstall = ''
         rm -f $out/package.json $out/package-lock.json $out/node_modules/.package-lock.json
+        # pi-tui's fixes harness needs before a release of the library has them (nix/npm/patches/,
+        # each its reason at its head; docs/architecture.md, the deviations): applied or the build fails
+        for fix in ${./npm/patches}/pi-tui-*.patch; do
+          patch -p1 --forward -d $out/node_modules/@earendil-works/pi-tui < "$fix"
+        done
         # pi-ask-user ships TypeScript only (node strips no types in node_modules) and harness takes
         # its tool definition as a library, by a plain import: its own files compiled into
         # harness.js at its root (a name with no TypeScript of its own, so harness type-checks its

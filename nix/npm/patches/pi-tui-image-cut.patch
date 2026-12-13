@@ -1,0 +1,34 @@
+pi-tui 1.10.0: a scroll view's image line already cut to the rows in sight is cut again.
+
+The transcript places an image reaching into the view from above on the view's first row, cut to
+its rows in sight (packages/tui/src/image-in-sight.ts: the transcript does not span the screen, so
+pi-tui's own placement of such an image does not apply). paintBox then sees an image line whose
+image is taller than the rows left to the clip and cuts it again from the image's top, by the
+image's registered rows, not the line's own (`r`): the image's first rows were drawn over the text
+below it, and the next frame deleted them. A line whose own rows are fewer than its image's keeps
+its cut. tests/scenarios/tui-images.test.ts fails without it.
+
+diff --git a/dist/layout.js b/dist/layout.js
+index 8b8ffcf..04fea8d 100644
+--- a/dist/layout.js
++++ b/dist/layout.js
+@@ -1,6 +1,6 @@
+ import { allocateStackSizes, visibleStackEntries } from "./components/stack.js";
+ import { getLayoutNode } from "./layout-node.js";
+-import { cropKittyImageLine, getKittyImageMetadata, getMaxKittyImageRows, isImageLine } from "./terminal-image.js";
++import { cropKittyImageLine, getKittyImageMetadata, getKittyImagePlacementRows, getMaxKittyImageRows, isImageLine } from "./terminal-image.js";
+ import { CURSOR_MARKER, compositeTuiLine } from "./tui.js";
+ import { extractAnsiCode, getActiveBackgroundAnsi, getGraphemeCellRange, sliceByColumn, visibleWidth, } from "./utils.js";
+ const OSC133_ZONE_PREFIX = /^(?:\x1b\]133;[ABC](?:\x07|\x1b\\))+/;
+@@ -231,7 +231,10 @@ function paintBox(box, screen, totalWidth) {
+                 continue;
+             let line = sourceLine.replace(OSC133_ZONE_PREFIX, "");
+             const imageMetadata = getKittyImageMetadata(line);
+-            if (imageMetadata) {
++            // A line already cut to fewer rows than its image's (the rows of an image reaching in
++            // from above) keeps its cut: cutting it again from the image's top would show the
++            // image's first rows instead of those in sight.
++            if (imageMetadata && (getKittyImagePlacementRows(line) ?? imageMetadata.rows) >= imageMetadata.rows) {
+                 const clipBottom = Math.min(screen.length, box.clip.y + box.clip.height);
+                 const visibleRows = Math.min(imageMetadata.rows, clipBottom - row);
+                 if (visibleRows < imageMetadata.rows)

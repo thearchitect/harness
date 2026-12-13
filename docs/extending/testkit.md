@@ -77,7 +77,11 @@ it.
 ## The product
 
 The TUI driver runs the window `harness` puts together (`packages/cli/src/window.ts`); only the
-terminal, clipboard, browser and view store are the test's. The product driver
+terminal, clipboard, browser and view store are the test's. Its virtual terminal keeps the kitty
+graphics protocol's images as kitty does, without pixels (`drivers/kitty-graphics.ts`: transmitted,
+placed at the cursor, replaced by id, deleted, refused when their data is gone, moved as the screen
+scrolls); a client `{ kind: "tui", graphics: "kitty" }` draws images by it and `tui.images()` says
+where they are. The product driver
 (`drivers/product.ts`) goes further: the bundle's real `bin/harness` in a pseudo-terminal on a
 stand's home (`createStandHome()`: the scripted model, no user configuration), its hub held by the
 window, keys sent as a terminal sends them (legacy bytes, or the kitty protocol with `kitty:

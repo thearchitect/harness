@@ -20,6 +20,8 @@ import type { Remote } from "#cli/remotes.ts";
 import { gridHtml, screenshot } from "../capture/rasterize.ts";
 import { until, UNTIL_GUARD_MS } from "../wait.ts";
 import { VirtualTerminal } from "./terminal.ts";
+import type { KittyPlacement } from "./kitty-graphics.ts";
+import { getCapabilities, setCapabilities } from "@earendil-works/pi-tui";
 
 export type TuiDriverOptions = {
   columns?: number;
@@ -36,6 +38,8 @@ export type TuiDriverOptions = {
   start?: WindowStart;
   /** Where the window keeps its copies of transcripts (none by default: read from the hub each time). */
   transcriptCache?: TranscriptCache;
+  /** The terminal shows images by the kitty graphics protocol (none by default, as a terminal pi-tui does not know). */
+  graphics?: "kitty";
 };
 
 export class TuiDriver {
@@ -66,6 +70,12 @@ export class TuiDriver {
   /** A TUI on `connection` (the client's home hub), started on a new session in `cwd`. */
   static async start(open: () => Promise<HubConnection>, options: TuiDriverOptions): Promise<TuiDriver> {
     const terminal = new VirtualTerminal(options.columns ?? 140, options.rows ?? 40);
+    if (options.graphics === "kitty") {
+      // what pi-tui would find in kitty's environment: the window draws its images by the protocol
+      setCapabilities({ ...getCapabilities(), images: "kitty" });
+    } else {
+      // the capabilities pi-tui finds in this process's environment
+    }
     const outside = { opened: [] as string[], copied: [] as string[] };
     const window = await startWindow({
       // the window's own home holds nothing here: the stand's hub keeps everything
@@ -133,6 +143,11 @@ export class TuiDriver {
 
   text(): string {
     return this.terminal.text().join("\n");
+  }
+
+  /** The kitty images placed on the screen now (rows from its top), once the last frame is on it. */
+  images(): KittyPlacement[] {
+    return this.terminal.images();
   }
 
   /** Resolves when `predicate` holds for the screen text of an idle window; `guardMs` only guards against hanging. */
