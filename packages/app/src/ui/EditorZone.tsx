@@ -6,6 +6,7 @@ import { keepScrollOff } from "./web-events";
 import { Pressable, Text, TextInput, View, type TextInputKeyPressEvent } from "react-native";
 import { filterPickerItems, pickerHints, searchCountText, type EditorZone as Zone, type KeyHint, type ModelRow, type Picker, type PickerItem, type SearchZone, type StatusLine, type Zones } from "#client/workbench/workbench.ts";
 import { LineField } from "./LineField.tsx";
+import { Scrollable } from "./Scrollable";
 import { SPINNER_MS, spinnerFrame } from "#client/spinner.ts";
 import type { RunMode } from "#protocol/state.ts";
 import type { Token } from "../theme/theme.tsx";
@@ -173,7 +174,7 @@ function PickerBlock({
         placeholderTextColor={theme.colors.dim}
         style={[fontOf(theme.chrome), { color: theme.colors.text, borderBottomWidth: 1, borderColor: theme.colors.borderMuted, padding: 2 }]}
       />
-      <View accessibilityRole="list" style={{ maxHeight: 320, overflow: "scroll" as never }}>
+      <Scrollable accessibilityRole="list" style={{ maxHeight: 320 }}>
         {models !== undefined && picker.items.length === 0 ? <T color="dim">No favorites: space stars a model</T> : null}
         {items.slice(0, 200).map((item, itemIndex) => (
           <ListRow key={item.value} label={item.label} selected={itemIndex === index} onPress={() => void picker.choose(item.value)}>
@@ -189,7 +190,7 @@ function PickerBlock({
             {models !== undefined ? <Level row={models.row(item.value)} selected={itemIndex === index} onStep={(delta) => thenFilter(() => onThinking(item.value, delta))()} /> : null}
           </ListRow>
         ))}
-      </View>
+      </Scrollable>
       <HintLine hints={pickerHints(picker)} />
     </Frame>
   );

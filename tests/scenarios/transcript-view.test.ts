@@ -112,6 +112,58 @@ export const scenario = defineScenario({
         }
       },
     },
+    {
+      name: "the web's scrollbars: the browser's hidden, a thumb of the app's own over a lane the rows keep free, where the scroll is; dragged, it scrolls; none where all is in sight",
+      async run({ clients: { web } }) {
+        if (web === undefined || unavailable !== undefined) {
+          return; // no browser outside the bundle
+        } else {
+          await web.page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+          const geometry = (): Promise<{ hidden: boolean; widths: number[]; thumb: { top: number; height: number; right: number } | undefined; expected: { top: number; height: number }; text: number; lane: number }> =>
+            web.page.evaluate(() => {
+              const scroller = document.querySelector('[aria-label="transcript"]') as HTMLElement;
+              const frame = scroller.getBoundingClientRect();
+              const thumb = scroller.parentElement?.querySelector("[data-scroll-thumb]")?.getBoundingClientRect();
+              const rows = [...scroller.querySelectorAll("[data-search-key]")].map((row) => row.getBoundingClientRect().right);
+              const height = Math.max(24, (scroller.clientHeight * scroller.clientHeight) / scroller.scrollHeight);
+              return {
+                hidden: getComputedStyle(scroller).scrollbarWidth === "none",
+                widths: [scroller.offsetWidth, scroller.clientWidth],
+                thumb: thumb !== undefined ? { top: thumb.top - frame.top, height: thumb.height, right: frame.right - thumb.right } : undefined,
+                expected: { top: ((scroller.clientHeight - height) * scroller.scrollTop) / (scroller.scrollHeight - scroller.clientHeight), height },
+                text: Math.max(...rows),
+                lane: thumb !== undefined ? thumb.left : frame.right,
+              };
+            });
+          const at = await geometry();
+          assert.ok(at.hidden, "the browser's scrollbar hidden");
+          assert.equal(at.widths[0], at.widths[1], "no width taken by a scrollbar");
+          assert.ok(at.thumb !== undefined, "a thumb while there is something to scroll");
+          assert.ok(Math.abs(at.thumb.top - at.expected.top) <= 1 && Math.abs(at.thumb.height - at.expected.height) <= 1, `where the scroll is: ${JSON.stringify(at)}`);
+          assert.ok(at.text <= at.lane, `the rows end before the thumb: ${JSON.stringify(at)}`);
+
+          // dragged up: the transcript scrolls, the reader's own scroll (no longer following the end)
+          const thumb = web.page.locator("[data-scroll-thumb]").first();
+          const box = await thumb.boundingBox();
+          assert.ok(box !== null);
+          await web.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+          await web.page.mouse.down();
+          await web.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 200, { steps: 4 });
+          await web.page.mouse.up();
+          await web.page.getByRole("button", { name: "Jump to latest" }).waitFor();
+          const dragged = await geometry();
+          assert.ok(dragged.thumb !== undefined && dragged.thumb.top < at.thumb.top - 100, `moved with the drag: ${JSON.stringify(dragged)}`);
+
+          // the sessions' list, all of it in sight: no thumb
+          const sessions = await web.page.evaluate(() => {
+            const list = document.querySelector('[aria-label="sessions"]');
+            const scroller = list?.closest("[data-scrollable]") as HTMLElement | null;
+            return { found: scroller !== null, fits: scroller !== null && scroller.scrollHeight <= scroller.clientHeight + 1, thumbs: scroller?.parentElement?.querySelectorAll("[data-scroll-thumb]").length ?? -1 };
+          });
+          assert.deepEqual(sessions, { found: true, fits: true, thumbs: 0 });
+        }
+      },
+    },
   ],
 });
 

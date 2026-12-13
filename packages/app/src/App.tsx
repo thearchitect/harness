@@ -13,6 +13,7 @@ import { wsTransport } from "#client/ws-transport.ts";
 import type { ActionId } from "#client/input/actions.ts";
 import { modeOfText } from "#protocol/modes.ts";
 import { uiTheme } from "#protocol/ui-theme.ts";
+import { usePageLook } from "./theme/page";
 // platform modules (`*.web.ts` next to the native one) are imported without an extension: Metro picks the file
 import { forgetDevice, onPhone, readEndpoint, saveDevice, type Endpoint } from "./connect/endpoint";
 import { parsePairingLink } from "./connect/pairing.ts";
@@ -128,6 +129,7 @@ async function connect(endpoint: Endpoint): Promise<Connected> {
 function useUserTheme(connected: Connected | undefined, version: number): Theme {
   const [colors, setColors] = useState<Colors>(DEFAULT_THEME.colors);
   const [name, setName] = useState(DEFAULT_THEME.name);
+  const [appearance, setAppearance] = useState(DEFAULT_THEME.appearance);
   const settings = connected?.client.ui.values ?? {};
   const wanted = uiTheme(settings);
   useEffect(() => {
@@ -137,6 +139,7 @@ function useUserTheme(connected: Connected | undefined, version: number): Theme 
         .then((theme) => {
           setColors({ ...DEFAULT_THEME.colors, ...theme.colors } as Colors);
           setName(theme.name);
+          setAppearance(theme.appearance);
           connected.themeNames.splice(0, connected.themeNames.length, ...theme.names);
         })
         .catch(() => undefined);
@@ -145,8 +148,8 @@ function useUserTheme(connected: Connected | undefined, version: number): Theme 
     }
   }, [connected, wanted]);
   return useMemo(
-    () => ({ name, colors, chrome: zoneOf(settings["ui.font.chrome"], DEFAULT_THEME.chrome), chat: zoneOf(settings["ui.font.chat"], DEFAULT_THEME.chat) }),
-    [name, colors, settings["ui.font.chrome"], settings["ui.font.chat"], version],
+    () => ({ name, appearance, colors, chrome: zoneOf(settings["ui.font.chrome"], DEFAULT_THEME.chrome), chat: zoneOf(settings["ui.font.chat"], DEFAULT_THEME.chat) }),
+    [name, appearance, colors, settings["ui.font.chrome"], settings["ui.font.chat"], version],
   );
 }
 
@@ -166,6 +169,7 @@ function GalleryApp({ fixture }: { fixture: string }) {
   useEffect(() => {
     void loadFonts().finally(() => setFontsReady(true));
   }, []);
+  usePageLook(DEFAULT_THEME);
   return <ThemeContext.Provider value={DEFAULT_THEME}>{fontsReady ? <Gallery fixture={fixture} /> : <View />}</ThemeContext.Provider>;
 }
 
@@ -191,6 +195,7 @@ function WorkbenchApp() {
   editorTextRef.current = editorText;
   const { width } = useWindowDimensions();
   const theme = useUserTheme(connected, version);
+  usePageLook(theme);
   const prefillSeen = useRef<string | undefined>(undefined);
 
   useEffect(() => {

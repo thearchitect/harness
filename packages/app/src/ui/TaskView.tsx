@@ -8,6 +8,7 @@ import { ScrollView, View } from "react-native";
 import type { MainZone, Workbench } from "#client/workbench/workbench.ts";
 import { useTheme } from "../theme/theme.tsx";
 import { Button, T } from "./primitives.tsx";
+import { Scrollable } from "./Scrollable";
 
 /** The labels' column, in characters of the chat's font. */
 const LABEL_CHARS = 14;
@@ -46,7 +47,7 @@ export function TaskView(props: { main: Extract<MainZone, { kind: "task" }>; wor
           <T color="dim">{heading.hint}</T>
         </View>
       )}
-      <ScrollView
+      <Scrollable
         ref={output}
         accessibilityLabel="task output"
         style={{ flex: 1, borderTopWidth: 1, borderColor: theme.colors.borderMuted }}
@@ -61,7 +62,7 @@ export function TaskView(props: { main: Extract<MainZone, { kind: "task" }>; wor
         <T zone="chat" color="toolOutput" selectable>
           {main.output}
         </T>
-      </ScrollView>
+      </Scrollable>
     </View>
   );
 }

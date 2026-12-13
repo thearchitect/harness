@@ -14,6 +14,8 @@ export type FontZone = { family: FontFamily; size: number };
 
 export type Theme = {
   name: string;
+  /** Whether the theme is dark or light: the page's own parts (scrollbars, form controls) follow it. */
+  appearance: "dark" | "light";
   colors: Colors;
   chrome: FontZone;
   chat: FontZone;
@@ -31,6 +33,7 @@ export const TERMINUS_SIZES = [12, 14, 16, 18, 20, 22, 24, 28, 32];
 
 export const DEFAULT_THEME: Theme = {
   name: "dark",
+  appearance: "dark",
   colors: FALLBACK_COLORS,
   chrome: { family: "jetbrains-mono", size: 13 },
   chat: { family: "jetbrains-mono", size: 13 },

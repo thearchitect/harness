@@ -13,6 +13,7 @@ import type { KeyChip, KeysDialog } from "#client/workbench/keys-dialog.ts";
 import { listenDialogKeys, SETS_KEYS } from "../keyboard";
 import { useTheme } from "../theme/theme.tsx";
 import { T } from "./primitives.tsx";
+import { Scrollable } from "./Scrollable";
 
 function Chip({ chip, selected, onSelect, onRemove }: { chip: KeyChip; selected: boolean; onSelect: () => void; onRemove: (() => void) | undefined }) {
   const theme = useTheme();
@@ -93,7 +94,7 @@ export function KeysDialogBlock({ dialog }: { dialog: KeysDialog }) {
   return (
     <View accessibilityLabel="keys" style={{ gap: 2 }}>
       {/* the title is on the dialogs' frame (EditorZone) */}
-      <View style={{ maxHeight: 320, overflow: "scroll" as never, gap: 2 }}>
+      <Scrollable style={{ maxHeight: 320 }} contentContainerStyle={{ gap: 2 }}>
         {rows.map((row, index) => (
           <View key={row.target}>
             {index === firstCommand ? <T color="muted">commands</T> : null}
@@ -123,7 +124,7 @@ export function KeysDialogBlock({ dialog }: { dialog: KeysDialog }) {
             </View>
           </View>
         ))}
-      </View>
+      </Scrollable>
       {dialog.commands === undefined ? <T color="muted">reading the session's commands…</T> : null}
       {said !== undefined ? <T color={said.level === "warning" ? "warning" : "muted"}>{said.text}</T> : null}
       <T color="dim">{dialog.hint()}</T>

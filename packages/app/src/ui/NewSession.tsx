@@ -5,7 +5,8 @@
 // ← button goes up. On a phone the filter is a visible field (the system keyboard opens on a tap).
 
 import { useLayoutEffect } from "react";
-import { Platform, Pressable, ScrollView, TextInput, View } from "react-native";
+import { Platform, Pressable, TextInput, View } from "react-native";
+import { Scrollable } from "./Scrollable";
 import type { NewSession, NewSessionKey } from "#client/workbench/new-session.ts";
 import { fontOf, useTheme } from "../theme/theme.tsx";
 import { Button, ListRow, T } from "./primitives.tsx";
@@ -78,7 +79,7 @@ export function NewSessionView({ choice }: { choice: NewSession }) {
           style={[fontOf(theme.chrome), { color: theme.colors.text, borderBottomWidth: 1, borderColor: theme.colors.borderMuted, padding: 2 }]}
         />
       )}
-      <ScrollView style={{ flex: 1 }}>
+      <Scrollable style={{ flex: 1 }}>
         {rows.map((row, index) => {
           const label = row.kind === "browse" ? "folder ⇒" : row.kind === "here" ? "· this folder" : row.label;
           return (
@@ -100,7 +101,7 @@ export function NewSessionView({ choice }: { choice: NewSession }) {
           );
         })}
         {choice.loading() ? <T color="dim">loading…</T> : null}
-      </ScrollView>
+      </Scrollable>
     </View>
   );
 }

@@ -15,6 +15,7 @@ import { NewSessionView } from "./NewSession.tsx";
 import { ComponentView } from "./ComponentView.tsx";
 import { TerminalView } from "./TerminalView.tsx";
 import { LineField } from "./LineField.tsx";
+import { Scrollable } from "./Scrollable";
 import { Button, GlyphMark, ListRow, T } from "./primitives.tsx";
 import { TaskView } from "./TaskView.tsx";
 import { Transcript } from "./Transcript.tsx";
@@ -28,12 +29,12 @@ function Strip({ screen, workbench, onMenu }: { screen: Screen; workbench: Workb
   return (
     <View style={{ flex: 1 }}>
       <HubsStrip hubs={screen.hubs} chosen={screen.hub} onChoose={(hub) => void workbench.chooseHub(hub)} onAdd={() => workbench.pairHub()} />
-      <View style={[rule, { flex: 2, minHeight: 0, overflow: "scroll" as never }]}>
+      <Scrollable style={[rule, { flex: 2 }]}>
         <Tabs screen={screen} workbench={workbench} onMenu={onMenu} />
-      </View>
-      <View style={[rule, { flex: 1, minHeight: 0, overflow: "scroll" as never }]}>
+      </Scrollable>
+      <Scrollable style={[rule, { flex: 1 }]}>
         {screen.newSession === undefined ? <Items screen={screen} workbench={workbench} onMenu={onMenu} /> : null}
-      </View>
+      </Scrollable>
     </View>
   );
 }

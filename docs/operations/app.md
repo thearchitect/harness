@@ -117,6 +117,11 @@ The same in the TUI and the app:
 - The cursor of the message field keeps `ui.scrollOff.vertical` lines (2) above and below it, of a
   single-line field `ui.scrollOff.horizontal` characters (10) on either side, while the text goes
   on; at the text's ends it comes to the edge.
+- What scrolls in a browser (the transcript, a task's output, the strip's lists, dialogs, a
+  completion) has a thin thumb in the theme's `scrollbarThumb`, half transparent, over a lane at
+  the right edge the text keeps free: it never covers a row and never changes the width; it is
+  there while there is something to scroll, stronger under the pointer; dragged it scrolls, a
+  press beside it pages. The page's own controls are dark or light as the theme is.
 
 ## Files, voice, logs
 

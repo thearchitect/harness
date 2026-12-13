@@ -14,6 +14,7 @@ import { fontOf, lineHeight, useTheme } from "../theme/theme.tsx";
 import type { DeviceActions } from "./Shell.tsx";
 import { HintLine } from "./EditorZone.tsx";
 import { ListRow, T, TitledLine } from "./primitives.tsx";
+import { Scrollable } from "./Scrollable";
 import { caretOf, keepScrollOff, placeCaret, selecting, touchOnly, useFieldEvents, type FieldKey } from "./web-events";
 
 /** The sent messages of each tab (`hub/sessionId`), newest first: its ↑ history, as the TUI keeps one per tab. */
@@ -304,7 +305,7 @@ export function ChatField(props: {
         // above the field, which keeps the focus: one top line with the block's name, the list, its keys
         <View>
           <TitledLine title={completion.suggestions.kind} />
-          <View accessibilityRole="list" accessibilityLabel="completions" style={{ maxHeight: PAGE * lineHeight(theme.chrome) * 2, overflow: "scroll" as never }}>
+          <Scrollable accessibilityRole="list" accessibilityLabel="completions" style={{ maxHeight: PAGE * lineHeight(theme.chrome) * 2 }}>
             {completion.suggestions.items.slice(0, 100).map((item, index) => (
               <ListRow key={item.value} label={item.label} selected={index === completion.selected} onPress={() => choose(item, false)}>
                 <T lines={1}>{item.label}</T>
@@ -315,7 +316,7 @@ export function ChatField(props: {
                 ) : null}
               </ListRow>
             ))}
-          </View>
+          </Scrollable>
           <HintLine
             hints={[
               { key: "↑↓", does: "select" },

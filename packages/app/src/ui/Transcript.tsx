@@ -30,6 +30,7 @@ export type TranscriptMove = -1 | 1 | "top" | "bottom";
 import { Markdown } from "./Markdown.tsx";
 import { displayDetailsOf, DisplayView, DocumentBlock, ZoomableImage } from "./DisplayView.tsx";
 import { Button, T } from "./primitives.tsx";
+import { Scrollable } from "./Scrollable";
 import { DETAIL_TYPES, entryValue } from "#protocol/documents/entries.ts";
 
 type Block = { type: string; text?: string; thinking?: string; id?: string; name?: string; arguments?: unknown; data?: string; mimeType?: string };
@@ -805,7 +806,7 @@ export function Transcript({
   const range = viewport.range(Math.max(height, 10 * line));
   return (
     <View ref={frame} style={{ flex: 1 }}>
-      <ScrollView
+      <Scrollable
         ref={scroll}
         accessibilityLabel="transcript"
         style={{ flex: 1 }}
@@ -829,7 +830,7 @@ export function Transcript({
           </Measured>
         ))}
         <View style={{ height: range.after }} />
-      </ScrollView>
+      </Scrollable>
       {!viewport.following && !viewport.atEnd ? (
         <View style={{ position: "absolute", right: 12, bottom: 8 }}>
           <Button
