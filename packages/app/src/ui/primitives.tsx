@@ -38,12 +38,48 @@ export function T(props: {
 
 const GLYPH_COLOR: Record<Glyph, Token> = { "◌": "dim", "⊘": "dim", "◆": "warning", "✗": "error", "●": "accent", "✓": "success", " ": "dim" };
 
-/** The one glyph a row carries, always first (plan 10.5). */
+/**
+ * A row's cell of a fixed width in its zone's characters: it never shrinks and nothing in it spills
+ * (a glyph of a fallback font of another width stays in its cell), so the cells of every row of a
+ * list stand in the same columns.
+ */
+export function FixedCell(props: { chars: number; children: ReactNode; color?: Token; zone?: Zone; align?: "left" | "center" | "right" }) {
+  return (
+    <T
+      color={props.color}
+      zone={props.zone}
+      lines={1}
+      style={{ width: `${props.chars}ch` as never, flexShrink: 0, flexGrow: 0, overflow: "hidden", textAlign: props.align ?? "left" }}
+    >
+      {props.children}
+    </T>
+  );
+}
+
+/** A row's cell that takes what the others leave: one line, cut with an ellipsis. */
+export function FlexCell(props: { children: ReactNode; color?: Token; zone?: Zone; style?: StyleProp<TextStyle> }) {
+  return (
+    <T color={props.color} zone={props.zone} lines={1} style={[{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 }, props.style]}>
+      {props.children}
+    </T>
+  );
+}
+
+/** A row's cell at its own width, at the row's end: it never shrinks (the flexible cell gives way to it). */
+export function EndCell(props: { children: ReactNode; color?: Token; zone?: Zone; style?: StyleProp<TextStyle> }) {
+  return (
+    <T color={props.color} zone={props.zone} lines={1} style={[{ flexShrink: 0, paddingLeft: "1ch" as never }, props.style]}>
+      {props.children}
+    </T>
+  );
+}
+
+/** The one glyph a row carries, always first (plan 10.5): a cell of two characters. */
 export function GlyphMark({ glyph }: { glyph: Glyph }) {
   return (
-    <T color={GLYPH_COLOR[glyph]} style={{ width: "2ch" as never }}>
+    <FixedCell chars={2} color={GLYPH_COLOR[glyph]}>
       {glyph === "●" ? <Spinner /> : glyph}
-    </T>
+    </FixedCell>
   );
 }
 

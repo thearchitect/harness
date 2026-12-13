@@ -16,7 +16,7 @@ import { ComponentView } from "./ComponentView.tsx";
 import { TerminalView } from "./TerminalView.tsx";
 import { LineField } from "./LineField.tsx";
 import { Scrollable } from "./Scrollable";
-import { Button, GlyphMark, ListRow, T } from "./primitives.tsx";
+import { Button, EndCell, FixedCell, FlexCell, GlyphMark, ListRow, T } from "./primitives.tsx";
 import { TaskView } from "./TaskView.tsx";
 import { Transcript } from "./Transcript.tsx";
 import { documentLinks } from "./DisplayView.tsx";
@@ -47,10 +47,8 @@ export function HubsStrip({ hubs, chosen, onChoose, onAdd }: { hubs: HubRow[]; c
     <View ref={ref} accessibilityRole="list" accessibilityLabel="hubs" style={{ paddingVertical: 4 }}>
       {hubs.map((hub) => (
         <ListRow key={hub.name} label={`hub ${hub.label}`} selected={hub.name === chosen} onPress={() => onChoose(hub.name)} events={{ title: hub.name }}>
-          {hub.glyph !== "" ? <GlyphMark glyph={hub.glyph} /> : <T> </T>}
-          <T lines={1} style={{ flexShrink: 1 }}>
-            {hub.label}
-          </T>
+          {hub.glyph !== "" ? <GlyphMark glyph={hub.glyph} /> : <FixedCell chars={2}> </FixedCell>}
+          <FlexCell>{hub.label}</FlexCell>
         </ListRow>
       ))}
       {onAdd !== undefined ? (
@@ -170,9 +168,7 @@ export function TabsStrip({
               }}
             >
               <GlyphMark glyph={tab.glyph} />
-              <T lines={1} style={{ color: MODE_COLOR_HEX[tab.mode], flexShrink: 1 }}>
-                {tab.title}
-              </T>
+              <FlexCell style={{ color: MODE_COLOR_HEX[tab.mode] }}>{tab.title}</FlexCell>
             </ListRow>
           </View>
         );
@@ -220,12 +216,8 @@ export function ItemsStrip({ items, selected, onSelect, onMenu }: { items: Item[
           events={{ title: `${item.label} — ${item.detail}`, ...(onMenu !== undefined ? { onContextMenu: (x: number, y: number) => onMenu(item, x, y) } : {}) }}
         >
           <GlyphMark glyph={item.glyph} />
-          <T lines={1} style={{ flexShrink: 1, ...(item.mode !== undefined ? { color: MODE_COLOR_HEX[item.mode] } : {}) }}>
-            {item.label}
-          </T>
-          <T color="dim" lines={1} style={{ marginLeft: "auto" as never, paddingLeft: 6 }}>
-            {item.detail}
-          </T>
+          <FlexCell style={item.mode !== undefined ? { color: MODE_COLOR_HEX[item.mode] } : undefined}>{item.label}</FlexCell>
+          {item.detail !== "" ? <EndCell color="dim">{item.detail}</EndCell> : null}
         </ListRow>
       ))}
     </View>
@@ -326,10 +318,8 @@ function Panel({ workbench }: { workbench: Workbench }) {
                 <PanelField key={item.id} item={item} workbench={workbench} />
               ) : (
                 <ListRow key={item.id} label={item.label} onPress={() => apply(item.id)}>
-                  <T lines={1} color={(item.kind === "toggle" || item.kind === "value") && item.disabled === true ? "dim" : undefined} style={{ flexShrink: 1 }}>
-                    {item.label}
-                  </T>
-                  <View style={{ marginLeft: "auto" as never, paddingLeft: 8 }}>
+                  <FlexCell color={(item.kind === "toggle" || item.kind === "value") && item.disabled === true ? "dim" : undefined}>{item.label}</FlexCell>
+                  <View style={{ flexShrink: 0, paddingLeft: 8 }}>
                     <PanelValue item={item} />
                   </View>
                 </ListRow>
@@ -464,34 +454,97 @@ function panesOf(setting: unknown): Panes {
   };
 }
 
-/** A strip's edge: dragging it changes the strip's width; the width is kept when the drag ends. */
-function Resizer({ label, onResize }: { label: string; onResize: (delta: number) => void }) {
+/**
+ * A strip's edge: the width follows the pointer while it is dragged (`onResize(delta, false)`) and is
+ * kept when the drag ends (`onResize(delta, true)`). In a browser the edge captures the pointer, so a
+ * drag goes on wherever the pointer goes; on a phone the responder holds the touch. The edge takes
+ * 8 px, its line is 1 px.
+ */
+function Resizer({ label, onResize }: { label: string; onResize: (delta: number, done: boolean) => void }) {
   const theme = useTheme();
   const [hover, setHover] = useState(false);
-  // one responder for the strip's life: made anew by a render in the middle of a drag, it would lose
-  // the drag (the window renders on every change of the hub's state); the latest onResize is read at the end
+  const [dragging, setDragging] = useState(false);
+  const edge = useRef<ComponentRef<typeof View>>(null);
+  // the latest onResize, read at each move: the window renders on every change of the hub's state
   const resize = useRef(onResize);
   resize.current = onResize;
+
+  // a browser: pointer events on the edge, the pointer captured for the drag
+  useEffect(() => {
+    const node = edge.current as unknown;
+    if (Platform.OS !== "web" || !(node instanceof HTMLElement)) {
+      return undefined;
+    } else {
+      let drag: { pointer: number; x: number } | undefined;
+      const down = (event: PointerEvent): void => {
+        drag = { pointer: event.pointerId, x: event.clientX };
+        node.setPointerCapture(event.pointerId);
+        setDragging(true);
+        event.preventDefault();
+      };
+      const move = (event: PointerEvent): void => {
+        if (drag !== undefined && event.pointerId === drag.pointer) {
+          resize.current(event.clientX - drag.x, false);
+        } else {
+          // the pointer passing over the edge
+        }
+      };
+      const up = (event: PointerEvent): void => {
+        if (drag !== undefined && event.pointerId === drag.pointer) {
+          const delta = event.clientX - drag.x;
+          drag = undefined;
+          setDragging(false);
+          resize.current(delta, true);
+        } else {
+          // another pointer
+        }
+      };
+      node.addEventListener("pointerdown", down);
+      node.addEventListener("pointermove", move);
+      node.addEventListener("pointerup", up);
+      node.addEventListener("pointercancel", up);
+      return () => {
+        node.removeEventListener("pointerdown", down);
+        node.removeEventListener("pointermove", move);
+        node.removeEventListener("pointerup", up);
+        node.removeEventListener("pointercancel", up);
+      };
+    }
+  }, []);
+
+  // a phone: one responder for the strip's life (made anew in the middle of a drag, it would lose it)
   const responder = useMemo(
     () =>
       PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: () => true,
+        onStartShouldSetPanResponder: () => Platform.OS !== "web",
+        onMoveShouldSetPanResponder: () => Platform.OS !== "web",
         onPanResponderTerminationRequest: () => false,
-        onPanResponderRelease: (_event, gesture) => resize.current(gesture.dx),
-        onPanResponderTerminate: (_event, gesture) => resize.current(gesture.dx),
+        onPanResponderGrant: () => setDragging(true),
+        onPanResponderMove: (_event, gesture) => resize.current(gesture.dx, false),
+        onPanResponderRelease: (_event, gesture) => {
+          setDragging(false);
+          resize.current(gesture.dx, true);
+        },
+        onPanResponderTerminate: (_event, gesture) => {
+          setDragging(false);
+          resize.current(gesture.dx, true);
+        },
       }),
     [],
   );
+
   return (
     <View
+      ref={edge}
       accessibilityRole="adjustable"
       accessibilityLabel={label}
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
-      style={{ width: 4, marginHorizontal: -2, zIndex: 1, cursor: "col-resize" as never, backgroundColor: hover ? theme.colors.accent : "transparent" }}
+      style={{ width: 8, marginHorizontal: -4, zIndex: 1, alignItems: "center", cursor: "col-resize" as never, ...({ touchAction: "none" } as object) }}
       {...responder.panHandlers}
-    />
+    >
+      <View style={{ width: 1, flex: 1, backgroundColor: hover || dragging ? theme.colors.accent : "transparent" }} />
+    </View>
   );
 }
 
@@ -558,7 +611,19 @@ export function Shell(props: {
   const theme = useTheme();
   const { screen, workbench } = props;
   const overlays = screen.zones.overlays;
-  const panes = panesOf(props.panes);
+  const saved = panesOf(props.panes);
+  // the strip's width while its edge is dragged: shown at once, kept when the drag ends
+  const [dragged, setDragged] = useState<number | undefined>(undefined);
+  const panes = dragged !== undefined ? { ...saved, left: dragged } : saved;
+  const resizeStrip = (delta: number, done: boolean): void => {
+    const width = clampPane(saved.left + delta);
+    if (done) {
+      setDragged(undefined);
+      props.onPanes({ ...saved, left: width });
+    } else {
+      setDragged(width);
+    }
+  };
   const leaveStrip = useMemo(() => () => workbench.closeOverlay("tabs"), [workbench]);
   const [menu, setMenu] = useState<Menu | undefined>(undefined);
   // a link of one of harness's documents to another: shown by the workbench too
@@ -580,7 +645,7 @@ export function Shell(props: {
           <Strip screen={screen} workbench={workbench} onMenu={setMenu} />
         </StripColumn>
       ) : null}
-      {screen.strips.left && !overlays.includes("tabs") ? <Resizer label="Resize the strip" onResize={(delta) => props.onPanes({ ...panes, left: clampPane(panes.left + delta) })} /> : null}
+      {screen.strips.left && !overlays.includes("tabs") ? <Resizer label="Resize the strip" onResize={resizeStrip} /> : null}
       <View style={{ flex: 1, minWidth: 0 }}>
         {!screen.strips.left ? (
           <View style={{ flexDirection: "row", paddingHorizontal: 6, paddingVertical: 2 }}>

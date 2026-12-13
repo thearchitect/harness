@@ -9,7 +9,7 @@ import { Platform, Pressable, TextInput, View } from "react-native";
 import { Scrollable } from "./Scrollable";
 import type { NewSession, NewSessionKey } from "#client/workbench/new-session.ts";
 import { fontOf, useTheme } from "../theme/theme.tsx";
-import { Button, ListRow, T } from "./primitives.tsx";
+import { Button, EndCell, FlexCell, ListRow, T } from "./primitives.tsx";
 
 const KEYS: Record<string, NewSessionKey> = {
   ArrowUp: "up",
@@ -84,18 +84,14 @@ export function NewSessionView({ choice }: { choice: NewSession }) {
           const label = row.kind === "browse" ? "folder ⇒" : row.kind === "here" ? "· this folder" : row.label;
           return (
             <ListRow key={`${row.kind}:${row.kind === "dir" ? row.path : ""}`} label={label} selected={index === choice.selected} onPress={() => void choice.choose(index)}>
-              <T color={row.kind === "dir" ? "text" : "accent"} lines={1} style={{ flexShrink: 1 }}>
-                {label}
-              </T>
+              <FlexCell color={row.kind === "dir" ? "text" : "accent"}>{label}</FlexCell>
               {row.kind === "dir" && row.hasChildren ? (
-                <Pressable accessibilityLabel={`open ${row.label}`} onPress={() => void choice.open(index)} style={{ paddingHorizontal: 6 }}>
+                <Pressable accessibilityLabel={`open ${row.label}`} onPress={() => void choice.open(index)} style={{ paddingHorizontal: 6, flexShrink: 0 }}>
                   <T color="muted">›</T>
                 </Pressable>
               ) : null}
               {row.kind === "dir" && (row.denied || row.age !== undefined) ? (
-                <T color="dim" style={{ marginLeft: "auto" as never, paddingLeft: 8 }}>
-                  {row.denied ? "⊘ no access" : row.age}
-                </T>
+                <EndCell color="dim">{row.denied ? "⊘ no access" : row.age}</EndCell>
               ) : null}
             </ListRow>
           );

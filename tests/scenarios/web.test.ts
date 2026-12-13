@@ -179,15 +179,23 @@ export const scenario = defineScenario({
         const edge = web.page.getByRole("slider", { name: "Resize the strip" });
         const box = await edge.boundingBox();
         assert.ok(box !== null);
-        await web.page.mouse.move(box.x + 2, box.y + 200);
+        const strip = web.page.getByRole("tablist", { name: "sessions" });
+        const width = async (): Promise<number> => (await strip.boundingBox())?.width ?? 0;
+        const before = await width();
+        // the drag's pointer leaves the edge at once (far below it, then right): the width follows it
+        // while it moves, and only its end is kept
+        await web.page.mouse.move(box.x + box.width / 2, box.y + 200);
         await web.page.mouse.down();
-        await web.page.mouse.move(box.x + 82, box.y + 200, { steps: 4 });
+        await web.page.mouse.move(box.x + 40, box.y + 400, { steps: 2 });
+        await web.page.mouse.move(box.x + box.width / 2 + 120, box.y + 420, { steps: 4 });
+        await until(async () => Math.abs((await width()) - (before + 120)) <= 1, "the strip follows the pointer");
+        assert.equal(kept()["ui.panes"], undefined, "nothing kept while dragging");
         await web.page.mouse.up();
-        // 154 by default, 80 more (the drag's earlier steps may be kept first)
-        await until(() => {
-          const panes = kept()["ui.panes"] as { left?: number } | undefined;
-          return panes?.left !== undefined && panes.left >= 214 && panes.left <= 254;
-        }, "the strip's width kept");
+        await until(() => (kept()["ui.panes"] as { left?: number } | undefined)?.left === 154 + 120, "the strip's width kept");
+        // the page opened again: the width kept
+        await web.page.reload();
+        await web.waitForScreen((screen) => screen.tabs.length > 0);
+        await until(async () => Math.abs((await width()) - (before + 120)) <= 1, "the width after a reload");
       },
     },
     {
@@ -413,6 +421,36 @@ export const scenario = defineScenario({
         await web.page.getByRole("button", { name: "Submit" }).click();
         await web.page.getByText("noted from the web").waitFor({ timeout: 15_000 });
         assert.match(JSON.stringify(stand.requests().at(-1)), /User answered: SQLite — one file/);
+      },
+    },
+    {
+      name: "the strip's rows are a grid: the glyphs in one column, a label cut before its row's end, the codes clear of the scrollbar's lane",
+      async run({ stand, clients: { web } }) {
+        const long = `echo ${"a-rather-long-argument ".repeat(6).trim()}`;
+        stand.script([
+          { toolCalls: [{ name: "task_start", args: { command: { command: long, timeout_s: 30 } } }] },
+          { toolCalls: [{ name: "task_start", args: { command: { command: "exit 3", timeout_s: 30 } } }] },
+          { text: "both started" },
+        ]);
+        await web.type("start two tasks");
+        await web.submit();
+        await web.waitForScreen((screen) => screen.items.filter((item) => item.kind === "task" && item.glyph !== "●").length === 2);
+        const rows = await web.page.getByRole("list", { name: "session items" }).evaluate((list) => {
+          const scroller = list.closest("[data-scrollable]") as HTMLElement;
+          const lane = (scroller.parentElement?.querySelector("[data-scroll-lane]") as HTMLElement | null)?.getBoundingClientRect().width ?? 8;
+          const edge = scroller.getBoundingClientRect().right - lane;
+          return [...list.querySelectorAll('[role="button"]')].map((row) => {
+            const cells = [...row.children].map((cell) => cell.getBoundingClientRect());
+            return { glyph: cells[0]?.left ?? 0, glyphRight: cells[0]?.right ?? 0, label: cells[1]?.left ?? 0, end: Math.max(...cells.map((cell) => cell.right)), edge };
+          });
+        });
+        assert.ok(rows.length >= 3, JSON.stringify(rows));
+        const first = rows[0];
+        for (const row of rows) {
+          assert.equal(row.glyph, first?.glyph, `glyphs in one column: ${JSON.stringify(rows)}`);
+          assert.equal(row.label, first?.label, `labels in one column: ${JSON.stringify(rows)}`);
+          assert.ok(row.end <= row.edge + 0.5, `the row ends before the lane: ${JSON.stringify(row)}`);
+        }
       },
     },
     {
