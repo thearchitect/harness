@@ -5,6 +5,7 @@
 
 import type { ThemeColors } from "#protocol/hub.ts";
 import { AGENT_DIR_ENV, layoutOf } from "#protocol/layout.ts";
+import { DEFAULT_UI_THEME } from "#protocol/ui-theme.ts";
 
 type ThemeModule = {
   getResolvedThemeColors(name: string): Record<string, string>;
@@ -20,7 +21,7 @@ function themes(): Promise<ThemeModule> {
   return module;
 }
 
-/** The colors of `name` (dark when unknown); the user's themes are found under pi's `agent/themes`. */
+/** The colors of `name` (the clients' default when unknown); the user's themes are found under pi's `agent/themes`. */
 export async function themeColors(dataDir: string, name: string | undefined): Promise<ThemeColors> {
   // the library's theme loader takes the directory from the environment alone; a process may serve
   // several homes (tests), so it is set for this call
@@ -29,7 +30,7 @@ export async function themeColors(dataDir: string, name: string | undefined): Pr
   try {
     const theme = await themes();
     const names = theme.getAvailableThemes();
-    const chosen = name !== undefined && names.includes(name) ? name : "dark";
+    const chosen = name !== undefined && names.includes(name) ? name : DEFAULT_UI_THEME;
     const colors = theme.getResolvedThemeColors(chosen);
     const page = theme.getThemeExportColors(chosen);
     const light = theme.isLightTheme(chosen);

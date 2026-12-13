@@ -12,6 +12,7 @@ import { Workbench, type Screen } from "#client/workbench/workbench.ts";
 import { wsTransport } from "#client/ws-transport.ts";
 import type { ActionId } from "#client/input/actions.ts";
 import { modeOfText } from "#protocol/modes.ts";
+import { uiTheme } from "#protocol/ui-theme.ts";
 // platform modules (`*.web.ts` next to the native one) are imported without an extension: Metro picks the file
 import { forgetDevice, onPhone, readEndpoint, saveDevice, type Endpoint } from "./connect/endpoint";
 import { parsePairingLink } from "./connect/pairing.ts";
@@ -128,11 +129,11 @@ function useUserTheme(connected: Connected | undefined, version: number): Theme 
   const [colors, setColors] = useState<Colors>(DEFAULT_THEME.colors);
   const [name, setName] = useState(DEFAULT_THEME.name);
   const settings = connected?.client.ui.values ?? {};
-  const wanted = typeof settings["ui.theme"] === "string" ? String(settings["ui.theme"]) : undefined;
+  const wanted = uiTheme(settings);
   useEffect(() => {
     if (connected !== undefined) {
       void connected.client
-        .homeRequest("theme_get", wanted !== undefined ? { name: wanted } : {})
+        .homeRequest("theme_get", { name: wanted })
         .then((theme) => {
           setColors({ ...DEFAULT_THEME.colors, ...theme.colors } as Colors);
           setName(theme.name);

@@ -76,8 +76,8 @@ export class TuiDriver {
       remotes: options.remotes ?? [],
       connectRemote: options.connectRemote ?? (() => Promise.reject(new Error("a test window has no remote hubs"))),
       start: options.start ?? { kind: "as-left" },
-      // the dark theme: the virtual terminal reports no colors of its own
-      store: options.store ?? memoryClientStore({ settings: { "ui.theme": "dark" } }),
+      // a fresh client's settings: its default theme, dark
+      store: options.store ?? memoryClientStore(),
       extensions: [],
       holdsHome: () => false,
       ...(options.viewStore !== undefined ? { viewStore: options.viewStore } : {}),

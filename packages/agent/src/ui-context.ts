@@ -7,15 +7,19 @@
 
 import { initTheme, type ExtensionUIContext, type Theme } from "@earendil-works/pi-coding-agent";
 import type { HapEvent } from "#protocol/hap.ts";
+import { DEFAULT_UI_THEME } from "#protocol/ui-theme.ts";
 import type { InteractionHub } from "./interactions.ts";
 import type { ComponentBridge } from "./component-bridge.ts";
 
 let themeReady = false;
 
-/** pi's theme module must be initialized for extensions that read ctx.ui.theme in headless mode. */
+/**
+ * pi's theme module must be initialized for extensions that read ctx.ui.theme in headless mode: the
+ * clients' default theme (an agent has no terminal whose colors pi's system theme would read).
+ */
 export function ensureTheme(): void {
   if (!themeReady) {
-    initTheme(undefined, false);
+    initTheme(DEFAULT_UI_THEME, false);
     themeReady = true;
   } else {
     // initialized once per process

@@ -11,6 +11,7 @@ import type { CompletionSource } from "../input/completion.ts";
 import { clampLevel, familyRefs, joinThinking, splitThinking } from "#protocol/model-ref.ts";
 import type { TreeRow } from "#protocol/tree.ts";
 import { modeOfText } from "#protocol/modes.ts";
+import { uiTheme } from "#protocol/ui-theme.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import type { AgentInfo, AgentSummary, WorkspaceTab } from "#protocol/hub.ts";
 import { problemText } from "#protocol/documents/document.ts";
@@ -1306,7 +1307,7 @@ export class Workbench {
       api !== undefined && agentId !== undefined
         ? await api.call<{ steeringMode: string; followUpMode: string }>(agentId, { type: "get_state" })
         : undefined;
-    const theme = typeof this.client.ui.get("ui.theme") === "string" ? String(this.client.ui.get("ui.theme")) : "dark";
+    const theme = uiTheme(this.client.ui.values);
     const toggle = (mode: string): string => (mode === "all" ? "one-at-a-time" : "all");
     const own = this.uiSettings();
     const items: PickerItem[] = [

@@ -37,13 +37,13 @@ export type ThemeController = {
  */
 export function themeController(
   ui: TUI,
-  options: { settings: () => SettingsManager; theme: string | undefined; onError: (message: string) => void; onChanged: () => void },
+  options: { settings: () => SettingsManager; theme: string; onError: (message: string) => void; onChanged: () => void },
 ): ThemeController {
   return new InteractiveThemeController(ui, {
     getSettingsManager: options.settings,
     showError: options.onError,
     onChanged: options.onChanged,
-    ...(options.theme !== undefined ? { initialThemeSetting: options.theme } : {}),
+    initialThemeSetting: options.theme,
   });
 }
 

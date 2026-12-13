@@ -39,6 +39,7 @@ import type { InteractionRequest } from "#protocol/interactions.ts";
 import { modeOfText } from "#protocol/modes.ts";
 import { IdleWatch, IDLE_MARKS_ENV } from "./idle.ts";
 import { layoutOf } from "#protocol/layout.ts";
+import { uiTheme } from "#protocol/ui-theme.ts";
 import { modeColor } from "#extension/presentation/modes.ts";
 import { GateDialog, selectListTheme } from "#extension/presentation/tui/gate.ts";
 import { SecretDialog } from "#extension/presentation/tui/secret.ts";
@@ -237,7 +238,7 @@ export class App {
   private readonly loginCallback: LoginCallback;
   private aheadTimer: NodeJS.Timeout | undefined;
   private readonly copyText: (text: string) => Promise<void>;
-  private themeApplied: string | undefined;
+  private themeApplied: string;
   private readonly taskOutput = new Lines();
   /** What stays above the main area's scroll: a subagent's line over its transcript, a task's heading over its output. */
   private readonly mainHeading = new MainSlot();
@@ -325,8 +326,8 @@ export class App {
       const restoring = transcript && (this.pendingScroll !== undefined || (this.transcript.waiting && this.screen?.agent?.complete === false));
       return [...(restoring ? ["scroll"] : []), ...(this.loadingOlder ? ["older entries"] : [])];
     };
-    // the theme as pi applies it (before any component draws): the user's UI theme or pi's setting,
-    // the system theme from the terminal's colors (asked at start), light/dark switches followed
+    // the theme as pi applies it (before any component draws): the client's UI theme (dark unless
+    // chosen); pi's system theme, when chosen, from the terminal's colors with light/dark followed
     this.themeApplied = this.uiTheme();
     this.theme = themeController(this.tui, {
       settings: () => this.settings,
@@ -1122,7 +1123,7 @@ export class App {
       // the same settings
     }
     const name = this.uiTheme();
-    if (name !== undefined && name !== this.themeApplied) {
+    if (name !== this.themeApplied) {
       this.themeApplied = name;
       this.theme.setThemeSetting(name);
       // custom entries keep the colors they were made with: made again
@@ -1132,10 +1133,9 @@ export class App {
     }
   }
 
-  /** `ui.theme` of this client's settings; undefined: the system's (from the terminal's colors). */
-  private uiTheme(): string | undefined {
-    const name = this.client.ui.get("ui.theme");
-    return typeof name === "string" && name !== "" ? name : undefined;
+  /** The theme of this client's settings (`ui.theme`, dark without it). */
+  private uiTheme(): string {
+    return uiTheme(this.client.ui.values);
   }
 
   /** What pi's interactive mode gives its transcript components, from this client's settings. */

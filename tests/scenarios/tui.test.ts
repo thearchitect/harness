@@ -133,7 +133,11 @@ export const scenario = defineScenario({
           assert.ok(zone.kind === "picker" && item !== undefined, label);
           await zone.picker.choose(item.value);
         };
+        // a fresh client names no theme: dark, as drawn
+        assert.equal(tui.client.ui.get("ui.theme"), undefined);
         await tui.workbench.settingsPicker();
+        const fresh = tui.screen().zones.editor;
+        assert.ok(fresh.kind === "picker" && fresh.picker.items.some((item) => item.label === "theme: dark"), "theme: dark");
         await pick("theme");
         await pick("light");
         assert.equal(tui.client.ui.get("ui.theme"), "light");

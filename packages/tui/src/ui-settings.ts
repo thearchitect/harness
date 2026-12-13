@@ -3,6 +3,7 @@
 // options set from `ui.*`, its own defaults for the rest. Nothing of the agents' settings file.
 
 import { SettingsManager } from "@earendil-works/pi-coding-agent";
+import { uiTheme } from "#protocol/ui-theme.ts";
 
 /** The `ui.*` keys the TUI draws by, and where the library reads each. */
 export function librarySettings(values: Record<string, unknown>): SettingsManager {
@@ -13,7 +14,7 @@ export function librarySettings(values: Record<string, unknown>): SettingsManage
   const codeBlockIndent = string("ui.codeBlockIndent");
   const outputPad = number("ui.outputPad");
   return SettingsManager.inMemory({
-    ...(string("ui.theme") !== undefined ? { theme: string("ui.theme") } : {}),
+    theme: uiTheme(values),
     ...(outputPad === 0 || outputPad === 1 ? { outputPad } : {}),
     markdown: {
       ...(codeBlockIndent !== undefined ? { codeBlockIndent } : {}),
