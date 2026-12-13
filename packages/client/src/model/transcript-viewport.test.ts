@@ -107,3 +107,23 @@ test("the row at the top gone (another branch): the view stays on the row now wh
   assert.equal(view.top, 500);
   assert.deepEqual(view.anchor, { key: "other50", offset: 0 });
 });
+
+test("a row that grows at the end (a message being written): the place in it stays as it grows, as rows are set again, and when it becomes its item", () => {
+  const view = viewport(20);
+  // the message being written: a row by the key its item will have, drawn taller and taller
+  view.setRows([...rows(20), { key: "live-1", estimate: 0 }]);
+  view.setHeight("live-1", 80);
+  assert.equal(view.top, 230, "followed");
+  view.scrollBy(-3);
+  assert.deepEqual(view.anchor, { key: "live-1", offset: 27 });
+
+  view.setHeight("live-1", 200);
+  assert.equal(view.top, 227, "it grew below: the view stays");
+  // the rows set again meanwhile (another item's change): its height stays the one it was drawn at
+  view.setRows([...rows(20), { key: "live-1", estimate: 0 }]);
+  assert.equal(view.top, 227, "set again: no height of none in between");
+  // its end: the item, the same key, its estimate other than what was drawn
+  view.setRows([...rows(20), { key: "live-1", estimate: 5 }]);
+  assert.equal(view.top, 227, "the item it became: the same row");
+  assert.deepEqual(view.anchor, { key: "live-1", offset: 27 });
+});

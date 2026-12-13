@@ -28,6 +28,10 @@ export type WebScreen = {
   completionsAnswered: boolean;
   /** Whether the shown session's transcript has all its entries. */
   transcriptComplete: boolean;
+  /** The message the model writes now (its content as JSON); undefined when none streams. */
+  streaming: string | undefined;
+  /** Whether the shown session's agent runs. */
+  working: boolean;
 };
 
 export class WebDriver {

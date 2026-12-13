@@ -345,6 +345,9 @@ function WorkbenchApp() {
       completionsAnswered: connected?.workbench.completionsAnswered() ?? true,
       // whether the shown session's transcript has all its entries (its source read them)
       transcriptComplete: screen?.agent?.complete ?? true,
+      // the message the model writes now, its text; whether the shown session's agent runs
+      streaming: screen?.agent?.streaming !== undefined ? JSON.stringify(screen.agent.streaming.content) : undefined,
+      working: screen?.agent?.running ?? false,
     });
   }, [screen, connected]);
 

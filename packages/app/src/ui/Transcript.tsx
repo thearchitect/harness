@@ -622,19 +622,21 @@ export function Transcript({
   const settled = useMemo(() => rowsOf(agent, known.current), [agent, agent.items, agent.tools.size, agent.running]);
   // the message being written, and its calls with their arguments so far
   // the foreground subagent's while its caller waits in the call, in its lane
+  // by the keys the item and its calls get at its end: the same rows from the first token on (the place in them kept)
   const live = agent.streaming !== undefined ? { message: agent.streaming, lane: undefined } : agent.laneStreaming;
+  const liveKey = agent.streamingKey ?? "streaming";
   const rows = useMemo<Row[]>(
     () =>
       live !== undefined
         ? [
             ...settled,
-            { kind: "streaming", key: "streaming", message: live.message, ...(live.lane !== undefined ? { lane: live.lane } : {}) },
+            { kind: "streaming", key: liveKey, message: live.message, ...(live.lane !== undefined ? { lane: live.lane } : {}) },
             ...blocksOf(live.message.content)
               .filter((block) => block.type === "toolCall")
-              .map((call): Row => ({ kind: "tool", key: `streaming:${String(call.id)}`, owner: "streaming", call, result: undefined, live: agent.tools.get(String(call.id)), ...(live.lane !== undefined ? { lane: live.lane } : {}) })),
+              .map((call): Row => ({ kind: "tool", key: `${liveKey}:${String(call.id)}`, owner: liveKey, call, result: undefined, live: agent.tools.get(String(call.id)), ...(live.lane !== undefined ? { lane: live.lane } : {}) })),
           ]
         : settled,
-    [settled, agent.streaming, agent.laneStreaming],
+    [settled, agent.streaming, agent.laneStreaming, liveKey],
   );
   // the model's rows: the room above the first, then the rows, each with its estimate until measured
   const rowsSet = useRef<{ view: TranscriptViewport; rows: Row[] } | undefined>(undefined);

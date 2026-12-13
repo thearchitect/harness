@@ -86,9 +86,6 @@ export type TranscriptOptions = {
 /** The scroll view around the transcript: its height, and the place the transcript's model decided. */
 export type TranscriptScroll = { height: () => number; place: (top: number, following: boolean) => void };
 
-/** The row of the message streaming now, after the items' (its lines are the transcript's last). */
-const LIVE_ROW = "#live";
-
 /** One transcript item (or the message streaming now): its components once made, its lines once drawn. */
 type Block = {
   key: string;
@@ -432,8 +429,8 @@ export class TranscriptView implements Component {
         store.laidOut = false; // laid out again at the next draw
       }
       store.items = [...items];
-      this.syncRows(store);
       this.syncLive(store);
+      this.syncRows(store);
       this.syncTools(store);
       this.tui.requestRender();
     }
@@ -465,10 +462,13 @@ export class TranscriptView implements Component {
     }
   }
 
-  /** The viewport's rows: the blocks with their heights (drawn or estimated), then the streaming message's. */
+  /**
+   * The viewport's rows: the blocks with their heights (drawn or estimated), then the streaming
+   * message's, by the key its item will have: its height is the one it was last drawn at until it is
+   * drawn again (never none meanwhile), and the item it becomes at its end is the same row.
+   */
   private syncRows(store: BlockStore): void {
-    store.viewport.setRows([...store.blocks.map((block) => ({ key: block.key, estimate: block.height })), { key: LIVE_ROW, estimate: 0 }]);
-    store.viewport.setHeight(LIVE_ROW, store.liveShown);
+    store.viewport.setRows([...store.blocks.map((block) => ({ key: block.key, estimate: block.height })), ...(store.live !== undefined ? [{ key: store.live.key, estimate: 0 }] : [])]);
   }
 
   /** The calls of an assistant message's block, so their results find it. */
@@ -534,8 +534,9 @@ export class TranscriptView implements Component {
     if (message === undefined) {
       store.live = undefined;
     } else {
-      const kept = store.live !== undefined && store.live.lane?.session === lane?.lane.session ? store.live : undefined;
-      const live: Block = kept ?? { key: "live", item: undefined, components: undefined, lines: undefined, width: 0, height: 0, ...(lane !== undefined ? { lane: lane.lane } : {}) };
+      const key = store.model.streamingKey ?? "live";
+      const kept = store.live !== undefined && store.live.lane?.session === lane?.lane.session && store.live.key === key ? store.live : undefined;
+      const live: Block = kept ?? { key, item: undefined, components: undefined, lines: undefined, width: 0, height: 0, ...(lane !== undefined ? { lane: lane.lane } : {}) };
       const components = live.components ?? [];
       const head = components[0];
       if (head instanceof AssistantMessageComponent) {
@@ -908,7 +909,11 @@ export class TranscriptView implements Component {
       } else {
         // nothing streams
       }
-      view.setHeight(LIVE_ROW, store.liveShown);
+      if (store.live !== undefined) {
+        view.setHeight(store.live.key, store.liveShown);
+      } else {
+        // nothing streams: no row of it
+      }
       // a tool running draws itself again as it goes (its Elapsed): its block is drawn anew each frame
       for (const [callId, waiting] of store.tools) {
         if (store.model.tools.get(callId)?.done === false) {
@@ -982,8 +987,7 @@ export class TranscriptView implements Component {
 
   /** Where the shown transcript is, to be kept with its tab: the end followed, or the item at its top and how far into it. */
   get anchor(): ScrollAnchor {
-    const anchor = this.store?.viewport.anchor ?? "follow";
-    return anchor !== "follow" && anchor.key === LIVE_ROW ? "follow" : anchor;
+    return this.store?.viewport.anchor ?? "follow";
   }
 
   /** Whether the view follows the end. */

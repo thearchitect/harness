@@ -154,6 +154,21 @@ export class AgentModel {
   streaming: Message | undefined;
   /** The message the foreground subagent is writing now, in its lane (its caller waits in the call meanwhile). */
   laneStreaming: { lane: Lane; message: Message } | undefined;
+
+  /**
+   * The key of the message being written: the session's is the key its item gets at its end, so a
+   * view's row is one from its first token to the item it becomes (the place in it kept); a lane's
+   * gets its key only with its end.
+   */
+  get streamingKey(): string | undefined {
+    if (this.streaming !== undefined) {
+      return `live-${this.liveCounter + 1}`;
+    } else if (this.laneStreaming !== undefined) {
+      return `lane-streaming:${this.laneStreaming.lane.session}`;
+    } else {
+      return undefined;
+    }
+  }
   readonly tools = new Map<string, ToolRun>();
   session: SessionView | undefined;
   /** What the session loaded, as it last recorded it (its `harness-inventory` entries); undefined: none read yet. */
