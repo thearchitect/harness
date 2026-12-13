@@ -344,11 +344,18 @@ export function runBrowserHost(): void {
       report: (problem) => logger.error("document_problem", { problem }),
     });
     const decoder = new LineDecoder();
+    let stopping = false;
     const stop = (): void => {
-      void host
-        .close()
-        .catch((error: unknown) => process.stderr.write(`[browser-host] closing the browsers failed: ${String(error)}\n`))
-        .finally(() => process.exit(0));
+      if (stopping) {
+        return; // the channel's end and a SIGTERM: one stop
+      } else {
+        stopping = true;
+        // the records written as the browsers closed (their ends in the log) reach the hub before the exit
+        void host
+          .close()
+          .catch((error: unknown) => process.stderr.write(`[browser-host] closing the browsers failed: ${String(error)}\n`))
+          .finally(() => (channel.writable ? channel.end(() => process.exit(0)) : process.exit(0)));
+      }
     };
     channel.on("data", (chunk: Buffer) => {
       for (const line of decoder.push(chunk)) {

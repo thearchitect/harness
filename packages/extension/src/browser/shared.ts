@@ -10,8 +10,10 @@
  * - a tab of the operator a call names (`tab: <id>`, `active`): shown for that call alone;
  * - every other tab: never. Chrome treats it as any tab of any Chrome: Memory Saver discards it,
  *   Energy Saver throttles it, a dialog in it is the operator's and stands in no model's way.
- * A tab Memory Saver discarded is a new target (its id changes) that does not answer until it loads
- * again; so is a tab with a dialog open in it: a call on either is told so, not left waiting.
+ * A tab Memory Saver discarded is a new target (Chrome makes it, then destroys the old one) that does
+ * not answer until it loads again: it keeps its id, and a call on it loads it again in the
+ * background first. A tab with a dialog open in it does not answer either; the dialog is the
+ * operator's: a call on it is told so, not left waiting.
  *
  * Every tab has an owner: the operator (a tab they opened, and every tab the browser had when it
  * opened), or a caller (an agent: `<hub>/<agent>`); a popup is its opener's owner's. A caller works
@@ -54,6 +56,10 @@ export class SharedBrowser {
   /** The tabs' short ids (t1, t2…) by target. */
   private readonly ids = new Map<string, string>();
   private counter = 0;
+  /** The operator's tabs Memory Saver discarded (by their new targets), until they load again. */
+  private readonly discarded = new Set<string>();
+  /** The page the browser's last target event made: a discard's new target, when the next destroys its old one. */
+  private lastCreated: string | undefined;
   /** What a caller is to be told with its next result: its dialogs dismissed. */
   private readonly notes = new Map<string, string[]>();
   /** The caller of the call going on: a tab Patchright makes is its. */
@@ -71,9 +77,14 @@ export class SharedBrowser {
 
   /** Opens the browser for the operator, or brings one of its tabs to the front (a new one when it has none). */
   async front(): Promise<void> {
+    const running = this.chrome?.alive === true;
     const chrome = await this.ensure();
     const first = [...this.tabsFound.keys()].find((targetId) => this.ownerOf(targetId) === OPERATOR);
-    if (first === undefined) {
+    if (!running) {
+      // opened now: Chrome shows its own window (the tabs it restores, else its start), which comes
+      // after its start: a tab made here would be a window more
+      this.runtime.log("info", "browser_front", { browser: this.dir, opened: true });
+    } else if (first === undefined) {
       await chrome.send("Target.createTarget", { url: BLANK, newWindow: true });
     } else {
       await chrome.send("Target.activateTarget", { targetId: first });
@@ -121,7 +132,7 @@ export class SharedBrowser {
         return [...this.takeNotes(caller), { type: "text", text: await describe(page) }];
       } catch (error) {
         if (error instanceof UnresponsiveTab && named !== undefined) {
-          return [{ type: "text", text: `Tab ${tab} is loading again in the operator's view (Memory Saver had discarded it, or a dialog is open in it): tabs() lists it anew.` }];
+          return [{ type: "text", text: `Tab ${tab} is in the operator's view, not answering: a dialog is open in it (the operator's to answer), or its page is busy.` }];
         } else {
           throw error;
         }
@@ -149,7 +160,7 @@ export class SharedBrowser {
       return `${this.idOf(targetId)}  ${whose}${this.shown.has(targetId) ? ", attached" : ""}  ${tab.title} — ${tab.url}`;
     });
     const told = lines.length > 0 ? lines.join("\n") : "(no tabs)";
-    return [...this.takeNotes(caller), { type: "text", text: `${told}\n(a tab Memory Saver discards gets a new id: list them again before naming one)` }];
+    return [...this.takeNotes(caller), { type: "text", text: told }];
   }
 
   /** A caller is gone: its tabs close. */
@@ -211,14 +222,14 @@ export class SharedBrowser {
       if (only !== undefined) {
         return this.showTab(link, only, "call");
       } else if (seen.length === 0) {
-        throw new Error("the operator has no tab in sight that answers (one with a dialog open, or discarded, does not)");
+        throw new Error("the operator has no tab in sight that answers (one with a dialog open does not)");
       } else {
         throw new Error(`the operator's windows show ${seen.length} tabs (${seen.map((targetId) => this.idOf(targetId)).join(", ")}): name one by its id`);
       }
     } else {
       const targetId = this.targetOfId(tab);
       if (targetId === undefined) {
-        throw new Error(`no tab ${tab}: tabs() lists them (a tab Memory Saver discarded has a new id)`);
+        throw new Error(`no tab ${tab}: tabs() lists them`);
       } else {
         const owner = this.ownerOf(targetId);
         return this.showTab(link, targetId, owner === OPERATOR ? "call" : this.shown.get(targetId) ?? "popup");
@@ -226,10 +237,22 @@ export class SharedBrowser {
     }
   }
 
-  /** A tab shown to Patchright, its page; one that does not answer is told so. */
+  /**
+   * A tab shown to Patchright, its page; an operator's tab that does not answer is told so. A
+   * caller's own tab and its popups are never discarded (attached) and their dialogs are dismissed:
+   * they are waited for as long as the call lasts, however slow the machine. A tab Memory Saver
+   * discarded is loaded again first, in the background.
+   */
   private async showTab(link: PatchrightLink, targetId: string, why: Shown): Promise<Page> {
+    if (this.discarded.has(targetId)) {
+      this.discarded.delete(targetId);
+      await this.wake(targetId);
+      this.runtime.log("info", "tab_woken", { browser: this.dir, tab: this.idOf(targetId) });
+    } else {
+      // loaded (or never seen discarded)
+    }
     try {
-      const page = await link.show(targetId, SHOW_LIMIT_MS);
+      const page = await link.show(targetId, why === "call" ? SHOW_LIMIT_MS : undefined);
       if (!this.shown.has(targetId)) {
         this.shown.set(targetId, why);
         this.runtime.log("info", "tab_attached", { browser: this.dir, tab: this.idOf(targetId), why });
@@ -240,10 +263,21 @@ export class SharedBrowser {
     } catch (error) {
       if (error instanceof UnresponsiveTab) {
         this.runtime.log("warn", "tab_unresponsive", { browser: this.dir, tab: this.idOf(targetId) });
-        throw new Error(`tab ${this.idOf(targetId)} does not answer: Memory Saver discarded it, or a dialog is open in it. The operator brings it back with a click or answers the dialog; show({ tab: "${this.idOf(targetId)}" }) brings it to the front.`);
+        throw new Error(`tab ${this.idOf(targetId)} does not answer: a dialog is open in it (the operator's to answer), or its page is busy. show({ tab: "${this.idOf(targetId)}" }) brings it to the operator's front.`);
       } else {
         throw error;
       }
+    }
+  }
+
+  /** A discarded tab loaded again in the background: its page, its place, the operator's tab in sight kept. */
+  private async wake(targetId: string): Promise<void> {
+    const chrome = await this.ensure();
+    const { sessionId } = (await chrome.send("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
+    try {
+      await chrome.send("Page.reload", {}, sessionId);
+    } finally {
+      await chrome.send("Target.detachFromTarget", { sessionId }).catch(() => undefined);
     }
   }
 
@@ -306,9 +340,31 @@ export class SharedBrowser {
   private found(event: Message): void {
     const info = (event.params?.targetInfo ?? {}) as { targetId?: string; type?: string; url?: string; title?: string; openerId?: string };
     const targetId = info.targetId ?? (event.params?.targetId as string | undefined);
+    // Memory Saver's discard: the tab's new target made, then its old one destroyed, one right after
+    // the other, the same page; the tab keeps its id, marked discarded until it loads again
+    const created = this.lastCreated;
+    this.lastCreated = undefined;
     if (targetId === undefined) {
       return; // not of a target
     } else if (event.method === "Target.targetDestroyed") {
+      const was = this.tabsFound.get(targetId);
+      const now = created !== undefined ? this.tabsFound.get(created) : undefined;
+      const id = this.ids.get(targetId);
+      if (created !== undefined && was !== undefined && now !== undefined && now.url === was.url && now.title === was.title && this.ownerOf(targetId) === OPERATOR && !this.shown.has(targetId)) {
+        this.discarded.add(created);
+        if (id !== undefined) {
+          this.ids.delete(targetId);
+          this.ids.set(created, id);
+        } else {
+          // never named: its id comes when it is
+        }
+        this.runtime.log("info", "tab_discarded", { browser: this.dir, tab: this.idOf(created) });
+      } else if (was !== undefined) {
+        this.runtime.log("info", "tab_gone", { browser: this.dir, tab: this.idOf(targetId) });
+      } else {
+        // not a tab (a worker, an extension's page)
+      }
+      this.discarded.delete(targetId);
       this.tabsFound.delete(targetId);
       this.owners.delete(targetId);
       this.shown.delete(targetId);
@@ -321,6 +377,15 @@ export class SharedBrowser {
       }
     } else if ((event.method === "Target.targetCreated" || event.method === "Target.targetInfoChanged") && info.type === "page" && !(info.url ?? "").startsWith("devtools://")) {
       const fresh = !this.tabsFound.has(targetId);
+      const known = this.tabsFound.get(targetId);
+      if (event.method === "Target.targetCreated") {
+        this.lastCreated = targetId;
+        this.runtime.log("info", "tab_found", { browser: this.dir, tab: this.idOf(targetId), ...(info.openerId !== undefined ? { opener: this.idOf(info.openerId) } : {}) });
+      } else if (known !== undefined && (known.url !== (info.url ?? "") || known.title !== (info.title ?? ""))) {
+        this.discarded.delete(targetId); // loading again (the operator's look at it, or woken): no longer discarded
+      } else {
+        // the same page
+      }
       this.tabsFound.set(targetId, { url: info.url ?? "", title: info.title ?? "", ...(info.openerId !== undefined ? { openerId: info.openerId } : {}) });
       const opener = info.openerId !== undefined ? this.owners.get(info.openerId) : undefined;
       if (fresh && opener !== undefined && !this.owners.has(targetId)) {
@@ -418,6 +483,7 @@ export class SharedBrowser {
         this.own.clear();
         this.shown.clear();
         this.ids.clear();
+        this.discarded.clear();
         this.changed();
       } else {
         // replaced already

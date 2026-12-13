@@ -122,7 +122,7 @@ function serve(hub: () => Promise<HubConnection>, caller: string): void {
 
     server.registerTool(
       "tabs",
-      { description: `The tabs of a browser of this machine, from its own list (attached to none): id, whose (operator, yours, another session's), whether you are attached to it, title and address; a tab Memory Saver discards gets a new id. ${RULES}`, inputSchema: z.object({ browser: BROWSER }) },
+      { description: `The tabs of a browser of this machine, from its own list (attached to none): id, whose (operator, yours, another session's), whether you are attached to it, title and address; a tab Memory Saver discarded keeps its id and loads again when a call names it. ${RULES}`, inputSchema: z.object({ browser: BROWSER }) },
       async ({ browser }) => call({ op: "tabs", ...(browser !== undefined ? { browser } : {}) }),
     );
 

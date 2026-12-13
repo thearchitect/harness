@@ -30,8 +30,11 @@ export class PatchrightLink {
   readonly context: BrowserContext;
   private readonly browser: Browser;
   private readonly relay: Relay;
-  /** Each page's target, as it is learned. */
+  /** Each page's target, as it is learned (a page whose asking never answers stays out: it holds up no other). */
   private readonly targets = new Map<Page, Promise<string | undefined>>();
+  private readonly known = new Map<Page, string>();
+  /** Told whenever a page's target is learned. */
+  private readonly learned = new Set<() => void>();
 
   private constructor(browser: Browser, context: BrowserContext, relay: Relay, hooks: LinkHooks) {
     this.browser = browser;
@@ -41,8 +44,21 @@ export class PatchrightLink {
     const watch = (page: Page): void => {
       const target = targetOf(context, page).catch(() => undefined);
       this.targets.set(page, target);
+      void target.then((targetId) => {
+        if (targetId !== undefined && !page.isClosed()) {
+          this.known.set(page, targetId);
+          for (const listener of [...this.learned]) {
+            listener();
+          }
+        } else {
+          // closed meanwhile, or no answer: not a page to find
+        }
+      });
       page.on("dialog", (dialog) => void target.then((targetId) => hooks.dialog(dialog, targetId)));
-      page.on("close", () => this.targets.delete(page));
+      page.on("close", () => {
+        this.targets.delete(page);
+        this.known.delete(page);
+      });
     };
     context.pages().forEach(watch);
     context.on("page", watch);
@@ -71,10 +87,13 @@ export class PatchrightLink {
     return this.browser.isConnected();
   }
 
-  /** The page of a target Patchright has; undefined when it has none. */
+  /**
+   * The page of a target Patchright has, its target learned; undefined when it has none. Only what
+   * is known is looked at: a page that does not answer (a dialog open, discarded) holds up no other.
+   */
   async pageOf(targetId: string): Promise<Page | undefined> {
-    for (const [page, target] of this.targets) {
-      if ((await target) === targetId && !page.isClosed()) {
+    for (const [page, target] of this.known) {
+      if (target === targetId && !page.isClosed()) {
         return page;
       } else {
         // another page
@@ -85,26 +104,27 @@ export class PatchrightLink {
 
   /**
    * Shows a tab to Patchright and gives its page; one that does not become a page within `limitMs`
-   * (discarded by Memory Saver, a dialog open in it) is taken back: UnresponsiveTab.
+   * (discarded by Memory Saver, a dialog open in it) is taken back: UnresponsiveTab. Without a
+   * limit it is waited for as long as the call lasts (a tab that can be neither: the caller's own).
    */
-  async show(targetId: string, limitMs: number): Promise<Page> {
+  async show(targetId: string, limitMs: number | undefined): Promise<Page> {
     const shown = await this.pageOf(targetId);
     if (shown !== undefined) {
       return shown;
     } else {
-      const waiting = { stopped: false };
-      const appeared = this.waitPage(targetId, waiting);
+      const appeared = this.waitPage(targetId);
       await this.relay.show(targetId);
       let timer: NodeJS.Timeout | undefined;
-      const late = new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), limitMs)));
-      const page = await Promise.race([appeared, late]);
+      if (limitMs !== undefined) {
+        timer = setTimeout(appeared.stop, limitMs);
+      } else {
+        // as long as the call lasts
+      }
+      const page = await appeared.page;
       clearTimeout(timer);
       if (page !== undefined) {
         return page;
       } else {
-        // its wait ends at the next page (or with the link)
-        waiting.stopped = true;
-        appeared.catch(() => undefined);
         await this.relay.hide(targetId);
         throw new UnresponsiveTab(targetId);
       }
@@ -122,19 +142,28 @@ export class PatchrightLink {
     return this.relay.close();
   }
 
-  /** The page a target becomes, when Patchright gets it. */
-  private async waitPage(targetId: string, waiting: { stopped: boolean }): Promise<Page | undefined> {
-    while (!waiting.stopped) {
-      // waited for before looking: a page that comes meanwhile is not missed
-      const next = this.context.waitForEvent("page", { timeout: 0 });
-      const page = await this.pageOf(targetId);
-      if (page !== undefined) {
-        next.catch(() => undefined);
-        return page;
-      } else {
-        await next;
-      }
-    }
-    return undefined;
+  /** The page a target becomes, once its target is learned; undefined once `stop` is called. */
+  private waitPage(targetId: string): { page: Promise<Page | undefined>; stop: () => void } {
+    let stop: () => void = () => undefined;
+    const page = new Promise<Page | undefined>((resolve) => {
+      const look = (): void => {
+        void this.pageOf(targetId).then((found) => {
+          if (found !== undefined) {
+            this.learned.delete(look);
+            resolve(found);
+          } else {
+            // not yet: the next page learned looks again
+          }
+        });
+      };
+      stop = () => {
+        this.learned.delete(look);
+        resolve(undefined);
+      };
+      // listening before looking: a target learned meanwhile is not missed
+      this.learned.add(look);
+      look();
+    });
+    return { page, stop };
   }
 }

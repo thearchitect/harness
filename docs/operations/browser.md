@@ -75,9 +75,10 @@ A model is attached only to the tabs it works in:
   throttles it, a dialog in it (alert, confirm) is yours and stands in no model's way.
 
 The model sees your tabs in a list (their titles and addresses, from the browser's own list) and
-never navigates or closes your tabs unasked. A tab Memory Saver discarded, or one with a dialog open,
-does not answer until it loads again or the dialog is answered: the model is told so and asks you
-(a click brings it back). Models do not make browsers: they ask you.
+never navigates or closes your tabs unasked. A tab Memory Saver discarded keeps its place and its
+id: a model's call on it loads it again in the background, the tab in your sight stays. A tab with a
+dialog open (alert, confirm) does not answer until you answer it: the model is told so and asks you.
+Models do not make browsers: they ask you.
 
 ## A session on another machine
 

@@ -31,10 +31,10 @@ to need one (a login, a CAPTCHA, a site that cannot be read otherwise), say so a
 - The operator's tabs are theirs: read or act in one only when the operator points at it —
   `tab: "<id>"`, or `tab: "active"` for the one in their sight — and never navigate or close it
   unasked. You are attached to it for that call alone.
-- Memory Saver discards tabs nobody works in; a discarded tab gets a new id (list the tabs again
-  before naming one) and does not answer until it loads again — nor does a tab with a dialog open in
-  it. A call on such a tab says so: the operator brings it back with a click or answers the dialog;
-  `show({ tab })` brings it to their front.
+- Memory Saver discards tabs nobody works in; a discarded tab keeps its id, and a call on it loads
+  it again in the background (the operator's tab in sight stays). A tab with a dialog open in it
+  does not answer: a call on it says so — the dialog is the operator's to answer; `show({ tab })`
+  brings the tab to their front.
 
 ## Working on a page
 
