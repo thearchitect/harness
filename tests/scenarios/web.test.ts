@@ -188,14 +188,15 @@ export const scenario = defineScenario({
         const field = web.page.getByRole("textbox", { name: "Message" });
         await field.fill("/settings");
         await web.submit();
-        await web.page.getByRole("button", { name: /^chat font: jetbrains-mono 13/ }).click();
-        await web.page.getByRole("button", { name: "terminus", exact: true }).click();
+        // unless chosen: Terminus 22 (a wide window)
+        await web.page.getByRole("button", { name: /^chat font: terminus 22/ }).click();
+        await web.page.getByRole("button", { name: "iosevka-term", exact: true }).click();
         await web.page.getByRole("button", { name: "16px", exact: true }).click();
         await web.waitForScreen((screen) => screen.editor === "editor");
-        assert.deepEqual(kept()["ui.font.chat"], { family: "terminus", size: 16 });
+        assert.deepEqual(kept()["ui.font.chat"], { family: "iosevka-term", size: 16 });
         // the transcript's text takes the new font at once
         const family = await web.page.getByText("the web answer is seven").evaluate((element) => getComputedStyle(element).fontFamily);
-        assert.match(family, /Terminus/);
+        assert.match(family, /^"?Iosevka Term/);
 
         const edge = web.page.getByRole("slider", { name: "Resize the strip" });
         const box = await edge.boundingBox();
@@ -212,7 +213,8 @@ export const scenario = defineScenario({
         await until(async () => Math.abs((await width()) - (before + 120)) <= 1, "the strip follows the pointer");
         assert.equal(kept()["ui.panes"], undefined, "nothing kept while dragging");
         await web.page.mouse.up();
-        await until(() => (kept()["ui.panes"] as { left?: number } | undefined)?.left === 154 + 120, "the strip's width kept");
+        // its width unless dragged: 20 columns of the interface's font (Terminus 22: 264 px)
+        await until(() => (kept()["ui.panes"] as { left?: number } | undefined)?.left === 264 + 120, "the strip's width kept");
         // the page opened again: the width kept
         await web.page.reload();
         await web.waitForScreen((screen) => screen.tabs.length > 0);

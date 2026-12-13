@@ -46,7 +46,7 @@ import { keymapOf } from "#client/input/policy.ts";
 import { isLogLevel, LOG_RETENTION_DAYS } from "#protocol/log.ts";
 import { appSettings } from "./settings.ts";
 import { loadFonts } from "./theme/fonts";
-import { charWidth, DEFAULT_THEME, ThemeContext, zoneOf, type Colors, type Theme } from "./theme/theme.tsx";
+import { charWidth, DEFAULT_THEME, defaultFont, ThemeContext, zoneOf, type Colors, type Theme } from "./theme/theme.tsx";
 import { chatFieldPaste, chatFieldSubmit } from "./ui/ChatField.tsx";
 import { ShowImage } from "./ui/DisplayView.tsx";
 import { Gallery } from "./ui/Gallery.tsx";
@@ -134,6 +134,8 @@ function useUserTheme(connected: Connected | undefined, version: number): Theme 
   const [appearance, setAppearance] = useState(DEFAULT_THEME.appearance);
   const settings = connected?.client.ui.values ?? {};
   const wanted = uiTheme(settings);
+  // the zones' font unless chosen: by the window's width (a narrow one keeps room for the strip)
+  const fallback = defaultFont(useWindowDimensions().width);
   useEffect(() => {
     if (connected !== undefined) {
       void connected.client
@@ -150,8 +152,8 @@ function useUserTheme(connected: Connected | undefined, version: number): Theme 
     }
   }, [connected, wanted]);
   return useMemo(
-    () => ({ name, appearance, colors, chrome: zoneOf(settings["ui.font.chrome"], DEFAULT_THEME.chrome), chat: zoneOf(settings["ui.font.chat"], DEFAULT_THEME.chat) }),
-    [name, appearance, colors, settings["ui.font.chrome"], settings["ui.font.chat"], version],
+    () => ({ name, appearance, colors, chrome: zoneOf(settings["ui.font.chrome"], fallback), chat: zoneOf(settings["ui.font.chat"], fallback) }),
+    [name, appearance, colors, settings["ui.font.chrome"], settings["ui.font.chat"], version, fallback],
   );
 }
 

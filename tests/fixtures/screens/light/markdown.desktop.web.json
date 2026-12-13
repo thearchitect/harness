@@ -12,10 +12,7 @@
   "  - button \"@review, its result in PLAN\": \"@review\"",
   "  - button \"@builder, its result in PLAN\": \"@builder\"",
   "- slider \"Resize the strip\"",
-  "- text: \"harness-event id: e2 at: 2000-01-01T00:00:00.000Z source: task text: \\\"t2 @review: done\\\" task: id: t2 kind: subagent name: review title: review the change state: done result: done started: 2000-01-01T00:00:00.000Z seconds: 0 resultMode: plan facts: session: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx mode: plan costUsd: 0 files: [] model: scenario/scripted report: the change looks right reviewed planning finished scenario/scripted • off / 0.0s / $0.000 run the build\"",
-  "- button \"task_start printf 'compiled 3 files\\\\nall checks pass\\\\n' && \\\\\": task_start printf 'compiled 3 files\\nall checks pass\\n' && \\ · build · ≤ 00s",
-  "- button \"the task's YAML\": ▸ t3 · running · 0s",
-  "- text: \"Took 0.0s started the build planning finished scenario/scripted • off / 0.0s / $0.000 harness-event id: e3 at: 2000-01-01T00:00:00.000Z source: task text: | t3 build: done (exit 0) · 0.0 s stdout 0 lines, 62 B · stderr 0 lines · combined 0 lines, 62 B logs: ~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx/{stdout,stderr,combined}.log compiled 3 files all checks pass a second line of the command task: id: t3 kind: command name: build title: printf 'compiled 3 files\\\\nall checks pass\\\\n' && \\\\ state: done result: done (exit 0) started: 2000-01-01T00:00:00.000Z seconds: 0 resultMode: plan facts: command: |- printf 'compiled 3 files\\\\nall checks pass\\\\n' && \\\\ echo 'a second line of the command' cwd: ~~~~~~~~~~~~~~~~~~~~~~~~/project log: ~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx/combined.log outputBytes: 62 outputLines: 3 stdoutLog: ~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx/stdout.log stdoutBytes: 62 stdoutLines: 3 stderrLog: ~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx/stderr.log stderrBytes: 0 stderrLines: 0 timeoutS: 60 exitCode: 0 the build passed planning finished scenario/scripted • off / 0.0s / $0.000 show the results Results - unit tests - 212 passed - one flaky fixed - [x] lint\"",
+  "- text: \"harness-event id: e3 at: 2000-01-01T00:00:00.000Z source: task text: | t3 build: done (exit 0) · 0.0 s stdout 0 lines, 62 B · stderr 0 lines · combined 0 lines, 62 B logs: ~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx/{stdout,stderr,combined}.log compiled 3 files all checks pass a second line of the command task: id: t3 kind: command name: build title: printf 'compiled 3 files\\\\nall checks pass\\\\n' && \\\\ state: done result: done (exit 0) started: 2000-01-01T00:00:00.000Z seconds: 0 resultMode: plan facts: command: |- printf 'compiled 3 files\\\\nall checks pass\\\\n' && \\\\ echo 'a second line of the command' cwd: ~~~~~~~~~~~~~~~~~~~~~~~~/project log: ~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx/combined.log outputBytes: 62 outputLines: 3 stdoutLog: ~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx/stdout.log stdoutBytes: 62 stdoutLines: 3 stderrLog: ~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx/stderr.log stderrBytes: 0 stderrLines: 0 timeoutS: 60 exitCode: 0 the build passed planning finished scenario/scripted • off / 0.0s / $0.000 show the results Results - unit tests - 212 passed - one flaky fixed - [x] lint\"",
   "- table \"table\":",
   "  - row \"check files result\"",
   "  - row \"unit 212 ok\"",
@@ -36,17 +33,6 @@
   "0 │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "@review │ rgb(255, 139, 61) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "@builder │ rgb(255, 139, 61) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "harness-event │ rgb(116, 89, 180) │ rgb(230, 228, 238) │ 700 │ normal │ none │ 1",
-  "id: e2 at: 2000-01-01T00:00:00.000Z source: task text: \"t2 @ │ rgb(103, 113, 118) │ rgb(230, 228, 238) │ 400 │ normal │ none │ 1",
-  "reviewed │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "planning finished scenario/scripted • off / 0.0s / $0.000 │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "run the build │ rgb(59, 63, 65) │ rgb(223, 231, 236) │ 400 │ normal │ none │ 1",
-  "task_start │ rgb(59, 63, 65) │ rgb(222, 233, 225) │ 700 │ normal │ none │ 1",
-  "printf 'compiled 3 files\\nall checks pass\\n' && \\ · build ·  │ rgb(59, 63, 65) │ rgb(222, 233, 225) │ 400 │ normal │ none │ 1",
-  "▸ t3 · running · 0s │ rgb(103, 113, 118) │ rgb(222, 233, 225) │ 400 │ normal │ none │ 1",
-  "Took 0.0s │ rgb(103, 113, 118) │ rgb(222, 233, 225) │ 400 │ normal │ none │ 1",
-  "started the build │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "planning finished scenario/scripted • off / 0.0s / $0.000 │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "harness-event │ rgb(116, 89, 180) │ rgb(230, 228, 238) │ 700 │ normal │ none │ 1",
   "id: e3 at: 2000-01-01T00:00:00.000Z source: task text: | t3  │ rgb(103, 113, 118) │ rgb(230, 228, 238) │ 400 │ normal │ none │ 1",
   "the build passed │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
@@ -82,9 +68,9 @@
   "mc: 00.0K (00%) · idle │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1"
  ],
  "regions": [
-  "strip │ 0,0 154×800",
-  "hubs │ 0,0 153×52",
-  "Resize the strip │ 150,0 8×800",
-  "transcript │ 154,0 1126×700"
+  "strip │ 0,0 264×800",
+  "hubs │ 0,0 263×68",
+  "Resize the strip │ 260,0 8×800",
+  "transcript │ 264,0 1016×640"
  ]
 }

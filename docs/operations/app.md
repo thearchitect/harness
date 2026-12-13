@@ -182,8 +182,8 @@ device has it.
 
 `/settings` in the app has the theme (shared with the TUI), the fonts of its two zones —
 `ui.font.chat` (transcript and editor) and `ui.font.chrome` (strips, lists, footer, dialogs), each
-JetBrains Mono, Iosevka Term, Terminus or the system's monospace font with a size — and the
-notifications. They live in your settings on the hub you came in through
+JetBrains Mono, Iosevka Term, Terminus or the system's monospace font with a size; unset, Terminus
+22, or 16 on a window too narrow for the strip at 22 — and the notifications. They live in your settings on the hub you came in through
 ([settings.md](settings.md)), so every app of yours looks the same.
 
 ## On a phone

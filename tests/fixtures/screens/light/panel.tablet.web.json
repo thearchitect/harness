@@ -226,10 +226,10 @@
   "esc close │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1"
  ],
  "regions": [
-  "strip │ 0,0 154×1180",
-  "hubs │ 0,0 153×52",
-  "Resize the strip │ 150,0 8×1180",
-  "transcript │ 154,0 666×1080",
+  "strip │ 0,0 192×1180",
+  "hubs │ 0,0 191×52",
+  "Resize the strip │ 188,0 8×1180",
+  "transcript │ 192,0 628×1052",
   "harness panel │ 580,0 240×1180"
  ]
 }

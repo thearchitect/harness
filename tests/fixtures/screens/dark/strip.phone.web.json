@@ -190,9 +190,9 @@
   "mc: 00.0K (00%) · idle │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1"
  ],
  "regions": [
-  "strip │ 0,0 154×844",
-  "hubs │ 0,0 153×52",
-  "strip in focus │ 146,0 8×844",
-  "transcript │ 0,28 390×716"
+  "strip │ 0,0 192×844",
+  "hubs │ 0,0 191×52",
+  "strip in focus │ 184,0 8×844",
+  "transcript │ 0,32 390×684"
  ]
 }

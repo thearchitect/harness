@@ -78,8 +78,8 @@ A client's own (its store); one set of keys for every client, each drawing those
 | Key | Meaning |
 |---|---|
 | `ui.theme` | The theme (a built-in name or a file in `~/.harness/agent/themes/`); without it `dark`. `system` follows the terminal's colors. |
-| `ui.font.chat`, `ui.font.chrome` | The app's fonts of its two zones: `{ family, size }`, family `jetbrains-mono`, `iosevka-term`, `terminus` or `system` ([app.md](app.md)). |
-| `ui.panes` | The app's strip width: `{ left }` in pixels. |
+| `ui.font.chat`, `ui.font.chrome` | The app's fonts of its two zones: `{ family, size }`, family `jetbrains-mono`, `iosevka-term`, `terminus` or `system`; unset, Terminus 22, 16 on a window too narrow for the strip at 22 ([app.md](app.md)). |
+| `ui.panes` | The app's strip width: `{ left }` in pixels; unset, 20 columns of the interface's font (bounds 12 to 46). |
 | `ui.notifications` | The app's notifications when a session waits (default off). |
 | `ui.codeBlockIndent` | The indent of code blocks in the transcript (the library's default). |
 | `ui.outputPad` | 0 or 1: the padding of tool output (default 1). |

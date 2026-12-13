@@ -189,10 +189,10 @@
   "$ │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1"
  ],
  "regions": [
-  "strip │ 0,0 154×800",
-  "hubs │ 0,0 153×52",
-  "Resize the strip │ 150,0 8×800",
-  "transcript │ 154,0 1126×700",
-  "terminal │ 233,36 968×710"
+  "strip │ 0,0 264×800",
+  "hubs │ 0,0 263×68",
+  "Resize the strip │ 260,0 8×800",
+  "transcript │ 264,0 1016×640",
+  "terminal │ 335,60 874×650"
  ]
 }

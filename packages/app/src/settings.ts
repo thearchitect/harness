@@ -4,18 +4,21 @@
 
 import type { ClientModel } from "#client/model/client-model.ts";
 import type { UiSetting, Workbench } from "#client/workbench/workbench.ts";
-import { FONT_FAMILIES, TERMINUS_SIZES, zoneOf, DEFAULT_THEME, type FontFamily } from "./theme/theme.tsx";
+import { Dimensions } from "react-native";
+import { defaultFont, FONT_FAMILIES, TERMINUS_SIZES, zoneOf, type FontFamily } from "./theme/theme.tsx";
 
 const SIZES = [11, 12, 13, 14, 15, 16, 18, 20];
 
 const ZONES = [
-  { key: "ui.font.chat", label: "chat font", description: "transcript and editor", fallback: DEFAULT_THEME.chat },
-  { key: "ui.font.chrome", label: "interface font", description: "strips, lists, footer, dialogs", fallback: DEFAULT_THEME.chrome },
+  { key: "ui.font.chat", label: "chat font", description: "transcript and editor" },
+  { key: "ui.font.chrome", label: "interface font", description: "strips, lists, footer, dialogs" },
 ] as const;
 
 export function appSettings(client: ClientModel, workbench: Workbench, notifications: { supported: boolean; request(): Promise<boolean> }): UiSetting[] {
+  // a zone's font unless chosen: the window's default (by its width now)
+  const fallback = defaultFont(Dimensions.get("window").width);
   const fonts: UiSetting[] = ZONES.map((zone) => {
-    const current = zoneOf(client.ui.get(zone.key), zone.fallback);
+    const current = zoneOf(client.ui.get(zone.key), fallback);
     return {
       value: zone.key,
       label: `${zone.label}: ${current.family} ${current.size}`,

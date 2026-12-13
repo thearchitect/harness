@@ -4,6 +4,7 @@
 
 import { createContext, useContext } from "react";
 import { Platform } from "react-native";
+import { LEFT_STRIP_MIN } from "#client/workbench/workbench.ts";
 import { FALLBACK_COLORS } from "./fallback.generated.ts";
 
 export type Token = keyof typeof FALLBACK_COLORS;
@@ -31,12 +32,18 @@ export const FONT_FAMILIES: Record<FontFamily, string> = {
 /** Terminus is sharp only at its bitmap sizes. */
 export const TERMINUS_SIZES = [12, 14, 16, 18, 20, 22, 24, 28, 32];
 
+/** A zone's font unless the user chose one: Terminus, large. */
+export const DEFAULT_FONT: FontZone = { family: "terminus", size: 22 };
+
+/** The default on a narrow window: where the large one would leave the strip no room. */
+export const NARROW_FONT: FontZone = { family: "terminus", size: 16 };
+
 export const DEFAULT_THEME: Theme = {
   name: "dark",
   appearance: "dark",
   colors: FALLBACK_COLORS,
-  chrome: { family: "jetbrains-mono", size: 13 },
-  chat: { family: "jetbrains-mono", size: 13 },
+  chrome: DEFAULT_FONT,
+  chat: DEFAULT_FONT,
 };
 
 /** The line height of a zone: dense, as in the terminal. */
@@ -61,6 +68,14 @@ function withFallback(family: FontFamily): string {
 /** The width of a character of a zone's font (the app turns the workbench's columns into pixels with it). */
 export function charWidth(zone: FontZone): number {
   return zone.size * 0.6;
+}
+
+/**
+ * The default font of a zone for a window `width` pixels wide: the large one, or the narrow one where
+ * the large one's columns would be fewer than the strip needs to show (the workbench's LEFT_STRIP_MIN).
+ */
+export function defaultFont(width: number): FontZone {
+  return width / charWidth(DEFAULT_FONT) < LEFT_STRIP_MIN ? NARROW_FONT : DEFAULT_FONT;
 }
 
 function isFamily(value: unknown): value is FontFamily {

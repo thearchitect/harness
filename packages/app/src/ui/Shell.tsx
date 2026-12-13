@@ -9,7 +9,7 @@ import { PanResponder, Platform, Pressable, TextInput, View } from "react-native
 import type { AgentModel } from "#client/model/agent-model.ts";
 import { subagentHeading, type Item, type HubRow, type PanelId, type PanelItem, type Screen, type StatusLine, type Tab, type Workbench } from "#client/workbench/workbench.ts";
 import { MODE_COLOR_HEX } from "#protocol/modes.ts";
-import { fontOf, lineHeight, useTheme, type Token } from "../theme/theme.tsx";
+import { charWidth, fontOf, lineHeight, useTheme, type FontZone, type Token } from "../theme/theme.tsx";
 import { EditorZoneView } from "./EditorZone.tsx";
 import { NewSessionView } from "./NewSession.tsx";
 import { ComponentView } from "./ComponentView.tsx";
@@ -441,16 +441,17 @@ function Main({ screen, workbench, onLoadOlder, device }: { screen: Screen; work
 /** `ui.panes`: the strip's width in pixels. */
 export type Panes = { left: number };
 
-const DEFAULT_PANES: Panes = { left: 154 };
+/** The strip's width unless dragged, and its bounds: in columns of the interface's font, whatever its size. */
+const STRIP_COLUMNS = { initial: 20, min: 12, max: 46 };
 
-function clampPane(width: number): number {
-  return Math.max(100, Math.min(364, Math.round(width)));
+function clampPane(width: number, chrome: FontZone): number {
+  return Math.max(STRIP_COLUMNS.min * charWidth(chrome), Math.min(STRIP_COLUMNS.max * charWidth(chrome), Math.round(width)));
 }
 
-function panesOf(setting: unknown): Panes {
+function panesOf(setting: unknown, chrome: FontZone): Panes {
   const value = (typeof setting === "object" && setting !== null ? setting : {}) as Partial<Panes>;
   return {
-    left: typeof value.left === "number" ? clampPane(value.left) : DEFAULT_PANES.left,
+    left: typeof value.left === "number" ? clampPane(value.left, chrome) : Math.round(STRIP_COLUMNS.initial * charWidth(chrome)),
   };
 }
 
@@ -611,12 +612,12 @@ export function Shell(props: {
   const theme = useTheme();
   const { screen, workbench } = props;
   const overlays = screen.zones.overlays;
-  const saved = panesOf(props.panes);
+  const saved = panesOf(props.panes, theme.chrome);
   // the strip's width while its edge is dragged: shown at once, kept when the drag ends
   const [dragged, setDragged] = useState<number | undefined>(undefined);
   const panes = dragged !== undefined ? { ...saved, left: dragged } : saved;
   const resizeStrip = (delta: number, done: boolean): void => {
-    const width = clampPane(saved.left + delta);
+    const width = clampPane(saved.left + delta, theme.chrome);
     if (done) {
       setDragged(undefined);
       props.onPanes({ ...saved, left: width });
