@@ -454,6 +454,55 @@ export const scenario = defineScenario({
       },
     },
     {
+      name: "an answer's Markdown as marked reads it: a table is a grid aligned by its columns; nested lists, struck text",
+      async run({ stand, clients: { web } }) {
+        stand.script([{ text: ["- outer", "  - inner ~~gone~~", "", "| name | count |", "|:-----|------:|", "| a | 1 |", "| a longer name | 12345 |", "", "after the table"].join("\n") }]);
+        await web.type("a table please");
+        await web.submit();
+        await web.waitForText((text) => text.includes("after the table"));
+        const table = web.page.getByRole("table", { name: "table" }).last();
+        const cells = await table.evaluate((node) =>
+          [...node.querySelectorAll('[role="row"]')].map((row) =>
+            [...row.children].map((cell) => {
+              const box = cell.getBoundingClientRect();
+              return { text: (cell as HTMLElement).innerText, left: box.left, width: box.width, align: getComputedStyle(cell).textAlign };
+            }),
+          ),
+        );
+        assert.deepEqual(
+          cells.map((row) => row.map((cell) => cell.text)),
+          [
+            ["name", "count"],
+            ["a", "1"],
+            ["a longer name", "12345"],
+          ],
+        );
+        for (const row of cells) {
+          row.forEach((cell, column) => {
+            assert.equal(cell.left, cells[0]?.[column]?.left, `column ${column} starts at one x`);
+            assert.equal(cell.width, cells[0]?.[column]?.width, `column ${column} has one width`);
+          });
+          assert.equal(row[1]?.align, "right", "the count column right-aligned, as its Markdown says");
+        }
+        // the nested list and the struck text
+        // (a decoration is drawn through the text inside it, not inherited as a style: looked for up the tree)
+        const struck = await web.page
+          .getByText("gone", { exact: true })
+          .last()
+          .evaluate((node) => {
+            for (let at: Element | null = node; at !== null; at = at.parentElement) {
+              if (getComputedStyle(at).textDecorationLine.includes("line-through")) {
+                return true;
+              } else {
+                // not this one
+              }
+            }
+            return false;
+          });
+        assert.ok(struck, "the struck text drawn struck");
+      },
+    },
+    {
       name: "the TUI and the web show the same tabs, glyphs and items",
       async run({ clients: { web, tui } }) {
         await tui.settle();

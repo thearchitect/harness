@@ -38,10 +38,14 @@ const VOLATILE: [RegExp, (match: string) => string][] = [
   // session ids, whole or cut short by a narrow screen
   [/\b[0-9a-f]{8}-[0-9a-f]{1,4}(?:-[0-9a-f-]*)?/g, (id) => id.replace(/[0-9a-f]/g, "x")],
   [/\ba\d+-[0-9a-f]{4}\b/g, (id) => id.replace(/-[0-9a-f]{4}$/, "-xxxx")],
-  [/\b\d{4}-\d{2}-\d{2}\b/g, () => "2000-01-01"],
-  // times, whole or cut short by a narrow screen
-  [/\b\d{1,2}:\d{1,2}(:\d{0,2})?/g, (time) => time.replace(/\d/g, "0")],
+  // dates, alone or an ISO time's (`2026-12-13T15:00:00.463Z`)
+  [/\b\d{4}-\d{2}-\d{2}(?=\b|T\d)/g, () => "2000-01-01"],
+  // times, whole or cut short by a narrow screen, with their milliseconds
+  [/(?:\b|(?<=\dT))\d{1,2}:\d{1,2}(:\d{0,2}(\.\d{1,3})?)?/g, (time) => time.replace(/\d/g, "0")],
   [/\b\d+(\.\d+)?(ms|s|m|h|d)\b/g, (span) => span.replace(/\d/g, "0")],
+  // a task's duration: in its YAML, in its end event's line (`· 0.2 s`)
+  [/\bseconds: \d+/g, (span) => span.replace(/\d/g, "0")],
+  [/\b\d+\.\d+ s\b/g, (span) => span.replace(/\d/g, "0")],
   [/\$\d+\.\d+/g, (cost) => cost.replace(/\d/g, "0")],
   [/\b\d+(\.\d+)?[KkMm]?\s?\(\d+%\)/g, (size) => size.replace(/\d/g, "0")],
   [/\b\d{1,3}%/g, (share) => share.replace(/\d/g, "0")],

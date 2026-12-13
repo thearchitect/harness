@@ -156,6 +156,35 @@ const STATES: State[] = [
     ready: { tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("a second line of the command")), web: (page) => page.getByText("a second line of the command").first().waitFor() },
     leave: "items.prev",
   },
+  // an answer's Markdown: a heading, a nested list with a task box, struck text, a table aligned by its columns
+  {
+    name: "markdown",
+    async setup(tui, home) {
+      home.script([
+        {
+          text: [
+            "## Results",
+            "",
+            "- unit tests",
+            "  - 212 passed",
+            "  - ~~one flaky~~ fixed",
+            "- [x] lint",
+            "",
+            "| check | files | result |",
+            "|:------|------:|:------:|",
+            "| unit | 212 | ok |",
+            "| scenarios | 48 | ok |",
+            "",
+            "the table ends here",
+          ].join("\n"),
+        },
+      ]);
+      await tui.type("show the results");
+      await tui.submit();
+    },
+    shows: "the table ends here",
+    leave: undefined,
+  },
 ];
 
 /** A row's label as the TUI draws it: the cell of its first letter. */

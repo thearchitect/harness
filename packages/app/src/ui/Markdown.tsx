@@ -1,90 +1,92 @@
-// Markdown of answers in the chat zone: headings, lists, quotes, code blocks (with a copy button),
-// inline code, bold, italic and links, colored by pi's md* tokens.
+// Markdown in the chat zone, read by `marked` — the parser pi-tui draws the TUI's Markdown with —
+// so both clients see the same blocks: headings, paragraphs, nested lists (task boxes too), quotes,
+// code blocks (with a copy button), rules and tables; inline code, bold, italic, struck text and
+// links, colored by pi's md* tokens. A table is a grid of cells in the zone's characters, its columns
+// aligned as the Markdown says, scrolled sideways when it is wider than the zone.
 
 import * as Clipboard from "expo-clipboard";
-import { Linking, Text, View } from "react-native";
+import { Lexer, type Token, type Tokens } from "marked";
+import { Linking, ScrollView, Text, View } from "react-native";
 import { fontOf, useTheme } from "../theme/theme.tsx";
 import { Button, T } from "./primitives.tsx";
 
-type Block = { kind: "code"; lang: string; text: string } | { kind: "heading"; level: number; text: string } | { kind: "item"; marker: string; text: string } | { kind: "quote"; text: string } | { kind: "para"; text: string } | { kind: "rule" };
+type OnLink = ((href: string) => void) | undefined;
 
-export function blocksOf(source: string): Block[] {
-  const blocks: Block[] = [];
-  const lines = source.split("\n");
-  let index = 0;
-  while (index < lines.length) {
-    const line = lines[index] ?? "";
-    const fence = /^\s*```(\S*)/.exec(line);
-    if (fence !== null) {
-      const body: string[] = [];
-      index += 1;
-      while (index < lines.length && !/^\s*```/.test(lines[index] ?? "")) {
-        body.push(lines[index] ?? "");
-        index += 1;
-      }
-      blocks.push({ kind: "code", lang: fence[1] ?? "", text: body.join("\n") });
-      index += 1;
-    } else {
-      const heading = /^(#{1,6})\s+(.*)$/.exec(line);
-      const item = /^(\s*(?:[-*+]|\d+[.)]))\s+(.*)$/.exec(line);
-      if (heading !== null) {
-        blocks.push({ kind: "heading", level: heading[1]?.length ?? 1, text: heading[2] ?? "" });
-      } else if (item !== null) {
-        blocks.push({ kind: "item", marker: item[1] ?? "-", text: item[2] ?? "" });
-      } else if (/^\s*>/.test(line)) {
-        blocks.push({ kind: "quote", text: line.replace(/^\s*>\s?/, "") });
-      } else if (/^\s*([-*_])\s*\1\s*\1[\s\-*_]*$/.test(line)) {
-        blocks.push({ kind: "rule" });
-      } else if (line.trim() === "") {
-        // a paragraph break
-      } else {
-        const previous = blocks.at(-1);
-        if (previous?.kind === "para" && (lines[index - 1] ?? "").trim() !== "") {
-          previous.text = `${previous.text}\n${line}`;
-        } else {
-          blocks.push({ kind: "para", text: line });
-        }
-      }
-      index += 1;
-    }
-  }
-  return blocks;
+/** The blocks of a Markdown source, as marked reads it (GitHub's flavor, as pi-tui's). */
+export function tokensOf(source: string): Token[] {
+  return Lexer.lex(source, { gfm: true });
 }
 
-/** Inline markup: `code`, **bold**, *italic*, [text](url); a link opens on this device unless `onLink` takes it. */
-function Inline({ text, onLink }: { text: string; onLink?: ((href: string) => void) | undefined }) {
+/** A table's column widths in characters: its longest cell's text, at most `MAX_COLUMN`. */
+const MAX_COLUMN = 48;
+
+export function columnWidths(table: Tokens.Table): number[] {
+  return table.header.map((cell, column) => Math.min(MAX_COLUMN, Math.max(3, plain(cell.text).length, ...table.rows.map((row) => plain(row[column]?.text ?? "").length))));
+}
+
+/** A cell's text as it shows: the markup's own characters gone. */
+function plain(text: string): string {
+  return text.replace(/\*\*|__|~~|`|\[([^\]]*)\]\([^)]*\)/g, (match, label: string | undefined) => label ?? (match.startsWith("[") ? "" : ""));
+}
+
+/** Inline tokens: text, code, bold, italic, struck, links (opened on this device unless `onLink` takes them). */
+function Inline({ tokens, onLink }: { tokens: Token[] | undefined; onLink: OnLink }) {
   const theme = useTheme();
-  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|\[[^\]]+\]\([^)\s]+\))/g);
   return (
     <>
-      {parts.map((part, index) => {
-        if (/^`[^`]+`$/.test(part)) {
-          return (
-            <Text key={index} style={{ color: theme.colors.mdCode }}>
-              {part.slice(1, -1)}
-            </Text>
-          );
-        } else if (/^\*\*[^*]+\*\*$/.test(part)) {
-          return (
-            <Text key={index} style={{ fontWeight: "bold" }}>
-              {part.slice(2, -2)}
-            </Text>
-          );
-        } else if (/^\*[^*\s][^*]*\*$/.test(part)) {
-          return (
-            <Text key={index} style={{ fontStyle: "italic" }}>
-              {part.slice(1, -1)}
-            </Text>
-          );
-        } else {
-          const link = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(part);
-          return link !== null ? (
-            <Text key={index} accessibilityRole="link" style={{ color: theme.colors.mdLink, textDecorationLine: "underline" }} onPress={() => (onLink !== undefined ? onLink(link[2] ?? "") : void Linking.openURL(link[2] ?? ""))}>
-              {link[1]}
-            </Text>
-          ) : (
-            part
-          );
+      {(tokens ?? []).map((token, index) => {
+        switch (token.type) {
+          case "text":
+            return "tokens" in token && token.tokens !== undefined ? <Inline key={index} tokens={token.tokens} onLink={onLink} /> : <Text key={index}>{(token as Tokens.Text).text}</Text>;
+          case "escape":
+            return <Text key={index}>{(token as Tokens.Escape).text}</Text>;
+          case "codespan":
+            return (
+              <Text key={index} style={{ color: theme.colors.mdCode }}>
+                {(token as Tokens.Codespan).text}
+              </Text>
+            );
+          case "strong":
+            return (
+              <Text key={index} style={{ fontWeight: "bold" }}>
+                <Inline tokens={(token as Tokens.Strong).tokens} onLink={onLink} />
+              </Text>
+            );
+          case "em":
+            return (
+              <Text key={index} style={{ fontStyle: "italic" }}>
+                <Inline tokens={(token as Tokens.Em).tokens} onLink={onLink} />
+              </Text>
+            );
+          case "del":
+            return (
+              <Text key={index} style={{ textDecorationLine: "line-through" }}>
+                <Inline tokens={(token as Tokens.Del).tokens} onLink={onLink} />
+              </Text>
+            );
+          case "link": {
+            const link = token as Tokens.Link;
+            return (
+              <Text key={index} accessibilityRole="link" style={{ color: theme.colors.mdLink, textDecorationLine: "underline" }} onPress={() => (onLink !== undefined ? onLink(link.href) : void Linking.openURL(link.href))}>
+                <Inline tokens={link.tokens} onLink={onLink} />
+              </Text>
+            );
+          }
+          case "image": {
+            const image = token as Tokens.Image;
+            return (
+              <Text key={index} accessibilityRole="link" style={{ color: theme.colors.mdLink }} onPress={() => (onLink !== undefined ? onLink(image.href) : void Linking.openURL(image.href))}>
+                {`[${image.text !== "" ? image.text : "image"}]`}
+              </Text>
+            );
+          }
+          case "br":
+            return <Text key={index}>{"\n"}</Text>;
+          case "html":
+            return <Text key={index}>{(token as Tokens.HTML).text}</Text>;
+          default:
+            // a kind marked adds later: its source as it is
+            return <Text key={index}>{token.raw}</Text>;
         }
       })}
     </>
@@ -108,47 +110,141 @@ export function CodeBlock({ text, lang }: { text: string; lang?: string }) {
   );
 }
 
-export function Markdown({ source, onLink }: { source: string; onLink?: (href: string) => void }) {
+function List({ list, onLink, color }: { list: Tokens.List; onLink: OnLink; color: string }) {
   const theme = useTheme();
+  const start = typeof list.start === "number" ? list.start : 1;
   return (
-    <View style={{ gap: 4 }}>
-      {blocksOf(source).map((block, index) => {
-        switch (block.kind) {
-          case "code":
-            return <CodeBlock key={index} text={block.text} lang={block.lang} />;
+    <View style={{ gap: 2 }}>
+      {list.items.map((item, index) => {
+        // a task's box after its bullet, as the TUI shows it
+        const bullet = list.ordered ? `${start + index}.` : "-";
+        const marker = item.task ? `${bullet} ${item.checked === true ? "[x]" : "[ ]"}` : bullet;
+        return (
+          <View key={index} style={{ flexDirection: "row" }}>
+            <T zone="chat" style={{ color: theme.colors.mdListBullet, width: `${marker.length + 1}ch` as never, flexShrink: 0 }}>
+              {marker}
+            </T>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Blocks tokens={item.tokens.filter((token) => token.type !== "checkbox")} onLink={onLink} color={color} />
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function Table({ table, onLink }: { table: Tokens.Table; onLink: OnLink }) {
+  const theme = useTheme();
+  const widths = columnWidths(table);
+  const cell = (content: Tokens.TableCell, column: number, header: boolean) => (
+    <Text
+      key={column}
+      selectable
+      style={[
+        fontOf(theme.chat),
+        {
+          color: header ? theme.colors.mdHeading : theme.colors.text,
+          fontWeight: header ? "bold" : "normal",
+          // the column's characters, a character's padding on each side, the 1px rule on its left
+          width: `calc(${(widths[column] ?? 3) + 2}ch + ${column > 0 ? 1 : 0}px)` as never,
+          flexShrink: 0,
+          paddingHorizontal: "1ch" as never,
+          textAlign: table.align[column] ?? "left",
+          borderLeftWidth: column > 0 ? 1 : 0,
+          borderColor: theme.colors.borderMuted,
+        },
+      ]}
+    >
+      <Inline tokens={content.tokens} onLink={onLink} />
+    </Text>
+  );
+  return (
+    <ScrollView horizontal accessibilityRole="table" accessibilityLabel="table">
+      <View style={{ borderWidth: 1, borderColor: theme.colors.borderMuted, borderRadius: 2 }}>
+        <View accessibilityRole="row" style={{ flexDirection: "row", borderBottomWidth: 1, borderColor: theme.colors.borderMuted }}>
+          {table.header.map((content, column) => cell(content, column, true))}
+        </View>
+        {table.rows.map((row, index) => (
+          <View key={index} accessibilityRole="row" style={{ flexDirection: "row" }}>
+            {row.map((content, column) => cell(content, column, false))}
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  );
+}
+
+/** Block tokens, each as its kind draws; their text in `color` (a quote's), else the theme's text. */
+function Blocks({ tokens, onLink, color }: { tokens: Token[]; onLink: OnLink; color?: string }) {
+  const theme = useTheme();
+  const textColor = color ?? theme.colors.text;
+  return (
+    <>
+      {tokens.map((token, index) => {
+        switch (token.type) {
+          case "space":
+            return null;
+          case "code": {
+            const code = token as Tokens.Code;
+            return <CodeBlock key={index} text={code.text} lang={code.lang ?? ""} />;
+          }
           case "heading":
             return (
               <T key={index} zone="chat" color="mdHeading" bold selectable>
-                <Inline text={block.text} onLink={onLink} />
+                <Inline tokens={(token as Tokens.Heading).tokens} onLink={onLink} />
               </T>
             );
-          case "item":
+          case "paragraph":
             return (
-              <T key={index} zone="chat" selectable>
-                <Text style={{ color: theme.colors.mdListBullet }}>{`${block.marker} `}</Text>
-                <Inline text={block.text} onLink={onLink} />
-              </T>
-            );
-          case "quote":
-            return (
-              <View key={index} style={{ borderLeftWidth: 2, borderLeftColor: theme.colors.mdQuoteBorder, paddingLeft: 6 }}>
-                <T zone="chat" color="mdQuote" selectable>
-                  <Inline text={block.text} onLink={onLink} />
-                </T>
-              </View>
-            );
-          case "rule":
-            return <View key={index} style={{ height: 1, backgroundColor: theme.colors.mdHr }} />;
-          case "para":
-            return (
-              <Text key={index} selectable style={[fontOf(theme.chat), { color: theme.colors.text }]}>
-                <Inline text={block.text} onLink={onLink} />
+              <Text key={index} selectable style={[fontOf(theme.chat), { color: textColor }]}>
+                <Inline tokens={(token as Tokens.Paragraph).tokens} onLink={onLink} />
               </Text>
             );
+          case "text": {
+            // a list item's own text (a tight list): inline
+            const text = token as Tokens.Text;
+            return (
+              <Text key={index} selectable style={[fontOf(theme.chat), { color: textColor }]}>
+                {text.tokens !== undefined ? <Inline tokens={text.tokens} onLink={onLink} /> : text.text}
+              </Text>
+            );
+          }
+          case "list":
+            return <List key={index} list={token as Tokens.List} onLink={onLink} color={textColor} />;
+          case "blockquote":
+            return (
+              <View key={index} style={{ borderLeftWidth: 2, borderLeftColor: theme.colors.mdQuoteBorder, paddingLeft: 6, gap: 4 }}>
+                <Blocks tokens={(token as Tokens.Blockquote).tokens} onLink={onLink} color={theme.colors.mdQuote} />
+              </View>
+            );
+          case "hr":
+            return <View key={index} style={{ height: 1, backgroundColor: theme.colors.mdHr }} />;
+          case "table":
+            return <Table key={index} table={token as Tokens.Table} onLink={onLink} />;
+          case "html":
+            return (
+              <T key={index} zone="chat" color="muted" selectable>
+                {(token as Tokens.HTML).text}
+              </T>
+            );
           default:
-            throw new Error(`unknown block: ${JSON.stringify(block satisfies never)}`);
+            // a kind marked adds later: its source as it is
+            return (
+              <T key={index} zone="chat" selectable>
+                {token.raw}
+              </T>
+            );
         }
       })}
+    </>
+  );
+}
+
+export function Markdown({ source, onLink }: { source: string; onLink?: (href: string) => void }) {
+  return (
+    <View style={{ gap: 4 }}>
+      <Blocks tokens={tokensOf(source)} onLink={onLink} />
     </View>
   );
 }
