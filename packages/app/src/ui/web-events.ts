@@ -21,7 +21,7 @@ export function ownScrolling(_node: unknown): void {
 }
 
 /** Touch moves through lists itself; hardware keyboards come with the native builds. */
-export function useListKeys(_ref: RefObject<unknown>, _onEscape?: () => void, _onMove?: (row: number, delta: -1 | 1) => void): void {
+export function useListKeys(_ref: RefObject<unknown>, _onEscape?: () => void): void {
   // nothing to listen to
 }
 

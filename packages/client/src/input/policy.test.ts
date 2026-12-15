@@ -68,7 +68,9 @@ test("a client's own keys: each with Ctrl and Alt beside the default; one that i
   assert.equal(keymap.defaultTakenBy("tabs.new"), "transcript.search");
   assert.deepEqual(keymap.liveKeys("tabs.new"), ["t", "shift+k"]);
   assert.equal(keymap.hint("tabs.new"), "Ctrl+T", "its first live key");
-  assert.equal(keymap.hint("items.prev"), "Ctrl+Shift+↑", "a default key with Shift");
+  assert.equal(keymap.hint("tabs.moveUp"), "Ctrl+Shift+↑", "a default key with Shift");
+  assert.equal(keymap.hint("items.prev"), "Ctrl+PgUp");
+  assert.equal(keymap.hint("hubs.next"), "Ctrl+Shift+PgDn");
   assert.equal(new Keymap({ "keys.transcript.search": ["n"] }).hint("tabs.new"), "—", "no key left");
   assert.deepEqual(keymap.problems, []);
 });
@@ -161,12 +163,14 @@ test("an open completion keeps its keys in the chat: Esc closes it, PgUp pages i
 });
 
 test("modes: one at a time, captors first", () => {
-  const base = { input: "editor" as const, panel: false, strip: false, terminal: false, prompt: false, completing: false };
+  const base = { input: "editor" as const, panel: false, terminal: false, prompt: false, completing: false };
   assert.deepEqual(modeOf(base), { kind: "chat", completing: false });
   assert.deepEqual(modeOf({ ...base, input: "picker" }), { kind: "dialog" });
   assert.deepEqual(modeOf({ ...base, input: "newSession" }), { kind: "dialog" });
+  // a command's output has no field: its keys are a dialog's
+  assert.deepEqual(modeOf({ ...base, input: "task" }), { kind: "dialog" });
   assert.deepEqual(modeOf({ ...base, panel: true }), { kind: "panel" });
-  assert.deepEqual(modeOf({ ...base, strip: true, input: "dialog" }), { kind: "panel" });
+  assert.deepEqual(modeOf({ ...base, panel: true, input: "dialog" }), { kind: "panel" });
   assert.deepEqual(modeOf({ ...base, input: "component" }), { kind: "capture", owner: "component" });
   assert.deepEqual(modeOf({ ...base, panel: true, terminal: true }), { kind: "capture", owner: "terminal" });
   assert.deepEqual(modeOf({ ...base, prompt: true }), { kind: "capture", owner: "prompt" });
@@ -195,7 +199,7 @@ test("a browser reads a key as the character it types, else by its place: any la
   assert.equal(web("KeyA", "A", { shiftKey: true }), "a");
   assert.equal(web("KeyK", "K", { ctrlKey: true, shiftKey: true }), "ctrl+shift+k");
   assert.equal(web("PageDown", "PageDown", { metaKey: true }), "ctrl+pageDown");
-  assert.equal(web("ArrowUp", "ArrowUp", { altKey: true, shiftKey: true }), "alt+shift+up", "as the TUI names it: the global key of the session's previous item");
+  assert.equal(web("ArrowUp", "ArrowUp", { altKey: true, shiftKey: true }), "alt+shift+up", "as the TUI names it: the global key that moves the session up");
   assert.equal(web("ShiftLeft", "Shift", { shiftKey: true }), undefined);
 });
 

@@ -4,7 +4,7 @@
 // words (task-view.ts); the TUI only draws them.
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { visibleWidth, wrapTextWithAnsi, type Component } from "@earendil-works/pi-tui";
+import { matchesKey, visibleWidth, wrapTextWithAnsi, type Component, type Focusable } from "@earendil-works/pi-tui";
 import type { TaskHeading } from "#client/workbench/task-view.ts";
 import { cut } from "#extension/presentation/tui/cut.ts";
 
@@ -33,6 +33,53 @@ export function wrapPath(path: string, width: number): string[] {
     }
   }
   return [...lines, line];
+}
+
+/** What the task view's keys do: its output scrolled, the session shown again. */
+export type TaskViewActions = {
+  scroll(lines: number): void;
+  page(direction: -1 | 1): void;
+  edge(edge: "start" | "end"): void;
+  back(): void;
+};
+
+/**
+ * The keys of a command's view, which has no field: it holds the keyboard in the editor's place and
+ * draws nothing (the output takes the window down to its bottom).
+ */
+export class TaskViewKeys implements Component, Focusable {
+  focused = false;
+  private readonly actions: TaskViewActions;
+
+  constructor(actions: TaskViewActions) {
+    this.actions = actions;
+  }
+
+  invalidate(): void {}
+
+  render(): string[] {
+    return [];
+  }
+
+  handleInput(data: string): void {
+    if (matchesKey(data, "up")) {
+      this.actions.scroll(-1);
+    } else if (matchesKey(data, "down")) {
+      this.actions.scroll(1);
+    } else if (matchesKey(data, "pageUp")) {
+      this.actions.page(-1);
+    } else if (matchesKey(data, "pageDown")) {
+      this.actions.page(1);
+    } else if (matchesKey(data, "ctrl+home") || matchesKey(data, "alt+home")) {
+      this.actions.edge("start");
+    } else if (matchesKey(data, "ctrl+end") || matchesKey(data, "alt+end")) {
+      this.actions.edge("end");
+    } else if (matchesKey(data, "escape")) {
+      this.actions.back();
+    } else {
+      // typing goes nowhere: the view has no field
+    }
+  }
 }
 
 export class TaskHeadingView implements Component {

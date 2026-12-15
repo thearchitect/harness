@@ -40,12 +40,10 @@ export function ownScrolling(node: unknown): void {
  * Esc hands the keyboard back to the message field. A field in the list (data-list-row) is a row
  * too: ↑/↓ leave it, every other key is its own.
  */
-export function useListKeys(ref: RefObject<unknown>, onEscape: () => void = focusMessage, onMove?: (row: number, delta: -1 | 1) => void): void {
-  // the newest handlers, read when the key comes: the listener stays the same across renders
+export function useListKeys(ref: RefObject<unknown>, onEscape: () => void = focusMessage): void {
+  // the newest handler, read when the key comes: the listener stays the same across renders
   const escape = useRef(onEscape);
   escape.current = onEscape;
-  const move = useRef(onMove);
-  move.current = onMove;
   // in the commit that draws the list: a key pressed as it appears is the list's
   useLayoutEffect(() => {
     const node = ref.current as HTMLElement | null;
@@ -60,11 +58,6 @@ export function useListKeys(ref: RefObject<unknown>, onEscape: () => void = focu
           return; // the focus is not on a row of this list
         } else if (field && event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Escape") {
           return; // typing, the cursor's moves, Enter: the field's own
-        } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && move.current !== undefined) {
-          // the row moves (a session among its hub's), the focus stays on it
-          event.preventDefault();
-          event.stopPropagation();
-          move.current(index, event.key === "ArrowDown" ? 1 : -1);
         } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
           event.stopPropagation();
@@ -121,7 +114,7 @@ export function useStepKeys(ref: RefObject<unknown>, onBack: () => void): void {
   }, [ref]);
 }
 
-/** Whether the keyboard is in a part of the window (the strip: its rule shows it). */
+/** Whether the focus is in a part of the window (the strip over a narrow screen goes when it leaves). */
 export function useFocusWithin(ref: RefObject<unknown>): boolean {
   const [within, setWithin] = useState(false);
   useLayoutEffect(() => {

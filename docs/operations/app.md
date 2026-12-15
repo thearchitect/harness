@@ -85,10 +85,15 @@ The same in the TUI and the app:
   work goes on; `muted`: lives in the background; `dim`: unavailable); the name what it is (`@` a
   subagent); the name's color a session's mode, or the mode a task's end is handled in. A `✓` or
   `✗` goes once seen.
-- `Ctrl+S` takes the keyboard into the strip (over the screen when it is too narrow for it): one
-  cursor walks all three blocks with `↑`/`↓`, `Enter` (or `Space`) opens, `Esc` goes back to the
-  editor; on a session `Delete` closes its tab. A click opens a row, the middle button closes a
-  tab, the pointer lights a row up.
+- A command chosen among the items shows its heading and output down to the window's bottom, with
+  nothing of the chat under it: `↑`/`↓`, `PgUp`/`PgDn` and `Ctrl+Home`/`End` scroll it, `Esc` goes
+  back to the session ([keys.md](keys.md#a-commands-output)); a question of the session takes the
+  editor's place over it. A subagent's view keeps its field: what is written there goes to it.
+- The strip takes no keyboard: global keys reach its rows ([keys.md](keys.md#global)) —
+  `Ctrl+↑`/`↓` the sessions, `Ctrl+Shift+↑`/`↓` move the session, `Ctrl+PgUp`/`PgDn` its tasks
+  and subagents, `Ctrl+Shift+PgUp`/`PgDn` the hubs. A click opens a row, the middle button closes a
+  tab, the pointer lights a row up; a session's row drags to another place. On a screen too narrow
+  for it the app's `Sessions` button brings it over the screen.
 - `Ctrl+N` (or `+ new`) chooses the new session's folder in the chat zone, by typing alone: the
   folders of recent sessions (newest first) under `folder ⇒`, which browses the hub's folders.
   Typing filters, `↑`/`↓` choose, `→` opens a folder, `←` goes up, `/` opens the best match (`har/cr/`

@@ -26,7 +26,7 @@ import { reportsRoot } from "../report/report.ts";
 import { until } from "../wait.ts";
 
 /** The strips are only drawn here. */
-const STRIP_INERT: StripActions = { open: () => undefined, close: () => undefined, move: () => undefined, leave: () => undefined };
+const STRIP_INERT: StripActions = { open: () => undefined, close: () => undefined };
 
 type Exhibit = { name: string; width: number; component(tui: TUI): Component };
 

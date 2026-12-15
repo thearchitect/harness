@@ -55,20 +55,14 @@ function nativePaste(event: KeyboardEvent): boolean {
   return MAC ? event.metaKey && !event.ctrlKey && !event.altKey : event.ctrlKey && !event.altKey && !event.metaKey;
 }
 
-/** Whether the keyboard is in the strip (its lists have the focus). */
-function inStrip(): boolean {
-  const focused = document.activeElement as HTMLElement | null;
-  return focused?.closest('[aria-label="sessions"], [aria-label="hubs"], [aria-label="items"]') !== null && focused !== null;
-}
-
 /**
- * The workbench's keys in the window's mode (`inputs`: the UI's state but the strip, found here): an
- * action to `act`, a command's key (/cfg:keys) to `run`.
+ * The workbench's keys in the window's mode (`inputs`: the UI's state): an action to `act`, a
+ * command's key (/cfg:keys) to `run`.
  */
-export function listenKeys(act: (action: ActionId) => void, inputs: () => Omit<ModeInputs, "strip">, keymap: () => Keymap, run: (command: string) => void): () => void {
+export function listenKeys(act: (action: ActionId) => void, inputs: () => ModeInputs, keymap: () => Keymap, run: (command: string) => void): () => void {
   const down = (event: KeyboardEvent): void => {
     seen(event);
-    const mode = modeOf({ ...inputs(), strip: inStrip() });
+    const mode = modeOf(inputs());
     const routed = keymap().route(mode, nameOf(event, keymap(), mode));
     if (routed.kind === "owner") {
       return; // the field's, the dialog's, the list's, the captor's

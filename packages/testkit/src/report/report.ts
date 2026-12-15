@@ -258,7 +258,7 @@ function clientState(client: TuiDriver | RawDriver): unknown {
         items: screen.items,
         selected: screen.selected,
         input: screen.input,
-        zones: { ...screen.zones, footer: { node: screen.zones.footer.hub }, editor: screen.zones.editor.kind === "picker" ? { kind: "picker", id: screen.zones.editor.picker.id, items: screen.zones.editor.picker.items.length } : screen.zones.editor },
+        zones: { ...screen.zones, footer: screen.zones.footer !== undefined ? { node: screen.zones.footer.hub } : undefined, editor: screen.zones.editor.kind === "picker" ? { kind: "picker", id: screen.zones.editor.picker.id, items: screen.zones.editor.picker.items.length } : screen.zones.editor },
       },
     };
   } else {

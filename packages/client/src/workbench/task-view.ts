@@ -15,7 +15,7 @@ export type TaskHeading = {
   running: boolean;
   failed: boolean;
   facts: TaskFact[];
-  /** How to get back to the session: `Ctrl/Alt+Shift+↑ back`. */
+  /** Its keys: scrolling, and Esc back to the session. */
   hint: string;
 };
 
@@ -29,7 +29,7 @@ function clockTime(at: number, now: number): string {
   return moment.toDateString() === new Date(now).toDateString() ? time : `${MONTHS[moment.getMonth()] ?? ""} ${moment.getDate()} ${time}`;
 }
 
-export function taskHeading(task: CommandTask, now: number, back: string): TaskHeading {
+export function taskHeading(task: CommandTask, now: number): TaskHeading {
   const running = task.endedAt === undefined;
   const took = taskDuration((task.endedAt ?? now) - task.startedAt);
   const lines = `${task.facts.outputLines} ${task.facts.outputLines === 1 ? "line" : "lines"}`;
@@ -49,6 +49,6 @@ export function taskHeading(task: CommandTask, now: number, back: string): TaskH
       // a task's logs: their directory (stdout.log, stderr.log, combined.log); one of an earlier format kept one file
       task.facts.stdoutLog !== undefined ? { label: "Logs", value: task.facts.log.slice(0, task.facts.log.lastIndexOf("/") + 1), copy: true } : { label: "Log", value: task.facts.log, copy: true },
     ],
-    hint: running ? `${back} back · the editor writes to its input` : `${back} back`,
+    hint: "↑↓ PgUp PgDn scroll · Esc back",
   };
 }

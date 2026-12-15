@@ -103,8 +103,9 @@ npm dependency goes into `nix/npm/package.json` and its regenerated lock.
   is the comparison, not the history of actions. An empty session belongs to
   its window alone and leaves nothing behind; a changed one joins the workspace
   with its draft.
-- A window shows either a session (transcript and editor) or the choice of a
-  new session's folder; nothing in between.
+- A window shows either a session (its transcript and editor, or the output of
+  one of its tasks) or the choice of a new session's folder; nothing in
+  between.
 - Every persistent document harness owns has a kind and a format version,
   declared in one place (`packages/protocol/src/documents/`) with its schema
   and the migrations from every format harness ever released. A document is

@@ -138,15 +138,17 @@ export const ROUTER_CONFIG = defineDocument({
 /**
  * A client's interface settings (`settings` of its store): flat dotted keys ("ui.theme"). Format 2:
  * an action's own keys (`keys.<action>`) are a list, kept beside its default; format 1 held one key
- * in the default's place, which becomes the list's one.
+ * in the default's place, which becomes the list's one. Format 3: the strip's keyboard focus
+ * (`strip.tabs`) is gone, and its own keys with it.
  */
 export const CLIENT_SETTINGS = defineDocument({
   kind: "client-settings",
-  version: 2,
+  version: 3,
   schema: Type.Record(Str(), Unknown()),
   migrations: {
     1: ADOPT,
     2: (previous) => Object.fromEntries(Object.entries(previous).map(([key, value]) => [key, key.startsWith("keys.") && typeof value === "string" ? [value] : value])),
+    3: (previous) => Object.fromEntries(Object.entries(previous).filter(([key]) => key !== "keys.strip.tabs")),
   },
   initial: () => ({}),
 });

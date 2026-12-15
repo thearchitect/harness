@@ -211,7 +211,9 @@ export type EditorZone =
   /** An extension's component drawn in the agent (terminal clients only; others say they cannot show it). */
   | { kind: "component"; component: BridgedComponent }
   /** The session's search (Ctrl/Alt+F): its field and where it stands. */
-  | { kind: "search"; search: SearchZone };
+  | { kind: "search"; search: SearchZone }
+  /** Nothing: a command's output takes the window down to its bottom (no field, nothing above it, no footer). */
+  | { kind: "none" };
 
 /**
  * The search's dialog: the query, the current match's place among the blocks that match (1-based;
@@ -267,7 +269,7 @@ export type Zones = {
   editor: EditorZone;
   /** Under the field: the session's gate line and its place, model and cost (the footer), then the extensions' statuses. */
   /** `account`: `user@host` the session's hub (and its agents) run as. */
-  footer: { hub: string; account: string | undefined; agent: AgentModel | undefined };
+  footer: { hub: string; account: string | undefined; agent: AgentModel | undefined } | undefined;
   extensionStatus: string | undefined;
   overlays: OverlayKind[];
   /** An extension's overlay component drawn in the agent, over the screen. */
@@ -304,7 +306,11 @@ export type Screen = {
   view: TabView | undefined;
   /** Text for the editor: a UI puts it in once per `key` (the agent's setEditorText, a branch's message). */
   prefill: { key: string; text: string } | undefined;
-  /** A link the active session asks the operator's browser to open: a UI opens it once per `key`. */
+  /**
+   * The last link a session shown asked the operator's browser to open: a UI opens it once per `key`
+   * (Workbench.takeLinks: each link is taken once by the window; one that came to a session not shown
+   * stays in its notice and is never opened later).
+   */
   openUrl: { key: string; url: string } | undefined;
   /** The active session's terminal, shown over the main area (Ctrl/Alt+/): the UI opens it at its size. */
   terminal: TerminalModel | undefined;
@@ -868,6 +874,24 @@ export class Workbench {
     }
   }
 
+  /**
+   * The next or previous hub in the strip's order, round, the offline ones skipped: chosen as a click
+   * chooses it (its last session opens).
+   */
+  async chooseHubBy(delta: -1 | 1): Promise<void> {
+    const hubs = this.hubs().map((row) => row.name);
+    const at = hubs.indexOf(this.hub() ?? "");
+    const online = (hub: string): boolean => this.client.connections.has(hub);
+    const next = Array.from({ length: Math.max(0, hubs.length - 1) }, (_, step) => hubs[(Math.max(0, at) + delta * (step + 1) + hubs.length * hubs.length) % hubs.length]).find(
+      (hub): hub is string => hub !== undefined && online(hub),
+    );
+    if (next !== undefined) {
+      await this.chooseHub(next);
+    } else {
+      this.notify("info", "no other hub online");
+    }
+  }
+
   /** `+ add` in the hubs block: another hub's address, then the one-time code made there (harness hub device add). */
   pairHub(): void {
     const addHub = this.addHub;
@@ -1066,8 +1090,12 @@ export class Workbench {
           ? { kind: "interaction", request, ...(asking?.from !== undefined ? { from: asking.from } : {}) }
           : inline !== undefined
             ? { kind: "component", component: inline }
+            : main.kind === "task"
+            ? { kind: "none" }
             : { kind: "editor", mode: agent?.running === true ? agent.state.mode : editor.mode };
-    const queue = agent?.session?.queue;
+    // a command's view is its output alone: nothing of the chat under it
+    const bare = editorZone.kind === "none";
+    const queue = bare ? undefined : agent?.session?.queue;
     const nodeTabs = this.hubTabs();
     return {
       strips: { left: width >= LEFT_STRIP_MIN },
@@ -1085,14 +1113,14 @@ export class Workbench {
         aboveEditor: {
           queue: [...(queue?.steering ?? []).map((text) => ({ kind: "steer" as const, text })), ...(queue?.followUp ?? []).map((text) => ({ kind: "next" as const, text }))],
           queueHint: `${this.keymap().hint("queue.edit")} edit`,
-          running: agent?.running === true ? runningLabel(agent.state.mode) : undefined,
-          changed: agent !== undefined ? changedLine(agent.state) : undefined,
-          status: this.statusLines(this.tabs(), tab, agent),
-          widgets: Object.values(agent?.widgets ?? {}).flat(),
+          running: !bare && agent?.running === true ? runningLabel(agent.state.mode) : undefined,
+          changed: !bare && agent !== undefined ? changedLine(agent.state) : undefined,
+          status: bare ? [] : this.statusLines(this.tabs(), tab, agent),
+          widgets: bare ? [] : Object.values(agent?.widgets ?? {}).flat(),
         },
         editor: editorZone,
-        footer: { hub: tab?.hub ?? "", account: tab !== undefined ? this.client.account(tab.hub) : undefined, agent },
-        extensionStatus: Object.values(agent?.status ?? {}).length > 0 ? Object.values(agent?.status ?? {}).join(" · ") : undefined,
+        footer: bare ? undefined : { hub: tab?.hub ?? "", account: tab !== undefined ? this.client.account(tab.hub) : undefined, agent },
+        extensionStatus: !bare && Object.values(agent?.status ?? {}).length > 0 ? Object.values(agent?.status ?? {}).join(" · ") : undefined,
         overlays: this.overlays.filter((overlay) => (overlay === "tabs" ? width < LEFT_STRIP_MIN : true)),
         componentOverlay,
       },
@@ -1122,12 +1150,41 @@ export class Workbench {
       toolsExpanded: tab !== undefined ? this.view(tab).expanded : false,
       view: tab !== undefined ? this.view(tab) : undefined,
       prefill: this.prefillOf(agent),
-      openUrl: agent?.openUrl !== undefined ? { key: `${agent.agentId}:${agent.openUrl.seq}`, url: agent.openUrl.url } : undefined,
+      openUrl: this.takeLinks(agent),
       terminal: this.shownTerminal(tab),
       search: searching?.view,
       reveal: this.revealing,
       restore: this.restored,
     };
+  }
+
+  /** The `seq` of each followed session's link the window has taken (AgentModel.openUrl). */
+  private readonly linksTaken = new WeakMap<AgentModel, number>();
+  /** The last link the window gives its UI to open, and how many it gave (its key). */
+  private link: { key: string; url: string } | undefined;
+  private links = 0;
+
+  /**
+   * Each link a followed session asked to open is taken once by the window: the shown session's
+   * becomes the window's link to open (a new key); one of a session not shown is only marked taken
+   * (it stays in that session's notice) — a switch between sessions never opens a link again.
+   */
+  private takeLinks(shown: AgentModel | undefined): { key: string; url: string } | undefined {
+    for (const model of this.client.full.values()) {
+      const link = model.openUrl;
+      if (link === undefined || this.linksTaken.get(model) === link.seq) {
+        // no link, or taken already
+      } else {
+        this.linksTaken.set(model, link.seq);
+        if (model === shown) {
+          this.links += 1;
+          this.link = { key: String(this.links), url: link.url };
+        } else {
+          // a session not shown: its notice tells the link
+        }
+      }
+    }
+    return this.link;
   }
 
   private terminalShown: TerminalModel | undefined;
@@ -1421,7 +1478,7 @@ export class Workbench {
         const transcript = child !== undefined ? this.client.full.get(agentKey(tab.hub, child.id)) : undefined;
         return { kind: "subagent", id: selected, subagent: task, agent: transcript };
       } else {
-        return { kind: "task", taskId: selected, task, heading: task !== undefined ? taskHeading(task, this.clock.now(), this.keymap().hint("items.prev")) : undefined, output: this.taskOutputs.get(taskKey(tab, selected))?.text ?? "" };
+        return { kind: "task", taskId: selected, task, heading: task !== undefined ? taskHeading(task, this.clock.now()) : undefined, output: this.taskOutputs.get(taskKey(tab, selected))?.text ?? "" };
       }
     }
   }
@@ -2308,6 +2365,18 @@ export class Workbench {
         case "help.open":
           await this.openHelp();
           break;
+        case "tabs.moveDown":
+        case "tabs.moveUp":
+          if (tab !== undefined) {
+            await this.moveTabBy(tab, action === "tabs.moveDown" ? 1 : -1);
+          } else {
+            // no session to move
+          }
+          break;
+        case "hubs.next":
+        case "hubs.prev":
+          await this.chooseHubBy(action === "hubs.next" ? 1 : -1);
+          break;
         case "items.next":
         case "items.prev":
           if (tab !== undefined) {
@@ -2350,9 +2419,6 @@ export class Workbench {
           } else {
             // no session: no directory for a terminal
           }
-          break;
-        case "strip.tabs":
-          this.toggleOverlay("tabs");
           break;
         case "model.select":
           await this.openModelPicker();
@@ -2831,14 +2897,16 @@ export class Workbench {
     } else {
       const selected = this.selectedItem(tab);
       const agent = this.client.full.get(agentKey(tab.hub, tab.agent.id));
-      // the task chosen in the list, or the subagent running in the foreground: the session's text goes to it
+      // the subagent chosen in the list, or the one running in the foreground: the session's text goes
+      // to it (a command's view has no field: nothing of the operator goes to its input)
       const foreground = agent?.state.tasks.find((candidate) => candidate.kind === "subagent" && candidate.facts.foreground === true && (candidate.state === "running" || candidate.state === "waiting"));
-      const task = agent?.state.tasks.find((candidate) => candidate.id === selected) ?? (selected === "session" ? foreground : undefined);
+      const chosen = agent?.state.tasks.find((candidate) => candidate.id === selected && candidate.kind === "subagent");
+      const task = chosen ?? (selected === "session" ? foreground : undefined);
       const api = this.client.connection(tab.hub);
       try {
         if (task !== undefined) {
-          // a command's input line, a subagent's steering: through the session that runs it
-          await api.call(tab.agent.id, { type: "harness_task_send", taskId: task.id, text: task.kind === "command" ? `${text}\n` : text });
+          // a subagent's steering: through the session that runs it
+          await api.call(tab.agent.id, { type: "harness_task_send", taskId: task.id, text });
         } else {
           // the draft is sent: the tab keeps an empty one (a window's own session joins the workspace with its first message)
           await api.call(tab.agent.id, { type: "harness_prompt", text, mode });
@@ -3325,7 +3393,7 @@ export class Workbench {
     return Math.max(0, Math.min(before, left.length - 1));
   }
 
-  /** Moves a session one place up or down among its hub's (the strip's Shift+↑/↓). */
+  /** Moves a session one place up or down among its hub's (Ctrl+Shift+↑/↓). */
   async moveTabBy(tab: Tab, delta: -1 | 1): Promise<void> {
     const tabs = this.hubTabs();
     const at = tabs.findIndex((candidate) => sameTab(candidate, tab));

@@ -85,9 +85,10 @@ bundle).
   turn the transcript's pages from the field, Ctrl+Home/End (⌘↑/↓ on a Mac) go to its beginning
   and end. Every key of the workbench works with Ctrl and with Alt alike (where one does not reach
   harness — a browser keeps Ctrl+N — the other does): N a new session, O an existing one of this
-  hub, D closes the tab (its agent keeps running), ↑/↓ the sessions, Shift+↑/↓ the session's tasks
-  and subagents (the newest first), U the messages queued while the model works back into the
-  field (Esc, stopping the run, brings them back too; a click on the queue as well), S the strip, \
+  hub, D closes the tab (its agent keeps running), ↑/↓ the sessions, Shift+↑/↓ move the session,
+  PgUp/PgDn the session's tasks and subagents, Shift+PgUp/PgDn the hubs, U the messages queued
+  while the model works back into the field (Esc, stopping the run, brings them back too; a click
+  on the queue as well), \
   the panel, / a terminal in the session's directory on its hub (the shell runs on while hidden),
   G writes the message in an editor in the same frame (`$HARNESS_EDITOR`, else the bundle's micro;
   its exit puts the text back, from any client), F searches the session (in the field's place: ↑

@@ -132,7 +132,9 @@ that never settled).
 whole, grey in the transcript (a `harness-status` entry: never in the model's context).
 `/background [t3]` moves the subagent in the foreground into the background: the call ends, the
 task goes on, its end is told by its event. `/-` stops a subagent in the foreground. The operator's
-messages while a subagent is in the foreground go to it.
+messages while a subagent is in the foreground go to it, and so do those written in a subagent's
+view chosen among the session's items. A command's view has no field: its input is the model's
+(`task_send`), never the operator's.
 
 ## Foreground
 

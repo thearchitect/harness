@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
+import { startOAuthMcpServer } from "#testkit/fakes/mcp-oauth.ts";
 
 export const scenario = defineScenario({
   name: "tui basics",
@@ -63,9 +64,6 @@ export const scenario = defineScenario({
         tui.terminal.resizeTo(70, 30);
         await tui.settle();
         assert.deepEqual(tui.screen().strips, { left: false });
-        await tui.act("strip.tabs");
-        assert.deepEqual(tui.screen().zones.overlays, ["tabs"]);
-        await tui.act("strip.tabs");
         tui.terminal.resizeTo(140, 40);
       },
     },
@@ -368,16 +366,24 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "Alt+S takes the keyboard into the tabs: ↓ to another, Enter opens it, Esc returns to the editor",
+      name: "global keys walk the sessions (Alt+↑), move one among its hub's (Alt+Shift+↓) and walk its items (Alt+PgDn/PgUp); the keyboard stays in the editor",
       async run({ stand, clients: { tui } }) {
+        // a second session with a message: one of the hub's tabs, which moves
         await tui.workbench.newTab(tui.client.home ?? "", stand.project);
-        await tui.settle();
+        stand.script([{ text: "second here" }]);
+        await tui.type("the second");
+        await tui.submit();
+        await tui.waitForText((text) => text.includes("second here") && tui.screen().agent?.running === false);
+        const second = tui.screen().tab?.sessionId;
         assert.equal(tui.screen().active, 1);
-        await tui.press("\x1bs");
-        await tui.press("\x1b[A");
-        await tui.press("\r");
-        await tui.settle();
-        assert.equal(tui.screen().active, 0);
+        await tui.press("\x1b[1;3A"); // Alt+↑: the session before it
+        await tui.waitForText(() => tui.screen().active === 0);
+        const first = tui.screen().tab?.sessionId;
+        await tui.press("\x1b[1;4B"); // Alt+Shift+↓: it moves down, still the active one
+        await tui.waitForText(() => tui.screen().tabs.map((tab) => tab.sessionId).join(" ") === `${second} ${first}` && tui.screen().tab?.sessionId === first);
+        await tui.press("\x1b[1;4A"); // Alt+Shift+↑: back up
+        await tui.waitForText(() => tui.screen().tabs.map((tab) => tab.sessionId).join(" ") === `${first} ${second}`);
+        assert.equal(tui.screen().selected, "session");
         // back in the editor: typing goes there
         await tui.type("x");
         assert.equal(tui.app.editorText(), "x");
@@ -497,9 +503,11 @@ export const scenario = defineScenario({
         // the items block is the strip's last; the transcript is right of the strip
         // the rows' names (their glyphs are the sessions' state, not the scroll's)
         const strip = (): string[] => tui.text().split("\n").map((row) => row.slice(2, 18));
-        const transcript = (): string[] => tui.text().split("\n").slice(0, 20).map((row) => row.slice(19));
+        // where the transcript is seen (its lines may still grow at its end: what the wheel must not move is its place)
+        const transcript = (): unknown => tui.app.transcriptAnchor;
         const rows = strip().length;
         const before = { strip: strip(), transcript: transcript() };
+        assert.equal(before.transcript, "follow", "the transcript follows its end");
         const oldest = new RegExp(`${tasks().at(-1)?.label ?? ""}\\s`);
         assert.ok(!before.strip.some((row) => oldest.test(row)), "the oldest is out of sight");
         for (let turn = 0; turn < 30; turn++) {
@@ -512,10 +520,10 @@ export const scenario = defineScenario({
         assert.deepEqual(after.transcript, before.transcript, "the transcript stays");
         assert.deepEqual(after.strip.slice(0, 10), before.strip.slice(0, 10), "the other blocks stay");
 
-        // another item marked (Alt+Shift+↓: the first task): its block shows it again; Alt+Shift+↑ back to the session
-        await tui.press("\x1b[1;4B");
+        // another item marked (Alt+PgDn: the first task): its block shows it again; Alt+PgUp back to the session
+        await tui.press("\x1b[6;3~");
         await tui.waitForText(() => strip().some((row) => /^sleep 600/.test(row)));
-        await tui.press("\x1b[1;4A");
+        await tui.press("\x1b[5;3~");
         await tui.waitForText(() => strip().some((row) => /^session\s/.test(row)) && tui.screen().selected === "session");
       },
     },
@@ -532,7 +540,7 @@ export const scenario = defineScenario({
           await tui.type("start it");
           await tui.submit();
           await tui.waitForText(() => tui.screen().agent?.running === false && tui.screen().items.some((item) => item.kind === "task" && item.detail === "0"));
-          await tui.press("\x1b[1;4B"); // Alt+Shift+↓: the newest task
+          await tui.press("\x1b[6;3~"); // Alt+PgDn: the newest task
           await tui.waitForText(() => output().includes(text));
         };
 
@@ -546,14 +554,95 @@ export const scenario = defineScenario({
         // the strip: the task's exit code at its right edge, whatever the length of its name
         const strip = tui.text().split("\n").map((line) => line.split("│")[0] ?? "").find((column) => column.includes("echo beta")) ?? "";
         assert.match(strip, /echo beta\S* +0$/, `the code at the right edge: "${strip}"`);
-        await tui.press("\x1b[1;4A"); // Alt+Shift+↑: back to the session
+        await tui.press("\x1b[5;3~"); // Alt+PgUp: back to the session
         await tui.waitForText(() => tui.screen().selected === "session");
 
         // back in the first: its own again
         await tui.workbench.activate(first);
         await tui.waitForText(() => output().includes("alpha-output") && !output().includes("beta-output"));
-        await tui.press("\x1b[1;4A");
+        await tui.press("\x1b[5;3~");
         await tui.waitForText(() => tui.screen().selected === "session");
+      },
+    },
+    {
+      name: "a command's view has no chat bottom: its output down to the window's bottom, PgUp/PgDn scroll it, typing goes nowhere, Esc back with the draft intact; a question of the session takes the editor's place over it",
+      async run({ stand, clients: { tui } }) {
+        // the command line names no line of its output: the output alone shows them
+        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "for i in $(seq 1 200); do echo line-$i; done", timeout_s: 60 } } }], on: "operator" }, { text: "started", on: "operator" }]);
+        await tui.type("start it");
+        await tui.submit();
+        await tui.waitForText(() => tui.screen().agent?.running === false && tui.screen().items.some((item) => item.kind === "task" && item.detail === "0"));
+        await tui.press("\x1b[6;3~"); // Alt+PgDn: the task
+        await tui.waitForText((text) => tui.screen().zones.editor.kind === "none" && text.includes("line-200"));
+
+        // a question of the session is drawn over the view and answered there
+        stand.script([
+          { toolCalls: [{ name: "ask_user", args: { question: "Which database?", options: [{ title: "PostgreSQL" }, { title: "SQLite" }] } }] },
+          { text: "noted" },
+        ]);
+        await tui.workbench.prompt("ask me", "plan");
+        await tui.waitForText((text) => text.includes("Which database?") && tui.screen().zones.editor.kind === "interaction" && tui.screen().zones.main.kind === "task");
+        await tui.press("\r");
+        await tui.waitForText(() => tui.screen().zones.editor.kind === "none" && tui.screen().agent?.running === false);
+
+        // back to the session, a draft written, the task again: its view without the field
+        await tui.press("\x1b");
+        await tui.waitForText(() => tui.screen().selected === "session" && tui.screen().zones.editor.kind === "editor");
+        await tui.type("a draft");
+        await tui.press("\x1b[6;3~");
+        await tui.waitForText((text) => tui.screen().zones.editor.kind === "none" && text.includes("line-200"));
+        assert.equal(tui.screen().zones.footer, undefined, "no footer");
+        assert.ok(!tui.text().includes("a draft"), `no field:\n${tui.text()}`);
+        assert.ok(!/you shall not pass/.test(tui.text()), `no footer drawn:\n${tui.text()}`);
+        // the output's last line at the window's bottom (its final newline the line under it)
+        assert.match(tui.text().split("\n").slice(-2).join("\n"), /line-200/, tui.text());
+
+        // a page up: the last line out of sight; typing changes nothing; Ctrl+End back to the end
+        await tui.press("\x1b[5~");
+        await tui.waitForText((text) => !text.includes("line-200"));
+        const paged = tui.text();
+        await tui.type("x");
+        assert.equal(tui.text(), paged, "typing goes nowhere");
+        await tui.press("\x1b[1;5F");
+        await tui.waitForText((text) => text.includes("line-200"));
+
+        // Esc: back to the session, its draft as it was
+        await tui.press("\x1b");
+        await tui.waitForText((text) => tui.screen().selected === "session" && text.includes("a draft"));
+      },
+    },
+    {
+      name: "an MCP sign-in's link opens once in the operator's browser; switching between two sessions that signed in opens none again (issue #4)",
+      async run({ stand, clients: { tui } }) {
+        const server = await startOAuthMcpServer();
+        try {
+          // agents started from now on know the server; it asks for OAuth
+          writeFileSync(join(stand.layout.agent, "mcp.json"), JSON.stringify({ mcpServers: { oauth: { url: server.url } } }));
+          const signIn = async (): Promise<number> => {
+            await tui.workbench.newTab(tui.client.home ?? "", stand.project);
+            const before = tui.opened.length;
+            await tui.type("/mcp login oauth");
+            await tui.submit();
+            await tui.waitForText(() => tui.opened.length === before + 1);
+            assert.match(tui.opened.at(-1) ?? "", /\/authorize\?/);
+            // the sign-in (pi's MCP manager, an extension's component) waits for the browser's way back: not coming, cancelled
+            await tui.waitForText((text) => tui.screen().zones.editor.kind === "component" && text.includes("Sign in to oauth"));
+            await tui.press("\x1b");
+            await tui.waitForText(() => tui.screen().zones.editor.kind === "editor");
+            return tui.screen().active;
+          };
+          const first = await signIn();
+          const second = await signIn();
+          const opened = tui.opened.length;
+          for (const tab of [first, second, first, second]) {
+            await tui.workbench.activate(tab);
+            await tui.waitForText(() => tui.screen().active === tab && tui.screen().agent !== undefined);
+          }
+          assert.equal(tui.opened.length, opened, `no link opened again:\n${tui.opened.join("\n")}`);
+        } finally {
+          await server.close();
+          writeFileSync(join(stand.layout.agent, "mcp.json"), JSON.stringify({ mcpServers: {} }));
+        }
       },
     },
     {

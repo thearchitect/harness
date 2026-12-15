@@ -2,8 +2,9 @@
 //   chat     a session is open: typing and editing in its field, its own keys (actions.ts CHAT_ACTIONS);
 //            while its completion is open, the completion's keys are the field's (completing)
 //   dialog   something asks in the editor's place (a question, a login, a choice, a list, the folder
-//            of a new session), or a picture is shown over the window: its keys are its own
-//   panel    the panel, or the keyboard in the strip
+//            of a new session), a picture is shown over the window, or a command's output takes the
+//            window (its keys scroll it, Esc goes back to the session): its keys are its own
+//   panel    the panel
 //   capture  the terminal, the prompt editor, an extension's component, the keys dialog (/cfg:keys:
 //            a key pressed there is set, not done): every key is theirs but the one that leaves
 //            (the terminal's own toggle; the others leave by themselves)
@@ -17,7 +18,6 @@ export type Mode = { kind: "chat"; completing: boolean } | { kind: "dialog" } | 
 export type ModeInputs = {
   input: "editor" | "dialog" | "picker" | "component" | "keys" | "browsers" | "search" | "task" | "subagent" | "newSession" | "image";
   panel: boolean;
-  strip: boolean;
   terminal: boolean;
   prompt: boolean;
   /** The chat's field shows its completion. */
@@ -36,9 +36,9 @@ export function modeOf(inputs: ModeInputs): Mode {
   } else if (inputs.input === "browsers") {
     // its Ctrl+D removes a browser: no global action takes it
     return { kind: "capture", owner: "browsers" };
-  } else if (inputs.panel || inputs.strip) {
+  } else if (inputs.panel) {
     return { kind: "panel" };
-  } else if (inputs.input === "dialog" || inputs.input === "picker" || inputs.input === "newSession" || inputs.input === "search" || inputs.input === "image") {
+  } else if (inputs.input === "dialog" || inputs.input === "picker" || inputs.input === "newSession" || inputs.input === "search" || inputs.input === "image" || inputs.input === "task") {
     return { kind: "dialog" };
   } else {
     return { kind: "chat", completing: inputs.completing };

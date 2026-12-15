@@ -325,7 +325,7 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "tabs: a second one, reordered by dragging and by Shift+↑/↓ in the strip (every client sees it), closed from the context menu",
+      name: "tabs: a second one, reordered by dragging and by Alt+Shift+↑/↓ (every client sees it), closed from the context menu",
       async run({ stand, clients: { web, tui } }) {
         const before = (await web.screen()).tabs.length;
         mkdirSync(join(stand.project, "sub"), { recursive: true });
@@ -361,23 +361,17 @@ export const scenario = defineScenario({
         await tui.settle();
         assert.equal(tui.screen().tabs[0]?.title, titles.at(-1), "the order is the user's: the TUI has it too");
 
-        // the active one (the session in sub) moves by keys in the strip: down a place, then back to the first
+        // the active one (the session in sub) moves by its global keys: down a place, then back to the first
         assert.equal(moved.tabs[moved.active]?.title, titles.at(-1));
-        await web.page.keyboard.press("Alt+KeyS");
-        await web.page.getByLabel("strip in focus").waitFor();
-        await web.page.keyboard.press("Shift+ArrowDown");
+        await web.page.keyboard.press("Alt+Shift+ArrowDown");
         await web.waitForScreen((screen) => screen.tabs[1]?.title === titles.at(-1));
         await tui.settle();
         assert.equal(tui.screen().tabs[1]?.title, titles.at(-1), "moved by keys for every client");
-        await web.page.keyboard.press("Shift+ArrowUp");
+        await web.page.keyboard.press("Alt+Shift+ArrowUp");
         await web.waitForScreen((screen) => screen.tabs[0]?.title === titles.at(-1));
-        // Esc: the keyboard back to the message, the strip unmarked
-        await web.page.keyboard.press("Escape");
-        await web.page.getByLabel("strip in focus").waitFor({ state: "detached" });
-        // a click on a row opens it and never leaves the keyboard in the strip
+        // a click on a row opens it
         await rows.nth(1).click();
         await web.waitForScreen((screen) => screen.active === 1);
-        assert.equal(await web.page.getByLabel("strip in focus").count(), 0, "the mouse never brings the keyboard into the strip");
 
         await rows.nth(0).click({ button: "right" });
         const menu = web.page.getByRole("menu");
@@ -447,6 +441,23 @@ export const scenario = defineScenario({
       },
     },
     {
+      name: "a command's view has no chat bottom: no field, no footer; Esc goes back to the session and its field",
+      async run({ stand, clients: { web } }) {
+        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "echo task-view-output", timeout_s: 30 } } }] }, { text: "started" }]);
+        await web.type("start it");
+        await web.submit();
+        await web.waitForScreen((screen) => !screen.working && screen.items.some((item) => item.kind === "task" && item.glyph === "✓"));
+        await web.page.getByRole("list", { name: "session items" }).getByRole("button", { name: /echo task-view-output/ }).click();
+        await web.page.getByText("task-view-output", { exact: true }).waitFor();
+        await web.waitForScreen((screen) => screen.editor === "none" && screen.input === "task");
+        assert.equal(await web.page.getByRole("textbox", { name: "Message" }).count(), 0, "no field");
+        assert.equal(await web.page.getByText(/you shall not pass/).count(), 0, "no footer");
+        await web.page.keyboard.press("Escape");
+        await web.waitForScreen((screen) => screen.editor === "editor" && screen.input === "editor");
+        await web.page.getByRole("textbox", { name: "Message" }).waitFor();
+      },
+    },
+    {
       name: "the strip's rows are a grid: the glyphs in one column, a label cut before its row's end, the codes clear of the scrollbar's lane",
       async run({ stand, clients: { web } }) {
         const long = `echo ${"a-rather-long-argument ".repeat(6).trim()}`;
@@ -457,7 +468,8 @@ export const scenario = defineScenario({
         ]);
         await web.type("start two tasks");
         await web.submit();
-        await web.waitForScreen((screen) => screen.items.filter((item) => item.kind === "task" && item.glyph !== "●").length === 2);
+        // the two and the earlier step's task, all ended
+        await web.waitForScreen((screen) => screen.items.filter((item) => item.kind === "task" && item.glyph !== "●").length === 3);
         const rows = await web.page.getByRole("list", { name: "session items" }).evaluate((list) => {
           // the tasks scroll under a fixed `session`: one column for both, clear of the tasks' lane
           const scroller = list.querySelector("[data-scrollable]") as HTMLElement;

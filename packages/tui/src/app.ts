@@ -55,7 +55,7 @@ import { HubDialogView } from "./hub-dialog.ts";
 import { KeysDialogView } from "./keys-dialog.ts";
 import { BrowsersDialogView } from "./browsers-dialog.ts";
 import { MainScroll, MainSlot } from "./main-area.ts";
-import { TaskHeadingView } from "./task-heading.ts";
+import { TaskHeadingView, TaskViewKeys } from "./task-heading.ts";
 import { TerminalView } from "./terminal-view.ts";
 import { LoginCallback } from "./login-callback.ts";
 import { HubAutocompleteProvider } from "./hub-complete.ts";
@@ -244,6 +244,10 @@ export class App {
   private readonly mainHeading = new MainSlot();
   private readonly subagentHeading = new Lines();
   private readonly taskHeading = new TaskHeadingView(getTheme);
+  /** The keys of a command's view (it has no field): its output scrolled, Esc back to the session. */
+  private readonly taskKeys: TaskViewKeys;
+  /** A command's view is shown: its output takes the window down to its bottom (EditorZone `none`). */
+  private bare = false;
   private readonly mainArea = new MainSlot();
   private readonly aboveEditor = new Container();
   /** The blank line after the transcript, the queue, the run going on. */
@@ -344,10 +348,31 @@ export class App {
     this.strip = new SideStrip(theme, () => this.tui.terminal.rows, {
       open: (row) => void this.openStripRow(row).catch(failed),
       close: (tab) => void this.workbench.closeTab(tab.index).catch(failed),
-      move: (tab, delta) => void this.workbench.moveTabBy(tab, delta).catch(failed),
-      leave: () => this.leaveStrip(),
     });
     this.transcript = new TranscriptView(this.tui, theme, this.renderers, this.cwd, this.transcriptOptions());
+    this.taskKeys = new TaskViewKeys({
+      scroll: (lines) => {
+        this.transcriptScroll.scrollBy(lines);
+        this.tui.requestRender();
+      },
+      page: (direction) => void this.act(direction < 0 ? "transcript.pageUp" : "transcript.pageDown"),
+      edge: (edge) => {
+        if (edge === "start") {
+          this.transcriptScroll.scrollToStart();
+        } else {
+          this.transcriptScroll.scrollToEnd();
+        }
+        this.tui.requestRender();
+      },
+      back: () => {
+        const tab = this.workbench.activeTab();
+        if (tab !== undefined) {
+          this.workbench.select(tab, "session");
+        } else {
+          // no session: nothing to go back to
+        }
+      },
+    });
     this.footer = new Footer(theme);
     this.editor = this.newEditor();
     this.mainArea.show(this.transcript);
@@ -372,17 +397,18 @@ export class App {
     const main = new VStack([
       { component: this.mainHeading, basis: "auto", shrink: 1 },
       { component: this.transcriptScroll, basis: 0, grow: 1, minSize: 3 },
-      { component: this.aboveEditor, basis: "auto" },
-      { component: this.editorZone, basis: "auto", shrink: 1, minSize: 3 },
-      { component: this.footer, basis: "auto" },
-      { component: this.extensionStatus, basis: "auto" },
+      // a command's view: its output down to the window's bottom, nothing of the chat under it
+      { component: this.aboveEditor, basis: "auto", visible: () => !this.bare },
+      { component: this.editorZone, basis: "auto", shrink: 1, minSize: 3, visible: () => !this.bare },
+      { component: this.footer, basis: "auto", visible: () => !this.bare },
+      { component: this.extensionStatus, basis: "auto", visible: () => !this.bare },
     ]);
     const left = (viewport: { width: number }): boolean => viewport.width >= LEFT_STRIP_MIN;
     this.tui.setLayoutRoot(
       new Workspace(
         [
           { component: this.strip, basis: LEFT_WIDTH, visible: left },
-          { component: new VRule(theme, () => this.tui.terminal.rows, () => this.stripFocused), basis: 1, visible: left },
+          { component: new VRule(theme, () => this.tui.terminal.rows), basis: 1, visible: left },
           { component: main, basis: 0, grow: 1 },
         ],
         // the pointer over anything else: no strip row lit
@@ -585,9 +611,15 @@ export class App {
       selected: screen.selected,
       mode: screen.agent?.state.mode ?? tab?.mode ?? "plan",
     };
-    this.footer.model = screen.zones.footer.agent;
-    this.footer.hub = screen.zones.footer.hub;
-    this.footer.account = screen.zones.footer.account;
+    const footer = screen.zones.footer;
+    this.bare = screen.zones.editor.kind === "none";
+    if (footer !== undefined) {
+      this.footer.model = footer.agent;
+      this.footer.hub = footer.hub;
+      this.footer.account = footer.account;
+    } else {
+      // a command's view: no footer
+    }
     setLineFieldScrollOff(this.workbench.scrollOff().horizontal);
 
     this.drawMain(screen);
@@ -719,6 +751,11 @@ export class App {
     return this.transcript.blockDraws;
   }
 
+  /** Where the transcript is seen: following its end, or an entry's line at its top (tests check what moves it). */
+  get transcriptAnchor(): ScrollAnchor {
+    return this.transcript.anchor;
+  }
+
   /** Whether the background drew every transcript block it has (nothing is due). */
   get drawnAhead(): boolean {
     return this.aheadTimer === undefined;
@@ -834,6 +871,8 @@ export class App {
                 ? "keys"
                 : zone.kind === "browsers"
                 ? `browsers:${zone.dialog.hub}`
+                : zone.kind === "none"
+                ? "none"
                 : zone.kind === "search"
                   ? "search"
                   : `picker:${zone.picker.id}:${zone.picker.scope ?? 0}`;
@@ -894,6 +933,12 @@ export class App {
           this.showDialog(new SearchDialog(getTheme, zone.search, actions), () => "search", count);
           break;
         }
+        case "none":
+          // a command's view: its keys hold the keyboard, the zone draws nothing
+          this.editorComponent = undefined;
+          this.editorZone.addChild(this.taskKeys);
+          this.tui.setFocus(this.taskKeys);
+          break;
         case "hint": {
           // the main zone takes the keyboard (choosing a new session's folder); its keys show here
           const hint = new Text(hintLine(getTheme(), zone.hints), 0, 0);
@@ -970,7 +1015,7 @@ export class App {
     const left = columns >= LEFT_STRIP_MIN ? LEFT_WIDTH + 1 : 0;
     const main = columns - left;
     const width = Math.max(10, Math.floor(main * 0.86));
-    const below = this.footer.render(columns).length + this.extensionStatus.render(columns).length;
+    const below = this.bare ? 0 : this.footer.render(columns).length + this.extensionStatus.render(columns).length;
     return { col: left + Math.floor((main - width) / 2), row: 2, width, height: Math.max(4, this.tui.terminal.rows - 2 - below) };
   }
 
@@ -1190,7 +1235,6 @@ export class App {
     const mode = modeOf({
       input: this.screen?.input ?? "editor",
       panel: this.overlayHandles.has("panel"),
-      strip: this.stripFocused && this.strip.focused,
       terminal: this.terminalOverlay !== undefined && this.terminalOverlay.view.terminal.program.kind === "shell",
       prompt: this.terminalOverlay !== undefined && this.terminalOverlay.view.terminal.program.kind === "prompt",
       completing: this.editor.isShowingAutocomplete(),
@@ -1278,12 +1322,6 @@ export class App {
     } else if (action === "transcript.bottom") {
       this.transcriptScroll.scrollToEnd();
       this.tui.requestRender();
-    } else if (action === "strip.tabs") {
-      if (this.stripFocused) {
-        this.leaveStrip();
-      } else {
-        this.enterStrip();
-      }
     } else {
       if (action === "transcript.search") {
         this.keepScroll(); // where the view is now: Esc returns there
@@ -1303,25 +1341,20 @@ export class App {
   private async openStripRow(row: StripRow): Promise<void> {
     switch (row.kind) {
       case "hub":
-        // the keyboard stays: the hub's sessions are what comes next
         await this.workbench.chooseHub(row.hub.name);
         break;
       case "add":
-        this.leaveStrip();
         this.workbench.pairHub();
         break;
       case "tab":
-        this.leaveStrip();
         await this.workbench.gotoTab(row.tab.index);
         await this.loadCompletions().catch(() => undefined);
         break;
       case "new":
-        this.leaveStrip();
         await this.workbench.act("tabs.new");
         break;
       case "item": {
         const tab = this.workbench.activeTab();
-        this.leaveStrip();
         if (tab !== undefined) {
           this.workbench.select(tab, row.item.id);
         } else {
@@ -1331,40 +1364,6 @@ export class App {
       }
       default:
         throw new Error(`unknown strip row: ${JSON.stringify(row satisfies never)}`);
-    }
-  }
-
-  /** Whether the keyboard is in the strip (Ctrl/Alt+S). */
-  private stripFocused = false;
-
-  /** The keyboard into the strip; hidden on a narrow screen, it comes over it first. */
-  private enterStrip(): void {
-    this.leaveStrip();
-    const hidden = this.tui.terminal.columns < LEFT_STRIP_MIN;
-    if (hidden && !(this.screen?.zones.overlays.includes("tabs") ?? false)) {
-      this.workbench.toggleOverlay("tabs");
-    } else {
-      // shown already
-    }
-    this.stripFocused = true;
-    this.strip.enter();
-    this.tui.setFocus(this.strip);
-    this.tui.requestRender();
-  }
-
-  /** The keyboard back to the editor zone; an overlaid strip goes away. */
-  private leaveStrip(): void {
-    if (this.stripFocused) {
-      this.stripFocused = false;
-      if (this.screen?.zones.overlays.includes("tabs") === true) {
-        this.workbench.toggleOverlay("tabs");
-      } else {
-        // the strip stays in its column
-      }
-      this.tui.setFocus(this.editorComponent ?? this.editor);
-      this.tui.requestRender();
-    } else {
-      // the keyboard is not in a strip
     }
   }
 

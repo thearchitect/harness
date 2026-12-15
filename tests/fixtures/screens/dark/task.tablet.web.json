@@ -16,10 +16,7 @@
   "- button \"Stop\" [disabled]",
   "- text: Command printf 'compiled 3 files\\nall checks pass\\n' && \\ echo 'a second line of the command' Directory ~~~~~~~~~~~~~~~~~~~~~~~~/project Started 00:00:00 Ended 00:00:00 · after 0s Result done (exit 0) Result in PLAN Output 62 B · 0 lines Logs ~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx/",
   "- button \"copy\"",
-  "- text: Ctrl+Shift+↑ back compiled 3 files all checks pass a second line of the command",
-  "- textbox \"Message\"",
-  "- button \"Record a voice message\": ●",
-  "- text: \"✻ you shall not pass ✻ alice@harness ✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/scripted · off · 00% · $0.000 mc: 00.0K (00%) · idle\""
+  "- text: ↑↓ PgUp PgDn scroll · Esc back compiled 3 files all checks pass a second line of the command"
  ],
  "styles": [
   "default │ rgb(222, 224, 225) │ rgb(33, 59, 73) │ 400 │ normal │ none │ 1",
@@ -53,15 +50,8 @@
   "Logs │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-x │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "copy │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
-  "Ctrl+Shift+↑ back │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
-  "compiled 3 files all checks pass a second line of the comman │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
-  "● │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
-  "✻ │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
-  "you shall not pass │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
-  "✻ alice@harness │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
-  "✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
-  "default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/script │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
-  "mc: 00.0K (00%) · idle │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1"
+  "↑↓ PgUp PgDn scroll · Esc back │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "compiled 3 files all checks pass a second line of the comman │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1"
  ],
  "regions": [
   "strip │ 0,0 192×1180",
@@ -69,6 +59,6 @@
   "session items │ 0,805 191×375",
   "Resize the strip │ 188,0 8×1180",
   "task heading │ 192,0 628×326",
-  "task output │ 192,327 628×747"
+  "task output │ 192,327 628×853"
  ]
 }

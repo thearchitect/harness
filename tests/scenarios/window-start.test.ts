@@ -69,6 +69,15 @@ test("another machine's hub connects in the background: the window is up first, 
   await until(() => tui.client.hubs.get("far")?.state === "online", "far online");
   assert.equal(tui.workbench.hubs().find((hub) => hub.name === "far")?.glyph, "");
   assert.ok(tui.client.connections.has("far"));
+
+  // the hubs by their global keys, round, the offline one skipped: Alt+Shift+PgDn local → far → local, Alt+Shift+PgUp local → far
+  assert.equal(tui.workbench.hub(), "local", "far was connecting when it was chosen: local stays");
+  await tui.press("\x1b[6;4~");
+  await tui.waitForText(() => tui.workbench.hub() === "far");
+  await tui.press("\x1b[6;4~");
+  await tui.waitForText(() => tui.workbench.hub() === "local");
+  await tui.press("\x1b[5;4~");
+  await tui.waitForText(() => tui.workbench.hub() === "far");
 });
 
 test("a session the window starts with shows at once: its agent starts behind it", async () => {

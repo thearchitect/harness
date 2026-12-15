@@ -7,7 +7,9 @@ documents.
 
 Every global key works with Ctrl and with Alt alike (Option on a Mac): where one does not reach
 harness (a browser keeps Ctrl+N, macOS keeps Ctrl+↑ for Mission Control), the other does. The keys
-are listed with Ctrl alone.
+are listed with Ctrl alone. On a Mac's own keyboard PgUp/PgDn are Fn+↑/↓ (and Home/End Fn+←/→):
+Ctrl+PgDn is Fn+Ctrl+↓, which is not Mission Control's. The strip takes no keyboard: its rows are
+reached by these keys, and by the pointer.
 
 ## Global
 
@@ -20,8 +22,9 @@ way out.
 | Ctrl+O | Open a session of this hub |
 | Ctrl+D | Close the tab (its agent keeps running) |
 | Ctrl+↓ / Ctrl+↑ | Next / previous session |
-| Ctrl+Shift+↓ / ↑ | Next / previous task or subagent of the session |
-| Ctrl+S | The keyboard into the strip (sessions, tasks) |
+| Ctrl+Shift+↓ / ↑ | Move the session down / up among its hub's |
+| Ctrl+PgDn / Ctrl+PgUp | Next / previous task or subagent of the session |
+| Ctrl+Shift+PgDn / PgUp | Next / previous hub, round, offline ones skipped (its last session opens) |
 | Ctrl+L | Choose the model |
 | Ctrl+R | Reload what the session loaded (a change of what it loaded reloads by itself) |
 | Ctrl+U | The queued messages back into the field |
@@ -44,6 +47,19 @@ way out.
 | Shift+Tab | Next thinking level |
 | PgUp / PgDn | The transcript a page up / down |
 | Ctrl+Home / Ctrl+End | The transcript's beginning / its end, followed again |
+
+## A command's output
+
+A command chosen among the session's items shows its output alone, down to the window's bottom:
+no field, nothing of the chat under it (the model writes to its input with `task_send`). Its keys
+(a dialog's; global keys act as everywhere):
+
+| Key | What it does |
+|---|---|
+| ↑ / ↓ | The output a line up / down |
+| PgUp / PgDn | A page up / down |
+| Ctrl+Home / Ctrl+End | Its beginning / its end, followed again |
+| Esc | Back to the session |
 
 ## Editing
 

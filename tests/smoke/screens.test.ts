@@ -62,8 +62,6 @@ type State = {
   shows: string;
   /** What fills in after `shows` appears, waited for in each client before its screens are taken. */
   ready?: { tui: (cells: Cell[][]) => boolean; web: (page: Page) => Promise<unknown> };
-  /** Its action again at each window size, before `ready` (a resize takes the keyboard away: a phone's strip comes over the screen). */
-  again?: true;
   then?: { type: string; shows: string; web: string | undefined };
   leave: "escape" | GlobalActionId | undefined;
 };
@@ -71,15 +69,6 @@ type State = {
 const STATES: State[] = [
   { name: "answer", shows: "all done here", leave: undefined },
   { name: "new-session", action: "tabs.new", shows: "folder", leave: "escape" },
-  // the keyboard in the strip: its rule in the accent color, marked in its middle
-  {
-    name: "strip",
-    action: "strip.tabs",
-    shows: "project",
-    ready: { tui: (cells) => cells.some((row) => row.some((cell) => cell.chars === "←")), web: (page) => page.getByLabel("strip in focus").waitFor() },
-    again: true,
-    leave: "escape",
-  },
   // the list in the editor's place, its title drawn (`scripted` alone is in the footer already)
   { name: "models", action: "model.select", shows: "scripted", ready: { tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("── Model ──")), web: (page) => page.getByText("Model", { exact: true }).waitFor() }, leave: "escape" },
   // its magic context rows wait disabled until the agent tells them: drawn as the enabled `simple` then
@@ -372,12 +361,6 @@ describe("the product's screens", { skip, concurrency: 2 }, () => {
           await web.page.setViewportSize({ width: size.width, height: size.height });
           // the page laid out at its new size: two frames drawn (the book takes it once it settles)
           await web.page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-          if (state.again === true && state.action !== undefined) {
-            await web.key(`alt+${GLOBAL_ACTIONS[state.action].key}`);
-            await state.ready?.web(web.page);
-          } else {
-            // the state stays at every size
-          }
           // what the state shows, drawn again at this size (a layout of its own may draw it anew)
           await web.waitForText((text) => (state.then !== undefined ? text.includes(state.then.shows) : text.toLowerCase().includes(state.shows.toLowerCase())) && agentsSettled(text));
           await book.web(`${state.name}.${size.name}`, web.page);

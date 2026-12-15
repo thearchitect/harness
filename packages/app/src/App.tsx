@@ -54,10 +54,6 @@ import { Pairing } from "./ui/Pairing.tsx";
 import { T } from "./ui/primitives.tsx";
 import { Shell, type DeviceActions } from "./ui/Shell.tsx";
 import { transcriptPager } from "./ui/Transcript.tsx";
-import { focusList } from "./ui/web-events";
-
-/** How many frames the keyboard waits for a strip that comes over the screen to be drawn. */
-const STRIP_FRAMES = 30;
 
 /** `themeNames`: the themes the home hub has (theme_get), for /settings. */
 type Connected = { client: ClientModel; workbench: Workbench; endpoint: Endpoint; themeNames: string[]; log: ClientLog };
@@ -548,20 +544,11 @@ function WorkbenchApp() {
             }
           })
           .catch(() => connected.workbench.notify("warning", `the browser keeps the clipboard: paste with ${/Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "") ? "Cmd" : "Ctrl"}+V`));
-      } else if (action === "strip.tabs") {
-        // the keyboard into the strip (its sessions); a hidden one comes over the screen first
-        if (screen?.strips.left === true || screen?.zones.overlays.includes("tabs") === true) {
-          focusList("sessions");
-        } else {
-          // the strip comes over the screen once it is drawn: the keyboard goes into it then
-          const into = (frames: number): void => void (focusList("sessions") || frames === 0 ? undefined : requestAnimationFrame(() => into(frames - 1)));
-          void connected.workbench.act(action).then(() => into(STRIP_FRAMES));
-        }
       } else {
         void connected.workbench.act(action);
       }
     },
-    [connected, screen?.strips.left, screen?.zones.overlays],
+    [connected],
   );
   // actions chosen in the panel act as their keys do
   useEffect(() => {
@@ -572,7 +559,7 @@ function WorkbenchApp() {
     }
   }, [connected, act]);
 
-  // the window's state as the keyboard's policy reads it (the strip's focus is found by the keyboard)
+  // the window's state as the keyboard's policy reads it
   const screenRef = useRef(screen);
   screenRef.current = screen;
   useEffect(

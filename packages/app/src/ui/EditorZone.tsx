@@ -444,6 +444,8 @@ export function EditorZoneView(props: {
             );
           case "search":
             return <SearchBlock search={zone.search} actions={props.search} />;
+          case "none":
+            return null; // a command's view: the shell draws no bottom for it
           default:
             throw new Error(`unknown editor zone: ${JSON.stringify(zone satisfies never)}`);
         }

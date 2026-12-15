@@ -68,7 +68,9 @@ keybind = super+arrow_down=csi:1;5F
 No binding per key or layout: Ghostty reports a key's place (the kitty protocol's base layout
 key), and where a multiplexer drops it harness guesses it. A multiplexer's own Ctrl+Shift keys in
 another layout are the multiplexer's to read: `keybind = ctrl+shift+KeyT=csi:116;6u` (the key's
-code, 6 = Ctrl+Shift) makes zellij see `t`.
+code, 6 = Ctrl+Shift) makes zellij see `t`. Ghostty on Linux keeps its tab keys — Ctrl+PgUp/PgDn,
+Ctrl+Shift+PgUp/PgDn, Ctrl+Shift+↑/↓ — so harness's tasks, hubs and moving a session go by Alt
+there.
 
 ### Other terminals
 

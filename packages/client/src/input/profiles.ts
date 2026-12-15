@@ -33,11 +33,17 @@ export const PROFILES: Profile[] = [
     lost: (key) => isAlt(key) || key === "ctrl+enter" || /^ctrl\+(shift\+)?(up|down|left|right)$/.test(key),
     elsewhere: {
       "editor.submit": "Option as Meta in Terminal's settings (Profiles → Keyboard)",
-      "tabs.next": "the strip (Ctrl+S, then ↑↓ Enter)",
-      "tabs.prev": "the strip (Ctrl+S, then ↑↓ Enter)",
-      "items.next": "the strip (Ctrl+S)",
-      "items.prev": "the strip (Ctrl+S)",
+      "tabs.next": "a click on the session in the strip",
+      "tabs.prev": "a click on the session in the strip",
+      "tabs.moveDown": "dragging the session in the strip",
+      "tabs.moveUp": "dragging the session in the strip",
     },
+  },
+  {
+    name: "TUI in Ghostty on Linux (its defaults)",
+    // its tab keys: Ctrl+PgUp/PgDn, Ctrl+Shift+PgUp/PgDn and Ctrl+Shift+↑/↓ (Alt ones arrive)
+    lost: (key) => /^ctrl\+(shift\+)?(pageUp|pageDown)$/.test(key) || /^ctrl\+shift\+(up|down)$/.test(key),
+    elsewhere: {},
   },
   {
     name: "TUI in Ghostty on macOS (its defaults)",

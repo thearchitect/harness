@@ -4,23 +4,16 @@
 // its tasks and subagents). One glyph, then the name; the active row on the selection background;
 // a session's mode in its name's color.
 //
-// The keyboard and the mouse alike: focused (Ctrl/Alt+S from the editor; its rule then marked, VRule),
-// one cursor walks all three blocks with ↑/↓, Enter opens its row, Shift+↑/↓ moves a session among
-// its hub's, Delete closes a session's tab, Esc returns to the editor. A click opens a row (the
-// keyboard never comes into the strip by the mouse), the middle button closes a tab, the pointer over
-// a row lights it up. The wheel
-// scrolls the block under the pointer (never the transcript); the block keeps its place until
-// another row is marked, then shows the marked one again.
+// The keyboard never comes into it: its rows are reached by global keys (sessions, their moving, the
+// session's items, hubs: input/actions.ts). A click opens a row, the middle button closes a tab, the
+// pointer over a row lights it up. The wheel scrolls the block under the pointer (never the
+// transcript); the block keeps its place until another row is marked, then shows the marked one again.
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import {
-  getKeybindings,
   HStack,
-  Key,
-  matchesKey,
   visibleWidth,
   type Component,
-  type Focusable,
   type StackChild,
   type TuiMouseEvent,
   type TuiMouseEventResult,
@@ -66,12 +59,8 @@ export type StripRow =
 /** What the strip does with its rows. */
 export type StripActions = {
   open(row: StripRow): void;
-  /** The middle button or Delete on a session's row: its tab closes. */
+  /** The middle button on a session's row: its tab closes. */
   close(tab: Tab): void;
-  /** Shift+↑/↓ on a session's row: it moves up or down among its hub's. */
-  move(tab: Tab, delta: -1 | 1): void;
-  /** Esc: the keyboard goes back to the editor. */
-  leave(): void;
 };
 
 /** What the strip shows, from the workbench's screen. */
@@ -94,7 +83,7 @@ type Shown = { top: number; max: number; marked: string | undefined };
 
 const EMPTY: StripContent = { hubs: [], hub: undefined, tabs: [], active: -1, newSession: false, items: [], selected: "session", mode: "plan" };
 
-/** A row's identity, kept across refreshes (the cursor stays on it). */
+/** A row's identity, kept across refreshes (the pointer's and the wheel's). */
 function rowKey(row: StripRow): string {
   switch (row.kind) {
     case "hub":
@@ -112,14 +101,11 @@ function rowKey(row: StripRow): string {
   }
 }
 
-export class SideStrip implements Component, Focusable {
-  focused = false;
+export class SideStrip implements Component {
   content: StripContent = EMPTY;
   private readonly theme: () => Theme;
   private readonly height: () => number;
   private readonly actions: StripActions;
-  /** The keyboard's row while focused (its key). */
-  private cursor: string | undefined;
   /** The row under the pointer (its key). */
   private hover: string | undefined;
   /** For each drawn line, the row it shows (undefined: a rule, an empty line). */
@@ -147,24 +133,6 @@ export class SideStrip implements Component, Focusable {
     };
   }
 
-  private rows(): StripRow[] {
-    const blocks = this.blocks();
-    return [...blocks.hubs, ...blocks.sessions, ...blocks.items];
-  }
-
-  /** The row that is open now: the active session's selected item, else its tab. */
-  private openKey(): string {
-    const content = this.content;
-    const tab = content.tabs[content.active];
-    if (content.newSession) {
-      return "new";
-    } else if (tab !== undefined) {
-      return `tab:${tab.hub}/${tab.sessionId}`;
-    } else {
-      return content.hub !== undefined ? `hub:${content.hub}` : "add";
-    }
-  }
-
   /** Whether a row is open now: the chosen hub, the active tab, the selected item. */
   private isOpen(row: StripRow): boolean {
     const content = this.content;
@@ -182,11 +150,6 @@ export class SideStrip implements Component, Focusable {
       default:
         throw new Error(`unknown strip row: ${JSON.stringify(row satisfies never)}`);
     }
-  }
-
-  /** Focus from the editor: the cursor starts on the active session. */
-  enter(): void {
-    this.cursor = this.openKey();
   }
 
   invalidate(): void {}
@@ -221,13 +184,13 @@ export class SideStrip implements Component, Focusable {
     }
     const line = pad(text, width);
     const key = rowKey(row);
-    const marked = this.focused ? key === this.cursor : this.isOpen(row);
+    const marked = this.isOpen(row);
     return marked ? theme.bg("selectedBg", line) : key === this.hover ? theme.bg("userMessageBg", line) : line;
   }
 
   /** `count` lines of a block: its rows from where the wheel left it or the marked one is in sight, then empty lines. */
   private window(block: Block, rows: StripRow[], count: number): (StripRow | undefined)[] {
-    const markedAt = rows.findIndex((row) => (this.focused ? rowKey(row) === this.cursor : this.isOpen(row)));
+    const markedAt = rows.findIndex((row) => this.isOpen(row));
     const markedRow = rows[markedAt];
     const marked = markedRow !== undefined ? rowKey(markedRow) : undefined;
     const max = Math.max(0, rows.length - count);
@@ -269,32 +232,6 @@ export class SideStrip implements Component, Focusable {
     return this.lineRows.map((row, index) => (ruleAt.has(index) ? theme.fg("borderMuted", "─".repeat(width)) : row !== undefined ? this.drawRow(row, width) : " ".repeat(width)));
   }
 
-  handleInput(data: string): void {
-    const keys = getKeybindings();
-    const rows = this.rows();
-    const at = Math.max(0, rows.findIndex((row) => rowKey(row) === this.cursor));
-    const current = rows[at];
-    if ((matchesKey(data, "shift+up") || matchesKey(data, "shift+down")) && current?.kind === "tab") {
-      // the session moves, the cursor with it
-      this.actions.move(current.tab, matchesKey(data, "shift+up") ? -1 : 1);
-    } else if (keys.matches(data, "tui.select.up") || keys.matches(data, "tui.select.down")) {
-      const next = rows[(at + (keys.matches(data, "tui.select.up") ? rows.length - 1 : 1)) % Math.max(1, rows.length)];
-      this.cursor = next !== undefined ? rowKey(next) : undefined;
-    } else if (keys.matches(data, "tui.select.confirm") || matchesKey(data, Key.space)) {
-      if (current !== undefined) {
-        this.actions.open(current);
-      } else {
-        // nothing to open
-      }
-    } else if (matchesKey(data, Key.delete) && current?.kind === "tab") {
-      this.actions.close(current.tab);
-    } else if (keys.matches(data, "tui.select.cancel") || matchesKey(data, Key.tab)) {
-      this.actions.leave();
-    } else {
-      // a key the strip does not use
-    }
-  }
-
   handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
     const row = this.lineRows[event.y];
     if (event.type === "move") {
@@ -303,7 +240,6 @@ export class SideStrip implements Component, Focusable {
       this.hover = key;
       return changed ? { handled: true, render: true } : { handled: true };
     } else if (event.type === "click" && row !== undefined && event.button === "left") {
-      this.cursor = rowKey(row);
       this.actions.open(row);
       return { handled: true, render: true };
     } else if (event.type === "click" && row?.kind === "tab" && event.button === "middle") {
@@ -412,35 +348,20 @@ export class Workspace extends HStack {
   }
 }
 
-/** The mark in the middle of the strip's rule while the keyboard is in the strip: it points at it. */
-export const STRIP_FOCUS_MARK = [" ", "←", "←", "←", " "];
-
-/**
- * A vertical rule between the strips and the main area, as tall as the screen. While the keyboard
- * is in the strip (`focused`) it is in the border color (the theme's blue), with STRIP_FOCUS_MARK in its middle.
- */
+/** A vertical rule between the strips and the main area, as tall as the screen. */
 export class VRule implements Component {
   private readonly theme: () => Theme;
   private readonly height: () => number;
-  private readonly focused: () => boolean;
 
-  constructor(theme: () => Theme, height: () => number, focused: () => boolean) {
+  constructor(theme: () => Theme, height: () => number) {
     this.theme = theme;
     this.height = height;
-    this.focused = focused;
   }
 
   invalidate(): void {}
 
   render(_width: number): string[] {
-    const theme = this.theme();
-    const height = Math.max(1, this.height());
-    if (this.focused()) {
-      const top = Math.floor((height - STRIP_FOCUS_MARK.length) / 2);
-      return Array.from({ length: height }, (_, row) => theme.fg("border", STRIP_FOCUS_MARK[row - top] ?? "│"));
-    } else {
-      const line = theme.fg("borderMuted", "│");
-      return Array.from({ length: height }, () => line);
-    }
+    const line = this.theme().fg("borderMuted", "│");
+    return Array.from({ length: Math.max(1, this.height()) }, () => line);
   }
 }

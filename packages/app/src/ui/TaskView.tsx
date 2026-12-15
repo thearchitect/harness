@@ -1,10 +1,12 @@
 // A background task's screen in the app: its heading stays (name and state, its facts as label and
 // value, the command whole however long, Stop while it runs), its output scrolls under it and
-// follows its end. The words are the workbench's (task-view.ts), the same as the TUI's.
+// follows its end; nothing of the chat under it. The words are the workbench's (task-view.ts), the
+// same as the TUI's; its keys too: ↑/↓ a line, PgUp/PgDn a page, Ctrl+Home/End its ends, Esc back to
+// the session.
 
 import * as Clipboard from "expo-clipboard";
-import { useRef, type ComponentRef } from "react";
-import { ScrollView, View } from "react-native";
+import { useEffect, useRef, type ComponentRef } from "react";
+import { Platform, ScrollView, View } from "react-native";
 import type { MainZone, Workbench } from "#client/workbench/workbench.ts";
 import { useTheme } from "../theme/theme.tsx";
 import { Button, T } from "./primitives.tsx";
@@ -13,12 +15,72 @@ import { Scrollable } from "./Scrollable";
 /** The labels' column, in characters of the chat's font. */
 const LABEL_CHARS = 14;
 
-export function TaskView(props: { main: Extract<MainZone, { kind: "task" }>; workbench: Workbench }) {
-  const { main, workbench } = props;
+/** A line of the output, in pixels, for ↑/↓. */
+const LINE = 20;
+
+/** What a key does in the view: a scroll from where it is, an end, or back to the session. */
+function keyOf(event: KeyboardEvent): { by: number } | { to: "start" | "end" } | "back" | undefined {
+  const plain = !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey;
+  const edge = (event.ctrlKey || event.altKey) && !event.metaKey && !event.shiftKey;
+  if (plain && event.key === "ArrowUp") {
+    return { by: -LINE };
+  } else if (plain && event.key === "ArrowDown") {
+    return { by: LINE };
+  } else if (plain && event.key === "PageUp") {
+    return { by: -0.9 };
+  } else if (plain && event.key === "PageDown") {
+    return { by: 0.9 };
+  } else if (edge && event.key === "Home") {
+    return { to: "start" };
+  } else if (edge && event.key === "End") {
+    return { to: "end" };
+  } else if (plain && event.key === "Escape") {
+    return "back";
+  } else {
+    return undefined; // global keys go on to the window; typing goes nowhere
+  }
+}
+
+/** `keys`: the view holds the keyboard (nothing asks in the editor's place). */
+export function TaskView(props: { main: Extract<MainZone, { kind: "task" }>; workbench: Workbench; keys: boolean }) {
+  const { main, workbench, keys } = props;
   const theme = useTheme();
   const heading = main.heading;
   const output = useRef<ComponentRef<typeof ScrollView>>(null);
   const atEnd = useRef(true);
+
+  // a browser's keys: the view's, before any other listener of the page
+  useEffect(() => {
+    const node = (output.current as unknown as { getScrollableNode?: () => unknown } | null)?.getScrollableNode?.();
+    if (Platform.OS !== "web" || !keys || !(node instanceof HTMLElement)) {
+      return undefined; // a phone scrolls by touch; a dialog over the view has the keys
+    } else {
+      const key = (event: KeyboardEvent): void => {
+        const does = keyOf(event);
+        if (does === undefined) {
+          // not the view's
+        } else {
+          event.preventDefault();
+          event.stopPropagation();
+          if (does === "back") {
+            const tab = workbench.activeTab();
+            if (tab !== undefined) {
+              workbench.select(tab, "session");
+            } else {
+              // no session to go back to
+            }
+          } else if ("to" in does) {
+            node.scrollTop = does.to === "start" ? 0 : node.scrollHeight;
+          } else {
+            // a page is a share of the view's height, a line its pixels
+            node.scrollTop += Math.abs(does.by) < 1 ? does.by * node.clientHeight : does.by;
+          }
+        }
+      };
+      globalThis.addEventListener("keydown", key, true);
+      return () => globalThis.removeEventListener("keydown", key, true);
+    }
+  }, [keys, workbench]);
   return (
     <View style={{ flex: 1 }}>
       {heading === undefined ? (

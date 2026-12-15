@@ -136,15 +136,7 @@ export function TabsStrip({
   onClose?: (index: number) => void;
 }) {
   const ref = useRef<ComponentRef<typeof View>>(null);
-  // Shift+↑/↓ on a session's row moves it among its hub's
-  useListKeys(ref, focusMessage, (row, delta) => {
-    const target = row + delta;
-    if (onMove !== undefined && row < tabs.length && target >= 0 && target < tabs.length) {
-      onMove(row, target);
-    } else {
-      // `+ new`, an edge, or no moving here
-    }
-  });
+  useListKeys(ref, focusMessage);
   return (
     <View ref={ref} accessibilityRole="tablist" accessibilityLabel="sessions" style={{ paddingVertical: 4 }}>
       {tabs.map((tab: Tab, index) => {
@@ -346,9 +338,10 @@ function Panel({ workbench }: { workbench: Workbench }) {
 
 /** Under the field: the session's gate line (madness, simple, its id), then where it runs and what it costs. */
 function Footer({ screen }: { screen: Screen }) {
-  const agent = screen.zones.footer.agent;
+  const footer = screen.zones.footer;
+  const agent = footer?.agent;
   const session = agent?.session;
-  if (agent === undefined || session === undefined) {
+  if (footer === undefined || agent === undefined || session === undefined) {
     return null; // a new session's folder, or a session starting: nothing of a session to tell
   } else {
     const state = agent.state;
@@ -364,24 +357,26 @@ function Footer({ screen }: { screen: Screen }) {
           ) : (
             "you shall not pass"
           )}
-          {screen.zones.footer.account !== undefined ? ` ✻ ${screen.zones.footer.account}` : ""}
+          {footer.account !== undefined ? ` ✻ ${footer.account}` : ""}
           {` ✻ session ${session.sessionId}`}
         </T>
-        <Place screen={screen} />
+        <Place hub={footer.hub} session={session} />
       </View>
     );
   }
 }
 
-function Place({ screen }: { screen: Screen }) {
-  const session = screen.zones.footer.agent?.session;
+/** The session the footer tells of. */
+type SessionOf = NonNullable<NonNullable<NonNullable<Screen["zones"]["footer"]>["agent"]>["session"]>;
+
+function Place({ hub, session }: { hub: string; session: SessionOf }) {
   const parts = [
-    screen.zones.footer.hub,
-    session?.cwd,
-    session?.model !== undefined ? `${session.model.provider}/${session.model.id}` : undefined,
-    session?.thinkingLevel,
-    session?.usage.contextPercent !== undefined ? `${Math.round(session.usage.contextPercent)}%` : undefined,
-    session !== undefined ? `$${session.usage.costUsd.toFixed(3)}` : undefined,
+    hub,
+    session.cwd,
+    session.model !== undefined ? `${session.model.provider}/${session.model.id}` : undefined,
+    session.thinkingLevel,
+    session.usage.contextPercent !== undefined ? `${Math.round(session.usage.contextPercent)}%` : undefined,
+    `$${session.usage.costUsd.toFixed(3)}`,
   ].filter((part): part is string => part !== undefined && part !== "");
   return (
     <T color="dim" lines={1} style={{ paddingHorizontal: 6 }}>
@@ -427,7 +422,7 @@ function Main({ screen, workbench, onLoadOlder, device }: { screen: Screen; work
         </View>
       );
     case "task":
-      return <TaskView main={main} workbench={workbench} />;
+      return <TaskView main={main} workbench={workbench} keys={screen.input === "task"} />;
     case "subagent":
       return (
         <View style={{ flex: 1 }}>
@@ -555,12 +550,9 @@ function Resizer({ label, onResize }: { label: string; onResize: (delta: number,
   );
 }
 
-/** The mark in the middle of the strip's edge while the keyboard is in the strip: it points at it (the TUI's VRule's). */
-const STRIP_FOCUS_MARK = [" ", "←", "←", "←", " "];
-
 /**
- * The strip's column: its right edge in the border color (the theme's blue), marked in its middle, while the keyboard is
- * in it. The keyboard leaving it takes away a strip that came over the screen (as the TUI's).
+ * The strip's column. One that came over a narrow screen (the Sessions button) goes away once what
+ * was pressed in it is done (the focus leaves it: a row pressed gives the field the focus back).
  */
 function StripColumn({ width, overlay, onLeave, children }: { width: number; overlay: boolean; onLeave: () => void; children: ReactNode }) {
   const theme = useTheme();
@@ -580,20 +572,11 @@ function StripColumn({ width, overlay, onLeave, children }: { width: number; ove
       ref={ref}
       accessibilityLabel="strip"
       style={[
-        { width, borderRightWidth: 1, borderColor: focused ? theme.colors.border : theme.colors.borderMuted, backgroundColor: theme.colors.pageBg },
+        { width, borderRightWidth: 1, borderColor: theme.colors.borderMuted, backgroundColor: theme.colors.pageBg },
         overlay ? { position: "absolute", zIndex: 2, top: 0, bottom: 0, left: 0 } : null,
       ]}
     >
       {children}
-      {focused ? (
-        <View accessibilityLabel="strip in focus" pointerEvents="none" style={{ position: "absolute", right: -1, top: 0, bottom: 0, justifyContent: "center" }}>
-          {STRIP_FOCUS_MARK.map((mark, index) => (
-            <T key={index} zone="chat" color="border" style={{ backgroundColor: theme.colors.pageBg, transform: [{ translateX: "50%" as never }] }}>
-              {mark}
-            </T>
-          ))}
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -657,7 +640,7 @@ export function Shell(props: {
       <View style={{ flex: 1, minWidth: 0 }}>
         {!screen.strips.left ? (
           <View style={{ flexDirection: "row", paddingHorizontal: 6, paddingVertical: 2 }}>
-            <Button label="Sessions" onPress={() => void workbench.act("strip.tabs")} />
+            <Button label="Sessions" onPress={() => workbench.toggleOverlay("tabs")} />
           </View>
         ) : null}
         <Main screen={screen} workbench={workbench} onLoadOlder={props.onLoadOlder} device={props.device} />
@@ -665,6 +648,7 @@ export function Shell(props: {
           // a blank line between the transcript and what follows it
           <View style={{ height: lineHeight(theme.chat) }} />
         ) : null}
+        {screen.zones.editor.kind === "none" ? null : (
         <View style={{ paddingHorizontal: 8, paddingBottom: 4, gap: 2 }}>
           <EditorZoneView
             scrollOff={workbench.scrollOff().vertical}
@@ -705,6 +689,7 @@ export function Shell(props: {
             </T>
           ) : null}
         </View>
+        )}
         {screen.terminal !== undefined ? (
           // over the main area: 86% of its width, centered, 2 lines from the top, above the footer
           <View style={{ position: "absolute", left: "7%" as never, right: "7%" as never, top: lineHeight(theme.chrome) * 2, bottom: lineHeight(theme.chrome) * 3, zIndex: 2 }}>
