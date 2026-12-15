@@ -56,8 +56,6 @@ jobs:
           purge-prefixes: nix-${{ runner.os }}-
           purge-created: 0
           purge-primary-key: never
-      - name: The flake's outputs evaluate
-        run: nix flake check --no-build -L 2>&1 | tee -a flake-check.log
       - name: The bundle
         run: nix build --no-link -L .#default 2>&1 | tee -a flake-check.log
       - name: The tests
@@ -68,6 +66,10 @@ jobs:
             jq -r --arg skip "$VM_CHECKS tests" '.[] | select(. as $check | ($skip | split(" ") | index($check)) | not) | ".#checks.x86_64-linux." + .')
           echo "checks: ${others[*]}"
           nix build --no-link -L --keep-going "${others[@]}" 2>&1 | tee -a flake-check.log
+      # after the builds: evaluating the bundle reads files of what it builds (--no-build builds
+      # none of them)
+      - name: Every output of the flake evaluates
+        run: nix flake check --no-build -L 2>&1 | tee -a flake-check.log
       # the cache's content: roots, so that its garbage collection keeps them
       - name: Keep what the cache is for
         run: |
