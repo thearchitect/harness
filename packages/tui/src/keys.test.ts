@@ -9,7 +9,7 @@ import { after, test } from "node:test";
 import { setKittyProtocolActive } from "@earendil-works/pi-tui";
 import { GLOBAL_ACTIONS, globalKeys } from "#client/input/actions.ts";
 import type { Mode } from "#client/input/modes.ts";
-import { DEFAULT_KEYMAP } from "#client/input/policy.ts";
+import { DEFAULT_KEYMAP, Keymap } from "#client/input/policy.ts";
 import { keyNameOf } from "./app.ts";
 
 after(() => setKittyProtocolActive(false));
@@ -61,7 +61,6 @@ test("with it: CSI u, a key in any layout", () => {
     ["Russian, its place told", "\x1b[1090::110;5u", "ctrl+n"],
     ["Russian, no place told (zellij)", "\x1b[1090;5u", "ctrl+n"],
     ["Russian, a legacy Alt", "\x1bт", "alt+n"],
-    ["Ukrainian і, no place told", "\x1b[1110;3u", "alt+s"],
     ["Greek ν, no place told", "\x1b[957;5u", "ctrl+n"],
     // punctuation at another punctuation's place: its place
     ["Russian – PC: . at /", "\x1b[46::47;5u", "ctrl+/"],
@@ -78,6 +77,9 @@ test("with it: CSI u, a key in any layout", () => {
   for (const [what, data, expected] of cases) {
     assert.equal(routed(data), expected, what);
   }
+  // a letter of one Cyrillic layout alone (і at s: no global key there), on an own key of the operator's
+  const own = new Keymap({ "keys.tabs.new": ["s"] });
+  assert.equal(keyNameOf("\x1b[1110;3u", own), "alt+s", "Ukrainian і, no place told");
 });
 
 test("the place guessed leaves Alt to the session's terminal: its shell keeps Alt+. for itself", () => {
