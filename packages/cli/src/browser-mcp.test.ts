@@ -23,7 +23,7 @@ import { until } from "#testkit/wait.ts";
 import { bundledBin } from "#testkit/capture/rasterize.ts";
 import { execFileSync } from "node:child_process";
 import { readLogs } from "#hub/log-files.ts";
-import { browserExecutable, canShowWindow, majorVersion, regularUserAgent, reopenedNote, toContent } from "#extension/browser/browser.ts";
+import { browserExecutable, majorVersion, regularUserAgent, reopenedNote, screenNow, toContent } from "#extension/browser/browser.ts";
 
 describe("pure parts", () => {
   test("browserExecutable: the user's browser wins over the bundled one", () => {
@@ -48,10 +48,26 @@ describe("pure parts", () => {
     assert.throws(() => regularUserAgent("157", "win32", "x64"), /unsupported platform/);
   });
 
-  test("canShowWindow: Linux needs a display, macOS always has one", () => {
-    assert.equal(canShowWindow("linux", {}), false);
-    assert.equal(canShowWindow("linux", { DISPLAY: ":0" }), true);
-    assert.equal(canShowWindow("darwin", {}), true);
+  test("screenNow: macOS always; Linux its own session, else its user's graphical session from their service manager, else none", async () => {
+    const asked: Record<string, string>[] = [];
+    const manager = (answer: string | undefined) => async (env: Record<string, string>) => {
+      asked.push(env);
+      return answer;
+    };
+    assert.deepEqual(await screenNow("darwin", {}, 501, manager(undefined)), { env: {} });
+    assert.deepEqual(await screenNow("linux", { DISPLAY: ":1" }, 1000, manager(undefined)), { env: {} }, "inside the session");
+    assert.equal(asked.length, 0, "nobody asked while the process has its session");
+
+    // a system service: the session's display and bus, as the session imported them
+    const session = "LANG=C\nDISPLAY=:0\nXAUTHORITY=/home/u/.Xauthority\nDBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus\nXDG_CURRENT_DESKTOP=i3\nPATH=/x\n";
+    assert.deepEqual(await screenNow("linux", {}, 1000, manager(session)), {
+      env: { DISPLAY: ":0", XAUTHORITY: "/home/u/.Xauthority", DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus", XDG_CURRENT_DESKTOP: "i3" },
+    });
+    assert.deepEqual(asked.at(-1), { XDG_RUNTIME_DIR: "/run/user/1000", DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus" });
+    // no graphical session (a server), or no manager: headless
+    assert.equal(await screenNow("linux", {}, 1000, manager("LANG=C\nXDG_RUNTIME_DIR=/run/user/1000\n")), undefined);
+    assert.equal(await screenNow("linux", {}, 1000, manager(undefined)), undefined);
+    assert.equal(await screenNow("win32", {}, 0, manager(session)), undefined);
   });
 
   test("toContent: text, images, JSON, nothing", () => {

@@ -217,14 +217,16 @@ export class Chrome {
 }
 
 /**
- * A profile's browser as its kind's policy has it (seeded when new), at `url` when given; its launch
- * and its end in the log.
+ * A profile's browser as its kind's policy has it (seeded when new), at `url` when given: in a window
+ * when one is asked for and a screen is there now, else headless; its launch and its end in the log.
  */
 export async function launchProfile(kind: ProfileKind, dir: string, options: { window: boolean; url?: string; userAgent?: string }, runtime: Runtime): Promise<Chrome> {
   const made = seed(kind, dir);
-  const args = launchArgs(kind, { dir, window: options.window, platform: process.platform, sandbox: runtime.sandbox, ...(options.userAgent !== undefined ? { userAgent: options.userAgent } : {}) });
-  const chrome = await Chrome.launch({ executable: runtime.executable, spawner: runtime.spawner, env: runtime.env, args: [...args, ...(options.url !== undefined ? [options.url] : [])] });
-  runtime.log("info", "browser_launch", { kind, dir, pid: chrome.pid, window: options.window, seeded: made, spawner: runtime.spawner !== undefined });
+  const screen = options.window ? await runtime.screen() : undefined;
+  const window = screen !== undefined;
+  const args = launchArgs(kind, { dir, window, platform: process.platform, sandbox: runtime.sandbox, ...(options.userAgent !== undefined ? { userAgent: options.userAgent } : {}) });
+  const chrome = await Chrome.launch({ executable: runtime.executable, spawner: runtime.spawner, env: { ...runtime.env, ...screen?.env }, args: [...args, ...(options.url !== undefined ? [options.url] : [])] });
+  runtime.log("info", "browser_launch", { kind, dir, pid: chrome.pid, window, ...(options.window && !window ? { headless: "no screen now" } : {}), seeded: made, spawner: runtime.spawner !== undefined });
   // an end that is no close: what Chrome wrote last says why
   chrome.onExit((exit) => runtime.log(exit.code === 0 ? "info" : "warn", "browser_exit", { kind, dir, ...exit, ...(exit.code !== 0 ? { stderr: chrome.stderrTail().trim() } : {}) }));
   return chrome;

@@ -15,8 +15,11 @@ say so.
 Both are kept by the **browser host**, a child of your hub: it starts at the first use, and stops
 with the hub — the browsers close with it (as Chrome closes: the session saved, its tabs back at
 the next open), their profiles stay. A hub held by a harness window lives as long as that window; run the hub as a service for
-browsers that stay ([hub.md](hub.md)). Where no window can be shown (a server), the browsers run
-headless. Its log is in the hub's: `harness logs --source browser`.
+browsers that stay ([hub.md](hub.md)). On Linux a hub outside your graphical session (a system
+service, a hub over ssh) opens its windows in it: at each launch it asks your service manager
+(`systemctl --user show-environment`) for the session's display and bus, which the session gives it
+— the bus is also what the browser's keyring is reached by. Where no window can be shown (a server,
+nobody logged in), the browsers run headless. Its log is in the hub's: `harness logs --source browser`.
 
 ## Opening it
 

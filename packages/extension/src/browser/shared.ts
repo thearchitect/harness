@@ -473,7 +473,8 @@ export class SharedBrowser {
   }
 
   private async launch(url?: string): Promise<Chrome> {
-    const chrome = await launchProfile("persistent", this.dir, { window: this.runtime.display, ...(url !== undefined ? { url } : {}) }, this.runtime);
+    // the operator's browser: in a window whenever a screen is there
+    const chrome = await launchProfile("persistent", this.dir, { window: true, ...(url !== undefined ? { url } : {}) }, this.runtime);
     chrome.onEvent((event) => this.found(event));
     chrome.onExit(() => {
       if (this.chrome === chrome) {

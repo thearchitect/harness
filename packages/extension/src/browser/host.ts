@@ -21,7 +21,7 @@ import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
 import type { BrowserCallArgs } from "#protocol/hub.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { Logger } from "#protocol/log.ts";
-import { browserExecutable, canShowWindow, type Content, type Runtime } from "./browser.ts";
+import { browserExecutable, screenNow, type Content, type Runtime } from "./browser.ts";
 import { SessionBrowser } from "./session.ts";
 import { SharedBrowser } from "./shared.ts";
 import { readManifest } from "../deps.ts";
@@ -40,7 +40,8 @@ export type HostOptions = {
   executable: string | { problem: string };
   /** macOS: the spawner the browsers run through (nix/browser-spawn.c). */
   spawner: string | undefined;
-  headless: boolean;
+  /** Where a window can be shown now; undefined: headless (browser.ts screenNow). */
+  screen: Runtime["screen"];
   /** Whether Chrome can have its sandbox here (not inside a sandbox it cannot nest in). */
   sandbox: boolean;
   env: NodeJS.ProcessEnv;
@@ -50,7 +51,6 @@ export type HostOptions = {
 export class BrowserHost {
   private readonly home: string;
   private readonly options: HostOptions;
-  private readonly headless: boolean;
   /** The machine's browser, made at its first use (not opened). */
   private shared: SharedBrowser | undefined;
   private readonly sessions = new Map<string, SessionBrowser>();
@@ -60,7 +60,6 @@ export class BrowserHost {
   constructor(options: HostOptions) {
     this.home = options.home;
     this.options = options;
-    this.headless = options.headless;
     if (process.platform === "darwin" && options.spawner === undefined) {
       // a checkout without a bundle: the browsers answer to the app that started harness (the camera fails)
       options.log("warn", "browser_spawner_missing", {});
@@ -163,7 +162,7 @@ export class BrowserHost {
           return browser.run(profile, args.url, args.script);
         }
       case "show":
-        if (this.headless) {
+        if ((await this.options.screen()) === undefined) {
           throw new Error("no display: a window cannot be shown here");
         } else {
           return [{ type: "text", text: await browser.show(profile, args.url) }];
@@ -184,7 +183,7 @@ export class BrowserHost {
         spawner: this.options.spawner,
         env: this.options.env,
         runDir: layoutOf(this.home).run,
-        display: !this.headless,
+        screen: this.options.screen,
         sandbox: this.options.sandbox,
         log: this.options.log,
       };
@@ -237,7 +236,7 @@ export function runBrowserHost(): void {
       home,
       executable: "path" in executable ? executable.path : { problem: executable.problem },
       spawner,
-      headless: process.env[HEADLESS_ENV] === "1" || !canShowWindow(process.platform, process.env),
+      screen: process.env[HEADLESS_ENV] === "1" ? async () => undefined : () => screenNow(process.platform, process.env, process.getuid?.() ?? 0),
       sandbox: process.env[SANDBOX_ENV] !== "0",
       // the browsers' environment: the host's, without what is the host's own; fonts where the
       // system has no fontconfig (a server, a build's sandbox), without which Chrome aborts

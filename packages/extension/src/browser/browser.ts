@@ -87,15 +87,45 @@ export function regularUserAgent(major: string, platform: NodeJS.Platform, arch:
   return `Mozilla/5.0 (${system}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
 }
 
-/** Whether a window can be shown to the operator here (not on a headless server). */
-export function canShowWindow(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): boolean {
-  switch (platform) {
-    case "linux":
-      return Boolean(env.DISPLAY || env.WAYLAND_DISPLAY);
-    case "darwin":
-      return true;
-    default:
-      return false;
+/** The graphical session a window opens in: what the browser's environment needs of it. */
+export type Screen = { env: Record<string, string> };
+
+/** The variables of a graphical session a browser's window needs (X11 or Wayland, the session's bus for its keyring). */
+const SESSION_VARIABLES = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "XDG_CURRENT_DESKTOP"] as const;
+
+/** `systemctl --user show-environment` as the user's service manager answers it; undefined when none answers. */
+export type UserManager = (env: Record<string, string>) => Promise<string | undefined>;
+
+const systemdUserManager: UserManager = (env) =>
+  new Promise((resolve) => {
+    execFile("systemctl", ["--user", "show-environment"], { encoding: "utf8", env: { ...process.env, ...env }, timeout: 5_000 }, (error, stdout) => resolve(error === null ? stdout : undefined));
+  });
+
+/**
+ * Where a window can be shown now, asked at each launch (a session begins and ends while the hub runs):
+ * macOS: always; Linux: the process's own session, else the graphical session of its user as their
+ * service manager has it (a hub run as a system service or over ssh is outside it: the session
+ * imports its display and bus there) — undefined when there is none (a server), and the browser runs
+ * headless.
+ */
+export async function screenNow(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, uid: number, manager: UserManager = systemdUserManager): Promise<Screen | undefined> {
+  if (platform === "darwin") {
+    return { env: {} };
+  } else if (platform !== "linux") {
+    return undefined;
+  } else if (env.DISPLAY || env.WAYLAND_DISPLAY) {
+    return { env: {} }; // inside the session: the environment is its own
+  } else {
+    const runtimeDir = env.XDG_RUNTIME_DIR || `/run/user/${uid}`;
+    const answer = await manager({ XDG_RUNTIME_DIR: runtimeDir, DBUS_SESSION_BUS_ADDRESS: `unix:path=${runtimeDir}/bus` });
+    const session = Object.fromEntries(
+      (answer ?? "")
+        .split("\n")
+        .map((line) => /^([A-Z_]+)=(.*)$/.exec(line))
+        .filter((match): match is RegExpExecArray => match !== null && (SESSION_VARIABLES as readonly string[]).includes(match[1] ?? ""))
+        .map((match) => [match[1] ?? "", match[2] ?? ""]),
+    );
+    return session.DISPLAY || session.WAYLAND_DISPLAY ? { env: session } : undefined;
   }
 }
 
@@ -199,8 +229,8 @@ export type Runtime = {
   env: NodeJS.ProcessEnv;
   /** The user's run directory: the relays' sockets. */
   runDir: string;
-  /** Whether a window can be shown (else every browser is headless). */
-  display: boolean;
+  /** Where a window can be shown now; undefined: the browsers run headless (screenNow). */
+  screen: () => Promise<Screen | undefined>;
   /** Whether Chrome can have its sandbox here (host.ts SANDBOX_ENV). */
   sandbox: boolean;
   log: (level: "info" | "warn" | "error", event: string, fields: Record<string, unknown>) => void;
