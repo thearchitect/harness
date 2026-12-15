@@ -30,6 +30,14 @@ after(async () => {
   }
 });
 
+/** The terminal's lines show `line` and, on a line after it, the shell's prompt waiting. */
+function promptAfter(text: string, line: string): boolean {
+  const lines = text.split("\n");
+  const at = lines.findIndex((candidate) => candidate.includes(line));
+  // a prompt with nothing typed after it, to the frame's right edge
+  return at >= 0 && lines.slice(at + 1).some((candidate) => /│\$ *│?\s*$/.test(candidate));
+}
+
 test("the session's terminal: shown and hidden by its key, the shell runs on, Tab is its, Enter starts another", async () => {
   process.env.SHELL = "/bin/sh"; // the user's shell is theirs; this scenario speaks sh
   const stand = await createStand({});
@@ -44,10 +52,13 @@ test("the session's terminal: shown and hidden by its key, the shell runs on, Ta
   await tui.press(CTRL_SLASH);
   await tui.waitForText((text) => framed(text) && text.includes("Ctrl+/ hide"));
   await tui.type("PS1='$ '; cd \"$PWD\"; pwd\r");
-  await tui.waitForText((text) => text.includes(`│${project}`) || text.includes(project));
+  // the shell's answer and its prompt after it (the frame's title names the directory already):
+  // what is typed before goes into the line still running
+  await tui.waitForText((text) => promptAfter(text, `│${project}`));
 
   // Tab is the shell's: it completes
   await tui.type("echo hello > tabbed-file.txt\r");
+  await tui.waitForText((text) => promptAfter(text, "echo hello > tabbed-file.txt"));
   await tui.type("cat tabbed-f");
   await tui.press("\t");
   await tui.type("\r");
