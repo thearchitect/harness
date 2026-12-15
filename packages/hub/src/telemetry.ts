@@ -59,8 +59,8 @@ export type TelemetryEvent =
   /** Profiles of named browsers an earlier harness had, kept aside by the home's layout 2 (never deleted). */
   | { event: "browser_profiles_unused"; path: string }
   | { event: "browser_host_exit"; code: number | null }
-  /** The system's browser of harness (hub/browser-app.ts) made to run this harness, or failing to be. */
-  | { event: "browser_app_refreshed" }
+  /** The system's browser of harness (hub/browser-app.ts) placed or made to run this harness, or failing to be. */
+  | { event: "browser_app"; outcome: "placed" | "refreshed" }
   | { event: "browser_app_failed"; error: string }
   | { event: "browser_caller_gone_failed"; agent: string; error: string }
   | { event: "mcp_offer"; connection: string; machine: string; servers: string[] }

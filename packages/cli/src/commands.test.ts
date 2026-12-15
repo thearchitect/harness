@@ -18,7 +18,7 @@ test("every top word main.ts runs is a command described, and every command's to
 
 test("the help lists the shown commands, not the hidden ones", () => {
   const help = helpText();
-  assert.match(help, /^harness browser run \[--url URL\]\s+open this machine's browser/m);
+  assert.match(help, /^harness browser run \[URL\]\s+open this machine's browser/m);
   assert.match(help, /^harness hub device revoke <name>/m);
   assert.doesNotMatch(help, /__complete|claude-bridge|mcp bridge/);
 });
@@ -45,8 +45,9 @@ test("completions: the commands' words, a group's words, a command's own argumen
 });
 
 test("completions: the lists read at the moment; flags, a flag's value; nothing past the arguments", async () => {
-  assert.deepEqual(await at("browser run --"), ["--url"]);
-  assert.deepEqual(await at("browser default --"), ["--off"]);
+  assert.deepEqual(await at("browser run "), []);
+  assert.deepEqual(await at("browser default --"), []);
+  assert.deepEqual(await at("browser run https://a "), [], "one link");
   assert.deepEqual(await at("remote remove "), ["workstation", "remote"]);
   assert.deepEqual(await at("hub device rename "), ["phone"]);
   assert.deepEqual(await at("hub device rename phone "), []);

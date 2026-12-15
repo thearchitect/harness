@@ -524,7 +524,7 @@ let
   };
 
   # macOS: the system's web browser that is harness's browser (browser-app/): each link goes to
-  # `harness browser run --url`; its copy in ~/Applications names the harness it runs
+  # `harness browser run <link>`; its copy in ~/Applications names the harness it runs
   # (packages/hub/src/browser-app.ts).
   browserApp = stdenv.mkDerivation {
     name = "harness-browser-app"; # its sources alone decide it, not the commit

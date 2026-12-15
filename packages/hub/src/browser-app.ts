@@ -1,5 +1,5 @@
 // The system's web browser that is harness's browser (docs/operations/browser.md, "Links"): every
-// link the system opens goes to the machine's shared browser through `harness browser run --url`.
+// link the system opens goes to the machine's shared browser through `harness browser run <link>`.
 //
 // - macOS: the bundle's `Harness Browser.app` (nix/browser-app/), copied to ~/Applications —
 //   LaunchServices keeps an app by its path, and the store's path changes with every update — with
@@ -7,9 +7,10 @@
 //   was copied from;
 // - Linux: a desktop entry `harness-browser.desktop` running that harness.
 //
-// `harness browser default` places it and asks the system to make it the default (macOS asks the
-// operator); the hub at its start keeps a placed one current (`refreshBrowserApp`); nothing is
-// placed unless the operator asked for it.
+// The hub at its start keeps it placed and current (`ensureBrowserApp`): a browser the operator can
+// start like any (Spotlight, a launcher) and pick in the system's settings. Making it the default is
+// the operator's: `harness browser default` asks the system (macOS asks the operator); going back is
+// the system's own setting.
 
 import { execFile } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync } from "node:fs";
@@ -35,6 +36,9 @@ export type BrowserAppPlace = {
 
 const LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 const DESKTOP_ID = "harness-browser.desktop";
+
+/** `off`: the hub places no system browser (the testkit's stands: their homes are not the operator's). */
+export const BROWSER_APP_ENV = "HARNESS_BROWSER_APP";
 
 /** Runs a command of the system, its output whole. */
 export const systemRun: SystemRun = (command, args) =>
@@ -80,30 +84,27 @@ export function desktopEntry(executable: string): string {
     "[Desktop Entry]",
     "Type=Application",
     "Name=Harness Browser",
-    "Comment=Links open in harness's browser",
-    `Exec=${JSON.stringify(executable)} browser run --url %u`,
+    "GenericName=Web Browser",
+    "Comment=harness's browser: the one the operator and the models share",
+    // no link (started from a launcher): %u is left out, and the browser opens or comes to the front
+    `Exec=${JSON.stringify(executable)} browser run %u`,
+    "Icon=web-browser",
     "Terminal=false",
-    "NoDisplay=true",
+    "Categories=Network;WebBrowser;",
     "MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;application/xhtml+xml;",
     "",
   ].join("\n");
 }
 
-/** What a placed copy runs and came from; undefined when none is placed. */
-function placed(place: BrowserAppPlace, path: string): { executable: string | undefined; source: string | undefined } | undefined {
-  if (!existsSync(path)) {
-    return undefined;
-  } else if (place.platform === "darwin") {
+/** Whether what is placed at `path` is what this harness would place: the bundle's app and the harness it runs. */
+function isCurrent(place: BrowserAppPlace & { executable: string }, path: string): boolean {
+  if (place.platform === "darwin") {
     const resources = join(path, "Contents", "Resources");
     const link = join(resources, "harness");
     const marker = join(resources, "source");
-    return {
-      executable: isLink(link) ? readlinkSync(link) : undefined,
-      source: existsSync(marker) ? readFileSync(marker, "utf8") : undefined,
-    };
+    return isLink(link) && readlinkSync(link) === place.executable && existsSync(marker) && readFileSync(marker, "utf8") === place.source;
   } else {
-    const exec = /^Exec=(".*?") browser run/m.exec(readFileSync(path, "utf8"))?.[1];
-    return { executable: exec !== undefined ? (JSON.parse(exec) as string) : undefined, source: undefined };
+    return readFileSync(path, "utf8") === desktopEntry(place.executable);
   }
 }
 
@@ -158,15 +159,20 @@ function makeWritable(dir: string): void {
   }
 }
 
-/** Keeps a placed copy current (the hub's start): the bundle's app and the harness it runs. */
-export async function refreshBrowserApp(place: BrowserAppPlace): Promise<"absent" | "current" | "refreshed"> {
+/**
+ * Keeps it placed and current (the hub's start): the bundle's app and the harness it runs. `none`:
+ * no system browser of harness on this platform, or a checkout's hub (no launcher), whose harness is
+ * no one's to place — what is placed stays as it is.
+ */
+export async function ensureBrowserApp(place: BrowserAppPlace): Promise<"none" | "placed" | "current" | "refreshed"> {
   const path = browserAppPath(place);
-  const now = path !== undefined ? placed(place, path) : undefined;
-  if (now === undefined) {
-    return "absent";
-  } else if (place.executable === undefined) {
-    return "current"; // not the bundle's launcher (a checkout's hub): what is placed stays as it is
-  } else if (now.executable === place.executable && (place.platform !== "darwin" || now.source === place.source)) {
+  const executable = place.executable;
+  if (path === undefined || executable === undefined) {
+    return "none";
+  } else if (!existsSync(path)) {
+    await placeBrowserApp(place);
+    return "placed";
+  } else if (isCurrent({ ...place, executable }, path)) {
     return "current";
   } else {
     await placeBrowserApp(place);
@@ -174,10 +180,13 @@ export async function refreshBrowserApp(place: BrowserAppPlace): Promise<"absent
   }
 }
 
-/** Asks the system to make it the default web browser; what the system answered. */
+/** Asks the system to make it the default web browser (placed first when it is not); what the system answered. */
 export async function makeDefaultBrowser(place: BrowserAppPlace): Promise<{ ok: boolean; text: string }> {
-  const path = await placeBrowserApp(place);
-  if (place.platform === "darwin") {
+  await ensureBrowserApp(place);
+  const path = browserAppPath(place);
+  if (path === undefined || !existsSync(path)) {
+    return { ok: false, text: place.executable === undefined ? "the harness command is not known here: run the bundle's harness" : `no system browser of harness on ${place.platform}` };
+  } else if (place.platform === "darwin") {
     const asked = await place.run(join(path, "Contents", "MacOS", "harness-browser"), ["--set-default"]);
     return { ok: asked.code === 0, text: (asked.code === 0 ? asked.stdout : asked.stderr).trim() };
   } else {
@@ -186,19 +195,3 @@ export async function makeDefaultBrowser(place: BrowserAppPlace): Promise<{ ok: 
   }
 }
 
-/** Removes it: the system falls back to another browser. */
-export async function removeBrowserApp(place: BrowserAppPlace): Promise<string> {
-  const path = browserAppPath(place);
-  if (path === undefined || !existsSync(path)) {
-    return "no Harness Browser placed here";
-  } else if (place.platform === "darwin") {
-    const unregistered = await place.run(LSREGISTER, ["-u", path]);
-    rmSync(path, { recursive: true, force: true });
-    return unregistered.code === 0
-      ? `removed ${path}: the system takes another browser for links`
-      : `removed ${path}; lsregister -u: ${unregistered.stderr.trim()}`;
-  } else {
-    rmSync(path, { force: true });
-    return `removed ${path}: choose another default browser (xdg-settings set default-web-browser …)`;
-  }
-}

@@ -57,18 +57,8 @@ export const COMMANDS: readonly Command[] = [
   { path: ["connect"], usage: "<ssh://user@host | link>", help: "another machine's hub, over SSH or by a pairing link", args: [{ kind: "none" }] },
   { path: ["remote", "list"], usage: "", help: "other machines' hubs this client connects to" },
   { path: ["remote", "remove"], usage: "<name>", help: "forget a hub this client connects to", args: [{ kind: "dynamic", list: "remotes" }] },
-  {
-    path: ["browser", "run"],
-    usage: "[--url URL]",
-    help: "open this machine's browser, or bring it to the front; a link in it",
-    flags: [{ name: "url", value: { kind: "none" }, help: "a link opened in front" }],
-  },
-  {
-    path: ["browser", "default"],
-    usage: "[--off]",
-    help: "make it the system's web browser: every link opens in it",
-    flags: [{ name: "off", help: "no more: the system takes another browser" }],
-  },
+  { path: ["browser", "run"], usage: "[URL]", help: "open this machine's browser, or bring it to the front; a link in it", args: [{ kind: "none" }] },
+  { path: ["browser", "default"], usage: "", help: "make it the system's web browser: every link opens in it" },
   { path: ["app"], usage: "", help: "the app in a window, on this user's hub" },
   {
     path: ["logs"],

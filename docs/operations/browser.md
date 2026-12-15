@@ -21,30 +21,33 @@ headless. Its log is in the hub's: `harness logs --source browser`.
 ## Opening it
 
 `/browser` in a window opens this machine's browser, or brings it to the front. The command line
-does the same without a window, through the running hub (it never starts one); `--url` opens a link
-in it, a new tab in front of your front window (beside the tabs it restores when it opens now):
+does the same without a window, through the running hub (it never starts one); with a link it opens
+it, a new tab in front of your front window (beside the tabs it restores when it opens now):
 
 ```bash
-harness browser run [--url URL]
+harness browser run [URL]
 ```
 
-### Links
+### Harness Browser
 
-The machine's browser can be the system's web browser: every link you open elsewhere (a mail, a
-chat, the terminal) opens in it, a new tab in front.
+The hub, at its start, places the machine's browser among the system's browsers and keeps it
+current: you start it like any browser (Spotlight, Launchpad, a launcher such as rofi), and it can
+be the system's web browser — every link you open elsewhere (a mail, a chat, the terminal) then
+opens in it, a new tab in front:
 
 ```bash
-harness browser default        # make it the system's web browser
-harness browser default --off  # no more
+harness browser default   # make it the system's web browser
 ```
 
-- macOS: harness places `~/Applications/Harness Browser.app` (a small app of the bundle: it hands
-  each link to `harness browser run --url` and quits; macOS's list of browsers shows it, and its
-  link to the harness it runs is kept current by the hub's start) and asks macOS to make it the
-  default: macOS asks you to confirm. The same choice is in System Settings → Desktop & Dock →
-  Default web browser. With no hub running, a link is told in an alert, not lost silently.
-- Linux: a desktop entry `harness-browser.desktop` (`~/.local/share/applications`), made the default
-  by `xdg-settings`.
+- macOS: `~/Applications/Harness Browser.app`, a small app of the bundle: started, it opens the
+  browser; given a link, it hands it to `harness browser run` and quits. `harness browser default`
+  asks macOS to make it the default: macOS asks you to confirm. With no hub running, a link is told
+  in an alert, not lost silently.
+- Linux: a desktop entry `harness-browser.desktop` (`~/.local/share/applications`), a web browser to
+  launchers; `harness browser default` makes it the default by `xdg-settings`.
+
+Another browser becomes the default again by the system's own setting (macOS: System Settings →
+Desktop & Dock → Default web browser; Linux: `xdg-settings set default-web-browser …`).
 
 A link opens through the running hub: the browser lives as long as the hub (a hub restart closes
 it; its tabs come back at the next open), and Chrome comes with harness's updates.

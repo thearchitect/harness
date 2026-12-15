@@ -1,8 +1,7 @@
 // Harness Browser.app: the system's web browser on macOS that is harness's browser. Every link
 // (and HTML document) the system opens with it is handed to the machine's shared browser through
-// `harness browser run --url <link>`; then the app quits. Its copy in ~/Applications names the
-// harness it runs: Contents/Resources/harness, a link written by `harness browser default` and kept
-// current by the hub.
+// `harness browser run <link>`; then the app quits. Its copy in ~/Applications names the harness it
+// runs: Contents/Resources/harness, a link the hub writes when it places the copy and keeps current.
 //
 // `harness-browser --set-default`: asks macOS to make this app the default web browser (macOS asks
 // the operator); prints the outcome, exits 0 when it is the default now.
@@ -19,15 +18,15 @@ static NSString *harnessExecutable(void) {
   }
 }
 
-/** Runs `harness browser run [--url url]`; nil when it did it, else what went wrong. */
+/** Runs `harness browser run [url]`; nil when it did it, else what went wrong. */
 static NSString *openInHarness(NSString *url) {
   NSString *harness = harnessExecutable();
   if (harness == nil) {
-    return @"This copy of Harness Browser names no harness: run `harness browser default` again.";
+    return @"This copy of Harness Browser names no harness: start harness once, its hub places it again.";
   } else {
     NSTask *task = [[NSTask alloc] init];
     task.executableURL = [NSURL fileURLWithPath:harness];
-    task.arguments = url != nil ? @[ @"browser", @"run", @"--url", url ] : @[ @"browser", @"run" ];
+    task.arguments = url != nil ? @[ @"browser", @"run", url ] : @[ @"browser", @"run" ];
     NSPipe *errors = [NSPipe pipe];
     task.standardError = errors;
     task.standardOutput = [NSFileHandle fileHandleWithNullDevice];
@@ -99,11 +98,14 @@ static int setDefault(void) {
   NSURL *app = [[NSBundle mainBundle] bundleURL];
   __block NSError *outcome = nil;
   __block BOOL done = NO;
+  // the answer comes on another queue: handed to the main one, whose run loop it wakes
   [[NSWorkspace sharedWorkspace] setDefaultApplicationAtURL:app
                                       toOpenURLsWithScheme:@"http"
                                          completionHandler:^(NSError *error) {
-                                           outcome = error;
-                                           done = YES;
+                                           dispatch_async(dispatch_get_main_queue(), ^{
+                                             outcome = error;
+                                             done = YES;
+                                           });
                                          }];
   while (!done) {
     [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate distantFuture]];

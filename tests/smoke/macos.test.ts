@@ -32,7 +32,7 @@ describe(
       assert.ok(!JSON.stringify(manifest).includes('"ghostty"'));
     });
 
-    test("Harness Browser.app: a web browser for macOS (http, https, HTML), its program built; `harness browser default` places a copy naming the bundle's harness", () => {
+    test("Harness Browser.app: a web browser for macOS (http, https, HTML), its program built", () => {
       const manifest = JSON.parse(readFileSync(join(root, "share", "harness", "manifest.json"), "utf8")) as { bin: { browserApp?: string } };
       const app = manifest.bin.browserApp ?? "";
       const plist = JSON.parse(execFileSync("/usr/bin/plutil", ["-convert", "json", "-o", "-", join(app, "Contents", "Info.plist")], { encoding: "utf8" })) as Record<string, any>;

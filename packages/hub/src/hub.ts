@@ -46,7 +46,7 @@ import { systemClock, type Clock } from "#protocol/clock.ts";
 import { SummaryTracker } from "./summary.ts";
 import { Telemetry } from "./telemetry.ts";
 import { Browsers, defaultHostCommand } from "./browsers.ts";
-import { browserAppPlace, refreshBrowserApp } from "./browser-app.ts";
+import { BROWSER_APP_ENV, browserAppPlace, ensureBrowserApp } from "./browser-app.ts";
 import { McpChannels, type Offers } from "./mcp-channels.ts";
 
 /**
@@ -224,11 +224,15 @@ export class Hub {
     } else {
       // one browser, nothing kept aside
     }
-    // the system's browser of harness, when the operator made it one: it runs this harness
-    refreshBrowserApp(browserAppPlace()).then(
-      (outcome) => (outcome === "refreshed" ? this.telemetry.log({ event: "browser_app_refreshed" }) : undefined),
-      (error: unknown) => this.telemetry.log({ event: "browser_app_failed", error: error instanceof Error ? error.message : String(error) }),
-    );
+    // the system's browser of harness, placed and running this harness (the default only when the operator made it one)
+    if (process.env[BROWSER_APP_ENV] === "off") {
+      // a stand's hub: its home is not the operator's
+    } else {
+      ensureBrowserApp(browserAppPlace()).then(
+        (outcome) => (outcome === "placed" || outcome === "refreshed" ? this.telemetry.log({ event: "browser_app", outcome }) : undefined),
+        (error: unknown) => this.telemetry.log({ event: "browser_app_failed", error: error instanceof Error ? error.message : String(error) }),
+      );
+    }
     this.mcp = new McpChannels({ env: childEnv, offered: (offers) => this.tellOffers(offers), log: (event) => this.telemetry.log(event) });
     this.scheduleSweep(0);
     if (config.idleMarker !== undefined) {

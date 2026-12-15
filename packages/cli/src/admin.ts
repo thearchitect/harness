@@ -4,8 +4,8 @@
 //   harness hub network [on|off] [--listen h:p] [--proxy|--no-proxy] [--url U]   its network access
 //   harness connect <ssh://[user@]host[:port] | https://hub/#pair=<code> | https://hub>   another hub
 //   harness remote list|remove <name>           the hubs this client connects to
-//   harness browser run [--url URL]             this machine's browser (its hub's browser host)
-//   harness browser default [--off]             it as the system's web browser
+//   harness browser run [URL]                   this machine's browser (its hub's browser host)
+//   harness browser default                     it as the system's web browser
 // The hub's commands go to the running hub (they act at once: a revoked device is disconnected);
 // secrets are printed once, never stored in clear.
 
@@ -17,7 +17,7 @@ import { socketAlive, socketPath } from "#hub/endpoints/unix.ts";
 import { sshTransport, unixTransport } from "#hub/endpoints/transports.ts";
 import type { AgentInfo, HubStatus } from "#protocol/hub.ts";
 import { problemText, type DocumentProblem } from "#protocol/documents/document.ts";
-import { browserAppPlace, makeDefaultBrowser, removeBrowserApp } from "#hub/browser-app.ts";
+import { browserAppPlace, makeDefaultBrowser } from "#hub/browser-app.ts";
 import { addRemote, readRemotes, updateRemotes } from "./remotes.ts";
 
 /** A problem of a file a command reads: the command's error output. */
@@ -81,35 +81,31 @@ async function localHub(home: string): Promise<HubConnection> {
 }
 
 /**
- * `harness browser run [--url URL]`: this machine's browser opened, or brought to the front; a link
- * opened in it in front. Through its running hub (never started here).
- * `harness browser default [--off]`: it as the system's web browser (hub/browser-app.ts).
+ * `harness browser run [URL]`: this machine's browser opened, or brought to the front; a link opened
+ * in it in front. Through its running hub (never started here).
+ * `harness browser default`: it as the system's web browser (hub/browser-app.ts).
  */
 export async function browserAdmin(home: string, args: string[]): Promise<void> {
   const [action, ...rest] = args;
-  const { values, positionals } = parseArgs({ args: rest, options: { url: { type: "string" }, off: { type: "boolean" } }, allowPositionals: true, strict: true });
-  if (action === "default" && positionals.length === 0 && values.url === undefined) {
-    const place = browserAppPlace();
-    if (values.off === true) {
-      print(await removeBrowserApp(place));
+  const { positionals } = parseArgs({ args: rest, options: {}, allowPositionals: true, strict: true });
+  if (action === "default" && positionals.length === 0) {
+    const asked = await makeDefaultBrowser(browserAppPlace());
+    if (asked.ok) {
+      print(asked.text);
     } else {
-      const asked = await makeDefaultBrowser(place);
-      if (asked.ok) {
-        print(asked.text);
-      } else {
-        throw new Error(asked.text);
-      }
+      throw new Error(asked.text);
     }
-  } else if (action !== "run" || positionals.length > 0 || values.off !== undefined) {
-    usage("harness browser run [--url URL] | harness browser default [--off]");
-  } else {
+  } else if (action === "run" && positionals.length <= 1) {
+    const url = positionals[0];
     const hub = await localHub(home);
     try {
-      await hub.request("browser_open", values.url !== undefined ? { url: values.url } : {});
-      print(values.url !== undefined ? `opened ${values.url}` : "the browser is open");
+      await hub.request("browser_open", url !== undefined ? { url } : {});
+      print(url !== undefined ? `opened ${url}` : "the browser is open");
     } finally {
       hub.close();
     }
+  } else {
+    usage("harness browser run [URL] | harness browser default");
   }
 }
 

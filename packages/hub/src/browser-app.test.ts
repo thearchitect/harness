@@ -1,7 +1,7 @@
 /**
- * The system's browser of harness: placed (macOS: the bundle's app copied, naming the harness it
- * runs, registered; Linux: a desktop entry), kept current by the hub's start, asked to be the
- * default, removed — with the system's commands faked.
+ * The system's browser of harness: placed by the hub's start (macOS: the bundle's app copied, naming
+ * the harness it runs, registered; Linux: a desktop entry) and kept current, asked to be the default
+ * only by its command — with the system's commands faked.
  */
 
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { browserAppPath, desktopEntry, makeDefaultBrowser, placeBrowserApp, refreshBrowserApp, removeBrowserApp, type BrowserAppPlace } from "./browser-app.ts";
+import { browserAppPath, desktopEntry, ensureBrowserApp, makeDefaultBrowser, type BrowserAppPlace } from "./browser-app.ts";
 
 /** A bundle's app as the store has it: read-only. */
 function storeApp(root: string, name: string): string {
@@ -54,25 +54,40 @@ test("macOS: the bundle's app copied to ~/Applications, naming the harness it ru
   assert.ok(!existsSync(join(root, "home", "Applications", ".Harness Browser.app.next")), "nothing left beside it");
 });
 
-test("macOS: the hub's start keeps a placed copy current, and places none unasked", async () => {
+test("macOS: the hub's start places it, registered, not the default; keeps it current; a checkout's hub leaves it", async () => {
   const root = mkdtempSync(join(tmpdir(), "browser-app-"));
+  const path = join(root, "home", "Applications", "Harness Browser.app");
   const first = macPlace(root, storeApp(root, "one"), "/profile/bin/harness");
-  assert.equal(await refreshBrowserApp(first), "absent");
-  assert.ok(!existsSync(join(root, "home", "Applications")), "none placed");
+  assert.equal(await ensureBrowserApp(first), "placed");
+  assert.equal(readlinkSync(join(path, "Contents", "Resources", "harness")), "/profile/bin/harness");
+  assert.deepEqual(first.ran, [["lsregister", "-f", path]], "registered, never asked to be the default");
 
-  await placeBrowserApp(first);
-  assert.equal(await refreshBrowserApp(first), "current");
-  // an update: another bundle's app
+  assert.equal(await ensureBrowserApp(first), "current");
+  assert.equal(first.ran.length, 1, "a current one is left as it is");
+  // an update: another bundle's app, another harness
   const updated = macPlace(root, storeApp(root, "two"), "/profile/bin/harness");
-  assert.equal(await refreshBrowserApp(updated), "refreshed");
-  assert.equal(readFileSync(join(root, "home", "Applications", "Harness Browser.app", "Contents", "Resources", "source"), "utf8"), updated.source);
+  assert.equal(await ensureBrowserApp(updated), "refreshed");
+  assert.equal(readFileSync(join(path, "Contents", "Resources", "source"), "utf8"), updated.source);
+  assert.equal(await ensureBrowserApp(macPlace(root, updated.source ?? "", "/other/bin/harness")), "refreshed");
+  assert.equal(readlinkSync(join(path, "Contents", "Resources", "harness")), "/other/bin/harness");
   // a checkout's hub (no launcher): what is placed stays
-  assert.equal(await refreshBrowserApp(macPlace(root, storeApp(root, "three"), undefined)), "current");
-  assert.equal(readFileSync(join(root, "home", "Applications", "Harness Browser.app", "Contents", "Resources", "source"), "utf8"), updated.source);
+  assert.equal(await ensureBrowserApp(macPlace(root, storeApp(root, "three"), undefined)), "none");
+  assert.equal(readFileSync(join(path, "Contents", "Resources", "source"), "utf8"), updated.source);
+});
 
-  assert.match(await removeBrowserApp(updated), /removed .*the system takes another browser/);
-  assert.ok(!existsSync(join(root, "home", "Applications", "Harness Browser.app")));
-  assert.deepEqual(updated.ran.at(-1)?.slice(0, 2), ["lsregister", "-u"]);
+/** What a launcher runs for an entry's Exec line (the Desktop Entry spec: %u is the link, or left out). */
+function launched(entry: string, url: string | undefined): string[] {
+  const exec = /^Exec=(.*)$/m.exec(entry)?.[1] ?? "";
+  const words = exec.match(/"[^"]*"|\S+/g) ?? [];
+  return words.flatMap((word) => (word === "%u" ? (url !== undefined ? [url] : []) : [word.startsWith('"') ? (JSON.parse(word) as string) : word]));
+}
+
+test("Linux: a desktop entry a launcher shows: with a link it opens it, without one it opens the browser", () => {
+  const entry = desktopEntry("/a b/harness");
+  assert.deepEqual(launched(entry, "https://example.com/"), ["/a b/harness", "browser", "run", "https://example.com/"]);
+  assert.deepEqual(launched(entry, undefined), ["/a b/harness", "browser", "run"]);
+  assert.doesNotMatch(entry, /NoDisplay/);
+  assert.match(entry, /^Categories=Network;WebBrowser;$/m);
 });
 
 test("Linux: a desktop entry running the harness, made the default by xdg-settings", async () => {
@@ -92,9 +107,8 @@ test("Linux: a desktop entry running the harness, made the default by xdg-settin
   assert.equal(asked.ok, true);
   const path = join(root, "data", "applications", "harness-browser.desktop");
   assert.equal(readFileSync(path, "utf8"), desktopEntry("/home/u/.nix-profile/bin/harness"));
-  assert.match(desktopEntry("/a b/harness"), /^Exec="\/a b\/harness" browser run --url %u$/m);
   assert.deepEqual(ran, [["xdg-settings", "set", "default-web-browser", "harness-browser.desktop"]]);
-  assert.equal(await refreshBrowserApp(place), "current");
-  assert.equal(await refreshBrowserApp({ ...place, executable: "/other/harness" }), "refreshed");
+  assert.equal(await ensureBrowserApp(place), "current");
+  assert.equal(await ensureBrowserApp({ ...place, executable: "/other/harness" }), "refreshed");
   assert.match(readFileSync(path, "utf8"), /Exec="\/other\/harness"/);
 });

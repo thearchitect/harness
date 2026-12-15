@@ -9,7 +9,7 @@
 //                                                image): each connection to its hub by its credential
 //   harness connect <address>                    another machine's hub (ssh://, a pairing link)
 //   harness remote list|remove                   other machines' hubs this client connects to
-//   harness browser run [--url URL]              this machine's browser
+//   harness browser run [URL]                    this machine's browser
 //   (every command: commands.ts, `harness --help`; the shell's completions: complete.ts)
 //
 // The TUI connects to the user's running hub (~/.harness/run/hub.sock), or runs the hub

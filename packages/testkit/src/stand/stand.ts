@@ -247,6 +247,8 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
       HARNESS_TEST_GATES: `${scenarioPath}.gates`,
       // the machine's browsers of a stand show no windows
       HARNESS_BROWSER_HEADLESS: "1",
+      // a stand's hub places no system browser: its home (a real one, for a real Claude Code) is not the stand's
+      HARNESS_BROWSER_APP: "off",
       // must never reach Claude: harness runs it on the user's subscription only
       ANTHROPIC_API_KEY: "sk-must-not-pass",
   };
