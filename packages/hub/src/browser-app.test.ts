@@ -5,11 +5,11 @@
  */
 
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { browserAppPath, desktopEntry, ensureBrowserApp, makeDefaultBrowser, type BrowserAppPlace } from "./browser-app.ts";
+import { browserAppPath, browserIcon, desktopEntry, ensureBrowserApp, makeDefaultBrowser, type BrowserAppPlace } from "./browser-app.ts";
 
 /** A bundle's app as the store has it: read-only. */
 function storeApp(root: string, name: string): string {
@@ -83,11 +83,32 @@ function launched(entry: string, url: string | undefined): string[] {
 }
 
 test("Linux: a desktop entry a launcher shows: with a link it opens it, without one it opens the browser", () => {
-  const entry = desktopEntry("/a b/harness");
+  const entry = desktopEntry("/a b/harness", undefined);
   assert.deepEqual(launched(entry, "https://example.com/"), ["/a b/harness", "browser", "run", "https://example.com/"]);
   assert.deepEqual(launched(entry, undefined), ["/a b/harness", "browser", "run"]);
   assert.doesNotMatch(entry, /NoDisplay/);
   assert.match(entry, /^Categories=Network;WebBrowser;$/m);
+  assert.match(entry, /^Icon=web-browser$/m, "no icon of its browser: the theme's");
+  assert.match(desktopEntry("/h", "/store/chromium/share/icons/hicolor/256x256/apps/chromium.png"), /^Icon=\/store\/chromium\/share\/icons\/hicolor\/256x256\/apps\/chromium\.png$/m);
+});
+
+test("Linux: the icon is the browser's own, found through its executable's real path, the largest there is; none without one", () => {
+  const root = mkdtempSync(join(tmpdir(), "browser-icon-"));
+  const browser = join(root, "store", "chromium");
+  mkdirSync(join(browser, "bin"), { recursive: true });
+  writeFileSync(join(browser, "bin", "chromium"), "#!/bin/sh\n");
+  for (const size of ["48x48", "128x128"]) {
+    mkdirSync(join(browser, "share", "icons", "hicolor", size, "apps"), { recursive: true });
+    writeFileSync(join(browser, "share", "icons", "hicolor", size, "apps", "chromium.png"), "png");
+  }
+  // the system profile's link to it, as HARNESS_BROWSER names it
+  mkdirSync(join(root, "profile", "bin"), { recursive: true });
+  symlinkSync(join(browser, "bin", "chromium"), join(root, "profile", "bin", "chromium"));
+  assert.equal(browserIcon(join(root, "profile", "bin", "chromium")), join(realpathSync(browser), "share", "icons", "hicolor", "128x128", "apps", "chromium.png"));
+  assert.equal(browserIcon(join(root, "nowhere")), undefined);
+  mkdirSync(join(root, "bare", "bin"), { recursive: true });
+  writeFileSync(join(root, "bare", "bin", "chrome"), "");
+  assert.equal(browserIcon(join(root, "bare", "bin", "chrome")), undefined);
 });
 
 test("Linux: a desktop entry running the harness, made the default by xdg-settings", async () => {
@@ -106,9 +127,12 @@ test("Linux: a desktop entry running the harness, made the default by xdg-settin
   const asked = await makeDefaultBrowser(place);
   assert.equal(asked.ok, true);
   const path = join(root, "data", "applications", "harness-browser.desktop");
-  assert.equal(readFileSync(path, "utf8"), desktopEntry("/home/u/.nix-profile/bin/harness"));
+  assert.equal(readFileSync(path, "utf8"), desktopEntry("/home/u/.nix-profile/bin/harness", undefined));
   assert.deepEqual(ran, [["xdg-settings", "set", "default-web-browser", "harness-browser.desktop"]]);
   assert.equal(await ensureBrowserApp(place), "current");
   assert.equal(await ensureBrowserApp({ ...place, executable: "/other/harness" }), "refreshed");
   assert.match(readFileSync(path, "utf8"), /Exec="\/other\/harness"/);
+  // another browser (an update: its store path): its icon
+  assert.equal(await ensureBrowserApp({ ...place, executable: "/other/harness", icon: "/new/chromium.png" }), "refreshed");
+  assert.match(readFileSync(path, "utf8"), /^Icon=\/new\/chromium\.png$/m);
 });

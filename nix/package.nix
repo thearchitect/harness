@@ -525,9 +525,10 @@ let
 
   # macOS: the system's web browser that is harness's browser (browser-app/): each link goes to
   # `harness browser run <link>`; its copy in ~/Applications names the harness it runs
-  # (packages/hub/src/browser-app.ts).
+  # (packages/hub/src/browser-app.ts). Its icon is the icon of the browser it opens (Google Chrome's:
+  # unfree like Chrome itself, and like it never exported to the binary cache, which is Linux's).
   browserApp = stdenv.mkDerivation {
-    name = "harness-browser-app"; # its sources alone decide it, not the commit
+    name = "harness-browser-app"; # its sources and the browser's icon decide it, not the commit
     src = ./browser-app;
     buildPhase = ''
       $CC -O2 -Wall -Wextra -Werror -fobjc-arc -framework AppKit -o harness-browser main.m
@@ -536,6 +537,7 @@ let
       app="$out/Applications/Harness Browser.app"
       install -Dm755 harness-browser "$app/Contents/MacOS/harness-browser"
       install -Dm644 Info.plist "$app/Contents/Info.plist"
+      install -Dm644 "${browser}/Applications/Google Chrome.app/Contents/Resources/app.icns" "$app/Contents/Resources/app.icns"
     '';
   };
 

@@ -13,7 +13,7 @@
 // the system's own setting.
 
 import { execFile } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { writeAtomic } from "#store/atomic.ts";
@@ -31,6 +31,8 @@ export type BrowserAppPlace = {
   source?: string;
   /** The harness command a link runs (the launcher's $HARNESS_EXECUTABLE). */
   executable?: string;
+  /** Linux: the icon of the browser it opens (browserIcon); none: the theme's web browser icon. */
+  icon?: string;
   run: SystemRun;
 };
 
@@ -54,17 +56,49 @@ export const systemRun: SystemRun = (command, args) =>
  * command as the launcher was run.
  */
 export function browserAppPlace(env: NodeJS.ProcessEnv = process.env): BrowserAppPlace {
-  const manifest = env.HARNESS_MANIFEST !== undefined && existsSync(env.HARNESS_MANIFEST) ? (JSON.parse(readFileSync(env.HARNESS_MANIFEST, "utf8")) as { bin?: { browserApp?: string } }) : undefined;
+  const manifest = env.HARNESS_MANIFEST !== undefined && existsSync(env.HARNESS_MANIFEST) ? (JSON.parse(readFileSync(env.HARNESS_MANIFEST, "utf8")) as { bin?: { browserApp?: string; browser?: string } }) : undefined;
   const source = manifest?.bin?.browserApp;
   const executable = env.HARNESS_EXECUTABLE !== undefined && env.HARNESS_EXECUTABLE !== "" ? resolve(env.HARNESS_EXECUTABLE) : undefined;
+  // the browser harness runs: the user's HARNESS_BROWSER, else the bundle's (browser/browser.ts)
+  const browser = env.HARNESS_BROWSER || manifest?.bin?.browser;
+  const icon = process.platform === "linux" && browser !== undefined ? browserIcon(browser) : undefined;
   return {
     platform: process.platform,
     home: env.HOME ?? homedir(),
     ...(env.XDG_DATA_HOME !== undefined && env.XDG_DATA_HOME !== "" ? { dataHome: env.XDG_DATA_HOME } : {}),
     ...(source !== undefined ? { source } : {}),
     ...(executable !== undefined ? { executable } : {}),
+    ...(icon !== undefined ? { icon } : {}),
     run: systemRun,
   };
+}
+
+/** The icon sizes looked for, the largest first. */
+const ICON_SIZES = ["256x256", "128x128", "64x64", "48x48"];
+
+/**
+ * The icon of a browser executable's package (Linux): its `share/icons/hicolor/<size>/apps/*.png`, the
+ * package found through the executable's real path (a profile's link, a wrapper's store path); none
+ * when it has no icon there.
+ */
+export function browserIcon(executable: string): string | undefined {
+  let real: string;
+  try {
+    real = realpathSync(executable);
+  } catch {
+    return undefined; // no browser there: the theme's icon
+  }
+  const prefix = dirname(dirname(real));
+  for (const size of ICON_SIZES) {
+    const apps = join(prefix, "share", "icons", "hicolor", size, "apps");
+    const found = existsSync(apps) ? readdirSync(apps).filter((name) => name.endsWith(".png")).sort()[0] : undefined;
+    if (found !== undefined) {
+      return join(apps, found);
+    } else {
+      // not in this size
+    }
+  }
+  return undefined;
 }
 
 /** The place of the app's copy (macOS) or the desktop entry (Linux); undefined elsewhere. */
@@ -78,8 +112,8 @@ export function browserAppPath(place: Pick<BrowserAppPlace, "platform" | "home" 
   }
 }
 
-/** The desktop entry running `executable` for a link (Linux). */
-export function desktopEntry(executable: string): string {
+/** The desktop entry running `executable` for a link, with the browser's `icon` (Linux). */
+export function desktopEntry(executable: string, icon: string | undefined): string {
   return [
     "[Desktop Entry]",
     "Type=Application",
@@ -88,7 +122,8 @@ export function desktopEntry(executable: string): string {
     "Comment=harness's browser: the one the operator and the models share",
     // no link (started from a launcher): %u is left out, and the browser opens or comes to the front
     `Exec=${JSON.stringify(executable)} browser run %u`,
-    "Icon=web-browser",
+    // an absolute path: no theme or XDG_DATA_DIRS needs to know the browser's
+    `Icon=${icon ?? "web-browser"}`,
     "Terminal=false",
     "Categories=Network;WebBrowser;",
     "MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;application/xhtml+xml;",
@@ -104,7 +139,7 @@ function isCurrent(place: BrowserAppPlace & { executable: string }, path: string
     const marker = join(resources, "source");
     return isLink(link) && readlinkSync(link) === place.executable && existsSync(marker) && readFileSync(marker, "utf8") === place.source;
   } else {
-    return readFileSync(path, "utf8") === desktopEntry(place.executable);
+    return readFileSync(path, "utf8") === desktopEntry(place.executable, place.icon);
   }
 }
 
@@ -147,7 +182,7 @@ export async function placeBrowserApp(place: BrowserAppPlace): Promise<string> {
       }
     }
   } else {
-    writeAtomic(path, desktopEntry(place.executable), 0o644);
+    writeAtomic(path, desktopEntry(place.executable, place.icon), 0o644);
     return path;
   }
 }

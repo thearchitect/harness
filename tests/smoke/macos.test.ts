@@ -37,6 +37,8 @@ describe(
       const app = manifest.bin.browserApp ?? "";
       const plist = JSON.parse(execFileSync("/usr/bin/plutil", ["-convert", "json", "-o", "-", join(app, "Contents", "Info.plist")], { encoding: "utf8" })) as Record<string, any>;
       assert.equal(plist.CFBundleIdentifier, "dev.harness.browser");
+      assert.equal(plist.CFBundleIconFile, "app", "the icon of the browser it opens");
+      assert.ok(existsSync(join(app, "Contents", "Resources", "app.icns")));
       assert.deepEqual(plist.CFBundleURLTypes?.[0]?.CFBundleURLSchemes, ["http", "https"]);
       assert.deepEqual(plist.CFBundleDocumentTypes?.[0]?.LSItemContentTypes, ["public.html", "public.xhtml"]);
       assert.match(execFileSync("/usr/bin/file", [join(app, "Contents", "MacOS", plist.CFBundleExecutable as string)], { encoding: "utf8" }), /Mach-O 64-bit executable/);

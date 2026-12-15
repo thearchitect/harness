@@ -10,6 +10,8 @@
   <string>Harness Browser</string>
   <key>CFBundleExecutable</key>
   <string>harness-browser</string>
+  <key>CFBundleIconFile</key>
+  <string>app</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
