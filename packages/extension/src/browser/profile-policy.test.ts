@@ -1,11 +1,12 @@
 // The one policy of the browsers: the flags each kind is launched with on each platform, and a new
-// profile seeded (one that exists, never).
+// profile seeded, or one just imported (any other that exists, never).
 
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { IMPORTED_MARKER } from "#protocol/browsers.ts";
 import { launchArgs, PROFILE_POLICY, seed } from "./profile-policy.ts";
 
 const root = mkdtempSync(join(tmpdir(), "profile-policy-"));
@@ -36,7 +37,7 @@ test("a session's own profile, headless: the regular user agent, kept working be
 
 test("a new profile is seeded by its kind; one that exists is left as it is", () => {
   const fresh = join(root, "fresh");
-  assert.equal(seed("persistent", fresh), true);
+  assert.equal(seed("persistent", fresh), "made");
   const preferences = JSON.parse(readFileSync(join(fresh, "Default", "Preferences"), "utf8")) as Record<string, any>;
   assert.equal(preferences.browser.theme.color_scheme2, 2);
   assert.equal(preferences.vertical_tabs.enabled, true);
@@ -48,7 +49,30 @@ test("a new profile is seeded by its kind; one that exists is left as it is", ()
   const existing = join(root, "existing");
   mkdirSync(join(existing, "Default"), { recursive: true });
   writeFileSync(join(existing, "Default", "Preferences"), "{}");
-  assert.equal(seed("persistent", existing), false);
+  assert.equal(seed("persistent", existing), undefined);
   assert.equal(readFileSync(join(existing, "Default", "Preferences"), "utf8"), "{}");
   assert.equal(existsSync(join(existing, "Local State")), false);
+});
+
+test("a profile just imported: the policy laid over every profile of it and its Local State, its data kept; once", () => {
+  const imported = join(root, "imported");
+  for (const profile of ["Default", "Profile 1"]) {
+    mkdirSync(join(imported, profile), { recursive: true });
+    writeFileSync(join(imported, profile, "Preferences"), JSON.stringify({ browser: { theme: { color_scheme2: 1 }, window_placement: { top: 5 } }, translate: { enabled: true }, profile: { name: profile } }));
+  }
+  mkdirSync(join(imported, "Crashpad"));
+  writeFileSync(join(imported, "Local State"), JSON.stringify({ profile: { last_used: "Profile 1" } }));
+  writeFileSync(join(imported, IMPORTED_MARKER), "/from\n");
+
+  assert.equal(seed("persistent", imported), "imported");
+  for (const profile of ["Default", "Profile 1"]) {
+    const preferences = JSON.parse(readFileSync(join(imported, profile, "Preferences"), "utf8")) as Record<string, any>;
+    assert.equal(preferences.browser.theme.color_scheme2, 2, "the policy's");
+    assert.deepEqual(preferences.browser.window_placement, { top: 5 }, "the data's, kept beside it");
+    assert.equal(preferences.translate.enabled, false);
+    assert.equal(preferences.profile.name, profile);
+  }
+  assert.deepEqual(JSON.parse(readFileSync(join(imported, "Local State"), "utf8")), { profile: { last_used: "Profile 1" }, internal_only_uis_enabled: true });
+  assert.equal(existsSync(join(imported, IMPORTED_MARKER)), false);
+  assert.equal(seed("persistent", imported), undefined, "once");
 });

@@ -58,7 +58,13 @@ export const COMMANDS: readonly Command[] = [
   { path: ["remote", "list"], usage: "", help: "other machines' hubs this client connects to" },
   { path: ["remote", "remove"], usage: "<name>", help: "forget a hub this client connects to", args: [{ kind: "dynamic", list: "remotes" }] },
   { path: ["browser", "run"], usage: "[URL]", help: "open this machine's browser, or bring it to the front; a link in it", args: [{ kind: "none" }] },
-  { path: ["browser", "default"], usage: "", help: "make it the system's web browser: every link opens in it" },
+  { path: ["browser", "default"], usage: "", help: "make it the system's web browser: every link opens in it (your browser's data carried in first)" },
+  {
+    path: ["browser", "import"],
+    usage: "[--from DIR]",
+    help: "carry the system's browser's data into it (it has none yet)",
+    flags: [{ name: "from", value: { kind: "dir" }, help: "a browser's data directory" }],
+  },
   { path: ["app"], usage: "", help: "the app in a window, on this user's hub" },
   {
     path: ["logs"],

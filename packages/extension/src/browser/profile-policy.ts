@@ -17,11 +17,14 @@
  * (`attachment`: relay.ts, attach.ts), every other tab treated by Chrome as in any Chrome.
  *
  * A new profile's directory is seeded with preferences Chrome does not protect (no MAC in Secure
- * Preferences): a profile that exists is never touched; the operator changes them as in any Chrome.
+ * Preferences), and so is one just imported from the system's browser (its marker, IMPORTED_MARKER):
+ * its data are kept, these preferences laid over them. Any other profile that exists is never
+ * touched; the operator changes them as in any Chrome.
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { IMPORTED_MARKER } from "#protocol/browsers.ts";
 import { writeAtomic } from "#store/atomic.ts";
 
 export type ProfileKind = "persistent" | "session";
@@ -114,12 +117,27 @@ export function launchArgs(kind: ProfileKind, place: LaunchPlace): string[] {
   ];
 }
 
-/** Makes a profile's directory, seeded by its kind's policy; one that exists stays as it is. Whether it was made. */
-export function seed(kind: ProfileKind, dir: string): boolean {
-  if (existsSync(dir)) {
-    return false;
-  } else {
-    const policy = PROFILE_POLICY[kind];
+/** `over` laid onto `under`: objects merged key by key, anything else of `over` wins. */
+export function layOver(under: unknown, over: Record<string, unknown>): Record<string, unknown> {
+  const base = typeof under === "object" && under !== null && !Array.isArray(under) ? (under as Record<string, unknown>) : {};
+  return Object.fromEntries([
+    ...Object.entries(base),
+    ...Object.entries(over).map(([key, value]) => [key, typeof value === "object" && value !== null && !Array.isArray(value) ? layOver(base[key], value as Record<string, unknown>) : value]),
+  ]);
+}
+
+/** A JSON file of Chrome's, or nothing when it is not there. */
+function chromeJson(path: string): unknown {
+  return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as unknown) : {};
+}
+
+/**
+ * Makes a profile's directory, seeded by its kind's policy, or lays the policy over one just imported
+ * (every profile of it); any other that exists stays as it is. What was done.
+ */
+export function seed(kind: ProfileKind, dir: string): "made" | "imported" | undefined {
+  const policy = PROFILE_POLICY[kind];
+  if (!existsSync(dir)) {
     // Chrome's files, written whole before Chrome ever reads them
     writeAtomic(join(dir, "Default", "Preferences"), JSON.stringify(policy.preferences));
     if (Object.keys(policy.localState).length > 0) {
@@ -127,6 +145,17 @@ export function seed(kind: ProfileKind, dir: string): boolean {
     } else {
       // nothing of the browser's own to start with
     }
-    return true;
+    return "made";
+  } else if (existsSync(join(dir, IMPORTED_MARKER))) {
+    const profiles = readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory() && existsSync(join(dir, entry.name, "Preferences")));
+    for (const profile of profiles) {
+      const path = join(dir, profile.name, "Preferences");
+      writeAtomic(path, JSON.stringify(layOver(chromeJson(path), policy.preferences)));
+    }
+    writeAtomic(join(dir, "Local State"), JSON.stringify(layOver(chromeJson(join(dir, "Local State")), policy.localState)));
+    rmSync(join(dir, IMPORTED_MARKER));
+    return "imported";
+  } else {
+    return undefined;
   }
 }

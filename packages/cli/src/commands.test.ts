@@ -39,7 +39,7 @@ const at = async (line: string): Promise<string[]> => {
 test("completions: the commands' words, a group's words, a command's own arguments beside them", async () => {
   assert.ok((await at("")).includes("browser"));
   assert.ok(!(await at("")).includes("__complete"), "hidden");
-  assert.deepEqual(await at("browser "), ["run", "default"]);
+  assert.deepEqual(await at("browser "), ["run", "default", "import"]);
   assert.deepEqual(await at("hub device "), ["add", "list", "rename", "revoke"]);
   assert.equal((await complete(words(""), 1, lists)).add, "dir", "the window takes a folder");
 });
@@ -48,6 +48,8 @@ test("completions: the lists read at the moment; flags, a flag's value; nothing 
   assert.deepEqual(await at("browser run "), []);
   assert.deepEqual(await at("browser default --"), []);
   assert.deepEqual(await at("browser run https://a "), [], "one link");
+  assert.deepEqual(await at("browser import --"), ["--from"]);
+  assert.equal((await complete(words("browser import --from "), 4, lists)).add, "dir");
   assert.deepEqual(await at("remote remove "), ["workstation", "remote"]);
   assert.deepEqual(await at("hub device rename "), ["phone"]);
   assert.deepEqual(await at("hub device rename phone "), []);
@@ -63,7 +65,7 @@ test("completions: the lists read at the moment; flags, a flag's value; nothing 
 
 test("the lines a shell reads: help where it shows it, then what it adds; a script for bash, zsh and fish", async () => {
   const completion = await complete(words("browser "), 2, lists);
-  assert.deepEqual(completionLines("bash", completion), ["run", "default", ":none"]);
+  assert.deepEqual(completionLines("bash", completion), ["run", "default", "import", ":none"]);
   assert.match(completionLines("fish", completion)[0] ?? "", /^run\topen this machine's browser/);
   for (const shell of ["bash", "zsh", "fish"]) {
     assert.match(completionScript(shell), /harness __complete/);

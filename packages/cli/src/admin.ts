@@ -6,6 +6,7 @@
 //   harness remote list|remove <name>           the hubs this client connects to
 //   harness browser run [URL]                   this machine's browser (its hub's browser host)
 //   harness browser default                     it as the system's web browser
+//   harness browser import [--from DIR]         the system's browser's data carried into it
 // The hub's commands go to the running hub (they act at once: a revoked device is disconnected);
 // secrets are printed once, never stored in clear.
 
@@ -18,6 +19,9 @@ import { sshTransport, unixTransport } from "#hub/endpoints/transports.ts";
 import type { AgentInfo, HubStatus } from "#protocol/hub.ts";
 import { problemText, type DocumentProblem } from "#protocol/documents/document.ts";
 import { browserAppPlace, makeDefaultBrowser } from "#hub/browser-app.ts";
+import { importBrowser, importPlace } from "#hub/browser-import.ts";
+import { layoutOf } from "#protocol/layout.ts";
+import { existsSync } from "node:fs";
 import { addRemote, readRemotes, updateRemotes } from "./remotes.ts";
 
 /** A problem of a file a command reads: the command's error output. */
@@ -83,19 +87,39 @@ async function localHub(home: string): Promise<HubConnection> {
 /**
  * `harness browser run [URL]`: this machine's browser opened, or brought to the front; a link opened
  * in it in front. Through its running hub (never started here).
- * `harness browser default`: it as the system's web browser (hub/browser-app.ts).
+ * `harness browser default`: it as the system's web browser (hub/browser-app.ts); the system's
+ * browser's data carried into it first, while it has none.
+ * `harness browser import [--from DIR]`: that carrying alone (hub/browser-import.ts).
  */
 export async function browserAdmin(home: string, args: string[]): Promise<void> {
   const [action, ...rest] = args;
-  const { positionals } = parseArgs({ args: rest, options: {}, allowPositionals: true, strict: true });
-  if (action === "default" && positionals.length === 0) {
-    const asked = await makeDefaultBrowser(browserAppPlace());
-    if (asked.ok) {
-      print(asked.text);
+  const { values, positionals } = parseArgs({ args: rest, options: { from: { type: "string" } }, allowPositionals: true, strict: true });
+  const profile = layoutOf(home).browserProfile;
+  if (action === "default" && positionals.length === 0 && values.from === undefined) {
+    const imported = existsSync(profile) ? undefined : await importBrowser(importPlace(profile));
+    if (imported?.outcome === "refused") {
+      throw new Error(`${imported.text} (the default is left as it is)`);
     } else {
-      throw new Error(asked.text);
+      if (imported?.outcome === "imported") {
+        print(imported.text);
+      } else {
+        // harness's browser has its data, or there are none to carry
+      }
+      const asked = await makeDefaultBrowser(browserAppPlace());
+      if (asked.ok) {
+        print(asked.text);
+      } else {
+        throw new Error(asked.text);
+      }
     }
-  } else if (action === "run" && positionals.length <= 1) {
+  } else if (action === "import" && positionals.length === 0) {
+    const imported = await importBrowser(importPlace(profile), values.from);
+    if (imported.outcome === "imported") {
+      print(imported.text);
+    } else {
+      throw new Error(imported.text);
+    }
+  } else if (action === "run" && positionals.length <= 1 && values.from === undefined) {
     const url = positionals[0];
     const hub = await localHub(home);
     try {
@@ -105,7 +129,7 @@ export async function browserAdmin(home: string, args: string[]): Promise<void> 
       hub.close();
     }
   } else {
-    usage("harness browser run [URL] | harness browser default");
+    usage("harness browser run [URL] | harness browser default | harness browser import [--from DIR]");
   }
 }
 

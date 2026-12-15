@@ -52,6 +52,23 @@ harness browser default   # make it the system's web browser
 Another browser becomes the default again by the system's own setting (macOS: System Settings →
 Desktop & Dock → Default web browser; Linux: `xdg-settings set default-web-browser …`).
 
+### Your browser's data
+
+While harness's browser has no profile yet, `harness browser default` first carries the data of
+the browser you used into it; `harness browser import [--from DIR]` does that alone:
+
+- from Chrome on macOS (`~/Library/Application Support/Google/Chrome`), from Chromium, else Chrome,
+  on Linux (`~/.config/chromium`, `~/.config/google-chrome`); `--from` names another;
+- all of it, every profile: bookmarks, history, logins (cookies), passwords, extensions, open tabs
+  — without the caches, which Chrome makes again. Logins and passwords stay readable: Chrome reads
+  them with the same key of the system (macOS's keychain, the Secret Service on Linux);
+- its settings then follow harness's policy (below), laid over the data at the browser's next open;
+- the source is left as it is.
+
+It is refused, and the default left as it is: while the browser it comes from runs (quit it
+first), when harness's browser already has data (two browsers' data are not merged), or when the
+source is of a later browser than harness's (Chrome opens no profile of a later version).
+
 A link opens through the running hub: the browser lives as long as the hub (a hub restart closes
 it; its tabs come back at the next open), and Chrome comes with harness's updates.
 
@@ -65,7 +82,7 @@ start again.
 
 ## A new profile
 
-The profile, made by harness the first time, starts with:
+The profile, made by harness the first time (or imported, laid over your data once), starts with:
 
 | Setting | Value |
 |---|---|
@@ -78,7 +95,7 @@ The profile, made by harness the first time, starts with:
 | Chrome's internal pages (`chrome://discards`, …) | on |
 
 Notifications, the sites' permissions and the downloads' folder are Chrome's own. You change any of it
-as in any Chrome; harness never touches a profile that exists. The rest of your settings comes with
+as in any Chrome; harness never touches a profile that exists after that. The rest of your settings comes with
 signing in to your Google account in it (sync).
 
 A browser runs with Chrome's sandbox (but on Linux without a display: a server, a container), and on

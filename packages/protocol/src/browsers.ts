@@ -10,5 +10,12 @@ import type { LogRecord } from "./log.ts";
  */
 export type HostRequest = { op: "open"; url?: string } | { op: "call"; args: BrowserCallArgs } | { op: "caller_gone"; caller: string };
 
+/**
+ * A file in the machine's browser's profile: its data came from another browser (`harness browser
+ * import`, hub/browser-import.ts); the host lays the profile policy over it at the next launch, then
+ * removes it (profile-policy.ts seed).
+ */
+export const IMPORTED_MARKER = ".harness-imported";
+
 /** What the host writes: an answer to a request, a record of its log (source `browser`). */
 export type HostRecord = { id: number; ok: true; data: unknown } | { id: number; ok: false; error: string } | { log: LogRecord };
