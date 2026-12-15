@@ -467,24 +467,30 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "the session's tasks: the newest right under session, an ended one with its exit code; the wheel over the strip scrolls its block, not the transcript",
+      name: "the session's tasks: a living background process right under session (≈), then the newest first, an ended one with its exit code; the wheel over the strip scrolls its tasks under a fixed session, not the transcript",
       async run({ stand, clients: { tui } }) {
         const started = Array.from({ length: 24 }, (_, index) => `echo t${index}`);
-        stand.script([{ toolCalls: [...started, "exit 3"].map((command) => ({ name: "task_start", args: { command: { command, timeout_s: null } } })) }, { text: "started them" }]);
+        // the background process is started first: the oldest, and still on top while it lives
+        stand.script([{ toolCalls: ["sleep 600", ...started, "exit 3"].map((command) => ({ name: "task_start", args: { command: { command, timeout_s: null } } })) }, { text: "started them" }]);
         await tui.type("start the tasks");
         await tui.submit();
         const tasks = () => tui.screen().items.filter((item) => item.kind === "task");
         // every end told to the model (each in a run of the mode it was started in) and the last run over: the transcript is still from here on
         const told = () =>
           (tui.screen().agent?.items ?? []).filter((item) => item.kind === "message" && item.message.role === "custom" && (item.message as { customType?: string }).customType === "harness-event").length;
-        await tui.waitForText((text) => /planning finished/.test(text) && told() === 25 && tui.screen().agent?.running === false && tasks().length === 25 && tasks().every((task) => /^\d+$/.test(task.detail)));
-        // the newest first: by the tasks' numbers (calls of one message start in the order they reach the runner, under load not the message's)
+        const ended = () => tasks().slice(1);
+        await tui.waitForText(
+          (text) => /planning finished/.test(text) && told() === 25 && tui.screen().agent?.running === false && tasks().length === 26 && ended().every((task) => /^\d+$/.test(task.detail)),
+        );
+        // the living one first, with its glyph
+        assert.deepEqual([tasks()[0]?.label, tasks()[0]?.glyph], ["sleep 600", "≈"]);
+        // then the newest first: by the tasks' numbers (calls of one message start in the order they reach the runner, under load not the message's)
         assert.deepEqual(
-          tasks().map((task) => task.id),
-          [...tasks()].sort((a, b) => Number(b.id.slice(1)) - Number(a.id.slice(1))).map((task) => task.id),
+          ended().map((task) => task.id),
+          [...ended()].sort((a, b) => Number(b.id.slice(1)) - Number(a.id.slice(1))).map((task) => task.id),
         );
         assert.deepEqual(
-          tasks().map((task) => `${task.label} ${task.detail}`).sort(),
+          ended().map((task) => `${task.label} ${task.detail}`).sort(),
           ["exit 3 3", ...started.map((command) => `${command} 0`)].sort(),
         );
 
@@ -501,13 +507,14 @@ export const scenario = defineScenario({
         }
         const after = { strip: strip(), transcript: transcript() };
         assert.ok(after.strip.some((row) => oldest.test(row)), `the wheel brought the oldest in sight:\n${after.strip.join("\n")}`);
-        assert.ok(!after.strip.some((row) => /^session\s/.test(row)), "session went out of sight above");
+        assert.ok(after.strip.some((row) => /^session\s/.test(row)), `session stays in sight:\n${after.strip.join("\n")}`);
+        assert.ok(!after.strip.some((row) => /^sleep 600/.test(row)), "the first task went out of sight above");
         assert.deepEqual(after.transcript, before.transcript, "the transcript stays");
         assert.deepEqual(after.strip.slice(0, 10), before.strip.slice(0, 10), "the other blocks stay");
 
-        // another item marked (Alt+Shift+↓: the newest task): its block shows it again; Alt+Shift+↑ back to the session
+        // another item marked (Alt+Shift+↓: the first task): its block shows it again; Alt+Shift+↑ back to the session
         await tui.press("\x1b[1;4B");
-        await tui.waitForText(() => strip().some((row) => /exit 3\s+3/.test(row)));
+        await tui.waitForText(() => strip().some((row) => /^sleep 600/.test(row)));
         await tui.press("\x1b[1;4A");
         await tui.waitForText(() => strip().some((row) => /^session\s/.test(row)) && tui.screen().selected === "session");
       },

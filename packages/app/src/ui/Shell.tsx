@@ -15,7 +15,7 @@ import { NewSessionView } from "./NewSession.tsx";
 import { ComponentView } from "./ComponentView.tsx";
 import { TerminalView } from "./TerminalView.tsx";
 import { LineField } from "./LineField.tsx";
-import { Scrollable } from "./Scrollable";
+import { SCROLL_LANE, Scrollable } from "./Scrollable";
 import { Button, EndCell, FixedCell, FlexCell, GlyphMark, ListRow, T } from "./primitives.tsx";
 import { TaskView } from "./TaskView.tsx";
 import { Transcript } from "./Transcript.tsx";
@@ -32,9 +32,7 @@ function Strip({ screen, workbench, onMenu }: { screen: Screen; workbench: Workb
       <Scrollable style={[rule, { flex: 2 }]}>
         <Tabs screen={screen} workbench={workbench} onMenu={onMenu} />
       </Scrollable>
-      <Scrollable style={[rule, { flex: 1 }]}>
-        {screen.newSession === undefined ? <Items screen={screen} workbench={workbench} onMenu={onMenu} /> : null}
-      </Scrollable>
+      <View style={[rule, { flex: 1 }]}>{screen.newSession === undefined ? <Items screen={screen} workbench={workbench} onMenu={onMenu} /> : null}</View>
     </View>
   );
 }
@@ -198,28 +196,36 @@ function Items({ screen, workbench, onMenu }: { screen: Screen; workbench: Workb
   return <ItemsStrip items={screen.items} selected={screen.selected} onSelect={(id) => (tab !== undefined ? workbench.select(tab, id) : undefined)} onMenu={menuOf} />;
 }
 
-/** The items block: `session` first (its mode's color), then its tasks, commands and subagents in one list. */
+/**
+ * The items block: `session` first (its mode's color), fixed, then its tasks, commands and subagents
+ * in one list that scrolls under it.
+ */
 export function ItemsStrip({ items, selected, onSelect, onMenu }: { items: Item[]; selected: string | undefined; onSelect: (id: string) => void; onMenu?: (item: Item, x: number, y: number) => void }) {
   const ref = useRef<ComponentRef<typeof View>>(null);
   useListKeys(ref);
+  const row = (item: Item): ReactNode => (
+    <ListRow
+      key={item.id}
+      label={item.mode !== undefined ? `${item.label}, its result in ${item.mode.toUpperCase()}` : item.label}
+      selected={item.id === selected}
+      onPress={() => {
+        onSelect(item.id);
+        focusMessage();
+      }}
+      events={{ title: `${item.label} — ${item.detail}`, ...(onMenu !== undefined ? { onContextMenu: (x: number, y: number) => onMenu(item, x, y) } : {}) }}
+    >
+      <GlyphMark glyph={item.glyph} />
+      <FlexCell style={item.mode !== undefined ? { color: MODE_COLOR_HEX[item.mode] } : undefined}>{item.label}</FlexCell>
+      {item.detail !== "" ? <EndCell color="dim">{item.detail}</EndCell> : null}
+    </ListRow>
+  );
+  const [session, ...tasks] = items;
   return (
-    <View ref={ref} accessibilityRole="list" accessibilityLabel="session items" style={{ paddingVertical: 4 }}>
-      {items.map((item: Item) => (
-        <ListRow
-          key={item.id}
-          label={item.mode !== undefined ? `${item.label}, its result in ${item.mode.toUpperCase()}` : item.label}
-          selected={item.id === selected}
-          onPress={() => {
-            onSelect(item.id);
-            focusMessage();
-          }}
-          events={{ title: `${item.label} — ${item.detail}`, ...(onMenu !== undefined ? { onContextMenu: (x: number, y: number) => onMenu(item, x, y) } : {}) }}
-        >
-          <GlyphMark glyph={item.glyph} />
-          <FlexCell style={item.mode !== undefined ? { color: MODE_COLOR_HEX[item.mode] } : undefined}>{item.label}</FlexCell>
-          {item.detail !== "" ? <EndCell color="dim">{item.detail}</EndCell> : null}
-        </ListRow>
-      ))}
+    <View ref={ref} accessibilityRole="list" accessibilityLabel="session items" style={{ flex: 1, paddingTop: 4 }}>
+      {session !== undefined ? <View style={{ paddingRight: SCROLL_LANE }}>{row(session)}</View> : null}
+      <Scrollable style={{ flex: 1 }}>
+        <View style={{ paddingBottom: 4 }}>{tasks.map(row)}</View>
+      </Scrollable>
     </View>
   );
 }

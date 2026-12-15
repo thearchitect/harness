@@ -15,9 +15,11 @@ process group, in the session's shell — the settings' shell and prefix, with `
 output kept whole in `<session workspace>/tasks/<time>-<call>/` as `stdout.log`, `stderr.log` and
 `combined.log`, as bash's is: [tools.md](tools.md#commands-keep-their-output)) or a
 **subagent**'s task. They are numbered in one sequence (`t1`, `t2`, …) and listed together in the
-session's items, the newest first: a command by its name (else its command), a subagent's task by
-`@name`, in the color of the mode its end is handled in; on the right while it runs, how long;
-after, a command's exit code (the glyph says the rest).
+session's items: what lives long first — live subagents, then live background processes (commands
+started with `timeout_s: null`, glyph `≈`) — then the rest, the newest first within each; a
+command by its name (else its command), a subagent's task by `@name`, in the color of the mode its
+end is handled in; on the right while it runs, how long; after, a command's exit code (the glyph
+says the rest).
 
 ```ts
 type Task = {

@@ -43,6 +43,8 @@ function glyphColor(theme: Theme, glyph: string): string {
       return theme.fg("error", glyph);
     case "●":
       return theme.fg("accent", glyph);
+    case "≈":
+      return theme.fg("muted", glyph);
     case "✓":
       return theme.fg("success", glyph);
     case "⊘":
@@ -252,7 +254,10 @@ export class SideStrip implements Component, Focusable {
     const sessions = Math.ceil((rest * 2) / 3);
     const items = rest - sessions;
     const rule: StripRow | undefined = undefined;
-    this.lineRows = [...this.window("hubs", blocks.hubs, hubs), rule, ...this.window("sessions", blocks.sessions, sessions), rule, ...this.window("items", blocks.items, items)];
+    // `session` stays on the items block's first line: only its tasks scroll under it
+    const [session, ...tasks] = blocks.items;
+    const itemLines = session !== undefined ? [session, ...this.window("items", tasks, items - 1)] : this.window("items", [], items);
+    this.lineRows = [...this.window("hubs", blocks.hubs, hubs), rule, ...this.window("sessions", blocks.sessions, sessions), rule, ...itemLines];
     this.lineBlocks = [
       ...Array.from({ length: hubs }, (): Block => "hubs"),
       undefined,

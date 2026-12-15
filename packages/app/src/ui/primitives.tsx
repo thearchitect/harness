@@ -36,7 +36,7 @@ export function T(props: {
   );
 }
 
-const GLYPH_COLOR: Record<Glyph, Token> = { "◌": "dim", "⊘": "dim", "◆": "warning", "✗": "error", "●": "accent", "✓": "success", " ": "dim" };
+const GLYPH_COLOR: Record<Glyph, Token> = { "◌": "dim", "⊘": "dim", "◆": "warning", "✗": "error", "●": "accent", "≈": "muted", "✓": "success", " ": "dim" };
 
 /**
  * A row's cell of a fixed width in its zone's characters: it never shrinks and nothing in it spills

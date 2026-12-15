@@ -16,7 +16,7 @@ with `harness keys --check`.
   Ctrl+Backspace from Ctrl+H, Ctrl+Shift+arrows, and reports keys whatever the layout. Without it those
   keys are lost (keys.md says which way is left).
 - **Bracketed paste**, **the mouse** (SGR), **true color**, the kitty graphics protocol for
-  pictures (else a picture is a line of text), and the glyphs `◉ ★ ☆ ● ◆ ⊘ ›` in the font.
+  pictures (else a picture is a line of text), and the glyphs `◉ ★ ☆ ● ◆ ⊘ ≈ ›` in the font.
 - **A picture from the clipboard**: Ctrl+V reads the clipboard itself (a terminal's own paste
   passes text only).
 

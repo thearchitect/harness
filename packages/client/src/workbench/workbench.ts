@@ -30,7 +30,7 @@ import { Prefetch, PREFETCH_RECHECK_MS, prefetchMode, type PrefetchTarget } from
 import { watchStalls } from "#protocol/stall-watch.ts";
 import { NewSession } from "./new-session.ts";
 import { taskHeading, type TaskHeading } from "./task-view.ts";
-import { taskLabel, type CommandTask, type SubagentTask, type Task } from "#protocol/tasks.ts";
+import { isBackground, taskEnded, taskLabel, type CommandTask, type SubagentTask, type Task } from "#protocol/tasks.ts";
 import { findMatches, matcherOf, startingMatch, type Matcher, type Matches } from "./search.ts";
 import type { ScrollAnchor } from "./view-state.ts";
 import { DEFAULT_VIEW, type TabView, type ViewStateStore, type WindowState } from "./view-state.ts";
@@ -347,8 +347,11 @@ export type UpdateHook = {
   run(): Promise<void>;
 };
 
-/** One row glyph, by priority: unavailable, waiting for the operator, failed (unseen), running, done (unseen), nothing; ◌ a hub connecting. */
-export type Glyph = "◌" | "⊘" | "◆" | "✗" | "●" | "✓" | " ";
+/**
+ * One row glyph, by priority: unavailable, waiting for the operator, failed (unseen), running, done
+ * (unseen), nothing; ◌ a hub connecting, ≈ a background process living.
+ */
+export type Glyph = "◌" | "⊘" | "◆" | "✗" | "●" | "≈" | "✓" | " ";
 
 /** A tab of a hub's workspace, with the hub. `seen`: the last activity the user has seen (ms), which clears ✓ and ✗. */
 export type TabRecord = { hub: string; sessionId: string; sessionFile?: string; cwd: string; seen?: number };
@@ -389,11 +392,14 @@ export function glyphOf(summary: AgentSummary | undefined, seen: number | undefi
   }
 }
 
-/** A task's glyph, of either kind: running, waiting for the operator, and an end not seen yet (a stop on purpose has none). */
-function taskGlyph(task: Task, seen: number | undefined): Glyph {
+/**
+ * A task's glyph, of either kind: running (a background process: living), waiting for the operator,
+ * and an end not seen yet (a stop on purpose has none).
+ */
+export function taskGlyph(task: Task, seen: number | undefined): Glyph {
   switch (task.state) {
     case "running":
-      return "●";
+      return isBackground(task) ? "≈" : "●";
     case "waiting":
       return "◆";
     case "done":
@@ -455,7 +461,18 @@ export const CLIENT_COMMANDS: { name: string; description: string }[] = [
  */
 const NO_KEY_COMMANDS = new Set(["new", "open", "help", "model", "quit", "logout", "bash", "bash-quiet"]);
 
-/** Tasks or subagents as the strip lists them: the newest first (of two started in the same millisecond, the one listed later). */
+/**
+ * Tasks as the strip lists them: what lives long first — live subagents, then live background
+ * processes — then the rest; the newest first within each.
+ */
+export function stripOrder(tasks: readonly Task[]): Task[] {
+  const subagents = tasks.filter((task) => task.kind === "subagent" && !taskEnded(task));
+  const background = tasks.filter((task) => isBackground(task) && !taskEnded(task));
+  const rest = tasks.filter((task) => !subagents.includes(task) && !background.includes(task));
+  return [...newestFirst(subagents), ...newestFirst(background), ...newestFirst(rest)];
+}
+
+/** Tasks or subagents, the newest first (of two started in the same millisecond, the one listed later). */
 function newestFirst<T extends { startedAt: number }>(rows: readonly T[]): T[] {
   return [...rows].reverse().sort((a, b) => b.startedAt - a.startedAt);
 }
@@ -2871,15 +2888,15 @@ export class Workbench {
     return (key !== undefined ? tabs.find((tab) => sameTab(tab, key)) : undefined) ?? tabs.find((tab) => tab.hub === this.chosenHub) ?? tabs[0];
   }
 
-  /** The items of a session: itself first, then its tasks of both kinds in one list, the newest first. */
+  /** The items of a session: itself first, then its tasks of both kinds in one list (stripOrder). */
   items(tab: Tab, state: HarnessState | undefined): Item[] {
     // the strip's sessions block above names it already: the row is just `session`, in its mode's color
     const session: Item = { kind: "session", id: "session", label: "session", detail: tab.mode.toUpperCase(), glyph: tab.glyph === "⊘" ? "⊘" : tab.glyph };
     const seen = this.tasksSeen.get(tab.sessionId);
     const now = this.clock.now();
-    // the newest first: the last one started right under `session`; while it runs, how long; after, a
-    // command's exit code (its glyph says the rest, a subagent's alone)
-    const tasks: Item[] = newestFirst(state?.tasks ?? []).map((task) => ({
+    // live subagents and background processes right under `session`, then the rest; while one runs,
+    // how long; after, a command's exit code (its glyph says the rest, a subagent's alone)
+    const tasks: Item[] = stripOrder(state?.tasks ?? []).map((task) => ({
       kind: task.kind === "command" ? "task" : "subagent",
       id: task.id,
       label: taskLabel(task),

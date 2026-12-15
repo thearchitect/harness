@@ -6,6 +6,9 @@ import { ScrollView, type ScrollViewProps } from "react-native";
 
 export type ScrollableProps = Omit<ScrollViewProps, "horizontal"> & { ref?: Ref<ComponentRef<typeof ScrollView>>; children?: ReactNode };
 
+/** The lane the content keeps free at the right edge: none on a phone (Scrollable.web.tsx: the thumb's). */
+export const SCROLL_LANE = 0;
+
 export function Scrollable({ ref, ...props }: ScrollableProps) {
   return <ScrollView ref={ref} {...props} />;
 }

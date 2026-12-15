@@ -75,8 +75,16 @@ The same in the TUI and the app:
   `inprocess` in the window that holds it — then other machines' ones, `+ add` to pair a hub; one
   glyph each: `⊘` offline, `◆` a session waits for you, `●` something works), the chosen hub's
   sessions (`+ new` last) and the active session's items (`session` first in its mode's color,
-  then its tasks in one list, the newest first: commands by name, subagents as `@name`). Choosing a hub shows its sessions and opens its last active one; new sessions start
+  fixed, then its tasks in one list that scrolls under it: live subagents, then live background
+  processes, then the rest, the newest first within each; commands by name, subagents as
+  `@name`). Choosing a hub shows its sessions and opens its last active one; new sessions start
   there and the panel's HARNESS rows act on it.
+- The rows' marks, one scheme everywhere: the glyph's shape says what happens (`●` works, `◆`
+  waits for you, `✓` ended well, `✗` failed, `≈` a background process lives, `⊘` unavailable,
+  `◌` connecting); its color whether it needs you (`warning`, `error`, `success`: yes; `accent`:
+  work goes on; `muted`: lives in the background; `dim`: unavailable); the name what it is (`@` a
+  subagent); the name's color a session's mode, or the mode a task's end is handled in. A `✓` or
+  `✗` goes once seen.
 - `Ctrl+S` takes the keyboard into the strip (over the screen when it is too narrow for it): one
   cursor walks all three blocks with `↑`/`↓`, `Enter` (or `Space`) opens, `Esc` goes back to the
   editor; on a session `Delete` closes its tab. A click opens a row, the middle button closes a

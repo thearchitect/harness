@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { AgentSummary } from "#protocol/hub.ts";
-import { glyphOf, runningLabel } from "./workbench.ts";
+import type { CommandTask, SubagentTask, Task, TaskState } from "#protocol/tasks.ts";
+import { glyphOf, runningLabel, stripOrder, taskGlyph } from "./workbench.ts";
 
 describe("the run going on, over the field", () => {
   test("named by the mode it runs in, without a hint", () => {
@@ -33,5 +34,61 @@ describe("the row glyph", () => {
     assert.equal(glyphOf({ ...base, lastOutcome: "ok" }, 99, undefined), "✓");
     assert.equal(glyphOf({ ...base, waiting: 1 }, 100, undefined), "◆");
     assert.equal(glyphOf({ ...base, status: "running" }, 100, undefined), "●");
+  });
+});
+
+const ended = (state: TaskState): boolean => state === "done" || state === "failed" || state === "stopped";
+
+function command(id: string, startedAt: number, state: TaskState, timeoutS: number | undefined): CommandTask {
+  return {
+    kind: "command",
+    id,
+    title: id,
+    state,
+    startedAt,
+    ...(ended(state) ? { endedAt: startedAt + 1 } : {}),
+    resultMode: "build",
+    facts: { command: id, cwd: "/", log: "/log", outputBytes: 0, outputLines: 0, ...(timeoutS !== undefined ? { timeoutS } : {}) },
+  };
+}
+
+function subagent(id: string, startedAt: number, state: TaskState): SubagentTask {
+  return {
+    kind: "subagent",
+    id,
+    name: id,
+    title: id,
+    state,
+    startedAt,
+    ...(ended(state) ? { endedAt: startedAt + 1 } : {}),
+    resultMode: "build",
+    facts: { session: id, mode: "build", costUsd: 0, files: [] },
+  };
+}
+
+describe("the session's tasks in the strip", () => {
+  test("live subagents, then live background processes, then the rest; the newest first in each", () => {
+    const tasks: Task[] = [
+      command("server", 1, "running", undefined),
+      subagent("review", 2, "running"),
+      command("build", 3, "running", 600),
+      command("watcher", 4, "running", undefined),
+      subagent("asks", 5, "waiting"),
+      command("old-server", 6, "stopped", undefined),
+      subagent("done", 7, "done"),
+      command("test", 8, "failed", 60),
+    ];
+    assert.deepEqual(
+      stripOrder(tasks).map((task) => task.id),
+      ["asks", "review", "watcher", "server", "test", "done", "old-server", "build"],
+    );
+  });
+
+  test("a living background process is ≈; a task with a result running is ●; their ends as any task's", () => {
+    assert.equal(taskGlyph(command("server", 1, "running", undefined), undefined), "≈");
+    assert.equal(taskGlyph(command("build", 1, "running", 600), undefined), "●");
+    assert.equal(taskGlyph(subagent("review", 1, "running"), undefined), "●");
+    assert.equal(taskGlyph(command("server", 1, "failed", undefined), undefined), "✗");
+    assert.equal(taskGlyph(command("server", 1, "stopped", undefined), undefined), " ");
   });
 });

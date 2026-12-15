@@ -181,6 +181,11 @@ export function taskEnded(task: Task): boolean {
   }
 }
 
+/** A background process: a command started without a timeout (`timeout_s: null`), not a task with a result. */
+export function isBackground(task: Task): boolean {
+  return task.kind === "command" && task.facts.timeoutS === undefined;
+}
+
 /** A duration as people read it: `42s`, `3m 05s`, `1h 02m`. */
 export function taskDuration(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));

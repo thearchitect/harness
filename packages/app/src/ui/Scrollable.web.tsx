@@ -16,6 +16,9 @@ export type ScrollableProps = Omit<ScrollViewProps, "horizontal"> & { ref?: Ref<
 
 /** The lane at the right edge the content keeps free for the thumb, beyond its own padding. */
 const LANE = 8;
+
+/** The lane, for a row beside what scrolls that keeps its column (the strip's fixed `session`). */
+export const SCROLL_LANE = LANE;
 /** The thumb: its width at rest and under the pointer, its shortest length. */
 const THUMB = { rest: 6, active: 7, min: 24 };
 const OPACITY = { rest: 0.35, active: 0.6 };

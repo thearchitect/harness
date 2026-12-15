@@ -228,6 +228,7 @@
  "regions": [
   "strip │ 0,0 264×800",
   "hubs │ 0,0 263×68",
+  "session items │ 0,557 263×243",
   "Resize the strip │ 260,0 8×800",
   "transcript │ 264,0 1016×640",
   "harness panel │ 960,0 320×800"
