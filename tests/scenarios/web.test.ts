@@ -194,9 +194,9 @@ export const scenario = defineScenario({
         await web.page.getByRole("button", { name: "16px", exact: true }).click();
         await web.waitForScreen((screen) => screen.editor === "editor");
         assert.deepEqual(kept()["ui.font.chat"], { family: "iosevka-term", size: 16 });
-        // the transcript's text takes the new font at once
-        const family = await web.page.getByText("the web answer is seven").evaluate((element) => getComputedStyle(element).fontFamily);
-        assert.match(family, /^"?Iosevka Term/);
+        // the transcript's text takes the new font with the window's next render
+        const answer = web.page.getByText("the web answer is seven");
+        await until(async () => /^"?Iosevka Term/.test(await answer.evaluate((element) => getComputedStyle(element).fontFamily)), "the transcript in Iosevka Term");
 
         const edge = web.page.getByRole("slider", { name: "Resize the strip" });
         const box = await edge.boundingBox();

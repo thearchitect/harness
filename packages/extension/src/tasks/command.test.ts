@@ -150,7 +150,8 @@ describe("command tasks", () => {
     const clock = manualClock();
     const { commands, book, start, end, lineOf, told } = setup(clock);
     // over its time: stopped by its timeout, the child of its group too
-    const slow = start("sleep 30 & echo $!; wait", { timeoutMs: 1000 });
+    // its own process the one the signal ends (exec: no shell's handling of it in between), a child beside it
+    const slow = start("sleep 30 & echo $!; exec sleep 30", { timeoutMs: 1000 });
     assert.equal(slow.facts.timeoutS, 1);
     const child = Number(await lineOf(slow.id, /^\d+$/));
     clock.fire();
