@@ -11,26 +11,29 @@ import type { AgentModel } from "#client/model/agent-model.ts";
 import type { RawDriver } from "#testkit/drivers/raw.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
 import type { StandHome } from "#testkit/stand/stand.ts";
-import { UNTIL_GUARD_MS } from "#testkit/wait.ts";
+import { until as untilFact } from "#testkit/wait.ts";
 import { writeFileSync } from "node:fs";
 
 type Request = { agent: string; context: { messages: { role: string; content: unknown }[] } };
 
-/** Resolves once the model's state holds `condition`, looked at on each of its changes. */
+/**
+ * Resolves once `condition` holds on the model's state and the stand's facts: looked at on each of
+ * the model's changes (a state it holds a moment only, a queue of one), and again every few
+ * milliseconds (the requests to the model are a file the fake provider writes in its own process,
+ * which may come after the model's last change).
+ */
 function until(model: AgentModel, condition: () => boolean, what = condition.toString()): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const guard = setTimeout(() => reject(new Error(`waited ${UNTIL_GUARD_MS / 1000} s for: ${what}`)), UNTIL_GUARD_MS);
-    const check = (): void => {
-      if (condition()) {
-        clearTimeout(guard);
-        resolve();
-      } else {
-        // not yet
-      }
-    };
-    model.onChange(check);
+  let seen = false;
+  const check = (): void => {
+    seen ||= condition();
+  };
+  const stop = model.onChange(check);
+  check();
+  const held = (): boolean => {
     check();
-  });
+    return seen;
+  };
+  return untilFact(held, what).finally(stop);
 }
 
 /** A message's text, whatever its content's form. */

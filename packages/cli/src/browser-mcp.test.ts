@@ -177,7 +177,10 @@ describe("the server and the browser host", () => {
     });
 
     test("the operator's tab is theirs: active names it, its dialog is left to them; the caller's dialog is dismissed and told", async () => {
-      await hub.request("browser_open", {});
+      // the operator's tab on a page of theirs, loaded: not Chrome's new tab page still loading, from
+      // which a navigation rarely leaves Patchright's title() in the page's old context (Linux)
+      await hub.request("browser_open", { url: "data:text/html,<title>theirs</title>" });
+      await until(async () => / operator {2}theirs — /.test(text(await client.callTool("tabs", {}))), "the operator's tab loaded");
       const tabs = text(await client.callTool("tabs", {}));
       assert.match(tabs, /yours/);
       assert.match(tabs, /operator/);
