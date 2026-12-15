@@ -23,6 +23,8 @@ export type HapRequest =
   | { type: "harness_interrupt"; id: string; reason: string }
   | { type: "harness_interaction_response"; id: string; interactionId: string; answer: unknown }
   | { type: "harness_task_stop"; id: string; taskId: string }
+  /** A subagent's work stopped by the agent that gave it: its run and every task of it; their ends told to nobody. */
+  | { type: "harness_work_stop"; id: string }
   /** The operator's text for a task: a command's stdin as given, a subagent's steering. */
   | { type: "harness_task_send"; id: string; taskId: string; text: string }
   /** A command's output from `offset` (characters of the whole stream), at most `limit` characters; `next` continues it. */
@@ -119,6 +121,7 @@ export const HAP_REQUEST_TYPES: readonly HapRequestType[] = [
   "harness_interrupt",
   "harness_interaction_response",
   "harness_task_stop",
+  "harness_work_stop",
   "harness_task_send",
   "harness_task_output",
   "harness_complete",

@@ -1,11 +1,18 @@
-// Subagent tasks: a task the agent gives to a subagent — a session like any, on the same hub,
-// started by this agent (subagent-session.ts). A subagent is named (`@name`); a later task of the
-// same name goes to the same session, which continues it, in the same directory (pi's session is
-// bound to its own); a fork starts a new name from another's session, in any directory (pi's fork:
-// the history copied into a new session there, the source unchanged). Nothing waits for a task
-// unless the model asked to (`wait`) or the operator asked for it in the foreground, where its
-// transcript is drawn in the agent's (lanes.ts); a task nothing waits for outlives this agent and
-// tells its end by its event. The executor lives as long as the agent process (a reload keeps it).
+// Subagent tasks: the work the agent gives to a subagent — a session like any, on the same hub,
+// started by this agent (subagent-session.ts). A subagent is named (`@name`) and has one task in the
+// session: each later work given to it continues the task (its id, its row) and its session, in the
+// same directory (pi's session is bound to its own); a fork starts a new name from another's
+// session, in any directory (pi's fork: the history copied into a new session there, the source
+// unchanged).
+//
+// The task lasts as long as the subagent's work: its runs, the tasks with a result it starts, the
+// runs their ends wake; its end is told when that work is over, with the answer it ended with. Its
+// own tasks are the task's facts. A subagent woken later by a task of its own (a background
+// process's end) works in the same task again, and its end is told again. Stopping it stops its
+// work: its run and every task of it. Nothing waits for a task unless the operator asked for it in
+// the foreground, where its transcript is drawn in the agent's (lanes.ts); a task nothing waits for
+// outlives this agent and tells its end by its event. The executor lives as long as the agent
+// process (a reload keeps it).
 
 import { SessionManager, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { resolve } from "node:path";
@@ -47,7 +54,7 @@ export type SubagentWaitOutcome =
   | { kind: "aborted"; task: SubagentTask }
   | { kind: "moved"; task: SubagentTask };
 
-/** A subagent's task in progress. */
+/** A subagent's task followed: its work in progress, or done while tasks of its own still run. */
 type Run = {
   task: SubagentTask;
   session: SubagentSession;
@@ -122,7 +129,7 @@ export class Subagents {
     if (!SUBAGENT_NAME.test(options.name)) {
       throw new Error(`subagent name "${options.name}": lowercase letters, digits and dashes, starting with a letter, at most 20 characters (${SUBAGENT_NAME.source})`);
     } else if (last !== undefined && !taskEnded(last)) {
-      throw new Error(`@${options.name} works on ${last.id}: write to it with task_send, or wait for its end`);
+      throw new Error(`@${options.name} works on ${last.id}: write to it with task_send; its end comes as its event`);
     } else if (options.fork !== undefined && last !== undefined) {
       throw new Error(`@${options.name} has a history of its own: a fork of @${options.fork} goes under a new name`);
     } else if (options.fork !== undefined && source === undefined) {
@@ -133,29 +140,57 @@ export class Subagents {
       const running = this.foreground();
       throw new Error(`${running?.task.id} @${running?.task.name} runs in the foreground: one at a time`);
     } else {
-      const placement = this.place(options, last, source);
       const background = !options.foreground;
-      const session = await SubagentSession.start(this.deps.children, {
-        ...placement.at,
-        name: options.name,
-        variant: this.deps.variant(),
-        madness: this.deps.madness(),
-        ...(options.model !== undefined ? { model: options.model } : {}),
-        background,
-      });
-      const task: SubagentTask = {
-        id: this.deps.book.nextId(),
-        kind: "subagent",
-        name: options.name,
-        title: options.prompt.split("\n").find((line) => line.trim() !== "")?.trim() ?? options.prompt,
-        state: "running",
-        startedAt: this.clock.now(),
-        resultMode: options.resultMode,
-        facts: { session: session.info.session, agentId: session.info.agentId, mode: options.mode, costUsd: 0, files: [], ...(options.foreground ? { foreground: true as const } : {}) },
-      };
+      // a subagent followed still (done, its own tasks running) takes the work in the session it has
+      const followed = last !== undefined ? this.runs.get(last.id) : undefined;
+      const placement: Placement = followed !== undefined ? { at: { cwd: resolve(options.cwd) } } : this.place(options, last, source);
+      const session =
+        followed?.session ??
+        (await SubagentSession.start(this.deps.children, {
+          ...placement.at,
+          name: options.name,
+          variant: this.deps.variant(),
+          madness: this.deps.madness(),
+          ...(options.model !== undefined ? { model: options.model } : {}),
+          background,
+        }));
+      if (followed !== undefined && options.model !== undefined) {
+        await session.setModel(options.model);
+      } else {
+        // a new follow took the model at its start, or the model it has
+      }
+      const title = options.prompt.split("\n").find((line) => line.trim() !== "")?.trim() ?? options.prompt;
+      const facts = { session: session.info.session, agentId: session.info.agentId, mode: options.mode, ...(options.foreground ? { foreground: true as const } : {}) };
+      // its earlier work's task continued: the same id and row, what it did so far (cost, files) kept
+      const task: SubagentTask =
+        last?.kind === "subagent"
+          ? (({ endedAt: _ended, stoppedBy: _stopped, ...rest }) => ({
+              ...rest,
+              title,
+              state: "running" as const,
+              startedAt: this.clock.now(),
+              resultMode: options.resultMode,
+              facts: (({ report: _report, foreground: _foreground, ...kept }) => ({ ...kept, ...facts, tasks: session.info.tasks }))(last.facts),
+            }))(last)
+          : {
+              id: this.deps.book.nextId(),
+              kind: "subagent",
+              name: options.name,
+              title,
+              state: "running",
+              startedAt: this.clock.now(),
+              resultMode: options.resultMode,
+              facts: { ...facts, costUsd: 0, files: [] },
+            };
       const lane = options.foreground
         ? new ForegroundLane({ session: session.info.session, name: options.name }, session.info.sessionFile, session.messages, { pi: options.pi, ctx: options.ctx, publish: this.deps.publishLane })
         : undefined;
+      if (followed !== undefined) {
+        followed.off();
+        this.runs.delete(followed.task.id);
+      } else {
+        // followed from now on
+      }
       const run = this.follow(task, session, lane, background);
       run.prompt = placement.preface !== undefined ? `${placement.preface}\n\n${options.prompt}` : options.prompt;
       return run.task;
@@ -242,6 +277,17 @@ export class Subagents {
         case "usage":
           this.change(run, { ...run.task, facts: { ...run.task.facts, costUsd: run.task.facts.costUsd + event.costUsd } }, false);
           break;
+        case "tasks":
+          this.change(run, { ...run.task, facts: { ...run.task.facts, tasks: event.tasks } }, false);
+          this.release(run);
+          break;
+        case "working": {
+          // a task of its own woke it: the same task works again, its end told again
+          const { endedAt: _ended, stoppedBy: _stopped, ...rest } = run.task;
+          const { report: _report, ...facts } = run.task.facts;
+          this.change(run, { ...rest, state: "running", startedAt: this.clock.now(), facts }, true);
+          break;
+        }
         case "result":
           this.finish(run, event.outcome, event.text, event.error);
           break;
@@ -249,7 +295,8 @@ export class Subagents {
           throw new Error(`unknown subagent event: ${JSON.stringify(event satisfies never)}`);
       }
     });
-    const offLane = lane !== undefined ? session.onRecord((record) => lane.record(record)) : () => undefined;
+    // drawn in the agent's while its lane is on (it ends with the work, or on /background)
+    const offLane = lane !== undefined ? session.onRecord((record) => run.lane?.record(record)) : () => undefined;
     run.off = () => {
       offEvents();
       offLane();
@@ -274,8 +321,8 @@ export class Subagents {
       endedAt: this.clock.now(),
       facts: { ...run.task.facts, ...(report !== undefined ? { report } : {}) },
     };
-    run.off();
     run.lane?.end();
+    run.lane = undefined;
     this.deps.book.record(run.task);
     run.endEvent = this.deps.journal.emit(
       { source: "task", text: `${run.task.id} ${taskLabel(run.task)}: ${taskResult(run.task, "you")}${error !== undefined ? ` — ${error}` : ""}`, task: run.task, mode: run.task.resultMode },
@@ -284,8 +331,19 @@ export class Subagents {
     for (const listener of run.listeners) {
       listener(false);
     }
-    this.runs.delete(run.task.id);
-    void run.session.detach().catch(() => undefined);
+    this.release(run);
+  }
+
+  /** A task whose work is over is followed no more once no task of its subagent runs (one could wake it). */
+  private release(run: Run): void {
+    const live = (run.task.facts.tasks ?? []).some((task) => !taskEnded(task));
+    if (run.task.endedAt !== undefined && !live && this.runs.get(run.task.id) === run) {
+      run.off();
+      this.runs.delete(run.task.id);
+      void run.session.detach().catch(() => undefined);
+    } else {
+      // its work goes on, or a task of it may still wake it
+    }
   }
 
   /** Waits for the task's end, at most `timeoutMs` (undefined: until it ends or moves into the background). */
@@ -322,8 +380,8 @@ export class Subagents {
   /** A message for the subagent working on the task: the agent's, or the operator's steering. */
   async send(id: string, text: string, from: "agent" | "operator"): Promise<void> {
     const run = this.runs.get(id);
-    if (run === undefined) {
-      throw new Error(`${id} is not a running subagent task: give @name a new task with task_start`);
+    if (run === undefined || run.task.endedAt !== undefined) {
+      throw new Error(`${id} is not a running subagent task: give @${run?.task.name ?? "name"} its next work with task_start`);
     } else {
       await run.session.send(text, from, run.task.facts.mode);
     }
@@ -332,7 +390,7 @@ export class Subagents {
   /** Its end is handled in `mode` from now on, its events waiting for their run too. */
   handleResultIn(id: string, mode: RunMode): SubagentTask {
     const run = this.runs.get(id);
-    if (run === undefined) {
+    if (run === undefined || run.task.endedAt !== undefined) {
       throw new Error(`${id} is not a running subagent task`);
     } else {
       this.change(run, { ...run.task, resultMode: mode }, true);
@@ -341,14 +399,18 @@ export class Subagents {
     }
   }
 
-  /** Stops the task's run (its end comes as stopped). */
+  /** Stops the subagent's work: its run and every task of it (its end comes as stopped, when its work was on). */
   async stop(id: string, by: TaskStopper): Promise<SubagentTask> {
     const run = this.runs.get(id);
     if (run === undefined) {
-      throw new Error(`${id} is not a running subagent task`);
+      throw new Error(`${id} is not a running subagent task, and no task of its subagent runs`);
     } else {
-      run.task = { ...run.task, stoppedBy: by };
-      await run.session.interrupt();
+      if (run.task.endedAt === undefined) {
+        run.task = { ...run.task, stoppedBy: by };
+      } else {
+        // its work is over: what stops is its tasks still running
+      }
+      await run.session.stopWork();
       return run.task;
     }
   }
@@ -392,7 +454,7 @@ export class Subagents {
 
   /** The session ends: the tasks waited for stop; the others go on (the hub's). */
   async stopAll(): Promise<void> {
-    const waited = [...this.runs.values()].filter((run) => run.listeners.size > 0 || run.lane !== undefined);
+    const waited = [...this.runs.values()].filter((run) => run.task.endedAt === undefined && (run.listeners.size > 0 || run.lane !== undefined));
     await Promise.all(waited.map((run) => this.stop(run.task.id, "session").catch(() => undefined)));
   }
 
@@ -412,7 +474,7 @@ export class Subagents {
         try {
           const session = await SubagentSession.start(this.deps.children, { name: task.name, variant: this.deps.variant(), madness: this.deps.madness(), sessionFile: resume.sessionFile, background: true });
           const run = this.follow({ ...task, facts: { ...task.facts, agentId: session.info.agentId } }, session, undefined, true);
-          if (!session.info.running) {
+          if (!session.info.working) {
             // it ended while nobody followed it: as its last run did, what it did so far its report
             const ended = lastRunOutcome(SessionManager.open(resume.sessionFile).getBranch() as BranchEntry[]);
             this.finish(run, ended.outcome, await session.lastText(), ended.outcome === "failed" ? ended.error : undefined);

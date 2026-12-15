@@ -33,8 +33,11 @@ export function grants(run: RunMode, needed: RunMode): boolean {
   }
 }
 
-/** Who stopped a task: the operator (a client), the model (task_stop), the session ending, a command's own timeout. */
-export type TaskStopper = "operator" | "model" | "session" | "timeout";
+/**
+ * Who stopped a task: the operator (a client), the model (task_stop), the session ending, a
+ * command's own timeout, the agent that gave a subagent its work (its ends told to nobody).
+ */
+export type TaskStopper = "operator" | "model" | "session" | "timeout" | "agent";
 
 export type CommandFacts = {
   /** The command line as started. */
@@ -71,8 +74,10 @@ export type SubagentFacts = {
   costUsd: number;
   /** Files it wrote or edited. */
   files: string[];
-  /** Its last answer: the report to the agent. */
+  /** The answer its work ended with: the report to the agent. */
   report?: string;
+  /** Its own tasks, as its session has them (a subagent's are commands). */
+  tasks?: Task[];
   /** Its transcript is drawn in the agent's (the operator asked for it). */
   foreground?: true;
 };
@@ -91,7 +96,7 @@ type TaskBase = {
 
 export type CommandTask = TaskBase & { kind: "command"; name?: string; facts: CommandFacts };
 
-/** `name`: the subagent's, which a later task of the same name continues. */
+/** `name`: the subagent's; a session has one task of a name, which each later work given to it continues. */
 export type SubagentTask = TaskBase & { kind: "subagent"; name: string; facts: SubagentFacts };
 
 export type Task = CommandTask | SubagentTask;
@@ -145,7 +150,7 @@ export function taskResult(task: Task, you: "you" | "the model" = "the model"): 
       if (task.stoppedBy === "timeout") {
         return `stopped by its timeout (${task.kind === "command" ? (task.facts.timeoutS ?? "?") : "?"} s)${how}`;
       } else {
-        const by = task.stoppedBy === "operator" ? "the operator" : task.stoppedBy === "model" ? you : "the session's end";
+        const by = task.stoppedBy === "operator" ? "the operator" : task.stoppedBy === "model" ? you : task.stoppedBy === "agent" ? "the agent that gave the work" : "the session's end";
         return `stopped by ${by}${how}`;
       }
     }
@@ -233,8 +238,10 @@ export function taskForModel(task: Task, now: number): Record<string, unknown> {
     case "command":
       return { ...common, facts: task.facts };
     case "subagent": {
-      const { agentId: _agent, foreground: _foreground, ...facts } = task.facts;
-      return { ...common, facts };
+      const { agentId: _agent, foreground: _foreground, tasks, ...facts } = task.facts;
+      // its own tasks, as the model reads a list of them
+      const own = (tasks ?? []).map((child) => ({ id: child.id, ...(child.name !== undefined ? { name: child.name } : {}), title: child.title, result: taskResult(child, "you") }));
+      return { ...common, facts: { ...facts, ...(own.length > 0 ? { tasks: own } : {}) } };
     }
     default:
       throw new Error(`unknown task kind: ${JSON.stringify(task satisfies never)}`);

@@ -83,7 +83,7 @@ export class HubChildren implements ChildAgents {
     // the child's stream as its follower keeps it: the snapshot's facts, then exactly the records after it
     const replica = new Replica<ChildRecord & Sequenced, SnapshotData>(
       {
-        load: (snapshot) => follower.load({ running: snapshot.session.activity !== "idle" || snapshot.interactions.length > 0, messages: snapshot.messages }),
+        load: (snapshot) => follower.load({ running: snapshot.session.activity !== "idle" || snapshot.interactions.length > 0, messages: snapshot.messages, state: snapshot.state }),
         apply: (record) => follower.record(record),
       },
       // a lost record of a child is a fault, never skipped: its follower is told it ended with why

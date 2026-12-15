@@ -412,6 +412,9 @@ export class HapServer {
       case "harness_task_stop":
         await this.controller.tasks.stop(request.taskId, "operator");
         return {};
+      case "harness_work_stop":
+        await this.controller.tasks.stopWork();
+        return {};
       case "harness_task_send":
         try {
           await this.controller.tasks.send(request.taskId, request.text);

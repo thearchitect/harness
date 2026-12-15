@@ -1294,7 +1294,7 @@
           "properties": {
             "name": {
               "type": "string",
-              "description": "The subagent's short name (lowercase letters, digits, dashes; at most 20): the operator sees @name; a later task of the same name continues its session"
+              "description": "The subagent's short name (lowercase letters, digits, dashes; at most 20): the operator sees @name; its next work under the same name continues its task and session"
             },
             "prompt": {
               "type": "string",
@@ -1353,7 +1353,7 @@
   },
   {
     "name": "task_stop",
-    "description": "Stop a running task: a command's process group (SIGTERM, SIGKILL after 5 s), a subagent's run. Its end comes as its event.\n\nCodemode: `tools.task_stop(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts } }`.",
+    "description": "Stop a running task: a command's process group (SIGTERM, SIGKILL after 5 s), a subagent's work (its run and all its tasks). Its end comes as its event.\n\nCodemode: `tools.task_stop(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts } }`.",
     "parameters": {
       "type": "object",
       "required": [

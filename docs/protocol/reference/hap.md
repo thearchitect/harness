@@ -4,7 +4,7 @@
 
 The records harness adds to pi's RPC between a client and an agent ([behavior](../hap.md)).
 
-Protocol version: 9.
+Protocol version: 10.
 
 ## Requests
 
@@ -72,6 +72,15 @@ Stops a task: a command's process group, a subagent's run.
 | `type` | `"harness_task_stop"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `taskId` | string | yes |  |
+
+### `harness_work_stop`
+
+A subagent's work stopped by its agent: its run and every task of it, their ends told to nobody.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `type` | `"harness_work_stop"` | yes |  |
+| `id` | string | yes | Chosen by the client; harness_response carries it back |
 
 ### `harness_task_send`
 

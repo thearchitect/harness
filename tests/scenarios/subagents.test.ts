@@ -205,11 +205,87 @@ export const scenario = defineScenario({
         await raw.api.call(main.id, { type: "harness_prompt", text: "ask thinker again", mode: "build" });
         await until(main.model, () => says(main.model, "assistant", "thinker remembers") && !main.model.running);
         const tasks = main.model.state.tasks.filter((candidate) => candidate.kind === "subagent" && candidate.name === "thinker");
-        const sessions = new Set(tasks.map((candidate) => (candidate.kind === "subagent" ? candidate.facts.session : "")));
-        assert.equal(tasks.length, 2);
-        assert.equal(sessions.size, 1, "one session for both tasks");
+        assert.deepEqual(
+          tasks.map((candidate) => candidate.id),
+          [task?.id],
+          "one task of a subagent: its next work continues it",
+        );
+        assert.match(tasks[0]?.kind === "subagent" ? (tasks[0].facts.report ?? "") : "", /I answered: steered answer/);
         const last = (stand.requests() as { agent: string; context: { messages: unknown[] } }[]).filter((request) => request.agent === "thinker").at(-1);
         assert.match(JSON.stringify(last?.context.messages), /Think long\..*What did you answer\?/s);
+      },
+    },
+    {
+      name: "a subagent's work goes on past its run while a command of its own runs: the agent is told once, the report its work ended with; its command under it in its task",
+      async run({ stand, clients: { raw }, memo }) {
+        const main = memo.main as { id: string; model: AgentModel };
+        stand.script([
+          { toolCalls: [subagent("waiter", "Build it and report.")] },
+          { text: "delegated the build" },
+          { agent: "waiter", toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "slow build", timeout_s: 600 } } }] },
+          // it ends its run, waiting for its command, as the rules say
+          { agent: "waiter", text: "waiting for the slow build" },
+          { agent: "waiter", text: "the build ended: the whole report", on: "event" },
+          { text: "got the whole report", on: "event" },
+        ]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "delegate the build", mode: "build" });
+        const child = await untilValue(() => [...raw.client.agents.values()].find((agent) => agent.parent === main.id && agent.subagent?.name === "waiter"), "the waiter's agent");
+        const childModel = await raw.client.follow(raw.hub, child.id);
+        await until(childModel, () => says(childModel, "assistant", "waiting for the slow build") && !childModel.running, "the waiter's run ended, its command running");
+        await until(
+          main.model,
+          () => main.model.state.tasks.some((task) => task.kind === "subagent" && task.name === "waiter" && (task.facts.tasks ?? []).some((own) => own.name === "slow build" && own.state === "running")),
+          "its command under its task",
+        );
+        const waiter = main.model.state.tasks.find((task) => task.kind === "subagent" && task.name === "waiter");
+        assert.equal(waiter?.state, "running", "its work goes on");
+
+        // the operator stops its command: its end wakes the subagent, whose work then ends
+        const build = childModel.state.tasks.find((task) => task.name === "slow build");
+        await raw.api.call(child.id, { type: "harness_task_stop", taskId: build?.id ?? "" });
+        await until(main.model, () => says(main.model, "assistant", "got the whole report") && !main.model.running, "its end told");
+        const ends = main.model.items.filter((item) => item.kind === "message" && item.message.role === "custom" && JSON.stringify(item.message.content).includes(`${waiter?.id} @waiter: done`));
+        assert.equal(ends.length, 1, "told once: its run's end before its command's was no end of its work");
+        const done = main.model.state.tasks.find((task) => task.id === waiter?.id);
+        assert.equal(done?.kind === "subagent" ? done.facts.report : undefined, "the build ended: the whole report");
+      },
+    },
+    {
+      name: "stopping a subagent stops its work: its run and every task of it, a background process too; its end is told once, stopped",
+      async run({ stand, clients: { raw }, memo }) {
+        const main = memo.main as { id: string; model: AgentModel };
+        stand.script([
+          { toolCalls: [subagent("keeper", "Keep them running.")] },
+          { text: "delegated the keeping" },
+          {
+            agent: "keeper",
+            toolCalls: [
+              { name: "task_start", args: { command: { command: "sleep 600", name: "kept build", timeout_s: 600 } } },
+              { name: "task_start", args: { command: { command: "sleep 600", name: "kept server", timeout_s: null } } },
+            ],
+          },
+          { agent: "keeper", text: "keeping them" },
+          { text: "the keeper is stopped", on: "event" },
+        ]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "delegate the keeping", mode: "build" });
+        await until(
+          main.model,
+          () => main.model.state.tasks.some((task) => task.kind === "subagent" && task.name === "keeper" && (task.facts.tasks ?? []).filter((own) => own.state === "running").length === 2),
+          "its two tasks running under it",
+        );
+        const keeper = main.model.state.tasks.find((task) => task.kind === "subagent" && task.name === "keeper");
+        await raw.api.call(main.id, { type: "harness_task_stop", taskId: keeper?.id ?? "" });
+        await until(main.model, () => says(main.model, "assistant", "the keeper is stopped") && !main.model.running, "its end told");
+        const stopped = main.model.state.tasks.find((task) => task.id === keeper?.id);
+        assert.equal(stopped?.state, "stopped");
+        await until(main.model, () => {
+          const now = main.model.state.tasks.find((task) => task.id === keeper?.id);
+          return now?.kind === "subagent" && (now.facts.tasks ?? []).every((own) => own.state === "stopped" && own.stoppedBy === "agent");
+        }, "its tasks stopped, by the agent");
+        const ends = main.model.items.filter((item) => item.kind === "message" && item.message.role === "custom" && JSON.stringify(item.message.content).includes(`${keeper?.id} @keeper: stopped`));
+        assert.equal(ends.length, 1);
+        const requests = stand.requests() as { agent: string }[];
+        assert.equal(requests.filter((request) => request.agent === "keeper").length, 2, "its tasks' ends woke nobody: told to nobody");
       },
     },
     {

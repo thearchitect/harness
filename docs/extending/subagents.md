@@ -95,7 +95,7 @@ pi.events.emit("harness:event", { source: "quake-alerts", text: "M6.1 near Tokyo
 | `task_handle_result_in_plan` | a running task's end is handled in PLAN (the operator asked not to act on it) |
 | `task_status` | the tasks, the newest first; with `id`, a task and its events |
 | `task_send` | a command's stdin as given; a subagent's next message |
-| `task_stop` | stops a command's process group or a subagent's run |
+| `task_stop` | stops a command's process group, or a subagent's work: its run and all its tasks |
 | `task_output` | a command's log, running or ended: `stream` (`combined`, `stdout`, `stderr`), a page of whole lines from a byte `offset`, the last lines, or the lines matching `grep` |
 | `event_list` | the journal in order: `since` (an event's id or a time), `source`, `task` |
 
@@ -109,14 +109,27 @@ agent planning with the operator gives the agreed changes to a subagent in BUILD
 the operator, signed with its name). It takes the agent's model unless it names its own (`model`:
 a reference, [models.md](models.md); a subagent on Claude Code: `claude-code/opus:medium`); its
 variant and madness are the agent's. Its `cwd` is named by every task (absolute, or relative to the agent's;
-`.` is the agent's). A later task of the same `name` goes to the same session, which continues
-it, in the same directory: pi's session is bound to its own, so another directory is refused; the
-same name while its task runs is refused too (write to it with `task_send`). `fork` starts a new
+`.` is the agent's). A subagent has one task in a session: a later `task_start` of the same `name`
+gives it its next work in the same task (its id, its row in the strip) and the same session, in the
+same directory: pi's session is bound to its own, so another directory is refused; the same name
+while its work goes on is refused too (write to it with `task_send`). (An earlier harness gave
+each work a task of its own: a session's records of them are read as one, the last, the earlier
+ids answering as it.) `fork` starts a new
 name from an ended subagent's session, in any directory: pi's fork copies the history into a new
 session there (its header names the new directory and the source as its parent), the source goes
 on unchanged, and the new subagent's first message says whose work it continues and, when it
-moved, where it works now. Its report is its last answer (`facts.report`), with its model, mode,
-cost and the files it changed.
+moved, where it works now.
+
+The task lasts as long as the subagent's work, not its run: a subagent starts its long commands as
+tasks and ends its turn, and their ends wake it in the same work. The work is over when the
+subagent's state says it is settled (`HarnessState.settled`: no run, no event waiting for one, no
+task with a result running or ended and not yet told) and its last run has settled; its end event
+brings the answer the work ended with (`facts.report`), with its model, mode, cost, the files it
+changed and its own tasks (`facts.tasks`, drawn under it in the strip as `t7/t1`, their output
+opened there). A background process of its own does not hold the work; when its end wakes the
+subagent later, the same task works again and its end is told again. `task_stop` stops the work:
+its run and every task of it, their ends told to nobody (`stoppedBy: agent`; HAP
+`harness_work_stop`).
 
 A stored session always runs in its header's directory: the hub starts its agent there
 (`agent_start { sessionFile }` names no directory). A subagent nothing waited for that ended

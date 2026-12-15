@@ -1,20 +1,26 @@
-// Whether a subagent runs, and its result, from one source: the snapshot it is followed from, then
-// its stream. Each order a follow can meet a run's end in, set by the test: a run seen running ends
-// once, at its settle, with its last attempt's end; a run over before the follow tells nothing more.
-// The session follows its child from the start: the snapshot's facts first, then the records after
-// it — those that come before the start returns as well.
+// A subagent's work and its result, from one source: the snapshot it is followed from, then its
+// stream. The work is over when its state says settled and its last run has settled — in either
+// order; a run's end while a task of its own holds the work tells nothing; a run over before the
+// follow tells nothing more; the agent's new work is not over on the state from before it was
+// taken; work it starts by itself is told as `working`. The session follows its child from the
+// start: the snapshot's facts first, then the records after it — those that come before the start
+// returns as well.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { initialHarnessState } from "#protocol/state.ts";
+import type { Task } from "#protocol/tasks.ts";
 import type { ChildAgent, ChildAgents, ChildFollower, ChildRecord } from "../host.ts";
 import { SubagentSession, type SubagentEvent } from "./subagent-session.ts";
 
 /**
- * A subagent followed from a snapshot that says `running` (and `messages`); `early`: records after the
- * snapshot that come before the start returns. The test says its later records and its exit.
+ * A subagent followed from a snapshot that says `running` (its work unsettled with it) and `messages`;
+ * `early`: records after the snapshot that come before the start returns. The test says its later
+ * records and its exit; the requests the session made are kept.
  */
 async function followed(running: boolean, early: ChildRecord[] = [], messages = 0) {
   const exits = new Set<(code: number | null, error: string | undefined) => void>();
+  const calls: { type: string }[] = [];
   let follower: ChildFollower | undefined;
   const agent: ChildAgent = {
     agentId: "a1",
@@ -24,7 +30,10 @@ async function followed(running: boolean, early: ChildRecord[] = [], messages = 
       exits.add(listener);
       return () => exits.delete(listener);
     },
-    call: () => Promise.resolve(undefined as never),
+    call: (record) => {
+      calls.push(record);
+      return Promise.resolve(undefined as never);
+    },
     detach: () => Promise.resolve(),
     background: () => Promise.resolve(),
     close: () => Promise.resolve(),
@@ -32,7 +41,7 @@ async function followed(running: boolean, early: ChildRecord[] = [], messages = 
   const children: ChildAgents = {
     start: (_launch, given) => {
       follower = given;
-      given.load({ running, messages });
+      given.load({ running, messages, state: { ...initialHarnessState(), settled: !running } });
       for (const record of early) {
         given.record(record);
       }
@@ -42,6 +51,7 @@ async function followed(running: boolean, early: ChildRecord[] = [], messages = 
   const session = await SubagentSession.start(children, { name: "x", cwd: "/p", variant: "advanced", madness: false, background: false });
   return {
     session,
+    calls,
     say: (...records: ChildRecord[]) => {
       for (const record of records) {
         follower?.record(record);
@@ -58,47 +68,87 @@ async function followed(running: boolean, early: ChildRecord[] = [], messages = 
 const answer = (text: string, stopReason = "stop") => ({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text }], stopReason } }) as ChildRecord;
 const end = (stopReason = "stop", errorMessage?: string) =>
   ({ type: "agent_end", messages: [{ role: "assistant", content: [], stopReason, ...(errorMessage !== undefined ? { errorMessage } : {}) }] }) as ChildRecord;
+const start = { type: "agent_start" } as ChildRecord;
 const settled = { type: "agent_settled", aborted: false } as ChildRecord;
+/** Its state: whether its work is settled, its tasks. */
+const state = (isSettled: boolean, tasks: Task[] = []) => ({ type: "harness_state", state: { ...initialHarnessState(), settled: isSettled, tasks } }) as ChildRecord;
+const command = (id: string, ended: boolean): Task => ({
+  id,
+  kind: "command",
+  title: "build",
+  state: ended ? "done" : "running",
+  startedAt: 1,
+  ...(ended ? { endedAt: 2 } : {}),
+  resultMode: "build",
+  facts: { command: "build", cwd: "/p", log: "/l", outputBytes: 0, outputLines: 0, timeoutS: 600 },
+});
 
-function results(session: SubagentSession): SubagentEvent[] {
-  const told: SubagentEvent[] = [];
-  session.onEvent((event) => (event.kind === "result" ? told.push(event) : undefined));
-  return told;
+function told(session: SubagentSession, kinds: SubagentEvent["kind"][] = ["result", "working"]): SubagentEvent[] {
+  const events: SubagentEvent[] = [];
+  session.onEvent((event) => (kinds.includes(event.kind) ? events.push(event) : undefined));
+  return events;
 }
 
-test("a run followed while it runs ends once, at its settle, with its last attempt's end", async () => {
+test("a run followed while it runs: its work ends once, with its last attempt's end, when its settle and its settled state have both come, in either order", async () => {
   const { session, say } = await followed(true);
-  const told = results(session);
+  const events = told(session);
   say(answer("half"), end("error", "overloaded"));
-  assert.deepEqual(told, [], "an attempt's end is not the run's: a retry may follow");
-  assert.equal(session.info.running, true);
-  say(answer("all of it"), end());
-  say(settled);
-  assert.deepEqual(told, [{ kind: "result", outcome: "done", text: "all of it" }]);
-  assert.equal(session.info.running, false);
+  assert.deepEqual(events, [], "an attempt's end is not the run's: a retry may follow");
+  say(answer("all of it"), end(), settled);
+  assert.deepEqual(events, [], "the run settled; its state has not said the work is");
+  say(state(true));
+  assert.deepEqual(events, [{ kind: "result", outcome: "done", text: "all of it" }]);
+  assert.equal(session.info.working, false);
+
+  const other = await followed(true);
+  const otherEvents = told(other.session);
+  other.say(answer("done"), end(), state(true));
+  assert.deepEqual(otherEvents, [], "the state says settled while the run's settle has not come");
+  other.say(settled);
+  assert.deepEqual(otherEvents, [{ kind: "result", outcome: "done", text: "done" }]);
 });
 
-test("a run over before the follow (the snapshot idle) tells nothing at its late settle", async () => {
-  const { session, say } = await followed(false);
-  const told = results(session);
-  assert.equal(session.info.running, false, "its end is read from the snapshot");
-  say(settled);
-  assert.deepEqual(told, []);
-});
-
-test("a run followed after its last agent_end but before its settle ends at the settle", async () => {
+test("a run that ends while a task of its own holds the work tells nothing; the runs that task's end wakes are the same work, told once at its end", async () => {
   const { session, say } = await followed(true);
-  const told = results(session);
-  say(settled);
-  assert.deepEqual(told, [{ kind: "result", outcome: "done", text: "" }]);
-  assert.equal(session.info.running, false);
+  const events = told(session);
+  const tasks = told(session, ["tasks"]);
+  say(state(false, [command("t1", false)]), answer("waiting for t1"), end(), settled);
+  assert.deepEqual(events, [], "its own task holds the work");
+  assert.deepEqual(session.info.tasks.map((task) => task.state), ["running"]);
+  // t1 ends: its event wakes the subagent
+  say(state(false, [command("t1", true)]), start, answer("the whole report"), end(), settled, state(true, [command("t1", true)]));
+  assert.deepEqual(events, [{ kind: "result", outcome: "done", text: "the whole report" }]);
+  assert.deepEqual(
+    tasks.map((event) => (event.kind === "tasks" ? event.tasks.map((task) => task.state) : [])),
+    [["running"], ["done"]],
+    "its tasks at each change",
+  );
 });
 
-test("a run whose end comes before the start returns (after the snapshot that says it runs) ends once", async () => {
-  const { session } = await followed(true, [answer("quick"), end(), settled]);
-  const told = results(session);
-  assert.deepEqual(told, [{ kind: "result", outcome: "done", text: "quick" }]);
-  assert.equal(session.info.running, false);
+test("a run over before the follow (the snapshot settled) tells nothing at its late settle", async () => {
+  const { session, say } = await followed(false);
+  const events = told(session);
+  assert.equal(session.info.working, false, "its end is read from the snapshot");
+  say(settled, state(true));
+  assert.deepEqual(events, []);
+});
+
+test("the agent's new work: the state from before the child took it says nothing; its end is the work's", async () => {
+  const { session, say, calls } = await followed(false);
+  const events = told(session);
+  await session.send("do it", "agent", "build");
+  assert.deepEqual(calls.at(-1), { type: "harness_prompt", text: "do it", mode: "build" });
+  say(state(true));
+  assert.deepEqual(events, [], "settled as before the child took the work");
+  say(start, state(false), answer("did it"), end(), settled, state(true));
+  assert.deepEqual(events, [{ kind: "result", outcome: "done", text: "did it" }], "no `working`: the work is the agent's");
+});
+
+test("work the subagent starts by itself (a task of its own woke it) after its work was told over: `working`, then its end again", async () => {
+  const { session, say } = await followed(false);
+  const events = told(session);
+  say(state(false), start, answer("the server stopped"), end(), settled, state(true));
+  assert.deepEqual(events, [{ kind: "working" }, { kind: "result", outcome: "done", text: "the server stopped" }]);
 });
 
 test("its messages: the snapshot's, and one more for each message that ends after it", async () => {
@@ -108,35 +158,40 @@ test("its messages: the snapshot's, and one more for each message that ends afte
   assert.equal(session.messages, 7);
 });
 
-test("its agent exiting in the middle of a run: the run failed, told once, with why; between runs nothing is told", async () => {
+test("its agent exiting while its work is on (in a run, or waiting for a task of its own): failed, told once, with why; between works nothing is told", async () => {
   const { session, say, exit } = await followed(true);
-  const told = results(session);
+  const events = told(session);
   say(answer("half way"));
   exit(137, "killed");
-  assert.deepEqual(told, [{ kind: "result", outcome: "failed", text: "half way", error: "its agent exited (code 137): killed" }]);
-  assert.equal(session.info.running, false);
-  say(settled);
+  assert.deepEqual(events, [{ kind: "result", outcome: "failed", text: "half way", error: "its agent exited (code 137): killed" }]);
+  say(settled, state(true));
   exit(0);
-  assert.equal(told.length, 1, "no settle comes after it, and an exit between runs tells nothing");
+  assert.equal(events.length, 1, "no settle comes after it, and an exit between works tells nothing");
+
+  const waiting = await followed(true);
+  const waitingEvents = told(waiting.session);
+  waiting.say(state(false, [command("t1", false)]), answer("waiting for t1"), end(), settled);
+  waiting.exit(1);
+  assert.deepEqual(waitingEvents, [{ kind: "result", outcome: "failed", text: "waiting for t1", error: "its agent exited (code 1)" }]);
 
   const idle = await followed(false);
-  const quiet = results(idle.session);
+  const quiet = told(idle.session);
   idle.exit(0);
-  assert.deepEqual(quiet, [], "the close of an agent between runs");
+  assert.deepEqual(quiet, [], "the close of an agent between works");
 });
 
-test("its agent exiting while it was being stopped: the run stopped", async () => {
-  const { session, exit } = await followed(true);
-  const told = results(session);
-  await session.interrupt();
-  exit(null, "terminated");
-  assert.deepEqual(told, [{ kind: "result", outcome: "stopped", text: "" }]);
-});
+test("its work stopped (by its run, or while it waits for a task of its own): the child is asked to stop it all; the end is stopped", async () => {
+  const { session, say, calls } = await followed(true);
+  const events = told(session);
+  say(state(false, [command("t1", false)]), answer("waiting for t1"), end(), settled);
+  await session.stopWork();
+  assert.deepEqual(calls.at(-1), { type: "harness_work_stop" });
+  say(state(true, [{ ...command("t1", true), state: "stopped", stoppedBy: "agent" }]));
+  assert.deepEqual(events, [{ kind: "result", outcome: "stopped", text: "waiting for t1" }]);
 
-test("a new run after an idle follow runs from its agent_start; events before the listener are kept for it", async () => {
-  const { session, say } = await followed(false);
-  say({ type: "agent_start" } as ChildRecord, answer("report"), end(), settled);
-  assert.equal(session.info.running, false);
-  const told = results(session);
-  assert.deepEqual(told, [{ kind: "result", outcome: "done", text: "report" }]);
+  const running = await followed(true);
+  const runningEvents = told(running.session);
+  await running.session.stopWork();
+  running.exit(null, "terminated");
+  assert.deepEqual(runningEvents, [{ kind: "result", outcome: "stopped", text: "" }], "its agent ending while it was being stopped");
 });

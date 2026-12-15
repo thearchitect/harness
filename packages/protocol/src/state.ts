@@ -41,6 +41,11 @@ export type HarnessState = {
   changed: ChangedResource[];
   /** A reload asked for during a run: the changed instructions went to the model, the rest reloads when the run ends. */
   reloadPending: boolean;
+  /**
+   * Nothing of the session's work is in flight: no run, no event waiting for one, no task with a
+   * result running or ended and not yet told. A subagent's work for its agent ends when it is.
+   */
+  settled: boolean;
 };
 
 export type ResourceKind = "instructions" | "skill" | "prompt" | "extension" | "settings";
@@ -49,5 +54,5 @@ export type ResourceKind = "instructions" | "skill" | "prompt" | "extension" | "
 export type ChangedResource = { path: string; absolute: string; kind: ResourceKind };
 
 export function initialHarnessState(): HarnessState {
-  return { variant: "advanced", madness: false, mode: "build", tasks: [], changed: [], reloadPending: false };
+  return { variant: "advanced", madness: false, mode: "build", tasks: [], changed: [], reloadPending: false, settled: true };
 }

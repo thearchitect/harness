@@ -148,7 +148,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
       ),
       subagent: Type.Optional(
         Type.Object({
-          name: Type.String({ description: "The subagent's short name (lowercase letters, digits, dashes; at most 20): the operator sees @name; a later task of the same name continues its session" }),
+          name: Type.String({ description: "The subagent's short name (lowercase letters, digits, dashes; at most 20): the operator sees @name; its next work under the same name continues its task and session" }),
           prompt: Type.String({ description: "The whole task: the subagent sees nothing of this conversation" }),
           cwd: Type.String({ description: "Its working directory: absolute, or relative to the session cwd (`.` is it); a later task of the same name names the same one" }),
           fork: Type.Optional(Type.String({ description: "The name of an earlier subagent of this session whose history the new one starts with, in its own cwd; that one goes on unchanged" })),
@@ -281,7 +281,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
   pi.registerTool({
     name: "task_stop",
     label: "Stop task",
-    description: "Stop a running task: a command's process group (SIGTERM, SIGKILL after 5 s), a subagent's run. Its end comes as its event.",
+    description: "Stop a running task: a command's process group (SIGTERM, SIGKILL after 5 s), a subagent's work (its run and all its tasks). Its end comes as its event.",
     promptSnippet: "Stop a running task",
     parameters: Type.Object({ id: Type.String() }),
     outputSchema: Type.Object({ task: TASK_SCHEMA }) as TSchema,

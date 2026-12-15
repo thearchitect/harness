@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { CURRENT_SESSION_VERSION, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { ENTRY } from "#protocol/entry-types.ts";
+import { initialHarnessState } from "#protocol/state.ts";
 import { cwdSessionsDir } from "#protocol/layout.ts";
 import type { ChildAgent, ChildAgents, ChildLaunch, ChildRecord } from "../host.ts";
 import { Journal } from "./journal.ts";
@@ -43,7 +44,7 @@ function setup() {
       } else {
         sessionFile = launch.sessionFile; // its stored session
       }
-      follower.load({ running: false, messages: 1 });
+      follower.load({ running: false, messages: 1, state: initialHarnessState() });
       const agent: ChildAgent = {
         agentId: `a${launches.length}`,
         sessionId: `s${launches.length}`,
@@ -83,24 +84,31 @@ function setup() {
   const ends = () =>
     children.at(-1)?.say(
       { type: "agent_start" },
+      { type: "harness_state", state: { ...initialHarnessState(), settled: false } },
       { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "done" }], stopReason: "stop" } },
       { type: "agent_end", messages: [{ role: "assistant", content: [], stopReason: "stop" }] },
       { type: "agent_settled", aborted: false },
+      { type: "harness_state", state: initialHarnessState() },
     );
   return { root, sessionsDir, launches, prompts, start, ends, book };
 }
 
-test("a later task of the same name continues its session in its directory; another directory is refused with the fork named", async () => {
-  const { root, launches, start, ends } = setup();
+test("a later work of the same name continues its task (its id) and its session in its directory; another directory is refused with the fork named", async () => {
+  const { root, launches, start, ends, book } = setup();
   const app = join(root, "app");
-  await start({ name: "app", cwd: app });
+  const first = await start({ name: "app", cwd: app });
   assert.deepEqual(launches[0]?.cwd, app, "a new name starts in the directory its task names");
   ends();
+  assert.equal(book.get(first.id)?.state, "done");
 
-  await start({ name: "app", cwd: app });
+  const second = await start({ name: "app", cwd: app });
+  assert.equal(second.id, first.id, "one task of a subagent");
+  assert.equal(book.get(first.id)?.state, "running");
+  assert.equal(book.list().length, 1);
   assert.equal(launches[1]?.sessionFile, join(root, "new", "app-1.jsonl"), "the same name: its own session");
   assert.equal(launches[1]?.cwd, undefined, "a stored session names no directory: it runs in its header's");
   ends();
+  assert.equal(book.get(first.id)?.state, "done");
 
   await assert.rejects(start({ name: "app", cwd: join(root, "web") }), /@app works in .*\/app: to go on with its work in .*\/web, fork it under a new name \(fork: "app"\)/);
   assert.equal(launches.length, 2, "nothing started");

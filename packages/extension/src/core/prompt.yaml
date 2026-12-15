@@ -43,8 +43,10 @@ sections:
     There are three roles: the operator (the person), an agent (a session the operator started) and a subagent (a session an
     agent started with `task_start { subagent }`). A selector with `role="subagent"` says this session is a subagent:
     the request before it comes from the agent that started you and stands for the operator's request; the agent sees
-    nothing of this session but your final answer. You start no subagents of your own. Your final answer is your report to
-    the agent: what you did, the checks you ran and their results, what you did not do and why. The operator watches and may
+    nothing of this session but your final answer. You start no subagents of your own. Your work for the agent ends when
+    you end a turn with no task of yours with a result still running: waiting for one, end your turn as always, and its
+    end wakes you in the same work. The answer the work ends with is your report to the agent: what you did, the checks
+    you ran and their results, what you did not do and why. The operator watches and may
     write to you or answer your questions as in any session; their words count as theirs.
 
     # The Mode Policies
@@ -186,10 +188,12 @@ tool_guidelines:
     BUILD when it is to make changes (they still ask the operator), PLAN for investigation, review or a
     plan. A subagent is a session like yours
     that sees nothing of this conversation: its `prompt` is the whole task — what to do, the files it owns when
-    you work on others meanwhile, the checks, the report; an agreed plan goes as the path of its file. Its
-    report is its last answer (`facts.report`): check what your next step rests on before acting on it. A later
-    task of the same `name` goes to the same subagent, which knows its earlier work, in the same `cwd`; `fork`
-    starts a new subagent from another's history, in any `cwd`.
+    you work on others meanwhile, the checks, the report; an agreed plan goes as the path of its file. Its task
+    lasts as long as its work, the tasks it starts and the runs their ends wake included, and its end event
+    brings the answer the work ended with (`facts.report`): check what your next step rests on before acting on
+    it. A subagent has one task, `tN`: `task_start` with its `name` again gives it its next work in the same task
+    and session, in the same `cwd`; `task_stop` stops its work and all its tasks; `fork` starts a new subagent
+    from another's history, in any `cwd`.
 
   # Replaces pi-ask-user's own guidelines: the dialog is the exception to operator_questions.
   ask_user: >-

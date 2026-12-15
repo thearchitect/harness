@@ -32,8 +32,11 @@ export type ChildLaunch = ({ sessionFile: string; cwd?: never } | { cwd: string;
   subagent: Omit<SubagentLaunch, "depth">;
 };
 
-/** What the child's snapshot tells its follower: whether a run of it is on, how many messages its branch has. */
-export type ChildSnapshot = { running: boolean; messages: number };
+/**
+ * What the child's snapshot tells its follower: whether a run of it is on, how many messages its
+ * branch has, its state (whether its work is settled, its tasks).
+ */
+export type ChildSnapshot = { running: boolean; messages: number; state: HarnessState };
 
 /**
  * Who follows a child: given before the child is attached, it gets the facts of the child's snapshot

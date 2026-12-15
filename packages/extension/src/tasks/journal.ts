@@ -23,8 +23,12 @@ export const EVENT_MESSAGE_TYPE = "harness-event";
 /** What selects events of the journal: from an event on (its id or time), of a source, of a task. */
 export type EventFilter = { since?: string; source?: string; task?: string };
 
-/** How an event is emitted: a wait in a run of `awaitedIn` takes it (that run tells it when it grants its mode). */
-export type EmitOptions = { awaitedIn?: RunMode };
+/**
+ * How an event is emitted: a wait in a run of `awaitedIn` takes it (that run tells it when it grants
+ * its mode); `tellNobody`: recorded, never delivered (the end of a task the agent that gave the work
+ * stopped: nobody waits for it).
+ */
+export type EmitOptions = { awaitedIn?: RunMode; tellNobody?: boolean };
 
 export class Journal {
   private readonly clock: Clock;
@@ -39,6 +43,10 @@ export class Journal {
   private runMode: RunMode | undefined;
   /** Whether what comes while none is attached is kept: during a reload, not after the session ended. */
   private keeping = true;
+  /** An event was sent to start a run that has not started yet. */
+  private starting = false;
+  /** Told of every event written and of each change of what waits (settled, state.ts). */
+  private readonly listeners = new Set<(event: HarnessEvent | undefined) => void>();
 
   constructor(clock: Clock = systemClock) {
     this.clock = clock;
@@ -84,28 +92,50 @@ export class Journal {
     this.pi = undefined;
     this.ctx = undefined;
     this.keeping = reload;
+    this.starting = false;
     if (reload) {
       // kept for the next instance
     } else {
       this.pending = [];
       this.held = [];
     }
+    this.changed(undefined);
+  }
+
+  /** Told of every event written, and of each change of what waits for a run. */
+  onChange(listener: (event: HarnessEvent | undefined) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private changed(event: HarnessEvent | undefined): void {
+    for (const listener of this.listeners) {
+      listener(event);
+    }
+  }
+
+  /** Whether an event waits for a run, or a run one started has not begun yet. */
+  busy(): boolean {
+    return this.starting || this.held.length > 0 || this.pending.length > 0;
   }
 
   /** A run of `mode` starts (its mode decided): the events waiting for its mode join it, in order. */
   runStarted(mode: RunMode): void {
     this.runMode = mode;
+    this.starting = false;
     const joining = this.held.filter((event) => event.mode === mode);
     this.held = this.held.filter((event) => event.mode !== mode);
     for (const event of joining) {
       this.send(event, "steer");
     }
+    this.changed(undefined);
   }
 
   /** The run settled: the first event waiting starts a run of its own mode (the others of its mode join it as it starts). */
   runSettled(): void {
     this.runMode = undefined;
     this.startNext();
+    this.changed(undefined);
   }
 
   private startNext(): void {
@@ -131,7 +161,7 @@ export class Journal {
   /** An event: recorded and delivered in its mode (or kept until an instance attaches). */
   emit(event: Omit<HarnessEvent, "id" | "at" | "deliver">, options: EmitOptions = {}): HarnessEvent {
     const at = this.clock.now();
-    const deliver = options.awaitedIn === undefined || !grants(options.awaitedIn, event.mode);
+    const deliver = options.tellNobody !== true && (options.awaitedIn === undefined || !grants(options.awaitedIn, event.mode));
     if (this.pi === undefined) {
       // numbered when it is written
       const kept: HarnessEvent = { ...event, id: "", at, deliver };
@@ -157,8 +187,9 @@ export class Journal {
       if (event.deliver) {
         this.deliver(event);
       } else {
-        // the wait that took it tells it, in a run that grants its mode
+        // the wait that took it tells it, in a run that grants its mode; or nobody is to be told
       }
+      this.changed(event);
     }
   }
 
@@ -183,6 +214,8 @@ export class Journal {
       const message = { customType: EVENT_MESSAGE_TYPE, content: toYaml(eventForModel(event, this.clock.now())), display: true, details: { event } };
       switch (how) {
         case "start":
+          // the run it starts begins later: the work goes on meanwhile
+          this.starting = true;
           pi.sendMessage(message, { triggerTurn: true });
           break;
         case "steer":

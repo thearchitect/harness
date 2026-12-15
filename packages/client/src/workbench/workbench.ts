@@ -518,6 +518,21 @@ function sameTab(record: TabKey, tab: TabKey): boolean {
 }
 
 /** A task's output is kept by its session and number: tasks of other sessions have the same numbers. */
+/**
+ * The agent a task of the session's strip is its own task of, and its id there: the session's
+ * (`t3`), or its subagent's (`t7/t1`: the subagent's t1, through its agent); undefined when gone.
+ */
+export function taskOwner(id: string, agentId: string, tasks: readonly Task[]): { agentId: string; taskId: string } | undefined {
+  const [own, of] = id.split("/");
+  if (of === undefined) {
+    return { agentId, taskId: id };
+  } else {
+    const parent = tasks.find((task) => task.id === own);
+    const child = parent?.kind === "subagent" ? parent.facts.agentId : undefined;
+    return child !== undefined ? { agentId: child, taskId: of } : undefined;
+  }
+}
+
 function taskKey(tab: TabKey, taskId: string): string {
   return `${tab.hub}/${tab.sessionId}/${taskId}`;
 }
@@ -1054,7 +1069,8 @@ export class Workbench {
     const selected = tab !== undefined ? this.selectedItem(tab) : "session";
     const choice = this.newSessionChoice;
     const main: MainZone = choice !== undefined ? { kind: "newSession", choice } : this.mainZone(selected, agent, tab);
-    this.followTask(main.kind === "task" && tab?.agent !== undefined ? { key: taskKey(tab, main.taskId), hub: tab.hub, agentId: tab.agent.id, taskId: main.taskId } : undefined);
+    const owner = main.kind === "task" && tab?.agent !== undefined ? taskOwner(main.taskId, tab.agent.id, agent?.state.tasks ?? []) : undefined;
+    this.followTask(main.kind === "task" && tab !== undefined && owner !== undefined ? { key: taskKey(tab, main.taskId), hub: tab.hub, agentId: owner.agentId, taskId: owner.taskId } : undefined);
     const asking = tab?.agent !== undefined ? this.asking(tab.hub, tab.agent.id, agent) : undefined;
     const request = asking?.request;
     const inline = agent?.components.filter((component) => !component.overlay).at(-1);
@@ -1457,7 +1473,10 @@ export class Workbench {
     if (selected === "session" || agent === undefined || tab === undefined) {
       return { kind: "transcript" };
     } else {
-      const task = agent.state.tasks.find((candidate) => candidate.id === selected);
+      const [own, of] = selected.split("/");
+      const parent = of !== undefined ? agent.state.tasks.find((candidate) => candidate.id === own) : undefined;
+      // a subagent's own task (`t7/t1`), or the session's
+      const task = of !== undefined ? (parent?.kind === "subagent" ? parent.facts.tasks?.find((candidate) => candidate.id === of) : undefined) : agent.state.tasks.find((candidate) => candidate.id === selected);
       if (task?.kind === "subagent") {
         const childId = task.facts.agentId;
         const child = childId !== undefined ? this.client.agents.get(agentKey(tab.hub, childId)) : undefined;
@@ -2509,14 +2528,15 @@ export class Workbench {
     }
   }
 
-  /** Stops a background task of the active session. */
+  /** Stops a background task of the active session (`t7/t1`: its subagent's own, through its agent). */
   async stopTask(taskId: string): Promise<void> {
     const tab = this.activeTab();
-    if (tab?.agent === undefined) {
-      this.notify("warning", "no session here");
+    const owner = tab?.agent !== undefined ? taskOwner(taskId, tab.agent.id, this.client.full.get(agentKey(tab.hub, tab.agent.id))?.state.tasks ?? []) : undefined;
+    if (tab?.agent === undefined || owner === undefined) {
+      this.notify("warning", tab?.agent === undefined ? "no session here" : `no task ${taskId}`);
     } else {
       try {
-        await this.client.connection(tab.hub).call(tab.agent.id, { type: "harness_task_stop", taskId });
+        await this.client.connection(tab.hub).call(owner.agentId, { type: "harness_task_stop", taskId: owner.taskId });
       } catch (error) {
         this.notify("error", error instanceof Error ? error.message : String(error));
       }
@@ -2958,15 +2978,20 @@ export class Workbench {
     const now = this.clock.now();
     // live subagents and background processes right under `session`, then the rest; while one runs,
     // how long; after, a command's exit code (its glyph says the rest, a subagent's alone)
-    const tasks: Item[] = stripOrder(state?.tasks ?? []).map((task) => ({
+    const row = (task: Task, id: string, indent: string): Item => ({
       kind: task.kind === "command" ? "task" : "subagent",
-      id: task.id,
-      label: taskLabel(task),
+      id,
+      label: `${indent}${taskLabel(task)}`,
       detail: task.endedAt === undefined ? duration(now - task.startedAt) : task.kind === "command" && task.facts.exitCode !== undefined ? String(task.facts.exitCode) : "",
       glyph: taskGlyph(task, seen),
       // its text in the color of the mode its end is handled in (no word for it: the row is short)
       mode: task.resultMode,
-    }));
+    });
+    // a subagent's own tasks right under it, indented, in the same order (`t7/t1`: its t1)
+    const tasks: Item[] = stripOrder(state?.tasks ?? []).flatMap((task) => [
+      row(task, task.id, ""),
+      ...(task.kind === "subagent" ? stripOrder(task.facts.tasks ?? []).map((own) => row(own, `${task.id}/${own.id}`, "  ")) : []),
+    ]);
     return [session, ...tasks];
   }
 

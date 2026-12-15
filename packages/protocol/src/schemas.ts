@@ -237,6 +237,7 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
   harness_interrupt: Request("harness_interrupt", { reason: Str("Steered to the model") }, "\"/-\": stops the long calls in flight and steers the reason."),
   harness_interaction_response: Request("harness_interaction_response", { interactionId: Str(), answer: Any("The answer of the interaction's kind") }, "Answers an open interaction; the first answer wins, others get closed: answered."),
   harness_task_stop: Request("harness_task_stop", { taskId: Str() }, "Stops a task: a command's process group, a subagent's run."),
+  harness_work_stop: Request("harness_work_stop", {}, "A subagent's work stopped by its agent: its run and every task of it, their ends told to nobody."),
   harness_task_send: Request("harness_task_send", { taskId: Str(), text: Str("A command's stdin as given; a subagent's steering") }, "The operator's text for a running task."),
   harness_task_output: Request("harness_task_output", { taskId: Str(), offset: Int("Character offset in the command's output (its `next` continues)"), limit: Int("Characters at most") }, "A command's output from an offset: { text, offset, next, dropped }."),
   harness_complete: Request("harness_complete", { kind: Type.Union([Type.Literal("path"), Type.Literal("file")]), prefix: Str() }, "Completions of paths on the agent's machine."),

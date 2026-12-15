@@ -52,7 +52,7 @@ import { registerSendFile } from "./tools/send_file.ts";
 import { outputCutRefusal } from "./tools/output-cut.ts";
 import { shellLaunch } from "./tools/shell.ts";
 import { TASK_TOOLS, taskRenderers, taskToolRenderers } from "./presentation/task.ts";
-import type { TaskStopper } from "#protocol/tasks.ts";
+import { taskEnded, type TaskStopper } from "#protocol/tasks.ts";
 
 /** Bundled MCP servers registered disabled: listed in /mcp, started only when enabled there. */
 const DISABLED_MCP_SERVERS = new Set(["playwright", "chromium-devtools"]);
@@ -106,6 +106,8 @@ export type TaskControl = {
   send(id: string, text: string): Promise<void>;
   output(id: string, query: { offset: number; limit: number }): { text: string; offset: number; next: number; dropped: boolean };
   stopAll(): Promise<void>;
+  /** A subagent's work stopped by the agent that gave it: its run and every task of it, their ends told to nobody. */
+  stopWork(): Promise<void>;
 };
 
 type Live = { pi: ExtensionAPI; ctx: ExtensionContext | undefined };
@@ -119,8 +121,36 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   const sentInstructions = new Map<string, string | undefined>();
   const interrupts = new Interrupts();
   // the session's tasks live as long as the agent process: a reload keeps them
-  const book = new TaskBook((tasks) => store.update({ tasks }));
+  const book = new TaskBook((tasks) => {
+    store.update({ tasks });
+    refreshSettled();
+  });
   const journal = new Journal();
+  /**
+   * Whether nothing of the session's work is in flight (state.ts settled): no run, nothing waiting
+   * for one, no task with a result holding it. Looked at after each change of any of them.
+   */
+  const refreshSettled = (): void => {
+    const ctx = live?.ctx;
+    if (ctx === undefined) {
+      // between extension instances (a reload): as it was
+    } else {
+      const settled = ctx.isIdle() && !journal.busy() && !book.holdsWork();
+      if (settled !== store.current.settled) {
+        store.update({ settled });
+      } else {
+        // unchanged
+      }
+    }
+  };
+  journal.onChange((event) => {
+    if (event?.task !== undefined && taskEnded(event.task)) {
+      book.told(event.task.id);
+    } else {
+      // not a task's end
+    }
+    refreshSettled();
+  });
   const commands = new Commands({ book, journal });
   const subagents = new Subagents({
     book,
@@ -359,6 +389,18 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       },
       async stopAll() {
         await Promise.all([commands.stopAll(), subagents.stopAll()]);
+      },
+      async stopWork() {
+        // a subagent's work, stopped by the agent that gave it: its run, then every task of it (their ends told to nobody)
+        live?.ctx?.abort();
+        const running = book.list().filter((task) => !taskEnded(task));
+        for (const task of running) {
+          if (task.kind === "command") {
+            commands.stop(task.id, "agent");
+          } else {
+            await subagents.stop(task.id, "agent");
+          }
+        }
       },
     },
   };

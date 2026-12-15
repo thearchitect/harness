@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { AgentSummary } from "#protocol/hub.ts";
 import type { CommandTask, SubagentTask, Task, TaskState } from "#protocol/tasks.ts";
-import { glyphOf, runningLabel, stripOrder, taskGlyph } from "./workbench.ts";
+import { glyphOf, runningLabel, stripOrder, taskGlyph, taskOwner } from "./workbench.ts";
 
 describe("the run going on, over the field", () => {
   test("named by the mode it runs in, without a hint", () => {
@@ -82,6 +82,14 @@ describe("the session's tasks in the strip", () => {
       stripOrder(tasks).map((task) => task.id),
       ["asks", "review", "watcher", "server", "test", "done", "old-server", "build"],
     );
+  });
+
+  test("a subagent's own task (`t7/t1`) is its agent's t1; the session's own is the session's; one of a subagent gone, of none", () => {
+    const repro: SubagentTask = { ...subagent("t7", 1, "running"), facts: { ...subagent("t7", 1, "running").facts, agentId: "child", tasks: [command("t1", 1, "running", 600)] } };
+    assert.deepEqual(taskOwner("t3", "main", [repro]), { agentId: "main", taskId: "t3" });
+    assert.deepEqual(taskOwner("t7/t1", "main", [repro]), { agentId: "child", taskId: "t1" });
+    assert.equal(taskOwner("t9/t1", "main", [repro]), undefined);
+    assert.equal(taskOwner("t7/t1", "main", [subagent("t7", 1, "done")]), undefined, "its agent no longer followed");
   });
 
   test("a living background process is ≈; a task with a result running is ●; their ends as any task's", () => {

@@ -275,7 +275,8 @@ export class Commands {
         this.book.record(proc.task);
         const head = `${proc.task.id} ${taskLabel(proc.task)}: ${taskResult(proc.task, "you")} · ${commandSeconds((proc.task.endedAt ?? proc.task.startedAt) - proc.task.startedAt)}`;
         const text = commandResultText(head, proc.output.sizes(), proc.output.logs, proc.output.fitting());
-        proc.endEvent = this.journal.emit({ source: "task", text, task: proc.task, mode: proc.task.resultMode });
+        // stopped with its subagent's work by the agent that gave it: nobody waits for its end
+        proc.endEvent = this.journal.emit({ source: "task", text, task: proc.task, mode: proc.task.resultMode }, proc.task.stoppedBy === "agent" ? { tellNobody: true } : {});
         for (const listener of proc.listeners) {
           listener();
         }
