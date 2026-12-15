@@ -32,6 +32,8 @@ pkgs.testers.runNixOSTest {
     { ... }:
     {
       virtualisation.memorySize = 4096;
+      # the image's layers unpacked and the hubs started on more than one core: half the time
+      virtualisation.cores = 4;
       # the image's layers (~6 GB, compressed as they are loaded) unpacked in podman's storage
       virtualisation.diskSize = 20480;
       virtualisation.podman.enable = true;

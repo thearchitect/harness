@@ -1,8 +1,10 @@
-# The check of every push to master and every pull request: `nix flake check` on
-# Linux — the bundle builds, the type check, unit, integration and smoke tests
-# pass (nix/check.nix). Dependency updates (update.yml) and the full system
-# matrix (compatibility.yml) run daily on a schedule; the native app targets
-# are disabled on GitHub and started by hand with `gh workflow run`.
+# The check of every push to master and every pull request: every check of the flake on Linux —
+# the bundle builds, the type check, unit, integration and smoke tests pass (nix/check.nix), the
+# NixOS module and the remote image run in VMs. Two jobs at once, each its own runner: `tests`
+# (the bundle, the tests, the other checks) and `vm` (the VM tests); each a step a stage, so that
+# a run shows where it is. Dependency updates (update.yml) and the full system matrix
+# (compatibility.yml) run daily on a schedule; the native app targets are disabled on GitHub and
+# started by hand with `gh workflow run`.
 name: check
 
 on:
@@ -20,10 +22,71 @@ defaults:
   run:
     shell: bash
 
+env:
+  # the checks run in VMs: the `vm` job's steps; the `tests` job builds the others
+  VM_CHECKS: module remote-image-boot
+
 jobs:
-  flake-check:
+  tests:
     runs-on: ubuntu-latest
-    # a cold run builds the bundle, the app and two NixOS VM tests
+    # a cold run builds the bundle and the app
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      # the cache of the Nix store: earlier caches purged
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: |
+            accept-flake-config = true
+      # What a cold run spends most on and nobody else caches: the npm packages' tarballs (one
+      # fetch each), the app's and the tools' node_modules built from them, lightpanda, the app's
+      # fonts, the flake's inputs (~2 GB). The rest of the store (~15 GB) comes from
+      # cache.nixos.org; GitHub keeps 10 GB of caches a repository. This job saves it.
+      - name: The Nix store's cache
+        uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'nix/**', 'packages/app/package.json', 'packages/app/package-lock.json') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-
+          # down to what "Keep what the cache is for" keeps (its roots) and a little garbage
+          gc-max-store-size-linux: 3G
+          purge: true
+          purge-prefixes: nix-${{ runner.os }}-
+          purge-created: 0
+          purge-primary-key: never
+      - name: The flake's outputs evaluate
+        run: nix flake check --no-build -L 2>&1 | tee -a flake-check.log
+      - name: The bundle
+        run: nix build --no-link -L .#default 2>&1 | tee -a flake-check.log
+      - name: The tests
+        run: nix build --no-link -L .#checks.x86_64-linux.tests 2>&1 | tee -a flake-check.log
+      - name: The other checks
+        run: |
+          mapfile -t others < <(nix eval --json .#checks.x86_64-linux --apply builtins.attrNames |
+            jq -r --arg skip "$VM_CHECKS tests" '.[] | select(. as $check | ($skip | split(" ") | index($check)) | not) | ".#checks.x86_64-linux." + .')
+          echo "checks: ${others[*]}"
+          nix build --no-link -L --keep-going "${others[@]}" 2>&1 | tee -a flake-check.log
+      # the cache's content: roots, so that its garbage collection keeps them
+      - name: Keep what the cache is for
+        run: |
+          mkdir -p "$RUNNER_TEMP/keep"
+          for output in appModules npmTools lightpanda appFonts; do
+            nix build --out-link "$RUNNER_TEMP/keep/$output" ".#$output"
+          done
+          nix flake archive --json | jq -r '.path, (.inputs | .. | .path? // empty)' | sort -u |
+            while read -r input; do nix-store --add-root "$RUNNER_TEMP/keep/input-$(basename "$input")" --realise "$input"; done
+      - name: Keep the log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: flake-check-log
+          path: flake-check.log
+
+  vm:
+    runs-on: ubuntu-latest
+    # a cold run builds the remote image, then two NixOS VM tests
     timeout-minutes: 180
     permissions:
       contents: read
@@ -33,11 +96,20 @@ jobs:
         with:
           extra_nix_config: |
             accept-flake-config = true
-      - name: nix flake check
-        run: nix flake check -L --keep-going 2>&1 | tee flake-check.log
+      # the `tests` job's cache, read only
+      - name: The Nix store's cache
+        uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'nix/**', 'packages/app/package.json', 'packages/app/package-lock.json') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-
+          save: false
+      - name: The NixOS module in a VM
+        run: nix build --no-link -L .#checks.x86_64-linux.module 2>&1 | tee -a vm-check.log
+      - name: The remote image in a VM
+        run: nix build --no-link -L .#checks.x86_64-linux.remote-image-boot 2>&1 | tee -a vm-check.log
       - name: Keep the log
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: flake-check-log
-          path: flake-check.log
+          name: vm-check-log
+          path: vm-check.log
