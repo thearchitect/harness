@@ -4,7 +4,7 @@
 
 Frames between a client and a hub, one JSON object per line ([behavior](../hub.md)).
 
-Protocol version: 8.
+Protocol version: 9.
 
 ## Client frames
 
@@ -485,54 +485,22 @@ Revokes a paired device; its connections close at once. → HubStatus
 |---|---|---|---|
 | `name` | string | yes |  |
 
-### `browser_list`
-
-The machine's browsers (its hub's browser host): id, name, whether open; `default` is always there. → { revision, browsers }
-
-No fields.
-
-### `browser_create`
-
-A new browser of the machine, with a profile of its own; the operator's (refused to agents). → { revision, browsers }
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `name` | string | yes | A browser's name: not empty, at most 40 characters, without / and @ |
-
-### `browser_rename`
-
-Renames a browser (open or not); `default` keeps its name; the operator's. → { revision, browsers }
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `id` | string | yes |  |
-| `name` | string | yes | A browser's name: not empty, at most 40 characters, without / and @ |
-
-### `browser_remove`
-
-Removes a browser and its profile; an open one closes first; `default` stays; the operator's. → { revision, browsers }
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `id` | string | yes |  |
-
 ### `browser_open`
 
-Opens a browser's window for the operator, or brings it to the front. → { revision, browsers }
+Opens the machine's browser for the operator (its hub's browser host), or brings it to the front. → {}
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `name` | string |  | Default: default |
+| `url` | string |  | Opened in it: a new tab in front in the operator's front window |
 
 ### `browser_call`
 
-A model's call on a browser of the machine (the browser MCP server's): run a script, show a tab, list the tabs. → { content }
+A model's call on the machine's browser (the browser MCP server's): run a script, show a tab, list the tabs. → { content }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `caller` | string | yes | Who calls: <hub>/<agent>, through other hubs prefixed with theirs; the owner of the tabs it opens |
-| `browser` | string |  | A browser's name (default: default) |
-| `profile` | string |  | A session's own profile directory instead of a browser |
+| `profile` | string |  | A session's own profile directory instead of the machine's browser |
 | `op` | `"run"` \| `"show"` \| `"tabs"` | yes |  |
 | `tab` | string |  | The caller's own tab (none), active (the operator's), or a tab's id |
 | `url` | string |  | Navigate there first |
@@ -645,12 +613,3 @@ The workspace changed: a tab opened, moved, closed, seen; a draft written.
 |---|---|---|---|
 | `ev` | `"workspace"` | yes |  |
 | `workspace` | any | yes | { revision, tabs } |
-
-### `browsers`
-
-The machine's browsers changed: one created, renamed, removed, opened or closed.
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `ev` | `"browsers"` | yes |  |
-| `list` | any | yes | { revision, browsers } |

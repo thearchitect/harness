@@ -67,12 +67,11 @@ on any stored session ([operations/sessions.md](../operations/sessions.md)).
 
 ## Browsers
 
-The machine's browsers are the hub's browser host's ([operations/browser.md](../operations/browser.md)):
-`browser_list` names them; `browser_create`, `browser_rename`, `browser_remove` change them (from a
-client only: an agent gets `forbidden`); `browser_open` opens one or brings it to the front;
-`browser_call { caller, browser | profile, op: run | show | tabs }` is a model's call, for its agent
-(`caller`, `<hub>/<agent>`). Every change is told to every connection as `browsers`, with its
-revision: of two lists, a client keeps the later.
+The machine's browser is the hub's browser host's ([operations/browser.md](../operations/browser.md)):
+`browser_open { url? }` opens it or brings it to the front, with `url` in a new tab of the operator's
+(from a client only: an agent gets `forbidden`); `browser_call { caller, profile?, op: run | show |
+tabs }` is a model's call, for its agent (`caller`, `<hub>/<agent>`): in the machine's browser, or in
+a session's own `profile`.
 
 ## MCP channels
 

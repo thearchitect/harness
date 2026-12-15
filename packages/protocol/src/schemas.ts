@@ -54,7 +54,6 @@ export const FRAME_SCHEMAS = {
   ),
 } as const;
 
-const BrowserName = Str("A browser's name: not empty, at most 40 characters, without / and @");
 const McpOffer = Type.Object({ name: Str(), description: Str() });
 
 const Mode = Type.Union([Type.Literal("plan"), Type.Literal("build"), Type.Literal("simple")], { description: "The run's mode" });
@@ -185,22 +184,20 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
   device_pair: Obj({ name: Opt(Str("The device's name; else the one it gives when it pairs")) }, "A one-time code for a new device, for ten minutes. → { id, code, expires, link? }"),
   device_rename: Obj({ name: Str(), to: Str() }, "Renames a paired device. → HubStatus"),
   device_revoke: Obj({ name: Str() }, "Revokes a paired device; its connections close at once. → HubStatus"),
-  browser_list: Obj({}, "The machine's browsers (its hub's browser host): id, name, whether open; `default` is always there. → { revision, browsers }"),
-  browser_create: Obj({ name: BrowserName }, "A new browser of the machine, with a profile of its own; the operator's (refused to agents). → { revision, browsers }"),
-  browser_rename: Obj({ id: Str(), name: BrowserName }, "Renames a browser (open or not); `default` keeps its name; the operator's. → { revision, browsers }"),
-  browser_remove: Obj({ id: Str() }, "Removes a browser and its profile; an open one closes first; `default` stays; the operator's. → { revision, browsers }"),
-  browser_open: Obj({ name: Opt(Str("Default: default")) }, "Opens a browser's window for the operator, or brings it to the front. → { revision, browsers }"),
+  browser_open: Obj(
+    { url: Opt(Str("Opened in it: a new tab in front in the operator's front window")) },
+    "Opens the machine's browser for the operator (its hub's browser host), or brings it to the front. → {}",
+  ),
   browser_call: Obj(
     {
       caller: Str("Who calls: <hub>/<agent>, through other hubs prefixed with theirs; the owner of the tabs it opens"),
-      browser: Opt(Str("A browser's name (default: default)")),
-      profile: Opt(Str("A session's own profile directory instead of a browser")),
+      profile: Opt(Str("A session's own profile directory instead of the machine's browser")),
       op: Type.Union([Type.Literal("run"), Type.Literal("show"), Type.Literal("tabs")]),
       tab: Opt(Str("The caller's own tab (none), active (the operator's), or a tab's id")),
       url: Opt(Str("Navigate there first")),
       script: Opt(Str("run: the body of an async function of page and context")),
     },
-    "A model's call on a browser of the machine (the browser MCP server's): run a script, show a tab, list the tabs. → { content }",
+    "A model's call on the machine's browser (the browser MCP server's): run a script, show a tab, list the tabs. → { content }",
   ),
   mcp_servers_list: Obj({}, "The MCP servers this machine can lend another hub's sessions (its bundled ones). → { servers }"),
   mcp_offer: Obj(
@@ -355,7 +352,6 @@ export const HUB_EVENT_SCHEMAS = {
   editor_closed: Obj({ ev: Type.Literal("editor_closed"), session: Str(), text: Str("The file's text: the draft now") }, "A session's prompt editor exited (to every client of the user)."),
   hub: Obj({ ev: Type.Literal("hub"), status: Any("HubStatus") }, "The network access or the devices changed (one paired, connected, was revoked)."),
   workspace: Obj({ ev: Type.Literal("workspace"), workspace: Any("{ revision, tabs }") }, "The workspace changed: a tab opened, moved, closed, seen; a draft written."),
-  browsers: Obj({ ev: Type.Literal("browsers"), list: Any("{ revision, browsers }") }, "The machine's browsers changed: one created, renamed, removed, opened or closed."),
 } as const;
 
 export const HAP_EVENT_SCHEMAS = {

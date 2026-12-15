@@ -18,9 +18,9 @@
   one address, each connection passed to its hub by its credential's route, no state of its own.
 - **Browser host** (`packages/extension/src/browser/host.ts`, its process `host-main.ts`): a child of the hub, one per
   machine, started at the first use of a browser and stopped with the hub. It keeps the machine's
-  browsers the operator works in (named profiles, `browser-profiles`) and the sessions' own
+  browser the operator works in (one profile, `~/.harness/browser/profile`) and the sessions' own
   profiles; the hub speaks to it on file descriptor 3 (`packages/hub/src/browsers.ts`: requests,
-  the list's changes, its log's records — source `browser`), clients and the `browser` MCP server
+  its log's records — source `browser`), clients and the `browser` MCP server
   through the hub (`browser_*`) ([operations/browser.md](operations/browser.md)). How each kind of
   profile runs is one table (`browser/profile-policy.ts`): its flags, a new profile's settings,
   which tabs Patchright is attached to. harness runs Chrome itself (`browser/chrome.ts`) — on the

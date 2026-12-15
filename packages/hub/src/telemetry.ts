@@ -56,14 +56,19 @@ export type TelemetryEvent =
   | { event: "loop_stall"; ms: number }
   | { event: "attachments_removed"; count: number }
   | { event: "browser_host_start"; pid: number | undefined }
+  /** Profiles of named browsers an earlier harness had, kept aside by the home's layout 2 (never deleted). */
+  | { event: "browser_profiles_unused"; path: string }
   | { event: "browser_host_exit"; code: number | null }
+  /** The system's browser of harness (hub/browser-app.ts) made to run this harness, or failing to be. */
+  | { event: "browser_app_refreshed" }
+  | { event: "browser_app_failed"; error: string }
   | { event: "browser_caller_gone_failed"; agent: string; error: string }
   | { event: "mcp_offer"; connection: string; machine: string; servers: string[] }
   | { event: "channel_open"; channel: string; server: string; caller: string; pid?: number; machine?: string; lender?: string }
   | { event: "logs_removed"; count: number };
 
 /** Events that tell of something going wrong. */
-const WARN = new Set(["loop_stall", "hub_stop_late", "hub_stop_failed", "refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale"]);
+const WARN = new Set(["loop_stall", "hub_stop_late", "hub_stop_failed", "refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale", "browser_profiles_unused", "browser_app_failed"]);
 /** Events that tell of something lost or refused: the operator acts. */
 const ERROR = new Set(["document_problem"]);
 

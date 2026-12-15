@@ -23,7 +23,6 @@ import type { AgentModel, TranscriptItem } from "../model/agent-model.ts";
 import { agentKey, hubUnavailable, type ClientModel, type HubAgent, type HubApi } from "../model/client-model.ts";
 import { HubDialog } from "./hub-dialog.ts";
 import { KeysDialog } from "./keys-dialog.ts";
-import { BrowsersDialog } from "./browsers-dialog.ts";
 import { OFFER_SETTING } from "../model/mcp-lending.ts";
 import type { TerminalModel } from "../model/terminal-model.ts";
 import { Prefetch, PREFETCH_RECHECK_MS, prefetchMode, type PrefetchTarget } from "../model/prefetch.ts";
@@ -205,7 +204,6 @@ export type EditorZone =
   | { kind: "hub"; dialog: HubDialog }
   /** /cfg:keys: the operator's own keys of the actions. */
   | { kind: "keys"; dialog: KeysDialog }
-  | { kind: "browsers"; dialog: BrowsersDialog }
   /** The keys of what the main zone shows in place of the editor (choosing a folder). */
   | { kind: "hint"; hints: KeyHint[] }
   /** An extension's component drawn in the agent (terminal clients only; others say they cannot show it). */
@@ -277,7 +275,7 @@ export type Zones = {
 };
 
 /** Where typed text goes now (`image`: a picture shown over the window, a dialog: Esc closes it). */
-export type InputTarget = "editor" | "dialog" | "picker" | "component" | "keys" | "browsers" | "search" | "task" | "subagent" | "newSession" | "image";
+export type InputTarget = "editor" | "dialog" | "picker" | "component" | "keys" | "search" | "task" | "subagent" | "newSession" | "image";
 
 /** A picture shown over the window (the window's own view: a click on an image of a row). */
 export type ShownImage = { uri: string; label: string };
@@ -322,7 +320,7 @@ export type Screen = {
   reveal: { key: string; seq: number } | undefined;
 };
 
-export type PanelId = "madness" | "simple" | "name" | "dependencies" | "hub" | "logs" | "restart" | "update" | "mc.historian" | "mc.memory" | "mc.dreamer";
+export type PanelId = "madness" | "simple" | "name" | "dependencies" | "hub" | "logs" | "restart" | "update" | "lend.browser" | "mc.historian" | "mc.memory" | "mc.dreamer";
 
 /**
  * A row of the harness panel (Ctrl+\): a toggle (on/off, its tone when on) keeps the panel open; an
@@ -454,7 +452,7 @@ export const CLIENT_COMMANDS: { name: string; description: string }[] = [
   { name: "fork", description: "Fork this session into a folder you choose: its whole history in a new session, the original kept" },
   { name: "settings", description: "Theme, message queues, keys" },
   { name: "cfg:keys", description: "Your keys for the actions and commands: press one on a row to set it" },
-  { name: "browser", description: "Your browsers on this machine: open, make, rename, remove" },
+  { name: "browser", description: "This machine's browser: opened, or brought to the front" },
   { name: "bash", description: "Run a command yourself; the model sees it and its output" },
   { name: "bash-quiet", description: "Run a command yourself, kept out of the model's context" },
   { name: "export", description: "The session as an HTML page (optionally: where to write it)" },
@@ -581,8 +579,6 @@ export class Workbench {
   hubDialog: HubDialog | undefined;
   /** /cfg:keys, in the editor's place. */
   keysDialog: KeysDialog | undefined;
-  /** /browser in the editor's place: the machine's browsers. */
-  browsersDialog: BrowsersDialog | undefined;
   overlays: OverlayKind[] = [];
   /** The picture shown over the window, if any. */
   private shownImage: ShownImage | undefined;
@@ -1072,12 +1068,9 @@ export class Workbench {
     }
     const searching = this.searchOf(tab, agent);
     const keys = this.keysDialog;
-    const browsers = this.browsersDialog;
     const editorZone: EditorZone =
       keys !== undefined
         ? { kind: "keys", dialog: keys }
-        : browsers !== undefined
-        ? { kind: "browsers", dialog: browsers }
         : dialog !== undefined
         ? { kind: "hub", dialog }
         : searching !== undefined
@@ -1134,8 +1127,6 @@ export class Workbench {
             ? "newSession"
             : editorZone.kind === "keys"
             ? "keys"
-            : editorZone.kind === "browsers"
-            ? "browsers"
             : componentOverlay !== undefined || editorZone.kind === "component"
             ? "component"
             : editorZone.kind === "interaction" || editorZone.kind === "hub"
@@ -1283,7 +1274,7 @@ export class Workbench {
         this.openKeysDialog();
         return true;
       case "/browser":
-        this.openBrowsersDialog();
+        await this.openBrowser();
         return true;
       case "/export":
         await this.exportSession(rest === "" ? undefined : rest);
@@ -1900,9 +1891,6 @@ export class Workbench {
     } else if (this.keysDialog !== undefined) {
       this.keysDialog.close();
       return true;
-    } else if (this.browsersDialog !== undefined) {
-      this.browsersDialog.close();
-      return true;
     } else {
       return false;
     }
@@ -1945,6 +1933,7 @@ export class Workbench {
         { kind: "action", id: "hub", label: "hub…", hint: "network, devices" },
         { kind: "action", id: "logs", label: "logs", hint: "hub events" },
         { kind: "action", id: "restart", label: "restart hub", hint: this.panelHub() ?? "" },
+        this.lendBrowserRow(),
       ],
     };
     return [...mode, ...(state !== undefined && tab !== undefined ? [this.magicContextSection(tab)] : []), harness];
@@ -2148,48 +2137,43 @@ export class Workbench {
   }
 
   /**
-   * /browser in the editor's place: the browsers of the machine the window is on (its home hub; the
-   * active tab's without one), and the switch that lends this machine's browser to the hub the active
-   * session runs on when that is another.
+   * /browser: the browser of the machine the window is on (its home hub; the active tab's without
+   * one) opened, or brought to the front.
    */
-  openBrowsersDialog(): void {
+  async openBrowser(): Promise<void> {
     const home = this.client.home !== undefined && this.client.connections.has(this.client.home) ? this.client.home : undefined;
     const hub = home ?? this.activeTab()?.hub;
     if (hub === undefined) {
-      this.notify("warning", "no hub to ask for browsers");
+      this.notify("warning", "no hub to open the browser of");
     } else {
-      const api = (): ReturnType<Workbench["client"]["connection"]> => this.client.connection(hub);
-      const offerTo = (): Record<string, string[]> => {
-        const value = this.client.ui.get(OFFER_SETTING);
-        return typeof value === "object" && value !== null ? (value as Record<string, string[]>) : {};
-      };
-      this.picker = undefined;
-      this.browsersDialog = new BrowsersDialog({
-        hub,
-        list: () => api().request("browser_list", {}),
-        create: (name) => api().request("browser_create", { name }),
-        rename: (id, name) => api().request("browser_rename", { id, name }),
-        remove: (id) => api().request("browser_remove", { id }),
-        open: (name) => api().request("browser_open", { name }),
-        onBrowsers: (listener) => api().connection.onEvent((event) => (event.ev === "browsers" ? listener(event.list) : undefined)),
-        borrower: () => {
-          const active = this.activeTab()?.hub;
-          return home !== undefined && active !== undefined && active !== home ? active : undefined;
-        },
-        shared: (other) => (offerTo()[other] ?? []).includes("browser"),
-        share: async (other, on) => {
-          const current = offerTo();
-          const servers = (current[other] ?? []).filter((server) => server !== "browser");
-          await this.client.ui.set(OFFER_SETTING, { ...current, [other]: on ? [...servers, "browser"] : servers });
-        },
-        changed: () => this.client.changed(),
-        close: () => {
-          this.browsersDialog = undefined;
-          this.client.changed();
-        },
-      });
-      this.client.changed();
+      try {
+        await this.client.connection(hub).request("browser_open", {});
+      } catch (error) {
+        this.notify("error", `browser: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
+  }
+
+  /** The servers this client lends each other hub (`mcp.offerTo`). */
+  private offerTo(): Record<string, string[]> {
+    const value = this.client.ui.get(OFFER_SETTING);
+    return typeof value === "object" && value !== null ? (value as Record<string, string[]>) : {};
+  }
+
+  /** The hub the active session runs on when it is another machine's than the window's: the one this machine's browser may be lent to. */
+  private browserBorrower(): string | undefined {
+    const home = this.client.home !== undefined && this.client.connections.has(this.client.home) ? this.client.home : undefined;
+    const active = this.activeTab()?.hub;
+    return home !== undefined && active !== undefined && active !== home ? active : undefined;
+  }
+
+  /** The panel's switch that lends this machine's browser to the active session's hub (`browser-on-<machine>` there). */
+  private lendBrowserRow(): PanelItem {
+    const borrower = this.browserBorrower();
+    return borrower !== undefined
+      ? { kind: "toggle", id: "lend.browser", label: "lend browser", tone: "success", on: (this.offerTo()[borrower] ?? []).includes("browser"), note: borrower }
+      : // the session runs here: its browser is this machine's own
+        { kind: "toggle", id: "lend.browser", label: "lend browser", tone: "success", on: false, disabled: true, note: "local" };
   }
 
   /** /cfg:keys in the editor's place: the actions' keys, the client's own set by a press. */
@@ -2262,6 +2246,16 @@ export class Workbench {
       }
     } else if (value === "hub") {
       this.openHubDialog(undefined);
+    } else if (value === "lend.browser") {
+      const borrower = this.browserBorrower();
+      if (borrower !== undefined) {
+        const current = this.offerTo();
+        const servers = (current[borrower] ?? []).filter((server) => server !== "browser");
+        const on = !(current[borrower] ?? []).includes("browser");
+        await this.client.ui.set(OFFER_SETTING, { ...current, [borrower]: on ? [...servers, "browser"] : servers });
+      } else {
+        this.notify("info", "the session runs on this machine: its browser is the session's own");
+      }
     } else if (value === "restart") {
       const hub = this.panelHub();
       if (hub === undefined) {

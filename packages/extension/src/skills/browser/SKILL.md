@@ -1,6 +1,6 @@
 ---
 name: browser
-description: Work in a real browser — the operator's browsers or a session's own profile. Read when the operator asks you to work in a browser; never use one on your own initiative.
+description: Work in a real browser — the operator's browser or a session's own profile. Read when the operator asks you to work in a browser; never use one on your own initiative.
 ---
 
 # Browser
@@ -11,16 +11,15 @@ to need one (a login, a CAPTCHA, a site that cannot be read otherwise), say so a
 
 ## Two kinds of browser
 
-- **The operator's browsers** (`browser`: `default`, or another the operator made with `/browser`;
-  `list` names them). The operator works in them with you: their logins are there. You cannot make
-  one: ask the operator.
+- **The operator's browser** (`run` without `profile`): the operator works in it with you; their
+  logins are there.
 - **A session's own profile** (`profile: <session workspace>/browser/<site>`, one per site):
   headless, for work of this session alone.
 - A server `browser-on-<machine>` is the browser of the operator's machine, lent to this session's
-  hub: the operator works there — prefer it to `browser`, the browsers of the session's machine. It
+  hub: the operator works there — prefer it to `browser`, the browser of the session's machine. It
   has no session profiles.
 
-## Tabs in the operator's browsers
+## Tabs in the operator's browser
 
 - You work in a tab of your own (`run` without `tab`), a background tab of the operator's window:
   the operator sees it in their tab strip and stays on their own tab. It and the tabs you
@@ -38,7 +37,7 @@ to need one (a login, a CAPTCHA, a site that cannot be read otherwise), say so a
 
 ## Working on a page
 
-- `run({ browser | profile, tab, url, script })`: `script` is the body of an async function with
+- `run({ profile, tab, url, script })`: `script` is the body of an async function with
   `page` and `context`; it returns the result. The page stays open between calls. `script` is a
   string inside your codemode script: write it in a template literal and use plain quotes inside it.
 - Inspect with `return await page.locator("body").ariaSnapshot()`; act with role locators
@@ -54,7 +53,7 @@ to need one (a login, a CAPTCHA, a site that cannot be read otherwise), say so a
 
 A login, a CAPTCHA, a check you cannot pass. Never type the operator's credentials yourself.
 
-- In an operator's browser: `show({ browser })` brings your tab to their front; ask with `ask_user`
+- In the operator's browser: `show()` brings your tab to their front; ask with `ask_user`
   what to do there (options: done / could not) and wait; never act in the tab before the answer.
 - With a session's profile: first tell the operator with `ask_user` that you are about to open a
   visible browser window and why (options: open / not now); on "not now", do not open it and report

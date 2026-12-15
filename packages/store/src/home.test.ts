@@ -3,11 +3,11 @@
 // opened.
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { HomeTooNew, LAYOUT, migrateHome } from "./home.ts";
+import { HomeBusy, HomeTooNew, LAYOUT, LAYOUT_STEPS, migrateHome } from "./home.ts";
 
 const untold = (): never => assert.fail("no document problem expected");
 
@@ -24,6 +24,40 @@ test("a home made before the layout was counted: its steps run, the layout recor
   migrateHome(home, untold);
   assert.equal((JSON.parse(readFileSync(join(home, "home.json"), "utf8")) as { layout: number }).layout, LAYOUT);
   migrateHome(home, untold);
+});
+
+test("layout 2: one browser — the old default's profile in browser/profile, the names' file gone, other profiles kept aside; again the same", () => {
+  const home = mkdtempSync(join(tmpdir(), "home-"));
+  mkdirSync(join(home, "browser", "profiles", "default", "Default"), { recursive: true });
+  writeFileSync(join(home, "browser", "profiles", "default", "Default", "Preferences"), "{}");
+  mkdirSync(join(home, "browser", "profiles", "b1"), { recursive: true });
+  writeFileSync(join(home, "browser", "profiles.json"), JSON.stringify({ version: 1, profiles: [] }));
+  writeFileSync(join(home, "home.json"), JSON.stringify({ version: 1, layout: 1 }));
+  migrateHome(home, untold);
+  assert.equal(readFileSync(join(home, "browser", "profile", "Default", "Preferences"), "utf8"), "{}");
+  assert.deepEqual(readdirSync(join(home, "browser")).sort(), ["profile", "profiles-unused"]);
+  assert.deepEqual(readdirSync(join(home, "browser", "profiles-unused")), ["b1"]);
+  // a step run again (cut short before its layout was written): nothing moves
+  (LAYOUT_STEPS[2] as (home: string) => void)(home);
+  assert.deepEqual(readdirSync(join(home, "browser")).sort(), ["profile", "profiles-unused"]);
+
+  // only default: nothing kept aside
+  const plain = mkdtempSync(join(tmpdir(), "home-"));
+  mkdirSync(join(plain, "browser", "profiles", "default"), { recursive: true });
+  writeFileSync(join(plain, "home.json"), JSON.stringify({ version: 1, layout: 1 }));
+  migrateHome(plain, untold);
+  assert.deepEqual(readdirSync(join(plain, "browser")), ["profile"]);
+});
+
+test("layout 2 does not move a profile a Chrome runs on: the home is not opened until it is closed", () => {
+  const home = mkdtempSync(join(tmpdir(), "home-"));
+  mkdirSync(join(home, "browser", "profiles", "default"), { recursive: true });
+  // this process stands for the Chrome that holds the lock
+  symlinkSync(`harness-${process.pid}`, join(home, "browser", "profiles", "default", "SingletonLock"));
+  writeFileSync(join(home, "home.json"), JSON.stringify({ version: 1, layout: 1 }));
+  assert.throws(() => migrateHome(home, untold), (error) => error instanceof HomeBusy && /a browser still runs on it/.test(error.message));
+  assert.ok(existsSync(join(home, "browser", "profiles", "default")));
+  assert.equal((JSON.parse(readFileSync(join(home, "home.json"), "utf8")) as { layout: number }).layout, 1);
 });
 
 test("a home in a newer layout or of a newer file format is not opened", () => {

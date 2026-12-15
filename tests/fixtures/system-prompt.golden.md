@@ -32,7 +32,7 @@ Resolve relative paths against the skill's directory (parent of SKILL.md). Use a
   </skill>
   <skill>
     <name>browser</name>
-    <description>Work in a real browser — the operator&apos;s browsers or a session&apos;s own profile. Read when the operator asks you to work in a browser; never use one on your own initiative.</description>
+    <description>Work in a real browser — the operator&apos;s browser or a session&apos;s own profile. Read when the operator asks you to work in a browser; never use one on your own initiative.</description>
     <location>/nix/store/<hash>-harness-app/packages/extension/src/skills/browser/SKILL.md</location>
   </skill>
   <skill>
@@ -325,7 +325,7 @@ Every user message, every text you write and every tool result in this conversat
 
 <codemode>
 Namespaces of tools scripts can call; a namespace is not a tool, api("<namespace>") shows its tools:
-- mcp__browser: Real Chrome of this machine: the browsers the operator works in (default, and the ones they made), or a session's own profile; Playwright code on a tab, shown to the operator. Only when the operator asks you to work in a browser, never on your own i…
+- mcp__browser: Real Chrome of this machine: the browser the operator works in, or a session's own profile; Playwright code on a tab, shown to the operator. Only when the operator asks you to work in a browser, never on your own initiative (the browser skill)
 - mcp__lightpanda: Headless JS-capable browser: web search, open pages, render to markdown, links, clicks, forms
 - mcp__probe: The test MCP server
 </codemode>

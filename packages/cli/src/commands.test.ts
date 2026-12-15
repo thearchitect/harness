@@ -18,7 +18,7 @@ test("every top word main.ts runs is a command described, and every command's to
 
 test("the help lists the shown commands, not the hidden ones", () => {
   const help = helpText();
-  assert.match(help, /^harness browser run \[name\]\s+open one of this machine's browsers/m);
+  assert.match(help, /^harness browser run \[--url URL\]\s+open this machine's browser/m);
   assert.match(help, /^harness hub device revoke <name>/m);
   assert.doesNotMatch(help, /__complete|claude-bridge|mcp bridge/);
 });
@@ -29,7 +29,7 @@ test("a command line's command: its longest words; the window when none", () => 
   assert.deepEqual(commandOf(["."]).command.path, []);
 });
 
-const lists: Lists = async (list) => ({ remotes: ["workstation", "remote"], browsers: ["default", "work"], devices: ["phone"] })[list];
+const lists: Lists = async (list) => ({ remotes: ["workstation", "remote"], devices: ["phone"] })[list];
 const words = (line: string): string[] => ["harness", ...line.split(" ")];
 const at = async (line: string): Promise<string[]> => {
   const all = words(line);
@@ -39,13 +39,14 @@ const at = async (line: string): Promise<string[]> => {
 test("completions: the commands' words, a group's words, a command's own arguments beside them", async () => {
   assert.ok((await at("")).includes("browser"));
   assert.ok(!(await at("")).includes("__complete"), "hidden");
-  assert.deepEqual(await at("browser "), ["run", "list"]);
+  assert.deepEqual(await at("browser "), ["run", "default"]);
   assert.deepEqual(await at("hub device "), ["add", "list", "rename", "revoke"]);
   assert.equal((await complete(words(""), 1, lists)).add, "dir", "the window takes a folder");
 });
 
 test("completions: the lists read at the moment; flags, a flag's value; nothing past the arguments", async () => {
-  assert.deepEqual(await at("browser run "), ["default", "work"]);
+  assert.deepEqual(await at("browser run --"), ["--url"]);
+  assert.deepEqual(await at("browser default --"), ["--off"]);
   assert.deepEqual(await at("remote remove "), ["workstation", "remote"]);
   assert.deepEqual(await at("hub device rename "), ["phone"]);
   assert.deepEqual(await at("hub device rename phone "), []);
@@ -56,13 +57,13 @@ test("completions: the lists read at the moment; flags, a flag's value; nothing 
   const failing: Lists = async () => {
     throw new Error("no hub");
   };
-  assert.deepEqual((await complete(words("browser run "), 3, failing)).candidates, [], "a list that cannot be read: nothing");
+  assert.deepEqual((await complete(words("remote remove "), 3, failing)).candidates, [], "a list that cannot be read: nothing");
 });
 
 test("the lines a shell reads: help where it shows it, then what it adds; a script for bash, zsh and fish", async () => {
   const completion = await complete(words("browser "), 2, lists);
-  assert.deepEqual(completionLines("bash", completion), ["run", "list", ":none"]);
-  assert.match(completionLines("fish", completion)[0] ?? "", /^run\topen one of this machine's browsers/);
+  assert.deepEqual(completionLines("bash", completion), ["run", "default", ":none"]);
+  assert.match(completionLines("fish", completion)[0] ?? "", /^run\topen this machine's browser/);
   for (const shell of ["bash", "zsh", "fish"]) {
     assert.match(completionScript(shell), /harness __complete/);
   }

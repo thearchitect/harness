@@ -4,7 +4,7 @@
 // the window or the hub loads), which prints the candidates — one a line, `word<TAB>help` — then
 // one line that tells the shell what else it adds: `:file`, `:dir` or `:none`.
 //
-// The lists read while completing — this client's remote hubs, this machine's browsers and devices —
+// The lists read while completing — this client's remote hubs, this machine's devices —
 // come from their files and the running hub; one that cannot be read gives nothing, silently: a Tab
 // prints nothing but candidates.
 
@@ -183,7 +183,7 @@ export function completionScript(shell: string): string {
   }
 }
 
-/** The lists as this machine has them: the client's remotes (its file), the running hub's browsers and devices. */
+/** The lists as this machine has them: the client's remotes (its file), the running hub's devices. */
 export function machineLists(home: string): Lists {
   return async (list) => {
     switch (list) {
@@ -191,7 +191,6 @@ export function machineLists(home: string): Lists {
         const { readRemotes } = await import("./remotes.ts");
         return readRemotes(home, () => undefined).map((remote) => remote.name);
       }
-      case "browsers":
       case "devices": {
         const { HubConnection } = await import("#client/connection.ts");
         const { socketAlive, socketPath } = await import("#hub/endpoints/unix.ts");
@@ -202,7 +201,7 @@ export function machineLists(home: string): Lists {
         } else {
           const hub = await HubConnection.open(await unixTransport(path), "completions");
           try {
-            return list === "browsers" ? (await hub.request("browser_list", {})).browsers.map((browser) => browser.name) : (await hub.request("hub_status", {})).devices.map((device) => device.name);
+            return (await hub.request("hub_status", {})).devices.map((device) => device.name);
           } finally {
             hub.close();
           }

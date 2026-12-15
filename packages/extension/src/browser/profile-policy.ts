@@ -49,7 +49,9 @@ export const PROFILE_POLICY: Record<ProfileKind, ProfilePolicy> = {
     restoreLastSession: true,
     keepBackgroundWorking: false,
     preferences: {
-      browser: { theme: { color_scheme2: 2 }, show_forward_button: true },
+      // links reach it through harness's own system browser (`harness browser default`): Chrome does
+      // not ask to be the default
+      browser: { theme: { color_scheme2: 2 }, show_forward_button: true, check_default_browser: false },
       vertical_tabs: { enabled: true },
       bookmark_bar: { show_on_all_tabs: true },
       translate: { enabled: false },

@@ -1,4 +1,5 @@
 // The bundle on macOS: kitty is its terminal (kitty.app, `kitty`, `kitten`), Ghostty is not in it;
+// Harness Browser.app, the system's browser of harness, is built and claims what a browser claims;
 // `harness-open` opens a kitty window running harness in each directory it is given (through
 // `open`, here a stand-in that records what it was asked), and refuses a path that is not a
 // directory before anything starts.
@@ -29,6 +30,16 @@ describe(
       const manifest = JSON.parse(readFileSync(join(root, "share", "harness", "manifest.json"), "utf8")) as { versions?: Record<string, string> };
       assert.ok(JSON.stringify(manifest).includes('"kitty"'), "the manifest names kitty's version");
       assert.ok(!JSON.stringify(manifest).includes('"ghostty"'));
+    });
+
+    test("Harness Browser.app: a web browser for macOS (http, https, HTML), its program built; `harness browser default` places a copy naming the bundle's harness", () => {
+      const manifest = JSON.parse(readFileSync(join(root, "share", "harness", "manifest.json"), "utf8")) as { bin: { browserApp?: string } };
+      const app = manifest.bin.browserApp ?? "";
+      const plist = JSON.parse(execFileSync("/usr/bin/plutil", ["-convert", "json", "-o", "-", join(app, "Contents", "Info.plist")], { encoding: "utf8" })) as Record<string, any>;
+      assert.equal(plist.CFBundleIdentifier, "dev.harness.browser");
+      assert.deepEqual(plist.CFBundleURLTypes?.[0]?.CFBundleURLSchemes, ["http", "https"]);
+      assert.deepEqual(plist.CFBundleDocumentTypes?.[0]?.LSItemContentTypes, ["public.html", "public.xhtml"]);
+      assert.match(execFileSync("/usr/bin/file", [join(app, "Contents", "MacOS", plist.CFBundleExecutable as string)], { encoding: "utf8" }), /Mach-O 64-bit executable/);
     });
 
     test("harness-open: one kitty window a directory, harness in it through the login shell; a path that is no directory refused first", () => {

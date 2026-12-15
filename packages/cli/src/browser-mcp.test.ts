@@ -6,9 +6,9 @@
  *
  * - A session's own profile: no automation marks, the page stays, a screenshot, a closed browser
  *   reopened with a note, a failing script, no window without a display.
- * - The machine's browsers: `default` is there; a caller works in a tab of its own that stays; the
- *   operator's tab is theirs (a dialog left to them, `active` names it); a dialog of the caller's
- *   tab is dismissed and told; the operator makes, renames and removes browsers, `default` stays.
+ * - The machine's browser: a caller works in a tab of its own that stays; the operator's tab is
+ *   theirs (a dialog left to them, `active` names it); a dialog of the caller's tab is dismissed and
+ *   told; a link the operator follows opens in it in front, at its launch too.
  */
 
 import { McpClient, StdioTransport, type CallToolResult } from "@earendil-works/pi-mcp";
@@ -116,8 +116,8 @@ describe("the server and the browser host", () => {
     await stand.down();
   });
 
-  test("lists list, run, show and tabs", async () => {
-    assert.deepEqual((await client.listTools()).map((tool) => tool.name).sort(), ["list", "run", "show", "tabs"]);
+  test("lists run, show and tabs", async () => {
+    assert.deepEqual((await client.listTools()).map((tool) => tool.name).sort(), ["run", "show", "tabs"]);
   });
 
   describe("a session's own profile", () => {
@@ -169,13 +169,11 @@ describe("the server and the browser host", () => {
     });
   });
 
-  describe("the machine's browsers", () => {
-    test("default is there; a caller's own tab stays between calls", async () => {
-      assert.equal(text(await client.callTool("list", {})), "default");
+  describe("the machine's browser", () => {
+    test("a caller's own tab stays between calls", async () => {
       const first = await client.callTool("run", { url: "data:text/html,<p id=x>own</p>", script: "return page.url();" });
       assert.equal(first.isError, undefined, text(first));
       assert.equal(text(await client.callTool("run", { script: 'return await page.locator("#x").textContent();' })), "own");
-      assert.equal(text(await client.callTool("list", {})), "default (open)");
     });
 
     test("the operator's tab is theirs: active names it, its dialog is left to them; the caller's dialog is dismissed and told", async () => {
@@ -205,36 +203,6 @@ describe("the server and the browser host", () => {
       assert.equal(text(await client.callTool("run", { tab: "active", script: "return await page.title();" })), "operator", "the operator's tab in sight");
     });
 
-    test("a script that does not end holds its own browser alone: another browser and the list answer meanwhile", async () => {
-      await hub.request("browser_create", { name: "stuck" });
-      const hanging = other.callTool("run", { browser: "stuck", script: "await new Promise(() => undefined);" });
-      hanging.catch(() => undefined);
-      // the browser's first call is under way (it opened): the hanging script holds its lane alone
-      await until(async () => /stuck \(open\)/.test(text(await client.callTool("list", {}))), "the stuck browser open");
-      assert.equal(text(await client.callTool("run", { script: "return 2 + 2;" })), "4", "default answers");
-    });
-
-    test("the operator makes, renames and removes browsers; default stays; a name taken is refused", async () => {
-      const made = await hub.request("browser_create", { name: "work" });
-      const work = made.browsers.find((browser) => browser.name === "work");
-      assert.ok(work !== undefined);
-      await assert.rejects(hub.request("browser_create", { name: "work" }), /work is taken/);
-      await assert.rejects(hub.request("browser_create", { name: "a/b" }), /without \/ and @/);
-      const renamed = await hub.request("browser_rename", { id: work.id, name: "shop" });
-      assert.deepEqual(
-        renamed.browsers.map((browser) => browser.name),
-        ["default", "stuck", "shop"],
-      );
-      await assert.rejects(hub.request("browser_rename", { id: "default", name: "main" }), /default keeps its name/);
-      await assert.rejects(hub.request("browser_remove", { id: "default" }), /default stays/);
-      const unknown = await client.callTool("run", { browser: "nowhere", script: "return 1;" });
-      assert.match(text(unknown), /no browser nowhere on this machine \(default, stuck, shop\)/);
-      const removed = await hub.request("browser_remove", { id: work.id });
-      assert.deepEqual(
-        removed.browsers.map((browser) => browser.name),
-        ["default", "stuck"],
-      );
-    });
   });
 
   describe("the model attached to the tabs it works in, and no other", () => {
@@ -313,7 +281,7 @@ describe("a new browser of the machine", () => {
     try {
       const hub = await stand.connect("unix");
       await hub.request("browser_open", {});
-      const dir = join(stand.dataDir, "browser", "profiles", "default");
+      const dir = stand.layout.browserProfile;
       const spawner = bundledBin("browserSpawn");
       if (process.platform === "darwin" && spawner !== undefined) {
         const chrome = execFileSync("ps", ["-axo", "pid=,args="], { encoding: "utf8" })
@@ -330,7 +298,7 @@ describe("a new browser of the machine", () => {
     } finally {
       await stand.stop();
     }
-    const preferences = JSON.parse(readFileSync(join(stand.dataDir, "browser", "profiles", "default", "Default", "Preferences"), "utf8")) as Record<string, any>;
+    const preferences = JSON.parse(readFileSync(join(stand.layout.browserProfile, "Default", "Preferences"), "utf8")) as Record<string, any>;
     // the host's log in the hub's: the launch (through the spawner on macOS) and the end
     const logged = readLogs(stand.layout.log, { sources: ["browser"] });
     await stand.down();
@@ -341,6 +309,7 @@ describe("a new browser of the machine", () => {
     assert.equal(preferences.browser?.theme?.color_scheme2, 2, "dark");
     assert.equal(preferences.vertical_tabs?.enabled, true, "tabs on the side");
     assert.equal(preferences.browser?.show_forward_button, true);
+    assert.equal(preferences.browser?.check_default_browser, false, "not asking to be the default");
     assert.equal(preferences.bookmark_bar?.show_on_all_tabs, true);
     assert.equal(preferences.translate?.enabled, false);
     assert.equal(preferences.credentials_enable_service, false);
@@ -353,25 +322,28 @@ describe("a new browser of the machine", () => {
   test("opened again, it shows the operator's tabs it restores, and no window more", async () => {
     // a browser's first life: the operator's tab, closed as Chrome closes (its session written)
     const first = await createStand({});
-    const profile = join(first.dataDir, "browser", "profiles", "default");
+    const profile = first.layout.browserProfile;
+    // the servers' processes live as long as their input: closed whatever the test found
+    let firstClient: McpClient | undefined;
     try {
       const hub = await first.connect("unix");
       await hub.request("browser_open", {});
-      const client = await browserServer(first, "test/a1");
+      const client = (firstClient = await browserServer(first, "test/a1"));
       const set = await client.callTool("run", { tab: "active", script: 'await page.goto("data:text/html,<title>kept</title>"); return await page.title();' });
       assert.equal(text(set), "kept");
-      await client.close();
     } finally {
+      await firstClient?.close();
       await first.stop();
     }
 
     // opened again on the same profile: the restored tab, nothing made beside it
     const again = await createStand({});
+    let againClient: McpClient | undefined;
     try {
-      cpSync(profile, join(again.dataDir, "browser", "profiles", "default"), { recursive: true });
+      cpSync(profile, again.layout.browserProfile, { recursive: true });
       const hub = await again.connect("unix");
       await hub.request("browser_open", {});
-      const client = await browserServer(again, "test/a1");
+      const client = (againClient = await browserServer(again, "test/a1"));
       const operatorTabs = async (): Promise<string[]> =>
         text(await client.callTool("tabs", {}))
           .split("\n")
@@ -385,10 +357,29 @@ describe("a new browser of the machine", () => {
       // opened while running: brought to the front, still nothing made
       await hub.request("browser_open", {});
       assert.equal((await operatorTabs()).length, 1);
-      await client.close();
     } finally {
+      await againClient?.close();
       await again.down();
       await first.down();
+    }
+  });
+
+  test("a link the operator follows opens in it, a tab of theirs: at its launch, and in front while it runs", async () => {
+    const stand = await createStand({});
+    // the server's process lives as long as its input: closed whatever the test found
+    let client: McpClient | undefined;
+    try {
+      const hub = await stand.connect("unix");
+      await hub.request("browser_open", { url: "data:text/html,<title>at launch</title>" });
+      const caller = (client = await browserServer(stand, "test/a1"));
+      await until(async () => / operator {2}at launch — /.test(text(await caller.callTool("tabs", {}))), "the link's tab, the operator's");
+      await hub.request("browser_open", { url: "data:text/html,<title>followed</title>" });
+      // its page loads after the tab is made: the title comes with it
+      await until(async () => / operator {2}followed — /.test(text(await caller.callTool("tabs", {}))), "the followed link's tab, the operator's");
+      assert.equal(text(await caller.callTool("run", { tab: "active", script: "return await page.title();" })), "followed", "the tab in sight");
+    } finally {
+      await client?.close();
+      await stand.down();
     }
   });
 });

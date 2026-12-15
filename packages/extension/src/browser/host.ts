@@ -2,29 +2,25 @@
  * harness - the browser host: a child of the hub, one per machine, that keeps the machine's
  * browsers (docs/operations/browser.md).
  *
- * - The machine's own browsers (shared.ts): `default` and the ones the operator made, each with its
- *   profile in browser/profiles/<id> and its name in browser/profiles.json (`browser-profiles`);
- *   the operator works in them, models with them.
+ * - The machine's browser (shared.ts): one profile, browser/profile; the operator works in it,
+ *   models with them.
  * - A session's own profiles (session.ts): in the session's workspace, headless until shown; one at
  *   a time per caller, closed when the caller is gone.
  * How they are run is profile-policy.ts's (chrome.ts runs them, attach.ts attaches Patchright for a call).
  *
- * The hub talks to it on fd 3 (protocol/browsers.ts): requests with ids, their answers, the list
- * after every change, and its log's records (source `browser`). One call at a time. Stopping the
- * host closes every browser it opened.
+ * The hub talks to it on fd 3 (protocol/browsers.ts): requests with ids, their answers, and its
+ * log's records (source `browser`). The machine's browser takes one call at a time. Stopping the
+ * host closes every browser it opened (Chrome's own close: it keeps its session).
  */
 
-import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import { Socket } from "node:net";
-import { BROWSER_PROFILES } from "#protocol/documents/kinds.ts";
-import { browserNameProblem, DEFAULT_BROWSER, type HostRecord, type HostRequest } from "#protocol/browsers.ts";
+import type { HostRecord, HostRequest } from "#protocol/browsers.ts";
 import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
-import type { BrowserCallArgs, BrowserList } from "#protocol/hub.ts";
+import type { BrowserCallArgs } from "#protocol/hub.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { Logger } from "#protocol/log.ts";
-import { DocumentFile } from "#store/document-file.ts";
 import { browserExecutable, canShowWindow, type Content, type Runtime } from "./browser.ts";
 import { SessionBrowser } from "./session.ts";
 import { SharedBrowser } from "./shared.ts";
@@ -48,64 +44,45 @@ export type HostOptions = {
   /** Whether Chrome can have its sandbox here (not inside a sandbox it cannot nest in). */
   sandbox: boolean;
   env: NodeJS.ProcessEnv;
-  told: (list: BrowserList) => void;
   log: Runtime["log"];
-  report: (problem: string) => void;
 };
 
 export class BrowserHost {
   private readonly home: string;
   private readonly options: HostOptions;
   private readonly headless: boolean;
-  private readonly told: (list: BrowserList) => void;
-  private readonly profiles: DocumentFile<typeof BROWSER_PROFILES.schema>;
-  private readonly shared = new Map<string, SharedBrowser>();
+  /** The machine's browser, made at its first use (not opened). */
+  private shared: SharedBrowser | undefined;
   private readonly sessions = new Map<string, SessionBrowser>();
-  private revision = 0;
-  /** Each lane's last request: a browser's calls, a session's own profile's, the profiles' file, one at a time each. */
+  /** Each lane's last request: the machine's browser's calls, a session's own profile's, one at a time each. */
   private readonly lanes = new Map<string, Promise<unknown>>();
 
   constructor(options: HostOptions) {
     this.home = options.home;
     this.options = options;
     this.headless = options.headless;
-    this.told = options.told;
     if (process.platform === "darwin" && options.spawner === undefined) {
       // a checkout without a bundle: the browsers answer to the app that started harness (the camera fails)
       options.log("warn", "browser_spawner_missing", {});
     } else {
       // the browsers answer for themselves, or the system has no such checks
     }
-    this.profiles = new DocumentFile(BROWSER_PROFILES, layoutOf(options.home).browserProfiles, { report: (problem) => options.report(`${problem.path}: ${problem.problem} (${problem.detail})`) });
-  }
-
-  list(): BrowserList {
-    const profiles = this.withDefault();
-    return { revision: this.revision, browsers: profiles.map((profile) => ({ id: profile.id, name: profile.name, open: this.shared.get(profile.id)?.open ?? false })) };
   }
 
   /**
-   * A request in its lane: one browser's calls wait for one another, not for another browser's or a
-   * session's own profile's (a call ends within its limit: browser.ts CALL_LIMIT_MS).
+   * A request in its lane: the machine's browser's calls wait for one another, not for a session's
+   * own profile's (a call ends within its limit: browser.ts CALL_LIMIT_MS).
    */
   handle(request: HostRequest): Promise<unknown> {
     switch (request.op) {
-      case "list":
-        return Promise.resolve(this.list());
-      case "create":
-        return this.inLane("profiles", async () => this.create(request.name));
-      case "rename":
-        return this.inLane("profiles", async () => this.rename(request.id, request.name));
-      case "remove":
-        return this.inLane("profiles", () => this.remove(request.id));
       case "open":
-        return this.inLane(`browser:${request.name ?? DEFAULT_BROWSER}`, async () => {
-          await this.browser(request.name ?? DEFAULT_BROWSER).front();
-          return this.list();
+        return this.inLane("browser", async () => {
+          await this.browser().front(request.url);
+          return {};
         });
       case "call": {
         const args = request.args;
-        const lane = args.profile !== undefined ? `session:${args.caller}` : `browser:${args.browser ?? DEFAULT_BROWSER}`;
+        const lane = args.profile !== undefined ? `session:${args.caller}` : "browser";
         return this.inLane(lane, async () => ({ content: await this.call(args) }));
       }
       case "caller_gone":
@@ -119,7 +96,7 @@ export class BrowserHost {
   }
 
   async close(): Promise<void> {
-    await Promise.all([...this.shared.values(), ...this.sessions.values()].map((browser) => browser.close().catch(() => undefined)));
+    await Promise.all([...(this.shared !== undefined ? [this.shared] : []), ...this.sessions.values()].map((browser) => browser.close().catch(() => undefined)));
   }
 
   private inLane<T>(lane: string, work: () => Promise<T>): Promise<T> {
@@ -135,95 +112,24 @@ export class BrowserHost {
     return result;
   }
 
-  /** The profiles, `default` among them whatever the file says. */
-  private withDefault(): { id: string; name: string; created: number }[] {
-    return this.withDefaultOf(this.profiles.read().profiles);
-  }
-
-  private changed(): void {
-    this.revision += 1;
-    this.told(this.list());
-  }
-
-  private create(name: string): BrowserList {
-    this.profiles.update((current) => {
-      const profiles = this.withDefaultOf(current.profiles);
-      const problem = browserNameProblem(name, profiles.map((profile) => profile.name));
-      if (problem !== undefined) {
-        throw new Error(problem);
-      } else {
-        return { profiles: [...profiles, { id: randomUUID().slice(0, 8), name, created: Date.now() }] };
-      }
-    });
-    this.changed();
-    return this.list();
-  }
-
-  private rename(id: string, name: string): BrowserList {
-    this.profiles.update((current) => {
-      const profiles = this.withDefaultOf(current.profiles);
-      const profile = profiles.find((candidate) => candidate.id === id);
-      const problem = browserNameProblem(name, profiles.filter((candidate) => candidate.id !== id).map((candidate) => candidate.name));
-      if (profile === undefined) {
-        throw new Error(`no browser ${id}`);
-      } else if (id === DEFAULT_BROWSER) {
-        throw new Error("default keeps its name");
-      } else if (problem !== undefined) {
-        throw new Error(problem);
-      } else {
-        return { profiles: profiles.map((candidate) => (candidate.id === id ? { ...candidate, name } : candidate)) };
-      }
-    });
-    this.changed();
-    return this.list();
-  }
-
-  private async remove(id: string): Promise<BrowserList> {
-    if (id === DEFAULT_BROWSER) {
-      throw new Error("default stays");
-    } else if (!this.withDefault().some((profile) => profile.id === id)) {
-      throw new Error(`no browser ${id}`);
+  /** The machine's browser, made ready to open (not opened). */
+  private browser(): SharedBrowser {
+    if (this.shared === undefined) {
+      const profile = layoutOf(this.home).browserProfile;
+      mkdirSync(dirname(profile), { recursive: true, mode: 0o700 });
+      // the profile's own directory is made, seeded, when the browser first opens (profile-policy.ts)
+      this.shared = new SharedBrowser(profile, this.runtime());
     } else {
-      await this.shared.get(id)?.close();
-      this.shared.delete(id);
-      this.profiles.update((current) => ({ profiles: this.withDefaultOf(current.profiles).filter((profile) => profile.id !== id) }));
-      rmSync(join(layoutOf(this.home).browserProfileDirs, id), { recursive: true, force: true });
-      this.changed();
-      return this.list();
+      // made already
     }
-  }
-
-  /** `default` first when a file lacks it (one written by hand). */
-  private withDefaultOf(profiles: { id: string; name: string; created: number }[]): { id: string; name: string; created: number }[] {
-    return profiles.some((profile) => profile.id === DEFAULT_BROWSER) ? profiles : [{ id: DEFAULT_BROWSER, name: DEFAULT_BROWSER, created: 0 }, ...profiles];
-  }
-
-  /** The machine's browser of a name, made ready to open (not opened). */
-  private browser(name: string): SharedBrowser {
-    const profile = this.withDefault().find((candidate) => candidate.name === name);
-    if (profile === undefined) {
-      throw new Error(`no browser ${name} on this machine (${this.withDefault().map((candidate) => candidate.name).join(", ")}): the operator makes browsers (/browser)`);
-    } else {
-      let browser = this.shared.get(profile.id);
-      if (browser === undefined) {
-        mkdirSync(layoutOf(this.home).browserProfileDirs, { recursive: true, mode: 0o700 });
-        // the profile's own directory is made, seeded, when the browser first opens (profile-policy.ts)
-        browser = new SharedBrowser(join(layoutOf(this.home).browserProfileDirs, profile.id), this.runtime(), () => this.changed());
-        this.shared.set(profile.id, browser);
-      } else {
-        // made already
-      }
-      return browser;
-    }
+    return this.shared;
   }
 
   private async call(args: BrowserCallArgs): Promise<Content[]> {
-    if (args.profile !== undefined && args.browser !== undefined) {
-      throw new Error("a browser or a session's profile, not both");
-    } else if (args.profile !== undefined) {
+    if (args.profile !== undefined) {
       return this.callIsolated(args, args.profile);
     } else {
-      const browser = this.browser(args.browser ?? DEFAULT_BROWSER);
+      const browser = this.browser();
       switch (args.op) {
         case "run":
           if (args.script === undefined) {
@@ -287,11 +193,11 @@ export class BrowserHost {
     }
   }
 
-  /** A caller is gone: its session's own browser closes; its tabs in the machine's browsers close (profile-policy.ts). */
+  /** A caller is gone: its session's own browser closes; its tabs in the machine's browser close (profile-policy.ts). */
   private async callerGone(caller: string): Promise<void> {
     await this.sessions.get(caller)?.close();
     this.sessions.delete(caller);
-    await Promise.all([...this.shared.values()].map((browser) => browser.forget(caller)));
+    await this.shared?.forget(caller);
   }
 }
 
@@ -326,7 +232,7 @@ export function runBrowserHost(): void {
   } else {
     // the host's log: records for the hub's log (source `browser`)
     const logger = new Logger("browser", (record) => write({ log: record }));
-    // the browsers are listed, named and removed without a browser; one that opens needs it
+    // the host runs without a browser; one that opens needs it
     const host = new BrowserHost({
       home,
       executable: "path" in executable ? executable.path : { problem: executable.problem },
@@ -339,9 +245,7 @@ export function runBrowserHost(): void {
         ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !["HARNESS_MANIFEST", "HARNESS_BROWSER_SPAWN", "HARNESS_BROWSER_FONTS", HEADLESS_ENV, SANDBOX_ENV].includes(key))),
         ...browserFonts(process.env, process.env.HARNESS_BROWSER_FONTS ?? ("manifest" in bundle ? bundle.manifest.bin.browserFonts : undefined)),
       },
-      told: (list) => write({ event: "browsers", list }),
       log: (level, event, fields) => logger.log(level, event, fields),
-      report: (problem) => logger.error("document_problem", { problem }),
     });
     const decoder = new LineDecoder();
     let stopping = false;

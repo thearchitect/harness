@@ -5,8 +5,8 @@
 /** What a value completes to: files, directories, fixed words, or a list read at the moment of completing. */
 export type ValueKind = { kind: "file" } | { kind: "dir" } | { kind: "words"; words: string[] } | { kind: "dynamic"; list: DynamicList } | { kind: "none" };
 
-/** The lists read while completing (complete.ts): this client's remote hubs, this machine's browsers and devices. */
-export type DynamicList = "remotes" | "browsers" | "devices";
+/** The lists read while completing (complete.ts): this client's remote hubs, this machine's devices. */
+export type DynamicList = "remotes" | "devices";
 
 export type Flag = { name: string; short?: string; value?: ValueKind; help: string };
 
@@ -57,8 +57,18 @@ export const COMMANDS: readonly Command[] = [
   { path: ["connect"], usage: "<ssh://user@host | link>", help: "another machine's hub, over SSH or by a pairing link", args: [{ kind: "none" }] },
   { path: ["remote", "list"], usage: "", help: "other machines' hubs this client connects to" },
   { path: ["remote", "remove"], usage: "<name>", help: "forget a hub this client connects to", args: [{ kind: "dynamic", list: "remotes" }] },
-  { path: ["browser", "run"], usage: "[name]", help: "open one of this machine's browsers (default), or bring it to the front", args: [{ kind: "dynamic", list: "browsers" }] },
-  { path: ["browser", "list"], usage: "", help: "this machine's browsers, open or closed" },
+  {
+    path: ["browser", "run"],
+    usage: "[--url URL]",
+    help: "open this machine's browser, or bring it to the front; a link in it",
+    flags: [{ name: "url", value: { kind: "none" }, help: "a link opened in front" }],
+  },
+  {
+    path: ["browser", "default"],
+    usage: "[--off]",
+    help: "make it the system's web browser: every link opens in it",
+    flags: [{ name: "off", help: "no more: the system takes another browser" }],
+  },
   { path: ["app"], usage: "", help: "the app in a window, on this user's hub" },
   {
     path: ["logs"],

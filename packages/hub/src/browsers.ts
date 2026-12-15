@@ -1,7 +1,7 @@
-// The hub's side of the machine's browsers: its browser host (extension/browser/host.ts) as a child
+// The hub's side of the machine's browser: its browser host (extension/browser/host.ts) as a child
 // process, started at the first request and again after it ended; requests in, answers back by id,
-// the list's changes to every client (`browsers`), its log records into the hub's log (source
-// `browser`). The host stops with the hub, and its browsers with it.
+// its log records into the hub's log (source `browser`). The host stops with the hub, and its
+// browsers with it.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { createWriteStream, mkdirSync } from "node:fs";
@@ -11,7 +11,6 @@ import { entry } from "#protocol/app-root.ts";
 import type { HostRecord, HostRequest } from "#protocol/browsers.ts";
 import { HarnessError } from "#protocol/errors.ts";
 import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
-import type { BrowserList } from "#protocol/hub.ts";
 import type { LogRecord } from "#protocol/log.ts";
 import type { TelemetryEvent } from "./telemetry.ts";
 
@@ -27,7 +26,6 @@ export class Browsers {
     command: string[];
     env: Record<string, string | undefined>;
     logPath: string;
-    told: (list: BrowserList) => void;
     log: (event: TelemetryEvent) => void;
     /** The host's own log records (source `browser`). */
     put: (record: LogRecord) => void;
@@ -95,8 +93,6 @@ export class Browsers {
           const record = decoded.ok ? (decoded.record as HostRecord) : undefined;
           if (record === undefined) {
             log.write(`[hub] malformed record from the browser host\n`);
-          } else if ("event" in record) {
-            this.options.told(record.list);
           } else if ("log" in record) {
             this.options.put(record.log);
           } else {

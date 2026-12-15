@@ -17,6 +17,7 @@ const SESSION_ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 import type { AgentInfo, AttachLevel, ClientFrame, HubEvent, HubFrame, HubHost, HubOp, HubOps, HubStatus, NetworkSettings } from "#protocol/hub.ts";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { guardPiFiles } from "#store/pi-files.ts";
+import { UNUSED_BROWSER_PROFILES } from "#store/home.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { guardSessionFile, sessionCwd } from "#store/session-files.ts";
 import { HubAuth } from "./auth.ts";
@@ -45,8 +46,8 @@ import { systemClock, type Clock } from "#protocol/clock.ts";
 import { SummaryTracker } from "./summary.ts";
 import { Telemetry } from "./telemetry.ts";
 import { Browsers, defaultHostCommand } from "./browsers.ts";
+import { browserAppPlace, refreshBrowserApp } from "./browser-app.ts";
 import { McpChannels, type Offers } from "./mcp-channels.ts";
-import type { HostRequest } from "#protocol/browsers.ts";
 
 /**
  * One client connection, whatever carries it. The hub is its user's alone: whoever reached it (a
@@ -213,10 +214,21 @@ export class Hub {
       command: config.browserHostCommand ?? defaultHostCommand(),
       env: childEnv,
       logPath: join(config.dataDir, "log", "browser-host.stderr"),
-      told: (list) => this.broadcast({ ev: "browsers", list }),
       log: (event) => this.telemetry.log(event),
       put: (record) => this.telemetry.put([record], {}),
     });
+    const unused = join(config.dataDir, UNUSED_BROWSER_PROFILES);
+    if (existsSync(unused)) {
+      // the operator decides what of them is kept: harness never deletes a profile
+      this.telemetry.log({ event: "browser_profiles_unused", path: unused });
+    } else {
+      // one browser, nothing kept aside
+    }
+    // the system's browser of harness, when the operator made it one: it runs this harness
+    refreshBrowserApp(browserAppPlace()).then(
+      (outcome) => (outcome === "refreshed" ? this.telemetry.log({ event: "browser_app_refreshed" }) : undefined),
+      (error: unknown) => this.telemetry.log({ event: "browser_app_failed", error: error instanceof Error ? error.message : String(error) }),
+    );
     this.mcp = new McpChannels({ env: childEnv, offered: (offers) => this.tellOffers(offers), log: (event) => this.telemetry.log(event) });
     this.scheduleSweep(0);
     if (config.idleMarker !== undefined) {
@@ -695,21 +707,10 @@ export class Hub {
         this.revokeDevice(name);
         return this.status() as HubOps[K]["result"];
       }
-      case "browser_list":
-        return (await this.browsers.request({ op: "list" })) as HubOps[K]["result"];
-      case "browser_create":
-      case "browser_rename":
-      case "browser_remove": {
-        if (connection.agent !== undefined) {
-          throw new HarnessError("forbidden", "the operator makes, renames and removes browsers");
-        } else {
-          const request = (op === "browser_create" ? { op: "create", ...args } : op === "browser_rename" ? { op: "rename", ...args } : { op: "remove", ...args }) as HostRequest;
-          return (await this.browsers.request(request)) as HubOps[K]["result"];
-        }
-      }
       case "browser_open": {
-        const { name } = args as HubOps["browser_open"]["args"];
-        return (await this.browsers.request({ op: "open", ...(name !== undefined ? { name } : {}) })) as HubOps[K]["result"];
+        const { url } = args as HubOps["browser_open"]["args"];
+        await this.browsers.request({ op: "open", ...(url !== undefined ? { url } : {}) });
+        return {} as HubOps[K]["result"];
       }
       case "browser_call":
         return (await this.browsers.request({ op: "call", args: args as HubOps["browser_call"]["args"] })) as HubOps[K]["result"];

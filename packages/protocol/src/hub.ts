@@ -174,16 +174,12 @@ export type HubOps = {
   device_rename: { args: { name: string; to: string }; result: HubStatus };
   /** Revokes a device: its connections close at once. */
   device_revoke: { args: { name: string }; result: HubStatus };
-  /** The machine's browsers (its browser host): their names, which are open. */
-  browser_list: { args: Record<string, never>; result: BrowserList };
-  /** A new browser of the machine (the operator's: refused to agents). */
-  browser_create: { args: { name: string }; result: BrowserList };
-  browser_rename: { args: { id: string; name: string }; result: BrowserList };
-  /** Removes a browser and its profile (an open one closes first); `default` stays. */
-  browser_remove: { args: { id: string }; result: BrowserList };
-  /** Opens a browser's window for the operator, or brings it to the front (`default` without a name). */
-  browser_open: { args: { name?: string }; result: BrowserList };
-  /** A model's call on a browser of the machine: a script, a tab shown, the tabs (the browser MCP server's). */
+  /**
+   * Opens the machine's browser for the operator, or brings it to the front; `url`: opened in it, a
+   * new tab in front in the operator's front window (a link the operator follows).
+   */
+  browser_open: { args: { url?: string }; result: Record<string, never> };
+  /** A model's call on the machine's browser: a script, a tab shown, the tabs (the browser MCP server's). */
   browser_call: { args: BrowserCallArgs; result: { content: BrowserContent[] } };
   /** The MCP servers this machine can lend another hub's sessions (its bundled ones). */
   mcp_servers_list: { args: Record<string, never>; result: { servers: McpServerOffer[] } };
@@ -203,24 +199,16 @@ export type HubOps = {
  */
 export type NetworkSettings = { enabled: boolean; listen: string; proxy: boolean; url?: string };
 
-/** A browser of a machine: its id (its profile's directory), the operator's name for it, whether it is open. */
-export type BrowserInfo = { id: string; name: string; open: boolean };
-
-/** The browsers of a machine; `revision` grows with every change (the `browsers` event carries the same). */
-export type BrowserList = { revision: number; browsers: BrowserInfo[] };
-
 /** What a model's browser call returns: text, or an image (a screenshot). */
 export type BrowserContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 
 /**
  * A model's browser call. `caller`: who calls (`<hub>/<agent>`, through other hubs prefixed with
- * theirs), the owner of the tabs it opens. `browser`: a browser's name (default: `default`);
- * `profile`: a session's own profile directory instead. `tab`: the caller's own tab (none),
- * `active` (the operator's), or a tab's id.
+ * theirs), the owner of the tabs it opens. `profile`: a session's own profile directory instead of
+ * the machine's browser. `tab`: the caller's own tab (none), `active` (the operator's), or a tab's id.
  */
 export type BrowserCallArgs = {
   caller: string;
-  browser?: string;
   profile?: string;
   op: "run" | "show" | "tabs";
   tab?: string;
@@ -306,10 +294,6 @@ export const HUB_OPS: readonly HubOp[] = [
   "device_pair",
   "device_rename",
   "device_revoke",
-  "browser_list",
-  "browser_create",
-  "browser_rename",
-  "browser_remove",
   "browser_open",
   "browser_call",
   "mcp_servers_list",
@@ -332,9 +316,7 @@ export type HubEvent =
   /** The network access or the devices changed (one paired, connected, was revoked). */
   | { ev: "hub"; status: HubStatus }
   /** The workspace changed: a tab opened, moved, closed, seen; a draft written. */
-  | { ev: "workspace"; workspace: WorkspaceData }
-  /** The machine's browsers changed: one created, renamed, removed, opened or closed. */
-  | { ev: "browsers"; list: BrowserList };
+  | { ev: "workspace"; workspace: WorkspaceData };
 
 /** What a client can draw besides the protocol's typed data: "component-bridge" — ANSI lines of an agent's pi-tui components (terminal clients). */
 export type ClientCapability = "component-bridge";

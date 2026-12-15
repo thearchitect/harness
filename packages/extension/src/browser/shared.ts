@@ -1,7 +1,7 @@
 /**
- * harness - one browser of the machine (the browser host's, host.ts): a profile of its own the
- * operator works in, and the models with them (profile-policy.ts `persistent`). Opened by the
- * operator (/browser, `harness browser run`) or a model's first call; never by itself.
+ * harness - the machine's browser (the browser host's, host.ts): one profile the operator works in,
+ * and the models with them (profile-policy.ts `persistent`). Opened by the operator (/browser,
+ * `harness browser run`, a link) or a model's first call; never by itself.
  *
  * The host keeps the browser's tabs itself (discovery on the browser's session, attached to none),
  * and shows Patchright only the tabs a model works in (attach.ts, `chosen`):
@@ -40,7 +40,6 @@ type Shown = "own" | "popup" | "call";
 export class SharedBrowser {
   readonly dir: string;
   private readonly runtime: Runtime;
-  private readonly changed: () => void;
   private chrome: Chrome | undefined;
   private opening: Promise<Chrome> | undefined;
   private link: PatchrightLink | undefined;
@@ -65,25 +64,27 @@ export class SharedBrowser {
   /** The caller of the call going on: a tab Patchright makes is its. */
   private calling: string | undefined;
 
-  constructor(dir: string, runtime: Runtime, changed: () => void) {
+  constructor(dir: string, runtime: Runtime) {
     this.dir = dir;
     this.runtime = runtime;
-    this.changed = changed;
   }
 
-  get open(): boolean {
-    return this.chrome?.alive === true;
-  }
-
-  /** Opens the browser for the operator, or brings one of its tabs to the front (a new one when it has none). */
-  async front(): Promise<void> {
+  /**
+   * Opens the browser for the operator, or brings one of its tabs to the front (a new one when it has
+   * none); `url`: opened as a new tab in front of the operator's front window (a link followed).
+   */
+  async front(url?: string): Promise<void> {
     const running = this.chrome?.alive === true;
-    const chrome = await this.ensure();
+    const chrome = await this.ensure(url);
     const first = [...this.tabsFound.keys()].find((targetId) => this.ownerOf(targetId) === OPERATOR);
     if (!running) {
-      // opened now: Chrome shows its own window (the tabs it restores, else its start), which comes
-      // after its start: a tab made here would be a window more
-      this.runtime.log("info", "browser_front", { browser: this.dir, opened: true });
+      // opened now: Chrome shows its own window (the tabs it restores and the link, else its start),
+      // which comes after its start: a tab made here would be a window more
+      this.runtime.log("info", "browser_front", { browser: this.dir, opened: true, link: url !== undefined });
+    } else if (url !== undefined) {
+      // a tab of the operator's: in their front window (Chrome's last active), in front
+      const { targetId } = (await chrome.send("Target.createTarget", { url })) as { targetId: string };
+      await chrome.send("Target.activateTarget", { targetId });
     } else if (first === undefined) {
       await chrome.send("Target.createTarget", { url: BLANK, newWindow: true });
     } else {
@@ -431,11 +432,12 @@ export class SharedBrowser {
     return id;
   }
 
-  private ensure(): Promise<Chrome> {
+  /** The browser running; one launched now opens `url` beside the tabs it restores. */
+  private ensure(url?: string): Promise<Chrome> {
     if (this.chrome?.alive === true) {
       return Promise.resolve(this.chrome);
     } else {
-      this.opening ??= this.launch().finally(() => (this.opening = undefined));
+      this.opening ??= this.launch(url).finally(() => (this.opening = undefined));
       return this.opening;
     }
   }
@@ -470,8 +472,8 @@ export class SharedBrowser {
     }
   }
 
-  private async launch(): Promise<Chrome> {
-    const chrome = await launchProfile("persistent", this.dir, { window: this.runtime.display }, this.runtime);
+  private async launch(url?: string): Promise<Chrome> {
+    const chrome = await launchProfile("persistent", this.dir, { window: this.runtime.display, ...(url !== undefined ? { url } : {}) }, this.runtime);
     chrome.onEvent((event) => this.found(event));
     chrome.onExit(() => {
       if (this.chrome === chrome) {
@@ -484,14 +486,12 @@ export class SharedBrowser {
         this.shown.clear();
         this.ids.clear();
         this.discarded.clear();
-        this.changed();
       } else {
         // replaced already
       }
     });
     await chrome.send("Target.setDiscoverTargets", { discover: true });
     this.chrome = chrome;
-    this.changed();
     return chrome;
   }
 }

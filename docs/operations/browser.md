@@ -3,10 +3,9 @@
 harness gives the models a real Chrome (Patchright: the Playwright API without automation marks) in
 two kinds:
 
-- **The machine's browsers**: `default` and the ones you make. You work in them, and the models with
-  you: logins, extensions and the system's keychain work, downloads go where the browser puts them,
-  and Chrome's tabs of the last session come back when one opens. Each has its own profile
-  (`~/.harness/browser/profiles/<id>`, its name in `~/.harness/browser/profiles.json`).
+- **The machine's browser**: one, yours. You work in it, and the models with you: logins,
+  extensions and the system's keychain work, downloads go where the browser puts them, and Chrome's
+  tabs of the last session come back when it opens. Its profile is `~/.harness/browser/profile`.
 - **A session's own profile** (`<session workspace>/browser/<site>`): headless, for one session's
   work; a model shows it to you in a window when it needs you.
 
@@ -14,35 +13,53 @@ A model works in a browser only when you ask it to: the `browser` skill tells it
 say so.
 
 Both are kept by the **browser host**, a child of your hub: it starts at the first use, and stops
-with the hub — the browsers close with it (as Chrome closes: the session saved), their profiles
-stay. A hub held by a harness window lives as long as that window; run the hub as a service for
+with the hub — the browsers close with it (as Chrome closes: the session saved, its tabs back at
+the next open), their profiles stay. A hub held by a harness window lives as long as that window; run the hub as a service for
 browsers that stay ([hub.md](hub.md)). Where no window can be shown (a server), the browsers run
 headless. Its log is in the hub's: `harness logs --source browser`.
 
-## Opening and managing them
+## Opening it
 
-`/browser` in a window lists this machine's browsers in the editor's place:
-
-| Key | What it does |
-|---|---|
-| ↑ ↓ | Another browser; a name typed is applied |
-| typing | Renames the selected browser (`default` keeps its name) |
-| Enter | Opens it, or brings it to the front; on `+ new`, makes a browser of the name typed and opens it |
-| Ctrl+D | Removes the selected browser and its profile: asked, then a second Ctrl+D (`default` stays) |
-| Esc | Close; a name typed and not applied is dropped |
-
-A name is unique, at most 40 characters, without `/` and `@`. The list follows the hub: a change in
-another window shows at once. The command line does the same without a window, through the running
-hub (it never starts one):
+`/browser` in a window opens this machine's browser, or brings it to the front. The command line
+does the same without a window, through the running hub (it never starts one); `--url` opens a link
+in it, a new tab in front of your front window (beside the tabs it restores when it opens now):
 
 ```bash
-harness browser run [name]   # open one (default), or bring it to the front
-harness browser list         # the browsers, open or closed
+harness browser run [--url URL]
 ```
 
-## A new browser
+### Links
 
-A browser made by harness (and `default`, the first time) starts with:
+The machine's browser can be the system's web browser: every link you open elsewhere (a mail, a
+chat, the terminal) opens in it, a new tab in front.
+
+```bash
+harness browser default        # make it the system's web browser
+harness browser default --off  # no more
+```
+
+- macOS: harness places `~/Applications/Harness Browser.app` (a small app of the bundle: it hands
+  each link to `harness browser run --url` and quits; macOS's list of browsers shows it, and its
+  link to the harness it runs is kept current by the hub's start) and asks macOS to make it the
+  default: macOS asks you to confirm. The same choice is in System Settings → Desktop & Dock →
+  Default web browser. With no hub running, a link is told in an alert, not lost silently.
+- Linux: a desktop entry `harness-browser.desktop` (`~/.local/share/applications`), made the default
+  by `xdg-settings`.
+
+A link opens through the running hub: the browser lives as long as the hub (a hub restart closes
+it; its tabs come back at the next open), and Chrome comes with harness's updates.
+
+### An earlier harness
+
+An earlier harness had named browsers, each with its profile: the first start of this one moves
+`default`'s profile to `~/.harness/browser/profile` and keeps the others' in
+`~/.harness/browser/profiles-unused` (never deleted; the hub's log says so at each start while it
+is there). It does not move a profile a Chrome still runs on: close the browser (the older hub) and
+start again.
+
+## A new profile
+
+The profile, made by harness the first time, starts with:
 
 | Setting | Value |
 |---|---|
@@ -78,14 +95,13 @@ The model sees your tabs in a list (their titles and addresses, from the browser
 never navigates or closes your tabs unasked. A tab Memory Saver discarded keeps its place and its
 id: a model's call on it loads it again in the background, the tab in your sight stays. A tab with a
 dialog open (alert, confirm) does not answer until you answer it: the model is told so and asks you.
-Models do not make browsers: they ask you.
 
 ## A session on another machine
 
-A session on another hub (a workstation, a server) can work in this machine's browsers, through your
-window: when the active session runs on another hub, `/browser` has a row **share with `<hub>`**.
-Switched on, that hub's sessions get a server `browser-on-<machine>` — this machine's browsers —
-and their scripts run here, in this machine's browser host. It works while the window is connected
+A session on another hub (a workstation, a server) can work in this machine's browser, through your
+window: when the active session runs on another hub, the panel (Ctrl+\\) has a switch **lend
+browser** to that hub. Switched on, that hub's sessions get a server `browser-on-<machine>` — this
+machine's browser — and their scripts run here, in this machine's browser host. It works while the window is connected
 to both hubs; with the window closed, its calls say the machine is not reachable.
 
 The switch is this client's setting `mcp.offerTo` ([settings.md](settings.md)): the MCP servers of

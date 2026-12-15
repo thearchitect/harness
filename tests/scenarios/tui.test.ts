@@ -3,7 +3,9 @@
 // lies over the right strip; a narrow screen hides the strips and brings them back as overlays.
 
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { readLogs } from "#hub/log-files.ts";
+import { until } from "#testkit/wait.ts";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
@@ -191,30 +193,13 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "/browser: the machine's browsers in the editor's place; + new makes one of the name typed and opens it; a rename on leaving the row; Ctrl+D twice removes it",
-      async run({ clients: { tui } }) {
+      name: "/browser opens the machine's one browser on its profile, browser/profile; the window stays in the editor",
+      async run({ stand, clients: { tui } }) {
         await tui.type("/browser");
         await tui.submit();
-        await tui.waitForText((screen) => screen.includes("browsers of") && screen.includes("default") && screen.includes("+ new"));
-        assert.equal(tui.screen().input, "browsers");
-        await tui.press("\x1b[B"); // + new
-        await tui.type("work");
-        await tui.press("\r");
-        await tui.waitForText((screen) => screen.includes("work: open"));
-        // renamed: typed into the selected row, applied by leaving it
-        for (let left = 4; left > 0; left -= 1) {
-          await tui.press("\x7f");
-        }
-        await tui.type("shop");
-        await tui.press("\x1b[A");
-        await tui.waitForText((screen) => screen.includes("work is shop now"));
-        await tui.press("\x1b[B");
-        await tui.press("\x04");
-        await tui.waitForText((screen) => screen.includes("remove shop"));
-        await tui.press("\x04");
-        await tui.waitForText((screen) => screen.includes("shop: removed"));
-        await tui.press("\x1b");
-        await tui.waitForText(() => tui.screen().input === "editor");
+        await until(() => readLogs(stand.layout.log, { sources: ["browser"] }).some((record) => record.event === "browser_front" && record.browser === stand.layout.browserProfile), "the browser opened on browser/profile");
+        assert.ok(existsSync(join(stand.layout.browserProfile, "Default")), "its profile made there");
+        assert.equal(tui.screen().input, "editor");
       },
     },
     {

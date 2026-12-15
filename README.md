@@ -13,7 +13,7 @@ on their PATH, not on yours (bundled tools: see Install). The bundled MCP server
 `lightpanda` (search and reading), `browser` (a real Chromium through Patchright for logins and
 bot checks; Chromium from cache.nixos.org on Linux, Google Chrome from Google on macOS),
 `playwright` and `chromium-devtools` (your own browser; registered disabled, enable them in
-`/mcp`). The browsers you work in with the models (`/browser`, `harness browser run|list`), and a
+`/mcp`). The browser you work in with the models (`/browser`, `harness browser run`), and a
 session on another machine working in this one's: [docs/operations/browser.md](docs/operations/browser.md).
 `git review` reviews a branch in the working copy — its commits staged, your fixes committed on top
 without leaving the review: [docs/operations/git-review.md](docs/operations/git-review.md).

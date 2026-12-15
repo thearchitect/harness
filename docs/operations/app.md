@@ -105,7 +105,9 @@ The same in the TUI and the app:
 - `Ctrl+\` opens the harness panel on the right: MODE (madness, simple — switches that keep the
   panel open; new sessions start with the last choice), SESSION (its name — a field that takes
   typing as soon as it is selected and names the session as you type, no Enter), MAGIC CONTEXT and
-  HARNESS (update, dependencies, logs, restart hub — actions that close it). `↑`/`↓`, `Space`/`Enter`
+  HARNESS (update, dependencies, logs, restart hub — actions that close it; lend browser — this
+  machine's browser for the active session's hub when that is another machine's, a switch named by
+  that hub; `local`, dim, when the session runs here). `↑`/`↓`, `Space`/`Enter`
   apply, `Esc` or `Ctrl+\` close (a name being typed applies); a click applies a row. A row that
   cannot change now is never hidden: it is dim and its keys and clicks do nothing.
 - MAGIC CONTEXT sets magic-context in `~/.config/cortexkit/magic-context.jsonc` on the session's

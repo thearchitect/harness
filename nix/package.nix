@@ -523,6 +523,22 @@ let
     meta.mainProgram = "harness-browser-spawn";
   };
 
+  # macOS: the system's web browser that is harness's browser (browser-app/): each link goes to
+  # `harness browser run --url`; its copy in ~/Applications names the harness it runs
+  # (packages/hub/src/browser-app.ts).
+  browserApp = stdenv.mkDerivation {
+    name = "harness-browser-app"; # its sources alone decide it, not the commit
+    src = ./browser-app;
+    buildPhase = ''
+      $CC -O2 -Wall -Wextra -Werror -fobjc-arc -framework AppKit -o harness-browser main.m
+    '';
+    installPhase = ''
+      app="$out/Applications/Harness Browser.app"
+      install -Dm755 harness-browser "$app/Contents/MacOS/harness-browser"
+      install -Dm644 Info.plist "$app/Contents/Info.plist"
+    '';
+  };
+
   # Read by deps.ts: absolute paths and versions of everything it registers or reports.
   manifest = writeText "harness-manifest.json" (
     builtins.toJSON {
@@ -576,7 +592,10 @@ let
         browser = lib.getExe browser;
         cage = "${cage}/bin/cage"; # cage sets no meta.mainProgram
       }
-      // lib.optionalAttrs stdenv.hostPlatform.isDarwin { browserSpawn = lib.getExe browserSpawn; }
+      // lib.optionalAttrs stdenv.hostPlatform.isDarwin {
+        browserSpawn = lib.getExe browserSpawn;
+        browserApp = "${browserApp}/Applications/Harness Browser.app";
+      }
       # Linux: the fonts a browser falls back to where the system has no fontconfig (a server, a
       # build's sandbox): Chrome aborts drawing its own pages without one
       // lib.optionalAttrs stdenv.hostPlatform.isLinux { browserFonts = "${documentsFonts}"; };
@@ -614,6 +633,9 @@ let
       exec ${lib.getExe nodejs} ${entry "complete"} "$@"
     fi
     export HARNESS_MANIFEST=${manifest}
+    # the command itself as it was run (a profile's link stays across updates): what the system
+    # runs for a link (packages/hub/src/browser-app.ts)
+    export HARNESS_EXECUTABLE="$0"
     export HARNESS_APP_WEB="''${HARNESS_APP_WEB:-${appBuild.web}}"
     export PI_SKIP_VERSION_CHECK=1
     export PI_TELEMETRY="''${PI_TELEMETRY-0}"

@@ -9,7 +9,7 @@
 //                                                image): each connection to its hub by its credential
 //   harness connect <address>                    another machine's hub (ssh://, a pairing link)
 //   harness remote list|remove                   other machines' hubs this client connects to
-//   harness browser run [name] | list            this machine's browsers
+//   harness browser run [--url URL]              this machine's browser
 //   (every command: commands.ts, `harness --help`; the shell's completions: complete.ts)
 //
 // The TUI connects to the user's running hub (~/.harness/run/hub.sock), or runs the hub
@@ -32,7 +32,7 @@ import { readHubConfig } from "#hub/config.ts";
 import { AGENT_DIR_ENV, layoutOf } from "#protocol/layout.ts";
 import { errorFields } from "#protocol/log.ts";
 import { harnessHome, ensureHome } from "#hub/home.ts";
-import { HomeTooNew, migrateHome } from "#store/home.ts";
+import { HomeBusy, HomeTooNew, migrateHome } from "#store/home.ts";
 import { doctorCommand } from "./doctor.ts";
 import { LocalHub, quitQuestion, versionProblem } from "#hub/local.ts";
 import { Hub } from "#hub/hub.ts";
@@ -190,7 +190,7 @@ async function openHome(home: string): Promise<void> {
   try {
     migrateHome(home, toldOnStderr);
   } catch (error) {
-    if (error instanceof HomeTooNew) {
+    if (error instanceof HomeTooNew || error instanceof HomeBusy) {
       refuse(`harness: ${error.message}`);
     } else {
       throw error;
