@@ -13,7 +13,7 @@
 // the system's own setting.
 
 import { execFile } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { writeAtomic } from "#store/atomic.ts";
@@ -163,17 +163,23 @@ export async function placeBrowserApp(place: BrowserAppPlace): Promise<string> {
     if (place.source === undefined) {
       throw new Error("the bundle has no Harness Browser.app");
     } else {
-      // made beside it and swapped in: LaunchServices never sees half an app
+      // made beside it and swapped in: LaunchServices never sees half an app; what an earlier
+      // attempt left there goes first, and this attempt's goes when it fails
       const next = join(dirname(path), ".Harness Browser.app.next");
-      rmSync(next, { recursive: true, force: true });
-      cpSync(place.source, next, { recursive: true });
-      makeWritable(next);
-      const resources = join(next, "Contents", "Resources");
-      mkdirSync(resources, { recursive: true }); // the store's app has none
-      symlinkSync(place.executable, join(resources, "harness"));
-      writeAtomic(join(resources, "source"), place.source, 0o644);
-      rmSync(path, { recursive: true, force: true });
-      renameSync(next, path);
+      removeCopy(next);
+      try {
+        cpSync(place.source, next, { recursive: true });
+        makeWritable(next);
+        const resources = join(next, "Contents", "Resources");
+        mkdirSync(resources, { recursive: true });
+        symlinkSync(place.executable, join(resources, "harness"));
+        writeAtomic(join(resources, "source"), place.source, 0o644);
+        removeCopy(path);
+        renameSync(next, path);
+      } catch (error) {
+        removeCopy(next);
+        throw error;
+      }
       const registered = await place.run(LSREGISTER, ["-f", path]);
       if (registered.code !== 0) {
         throw new Error(`lsregister: ${registered.stderr.trim()}`);
@@ -187,10 +193,31 @@ export async function placeBrowserApp(place: BrowserAppPlace): Promise<string> {
   }
 }
 
-/** The store's files are read-only: the copy is the operator's, writable (refreshed, removed). */
-function makeWritable(dir: string): void {
-  for (const [child, mode] of [["", 0o755], ["Contents", 0o755], ["Contents/MacOS", 0o755], ["Contents/Info.plist", 0o644]] as const) {
-    chmodSync(join(dir, child), mode);
+/**
+ * The store's files are read-only: the copy is the operator's, writable whole (refreshed, removed),
+ * whatever the bundle's app holds. Links are left as they are (their mode is their target's).
+ */
+function makeWritable(path: string): void {
+  const stat = lstatSync(path);
+  if (stat.isSymbolicLink()) {
+    // a link: nothing of its own to make writable
+  } else if (stat.isDirectory()) {
+    chmodSync(path, stat.mode | 0o700);
+    for (const child of readdirSync(path)) {
+      makeWritable(join(path, child));
+    }
+  } else {
+    chmodSync(path, stat.mode | 0o600);
+  }
+}
+
+/** Removes a copy of the app, read-only parts and all; nothing there is nothing to remove. */
+function removeCopy(path: string): void {
+  if (existsSync(path)) {
+    makeWritable(path);
+    rmSync(path, { recursive: true, force: true });
+  } else {
+    // nothing there
   }
 }
 

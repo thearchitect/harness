@@ -5,22 +5,34 @@
  */
 
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { browserAppPath, browserIcon, desktopEntry, ensureBrowserApp, makeDefaultBrowser, type BrowserAppPlace } from "./browser-app.ts";
 
-/** A bundle's app as the store has it: read-only. */
+/** A bundle's app as the store has it: its program, its plist, its icon in Resources; all read-only. */
 function storeApp(root: string, name: string): string {
   const app = join(root, name, "Harness Browser.app");
   mkdirSync(join(app, "Contents", "MacOS"), { recursive: true });
+  mkdirSync(join(app, "Contents", "Resources"), { recursive: true });
   writeFileSync(join(app, "Contents", "Info.plist"), "<plist/>");
   writeFileSync(join(app, "Contents", "MacOS", "harness-browser"), "#!/bin/sh\n");
-  for (const [path, mode] of [[join(app, "Contents", "MacOS", "harness-browser"), 0o555], [join(app, "Contents", "Info.plist"), 0o444], [join(app, "Contents", "MacOS"), 0o555], [join(app, "Contents"), 0o555], [app, 0o555]] as const) {
-    chmodSync(path, mode);
-  }
+  writeFileSync(join(app, "Contents", "Resources", "app.icns"), "icns");
+  readOnly(app);
   return app;
+}
+
+/** Read-only through and through, as the store leaves its files. */
+function readOnly(path: string): void {
+  if (statSync(path).isDirectory()) {
+    for (const child of readdirSync(path)) {
+      readOnly(join(path, child));
+    }
+    chmodSync(path, 0o555);
+  } else {
+    chmodSync(path, 0o444);
+  }
 }
 
 function macPlace(root: string, source: string, executable: string | undefined): BrowserAppPlace & { ran: string[][] } {
@@ -47,6 +59,7 @@ test("macOS: the bundle's app copied to ~/Applications, naming the harness it ru
   assert.deepEqual(asked, { ok: true, text: "Harness Browser is the default web browser" });
   assert.equal(readlinkSync(join(path, "Contents", "Resources", "harness")), "/profile/bin/harness");
   assert.equal(readFileSync(join(path, "Contents", "Resources", "source"), "utf8"), place.source);
+  assert.equal(readFileSync(join(path, "Contents", "Resources", "app.icns"), "utf8"), "icns", "the bundle's resources with harness's own beside them");
   assert.deepEqual(place.ran, [
     ["lsregister", "-f", path],
     ["harness-browser", "--set-default"],
@@ -73,6 +86,29 @@ test("macOS: the hub's start places it, registered, not the default; keeps it cu
   // a checkout's hub (no launcher): what is placed stays
   assert.equal(await ensureBrowserApp(macPlace(root, storeApp(root, "three"), undefined)), "none");
   assert.equal(readFileSync(join(path, "Contents", "Resources", "source"), "utf8"), updated.source);
+});
+
+test("macOS: what a failed attempt left beside it, read-only as the store's, is removed by the next; an attempt that fails leaves nothing", async () => {
+  const root = mkdtempSync(join(tmpdir(), "browser-app-"));
+  const applications = join(root, "home", "Applications");
+  const next = join(applications, ".Harness Browser.app.next");
+  // what an earlier harness left: the store's Resources copied read-only, its link refused there
+  mkdirSync(join(next, "Contents", "Resources"), { recursive: true });
+  writeFileSync(join(next, "Contents", "Resources", "app.icns"), "icns");
+  readOnly(join(next, "Contents", "Resources"));
+  const place = macPlace(root, storeApp(root, "one"), "/profile/bin/harness");
+  assert.equal(await ensureBrowserApp(place), "placed");
+  assert.ok(!existsSync(next), "nothing left beside it");
+
+  // an attempt that fails half way (a bundle's app holding a file where harness puts its link): the placed one stays, nothing beside it
+  const broken = join(root, "broken", "Harness Browser.app");
+  mkdirSync(join(broken, "Contents", "Resources"), { recursive: true });
+  writeFileSync(join(broken, "Contents", "Resources", "app.icns"), "icns");
+  writeFileSync(join(broken, "Contents", "Resources", "harness"), "not a link");
+  readOnly(broken);
+  await assert.rejects(ensureBrowserApp(macPlace(root, broken, "/profile/bin/harness")), /EEXIST/);
+  assert.ok(!existsSync(next), "its copy removed");
+  assert.equal(readFileSync(join(applications, "Harness Browser.app", "Contents", "Resources", "source"), "utf8"), place.source, "the placed one as it was");
 });
 
 /** What a launcher runs for an entry's Exec line (the Desktop Entry spec: %u is the link, or left out). */
