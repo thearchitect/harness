@@ -30,6 +30,7 @@ import { watchStalls } from "#protocol/stall-watch.ts";
 import { NewSession } from "./new-session.ts";
 import { taskHeading, type TaskHeading } from "./task-view.ts";
 import { isBackground, taskEnded, taskLabel, type CommandTask, type SubagentTask, type Task } from "#protocol/tasks.ts";
+import { terminalText } from "#protocol/terminal-text.ts";
 import { findMatches, matcherOf, startingMatch, type Matcher, type Matches } from "./search.ts";
 import type { ScrollAnchor } from "./view-state.ts";
 import { DEFAULT_VIEW, type TabView, type ViewStateStore, type WindowState } from "./view-state.ts";
@@ -518,6 +519,12 @@ function sameTab(record: TabKey, tab: TabKey): boolean {
 }
 
 /** A task's output is kept by its session and number: tasks of other sessions have the same numbers. */
+/** What is kept of a cut output: from its first whole line (a cut line could start inside an escape sequence). */
+function keptLines(text: string): string {
+  const newline = text.indexOf("\n");
+  return newline !== -1 ? text.slice(newline + 1) : text;
+}
+
 /**
  * The agent a task of the session's strip is its own task of, and its id there: the session's
  * (`t3`), or its subagent's (`t7/t1`: the subagent's t1, through its agent); undefined when gone.
@@ -626,9 +633,10 @@ export class Workbench {
   private notice: { level: "info" | "warning" | "error"; message: string; at: number } | undefined;
   /**
    * The output of the tasks shown, by `node/sessionId/taskId` (a task's number is its session's
-   * own): the text kept (its last TASK_OUTPUT_KEPT characters) and where the next read starts.
+   * own): the text kept (its whole lines within the last TASK_OUTPUT_KEPT characters), as a
+   * terminal's lines would show it (`shown`, terminal-text.ts), and where the next read starts.
    */
-  private readonly taskOutputs = new Map<string, { text: string; next: number }>();
+  private readonly taskOutputs = new Map<string, { text: string; shown: string; next: number }>();
   private taskTimer: unknown;
   /** The task whose output is read: its key and the agent it is read from. */
   private taskShown: string | undefined;
@@ -1488,7 +1496,7 @@ export class Workbench {
         const transcript = child !== undefined ? this.client.full.get(agentKey(tab.hub, child.id)) : undefined;
         return { kind: "subagent", id: selected, subagent: task, agent: transcript };
       } else {
-        return { kind: "task", taskId: selected, task, heading: task !== undefined ? taskHeading(task, this.clock.now()) : undefined, output: this.taskOutputs.get(taskKey(tab, selected))?.text ?? "" };
+        return { kind: "task", taskId: selected, task, heading: task !== undefined ? taskHeading(task, this.clock.now()) : undefined, output: this.taskOutputs.get(taskKey(tab, selected))?.shown ?? "" };
       }
     }
   }
@@ -1578,18 +1586,20 @@ export class Workbench {
     } else {
       try {
         // only what came since the last read: the cost of a long task's output does not grow
-        const known = this.taskOutputs.get(target.key) ?? { text: "", next: 0 };
+        const known = this.taskOutputs.get(target.key) ?? { text: "", shown: "", next: 0 };
         const output = await this.client.connection(target.hub).call<{ text: string; offset: number; next: number }>(target.agentId, { type: "harness_task_output", taskId: target.taskId, offset: known.next, limit: TASK_OUTPUT_KEPT });
         if (output.text !== "" || output.offset !== known.next) {
           // an offset past ours: what lay between is no longer kept, the text starts again there
           const text = (output.offset === known.next ? known.text : "") + output.text;
-          this.taskOutputs.set(target.key, { text: text.length > TASK_OUTPUT_KEPT ? text.slice(text.length - TASK_OUTPUT_KEPT) : text, next: output.next });
+          const kept = text.length > TASK_OUTPUT_KEPT ? keptLines(text.slice(text.length - TASK_OUTPUT_KEPT)) : text;
+          this.taskOutputs.set(target.key, { text: kept, shown: terminalText(kept), next: output.next });
           this.client.changed();
         } else {
           // nothing new
         }
       } catch (error) {
-        this.taskOutputs.set(target.key, { text: error instanceof Error ? error.message : String(error), next: 0 });
+        const text = error instanceof Error ? error.message : String(error);
+        this.taskOutputs.set(target.key, { text, shown: text, next: 0 });
       }
       if (this.taskShown === shown) {
         this.taskTimer = this.clock.setTimeout(() => void this.pollTask(target), TASK_OUTPUT_MS);

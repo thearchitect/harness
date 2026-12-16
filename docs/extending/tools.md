@@ -78,7 +78,12 @@ its own, `<session workspace>/bash/<time>-<call>/`: `stdout.log`, `stderr.log` a
 (both streams in the order they came). The answer (`tools/command-result.ts`, the same for a
 command task's end) gives the status and time, each stream's size and the directory, plus the
 output itself when the combined output is at most 100 lines and 12 KB; a larger one comes only as
-the logs, never in part, and lines are never cut. Scripts get `exit_code`, `logs`, `sizes` and
+the logs, never in part, and lines are never cut. The output read — the answer, the row, a task's
+view, `task_output` — is what a terminal's lines would show (`packages/protocol/src/terminal-text.ts`:
+a carriage return writes the line over, erase in line erases, tabs become spaces, other escape
+sequences and control characters show nothing): drawn raw, a progress line's carriage return
+would take the cursor out of its place on the screen. The logs keep the output as it was written,
+and scripts' `stdout`/`stderr` too. Scripts get `exit_code`, `logs`, `sizes` and
 `stdout`/`stderr` whole up to 1 MB each. The operator's row draws the result's details
 (`DETAIL_TYPES.bash`): the output when it fits, else its latest lines and where the whole waits. These deviate from pi's bash, whose answer is the last
 2000 lines or 50 KB of one merged stream.

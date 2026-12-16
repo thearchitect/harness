@@ -16,6 +16,7 @@ import {
 import { readFileSync } from "node:fs";
 import { Type } from "typebox";
 import { DETAIL_TYPES, entryValue, writeEntry } from "#protocol/documents/entries.ts";
+import { terminalText } from "#protocol/terminal-text.ts";
 import { scratchWorkspaceRoot } from "../core/authorize.ts";
 import { interruptedError, type Interrupts } from "../core/interrupts.ts";
 import { commandResultText, commandSeconds, STRUCTURED_STREAM_MAX_BYTES } from "./command-result.ts";
@@ -87,13 +88,16 @@ function streamValue(path: string, bytes: number): string | undefined {
   }
 }
 
-/** The latest output to the operator's row while the command runs, at most every LIVE_THROTTLE_MS. */
+/**
+ * The latest output to the operator's row while the command runs, at most every LIVE_THROTTLE_MS,
+ * as a terminal's lines would show it (terminal-text.ts): its escapes never reach the row.
+ */
 function liveView(onUpdate: AgentToolUpdateCallback | undefined): { add(text: string): void; latest(lines: number): string; stop(): void } {
   let live = "";
   let timer: NodeJS.Timeout | undefined;
   const flush = (): void => {
     timer = undefined;
-    onUpdate?.({ content: [{ type: "text", text: live }], details: undefined });
+    onUpdate?.({ content: [{ type: "text", text: terminalText(live) }], details: undefined });
   };
   return {
     add(text) {
@@ -106,7 +110,7 @@ function liveView(onUpdate: AgentToolUpdateCallback | undefined): { add(text: st
     },
     latest(lines) {
       const whole = live.length < LIVE_BYTES ? live : live.slice(live.indexOf("\n") + 1); // its first line may be cut
-      return whole.replace(/\n$/, "").split("\n").slice(-lines).join("\n");
+      return terminalText(whole).replace(/\n$/, "").split("\n").slice(-lines).join("\n");
     },
     stop() {
       clearTimeout(timer);

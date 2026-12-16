@@ -1,7 +1,8 @@
 // What the model is told of a command that ran, the same for a bash call and a command task's end:
 // its status and time, each stream's size, its logs, and its whole output when that is small. A
 // larger output never enters the answer, not even in part: it waits whole in the logs, which the
-// model asks what it needs (prompt.yaml `output_capture`). Lines are never cut.
+// model asks what it needs (prompt.yaml `output_capture`). Lines are never cut. The output comes as
+// a terminal's lines would show it (run.ts `fitting`, terminal-text.ts); the logs keep it as written.
 
 import { taskSize } from "#protocol/tasks.ts";
 import type { CommandLogs, OutputSizes, StreamSize } from "./run.ts";

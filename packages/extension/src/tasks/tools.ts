@@ -331,7 +331,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     name: "task_output",
     label: "Task output",
     description:
-      "Read a command task's output, running or ended: `stream` combined (default), stdout or stderr; from a byte offset (`next` continues; a page of whole lines), the last lines (50 when nothing else is asked), or the lines matching a pattern. A subagent's result is its report (task_status).",
+      "Read a command task's output, running or ended: `stream` combined (default), stdout or stderr; from a byte offset (`next` continues; a page of whole lines), the last lines (50 when nothing else is asked), or the lines matching a pattern. Its lines come as a terminal shows them (a progress line as it ended, no escape sequences); the logs keep them as written. A subagent's result is its report (task_status).",
     promptSnippet: "Read a command task's output",
     parameters: Type.Object({
       id: Type.String(),

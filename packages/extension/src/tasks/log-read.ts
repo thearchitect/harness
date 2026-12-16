@@ -1,11 +1,13 @@
 // task_output's reading of a command's log on disk, running or ended: a page from a byte offset,
 // the last lines, or the lines matching a pattern. A page holds whole lines, at most the size of
 // an answer's output (tools/command-result.ts) unless one line alone is longer: lines are never
-// cut. Logs of any size are read in blocks, never whole.
+// cut. Logs of any size are read in blocks, never whole. What is read comes as a terminal's lines
+// would show it (terminal-text.ts), and a pattern matches those lines; offsets are the log's bytes.
 
 import { createReadStream } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { createInterface } from "node:readline";
+import { terminalText } from "#protocol/terminal-text.ts";
 import { RESULT_MAX_BYTES } from "../tools/command-result.ts";
 
 export type LogQuery = { offset?: number; tailLines?: number; grep?: RegExp };
@@ -20,11 +22,11 @@ export async function readLog(path: string, query: LogQuery): Promise<LogPage> {
   const size = (await stat(path)).size;
   if (query.offset !== undefined) {
     const read = await page(path, Math.max(0, Math.min(query.offset, size)), size);
-    return { text: filterLines(read.text, query.grep), next: read.next };
+    return { text: filterLines(terminalText(read.text), query.grep), next: read.next };
   } else if (query.grep !== undefined) {
     return { text: (await matchingLines(path, size, query.grep, query.tailLines)).join("\n"), next: size };
   } else {
-    return { text: await lastLines(path, size, query.tailLines), next: size };
+    return { text: terminalText(await lastLines(path, size, query.tailLines)), next: size };
   }
 }
 
@@ -110,7 +112,8 @@ async function matchingLines(path: string, size: number, grep: RegExp, count: nu
     return matches;
   }
 
-  function collect(line: string): void {
+  function collect(raw: string): void {
+    const line = terminalText(raw);
     if (grep.test(line)) {
       matches.push(line);
       if (count !== undefined && matches.length > count) {

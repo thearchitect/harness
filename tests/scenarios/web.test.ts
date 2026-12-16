@@ -458,6 +458,21 @@ export const scenario = defineScenario({
       },
     },
     {
+      name: "a command's view shows its output as a terminal's lines would: a progress line written over, no escapes",
+      async run({ stand, clients: { web } }) {
+        const command = "printf 'fetch 10%%\\rfetch 100%%\\n\\033[33mWARN\\033[0m colored\\n'";
+        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command, timeout_s: 30 } } }] }, { text: "started" }]);
+        await web.type("start the printf");
+        await web.submit();
+        await web.waitForScreen((screen) => !screen.working && screen.items.some((item) => item.kind === "task" && item.label.startsWith("printf") && item.glyph === "✓"));
+        await web.page.getByRole("list", { name: "session items" }).getByRole("button", { name: /printf/ }).click();
+        // the output whole, as one text: the progress as it ended, no escape (the command's own line names them all)
+        await web.page.getByText("fetch 100% WARN colored", { exact: true }).waitFor();
+        await web.page.keyboard.press("Escape");
+        await web.waitForScreen((screen) => screen.editor === "editor");
+      },
+    },
+    {
       name: "the strip's rows are a grid: the glyphs in one column, a label cut before its row's end, the codes clear of the scrollbar's lane",
       async run({ stand, clients: { web } }) {
         const long = `echo ${"a-rather-long-argument ".repeat(6).trim()}`;
@@ -468,8 +483,8 @@ export const scenario = defineScenario({
         ]);
         await web.type("start two tasks");
         await web.submit();
-        // the two and the earlier step's task, all ended
-        await web.waitForScreen((screen) => screen.items.filter((item) => item.kind === "task" && item.glyph !== "●").length === 3);
+        // the two and the earlier steps' two tasks, all ended
+        await web.waitForScreen((screen) => screen.items.filter((item) => item.kind === "task" && item.glyph !== "●").length === 4);
         const rows = await web.page.getByRole("list", { name: "session items" }).evaluate((list) => {
           // the tasks scroll under a fixed `session`: one column for both, clear of the tasks' lane
           const scroller = list.querySelector("[data-scrollable]") as HTMLElement;

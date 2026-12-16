@@ -8,6 +8,7 @@ import { getShellConfig, SHELL_COMMAND_ENV_VAR, type ExtensionContext } from "@e
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
 import { createWriteStream, mkdirSync, type WriteStream } from "node:fs";
 import { delimiter, join } from "node:path";
+import { terminalText } from "#protocol/terminal-text.ts";
 import { outputFits, RESULT_MAX_BYTES } from "./command-result.ts";
 import { sessionSecrets } from "./secrets.ts";
 import type { ShellLaunch } from "./shell.ts";
@@ -104,9 +105,12 @@ export class CommandOutput {
     return { stdout: this.counters.stdout.size(), stderr: this.counters.stderr.size(), combined: this.counters.combined.size() };
   }
 
-  /** The whole combined output when it fits the answer, else undefined. */
+  /**
+   * The whole combined output when it fits the answer, else undefined; as a terminal's lines would
+   * show it (terminal-text.ts): what the model and the operator's row read, never escapes.
+   */
   fitting(): string | undefined {
-    return outputFits(this.sizes()) ? Buffer.concat(this.start).toString("utf8") : undefined;
+    return outputFits(this.sizes()) ? terminalText(Buffer.concat(this.start).toString("utf8")) : undefined;
   }
 
   /** Resolves once every log is closed: whole on disk, or failed. */

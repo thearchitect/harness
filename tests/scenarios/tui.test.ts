@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { readLogs } from "#hub/log-files.ts";
-import { until } from "#testkit/wait.ts";
+import { until, untilValue } from "#testkit/wait.ts";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
@@ -545,6 +545,51 @@ export const scenario = defineScenario({
         // back in the first: its own again
         await tui.workbench.activate(first);
         await tui.waitForText(() => output().includes("alpha-output") && !output().includes("beta-output"));
+        await tui.press("\x1b[5;3~");
+        await tui.waitForText(() => tui.screen().selected === "session");
+      },
+    },
+    {
+      name: "a process's output as a terminal's lines show it: a progress line written over, a status line erased, colors and titles gone; the strip stays in its place; the model reads the same lines",
+      async run({ stand, clients: { tui } }) {
+        // what nix, curl and colored tools write for a terminal
+        const command = "printf 'fetch 10%%\\rfetch 100%%\\n\\rshutting down\\033[Kerror: interrupted by the user\\n\\033[33mWARN\\033[0m colored\\n\\033]0;a title\\007a\\ttab\\n'";
+        const lines = ["fetch 100%", "shutting downerror: interrupted by the user", "WARN colored", "a       tab"];
+        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command, timeout_s: 30 } } }], on: "operator" }, { text: "started", on: "operator" }]);
+        await tui.type("start it");
+        await tui.submit();
+        await tui.waitForText(() => tui.screen().agent?.running === false && tui.screen().items.some((item) => item.kind === "task" && item.detail === "0"));
+        await tui.press("\x1b[6;3~"); // Alt+PgDn: the task
+        const output = (): string => {
+          const main = tui.screen().zones.main;
+          return main.kind === "task" ? main.output : "";
+        };
+        await tui.waitForText(() => output().includes("WARN colored"));
+        assert.equal(output(), `${lines.join("\n")}\n`);
+
+        // drawn on the screen: each line a row of the main area of its own (the command's heading names them too), the strip's own column untouched
+        const text = tui.text();
+        const main = text.split("\n").map((row) => (row.split("│")[1] ?? "").trim());
+        assert.ok(
+          lines.every((line) => main.includes(line)),
+          `each line a row of the main area:\n${text}`,
+        );
+        // (the task's own row names the command: `printf 'fetch…`)
+        assert.ok(!text.split("\n").some((row) => /shutting|interrupted|WARN|tab$/.test((row.split("│")[0] ?? "").trim())), `nothing over the strip:\n${text}`);
+
+        // the model's end event: the same lines, no escape, no carriage return (the call's own command names them as printf's)
+        const told = await untilValue(
+          () =>
+            (stand.requests() as { context: { messages: { content: unknown }[] } }[])
+              .flatMap((request) => request.context.messages)
+              .map((message) =>
+                typeof message.content === "string" ? message.content : Array.isArray(message.content) ? message.content.map((part: { text?: string }) => part.text ?? "").join("\n") : "",
+              )
+              .find((content) => content.includes("WARN colored") && content.includes("source: task")),
+          "the end event reaches the model",
+        );
+        assert.ok(lines.every((line) => told.includes(line)), `the model reads the lines:\n${told}`);
+        assert.ok(!/[\u001B\r]/.test(told), `no escape, no carriage return:\n${JSON.stringify(told)}`);
         await tui.press("\x1b[5;3~");
         await tui.waitForText(() => tui.screen().selected === "session");
       },
