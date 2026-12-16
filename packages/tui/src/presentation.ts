@@ -137,6 +137,9 @@ export async function loadRenderers(cwd: string, extensionPaths: readonly string
       },
     },
     subagent: undefined,
+    steer: async () => {
+      throw new Error("presentation only");
+    },
   });
   await renderers.load(inert.factory, "harness");
   await renderers.load(createCodemodeExtension(), "codemode");

@@ -19,7 +19,8 @@ import type { StandHome } from "../stand/stand.ts";
 import { screenCells, screenText, type Cell } from "./terminal.ts";
 import { WebDriver, type WebDriverOptions } from "./web.ts";
 import { IDLE_MARKS_ENV } from "#tui/idle.ts";
-import { until, UNTIL_GUARD_MS } from "../wait.ts";
+import { until } from "../wait.ts";
+import { watched, watchdog } from "../watchdog.ts";
 
 const run = promisify(execFile);
 
@@ -105,9 +106,17 @@ export class ProductTui {
       // a mark counts once the terminal shows what came before it
       this.pending = this.pending.then(() => new Promise<void>((resolve) => this.term.write(data, resolve))).then(() => this.readMarks(data));
     });
+    // its part in the watchdog while it runs: its screen for the report; its progress is its stand's logs
+    // (a frame is none: a clock redraws a window that waits for nothing)
+    const letGo = watchdog.watch({
+      name: "the product's window",
+      progress: () => 0,
+      describe: () => `it last waited on: ${this.busy || "nothing"}\n${this.text()}`,
+    });
     this.exited = new Promise((resolve) =>
       this.pty.onExit(({ exitCode }) => {
         this.ended = true;
+        letGo();
         resolve(exitCode);
       }),
     );
@@ -116,7 +125,7 @@ export class ProductTui {
   /** `harness` in the pseudo-terminal, once its window shows (its strip's hub block). */
   static async start(options: ProductOptions): Promise<ProductTui> {
     const tui = new ProductTui(options);
-    await tui.waitForText((text) => text.includes("+ add"), 30_000);
+    await tui.waitForText((text) => text.includes("+ add"));
     return tui;
   }
 
@@ -212,35 +221,23 @@ export class ProductTui {
     return screenCells(this.term);
   }
 
-  /** Resolves when the screen's text matches; `guardMs` only guards against hanging. */
-  async waitForText(predicate: (text: string) => boolean, guardMs = UNTIL_GUARD_MS): Promise<string> {
+  /** Resolves when the screen's text matches. */
+  async waitForText(predicate: (text: string) => boolean): Promise<string> {
     let text = "";
-    await until(
-      async () => {
-        await this.pending;
-        text = this.text();
-        return predicate(text);
-      },
-      "the product's screen to match",
-      guardMs,
-    ).catch((error: unknown) => {
-      throw new Error(`the product's screen never matched; it is:\n${this.text()}`, { cause: error });
-    });
+    await until(async () => {
+      await this.pending;
+      text = this.text();
+      return predicate(text);
+    }, "the product's screen to match");
     return text;
   }
 
-  /** Resolves when the screen's cells (text and style) match; `guardMs` only guards against hanging. */
-  async waitForCells(predicate: (cells: Cell[][]) => boolean, guardMs = UNTIL_GUARD_MS): Promise<void> {
-    await until(
-      async () => {
-        await this.pending;
-        return predicate(this.cells());
-      },
-      "the product's cells to match",
-      guardMs,
-    ).catch((error: unknown) => {
-      throw new Error(`the product's screen never matched; it is:\n${this.text()}`, { cause: error });
-    });
+  /** Resolves when the screen's cells (text and style) match. */
+  async waitForCells(predicate: (cells: Cell[][]) => boolean): Promise<void> {
+    await until(async () => {
+      await this.pending;
+      return predicate(this.cells());
+    }, "the product's cells to match");
   }
 
   /** Runs `harness <args>` of the same bundle on the same home (the hub's admin commands). */
@@ -295,7 +292,7 @@ export class ProductTui {
       return await this.exited;
     } else {
       this.input("\r"); // Enter confirms
-      return await this.exited;
+      return await watched(this.exited, "the window's process to end after its quit");
     }
   }
 
@@ -309,7 +306,7 @@ export class ProductTui {
     } else {
       // quit already
     }
-    await this.exited;
+    await watched(this.exited, "the window's process to end after SIGTERM");
   }
 }
 

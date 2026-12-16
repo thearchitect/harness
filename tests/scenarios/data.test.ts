@@ -45,7 +45,7 @@ test("the hub's workspace cut in the middle: its last good copy back, the broken
   const tui = await start(stand);
   assert.equal(stand.hub.status().problems?.[0]?.restored, "backup", JSON.stringify(stand.hub.status().problems));
   // the window's notification (other notices may follow it on the screen: its log has it)
-  await tui.waitForText(() => readLogs(stand.layout.log, { sources: ["tui"] }).some((record) => record.event === "status" && String(record.message).startsWith("hub local: workspace.json: its last good copy restored")), 30_000);
+  await tui.told(/^hub local: workspace\.json: its last good copy restored/);
   assert.ok(tui.client.workspaces.get(tui.client.home ?? "")?.tabs.some((candidate) => candidate.draft?.text === "kept draft"), "the tab and its draft back");
   assert.ok(readdirSync(stand.layout.hub).some((name) => name.startsWith("workspace.json.corrupt-")), "the broken file kept");
   assert.equal(stand.hub.status().problems?.[0]?.problem, "unparsable", "in the hub's status for every client");
@@ -55,7 +55,7 @@ test("a window's settings of a shape no format has: its initial settings, and to
   const stand = await createStand();
   stands.push(stand);
   const tui = await start(stand, memoryClientStore({ settings: ["not", "settings"] }));
-  await tui.waitForText((text) => text.includes("client-settings") && text.includes("started anew"), 30_000);
+  await tui.told(/^the client's settings: started anew — a client-settings document/);
   assert.equal(tui.client.ui.get("ui.theme"), undefined);
 });
 

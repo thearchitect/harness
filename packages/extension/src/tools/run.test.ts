@@ -9,16 +9,25 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { gone, until } from "#testkit/wait.ts";
-import { CommandOutput, runToEnd, type RunOptions } from "./run.ts";
+import { CommandOutput, runToEnd, type Handed, type RunEnd, type RunOptions } from "./run.ts";
 import { shellLaunch } from "./shell.ts";
+
+/** A run with no handover ends: handed over, the test is wrong. */
+function ended(end: RunEnd | Handed): RunEnd {
+  if (end.how === "handed") {
+    throw new Error("handed over, with no handover asked");
+  } else {
+    return end;
+  }
+}
 
 const dir = mkdtempSync(join(tmpdir(), "run-test-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 let n = 0;
-function run(command: string, options: Partial<RunOptions> = {}): { output: CommandOutput; end: ReturnType<typeof runToEnd> } {
+function run(command: string, options: Partial<RunOptions> = {}): { output: CommandOutput; end: Promise<RunEnd> } {
   const output = new CommandOutput(join(dir, `run-${++n}`));
-  return { output, end: runToEnd({ command, cwd: dir, shell: shellLaunch(dir, dir), env: process.env, output, ...options }) };
+  return { output, end: runToEnd({ command, cwd: dir, shell: shellLaunch(dir, dir), env: process.env, output, ...options }).then(ended) };
 }
 
 test("each stream goes to its own log, and both to the combined one in the order they came", async () => {

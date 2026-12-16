@@ -153,11 +153,12 @@
   },
   {
     "name": "bash",
-    "description": "Run a command in the session's shell and wait for its end. Its output goes into a directory of its own: `stdout.log`, `stderr.log`, `combined.log`. The answer gives the exit status, each stream's size and the directory, plus the output itself when the combined output is at most 100 lines and 12 KB. Write the command as it is and read larger output from the logs. Commands that cut or divert their output are refused (see the guidelines). Optionally a timeout in seconds.\n\nCodemode: `tools.bash(args)` resolves to `{ exit_code, wall_time_seconds, logs: { dir, stdout, stderr, combined }, sizes: { stdout, stderr, combined }, stdout?, stderr? }`.",
+    "description": "Run a command in the session's shell and wait for its end. Its output goes into a directory of its own: `stdout.log`, `stderr.log`, `combined.log`. The answer gives the exit status, each stream's size and the directory, plus the output itself when the combined output is at most 100 lines and 12 KB. Write the command as it is and read larger output from the logs. Commands that cut or divert their output are refused (see the guidelines). A timeout in seconds is required: the longest the command may take. A command still running after 30 s is handed over as a task, as it runs: the answer names the task (task_output reads its output, task_stop stops it), and its end comes as an event.\n\nCodemode: `tools.bash(args)` resolves to `{ exit_code, wall_time_seconds, logs, sizes, stdout?, stderr? } | { task, logs }`.",
     "parameters": {
       "type": "object",
       "required": [
-        "command"
+        "command",
+        "timeout"
       ],
       "properties": {
         "command": {
@@ -166,7 +167,7 @@
         },
         "timeout": {
           "type": "number",
-          "description": "Timeout in seconds (optional, no default timeout)"
+          "description": "Timeout in seconds: the longest the command may take (required)"
         }
       }
     }

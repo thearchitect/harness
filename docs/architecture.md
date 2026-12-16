@@ -98,11 +98,32 @@ layout's punctuation), and in a browser reads a Mac Option chord by the layout s
 (`packages/client/src/input/keys.ts`, `packages/tui/src/key-read.ts`). pi-tui's components keep
 its own reading.
 
-A fix in pi-tui ahead of its release: a fix harness needs before the library has it is a patch of
-its package, applied when the npm modules are built (`nix/npm/patches/`, each with its reason; the
-build fails if one no longer applies, and it goes once a release carries the fix). Now: an image
-line the transcript cut to its rows in sight is not cut again from the image's top
-(`pi-tui-image-cut.patch`, tests/scenarios/tui-images.test.ts).
+### Patches
+
+A fix harness needs in a library before its release has it is a patch of its package, applied
+when the npm modules are built (`nix/npm/patches/`). Patches are few: one is made only where
+harness cannot do without the fix, and it goes once a release carries it. Each starts with a
+header the build and `tests/patches.test.ts` read, then its reason:
+
+```
+Package: @earendil-works/pi-tui      the package, as under node_modules
+Version: 1.10.0                      the version it was made for
+Until: a release with the fix        when it goes
+Test: tests/scenarios/tui-images.test.ts   the test that fails without it
+```
+
+The build applies it to that version only, exactly (`patch --forward --fuzz=0`): an update of the
+package under a patch fails the build, naming the patch, so it is looked at — dropped if the
+release has the fix, made again on the new version otherwise — never applied by a guess. Now:
+
+- an image line the transcript cut to its rows in sight is not cut again from the image's top
+  (`pi-tui-image-cut.patch`);
+- one tool call is stopped without the run (`pi-agent-core-tool-abort.patch`): pi gives every
+  call of a run the run's signal, so the operator's `/-` could stop only what harness runs itself
+  (bash, a subagent in the foreground). Each call now has its own signal, and `abortToolCalls`
+  ends every call running but those that stop themselves, its result an error with the
+  operator's reason; an MCP server is told by `notifications/cancelled`. A deviation from pi's
+  semantics: in pi, a call ends only by its tool or by the run's abort.
 
 A deviation from pi's semantics: the instruction files a session loads. pi reads the agent
 directory's AGENTS.md or CLAUDE.md and those along the directories up from the cwd; harness adds

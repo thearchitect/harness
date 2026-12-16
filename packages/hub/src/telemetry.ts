@@ -17,8 +17,8 @@ export type TelemetryEvent =
   /** A step of the hub's end that failed: told, the end goes on. */
   | { event: "hub_stop_failed"; step: "network" | "agents" | "browsers"; error: string }
   | { event: "hub_restart"; connection: string }
-  /** The lock of a window that lived on but never listened, taken over by this one (local.ts). */
-  | { event: "hub_lock_stale"; pid: number; ageMs: number }
+  /** The lock of a window that lived on but never listened, taken over by this one (local.ts): its age then and when first found, and at which look at the node (1: at once). */
+  | { event: "hub_lock_stale"; pid: number; ageMs: number; firstAgeMs: number; looks: number }
   /** A session's lock of an earlier hub of this home, taken over (sessions.ts). */
   | { event: "session_lock_stale"; session: string; pid: number }
   /** A document of the hub that did not decode (set aside, restored or started anew) or of a newer format (store/document-file.ts). */
@@ -95,6 +95,8 @@ export class Telemetry {
   private readonly retention: () => number;
   /** The log's level now (`log.level`): agents start with it. */
   readonly level: () => LogLevel;
+  /** The hub stops: what fails from now on is its consequence (a warning, not an error). */
+  private stopping = false;
 
   constructor(dataDir: string, now: () => number, settings: { level: () => LogLevel; retentionDays: () => number } = { level: () => "info", retentionDays: () => LOG_RETENTION_DAYS }) {
     this.root = join(dataDir, "log");
@@ -104,11 +106,17 @@ export class Telemetry {
     this.files = new LogFiles(this.root, "hub", {}, { now, level: settings.level });
   }
 
+  /** The hub's end has begun. */
+  stopped(): void {
+    this.stopping = true;
+  }
+
   log(event: TelemetryEvent): void {
     const { event: name, ...fields } = event;
     const error = "error" in fields && typeof fields.error === "string" ? fields.error : undefined;
-    // a revision conflict is the protocol's normal answer to two writers: the client applies its change again
-    const expected = error?.startsWith("conflict:") === true;
+    // a revision conflict is the protocol's normal answer to two writers: the client applies its change again;
+    // what fails while the hub stops (an agent's start refused, a request cut) is the stop's, told once by hub_stop
+    const expected = error?.startsWith("conflict:") === true || this.stopping;
     const failed = (name === "op" || name === "agent_exit" || name === "agent_refused") && error !== undefined;
     this.files.log((failed && !expected) || ERROR.has(name) ? "error" : failed || WARN.has(name) ? "warn" : "info", name, fields);
   }

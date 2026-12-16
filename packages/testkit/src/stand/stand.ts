@@ -2,7 +2,7 @@
 // answer from a scripted model, and clients connected to it. Everything lives under one temporary
 // directory removed by `down()` unless the test keeps it for its report.
 
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync, existsSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,7 +16,8 @@ import { listenUnix, socketPath } from "#hub/endpoints/unix.ts";
 import { gatePath, type ScriptedTurn } from "./scenario-model.ts";
 import type { ClaudeTurn } from "../fakes/anthropic-api.ts";
 import type { Server } from "node:net";
-import { UNTIL_GUARD_MS } from "../wait.ts";
+import { readLogs } from "#hub/log-files.ts";
+import { watched, watchdog } from "../watchdog.ts";
 import { bundledBin, bundledBrowser } from "../capture/rasterize.ts";
 
 const SCENARIO_MODEL_PATH = fileURLToPath(new URL("./scenario-model.ts", import.meta.url));
@@ -84,6 +85,8 @@ export type StandOptions = {
   mcpProbe?: boolean;
   /** The scripted model writes this many tokens a second (a turn watched while it is written); at once by default. */
   tokensPerSecond?: number;
+  /** A bash call still running after this many seconds is handed over as a task (tools/builtins.ts); a day by default. */
+  bashHandoverS?: number;
   /** Files of the project, by their path in it (its own skills, extensions, settings), written before any agent starts. */
   projectFiles?: Record<string, string>;
   /** The hub's name behind a router (its credentials start with it). */
@@ -119,19 +122,21 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
   });
   const connections: HubConnection[] = [];
   let server: Server | undefined;
-  let stopped = false;
-  const stop = async (): Promise<void> => {
-    if (!stopped) {
-      stopped = true;
+  // one stop, however many ask for it (the watchdog's, the teardown's): each waits for the hub's whole end,
+  // so a teardown never removes the home under a hub still closing (its agents then outlive the test's process)
+  let stopping: Promise<void> | undefined;
+  const stop = (): Promise<void> => {
+    stopping ??= (async () => {
       for (const connection of connections) {
         connection.close();
       }
       server?.close();
       await hub.close();
-    } else {
-      // stopped already
-    }
+    })();
+    return stopping;
   };
+  // a hang: the hub stops, so what the test awaits of it outside the testkit's waits (a request, a client's call through it) fails
+  const letGo = watchdog.watch({ name: "the stand's hub", progress: () => 0, onHang: () => void stop() });
   return {
     ...home,
     hub,
@@ -149,6 +154,7 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
     },
     stop,
     async down() {
+      letGo();
       await stop();
       home.remove();
     },
@@ -169,7 +175,7 @@ if (tmpdir().length > STAND_ROOT_WIDTH - 10) {
   // short enough
 }
 
-export function createStandHome(options: Pick<StandOptions, "server" | "claudeCommand" | "mcpProbe" | "tokensPerSecond" | "projectFiles"> = {}): StandHome {
+export function createStandHome(options: Pick<StandOptions, "server" | "claudeCommand" | "mcpProbe" | "tokensPerSecond" | "bashHandoverS" | "projectFiles"> = {}): StandHome {
   // short: unix socket paths are limited to about 100 bytes; and of one width wherever the temporary
   // directory is: screens show the project's path, and compare between machines
   const root = mkdtempSync(join(tmpdir(), `hs-${"-".repeat(STAND_ROOT_WIDTH - tmpdir().length - 10)}`));
@@ -221,6 +227,20 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
           .map((line) => JSON.parse(line) as T)
       : [];
 
+  // the stand's part in the watchdog: its logs (every process of it writes them) and its fakes' requests
+  const logged = logProgress(layoutOf(dataDir).log);
+  const letGo = watchdog.watch({
+    name: `stand ${root}`,
+    progress: () => [logged(), bytesUnder(requestsPath), bytesUnder(join(claudeDir, "requests.jsonl")), existsSync(`${scenarioPath}.gates`) ? readdirSync(`${scenarioPath}.gates`).length : 0].join(","),
+    describe: () => {
+      const records = readLogs(layoutOf(dataDir).log);
+      const sources = [...new Set(records.map((record) => record.source))];
+      return sources
+        .map((source) => [`${source}:`, ...records.filter((record) => record.source === source).slice(-12).map((record) => `  ${JSON.stringify(record).slice(0, 400)}`)].join("\n"))
+        .join("\n");
+    },
+  });
+
   const env: Record<string, string> = {
       ...(options.server === true ? { HARNESS_SERVER: "1" } : {}),
       // the user's own configuration (extensions' settings in ~/.config, ~/.claude) stays out of a stand;
@@ -242,6 +262,8 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
       HARNESS_TEST_REQUESTS: requestsPath,
       HARNESS_TEST_MODELS: modelsPath,
       ...(options.tokensPerSecond !== undefined ? { HARNESS_TEST_TOKENS_PER_SECOND: String(options.tokensPerSecond) } : {}),
+      // a bash call is handed over as a task when the test asks (/background), or after this: never by a slow machine's chance
+      HARNESS_BASH_HANDOVER_S: String(options.bashHandoverS ?? 24 * 3600),
       HARNESS_CLAUDE: options.claudeCommand ?? claudeCommand,
       HARNESS_TEST_CLAUDE_DIR: claudeDir,
       HARNESS_TEST_GATES: `${scenarioPath}.gates`,
@@ -303,6 +325,7 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
         : [];
     },
     remove() {
+      letGo();
       rmSync(root, { recursive: true, force: true });
     },
   };
@@ -327,22 +350,92 @@ export type ClaudeRequest = {
   thinking?: { type: string; display?: string; budget_tokens?: number };
 };
 
-/** Waits for the first HAP record of an agent that matches; the timeout only guards against a hang. */
-export function nextRecord(connection: HubConnection, agent: string, match: (record: HapRecord & { type: string; [key: string]: unknown }) => boolean, timeoutMs = UNTIL_GUARD_MS): Promise<HapRecord & { [key: string]: unknown }> {
-  return new Promise((resolve, reject) => {
-    const guard = Math.max(timeoutMs, UNTIL_GUARD_MS); // never shorter than a wait's guard (wait.ts)
-    const timer = setTimeout(() => {
-      off();
-      reject(new Error(`no matching record from ${agent} within ${guard} ms`));
-    }, guard);
-    const off = connection.onHap((from, record) => {
-      if (from === agent && match(record as never)) {
-        clearTimeout(timer);
+/** Waits for the first HAP record of an agent that matches (a registered wait: the watchdog fails a hang). */
+export function nextRecord(connection: HubConnection, agent: string, match: (record: HapRecord & { type: string; [key: string]: unknown }) => boolean): Promise<HapRecord & { [key: string]: unknown }> {
+  let off = (): void => undefined;
+  const record = new Promise<HapRecord & { [key: string]: unknown }>((resolve) => {
+    off = connection.onHap((from, received) => {
+      if (from === agent && match(received as never)) {
         off();
-        resolve(record as never);
+        resolve(received as never);
       } else {
         // not this one
       }
     });
   });
+  return watched(record, `a matching record from ${agent}`).finally(() => off());
+}
+
+/** A record's fields that change with every repetition of the same thing: when, how long, which request. */
+const VOLATILE = new Set(["at", "ms", "req", "forwarded", "connection", "seq", "records"]);
+
+/** A record as what it tells, without its volatile fields. */
+function meaning(line: string): string {
+  try {
+    return JSON.stringify(JSON.parse(line), (key, value: unknown) => (VOLATILE.has(key) ? undefined : value));
+  } catch {
+    return line; // not JSON (an agent's stderr): as it is
+  }
+}
+
+/**
+ * The progress of a stand's logs: the records its processes wrote under `dir` that tell something
+ * new. What a process repeats on a clock (a client reading its sessions ahead, sending its log, a
+ * loaded machine's stalls) tells nothing new after its first time, so it is no progress: a stand
+ * waiting for what never comes falls silent however its clients poll. Each file is read on from
+ * where the last look ended.
+ */
+function logProgress(dir: string): () => number {
+  const read = new Map<string, { offset: number; partial: string }>();
+  const told = new Set<string>();
+  let count = 0;
+  const look = (path: string): void => {
+    let stat;
+    try {
+      stat = statSync(path);
+    } catch {
+      return; // not there (yet), or gone
+    }
+    if (stat.isDirectory()) {
+      for (const name of readdirSync(path)) {
+        look(join(path, name));
+      }
+    } else {
+      const seen = read.get(path) ?? { offset: 0, partial: "" };
+      if (stat.size > seen.offset) {
+        const fd = openSync(path, "r");
+        const chunk = Buffer.alloc(stat.size - seen.offset);
+        readSync(fd, chunk, 0, chunk.length, seen.offset);
+        closeSync(fd);
+        const lines = (seen.partial + chunk.toString("utf8")).split("\n");
+        const partial = lines.pop() ?? "";
+        for (const line of lines) {
+          const said = meaning(line);
+          if (!told.has(said)) {
+            told.add(said);
+            count += 1;
+          } else {
+            // told before: a repetition
+          }
+        }
+        read.set(path, { offset: stat.size, partial });
+      } else {
+        // nothing new
+      }
+    }
+  };
+  return () => {
+    look(dir);
+    return count;
+  };
+}
+
+/** The bytes of a file, or of every file under a directory (0: none). */
+function bytesUnder(path: string): number {
+  try {
+    const stat = statSync(path);
+    return stat.isDirectory() ? readdirSync(path).reduce((total, name) => total + bytesUnder(join(path, name)), 0) : stat.size;
+  } catch {
+    return 0; // not there (yet), or gone
+  }
 }

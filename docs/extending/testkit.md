@@ -27,12 +27,13 @@ emulated Messages API (`fakes/anthropic-api.ts`), never Anthropic's: `stand.clau
 was given, `stand.claudeStarts()` how harness started Claude. Drivers act by the keymap's action ids (`tui.act("model.select")`), type text and
 keys, and expose the client's `Workbench` screen — a scenario's verdict is the screen's meaning
 (zones, glyphs, text); how the screens look is the screens' suite (below). Steps wait for events;
-a step that hangs fails after its guard with a report.
+a step that hangs fails by the watchdog (below) with a report.
 
 ## Waiting
 
-A test waits for a condition or an event, never for a duration (`tests/no-sleeps.test.ts` checks
-it, in the tests and in the testkit's drivers, stands and fakes alike):
+No test waits by time, as a class: no pause, no deadline of a wait or a test, no verdict read off
+a clock (`tests/no-sleeps.test.ts` checks it, in the tests and in the testkit's drivers, stands and
+fakes alike). A test waits for a condition or an event:
 
 - A window's drivers settle on the window's own idle (`packages/tui/src/idle.ts`): it waits on
   nothing of its own (no request in flight, no pass loading ahead, no agent starting, no scroll
@@ -44,8 +45,11 @@ it, in the tests and in the testkit's drivers, stands and fakes alike):
   summaries) is the step's own condition.
 
 - `until(condition, what)` (`packages/testkit/src/wait.ts`): looks at a condition on what the test
-  observes (a model's state, a file, a process, a page's state) until it holds; fails after its
-  guard naming `what`. `untilValue` gives the value found; `gone(pid)` tells a process exited.
+  observes (a model's state, a file, a process, a page's state) until it holds; it has no deadline.
+  `untilValue` gives the value found; `gone(pid)` tells a process exited. A promise of the test's
+  own (a page's `waitFor`, a client's call, a process's exit) waits as `watched(promise, what)`;
+  a page's locator as `web.see(locator)`. A window's notice, which leaves the status line after a
+  while, is waited for as its record: `tui.told(text)`.
 - An event of the code under test: a returned promise, a listener, a state it sets once done
   (`Workbench.completionsAnswered`, `TerminalModel.written`, `LoginCallback.ready`). Where the code
   has none, it gets one; the test never guesses its timing.
@@ -56,8 +60,25 @@ it, in the tests and in the testkit's drivers, stands and fakes alike):
 - A manual clock is moved and then the work it started is awaited (`ManualClock.scheduled`: the
   next timer set), not a tick.
 
-Every test has a guard against hanging (`--test-timeout` in `nix/check.sh` and `harness-test`): a
-hung test fails with its name, the run goes on.
+### The watchdog
+
+A hang is caught by silence, never by a duration (`packages/testkit/src/watchdog.ts`). Every wait
+above registers what it waits for and where the test waits; the parts of the system under test
+register themselves: a stand its progress — the records of its logs that tell something new
+(every process of it writes them: hub, agents, clients, browser host) and its fakes' requests —
+and its windows and pages their screens for the report. What repeats on a clock is no progress:
+a record told before (a client reading its sessions ahead, sending its log, a loaded loop's
+stall), a window's frame (its clock redraws it), a process's CPU (a loop that spins). Silence is counted in ticks of
+the test process's own timer while a wait is open or a part is up — a test process starved by
+the load ticks less, so the bound stretches — and any progress ends it. The bound, `SILENT_TICKS`, is
+longer than any limit of the product's own (a browser call's 100 s, an MCP request's 120 s), so a part
+that works without a word decides by its own limit first. At the bound the open waits fail with one report: what was awaited and where, what
+each part showed last (a window's screen and what it waits on, the stand's last records by
+source), and the processes with their state. The parts let go of what the test awaits of its
+own (a page closes, the stand's hub stops), so the test fails at once. No test has a timeout; the
+run keeps one guard (`HARNESS_CHECK_GUARD_SECONDS` in `nix/check.sh`) for a test file's process
+that never ends. The stand host of `harness-test up`, which waits for a person between steps, has
+the watchdog off.
 
 ## Reports and screens
 

@@ -2,7 +2,7 @@
  "aria": [
   "- button \"Sessions\"",
   "- text: what name from extension @cortexkit/pi-magic-context harness extension pi-ollama-cloud harness extension pi-deepseek-search harness extension @narumitw/pi-usage harness extension scenario-model.ts harness extension probe-extension.ts harness extension harness harness skill web-research harness skill testing harness skill browser harness skill documents harness skill cage harness skill git-review harness mcp lightpanda harness mcp browser harness mcp playwright harness mcp chromium-devtools harness run a command and answer",
-  "- button \"bash printf 'line one\\\\nline two\\\\n'\": $ printf 'line one\\nline two\\n'",
+  "- button \"bash printf 'line one\\\\nline two\\\\n'\": $ printf 'line one\\nline two\\n' (timeout 000s)",
   "- text: line one line two Took 0.0s all done here planning finished scenario/scripted • off / 0.0s / $0.000 keys New session",
   "- button \"default key Ctrl+N\": Ctrl+N",
   "- button \"add a key\": press a key",
@@ -12,7 +12,7 @@
   "  - text: Ctrl+Y",
   "  - button \"remove Ctrl+Y\": ×",
   "- button \"add a key\": +",
-  "- text: Close the tab (its agent keeps running)",
+  "- text: \"Close what is shown: the tab (its agent keeps running), or stop the task shown (again: kill it)\"",
   "- button \"default key Ctrl+D\": Ctrl+D",
   "- button \"add a key\": +",
   "- text: Next session",
@@ -151,7 +151,7 @@
   "- button \"add a key\": +",
   "- text: /skill:web-research skill",
   "- button \"add a key\": +",
-  "- text: \"press a key with Ctrl or Alt to add it ↑↓ row · ←→ key · press a key: set it · Enter another · Backspace remove · Esc close · Alt works as Ctrl ✻ you shall not pass ✻ alice@harness ✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/scripted · off · 00% · $0.000 mc: 00.0K (00%) · idle\""
+  "- text: \"press a key with Ctrl or Alt to add it ↑↓ row · ←→ key · press a key: set it · Enter another · Backspace remove · Esc close · Alt works as Ctrl ✻ you shall not pass ✻ alice@harness ✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/scripted · off · 00% · $0.000 mc: 00K (00%) · idle\""
  ],
  "styles": [
   "Sessions │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
@@ -211,6 +211,7 @@
   "harness │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "run a command and answer │ rgb(222, 224, 225) │ rgb(33, 59, 73) │ 400 │ normal │ none │ 1",
   "$ printf 'line one\\nline two\\n' │ rgb(222, 224, 225) │ rgb(37, 65, 49) │ 700 │ normal │ none │ 1",
+  "(timeout 000s) │ rgb(222, 224, 225) │ rgb(37, 65, 49) │ 400 │ normal │ none │ 1",
   "line one line two │ rgb(157, 165, 169) │ rgb(37, 65, 49) │ 400 │ normal │ none │ 1",
   "Took 0.0s │ rgb(157, 165, 169) │ rgb(37, 65, 49) │ 400 │ normal │ none │ 1",
   "all done here │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
@@ -224,7 +225,7 @@
   "Ctrl+Y │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "× │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "+ │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
-  "Close the tab (its agent keeps running) │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "Close what is shown: the tab (its agent keeps running), or s │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "Ctrl+D │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "+ │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "Next session │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
@@ -408,7 +409,7 @@
   "✻ alice@harness │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/script │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
-  "mc: 00.0K (00%) · idle │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1"
+  "mc: 00K (00%) · idle │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1"
  ],
  "regions": [
   "transcript │ 0,32 390×275",

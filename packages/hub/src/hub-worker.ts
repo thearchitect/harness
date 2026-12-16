@@ -13,7 +13,7 @@ import { Hub, type HubConfig } from "./hub.ts";
 /** What the holder gives its hub: data only (a thread is given clones). */
 export type HeldHubConfig = Omit<HubConfig, "clock" | "restart" | "host">;
 
-export type HubWorkerData = { config: HeldHubConfig; socket: string; takenOver?: { pid: number; ageMs: number } };
+export type HubWorkerData = { config: HeldHubConfig; socket: string; takenOver?: { pid: number; ageMs: number; firstAgeMs: number; looks: number } };
 
 /** From the holder to its hub. */
 export type ToHubWorker = { type: "activity"; id: number } | { type: "close" };

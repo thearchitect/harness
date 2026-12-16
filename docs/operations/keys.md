@@ -20,7 +20,7 @@ way out.
 |---|---|
 | Ctrl+N | New session |
 | Ctrl+O | Open a session of this hub |
-| Ctrl+D | Close the tab (its agent keeps running) |
+| Ctrl+D | Close what is shown: the tab (its agent keeps running); on a task's view, stop the task — a command gets SIGTERM, and a second Ctrl+D while it still runs kills it (SIGKILL); a subagent stops with its tasks |
 | Ctrl+↓ / Ctrl+↑ | Next / previous session |
 | Ctrl+Shift+↓ / ↑ | Move the session down / up among its hub's |
 | Ctrl+PgDn / Ctrl+PgUp | Next / previous task or subagent of the session |

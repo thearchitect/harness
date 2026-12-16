@@ -10,7 +10,7 @@
   "  - button \"session\": session PLAN",
   "- slider \"Resize the strip\"",
   "- text: what name from extension @cortexkit/pi-magic-context harness extension pi-ollama-cloud harness extension pi-deepseek-search harness extension @narumitw/pi-usage harness extension scenario-model.ts harness extension probe-extension.ts harness extension harness harness skill web-research harness skill testing harness skill browser harness skill documents harness skill cage harness skill git-review harness mcp lightpanda harness mcp browser harness mcp playwright harness mcp chromium-devtools harness run a command and answer",
-  "- button \"bash printf 'line one\\\\nline two\\\\n'\": $ printf 'line one\\nline two\\n'",
+  "- button \"bash printf 'line one\\\\nline two\\\\n'\": $ printf 'line one\\nline two\\n' (timeout 000s)",
   "- text: line one line two Took 0.0s all done here planning finished scenario/scripted • off / 0.0s / $0.000 Help",
   "- textbox \"Filter Help\":",
   "  - /placeholder: filter",
@@ -42,7 +42,7 @@
   "  - button \"The hub protocol\": The hub protocol protocol/hub.md",
   "  - button \"HAP reference\": HAP reference protocol/reference/hap.md",
   "  - button \"Hub protocol reference\": Hub protocol reference protocol/reference/hub.md",
-  "- text: \"↑↓ select · type filter · enter choose · esc cancel ✻ you shall not pass ✻ alice@harness ✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/scripted · off · 00% · $0.000 mc: 00.0K (00%) · idle\""
+  "- text: \"↑↓ select · type filter · enter choose · esc cancel ✻ you shall not pass ✻ alice@harness ✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/scripted · off · 00% · $0.000 mc: 00K (00%) · idle\""
  ],
  "styles": [
   "default │ rgb(59, 63, 65) │ rgb(223, 231, 236) │ 400 │ normal │ none │ 1",
@@ -107,6 +107,7 @@
   "harness │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "run a command and answer │ rgb(59, 63, 65) │ rgb(223, 231, 236) │ 400 │ normal │ none │ 1",
   "$ printf 'line one\\nline two\\n' │ rgb(59, 63, 65) │ rgb(222, 233, 225) │ 700 │ normal │ none │ 1",
+  "(timeout 000s) │ rgb(59, 63, 65) │ rgb(222, 233, 225) │ 400 │ normal │ none │ 1",
   "line one line two │ rgb(103, 113, 118) │ rgb(222, 233, 225) │ 400 │ normal │ none │ 1",
   "Took 0.0s │ rgb(103, 113, 118) │ rgb(222, 233, 225) │ 400 │ normal │ none │ 1",
   "all done here │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
@@ -181,7 +182,7 @@
   "✻ alice@harness │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/script │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "mc: 00.0K (00%) · idle │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1"
+  "mc: 00K (00%) · idle │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1"
  ],
  "regions": [
   "strip │ 0,0 264×800",

@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { getTheme } from "#tui/pi-internals.ts";
 import { WebDriver } from "#testkit/drivers/web.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
+import { watched } from "#testkit/watchdog.ts";
 
 const unavailable = WebDriver.available();
 
@@ -29,14 +30,14 @@ export const scenario = defineScenario({
       async run({ stand, clients: { tui } }) {
         stand.script([
           // a turn with text alone ends the run: the text goes with the next call
-          { toolCalls: [{ name: "bash", args: { command: needleAt("one") } }] },
-          { text: Array.from({ length: 30 }, (_, index) => `filler line ${index}`).join("\n\n"), toolCalls: [{ name: "bash", args: { command: needleAt("two") } }] },
-          { text: "between the second and the third", toolCalls: [{ name: "bash", args: { command: needleAt("three") } }] },
+          { toolCalls: [{ name: "bash", args: { command: needleAt("one"), timeout: 600 } }] },
+          { text: Array.from({ length: 30 }, (_, index) => `filler line ${index}`).join("\n\n"), toolCalls: [{ name: "bash", args: { command: needleAt("two"), timeout: 600 } }] },
+          { text: "between the second and the third", toolCalls: [{ name: "bash", args: { command: needleAt("three"), timeout: 600 } }] },
           { text: "the last answer" },
         ]);
         await tui.type("make a long session");
         await tui.submit();
-        await tui.waitForText((screen) => screen.includes("the last answer"), 30_000);
+        await tui.waitForText((screen) => screen.includes("the last answer"));
       },
     },
     {
@@ -125,13 +126,12 @@ export const scenario = defineScenario({
           await web.page.getByRole("textbox", { name: "Search the session" }).fill("needle");
           await web.waitForText((text) => text.includes("3 of 3") && text.includes("needle three"));
           // the marks are drawn on the frame after the rows: waited for, not read at once
-          await web.page.waitForFunction(
-            () => {
+          await watched(
+            web.page.waitForFunction(() => {
               const highlights = (globalThis as unknown as { CSS: { highlights: Map<string, { size: number }> } }).CSS.highlights;
               return (highlights.get("harness-search-hit")?.size ?? 0) > 0 && (highlights.get("harness-search-line")?.size ?? 0) > 0;
-            },
-            undefined,
-            { timeout: 10_000 },
+            }),
+            "the search's marks drawn",
           );
           await web.page.getByRole("textbox", { name: "Search the session" }).press("ArrowUp");
           await web.waitForText((text) => text.includes("2 of 3") && text.includes("needle two"));

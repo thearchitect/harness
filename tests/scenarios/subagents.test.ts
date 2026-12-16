@@ -19,23 +19,24 @@ import type { AgentInfo } from "#protocol/hub.ts";
 import { STATUS_ENTRY } from "#protocol/tasks.ts";
 import type { RawDriver } from "#testkit/drivers/raw.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
-import { untilValue, UNTIL_GUARD_MS } from "#testkit/wait.ts";
+import { untilValue } from "#testkit/wait.ts";
+import { watched } from "#testkit/watchdog.ts";
 
-/** Resolves once the model's state holds `condition`, looked at on each of its changes; the guard names what never came. */
+/** Resolves once the model's state holds `condition`, looked at on each of its changes (a registered wait: the watchdog names one that never comes). */
 function until(model: AgentModel, condition: () => boolean, what = condition.toString()): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const guard = setTimeout(() => reject(new Error(`waited ${UNTIL_GUARD_MS / 1000} s for: ${what}`)), UNTIL_GUARD_MS);
+  let off = (): void => undefined;
+  const met = new Promise<void>((resolve) => {
     const check = (): void => {
       if (condition()) {
-        clearTimeout(guard);
         resolve();
       } else {
         // not yet
       }
     };
-    model.onChange(check);
+    off = model.onChange(check);
     check();
   });
+  return watched(met, what).finally(() => off());
 }
 
 /** The text of the session's last task_start result. */
@@ -111,7 +112,7 @@ export const scenario = defineScenario({
         stand.script([
           { toolCalls: [subagent("probe", "Report the weather.")] },
           { text: "delegated" },
-          { agent: "probe", toolCalls: [{ name: "bash", args: { command: 'echo "launch in env: ${HARNESS_SUBAGENT:-none}"; echo "agent: $(ps -o command= -p $PPID)"' } }] },
+          { agent: "probe", toolCalls: [{ name: "bash", args: { command: 'echo "launch in env: ${HARNESS_SUBAGENT:-none}"; echo "agent: $(ps -o command= -p $PPID)"', timeout: 600 } }] },
           { agent: "probe", text: "probe report: sunny" },
           { text: "got the report", on: "event" },
         ]);
@@ -184,7 +185,7 @@ export const scenario = defineScenario({
           { toolCalls: [{ name: "task_start", args: { subagent: { name: "thinker", prompt: "Think long.", cwd: ".", mode: "build" } } }] },
           { toolCalls: [{ name: "task_start", args: { subagent: { name: "thinker", prompt: "Again.", cwd: ".", mode: "build" } } }] },
           { text: "started" },
-          { agent: "thinker", toolCalls: [{ name: "bash", args: { command: "echo looking" } }], until: "steered" },
+          { agent: "thinker", toolCalls: [{ name: "bash", args: { command: "echo looking", timeout: 600 } }], until: "steered" },
           { agent: "thinker", text: "steered answer" },
           { text: "read it" },
         ]);
@@ -296,7 +297,7 @@ export const scenario = defineScenario({
           { toolCalls: [{ name: "task_start", args: { subagent: { name: "doomed", prompt: "Work.", cwd: ".", mode: "build" } } }] },
           { text: "started doomed" },
           // its own agent killed under it: no end of its run will come from it
-          { agent: "doomed", toolCalls: [{ name: "bash", args: { command: "kill -9 $PPID" } }] },
+          { agent: "doomed", toolCalls: [{ name: "bash", args: { command: "kill -9 $PPID", timeout: 600 } }] },
           { text: "doomed failed: noted" },
         ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "delegate to doomed", mode: "build" });
@@ -310,7 +311,7 @@ export const scenario = defineScenario({
       name: "a subagent works in the directory its task names; a later task of its name in another is refused with the fork named; a fork starts a new name from its history in its own directory",
       async run({ stand, clients: { raw }, memo }) {
         const main = memo.main as { id: string; model: AgentModel };
-        const where = { name: "bash", args: { command: 'echo "dir: $(basename "$PWD")"' } };
+        const where = { name: "bash", args: { command: 'echo "dir: $(basename "$PWD")"', timeout: 600 } };
         stand.script([
           { toolCalls: [subagent("mapper", "Map it.", { cwd: "app" })] },
           { text: "mapping" },
@@ -570,7 +571,7 @@ export const scenario = defineScenario({
         stand.script([
           { toolCalls: [{ name: "task_start", args: { subagent: { name: "sleeper", prompt: "Work long.", cwd: ".", mode: "build" } } }] },
           { text: "left it working" },
-          { agent: "sleeper", text: "halfway there", toolCalls: [{ name: "bash", args: { command: "sleep 600" } }] },
+          { agent: "sleeper", text: "halfway there", toolCalls: [{ name: "bash", args: { command: "sleep 600", timeout: 600 } }] },
         ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "start the sleeper", mode: "build" });
         await until(main.model, () => says(main.model, "assistant", "left it working") && !main.model.running, "the main session's turn ended");

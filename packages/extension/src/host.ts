@@ -82,4 +82,9 @@ export interface ExtensionHost {
   readonly children: ChildAgents;
   /** This agent's own launch when it runs as a subagent. */
   readonly subagent: SubagentLaunch | undefined;
+  /**
+   * Steers a message into the session: resolves once it is queued into the run in flight (the
+   * model's next request carries it) or, with no run, once the run it starts has begun.
+   */
+  steer(text: string): Promise<void>;
 }

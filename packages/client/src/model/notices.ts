@@ -4,7 +4,9 @@
 // provider dropped from the request, what a compaction billed, what keeping the cache warm cost.
 // They follow from the session's entries alone, so every client derives the same ones; the first
 // answer of the entries a client has loaded has no previous request to compare (its notice comes
-// with the older page).
+// with the older page). A miss's causes, when the agent saw what of the request's prefix changed
+// (a `harness-prefix-change` entry before the answer: extension core/prefix-change.ts), each come
+// as a line of their own after it.
 
 /** A pi message as the stream carries it. */
 type Message = { role: string; [key: string]: unknown };
@@ -24,8 +26,25 @@ type Usage = { input: number; output: number; cacheRead: number; cacheWrite: num
 /** The previous request, as far as a miss is measured against it. */
 type Previous = { promptTokens: number; modelKey: string; timestamp: number; reportedCache: boolean };
 
-/** What the scan carries from one entry to the next. */
-export type NoticeScan = { previous?: Previous; dropped?: { type: string; count: number } };
+/** What of a request's prefix changed since the one before (the entry's data). */
+export type PrefixChange = { system: boolean; tools: boolean; history?: { from: number; of: number } };
+
+/** What the scan carries from one entry to the next; `change`: the prefix change of the next answer's request. */
+export type NoticeScan = { previous?: Previous; dropped?: { type: string; count: number }; change?: PrefixChange };
+
+/** The scan with the prefix change the next answer's request made. */
+export function withPrefixChange(scan: NoticeScan, change: PrefixChange): NoticeScan {
+  return { ...scan, change };
+}
+
+/** A miss's causes, a line each. */
+function causes(change: PrefixChange | undefined): CostNotice[] {
+  return [
+    ...(change?.history !== undefined ? [`Cache miss caused by magic-context compaction: history rewritten from message ${change.history.from + 1} of ${change.history.of}`] : []),
+    ...(change?.system === true ? ["Cache miss caused by a changed system prompt"] : []),
+    ...(change?.tools === true ? ["Cache miss caused by changed tools"] : []),
+  ].map((text) => ({ level: "warning" as const, text }));
+}
 
 /** Assistant diagnostics that list reasoning a provider withheld from the model (pi's table). */
 const REASONING_DROPS: Record<string, { provider: string; droppedType: string; noun: [string, string] }> = {
@@ -83,7 +102,7 @@ export function assistantNotices(scan: NoticeScan, message: Message): { scan: No
         if (missed >= TOLD_TOKENS || cost >= TOLD_COST) {
           const idle = Math.max(0, timestamp - previous.timestamp);
           const label = modelKey !== previous.modelKey ? "Cache miss after model switch" : idle >= CACHE_TTL_MS ? `Cache miss after ${Math.round(idle / 60_000)}m idle` : "Cache miss";
-          notices.push({ level: "warning", text: `${label}: ${formatTokens(missed)} tokens re-billed${cost >= 0.01 ? ` (~$${cost.toFixed(2)})` : ""}` });
+          notices.push({ level: "warning", text: `${label}: ${formatTokens(missed)} tokens re-billed${cost >= 0.01 ? ` (~$${cost.toFixed(2)})` : ""}` }, ...causes(scan.change));
         } else {
           // a miss too small to tell
         }
@@ -106,6 +125,7 @@ export function assistantNotices(scan: NoticeScan, message: Message): { scan: No
   } else {
     // nothing dropped, or nothing new
   }
+  // the prefix change was this answer's request's: the next one has its own, if any
   return { scan: { ...(previous !== undefined ? { previous } : {}), ...(dropped !== undefined ? { dropped: { type: dropped.type, count: dropped.count } } : scan.dropped !== undefined ? { dropped: scan.dropped } : {}) }, notices };
 }
 

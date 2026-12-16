@@ -24,6 +24,7 @@ import { VirtualTerminal } from "../drivers/terminal.ts";
 import { INTERACTIONS, ITEMS, HUBS, TABS } from "../fixtures/fixtures.ts";
 import { reportsRoot } from "../report/report.ts";
 import { until } from "../wait.ts";
+import { watched } from "../watchdog.ts";
 
 /** The strips are only drawn here. */
 const STRIP_INERT: StripActions = { open: () => undefined, close: () => undefined };
@@ -93,9 +94,9 @@ async function draw(exhibit: Exhibit): Promise<VirtualTerminal> {
   // pi-tui's cursor markers (APC "pi:…") are for the TUI to place cursors, never written to a terminal
   const drawn = (): string[] => frame.render(exhibit.width).map((line) => line.split(CURSOR_MARKER).join("").replace(/\x1b_pi:[^\x07]*\x07/g, ""));
   // some prompts show once their tool got going (ask_user runs pi-ask-user's tool first): waited for
-  await until(() => drawn().some((line) => line.trim() !== ""), `${exhibit.name}: drawn`).catch(() => undefined);
+  await until(() => drawn().some((line) => line.trim() !== ""), `${exhibit.name}: drawn`);
   const lines = drawn();
-  if (lines.length === 0 || lines.every((line) => line.trim() === "")) {
+  if (lines.length === 0) {
     throw new Error(`${exhibit.name}: draws nothing`);
   } else {
     const terminal = new VirtualTerminal(exhibit.width, lines.length);
@@ -122,12 +123,13 @@ async function webGallery(): Promise<{ shoot(name: string): Promise<Buffer>; clo
     const { chromium } = await import("playwright-core");
     const browser = await chromium.launch({ executablePath, args: ["--no-sandbox", "--font-render-hinting=none", "--force-color-profile=srgb"] });
     const page = await browser.newPage({ viewport: { width: 1000, height: 800 }, deviceScaleFactor: 1 });
+    page.setDefaultTimeout(0); // no deadline of the page's own: its waits are the watchdog's
     return {
       shoot: async (name) => {
-        await page.goto(`${origin}/gallery?fixture=${encodeURIComponent(name)}`);
+        await watched(page.goto(`${origin}/gallery?fixture=${encodeURIComponent(name)}`), `the gallery's ${name}`);
         const exhibit = page.locator('[aria-label="exhibit"]');
-        await exhibit.waitFor({ timeout: 15_000 });
-        return exhibit.screenshot();
+        await watched(exhibit.waitFor(), `the gallery's ${name} drawn`);
+        return await watched(exhibit.screenshot(), `the gallery's ${name} shot`);
       },
       close: async () => {
         await browser.close();

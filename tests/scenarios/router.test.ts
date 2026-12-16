@@ -97,7 +97,7 @@ describe("several users' hubs behind one router", () => {
     writeFileSync(join(web, "index.html"), "<p>the app</p>");
     const { stands, locals, base } = await machine({ web });
     const ws = base.replace(/^http/, "ws");
-    stands.artem.script([{ toolCalls: [{ name: "bash", args: { command: "echo on-artem" } }] }, { text: "done" }]);
+    stands.artem.script([{ toolCalls: [{ name: "bash", args: { command: "echo on-artem", timeout: 600 } }] }, { text: "done" }]);
 
     const forArtem = await locals.artem.request("device_pair", { name: "laptop" });
     assert.match(forArtem.link ?? "", new RegExp(`^${base}/#pair=artem\\.`), "the link: the router's address, the hub's route");
@@ -185,7 +185,7 @@ describe("several users' hubs behind one router", () => {
     const release = join(dir, "release");
     const stand = await createStand({ name: "artem", clock, idleMarker: marker });
     cleanups.push(() => stand.down());
-    stand.script([{ toolCalls: [{ name: "bash", args: { command: `while [ ! -e ${release} ]; do sleep 0.05; done; echo released` } }] }, { text: "done" }]);
+    stand.script([{ toolCalls: [{ name: "bash", args: { command: `while [ ! -e ${release} ]; do sleep 0.05; done; echo released`, timeout: 600 } }] }, { text: "done" }]);
     const local = await stand.connect();
     const { agent } = await local.request("agent_start", { cwd: stand.project });
     await local.request("agent_attach", { agent: agent.id, level: "full" });

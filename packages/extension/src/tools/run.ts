@@ -180,6 +180,13 @@ export const EXIT_QUIET_MS = 100;
 /** How a command run to its end ended: its exit (or the signal that ended it), the caller's abort, its timeout. */
 export type RunEnd = { how: "exit" | "aborted" | "timeout"; exitCode: number | undefined; signal: string | undefined; ms: number };
 
+/**
+ * A command still running when it was handed over (`RunOptions.handover`): its process and output,
+ * whole so far and going on, for whoever runs it on (tasks/command.ts `Commands.adopt`); what is
+ * left of its timeout; when it started.
+ */
+export type Handed = { how: "handed"; child: ChildProcess; output: CommandOutput; leftMs: number | undefined; startedAt: number; ms: number };
+
 export type RunOptions = {
   command: string;
   cwd: string;
@@ -191,6 +198,12 @@ export type RunOptions = {
   /** Each piece of output as it comes. */
   onData?: (text: string) => void;
   spawner?: Spawner;
+  /**
+   * The command is handed over, still running, once this resolves (a call that runs long, the
+   * operator's /background): the run lets it go, its output not closed, and resolves as `handed`.
+   * A command that ended (its shell exited) or is being stopped first is not handed over.
+   */
+  handover?: Promise<void>;
 };
 
 /**
@@ -200,7 +213,7 @@ export type RunOptions = {
  * the last piece): what was written before the exit arrives in that moment, and a descendant left
  * in the background may hold them for as long as it lives.
  */
-export function runToEnd(options: RunOptions): Promise<RunEnd> {
+export function runToEnd(options: RunOptions): Promise<RunEnd | Handed> {
   const started = Date.now();
   const child = (options.spawner ?? spawnShell)(options.command, { cwd: options.cwd, env: options.env, shell: options.shell });
   child.stdin?.end();
@@ -209,7 +222,7 @@ export function runToEnd(options: RunOptions): Promise<RunEnd> {
   let received = 0;
   let exited: { code: number | null; signal: NodeJS.Signals | null } | undefined;
 
-  return new Promise<RunEnd>((resolve) => {
+  return new Promise<RunEnd | Handed>((resolve) => {
     let settled = false;
     const settle = (exitCode: number | undefined, signal: string | undefined): void => {
       if (settled) {
@@ -259,17 +272,41 @@ export function runToEnd(options: RunOptions): Promise<RunEnd> {
     const onAbort = (): void => stop("aborted");
     const timeoutTimer = options.timeoutMs !== undefined ? setTimeout(() => stop("timeout"), options.timeoutMs) : undefined;
 
-    child.stdout?.on("data", (chunk: Buffer) => receive("stdout", chunk));
-    child.stderr?.on("data", (chunk: Buffer) => receive("stderr", chunk));
-    child.on("error", (error) => {
+    const onStdout = (chunk: Buffer): void => receive("stdout", chunk);
+    const onStderr = (chunk: Buffer): void => receive("stderr", chunk);
+    const onError = (error: Error): void => {
       receive("stderr", Buffer.from(`[harness] the command could not run: ${error.message}\n`));
       settle(undefined, undefined);
-    });
-    child.on("exit", (code, signal) => {
+    };
+    const onExit = (code: number | null, signal: NodeJS.Signals | null): void => {
       exited = { code, signal };
       quiet();
+    };
+    const onClose = (code: number | null, signal: NodeJS.Signals | null): void => settle(code ?? undefined, signal ?? undefined);
+    child.stdout?.on("data", onStdout);
+    child.stderr?.on("data", onStderr);
+    child.on("error", onError);
+    child.on("exit", onExit);
+    child.on("close", onClose);
+
+    // handed over while it runs: let go of, as it is, nothing of it closed
+    void options.handover?.then(() => {
+      if (settled || stopped !== undefined || exited !== undefined) {
+        // it ends here: its end is this call's
+      } else {
+        settled = true;
+        clearTimeout(timeoutTimer);
+        options.signal?.removeEventListener("abort", onAbort);
+        child.stdout?.off("data", onStdout);
+        child.stderr?.off("data", onStderr);
+        child.off("error", onError);
+        child.off("exit", onExit);
+        child.off("close", onClose);
+        const ms = Date.now() - started;
+        const leftMs = options.timeoutMs !== undefined ? Math.max(0, options.timeoutMs - ms) : undefined;
+        resolve({ how: "handed", child, output: options.output, leftMs, startedAt: started, ms });
+      }
     });
-    child.on("close", (code, signal) => settle(code ?? undefined, signal ?? undefined));
     if (options.signal?.aborted === true) {
       stop("aborted");
     } else {

@@ -13,7 +13,7 @@ export type GlobalSpec = { key: string; description: string };
 export const GLOBAL_ACTIONS = {
   "tabs.new": { key: "n", description: "New session" },
   "tabs.open": { key: "o", description: "Open a session of this hub" },
-  "tabs.close": { key: "d", description: "Close the tab (its agent keeps running)" },
+  "tabs.close": { key: "d", description: "Close what is shown: the tab (its agent keeps running), or stop the task shown (again: kill it)" },
   "tabs.next": { key: "down", description: "Next session" },
   "tabs.prev": { key: "up", description: "Previous session" },
   "tabs.moveDown": { key: "shift+down", description: "Move the session down among its hub's" },

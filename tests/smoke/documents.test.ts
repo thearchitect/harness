@@ -16,7 +16,7 @@ const run = promisify(execFile);
 const bundle = process.env.HARNESS_BUNDLE;
 const skip = bundle === undefined || bundle === "" ? "HARNESS_BUNDLE is not set (nix/check.nix sets it)" : false;
 
-describe("the documents tools", { skip, timeout: 300_000 }, () => {
+describe("the documents tools", { skip }, () => {
   const manifest = skip === false ? (JSON.parse(readFileSync(join(bundle ?? "", "share/harness/manifest.json"), "utf8")) as { bundled: Record<string, { mode: string; path?: string }> }) : undefined;
   const dir = mkdtempSync(join(tmpdir(), "documents-test-"));
   after(() => rmSync(dir, { recursive: true, force: true }));

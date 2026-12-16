@@ -99,13 +99,13 @@ test("long sessions: loaded ahead whole, a frame draws what is in sight, the fir
     const whole = long.length === 3 && long.every((tab) => tab.agent !== undefined && tui.client.full.get(agentKey(node, tab.agent.id))?.complete === true && entries(tui.client.full.get(agentKey(node, tab.agent.id))) === ENTRIES);
     const listed = tui.client.storedModel(node, sessions[3]?.path);
     return whole && listed !== undefined && listed.complete && entries(listed) === ENTRIES;
-  }, 60_000).catch((error: unknown) => {
+  }).catch((error: unknown) => {
     throw new Error(`not loaded whole: ${state()}`, { cause: error });
   });
 
   // a frame draws what is in sight: paging up draws a few blocks, not the session (the background done first)
   const drawing = Date.now();
-  await tui.waitForText(() => tui.app.drawnAhead, 120_000);
+  await tui.waitForText(() => tui.app.drawnAhead);
   console.log(`drawn ahead in ${Date.now() - drawing} ms`);
   for (let page = 0; page < 5; page += 1) {
     const before = tui.app.blockDraws;
@@ -143,7 +143,7 @@ test("long sessions: loaded ahead whole, a frame draws what is in sight, the fir
   await tui.client.unfollow(node, gammaAgent.id);
   await tui.workbench.activate(gamma);
   assert.ok(tui.screen().agent?.complete === false, "older entries to load");
-  await tui.waitForText(() => tui.screen().agent?.complete === true && entries(tui.screen().agent) === ENTRIES, 60_000);
+  await tui.waitForText(() => tui.screen().agent?.complete === true && entries(tui.screen().agent) === ENTRIES);
   await tui.press("\x1b[1;5F"); // Ctrl+End: the tab kept its place up at the first message
   await tui.waitForText((screen) => screen.includes(`gamma answer ${ENTRIES / 2 - 1}`) && screen.includes("Cache miss"));
 });
@@ -178,7 +178,7 @@ test("a window opened again shows a session from its copy: its hub is asked for 
     );
     drivers.push(tui);
     await tui.workbench.openSession(node(tui), { id: session.id, path: session.path, cwd: stand.project });
-    await tui.waitForText(() => tui.screen().agent?.complete === true && entries(tui.screen().agent) === ENTRIES, 60_000);
+    await tui.waitForText(() => tui.screen().agent?.complete === true && entries(tui.screen().agent) === ENTRIES);
     return tui;
   };
 

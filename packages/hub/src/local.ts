@@ -85,8 +85,15 @@ export class LocalHub {
   private readonly socket: string;
   private readonly lock: string;
   private readonly electionMs: number;
-  /** The abandoned lock this process took over, until the hub it holds logs it. */
-  private takenOver: { pid: number; ageMs: number } | undefined;
+  /**
+   * The abandoned lock this process took over, until the hub it holds logs it: its age then, its age
+   * when this process first found it, and at which look at the node it was taken.
+   */
+  private takenOver: { pid: number; ageMs: number; firstAgeMs: number; looks: number } | undefined;
+  /** The looks at the node of the transport being made: the first finds a free or abandoned lock, later ones waited for a holder. */
+  private looks = 0;
+  /** The age of the lock another process held when this transport first found it. */
+  private firstAge: number | undefined;
   /** The lock this process made (its identity): given up only if it is still that one. */
   private ownLock: string | undefined;
   private held: { worker: Worker; asked: Map<number, (activity: HubActivity) => void>; closed: Promise<void>; closing: boolean } | undefined;
@@ -132,7 +139,10 @@ export class LocalHub {
    */
   async transport(): Promise<Transport> {
     const deadline = Date.now() + 2 * this.electionMs;
+    this.looks = 0;
+    this.firstAge = undefined;
     for (;;) {
+      this.looks += 1;
       if (await socketAlive(this.socket)) {
         return await unixTransport(this.socket);
       } else if (this.lastHost === "service") {
@@ -166,6 +176,7 @@ export class LocalHub {
       const owner = identity !== undefined ? Number.parseInt(identity, 10) : Number.NaN;
       // gone between the two reads: as young (its place is tried again below)
       const age = identity !== undefined && existsSync(this.lock) ? Date.now() - statSync(this.lock).mtimeMs : 0;
+      this.firstAge ??= age;
       if (identity === undefined) {
         return this.acquire(silent); // gone meanwhile: the place is free again
       } else if (!Number.isInteger(owner) || owner === process.pid || !alive(owner)) {
@@ -173,7 +184,7 @@ export class LocalHub {
         return this.acquire(false);
       } else if (silent && age > this.electionMs) {
         // its process lives on but never listened in time: it holds nothing (the hub held next logs it)
-        this.takenOver = { pid: owner, ageMs: Math.round(age) };
+        this.takenOver = { pid: owner, ageMs: Math.round(age), firstAgeMs: Math.round(this.firstAge ?? age), looks: this.looks };
         removeLock(this.lock, identity);
         return this.acquire(false);
       } else {

@@ -121,7 +121,7 @@ describe("hub and agent", () => {
     stands.push(stand);
     const sub = join(stand.project, "sub");
     mkdirSync(sub);
-    stand.script([{ text: "first" }, { toolCalls: [{ name: "bash", args: { command: 'echo "dir: $(basename "$PWD")"' } }] }, { text: "again" }]);
+    stand.script([{ text: "first" }, { toolCalls: [{ name: "bash", args: { command: 'echo "dir: $(basename "$PWD")"', timeout: 600 } }] }, { text: "again" }]);
     const client = await stand.connect();
     const first = (await client.request("agent_start", { cwd: sub })).agent;
     await client.request("agent_attach", { agent: first.id, level: "full" });

@@ -27,7 +27,7 @@ const CALLS: { name: string; args: Record<string, unknown>; title: string; web?:
       assert.ok(colors.keyword !== undefined && colors.keyword !== colors.plain, `the keyword colored apart: ${JSON.stringify(colors)}`);
     },
   },
-  { name: "bash", args: { command: "echo rows" }, title: "$ echo rows" },
+  { name: "bash", args: { command: "echo rows", timeout: 600 }, title: "$ echo rows" },
   { name: "grep", args: { pattern: "sum", path: "src" }, title: "grep /sum/ in src" },
   { name: "find", args: { pattern: "*.ts", path: "src" }, title: "find *.ts in src" },
   { name: "ls", args: { path: "src" }, title: "ls src" },
@@ -48,7 +48,7 @@ const CALLS: { name: string; args: Record<string, unknown>; title: string; web?:
   },
   {
     name: "codemode",
-    args: { code: "const listed = await tools.bash({ command: 'ls src' });\nreturn 'nested done';" },
+    args: { code: "const listed = await tools.bash({ command: 'ls src', timeout: 600 });\nreturn 'nested done';" },
     title: "codemode",
     // the script and its nested call, done
     async web(web) {

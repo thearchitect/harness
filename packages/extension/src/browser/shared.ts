@@ -461,6 +461,7 @@ export class SharedBrowser {
               }
             },
             dialog: (dialog, targetId) => this.dialog(dialog, targetId),
+            unlearned: (url, error) => this.runtime.log("warn", "page_unlearned", { browser: this.dir, url, error: String(error) }),
           }),
         )
         .then((link) => {

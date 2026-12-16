@@ -8,7 +8,7 @@ import { existsSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { byCodePoint } from "#protocol/order.ts";
-import type { HapEvent, HapRequest, SessionView, SnapshotData } from "#protocol/hap.ts";
+import type { ForwardedRequest, HapEvent, HapRequest, HapRequestType, SessionView, SnapshotData } from "#protocol/hap.ts";
 import { isHapRequest } from "#protocol/hap.ts";
 import { checkHapRequest } from "#protocol/schemas.ts";
 import { PROTOCOL_VERSION } from "#protocol/version.ts";
@@ -31,6 +31,15 @@ import { treeRows, type TreeEntry } from "#protocol/tree.ts";
 import { modelListing, setDefaultModel, setFavorite, setModelLevel } from "./favorites.ts";
 
 type Output = (record: object) => void;
+
+/** What the operator does in a client (not its window's own business: reads, its size): that client is the one they work in. */
+const OPERATOR_ACTIONS: ReadonlySet<HapRequestType> = new Set<HapRequestType>([
+  "harness_prompt",
+  "harness_interrupt",
+  "harness_interaction_response",
+  "harness_component_input",
+  "harness_component_mouse",
+]);
 
 type ToolInFlight = { toolCallId: string; toolName: string; args: unknown; partialResult?: unknown };
 
@@ -315,6 +324,13 @@ export class HapServer {
         }
         // the request by the id the client and the hub log it under; a prompt with its text
         this.log.info("request", { req: request.id, type: request.type, ...(request.type === "harness_prompt" ? { text: request.text, mode: request.mode } : {}) });
+        const client = (request as ForwardedRequest).client;
+        if (client !== undefined && OPERATOR_ACTIONS.has(request.type)) {
+          // the client the operator works in: a component's terminal takes its size
+          this.bridge.active(client);
+        } else {
+          // a client's own business (a read, a size), or no client's
+        }
         if (request.type === "harness_snapshot") {
           // made and written in one step: the hub passes on what follows its answer, so an event written
           // between the two (an await apart) would be in neither
@@ -331,7 +347,7 @@ export class HapServer {
     } else if (record.type === "harness_hub") {
       this.onNodeFrame(record.frame);
     } else if (record.type === "harness_clients") {
-      this.bridge.setClients(Number(record.componentBridge ?? 0));
+      this.bridge.setClients(Array.isArray(record.componentBridge) ? record.componentBridge.map(String) : []);
     } else if (record.type === "harness_offers") {
       // the MCP servers other machines lend this session now
       this.controller.mcpOffers((record.machines ?? []) as { machine: string; servers: { name: string; description: string }[] }[]);
@@ -406,11 +422,11 @@ export class HapServer {
         }
         return this.controller.state();
       case "harness_interrupt":
-        return { stopped: this.controller.interrupt(request.reason) };
+        return { stopped: await this.controller.interrupt(request.reason) };
       case "harness_interaction_response":
         return { accepted: this.hub.answer(request.interactionId, request.answer) };
       case "harness_task_stop":
-        await this.controller.tasks.stop(request.taskId, "operator");
+        await this.controller.tasks.stop(request.taskId, "operator", request.force === true);
         return {};
       case "harness_work_stop":
         await this.controller.tasks.stopWork();
@@ -475,7 +491,7 @@ export class HapServer {
         this.bridge.input(request.componentId, request.data);
         return {};
       case "harness_component_resize":
-        this.bridge.resize(request.componentId, request.width, request.rows);
+        this.bridge.resize(request.componentId, request.width, request.rows, (request as ForwardedRequest).client);
         return {};
       case "harness_component_mouse":
         this.bridge.mouse(request.componentId, request.event);

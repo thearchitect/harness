@@ -24,6 +24,8 @@ export type LinkHooks = {
   create: CreateTarget;
   /** A dialog of a page, with the target the page is. */
   dialog: (dialog: Dialog, targetId: string | undefined) => void;
+  /** A page whose target could not be learned: it is no page to find (a call waiting for it is told by its limit). */
+  unlearned: (url: string, error: unknown) => void;
 };
 
 export class PatchrightLink {
@@ -42,7 +44,14 @@ export class PatchrightLink {
     this.relay = relay;
     context.setDefaultTimeout(DEFAULT_TIMEOUT_MS);
     const watch = (page: Page): void => {
-      const target = targetOf(context, page).catch(() => undefined);
+      const target = targetOf(context, page).catch((error: unknown) => {
+        if (!page.isClosed()) {
+          hooks.unlearned(page.url(), error);
+        } else {
+          // closed meanwhile: nothing to learn
+        }
+        return undefined;
+      });
       this.targets.set(page, target);
       void target.then((targetId) => {
         if (targetId !== undefined && !page.isClosed()) {

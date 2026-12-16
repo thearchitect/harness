@@ -60,6 +60,14 @@ export const ENTRY_TYPES = {
   // v2: `mode` (the mode it is handled in) and `deliver` (whether it is told as a message)
   event: defineEntry({ type: "harness-event", version: 2, schema: Obj({ id: Str(), at: Num(), source: Str(), text: Str(), mode: Str(), deliver: Bool() }), migrations: { 1: ADOPT, 2: EVENT_MODE } }),
   claudeCode: defineEntry({ type: "harness-claude-code", version: 1, schema: Obj({ session: Str(), count: Num(), digest: Str() }), migrations: { 1: ADOPT } }),
+  // what of a request's prefix changed since the session's request before it (prefix-change.ts):
+  // its system prompt, its tools, its messages rewritten from `from` of the `of` the earlier request had
+  prefixChange: defineEntry({
+    type: "harness-prefix-change",
+    version: 1,
+    schema: Obj({ system: Bool(), tools: Bool(), history: Opt(Obj({ from: Num(), of: Num() })) }),
+    migrations: { 1: ADOPT },
+  }),
 } as const;
 
 /**

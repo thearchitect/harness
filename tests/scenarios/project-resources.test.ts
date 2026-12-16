@@ -33,7 +33,7 @@ export const scenario = defineScenario({
         stand.script([{ text: "seen" }]);
         await tui.type("what do you have");
         await tui.submit();
-        await tui.waitForText((text) => text.includes("seen"), 30_000);
+        await tui.waitForText((text) => text.includes("seen"));
         const request = JSON.stringify(stand.requests().at(-1));
         assert.match(request, /project-skill/);
         assert.doesNotMatch(request, /pi-skill/);
@@ -49,7 +49,7 @@ export const scenario = defineScenario({
         await tui.waitForText((text) => text.includes("hello from the project"));
         await tui.type("/mcp");
         await tui.submit();
-        await tui.waitForText((text) => text.includes("projectprobe") && tui.screen().zones.editor.kind === "component", 30_000);
+        await tui.waitForText((text) => text.includes("projectprobe") && tui.screen().zones.editor.kind === "component");
         await tui.press("\x1b");
         await tui.waitForText(() => tui.screen().zones.editor.kind === "editor");
       },

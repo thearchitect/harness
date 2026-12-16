@@ -142,9 +142,12 @@ export function inProcessTransport(node: Hub): Transport {
       if (open) {
         open = false;
         node.disconnect(connection);
-        for (const listener of closeListeners) {
-          listener("closed");
-        }
+        // after the frames sent before it, as a wire delivers them (a refusal, then the close)
+        queueMicrotask(() => {
+          for (const listener of closeListeners) {
+            listener("closed");
+          }
+        });
       } else {
         // closed already
       }

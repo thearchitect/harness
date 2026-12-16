@@ -77,6 +77,21 @@ export type StartOptions = {
   timeoutMs?: number;
 };
 
+/** A command a bash call ran and handed over still running (tools/run.ts `Handed`), to run on as a task. */
+export type AdoptOptions = {
+  command: string;
+  cwd: string;
+  child: ChildProcess;
+  output: CommandOutput;
+  /** When it started (epoch ms): the task's start. */
+  startedAt: number;
+  /** What is left of its timeout. */
+  timeoutMs: number | undefined;
+  resultMode: RunMode;
+  /** Its latest output, as the call kept it: the start of the task's view. */
+  tail: string;
+};
+
 export type CommandsDeps = { book: TaskBook; journal: Journal; spawner?: Spawner; clock?: Clock; openLog?: OpenLog };
 
 export class Commands {
@@ -96,40 +111,67 @@ export class Commands {
   }
 
   start(options: StartOptions): CommandTask {
-    const id = this.book.nextId();
     const output = new CommandOutput(options.logDir, this.openLog);
     const child = this.spawner(options.command, { cwd: options.cwd, env: options.env, shell: options.shell });
     const name = options.name?.trim();
+    return this.run({
+      command: options.command,
+      cwd: options.cwd,
+      ...(name !== undefined && name !== "" ? { name } : {}),
+      child,
+      output,
+      startedAt: this.clock.now(),
+      timeoutMs: options.timeoutMs,
+      resultMode: options.resultMode,
+      watch: options.watch ?? [],
+      tail: "",
+    });
+  }
+
+  /**
+   * A command a bash call started, still running, as a task from now on: its output so far is in
+   * its logs (the call's), what comes next too; its end is an event like any task's; what is left of
+   * the call's timeout is its own.
+   */
+  adopt(options: AdoptOptions): CommandTask {
+    return this.run({ ...options, watch: [] });
+  }
+
+  private run(options: Omit<AdoptOptions, "tail"> & { name?: string; watch: RegExp[]; tail: string }): CommandTask {
+    const id = this.book.nextId();
+    const { child, output } = options;
+    const sizes = output.sizes();
     const proc: Proc = {
       task: {
         id,
         kind: "command",
-        ...(name !== undefined && name !== "" ? { name } : {}),
+        ...(options.name !== undefined ? { name: options.name } : {}),
         title: options.command.split("\n")[0] ?? options.command,
         state: "running",
-        startedAt: this.clock.now(),
+        startedAt: options.startedAt,
         resultMode: options.resultMode,
         facts: {
           command: options.command,
           cwd: options.cwd,
           log: output.logs.combined,
-          outputBytes: 0,
-          outputLines: 0,
+          outputBytes: sizes.combined.bytes,
+          outputLines: sizes.combined.lines,
           stdoutLog: output.logs.stdout,
-          stdoutBytes: 0,
-          stdoutLines: 0,
+          stdoutBytes: sizes.stdout.bytes,
+          stdoutLines: sizes.stdout.lines,
           stderrLog: output.logs.stderr,
-          stderrBytes: 0,
-          stderrLines: 0,
+          stderrBytes: sizes.stderr.bytes,
+          stderrLines: sizes.stderr.lines,
           ...(options.timeoutMs !== undefined ? { timeoutS: Math.round(options.timeoutMs / 1000) } : {}),
         },
       },
       process: child,
       output,
-      tail: "",
-      tailStart: 0,
-      partialLine: "",
-      watchers: [...(options.watch ?? [])],
+      tail: options.tail,
+      // the view starts with the call's latest output: the characters before it are counted as dropped
+      tailStart: Math.max(0, sizes.combined.bytes - Buffer.byteLength(options.tail)),
+      partialLine: options.tail.slice(options.tail.lastIndexOf("\n") + 1),
+      watchers: [...options.watch],
       listeners: new Set(),
       received: 0,
     };
@@ -342,11 +384,18 @@ export class Commands {
     return proc.task;
   }
 
-  stop(id: string, by: TaskStopper, signal: NodeJS.Signals = "SIGTERM"): CommandTask {
+  /** SIGTERM to its group, SIGKILL after STOP_GRACE_MS; `force`: SIGKILL now (a stop that is not obeyed). */
+  stop(id: string, by: TaskStopper, force = false): CommandTask {
     const proc = this.require(id);
     if (proc.task.endedAt !== undefined) {
       return proc.task;
+    } else if (force) {
+      proc.task = { ...proc.task, state: "stopped", stoppedBy: proc.task.stoppedBy ?? by };
+      killGroup(proc.process, "SIGKILL");
+      this.book.show(proc.task);
+      return proc.task;
     } else {
+      const signal: NodeJS.Signals = "SIGTERM";
       proc.task = { ...proc.task, state: "stopped", stoppedBy: by };
       killGroup(proc.process, signal);
       proc.killTimer = this.clock.setTimeout(() => killGroup(proc.process, "SIGKILL"), STOP_GRACE_MS);

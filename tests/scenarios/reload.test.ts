@@ -94,16 +94,16 @@ test("a TUI started again: the session as it was, what it loaded at its start, n
   const store = viewStoreOf(memoryClientStore());
 
   const tui = await start(stand, store);
-  await tui.waitForText(() => help(tui).length === 5 && loadedTables(tui).length === 2, 30_000);
+  await tui.waitForText(() => help(tui).length === 5 && loadedTables(tui).length === 2);
   stand.script([{ text: "answered" }]);
   await tui.type("hello");
   await tui.submit();
-  await tui.waitForText((text) => text.includes("answered"), 30_000);
+  await tui.waitForText((text) => text.includes("answered"));
   await tui.app.keepWindow();
   tui.stop();
 
   const again = await start(stand, store);
-  await again.waitForText((text) => text.includes("answered"), 30_000);
+  await again.waitForText((text) => text.includes("answered"));
   await answered(again);
   assert.equal(help(again).length, 0, "a session with messages: no help");
   assert.deepEqual(
@@ -117,7 +117,7 @@ test("a changed AGENTS.md reloads by itself: idle at once; during a run each new
   const stand = await createStand({ projectFiles: { "AGENTS.md": "Rule: the first.\n" } });
   stands.push(stand);
   const tui = await start(stand);
-  await tui.waitForText(() => loadedTables(tui).length === 2, 30_000);
+  await tui.waitForText(() => loadedTables(tui).length === 2);
   const changed = (): string | undefined => tui.screen().zones.aboveEditor.changed;
   /** How many /reload commands ended: one that waits for the run's end ends with it. */
   const ended = (): number => readLogs(stand.layout.log, { sources: ["agent"] }).filter((record) => record.event === "command_end" && record.command === "reload").length;
@@ -131,30 +131,30 @@ test("a changed AGENTS.md reloads by itself: idle at once; during a run each new
 
   // idle: reloaded at once, by itself
   rules("Rule: the second.\n");
-  await tui.waitForText(() => reloads(tui) === 1, 30_000);
-  await tui.waitForText(() => changed() === undefined, 30_000);
+  await tui.waitForText(() => reloads(tui) === 1);
+  await tui.waitForText(() => changed() === undefined);
 
   stand.script([
-    { toolCalls: [{ name: "bash", args: { command: "echo working" } }], until: "rules written" },
+    { toolCalls: [{ name: "bash", args: { command: "echo working", timeout: 600 } }], until: "rules written" },
     { text: "working by the new rule" },
   ]);
   await tui.type("go");
   await tui.submit();
-  await tui.waitForText(() => model(tui)?.running === true, 30_000);
+  await tui.waitForText(() => model(tui)?.running === true);
   // the idle reload's command ended; the run's first change waits for the run's end
   assert.equal(ended(), 1);
   rules("Rule: the third.\n");
   // the reload waiting for the run's end is told once its text went (a file put whole is told once)
-  await tui.waitForText(() => /went to the model/.test(changed() ?? ""), 30_000);
+  await tui.waitForText(() => /went to the model/.test(changed() ?? ""));
   // written again during the run: its new text goes too, no second reload waits (its command ends once it went)
   rules("Rule: the fourth.\n");
-  await tui.waitForText(() => ended() === 2, 30_000);
+  await tui.waitForText(() => ended() === 2);
   // Ctrl+R: a text the model has is not sent again
   await tui.act("resources.reload");
-  await tui.waitForText(() => ended() === 3, 30_000);
+  await tui.waitForText(() => ended() === 3);
 
   stand.open("rules written");
-  await tui.waitForText((text) => text.includes("working by the new rule"), 30_000);
+  await tui.waitForText((text) => text.includes("working by the new rule"));
   // both new texts reached the model, each once (pi's steering delivers one message a step: the
   // second comes with the step after, a request of its own); after the run the session reloaded once
   const asked = await untilValue(
@@ -164,11 +164,11 @@ test("a changed AGENTS.md reloads by itself: idle at once; during a run each new
   assert.match(JSON.stringify(asked), /Rule: the third\./);
   assert.match(JSON.stringify(asked), /Rule: the fourth\./);
   assert.equal(messages(asked), 2);
-  await tui.waitForText(() => changed() === undefined && reloads(tui) === 2, 30_000);
+  await tui.waitForText(() => changed() === undefined && reloads(tui) === 2);
   stand.script([{ text: "again" }]);
   await tui.type("once more");
   await tui.submit();
-  await tui.waitForText((text) => text.includes("again"), 30_000);
+  await tui.waitForText((text) => text.includes("again"));
   assert.equal(reloads(tui), 2, "one reload for the run's changes");
   // the prompt's sections as reloaded (pi patches the changed section after its cached head)
   assert.match(JSON.stringify(stand.requests().at(-1)), /Rule: the fourth\./);
@@ -178,53 +178,53 @@ test("/reload: after the run, the project's new skill as a change and in the mod
   const stand = await createStand({});
   stands.push(stand);
   const tui = await start(stand);
-  await tui.waitForText(() => loadedTables(tui).length === 2, 30_000);
+  await tui.waitForText(() => loadedTables(tui).length === 2);
   assert.ok(rows(tui, "commands").some((row) => row[0] === "/reload"), "the command is listed");
 
   // a session without a message: the change alone, after the whole set
   addSkill(stand, "fresh-skill");
   await tui.type("/reload");
   await tui.submit();
-  await tui.waitForText(() => rows(tui, "changed").some((row) => row.join(" ") === "+ skill fresh-skill project"), 30_000);
+  await tui.waitForText(() => rows(tui, "changed").some((row) => row.join(" ") === "+ skill fresh-skill project"));
   assert.deepEqual(
     loadedTables(tui).map((item) => item.title),
     ["commands", "loaded", "changed"],
   );
   assert.ok(rows(tui, "changed").some((row) => row.join(" ") === "+ command /skill:fresh-skill project"), "its command too");
   // the change is recorded during the reload, its notice comes with its end
-  await tui.waitForText(() => reloads(tui) === 1, 30_000);
+  await tui.waitForText(() => reloads(tui) === 1);
   stand.script([{ text: "answered" }]);
   await tui.type("hello");
   await tui.submit();
-  await tui.waitForText((text) => text.includes("answered"), 30_000);
+  await tui.waitForText((text) => text.includes("answered"));
   assert.match(JSON.stringify(stand.requests().at(-1)), /fresh-skill/);
 
   // during a run: it reloads after it, the change under its answer
   stand.script([{ text: "slow answer", until: "reload asked" }, { text: "next" }]);
   await tui.type("go");
   await tui.submit();
-  await tui.waitForText(() => model(tui)?.running === true, 30_000);
+  await tui.waitForText(() => model(tui)?.running === true);
   addSkill(stand, "late-skill");
   await tui.type("/reload");
   await tui.submit();
   // the agent has the command while its run waits: the run may end now
-  await tui.waitForText(() => readLogs(stand.layout.log, { sources: ["agent"] }).some((record) => record.event === "request" && record.text === "/reload"), 30_000);
+  await tui.waitForText(() => readLogs(stand.layout.log, { sources: ["agent"] }).some((record) => record.event === "request" && record.text === "/reload"));
   stand.open("reload asked");
   await answered(tui);
   // not while the run went on: the change comes after the run's answer (the reload may be done by now)
-  await tui.waitForText(() => rows(tui, "changed").some((row) => row[2] === "late-skill"), 30_000);
+  await tui.waitForText(() => rows(tui, "changed").some((row) => row[2] === "late-skill"));
   const answer = items(tui).findIndex((item) => item.kind === "message" && JSON.stringify(item).includes("slow answer"));
   const change = items(tui).findLastIndex((item) => item.title === "changed");
   assert.ok(answer >= 0 && change > answer, "after the run's answer");
   await tui.type("again");
   await tui.submit();
-  await tui.waitForText((text) => text.includes("next"), 30_000);
+  await tui.waitForText((text) => text.includes("next"));
   assert.match(JSON.stringify(stand.requests().at(-1)), /late-skill/);
 
   // nothing changed: nothing shown
   await tui.type("/reload");
   await tui.submit();
-  await tui.waitForText(() => reloads(tui) === 3, 30_000);
+  await tui.waitForText(() => reloads(tui) === 3);
   await answered(tui);
   assert.deepEqual(
     loadedTables(tui).map((item) => item.title),

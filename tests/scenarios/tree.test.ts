@@ -58,7 +58,7 @@ test("/tree on a session of twenty thousand entries lists them; a failed command
 
   await tui.type("/tree");
   await tui.submit();
-  await tui.waitForText((screen) => screen.includes("Session tree") && screen.includes(`answer ${ENTRIES / 2 - 1}`), 60_000);
+  await tui.waitForText((screen) => screen.includes("Session tree") && screen.includes(`answer ${ENTRIES / 2 - 1}`));
   const editor = tui.screen().zones.editor;
   assert.equal(editor.kind === "picker" ? editor.picker.items.length : 0, ENTRIES);
   await tui.press("\x1b");

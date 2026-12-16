@@ -89,6 +89,17 @@ async function main(): Promise<void> {
     dataDir: home,
     children,
     subagent,
+    // pi tells how the prompt went once it is queued or its run has begun (never after the run)
+    steer: (text) =>
+      new Promise<void>((resolve) => {
+        runtime.session.prompt(text, { streamingBehavior: "steer", expandPromptTemplates: false, source: "extension", preflightResult: () => resolve() }).then(
+          () => resolve(),
+          (error: unknown) => {
+            log.error("steer_failed", errorFields(error));
+            resolve();
+          },
+        );
+      }),
   });
 
   // magic-context reads its configuration as the runtime loads it: harness's defaults are there before

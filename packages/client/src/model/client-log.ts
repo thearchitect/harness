@@ -27,19 +27,46 @@ export type ClientLogOptions = {
 const BATCH_MS = 2000;
 /** Records waiting for a hub at most (the oldest go first). */
 const MAX_PENDING = 5000;
+/** The latest records kept in memory for an observer that comes later (`observe`). */
+const RECENT = 1000;
 
 export class ClientLog {
   readonly logger: Logger;
   private readonly options: ClientLogOptions;
   private pending: LogRecord[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private readonly observers = new Set<(record: LogRecord) => void>();
+  private recent: LogRecord[] = [];
 
   constructor(options: ClientLogOptions) {
     this.options = options;
     this.logger = new Logger(options.source, (record) => this.take(record), { base: options.base, level: options.level });
   }
 
+  /**
+   * The latest records (at most RECENT), then each record as it is logged, until the returned call
+   * (what a test window told: testkit's TuiDriver).
+   */
+  observe(observer: (record: LogRecord) => void): () => void {
+    for (const record of this.recent) {
+      observer(record);
+    }
+    this.observers.add(observer);
+    return () => {
+      this.observers.delete(observer);
+    };
+  }
+
   private take(record: LogRecord): void {
+    this.recent.push(record);
+    if (this.recent.length > RECENT) {
+      this.recent = this.recent.slice(-RECENT);
+    } else {
+      // room enough
+    }
+    for (const observer of this.observers) {
+      observer(record);
+    }
     const local = this.options.local;
     if (local?.mirror === true) {
       void Promise.resolve(local.store.append([record])).catch(() => undefined);

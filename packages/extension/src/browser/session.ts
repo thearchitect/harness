@@ -152,6 +152,7 @@ export class SessionBrowser {
         throw new Error("tabs are made by the browser here");
       },
       dialog: (dialog) => void dialog.dismiss().catch(() => undefined),
+      unlearned: (pageUrl, error) => this.runtime.log("warn", "page_unlearned", { browser: profile, url: pageUrl, error: String(error) }),
     });
     const open: Open = { profile, visible, chrome, link, target: undefined, lastUrl: url };
     this.current = open;

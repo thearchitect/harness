@@ -1,3 +1,8 @@
+Package: @earendil-works/pi-tui
+Version: 1.10.0
+Until: a pi-tui release whose paintBox keeps a line's own cut
+Test: tests/scenarios/tui-images.test.ts
+
 pi-tui 1.10.0: a scroll view's image line already cut to the rows in sight is cut again.
 
 The transcript places an image reaching into the view from above on the view's first row, cut to

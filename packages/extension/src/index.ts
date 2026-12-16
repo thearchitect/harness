@@ -9,6 +9,7 @@
  * HarnessState there. How things look is presentation/'s.
  */
 
+import { abortToolCalls } from "@earendil-works/pi-agent-core";
 import type { BeforeAgentStartEventResult, ExtensionAPI, ExtensionContext, ExtensionFactory, InputEventResult, McpServerConfig, NormalizedBuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
 import { appPath, entry } from "#protocol/app-root.ts";
 import type { ChangedResource, HarnessState, Lane, RunMode, SubagentLaunch, Variant } from "#protocol/state.ts";
@@ -32,7 +33,8 @@ import { mcCompactionOff, mcPaths, mcRefresh, mcSet, mcView, type McPaths, type 
 import { entryRenderers, type FinishedEntryData, type ModeEntryData, type SystemPromptEntryData } from "./presentation/modes.ts";
 import { lastModelRef, ModelRefs } from "./models/refs.ts";
 import { StateStore } from "./state/store.ts";
-import { ENTRY, type TaskEntryData } from "#protocol/entry-types.ts";
+import { ENTRY, type PrefixChangeEntry, type TaskEntryData } from "#protocol/entry-types.ts";
+import { PrefixWatch } from "./core/prefix-change.ts";
 import { sessionCost, storedState } from "#protocol/stored-view.ts";
 import { Commands } from "./tasks/command.ts";
 import { receiveExtensionEvents } from "./tasks/extensions.ts";
@@ -43,7 +45,7 @@ import { TaskBook } from "./tasks/tasks.ts";
 import { registerTaskTools } from "./tasks/tools.ts";
 import { registerAskSecret } from "./tools/ask_secret.ts";
 import { registerAskUser } from "./tools/ask_user.ts";
-import { registerBuiltins } from "./tools/builtins.ts";
+import { BashCalls, registerBuiltins, type BuiltinsDeps } from "./tools/builtins.ts";
 import { registerPackages } from "./packages/command.ts";
 import { registerDisplayFile } from "./tools/display_file.ts";
 import { registerLsp } from "./tools/lsp/index.ts";
@@ -80,8 +82,8 @@ export type HarnessController = {
   /** magic-context's settings of the panel (its models with the references behind them). */
   mcGet(): MagicContextView;
   mcSet(setting: MagicContextSetting): MagicContextView;
-  /** "/-": stops the long calls in flight and steers the reason; returns how many calls stopped. */
-  interrupt(reason: string): number;
+  /** "/-": steers the reason, then stops the long calls in flight; resolves to how many calls stopped. */
+  interrupt(reason: string): Promise<number>;
   /** The MCP servers other machines lend now (the hub's harness_offers): registered as `<server>@<machine>`. */
   mcpOffers(machines: { machine: string; servers: { name: string; description: string }[] }[]): void;
   /** What changed of what the session loaded (the agent watches it): shown above the editor until a reload. */
@@ -101,7 +103,8 @@ export type HarnessController = {
 
 /** What the operator does to a task (a client): stop it, write to it, read a command's output; the agent's end stops them all. */
 export type TaskControl = {
-  stop(id: string, by: TaskStopper): Promise<void>;
+  /** `force`: a command stopped already and still running is killed (SIGKILL); a subagent is stopped as always. */
+  stop(id: string, by: TaskStopper, force?: boolean): Promise<void>;
   /** A command's stdin as given; a subagent's steering. */
   send(id: string, text: string): Promise<void>;
   output(id: string, query: { offset: number; limit: number }): { text: string; offset: number; next: number; dropped: boolean };
@@ -152,6 +155,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     refreshSettled();
   });
   const commands = new Commands({ book, journal });
+  // the bash calls running: the operator's /background hands them over as tasks
+  const bashCalls = new BashCalls();
   const subagents = new Subagents({
     book,
     journal,
@@ -203,10 +208,6 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     } catch (error) {
       live?.ctx?.ui.notify(`harness: model not saved for new sessions: ${error instanceof Error ? error.message : String(error)}`, "error");
     }
-  }
-
-  function steer(text: string): void {
-    live?.pi.sendUserMessage(text, { deliverAs: "steer", expandPromptTemplates: false });
   }
 
   function rememberDefault<K extends keyof Defaults>(key: K, value: Defaults[K]): void {
@@ -313,10 +314,14 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       return mcSet(paths, setting, resolve);
     },
 
-    interrupt(reason) {
-      const stopped = interrupts.interruptAll(reason);
-      steer(reason);
-      return stopped;
+    async interrupt(reason) {
+      // the message queued first: the request that follows the stopped calls carries it
+      await host.steer(reason);
+
+      // the calls that stop themselves first, then pi stops every other one (its error says the reason)
+      const stoppedOwn = interrupts.interruptAll(reason);
+      const stoppedByPi = abortToolCalls(`Aborted by user. User-provided abort reason: ${reason}`, interrupts.ids());
+      return stoppedOwn.length + stoppedByPi.length;
     },
 
     mcpOffers(machines) {
@@ -364,12 +369,12 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     },
 
     tasks: {
-      async stop(id, by) {
+      async stop(id, by, force = false) {
         const task = book.get(id);
         if (task === undefined) {
           throw new Error(`no task ${id}`);
         } else if (task.kind === "command") {
-          commands.stop(id, by);
+          commands.stop(id, by, force);
         } else {
           await subagents.stop(id, by);
         }
@@ -457,7 +462,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       interactions: host.interactions,
       mode: () => store.current.mode,
       madness: () => store.current.madness,
-      steer,
+      steer: (text) => void host.steer(text),
       ...(launch !== undefined ? { by: launch.name } : {}),
     });
     // toolCallId -> the operator's comment on an approved change: opens the tool's result
@@ -472,7 +477,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       return decision;
     };
 
-    registerExtensionParts(pi, host, interrupts, authorizeWithComment);
+    registerExtensionParts(pi, host, { interrupts, agentDir: layout.agent, commands, mode: () => store.current.mode, calls: bashCalls }, authorizeWithComment);
     // a reload registers again what machines lend now (the registry is the new extension's)
     lent.clear();
     lend(pi);
@@ -480,6 +485,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       book,
       journal,
       commands,
+      bashCalls,
       subagents,
       interrupts,
       agentDir: layout.agent,
@@ -575,6 +581,21 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     pi.on("session_tree", (_event, ctx) => {
       store.reset(launch !== undefined ? restoreChildState(store.current, launch) : restoreState(pi, ctx, defaultsPath, store.current));
       restoreTasks(ctx);
+      prefixes.reset(); // another branch: its context starts anew
+    });
+
+    // a cache miss's causes: what of each request's prefix changed since the one before (core/prefix-change.ts)
+    const prefixes = new PrefixWatch();
+    pi.on("session_start", () => prefixes.reset());
+    pi.on("session_compact", () => prefixes.reset());
+    pi.on("before_provider_request", (event) => {
+      const change = prefixes.request(event.payload);
+      if (change !== undefined) {
+        pi.appendEntry<PrefixChangeEntry>(ENTRY.prefixChange, writeEntry(ENTRY_TYPES.prefixChange, change));
+      } else {
+        // the prefix as it was, or nothing to compare with
+      }
+      return undefined; // the payload as it is
     });
 
     pi.on("session_shutdown", async (event) => {
@@ -796,13 +817,13 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     });
 
     pi.registerCommand("-", {
-      description: "Stop the running bash call (or the subagent in the foreground) and steer the message",
+      description: "Stop the running tool calls (bash, MCP, scripts; the subagent in the foreground) and steer the message",
       handler: async (args, ctx) => {
         const text = args.trim();
         if (text === "") {
           ctx.ui.notify("Usage: /- <message>", "warning");
         } else {
-          const stopped = controller.interrupt(text);
+          const stopped = await controller.interrupt(text);
           ctx.ui.notify(stopped > 0 ? `stopped ${stopped} call(s) — message steered to the model` : "message steered to the model", "info");
         }
       },
@@ -845,7 +866,8 @@ function shellParser(): string | undefined {
 }
 
 /** The tools, servers, skills and commands of the bundle. */
-function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, interrupts: Interrupts, authorize: Authorize): void {
+function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, builtins: BuiltinsDeps, authorize: Authorize): void {
+  const { interrupts } = builtins;
   const bundle = readManifest();
   if ("manifest" in bundle) {
     for (const [name, config] of Object.entries(bundledMcpServers(bundle.manifest.bin))) {
@@ -856,7 +878,7 @@ function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, interrupt
   }
 
   registerLsp(pi, "manifest" in bundle ? lspToolchain(bundle.manifest) : { problem: bundle.problem }, authorize, (ctx, path) => isScratchPath(ctx, path));
-  registerBuiltins(pi, interrupts, layoutOf(host.dataDir).agent);
+  registerBuiltins(pi, builtins);
   registerPackages(pi, layoutOf(host.dataDir).agent);
   registerProjectTree(pi);
   registerSendFile(pi);

@@ -12,12 +12,13 @@ import { launchArgs, PROFILE_POLICY, seed } from "./profile-policy.ts";
 const root = mkdtempSync(join(tmpdir(), "profile-policy-"));
 after(() => rmSync(root, { recursive: true, force: true }));
 
-test("the operator's browser in a window: the sandbox, the keychain, the tabs restored, no marks of automation", () => {
+test("the operator's browser in a window: the sandbox, the keychain, the tabs restored, no marks of automation; a background tab's renderer keeps its priority, its timers are throttled", () => {
   const args = launchArgs("persistent", { dir: "/p", window: true, platform: "darwin", sandbox: true });
   assert.ok(args.includes("--remote-debugging-pipe") && args.includes("--user-data-dir=/p"));
   assert.ok(args.includes("--disable-blink-features=AutomationControlled"));
   assert.ok(args.includes("--restore-last-session"));
-  for (const absent of ["--no-sandbox", "--use-mock-keychain", "--password-store=basic", "--enable-automation", "--headless=new", "--disable-renderer-backgrounding"]) {
+  assert.ok(args.includes("--disable-renderer-backgrounding"));
+  for (const absent of ["--no-sandbox", "--use-mock-keychain", "--password-store=basic", "--enable-automation", "--headless=new", "--disable-background-timer-throttling"]) {
     assert.ok(!args.includes(absent), absent);
   }
 });
@@ -25,7 +26,7 @@ test("the operator's browser in a window: the sandbox, the keychain, the tabs re
 test("a session's own profile, headless: the regular user agent, kept working behind; no sandbox only on Linux", () => {
   const mac = launchArgs("session", { dir: "/s", window: false, platform: "darwin", sandbox: true, userAgent: "UA" });
   assert.ok(mac.includes("--headless=new") && mac.includes("--user-agent=UA") && mac.includes("--use-mock-keychain"));
-  assert.ok(mac.includes("--disable-renderer-backgrounding"));
+  assert.ok(mac.includes("--disable-renderer-backgrounding") && mac.includes("--disable-background-timer-throttling"));
   assert.ok(!mac.includes("--restore-last-session"));
   assert.ok(!mac.includes("--no-sandbox"), "macOS has its sandbox headless too");
   assert.ok(launchArgs("session", { dir: "/s", window: false, platform: "linux", sandbox: true }).includes("--no-sandbox"));

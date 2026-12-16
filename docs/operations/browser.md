@@ -94,6 +94,10 @@ The profile, made by harness the first time (or imported, laid over your data on
 | Energy Saver | on battery |
 | Chrome's internal pages (`chrome://discards`, …) | on |
 
+Chrome runs with one flag of its own, `--disable-renderer-backgrounding`: a background tab keeps its
+process's priority (the model works in background tabs; a busy machine would starve them for minutes),
+while its timers are throttled as in any Chrome.
+
 Notifications, the sites' permissions and the downloads' folder are Chrome's own. You change any of it
 as in any Chrome; harness never touches a profile that exists after that. The rest of your settings comes with
 signing in to your Google account in it (sync).

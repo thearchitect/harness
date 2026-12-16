@@ -18,7 +18,7 @@ export const scenario = defineScenario({
         stand.script([{ text: "here" }]);
         await tui.type("hello");
         await tui.submit();
-        await tui.waitForText((text) => text.includes("here"), 30_000);
+        await tui.waitForText((text) => text.includes("here"));
       },
     },
     {
@@ -27,7 +27,7 @@ export const scenario = defineScenario({
         stand.script([{ text: Array.from({ length: 120 }, (_, index) => `line ${index}`).join("\n\n") }]);
         await tui.type("a long answer");
         await tui.submit();
-        await tui.waitForText((text) => text.includes("line 119"), 30_000);
+        await tui.waitForText((text) => text.includes("line 119"));
         await tui.type("kept");
         await tui.press("\x1b[5~");
         await tui.waitForText((text) => !text.includes("line 119"));
@@ -55,9 +55,9 @@ export const scenario = defineScenario({
           return; // no browser outside the bundle
         } else {
           // the web opened on a new session's folder before the TUI's session had its message: the tab now
-          await web.waitForScreen((screen) => screen.tabs.length > 0, 30_000);
+          await web.waitForScreen((screen) => screen.tabs.length > 0);
           await web.page.getByRole("tablist", { name: "sessions" }).getByRole("button").filter({ hasNotText: "+ new" }).first().click();
-          await web.waitForText((text) => text.includes("line 119"), 30_000);
+          await web.waitForText((text) => text.includes("line 119"));
           const field = web.page.getByRole("textbox", { name: "Message" });
           await field.fill("kept");
           const offset = (): Promise<number> => web.page.getByLabel("transcript").evaluate((element) => element.scrollTop);

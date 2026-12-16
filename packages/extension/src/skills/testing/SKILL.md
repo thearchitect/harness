@@ -61,9 +61,9 @@ Every part of the system is of one of these types, by what it is and who depends
 - Time is an input. Logic that depends on time — TTLs, debounce, retries and backoff, deadlines, schedules — takes its clock as a dependency; the test injects a fake clock and advances it explicitly, so a thirty-second wait is checked instantly and identically on every run.
 - Asynchronous code exposes its completion: a returned promise or future, a done channel, a flush or drain hook. When the code under test offers no such point, add one to the code instead of guessing its timing in the test.
 - Deferred consistency is tested at the moment the system signals convergence, not after a guessed delay.
-- A wait is for a condition that is looked at until it holds, with a guard that fails naming what was awaited; a wait without a guard is as wrong as a fixed pause.
+- No test waits by time, as a class: no pause, no deadline of a wait or a test, no verdict read off a clock. A wait is for a condition that is looked at until it holds, or for an event; it has no deadline of its own.
 - Absence is proven by an event the system emits after the point where the unwanted effect would have appeared — the answer to the very action that could cause it, a state its code sets once it decided. Neither a pause nor the answer to an unrelated request proves it: requests may be handled concurrently.
-- A timeout in a test is only a guard against hanging: reaching it is a failure, never the expected path, and no verdict depends on its value. Every test has one, set by the test runner, so a hung test fails with its name instead of holding the whole run.
+- A hang is detected by silence, not by duration: a watchdog of the test harness fails a wait when the system under test stops making progress — no record in its logs, no frame, no request (a process that only spins is no progress) — and names the wait, where the test waits, and what each part did last. A loaded machine slows a test, never fails it.
 - Every other source of nondeterminism is pinned the same way: seeded randomness, no reliance on map iteration or scheduling order, no state shared between tests.
 
 ### Races Are Found by Reading
@@ -84,7 +84,7 @@ A race's fix comes with a test that sets the order of events explicitly — a sc
 ### Test Instrumentation
 
 The test harness:
-- reports every failure with its full context — the scenario step, inputs, expected and actual values, the logs of the system under test, a screenshot for UI — written to files, so a failure is diagnosed from the report without a rerun;
+- reports every failure with its full context — the scenario step, inputs, expected and actual values, the logs of the system under test, a screenshot for UI — written to files, so a failure is diagnosed from the report without a rerun; a hang's report says what was awaited, where, and what each part of the system did last;
 - runs everything, any one suite, or any single test or scenario;
 - serves the operator and the agent alike: one command per run, readable output, reports in a known place;
 - can be driven by the agent step by step: bring up the environment, run a scenario to a given step, inspect the state, capture screenshots;

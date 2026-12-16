@@ -106,7 +106,7 @@ test("drafts are the hub's: shared by windows, joining and leaving the workspace
   rmSync(file);
   // read ahead or opened, whichever comes first: the tab goes
   const fourth = await start();
-  await fourth.waitForText((screen) => screen.includes("its session file is gone, the tab was removed"));
+  await fourth.told("its session file is gone, the tab was removed");
   assert.ok(!shared(fourth).some((tab) => tab.sessionId === talked.sessionId));
   // the tab shown in its place starts its agent (the window waits for none): nothing stays starting
   await fourth.waitForText((screen) => !screen.includes("starting…"));
@@ -133,7 +133,7 @@ test("a tab without an agent shows its tasks, its mode and its footer from its f
   stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "echo stored", timeout_s: 60 } } }], on: "operator" }, { text: "started it", on: "operator" }]);
   await first.type("!run it");
   await first.submit();
-  await first.waitForText(() => first.screen().agent?.running === false && first.screen().items.some((item) => item.kind === "task" && item.detail === "0"), 30_000);
+  await first.waitForText(() => first.screen().agent?.running === false && first.screen().items.some((item) => item.kind === "task" && item.detail === "0"));
   const built = first.workbench.activeTab();
   assert.ok(built !== undefined);
   // the operator's: the run the task's end starts takes none of it
@@ -155,7 +155,7 @@ test("a tab without an agent shows its tasks, its mode and its footer from its f
     const found = tab();
     return found !== undefined ? second.client.storedModel(found.hub, found.sessionFile) : undefined;
   };
-  await second.waitForText(() => stored()?.state.tasks.length === 1, 30_000);
+  await second.waitForText(() => stored()?.state.tasks.length === 1);
   const model = stored();
   assert.equal(model?.state.mode, "build");
   assert.equal(model?.state.tasks[0]?.state, "done");
@@ -170,7 +170,7 @@ test("a tab without an agent shows its tasks, its mode and its footer from its f
   await closeAgents(stand);
   rmSync(file);
   const third = await start();
-  await third.waitForText((screen) => screen.includes("its session file is gone, the tab was removed"), 30_000);
+  await third.told("its session file is gone, the tab was removed");
   assert.ok(!shared(third).some((candidate) => candidate.sessionId === built.sessionId));
   assert.ok(shared(third).some((candidate) => candidate.sessionId === other.sessionId), "the other tab stays");
 });

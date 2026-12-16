@@ -43,11 +43,16 @@ The development loop is local; CI is a second check, never the first.
 - A test that fails sometimes is fixed by its cause (an event waited for,
   never a time); repeated local runs under load show it (`nix build --rebuild`
   of the tests, three times) before the push.
-- A test waits for a condition (`#testkit/wait.ts` `until`) or an event of
-  the code under test, never for a duration; absence is proven by the event
-  of the decision, not by a pause or another request's answer; every test has
-  a guard against hanging (`--test-timeout`). `tests/no-sleeps.test.ts` checks
-  it (`docs/extending/testkit.md`).
+- No test waits by time, as a class: no pause, deadline or timeout of its
+  own decides a step or a verdict. A test waits for a condition
+  (`#testkit/wait.ts` `until`) or an event of the code under test; absence
+  is proven by the event of the decision, not by a pause or another
+  request's answer. A hang is the testkit watchdog's to catch
+  (`#testkit/watchdog.ts`): a wait fails when the system under test falls
+  silent — no new record in its logs, no request to its fakes — and the failure names what was
+  awaited, where, and what each process did last; a loaded machine slows a
+  test, never fails it. `tests/no-sleeps.test.ts` checks it
+  (`docs/extending/testkit.md`).
 - Commits that arrive during the work (other agents', the operator's, local
   or on `origin`) are worked on top of: the work goes on in this checkout,
   rebased onto them, never moved to a separate worktree; they are pushed with
@@ -68,6 +73,14 @@ the build follows, and harness's own files are found only through
 `app-root.ts` (`tests/module-graph.test.ts`). A new package directory or source
 file needs no Nix change, a new process entry is one line in `ENTRIES`; a new
 npm dependency goes into `nix/npm/package.json` and its regenerated lock.
+
+A library is patched (`nix/npm/patches/`) only where harness cannot do
+without a fix its release lacks, and never by a guess: a patch names its
+package, the version it was made for, when it goes and the test that fails
+without it; the build applies it to that version only, exactly, and fails on
+any other (`docs/architecture.md`, Patches). An update that fails it is
+looked at: the patch dropped if the release has the fix, made again
+otherwise.
 
 ## Invariants
 

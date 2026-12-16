@@ -1,0 +1,80 @@
+Package: @earendil-works/pi-agent-core
+Version: 1.10.0
+Until: a pi-agent-core release that stops one tool call without the run
+Test: tests/scenarios/interrupt.test.ts
+
+pi-agent-core 1.10.0: every tool call of a run gets the run's signal; nothing stops one call alone.
+The operator's `/-` stops the calls running and steers the message, the run going on: bash and a
+subagent in the foreground stop themselves (harness's own interrupts), every other call — an MCP
+server's, a large read, a script — through abortToolCalls: its own signal aborted, and its call
+ended at once with an error saying the operator's reason, whatever the tool does after.
+
+diff -ru a/dist/agent-loop.d.ts b/dist/agent-loop.d.ts
+--- a/dist/agent-loop.d.ts
++++ b/dist/agent-loop.d.ts
+@@ -51,5 +51,11 @@
+  * before the hooks run.
+  */
+ export declare function runToolCall(toolCall: AgentToolCall, options: RunToolCallOptions): Promise<AgentToolCallOutcome>;
++/**
++ * Stops the tool calls running, but those named in `except` (which stop themselves): each gets an
++ * aborted signal and its call ends at once with an error saying `reason`, whatever the tool does
++ * after. The run goes on. Returns the ids stopped.
++ */
++export declare function abortToolCalls(reason: string, except?: readonly string[]): string[];
+ export {};
+ //# sourceMappingURL=agent-loop.d.ts.map
+\ No newline at end of file
+diff -ru a/dist/agent-loop.js b/dist/agent-loop.js
+--- a/dist/agent-loop.js
++++ b/dist/agent-loop.js
+@@ -565,17 +565,39 @@
+     const executed = await executePreparedToolCall(preparation, signal, options.onUpdate ?? (() => { }));
+     return finalizeExecutedToolCall(context, assistantMessage, preparation, executed, options, signal);
+ }
++/** The tool calls running, by id: each can be stopped alone, the run going on (abortToolCalls). */
++const runningToolCalls = new Map();
++/**
++ * Stops the tool calls running, but those named in `except` (which stop themselves): each gets an
++ * aborted signal and its call ends at once with an error saying `reason`, whatever the tool does
++ * after. The run goes on. Returns the ids stopped.
++ */
++export function abortToolCalls(reason, except = []) {
++    const stopped = [];
++    for (const [id, controller] of runningToolCalls) {
++        if (!except.includes(id) && !controller.signal.aborted) {
++            controller.abort(new Error(reason));
++            stopped.push(id);
++        }
++    }
++    return stopped;
++}
+ async function executePreparedToolCall(prepared, signal, onUpdate) {
+     const updateEvents = [];
+     let acceptingUpdates = true;
+     const startedAt = performance.now();
+     const elapsed = () => Math.round(performance.now() - startedAt);
++    const callAbort = new AbortController();
++    const callSignal = signal ? AbortSignal.any([signal, callAbort.signal]) : callAbort.signal;
++    const stopped = new Promise((_, reject) => callAbort.signal.addEventListener("abort", () => reject(callAbort.signal.reason), { once: true }));
++    stopped.catch(() => { });
++    runningToolCalls.set(prepared.toolCall.id, callAbort);
+     try {
+-        const result = await prepared.tool.execute(prepared.toolCall.id, prepared.args, signal, (partialResult) => {
++        const result = await Promise.race([prepared.tool.execute(prepared.toolCall.id, prepared.args, callSignal, (partialResult) => {
+             if (!acceptingUpdates)
+                 return;
+             updateEvents.push(Promise.resolve(onUpdate(partialResult)));
+-        });
++        }), stopped]);
+         const durationMs = elapsed();
+         acceptingUpdates = false;
+         await Promise.all(updateEvents);
+@@ -593,6 +615,7 @@
+     }
+     finally {
+         acceptingUpdates = false;
++        runningToolCalls.delete(prepared.toolCall.id);
+     }
+ }
+ async function finalizeExecutedToolCall(currentContext, assistantMessage, prepared, executed, config, signal) {

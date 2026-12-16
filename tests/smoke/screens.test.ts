@@ -93,7 +93,7 @@ const STATES: State[] = [
   {
     name: "foreground",
     async setup(tui, home) {
-      home.claude([{ text: "Reading the plan: two files to change.", toolCalls: [{ name: "bash", args: { command: "echo checks pass" } }] }, { text: "Implemented both parts; the checks pass." }]);
+      home.claude([{ text: "Reading the plan: two files to change.", toolCalls: [{ name: "bash", args: { command: "echo checks pass", timeout: 600 } }] }, { text: "Implemented both parts; the checks pass." }]);
       home.script([
         { toolCalls: [{ name: "task_start", args: { subagent: { name: "builder", prompt: "implement the plan", cwd: ".", model: "claude-code/opus:medium", mode: "build", foreground: true } } }] },
         { text: "reviewed the builder's work" },
@@ -241,7 +241,7 @@ describe("the product's screens", { skip, concurrency: 2 }, () => {
   });
 
   for (const theme of ["dark", "light"] as const) {
-    test(`${theme}: as reviewed, and by the rules`, { timeout: 300_000 }, async () => {
+    test(`${theme}: as reviewed, and by the rules`, async () => {
       const home = createStandHome();
       homes.push(home);
       const book = new ScreenBook({
@@ -264,7 +264,7 @@ describe("the product's screens", { skip, concurrency: 2 }, () => {
       tuis.push(tui);
 
       // a session with a message, a tool's run and an answer; the browser opens on it
-      home.script([{ toolCalls: [{ name: "bash", args: { command: "printf 'line one\\nline two\\n'" } }] }, { text: "all done here" }]);
+      home.script([{ toolCalls: [{ name: "bash", args: { command: "printf 'line one\\nline two\\n'", timeout: 600 } }] }, { text: "all done here" }]);
       await tui.type("run a command and answer");
       await tui.submit();
       await tui.waitForText((text) => text.includes("all done here"));

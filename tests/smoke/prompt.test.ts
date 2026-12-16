@@ -81,7 +81,7 @@ describe("what the bundle sends to models", { skip }, () => {
       { toolCalls: [{ name: "task_start", args: { subagent: { name: "builder", prompt: "Do it.", cwd: ".", mode: "build", model: "claude-code/opus:medium", foreground: true } } }] },
       { text: "done" },
     ]);
-    stand.claude([{ toolCalls: [{ name: "bash", args: { command: "echo from claude" } }] }, { text: "built" }]);
+    stand.claude([{ toolCalls: [{ name: "bash", args: { command: "echo from claude", timeout: 600 } }] }, { text: "built" }]);
     const client = await stand.connect();
     const { agent } = await client.request("agent_start", { cwd: stand.project });
     await client.request("agent_attach", { agent: agent.id, level: "full" });

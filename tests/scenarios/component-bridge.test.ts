@@ -17,7 +17,7 @@ export const scenario = defineScenario({
       async run({ clients: { tui } }) {
         await tui.type("/mcp");
         await tui.submit();
-        await tui.waitForText((screen) => screen.includes("probe") && tui.screen().zones.editor.kind === "component", 30_000);
+        await tui.waitForText((screen) => screen.includes("probe") && tui.screen().zones.editor.kind === "component");
         await tui.press("\x1b");
         await tui.waitForText(() => tui.screen().zones.editor.kind === "editor");
       },

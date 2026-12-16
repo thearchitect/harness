@@ -3,8 +3,9 @@
 // and rows but runs as command tasks run (run.ts: the session's shell with pipefail, its own
 // process group, the session's environment and secrets) and keeps its output whole in a directory
 // of its own (stdout.log, stderr.log, combined.log); its answer is command-result.ts's — the whole
-// output when it is small, else only the logs. It gets a per-call interrupt for "/-", and a call
-// that ran long says so in its result: such commands are background tasks.
+// output when it is small, else only the logs. It gets a per-call interrupt for "/-". Its timeout
+// is required; a call still running after HANDOVER_MS (or when the operator says /background) is
+// handed over as a command task, as it runs: the answer names the task, whose end is an event.
 
 import {
   createBashToolDefinition,
@@ -22,31 +23,77 @@ import { interruptedError, type Interrupts } from "../core/interrupts.ts";
 import { commandResultText, commandSeconds, STRUCTURED_STREAM_MAX_BYTES } from "./command-result.ts";
 import { commandEnv, commandLogDir, CommandOutput, runToEnd, type RunEnd } from "./run.ts";
 import { shellLaunch } from "./shell.ts";
+import type { Commands } from "../tasks/command.ts";
+import type { RunMode } from "#protocol/state.ts";
+import { taskForModel } from "#protocol/tasks.ts";
 
-/** A bash call longer than this is told that it should have been a background task. */
-export const LONG_BASH_MS = 60_000;
+/**
+ * How long a bash call runs before it is handed over as a task (seconds; HARNESS_BASH_HANDOVER_S
+ * sets another: a test's stand, which hands over without waiting this long).
+ */
+export const HANDOVER_S = Number(process.env.HARNESS_BASH_HANDOVER_S ?? "30");
+/** The handover the model is told of: the product's, whatever a test's stand sets. */
+const TOLD_HANDOVER_S = 30;
 
-/** The note a long bash call's result ends with. */
-export function longBashNote(ms: number): string {
-  const seconds = Math.round(ms / 1000);
-  const took = seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${seconds}s`;
-  return `[this command took ${took}: run commands that take this long with task_start, not bash]`;
-}
-
-export const BASH_DESCRIPTION =
-  "Run a command in the session's shell and wait for its end. Its output goes into a directory of its own: `stdout.log`, `stderr.log`, `combined.log`. The answer gives the exit status, each stream's size and the directory, plus the output itself when the combined output is at most 100 lines and 12 KB. Write the command as it is and read larger output from the logs. Commands that cut or divert their output are refused (see the guidelines). Optionally a timeout in seconds.";
+export const BASH_DESCRIPTION = `Run a command in the session's shell and wait for its end. Its output goes into a directory of its own: \`stdout.log\`, \`stderr.log\`, \`combined.log\`. The answer gives the exit status, each stream's size and the directory, plus the output itself when the combined output is at most 100 lines and 12 KB. Write the command as it is and read larger output from the logs. Commands that cut or divert their output are refused (see the guidelines). A timeout in seconds is required: the longest the command may take. A command still running after ${TOLD_HANDOVER_S} s is handed over as a task, as it runs: the answer names the task (task_output reads its output, task_stop stops it), and its end comes as an event.`;
 
 const SIZE = Type.Object({ bytes: Type.Number(), lines: Type.Number() });
+const LOGS = Type.Object({ dir: Type.String(), stdout: Type.String(), stderr: Type.String(), combined: Type.String() });
 
-/** What a codemode script gets of a bash call. A non-zero exit is an error for the model; scripts still get this value. */
-const BASH_OUTPUT_SCHEMA = Type.Object({
-  exit_code: Type.Number(),
-  wall_time_seconds: Type.Number(),
-  logs: Type.Object({ dir: Type.String(), stdout: Type.String(), stderr: Type.String(), combined: Type.String() }),
-  sizes: Type.Object({ stdout: SIZE, stderr: SIZE, combined: SIZE }),
-  stdout: Type.Optional(Type.String({ description: `The whole stdout, when at most ${STRUCTURED_STREAM_MAX_BYTES / 1024 / 1024} MB (else only its log)` })),
-  stderr: Type.Optional(Type.String({ description: `The whole stderr, when at most ${STRUCTURED_STREAM_MAX_BYTES / 1024 / 1024} MB (else only its log)` })),
+/** What a codemode script gets of a bash call: its end, or the task it was handed over as. A non-zero exit is an error for the model; scripts still get this value. */
+const BASH_OUTPUT_SCHEMA = Type.Union([
+  Type.Object({
+    exit_code: Type.Number(),
+    wall_time_seconds: Type.Number(),
+    logs: LOGS,
+    sizes: Type.Object({ stdout: SIZE, stderr: SIZE, combined: SIZE }),
+    stdout: Type.Optional(Type.String({ description: `The whole stdout, when at most ${STRUCTURED_STREAM_MAX_BYTES / 1024 / 1024} MB (else only its log)` })),
+    stderr: Type.Optional(Type.String({ description: `The whole stderr, when at most ${STRUCTURED_STREAM_MAX_BYTES / 1024 / 1024} MB (else only its log)` })),
+  }),
+  Type.Object({
+    task: Type.Object({ id: Type.String() }, { additionalProperties: true, description: `Still running after ${TOLD_HANDOVER_S} s (or moved by the operator): the task it runs on as; its end comes as an event` }),
+    logs: LOGS,
+  }),
+]);
+
+const BASH_PARAMETERS = Type.Object({
+  command: Type.String({ description: "Shell command to execute" }),
+  timeout: Type.Number({ description: "Timeout in seconds: the longest the command may take (required)" }),
 });
+
+/** The bash calls running in this agent: the operator's /background hands them over at once. */
+export class BashCalls {
+  private readonly running = new Map<string, { handOver(): void; task: Promise<string | undefined> }>();
+
+  /** A call, until the returned call; `task` resolves with its task once handed over, undefined once it ended. */
+  add(id: string, call: { handOver(): void; task: Promise<string | undefined> }): () => void {
+    this.running.set(id, call);
+    return () => {
+      this.running.delete(id);
+    };
+  }
+
+  /** Hands every running call over; resolves with the tasks they run on (a call ending meanwhile has none). */
+  async handOverAll(): Promise<string[]> {
+    const calls = [...this.running.values()];
+    for (const call of calls) {
+      call.handOver();
+    }
+    const tasks = await Promise.all(calls.map((call) => call.task));
+    return tasks.filter((task): task is string => task !== undefined);
+  }
+}
+
+export type BuiltinsDeps = {
+  interrupts: Interrupts;
+  /** pi's agent directory (its settings name the shell and its prefix). */
+  agentDir: string;
+  /** The session's command tasks: a call handed over runs on there. */
+  commands: Commands;
+  /** The mode of the run going on: a handed-over call's end is handled in it. */
+  mode: () => RunMode;
+  calls: BashCalls;
+};
 
 /** The live view of a running call (the operator's row): its latest output, at most this much. */
 const LIVE_BYTES = 64 * 1024;
@@ -92,7 +139,7 @@ function streamValue(path: string, bytes: number): string | undefined {
  * The latest output to the operator's row while the command runs, at most every LIVE_THROTTLE_MS,
  * as a terminal's lines would show it (terminal-text.ts): its escapes never reach the row.
  */
-function liveView(onUpdate: AgentToolUpdateCallback | undefined): { add(text: string): void; latest(lines: number): string; stop(): void } {
+function liveView(onUpdate: AgentToolUpdateCallback | undefined): { add(text: string): void; latest(lines: number): string; raw(): string; stop(): void } {
   let live = "";
   let timer: NodeJS.Timeout | undefined;
   const flush = (): void => {
@@ -112,14 +159,17 @@ function liveView(onUpdate: AgentToolUpdateCallback | undefined): { add(text: st
       const whole = live.length < LIVE_BYTES ? live : live.slice(live.indexOf("\n") + 1); // its first line may be cut
       return terminalText(whole).replace(/\n$/, "").split("\n").slice(-lines).join("\n");
     },
+    raw() {
+      return live;
+    },
     stop() {
       clearTimeout(timer);
     },
   };
 }
 
-/** `agentDir`: pi's agent directory (its settings name the shell and its prefix). */
-export function registerBuiltins(pi: ExtensionAPI, interrupts: Interrupts, agentDir: string): void {
+export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
+  const { interrupts, agentDir, commands, calls } = deps;
   pi.registerTool({ ...createWriteToolDefinition(process.cwd()), executionMode: "sequential" });
   pi.registerTool({ ...createEditToolDefinition(process.cwd()), executionMode: "sequential" });
 
@@ -127,6 +177,8 @@ export function registerBuiltins(pi: ExtensionAPI, interrupts: Interrupts, agent
   pi.registerTool({
     ...bashTool,
     description: BASH_DESCRIPTION,
+    parameters: BASH_PARAMETERS,
+    prepareArguments: undefined, // pi's bash has none: its type is of pi's optional timeout
     outputSchema: BASH_OUTPUT_SCHEMA,
     executionMode: "sequential",
     renderResult: (result, options, theme, context) => {
@@ -141,11 +193,18 @@ export function registerBuiltins(pi: ExtensionAPI, interrupts: Interrupts, agent
     execute: async (toolCallId, params, signal, onUpdate, ctx) => {
       const interrupt = interrupts.register(toolCallId);
       const live = liveView(onUpdate);
+      // handed over after HANDOVER_S, or at once by the operator's /background
+      let handOver = (): void => undefined;
+      const handover = new Promise<void>((resolve) => (handOver = resolve));
+      let told = (_task: string | undefined): void => undefined;
+      const task = new Promise<string | undefined>((resolve) => (told = resolve));
+      const forget = calls.add(toolCallId, { handOver: () => handOver(), task });
+      const handoverTimer = setTimeout(() => handOver(), HANDOVER_S * 1000);
       // the row runs from the start, before any output: its time counts (as pi's bash does)
       onUpdate?.({ content: [], details: undefined });
       try {
-        if (params.timeout !== undefined && (!Number.isFinite(params.timeout) || params.timeout <= 0)) {
-          throw new Error("Invalid timeout: must be a finite number of seconds");
+        if (typeof params.timeout !== "number" || !Number.isFinite(params.timeout) || params.timeout <= 0) {
+          throw new Error("timeout is required: a finite number of seconds, the longest the command may take");
         } else {
           const output = new CommandOutput(commandLogDir(await scratchWorkspaceRoot(ctx), "bash", toolCallId));
           const end = await runToEnd({
@@ -155,15 +214,37 @@ export function registerBuiltins(pi: ExtensionAPI, interrupts: Interrupts, agent
             env: commandEnv(ctx, agentDir),
             output,
             signal: signal !== undefined ? AbortSignal.any([signal, interrupt.signal]) : interrupt.signal,
-            ...(params.timeout !== undefined ? { timeoutMs: params.timeout * 1000 } : {}),
+            timeoutMs: params.timeout * 1000,
             onData: (text) => live.add(text),
+            handover,
           });
           live.stop();
+          if (end.how === "handed") {
+            // runs on as a task: its output so far is in these logs, the rest goes there too
+            const adopted = commands.adopt({
+              command: params.command,
+              cwd: ctx.cwd,
+              child: end.child,
+              output: end.output,
+              startedAt: end.startedAt,
+              timeoutMs: end.leftMs,
+              resultMode: deps.mode(),
+              tail: live.raw(),
+            });
+            told(adopted.id);
+            const seconds = commandSeconds(end.ms);
+            const text = `still running after ${seconds}: handed over as task ${adopted.id}, running on (task_output reads its output, task_stop stops it); its end comes as an event\nlogs: ${output.logs.dir}/{stdout,stderr,combined}.log`;
+            const details = writeEntry(DETAIL_TYPES.bash, { shown: [live.latest(SHOWN_LINES), `→ ${adopted.id} · ${seconds}`].filter((part) => part !== "").join("\n\n") });
+            // a typed object, as the task tools' (tasks/tools.ts): JSON by construction
+            const structuredContent = { task: taskForModel(adopted, Date.now()), logs: output.logs } as never;
+            return { content: [{ type: "text" as const, text }], details, structuredContent };
+          } else {
+            told(undefined);
+          }
           const sizes = output.sizes();
           const status = bashStatus(end, params.timeout);
           const fitting = output.fitting();
           const text = commandResultText(status, sizes, output.logs, fitting);
-          const long = end.ms > LONG_BASH_MS ? `\n${longBashNote(end.ms)}` : "";
           const failed = end.how !== "exit" || end.exitCode !== 0;
           const shown: BashShown =
             fitting !== undefined
@@ -173,7 +254,7 @@ export function registerBuiltins(pi: ExtensionAPI, interrupts: Interrupts, agent
           switch (end.how) {
             case "aborted":
             case "timeout":
-              throw interruptedError(new Error(`${text}${long}`), interrupt.reason());
+              throw interruptedError(new Error(text), interrupt.reason());
             case "exit": {
               const stdout = streamValue(output.logs.stdout, sizes.stdout.bytes);
               const stderr = streamValue(output.logs.stderr, sizes.stderr.bytes);
@@ -185,14 +266,17 @@ export function registerBuiltins(pi: ExtensionAPI, interrupts: Interrupts, agent
                 ...(stdout !== undefined ? { stdout } : {}),
                 ...(stderr !== undefined ? { stderr } : {}),
               };
-              const content = [{ type: "text" as const, text: `${text}${long}` }];
+              const content = [{ type: "text" as const, text }];
               return end.exitCode === 0 ? { content, details, structuredContent } : { content, details, structuredContent, isError: true };
             }
             default:
-              throw new Error(`unknown end of a command: ${String(end.how satisfies never)}`);
+              throw new Error(`unknown end of a command: ${String(end satisfies never)}`);
           }
         }
       } finally {
+        clearTimeout(handoverTimer);
+        told(undefined); // ended, or failed before it ran
+        forget();
         live.stop();
         interrupts.release(toolCallId);
       }

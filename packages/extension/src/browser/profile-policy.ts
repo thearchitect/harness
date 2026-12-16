@@ -32,8 +32,11 @@ export type ProfileKind = "persistent" | "session";
 export type ProfilePolicy = {
   /** Chrome's tabs of the last session, restored when it opens. */
   restoreLastSession: boolean;
-  /** Playwright's flags that keep a page working at full speed behind other windows. */
-  keepBackgroundWorking: boolean;
+  /**
+   * What of a page behind other tabs and windows stays as in front: `everything` (Playwright's
+   * flags: timers, occluded windows, its renderer's priority) or its renderer's `priority` alone.
+   */
+  background: "everything" | "priority";
   /** The profile's `Default/Preferences` when it is made. */
   preferences: Record<string, unknown>;
   /** The browser's `Local State` when the profile is made. */
@@ -50,7 +53,10 @@ export type ProfilePolicy = {
 export const PROFILE_POLICY: Record<ProfileKind, ProfilePolicy> = {
   persistent: {
     restoreLastSession: true,
-    keepBackgroundWorking: false,
+    // a model works in background tabs of the operator's window: their renderers keep their priority
+    // (a busy machine starves a backgrounded one for minutes); timers and Memory Saver stay the
+    // operator's economy
+    background: "priority",
     preferences: {
       // links reach it through harness's own system browser (`harness browser default`): Chrome does
       // not ask to be the default
@@ -70,7 +76,7 @@ export const PROFILE_POLICY: Record<ProfileKind, ProfilePolicy> = {
   },
   session: {
     restoreLastSession: false,
-    keepBackgroundWorking: true,
+    background: "everything",
     preferences: {
       translate: { enabled: false },
       credentials_enable_service: false,
@@ -107,7 +113,8 @@ export function launchArgs(kind: ProfileKind, place: LaunchPlace): string[] {
     "--no-default-browser-check",
     "--disable-search-engine-choice-screen",
     ...(policy.restoreLastSession ? ["--restore-last-session"] : []),
-    ...(policy.keepBackgroundWorking ? ["--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"] : []),
+    ...(policy.background === "everything" ? ["--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows"] : []),
+    "--disable-renderer-backgrounding",
     // Linux without a display (a server, a container) has no sandbox Chrome can run in
     // ...nor a process inside a sandbox Chrome's cannot nest in (a Nix build, a container)
     ...(!place.sandbox || (headless && place.platform === "linux") ? ["--no-sandbox"] : []),

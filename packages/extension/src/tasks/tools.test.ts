@@ -15,6 +15,7 @@ import { STATUS_ENTRY } from "#protocol/tasks.ts";
 import { Interrupts } from "../core/interrupts.ts";
 import type { ChildAgents } from "../host.ts";
 import { Commands } from "./command.ts";
+import { BashCalls } from "../tools/builtins.ts";
 import { EVENT_MESSAGE_TYPE, Journal } from "./journal.ts";
 import { Subagents } from "./subagent.ts";
 import { TaskBook } from "./tasks.ts";
@@ -64,6 +65,7 @@ function setup(options: { subagent?: boolean; agentDir?: string; mode?: "plan" |
     book,
     journal,
     commands: commandTasks,
+    bashCalls: new BashCalls(),
     subagents,
     interrupts: new Interrupts(),
     agentDir: options.agentDir ?? dir,

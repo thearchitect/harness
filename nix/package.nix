@@ -153,10 +153,23 @@ let
       # out of the runtime closure.
       postInstall = ''
         rm -f $out/package.json $out/package-lock.json $out/node_modules/.package-lock.json
-        # pi-tui's fixes harness needs before a release of the library has them (nix/npm/patches/,
-        # each its reason at its head; docs/architecture.md, the deviations): applied or the build fails
-        for fix in ${./npm/patches}/pi-tui-*.patch; do
-          patch -p1 --forward -d $out/node_modules/@earendil-works/pi-tui < "$fix"
+        # fixes of libraries harness needs before their releases have them (nix/npm/patches/: each
+        # names its package, the version it was made for, when it goes and the test that proves it;
+        # docs/architecture.md, Patches). Applied exactly, to that version only, or the build fails:
+        # a library updated under a patch is told at once, never patched by a guess
+        for fix in ${./npm/patches}/*.patch; do
+          package=$(sed -n 's/^Package: //p' "$fix")
+          made=$(sed -n 's/^Version: //p' "$fix")
+          if [ -z "$package" ] || [ -z "$made" ]; then
+            echo "$fix: no Package or Version in its header" >&2
+            exit 1
+          fi
+          installed=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$out/node_modules/$package/package.json")
+          if [ "$installed" != "$made" ]; then
+            echo "$fix: made for $package $made, installed is $installed: see whether the release has the fix (drop the patch) or make it again" >&2
+            exit 1
+          fi
+          patch -p1 --forward --fuzz=0 --no-backup-if-mismatch -d "$out/node_modules/$package" < "$fix"
         done
         # pi-ask-user ships TypeScript only (node strips no types in node_modules) and harness takes
         # its tool definition as a library, by a plain import: its own files compiled into

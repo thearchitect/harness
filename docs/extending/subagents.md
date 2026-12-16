@@ -144,7 +144,14 @@ that never settled).
 `/task-status` (every task with its events) and `/event-list` (the journal) print the same objects
 whole, grey in the transcript (a `harness-status` entry: never in the model's context).
 `/background [t3]` moves the subagent in the foreground into the background: the call ends, the
-task goes on, its end is told by its event. `/-` stops a subagent in the foreground. The operator's
+task goes on, its end is told by its event. Without a task named it also hands over every running
+`bash` call as a command task (below).
+
+A `bash` call has a required timeout and is handed over as a command task when it runs longer than
+30 seconds or on `/background` (`tools/builtins.ts`, `Commands.adopt`): its process goes on without
+a break, its logs keep what came before and after, the call's answer names the task (a script's
+call gets `{ task, logs }`), what is left of its timeout is the task's, and its end is the task's
+event, handled in the mode of the run that called it. `/-` stops a subagent in the foreground. The operator's
 messages while a subagent is in the foreground go to it, and so do those written in a subagent's
 view chosen among the session's items. A command's view has no field: its input is the model's
 (`task_send`), never the operator's.

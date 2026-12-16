@@ -16,6 +16,7 @@ import { toYaml } from "../core/yaml.ts";
 import { commandEnv, commandLogDir } from "../tools/run.ts";
 import { shellLaunch } from "../tools/shell.ts";
 import type { Commands } from "./command.ts";
+import type { BashCalls } from "../tools/builtins.ts";
 import type { Journal } from "./journal.ts";
 import { readLog } from "./log-read.ts";
 import type { Subagents, SubagentWaitOutcome } from "./subagent.ts";
@@ -65,6 +66,8 @@ export type TaskToolsDeps = {
   book: TaskBook;
   journal: Journal;
   commands: Commands;
+  /** The bash calls running: /background hands them over as tasks. */
+  bashCalls: BashCalls;
   subagents: Subagents;
   interrupts: Interrupts;
   /** pi's agent directory (the shell's settings). */
@@ -394,7 +397,8 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     },
   });
   pi.registerCommand("background", {
-    description: "Move the subagent in the foreground (or the one named: /background t3) into the background: the call ends, the task goes on, its end is told",
+    description:
+      "Move what the model waits for into the background: the running bash calls (each goes on as a task) and the subagent in the foreground (or the one named: /background t3); the call ends, the work goes on, its end is told",
     handler: async (args, ctx) => {
       const id = args.trim();
       const named = id !== "" ? require(id) : undefined;
@@ -403,7 +407,12 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
         await subagents.toBackground(task.id);
         moved.push(task.id);
       }
-      ctx.ui.notify(moved.length > 0 ? `moved to the background: ${moved.join(", ")}` : "no subagent in the foreground", moved.length > 0 ? "info" : "warning");
+      if (named === undefined) {
+        moved.push(...(await deps.bashCalls.handOverAll()));
+      } else {
+        // a subagent named: only it
+      }
+      ctx.ui.notify(moved.length > 0 ? `moved to the background: ${moved.join(", ")}` : "nothing runs in the foreground", moved.length > 0 ? "info" : "warning");
     },
   });
 }

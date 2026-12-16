@@ -10,10 +10,10 @@ import { Replica, type Sequenced } from "#protocol/replica.ts";
 import { LANE_ENTRY } from "#protocol/lanes.ts";
 import { STATUS_ENTRY } from "#protocol/tasks.ts";
 import type { InventoryEntryData } from "#protocol/inventory.ts";
-import { customData, ENTRY_TYPES, isCustom } from "#protocol/documents/entries.ts";
+import { customData, ENTRY_TYPES, isCustom, readEntry } from "#protocol/documents/entries.ts";
 import { inventoryItems } from "./tables.ts";
 import { initialHarnessState, type HarnessState, type Lane } from "#protocol/state.ts";
-import { afterWarming, assistantNotices, summaryNotice, warmingNotice, type NoticeScan } from "./notices.ts";
+import { afterWarming, assistantNotices, summaryNotice, warmingNotice, withPrefixChange, type NoticeScan } from "./notices.ts";
 
 /** A pi message as the stream carries it (pi-ai's message shapes). */
 export type Message = { role: string; [key: string]: unknown };
@@ -338,7 +338,12 @@ export class AgentModel {
         // what came before the next answer is not loaded: it is not measured against a guess
         this.noticeScan = {};
         return [];
-      case "custom":
+      case "custom": {
+        // what of the next answer's request's prefix changed: the causes of its miss, if it misses
+        const change = item.customType === ENTRY_TYPES.prefixChange.type ? readEntry(ENTRY_TYPES.prefixChange, item.data) : undefined;
+        this.noticeScan = change?.ok === true ? withPrefixChange(this.noticeScan, change.value) : this.noticeScan;
+        return [];
+      }
       case "local":
       case "document":
         return [];

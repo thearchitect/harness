@@ -232,9 +232,8 @@ export const scenario = defineScenario({
       async run({ clients: { tui } }) {
         await tui.type("/export");
         await tui.submit();
-        await tui.waitForText((screen) => screen.includes("exported to "));
-        // the line on the screen may be cut: the path is the status line's
-        const line = tui.screen().zones.aboveEditor.status.find((status) => status.text.startsWith("exported to "))?.text ?? "";
+        // the line on the screen may be cut, and a notice leaves it after a while: the path is the window's notice
+        const line = await tui.told(/^exported to /);
         const path = /exported to (\S+\.html)/.exec(line)?.[1] ?? "";
         assert.ok(path.startsWith("/"), line);
         assert.match(readFileSync(path, "utf8"), /<html/i);
@@ -427,7 +426,7 @@ export const scenario = defineScenario({
         };
 
         const first = gate("queue-first");
-        stand.script([{ toolCalls: [{ name: "bash", args: { command: first.command } }] }, { text: "after the wait" }]);
+        stand.script([{ toolCalls: [{ name: "bash", args: { command: first.command, timeout: 600 } }] }, { text: "after the wait" }]);
         await tui.type("wait for me");
         await tui.submit();
         await tui.waitForText(() => tui.screen().agent?.running === true);
@@ -439,13 +438,13 @@ export const scenario = defineScenario({
         await tui.waitForText((screen) => screen.includes("after the wait") && tui.screen().agent?.running === false);
         assert.ok(!JSON.stringify(stand.requests().at(-1)).includes("look at @shot.png"), "the model never got it");
         await tui.press("\x15");
-        await tui.waitForText((screen) => screen.includes("no queued messages"));
+        await tui.told("no queued messages");
         await tui.type("\x7f".repeat(tui.app.editorText().length)); // the message deleted
         await tui.waitForText(() => tui.app.editorText() === "");
 
         // Esc: the run stops, the queued message is in the field
         const second = gate("queue-second");
-        stand.script([{ toolCalls: [{ name: "bash", args: { command: second.command } }] }]);
+        stand.script([{ toolCalls: [{ name: "bash", args: { command: second.command, timeout: 600 } }] }]);
         await tui.type("wait again");
         await tui.submit();
         await tui.waitForText(() => tui.screen().agent?.running === true);

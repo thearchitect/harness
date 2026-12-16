@@ -15,7 +15,11 @@ export const ENTRY = {
   /** A message's customType (the mode's prompt), not an entry of the session's state. */
   modeSelector: "harness-active-mode",
   task: ENTRY_TYPES.task.type,
+  prefixChange: ENTRY_TYPES.prefixChange.type,
 } as const;
+
+/** What of a request's prefix changed since the one before (a cache miss's causes). */
+export type PrefixChangeEntry = { system: boolean; tools: boolean; history?: { from: number; of: number } };
 
 /** What a subagent task's record keeps beyond the task: how its session is followed again. */
 export type TaskResume = { sessionFile?: string; background: boolean };

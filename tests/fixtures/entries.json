@@ -18,6 +18,7 @@
   },
   "harness-event": { "0": { "id": "e1", "at": 1, "source": "task", "text": "t1 done", "facts": { "exitCode": 0 } }, "1": { "v": 1, "id": "e2", "at": 2, "source": "ext", "text": "hi" }, "2": { "v": 2, "id": "e3", "at": 3, "source": "ext", "text": "built", "mode": "build", "deliver": true } },
   "harness-claude-code": { "0": { "session": "c1", "count": 4, "digest": "ab" }, "1": { "v": 1, "session": "c2", "count": 1, "digest": "cd" } },
+  "harness-prefix-change": { "0": { "system": true, "tools": false }, "1": { "v": 1, "system": false, "tools": false, "history": { "from": 2, "of": 12 } } },
   "display_file": {
     "0": { "kind": "text", "path": "/p/a.md", "text": "# A", "markdown": true, "firstLine": 1, "lastLine": 1, "totalLines": 1 },
     "1": { "v": 1, "kind": "image", "path": "/p/a.png", "data": "iVBOR", "mimeType": "image/png", "originalWidth": 1, "originalHeight": 1 }

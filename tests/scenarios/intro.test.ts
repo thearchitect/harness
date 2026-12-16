@@ -28,7 +28,7 @@ export const scenario = defineScenario({
           return tab?.agent !== undefined ? (tui.client.full.get(`${tab.hub}/${tab.agent.id}`)?.items ?? []) : [];
         };
         const tables = (): { title: string; rows: string[][]; footer: string[] }[] => items().flatMap((item) => (item.kind === "local" ? [{ title: item.title ?? "", rows: item.rows ?? [], footer: item.footer ?? [] }] : []));
-        await tui.waitForText(() => tables().length === 7, 30_000);
+        await tui.waitForText(() => tables().length === 7);
         assert.deepEqual(
           tables().map((table) => table.title),
           ["keys: global", "keys: chat", "keys: editing", "keys: lists", "harness commands", "commands", "loaded"],
@@ -56,7 +56,7 @@ export const scenario = defineScenario({
         stand.script([{ text: "answered" }]);
         await tui.type("hello");
         await tui.submit();
-        await tui.waitForText((text) => text.includes("answered"), 30_000);
+        await tui.waitForText((text) => text.includes("answered"));
         const file = readFileSync(tui.workbench.activeTab()?.agent?.sessionFile ?? "", "utf8");
         assert.doesNotMatch(file, /Ctrl\+N|New session/);
         assert.match(file, /"customType":"harness-inventory"/);
@@ -73,10 +73,10 @@ export const scenario = defineScenario({
         if (unavailable !== undefined) {
           return; // no browser outside the bundle
         } else {
-          await web.waitForScreen((screen) => screen.tabs.length > 0, 30_000);
+          await web.waitForScreen((screen) => screen.tabs.length > 0);
           await web.page.getByRole("tablist", { name: "sessions" }).getByRole("button").filter({ hasNotText: "+ new" }).first().click();
-          await web.page.getByLabel("loaded").getByText("project-skill").waitFor({ timeout: 30_000 });
-          await web.page.getByText("answered").first().waitFor();
+          await web.see(web.page.getByLabel("loaded").getByText("project-skill"));
+          await web.see(web.page.getByText("answered").first());
           assert.equal(await web.page.getByLabel("keys: global").count(), 0, "no help in a session with a message");
         }
       },
@@ -89,8 +89,8 @@ export const scenario = defineScenario({
         } else {
           await web.key("alt+n");
           await web.waitForScreen((screen) => screen.input === "newSession");
-          await web.page.getByRole("list", { name: "new session folder" }).getByText(basename(stand.project)).first().click({ timeout: 30_000 });
-          await web.page.getByLabel("loaded").getByText("project-skill").waitFor({ timeout: 30_000 });
+          await web.page.getByRole("list", { name: "new session folder" }).getByText(basename(stand.project)).first().click();
+          await web.see(web.page.getByLabel("loaded").getByText("project-skill"));
           // the help's beginning: drawn once the view is there (the transcript draws what is in sight)
           await web.key("ctrl+home");
           await web.page.getByLabel("keys: global").getByText("Ctrl+N", { exact: true }).waitFor();

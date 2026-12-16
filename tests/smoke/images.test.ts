@@ -24,7 +24,7 @@ describe("images in the bundle", { skip }, () => {
     }
   });
 
-  test("an image the model reads reaches it, made smaller", { timeout: 120_000 }, async () => {
+  test("an image the model reads reaches it, made smaller", async () => {
     const stand = await createStand({ bundle: bundle ?? "" });
     stands.push(stand);
     writeFileSync(join(stand.project, "large.png"), png(3000, 2000));

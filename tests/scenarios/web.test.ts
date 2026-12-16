@@ -14,6 +14,7 @@ import { png } from "#testkit/fixtures/png.ts";
 import { readLogs } from "#hub/log-files.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
 import { until } from "#testkit/wait.ts";
+import { watched } from "#testkit/watchdog.ts";
 
 const unavailable = WebDriver.available();
 
@@ -45,7 +46,7 @@ export const scenario = defineScenario({
         await web.waitForScreen((screen) => screen.tabs.length > 0 && screen.editor === "editor");
         await web.type("what is the answer?");
         await web.submit();
-        await web.page.getByText("the web answer is seven").waitFor({ timeout: 15_000 });
+        await web.see(web.page.getByText("the web answer is seven"));
         assert.match(await web.aria(), /what is the answer\?/);
       },
     },
@@ -54,7 +55,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { web } }) {
         // the run waits at a bash call until the test lets it go
         const go = join(stand.project, "web-queue-go");
-        stand.script([{ toolCalls: [{ name: "bash", args: { command: `while [ ! -f ${go} ]; do sleep 0.05; done` } }] }, { text: "waited in the web" }]);
+        stand.script([{ toolCalls: [{ name: "bash", args: { command: `while [ ! -f ${go} ]; do sleep 0.05; done`, timeout: 600 } }] }, { text: "waited in the web" }]);
         await web.type("wait for me");
         await web.submit();
         await web.waitForText((text) => text.includes("web-queue-go")); // its bash call is on
@@ -67,7 +68,7 @@ export const scenario = defineScenario({
         await until(async () => (await field.inputValue()) === "take this back", "the queued message back in the field");
         await queue.waitFor({ state: "detached" });
         writeFileSync(go, "");
-        await web.page.getByText("waited in the web").waitFor({ timeout: 15_000 });
+        await web.see(web.page.getByText("waited in the web"));
         assert.ok(!JSON.stringify(stand.requests().at(-1)).includes("take this back"), "the model never got it");
         await field.fill("");
       },
@@ -83,7 +84,7 @@ export const scenario = defineScenario({
         // the page's title counts the sessions waiting for the operator
         await web.page.waitForFunction(() => document.title === "◆ 1 · harness");
         await web.page.getByRole("button", { name: "Allow", exact: true }).click();
-        await web.page.getByText("written", { exact: true }).waitFor({ timeout: 15_000 });
+        await web.see(web.page.getByText("written", { exact: true }));
         assert.equal(existsSync(target), true);
         // the write's row shows the file it wrote, as code (no diff of a file that is new)
         const row = await web.page.getByRole("button", { name: `write ${target}` }).locator("xpath=..").innerText();
@@ -294,7 +295,7 @@ export const scenario = defineScenario({
         await web.type("send me the report");
         await web.submit();
         const button = web.page.getByRole("button", { name: /^Download report\.txt/ });
-        await button.waitFor({ timeout: 15_000 });
+        await web.see(button);
         const [download] = await Promise.all([web.page.waitForEvent("download"), button.click()]);
         assert.equal(download.suggestedFilename(), "report.txt");
         assert.equal(readFileSync(await download.path(), "utf8"), "the report");
@@ -315,7 +316,10 @@ export const scenario = defineScenario({
         try {
           await web.page.getByRole("button", { name: "Record a voice message" }).click();
           await web.page.getByRole("button", { name: "Stop recording" }).click();
-          await web.page.waitForFunction(() => (document.querySelector("textarea") as HTMLTextAreaElement | null)?.value.includes("spoken words") === true, undefined, { timeout: 15_000 });
+          await watched(
+            web.page.waitForFunction(() => (document.querySelector("textarea") as HTMLTextAreaElement | null)?.value.includes("spoken words") === true),
+            "the spoken words in the field",
+          );
           assert.deepEqual(received, ["Bearer sk-voice"]);
           await web.page.getByRole("textbox", { name: "Message" }).fill("");
         } finally {
@@ -349,7 +353,7 @@ export const scenario = defineScenario({
         stand.script([{ text: "in sub" }]);
         await web.type("hello sub");
         await web.submit();
-        await web.page.getByText("in sub").waitFor({ timeout: 15_000 });
+        await web.see(web.page.getByText("in sub"));
         // the session runs in the chosen folder, among the user's tabs
         await until(async () => (await tui.client.homeRequest("workspace_get", {})).tabs.some((tab) => tab.cwd === join(stand.project, "sub")), "the session in sub among the user's tabs");
         const titles = (await web.screen()).tabs.map((tab) => tab.title);
@@ -436,7 +440,7 @@ export const scenario = defineScenario({
         await web.page.getByRole("button", { name: "SQLite" }).click();
         await web.page.getByRole("textbox", { name: "Comment" }).fill("one file");
         await web.page.getByRole("button", { name: "Submit" }).click();
-        await web.page.getByText("noted from the web").waitFor({ timeout: 15_000 });
+        await web.see(web.page.getByText("noted from the web"));
         assert.match(JSON.stringify(stand.requests().at(-1)), /User answered: SQLite — one file/);
       },
     },
@@ -630,10 +634,12 @@ export const scenario = defineScenario({
     {
       name: "an extension's component shows as a remote terminal: its size, keys, paste and a click reach it",
       async run({ clients: { web } }) {
+        // the TUI window shows the session too, and tells the component its size as well: the page,
+        // where the operator opened it, sizes it whatever the order the sizes come in
         await web.type("/probe-component");
         await web.submit();
         const view = web.page.getByLabel("extension component");
-        await view.getByText(/^probe \(\d+x20\): $/).waitFor({ timeout: 15_000 });
+        await web.see(view.getByText(/^probe \(\d+x20\): $/));
         await web.page.keyboard.type("xy");
         await view.getByText(/^probe \(\d+x20\): xy$/).waitFor();
         await web.page.evaluate(() => {
@@ -644,7 +650,7 @@ export const scenario = defineScenario({
         await view.getByText(/xy\|pasted\|$/).waitFor();
         // the cell under the click: the line "click here" is the third
         await view.getByText("click", { exact: true }).click();
-        await web.page.getByText(/probe result: click \d+,2/).first().waitFor({ timeout: 15_000 });
+        await web.see(web.page.getByText(/probe result: click \d+,2/).first());
         await view.waitFor({ state: "detached" });
       },
     },
@@ -661,7 +667,7 @@ export const scenario = defineScenario({
         await web.page.keyboard.press("Enter");
         await web.type("second");
         await web.submit();
-        await web.page.getByText("second one").waitFor({ timeout: 15_000 });
+        await web.see(web.page.getByText("second one"));
         const field = web.page.getByRole("textbox", { name: "Message" });
         const tabs = web.page.getByRole("tablist", { name: "sessions" }).getByRole("button").filter({ hasNotText: "+ new" });
         const count = (await web.waitForScreen((screen) => screen.tabs.length >= 2)).tabs.length;

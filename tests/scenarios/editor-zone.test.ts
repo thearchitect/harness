@@ -30,7 +30,7 @@ export const scenario = defineScenario({
       name: "the TUI: a call's arguments show while written; PLANNING under the queue, over the field, its spinner turning",
       async run({ stand, clients: { tui } }) {
         // the queued message steers the run: the turn after the call answers it too
-        stand.script([{ toolCalls: [{ name: "bash", args: { command: LONG } }] }, { text: "ran it" }]);
+        stand.script([{ toolCalls: [{ name: "bash", args: { command: LONG, timeout: 600 } }], writing: "tui-args" }, { text: "ran it" }]);
         await tui.type("run the long command");
         await tui.submit();
         // the command's start is drawn before the model has written all of it
@@ -52,7 +52,8 @@ export const scenario = defineScenario({
         const running = row(lines, /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] PLANNING$|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] PLANNING /);
         assert.ok(queued !== -1 && hint === queued + 1 && running === hint + 1, `the queue and its hint right over the run:\n${lines.join("\n")}`);
         assert.ok(!lines.join("\n").includes("Esc to stop"));
-        await tui.waitForText((screen) => screen.includes("ran it") && !screen.includes("PLANNING"), 30_000);
+        stand.open("tui-args");
+        await tui.waitForText((screen) => screen.includes("ran it") && !screen.includes("PLANNING"));
       },
     },
     {
@@ -91,13 +92,14 @@ export const scenario = defineScenario({
           await web.waitForScreen((screen) => screen.editor === "editor");
           // a read (no gate asks for it in BUILD) of a long path
           const path = `/tmp/${Array.from({ length: 24 }, (_, index) => `item${index}`).join("-")}.txt`;
-          stand.script([{ toolCalls: [{ name: "read", args: { path } }] }, { text: "built" }]);
+          stand.script([{ toolCalls: [{ name: "read", args: { path } }], writing: "web-args" }, { text: "built" }]);
           await web.type("!build it");
           await web.submit();
           await web.waitForText((text) => text.includes("/tmp/item0-item1"));
           assert.ok(!(await web.text()).includes("item23"), "its end not written yet");
           await web.waitForText((text) => /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] BUILDING/.test(text));
-          await web.waitForText((text) => text.includes("built") && !text.includes("BUILDING"), 30_000);
+          stand.open("web-args");
+          await web.waitForText((text) => text.includes("built") && !text.includes("BUILDING"));
 
           await web.waitForText((text) => text.includes("probe widget one"));
           const text = await web.text();
@@ -119,22 +121,22 @@ export const scenario = defineScenario({
         );
         // the tool runs until both clients have seen its time counting
         const counted = join(stand.root, "counted");
-        stand.script([{ toolCalls: [{ name: "bash", args: { command: `while [ ! -e ${counted} ]; do sleep 0.05; done; echo slept` } }] }, { text: "waited" }]);
+        stand.script([{ toolCalls: [{ name: "bash", args: { command: `while [ ! -e ${counted} ]; do sleep 0.05; done; echo slept`, timeout: 600 } }] }, { text: "waited" }]);
         await tui.type("wait a little");
         await tui.submit();
         const seconds = (text: string): number => Number(/Elapsed (\d+\.\d)s/.exec(text)?.[1] ?? "-1");
-        const first = seconds(await tui.waitForText((text) => seconds(text) >= 0, 20_000));
-        await tui.waitForText((text) => seconds(text) >= first + 1, 20_000);
+        const first = seconds(await tui.waitForText((text) => seconds(text) >= 0));
+        await tui.waitForText((text) => seconds(text) >= first + 1);
         if (unavailable === undefined) {
-          const shown = seconds(await web.waitForText((text) => seconds(text) >= 0, 20_000));
-          await web.waitForText((text) => seconds(text) >= shown + 1, 20_000);
+          const shown = seconds(await web.waitForText((text) => seconds(text) >= 0));
+          await web.waitForText((text) => seconds(text) >= shown + 1);
           writeFileSync(counted, "");
-          await web.waitForText((text) => /Took \d+\.\ds/.test(text) && text.includes("waited"), 20_000);
+          await web.waitForText((text) => /Took \d+\.\ds/.test(text) && text.includes("waited"));
         } else {
           // no browser outside the bundle
           writeFileSync(counted, "");
         }
-        await tui.waitForText((text) => /Took \d+\.\ds/.test(text) && text.includes("waited"), 20_000);
+        await tui.waitForText((text) => /Took \d+\.\ds/.test(text) && text.includes("waited"));
       },
     },
   ],

@@ -16,6 +16,7 @@ import { wsTransport } from "#client/ws-transport.ts";
 import { sshTransport } from "#hub/endpoints/transports.ts";
 import { createStand, nextRecord, type Stand } from "#testkit/stand/stand.ts";
 import { WebDriver } from "#testkit/drivers/web.ts";
+import { watched } from "#testkit/watchdog.ts";
 import { bundledBrowser } from "#testkit/capture/rasterize.ts";
 import { redeemPairing } from "#cli/admin.ts";
 
@@ -45,7 +46,7 @@ describe("reaching a hub", () => {
   test("a paired device runs a turn on the hub; revoking it closes its connection; other tokens are refused", async () => {
     const stand = await createStand({ name: "work" });
     stands.push(stand);
-    stand.script([{ toolCalls: [{ name: "bash", args: { command: "echo on-work" } }] }, { text: "done" }]);
+    stand.script([{ toolCalls: [{ name: "bash", args: { command: "echo on-work", timeout: 600 } }] }, { text: "done" }]);
     const local = await stand.connect();
     const base = await networkOn(stand, local);
 
@@ -100,8 +101,9 @@ describe("reaching a hub", () => {
     const browser = await chromium.launch({ executablePath: bundledBrowser(), args: ["--no-sandbox"] });
     cleanups.push(() => void browser.close());
     const page = await browser.newPage();
-    await page.goto(pairing.link);
-    await page.getByRole("button", { name: "New session" }).first().waitFor({ timeout: 30_000 });
+    page.setDefaultTimeout(0); // no deadline of the page's own: its waits are the watchdog's
+    await watched(page.goto(pairing.link), "the pairing link");
+    await watched(page.getByRole("button", { name: "New session" }).first().waitFor(), "the app paired");
     assert.equal(new URL(page.url()).hash, "", "the code left the address");
     assert.equal(await page.evaluate(() => document.cookie.includes("harness_device")), false, "the page cannot read its token");
     const cookies = await page.context().cookies();
@@ -109,12 +111,13 @@ describe("reaching a hub", () => {
     assert.equal((await local.request("hub_status", {})).devices.length, 1, "this browser is a device now");
 
     // the same browser comes back paired; the code is spent
-    await page.goto(`${base}/`);
-    await page.getByRole("tablist", { name: "sessions" }).waitFor({ timeout: 30_000 });
+    await watched(page.goto(`${base}/`), "the app again");
+    await watched(page.getByRole("tablist", { name: "sessions" }).waitFor(), "the app's sessions");
     await assert.rejects(redeemPairing(base, pairing.code), /unknown pairing code/);
     const other = await browser.newPage();
-    await other.goto(pairing.link);
-    await other.getByText(/unknown pairing code/).waitFor({ timeout: 15_000 });
+    other.setDefaultTimeout(0);
+    await watched(other.goto(pairing.link), "the spent link");
+    await watched(other.getByText(/unknown pairing code/).waitFor(), "the spent code told");
   });
 
   test("over SSH: attach joins the running hub; without one it says so", async () => {

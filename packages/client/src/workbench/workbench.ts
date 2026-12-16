@@ -2380,7 +2380,12 @@ export class Workbench {
           break;
         }
         case "tabs.close":
-          await this.closeTab(this.active);
+          // closes what is shown: a task shown stops (its view stays), else the tab closes
+          if (tab !== undefined && this.selectedItem(tab) !== "session") {
+            await this.stopShown(tab, this.selectedItem(tab));
+          } else {
+            await this.closeTab(this.active);
+          }
           break;
         case "tabs.open":
           await this.openSessionPicker();
@@ -2538,18 +2543,42 @@ export class Workbench {
     }
   }
 
-  /** Stops a background task of the active session (`t7/t1`: its subagent's own, through its agent). */
-  async stopTask(taskId: string): Promise<void> {
+  /**
+   * Stops a background task of the active session (`t7/t1`: its subagent's own, through its agent);
+   * `force`: a command stopped already, still running, is killed (SIGKILL).
+   */
+  async stopTask(taskId: string, force = false): Promise<void> {
     const tab = this.activeTab();
     const owner = tab?.agent !== undefined ? taskOwner(taskId, tab.agent.id, this.client.full.get(agentKey(tab.hub, tab.agent.id))?.state.tasks ?? []) : undefined;
     if (tab?.agent === undefined || owner === undefined) {
       this.notify("warning", tab?.agent === undefined ? "no session here" : `no task ${taskId}`);
     } else {
       try {
-        await this.client.connection(tab.hub).call(owner.agentId, { type: "harness_task_stop", taskId: owner.taskId });
+        await this.client.connection(tab.hub).call(owner.agentId, { type: "harness_task_stop", taskId: owner.taskId, ...(force ? { force: true } : {}) });
       } catch (error) {
         this.notify("error", error instanceof Error ? error.message : String(error));
       }
+    }
+  }
+
+  /**
+   * Ctrl+D on a task's view: a running command gets SIGTERM, and once stopped but still running,
+   * SIGKILL; a subagent is stopped with its tasks; an ended task is told so.
+   */
+  private async stopShown(tab: Tab, itemId: string): Promise<void> {
+    const tasks = tab.agent !== undefined ? (this.client.full.get(agentKey(tab.hub, tab.agent.id))?.state.tasks ?? []) : [];
+    const [own, of] = itemId.split("/");
+    const parent = tasks.find((task) => task.id === own);
+    const task = of === undefined ? parent : parent?.kind === "subagent" ? parent.facts.tasks?.find((candidate) => candidate.id === of) : undefined;
+    if (task === undefined) {
+      this.notify("warning", `no task ${itemId}`);
+    } else if (task.endedAt !== undefined) {
+      this.notify("info", `${itemId} has ended`);
+    } else if (task.kind === "command" && task.state === "stopped") {
+      // asked to stop already and still running: killed
+      await this.stopTask(itemId, true);
+    } else {
+      await this.stopTask(itemId);
     }
   }
 

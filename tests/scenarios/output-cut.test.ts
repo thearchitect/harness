@@ -47,8 +47,8 @@ describe("commands keep their output", () => {
     stand.script([
       {
         toolCalls: [
-          { name: "bash", args: { command: "seq 1 3" } },
-          { name: "bash", args: { command: "seq 1 101" } },
+          { name: "bash", args: { command: "seq 1 3", timeout: 600 } },
+          { name: "bash", args: { command: "seq 1 101", timeout: 600 } },
           { name: "task_start", args: { command: { command: "seq 1 3", timeout_s: 60 } } },
           { name: "task_start", args: { command: { command: "seq 1 101", timeout_s: 60 } } },
         ],

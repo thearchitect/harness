@@ -1,7 +1,8 @@
-// A test waits for a condition or an event, never for a duration (docs/extending/testkit.md, the
-// testing skill): a pause "long enough" is a race under another load. Waits go through
-// packages/testkit/src/wait.ts (`until`: a condition, its guard against hanging) or an event of the
-// code under test; a test that needs time itself is named here with why.
+// No test waits by time, as a class (AGENTS.md, the testing skill, docs/extending/testkit.md): no
+// pause "long enough", no deadline of a wait or a test, no verdict read off a clock. A test waits
+// for a condition (packages/testkit/src/wait.ts `until`) or an event of the code under test; a
+// hang is the watchdog's (packages/testkit/src/watchdog.ts), which fails it by the system's silence,
+// never by a duration. The few polls that look at a condition again are named here with why.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -11,16 +12,20 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
-/** Files whose waits for time are the point, by file: why. */
+/** Files whose timers are the point, by file: why. */
 const ALLOWED: Record<string, string> = {
   "packages/testkit/src/wait.ts": "`until` itself: it looks at its condition again every few milliseconds",
-  "packages/testkit/src/stand/scenario-model.ts": "the scripted model waits for a gate's file the test opens: a condition, without a guard (the test's own)",
-  "packages/testkit/src/fakes/anthropic-api.ts": "the fake API waits for a gate's file the test opens: a condition, without a guard (the test's own)",
-  "packages/testkit/src/stand/stand.ts": "nextRecord's guard against hanging: it rejects",
+  "packages/testkit/src/watchdog.ts": "the watchdog's own ticks: the silence it counts",
+  "packages/testkit/src/stand/scenario-model.ts": "the scripted model looks again for a gate's file the test opens: a condition",
+  "packages/testkit/src/fakes/anthropic-api.ts": "the fake API looks again for a gate's file the test opens: a condition",
 };
 
-/** A pause or a poll of its own: any timer in a test but a guard that rejects; a page's fixed wait. */
-const PAUSE = /\bsetTimeout\((?![^\n]*reject)|waitForTimeout\(/;
+/** What waits by time: a pause, a page's fixed wait, a deadline of a wait or a test, a verdict read off a clock. */
+const BY_TIME: { what: string; pattern: RegExp }[] = [
+  { what: "a pause", pattern: /\bsetTimeout\(|\bwaitForTimeout\(/ },
+  { what: "a deadline", pattern: /\{\s*(skip,\s*)?timeout:\s*[\d_]+\s*\}|requestTimeoutMs:\s*[\d_]|\bguardMs\b|--test-timeout/ },
+  { what: "a verdict off a clock", pattern: /(Date|performance)\.now\(\)\s*-\s*[\w.]+\s*[<>]/ },
+];
 
 function sources(dir: string, wanted: (name: string) => boolean): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -36,7 +41,7 @@ function sources(dir: string, wanted: (name: string) => boolean): string[] {
 const isTest = (name: string): boolean => name.endsWith(".test.ts");
 
 // the tests and what they wait through: the testkit's drivers, stands, fakes and captures
-test("tests and their testkit wait for conditions and events, never for a duration", () => {
+test("tests and their testkit wait for conditions and events, never by time", () => {
   const found: string[] = [];
   const testkit = sources(join(ROOT, "packages/testkit/src"), (name) => name.endsWith(".ts") && !isTest(name));
   for (const path of [...sources(join(ROOT, "packages"), isTest), ...sources(join(ROOT, "tests"), isTest), ...testkit]) {
@@ -44,10 +49,18 @@ test("tests and their testkit wait for conditions and events, never for a durati
     if (ALLOWED[name] === undefined && name !== "tests/no-sleeps.test.ts") {
       readFileSync(path, "utf8")
         .split("\n")
-        .forEach((line, index) => (PAUSE.test(line) ? found.push(`${name}:${index + 1}: ${line.trim()}`) : undefined));
+        .forEach((line, index) => {
+          for (const { what, pattern } of BY_TIME) {
+            if (pattern.test(line)) {
+              found.push(`${name}:${index + 1}: ${what}: ${line.trim()}`);
+            } else {
+              // not this kind
+            }
+          }
+        });
     } else {
       // allowed, with its reason
     }
   }
-  assert.deepEqual(found, [], "wait with #testkit/wait.ts `until` (a condition) or for an event of the code under test");
+  assert.deepEqual(found, [], "wait with #testkit/wait.ts `until` (a condition) or for an event of the code under test; a hang is the watchdog's");
 });

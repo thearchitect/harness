@@ -33,7 +33,7 @@ describe("two hubs in one client", { skip }, () => {
     }
   });
 
-  test("the web app adds another hub by its code, works there, and has both after a reload", { timeout: 240_000 }, async () => {
+  test("the web app adds another hub by its code, works there, and has both after a reload", async () => {
     const root = bundle ?? "";
     const [first, second] = [createStandHome(), createStandHome()];
     homes.push(first, second);
@@ -65,8 +65,8 @@ describe("two hubs in one client", { skip }, () => {
     await web.page.getByRole("textbox", { name: /^Filter Pairing code/ }).press("Enter");
     const otherHub = new URL(other.url).host;
     // the strip lists it; chosen, its sessions show
-    await web.page.getByRole("list", { name: "hubs" }).getByText(otherHub, { exact: true }).click({ timeout: 30_000 });
-    await web.waitForScreen((screen) => screen.tabs.some((tab) => tab.node === otherHub), 30_000);
+    await web.page.getByRole("list", { name: "hubs" }).getByText(otherHub, { exact: true }).click();
+    await web.waitForScreen((screen) => screen.tabs.some((tab) => tab.node === otherHub));
 
     // its session answers in the browser
     await web.page.getByRole("tablist", { name: "sessions" }).getByRole("button").filter({ hasText: "project" }).last().click();
@@ -74,7 +74,7 @@ describe("two hubs in one client", { skip }, () => {
     await web.page.getByRole("textbox", { name: "Message" }).click();
     await web.keys("from the browser");
     await web.key("ctrl+enter");
-    await two.waitForText((text) => text.includes("asked from the first hub's page"), 30_000);
+    await two.waitForText((text) => text.includes("asked from the first hub's page"));
 
     // the token is this client's, at the hub that served it
     const clients = layoutOf(first.dataDir).clients;
@@ -92,7 +92,7 @@ describe("two hubs in one client", { skip }, () => {
 
     // a reload: both hubs again
     await web.page.reload();
-    await web.page.getByRole("list", { name: "hubs" }).getByText(otherHub, { exact: true }).click({ timeout: 30_000 });
-    await web.waitForScreen((screen) => screen.tabs.some((tab) => tab.node === otherHub), 30_000);
+    await web.page.getByRole("list", { name: "hubs" }).getByText(otherHub, { exact: true }).click();
+    await web.waitForScreen((screen) => screen.tabs.some((tab) => tab.node === otherHub));
   });
 });

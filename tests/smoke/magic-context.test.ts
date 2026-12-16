@@ -75,7 +75,6 @@ describe("magic-context in the bundle", { skip }, () => {
     await until(
       () => (stand.requests().slice(before) as Request[]).some((request) => /historian/i.test(getCurrentSystemPrompt(request.context.messages))),
       `the historian's request reaches the model; magic-context said: ${said(stand)}`,
-      60_000,
     );
   });
 
@@ -103,6 +102,6 @@ describe("magic-context in the bundle", { skip }, () => {
         .filter((file) => file.endsWith("magic-context.log"))
         .map((file) => readFileSync(join(stand.env.TMPDIR ?? "", file), "utf8"))
         .join("\n");
-    await until(() => new RegExp(`clone-inheritance: migrated .*dest=${fork.sessionId}`).test(logs()), `magic-context took the original's state for ${fork.sessionId}: ${logs().slice(-2000)}`, 60_000);
+    await until(() => new RegExp(`clone-inheritance: migrated .*dest=${fork.sessionId}`).test(logs()), `magic-context took the original's state for ${fork.sessionId}: ${logs().slice(-2000)}`);
   });
 });

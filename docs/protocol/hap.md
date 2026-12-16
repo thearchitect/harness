@@ -68,12 +68,19 @@ aborted, `ended` when the agent stops).
 
 ## Bridged components
 
-When an extension calls `ctx.ui.custom()`, the agent asks how many clients following it in full
-declared the `component-bridge` capability (the node keeps it current with `harness_clients`).
-With none, `custom()` resolves `undefined` at once. Otherwise `harness_component_open` announces
-the component, `harness_component_render` carries its ANSI lines after every render request, the
-client sends keys (`harness_component_input`) and its width (`harness_component_resize`), and
-`harness_component_close` ends it on every client.
+When an extension calls `ctx.ui.custom()`, the agent looks at the clients following it in full that
+declared the `component-bridge` capability (the hub keeps their connections current with
+`harness_clients`). With none, the component waits for one and the status line says so. Then
+`harness_component_open` announces the component, `harness_component_render` carries its ANSI lines
+after every render request, a client sends keys (`harness_component_input`), clicks
+(`harness_component_mouse`) and its size (`harness_component_resize`), and `harness_component_close`
+ends it on every client.
+
+A component has one terminal, whatever the clients showing it. Its size is that of the client the
+operator acted in last — the one a message, keys, a click, an answer or an interrupt came from (the hub
+names each request's client in `client` as it passes it on); with none yet, the first client that
+tells its size. Another client's size is kept for when the operator acts there; the owner gone, the
+client that told its size last takes over. The other clients show the same lines.
 
 ## Lent MCP servers
 

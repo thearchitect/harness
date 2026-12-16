@@ -9,6 +9,7 @@ import { inProcessTransport } from "#hub/endpoints/transports.ts";
 import { ManualClock } from "#protocol/clock.ts";
 import type { Transport } from "#protocol/hub.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
+import { until } from "#testkit/wait.ts";
 
 const stands: Stand[] = [];
 after(async () => {
@@ -35,7 +36,8 @@ test("a lost connection is reopened; followed agents are followed again", async 
   const before = client.full.get(agentKey(node, agent.id));
 
   transport?.close();
-  assert.equal(client.hubs.get(node)?.state, "offline", "offline while the connection is lost");
+  // the loss comes as a wire tells it, after what was sent before it
+  await until(() => client.hubs.get(node)?.state === "offline", "offline while the connection is lost");
   assert.equal(client.full.has(agentKey(node, agent.id)), false);
 
   clock.advance(500);

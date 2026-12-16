@@ -77,7 +77,7 @@ describe("the bundle's processes start from their entries, one graph of modules 
     assertOneGraph(readFileSync(loadedLog, "utf8").split("\n").filter(Boolean), "harness");
   });
 
-  test("an agent: hello from dist/agent.js, its packages' extensions loaded, one pi", { timeout: 60_000 }, async () => {
+  test("an agent: hello from dist/agent.js, its packages' extensions loaded, one pi", async () => {
     const loadedLog = join(scratch, "agent.loaded");
     const cwd = mkdtempSync(join(scratch, "project-"));
     const child = spawn(process.execPath, [`--import=${RECORDER}`, join(app, "dist", "agent.js"), "--stdio", "--cwd", cwd, "--session-id", "01a00000-0000-7000-8000-000000000001"], {

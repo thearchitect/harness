@@ -18,6 +18,7 @@ import { Hub } from "#hub/hub.ts";
 import { readLogs } from "#hub/log-files.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { until } from "#testkit/wait.ts";
+import { watched } from "#testkit/watchdog.ts";
 
 const WINDOW = fileURLToPath(new URL("../../packages/testkit/src/fakes/window.ts", import.meta.url));
 
@@ -56,7 +57,10 @@ class Window {
   }
 
   exited(): Promise<void> {
-    return new Promise((resolve) => (this.process.exitCode !== null || this.process.signalCode !== null ? resolve() : this.process.once("exit", () => resolve())));
+    return watched(
+      new Promise((resolve) => (this.process.exitCode !== null || this.process.signalCode !== null ? resolve() : this.process.once("exit", () => resolve()))),
+      `window ${this.process.pid}: its exit`,
+    );
   }
 }
 
@@ -116,33 +120,39 @@ test("three windows lose a crashed holder together: exactly one holds a new hub,
 
 test("a holder that lives on but never listens (stuck in its exit) loses its lock once older than an election; a fresh lock is waited for", async () => {
   const dir = home();
-  const election = 1500;
+  // long enough that a window usually finds the lock young (its waiting path), never a verdict on its own
+  const election = 5000;
   // a living process that holds the lock and listens on nothing, as a window killed mid-exit
   const sleeper = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)"], { stdio: "ignore" });
   sleepers.push(sleeper);
   const lock = layoutOf(dir).hubLock;
   mkdirSync(dirname(lock), { recursive: true });
   writeFileSync(lock, String(sleeper.pid));
-  const written = Date.now();
 
   // a fresh lock: its holder may be starting; the window takes it over only once it is older than an election
   const a = open(dir, "test", election);
   const held = await a.welcome(0);
   assert.equal(held.holding, true, JSON.stringify(a.welcomes));
-  assert.ok(Date.now() - written >= election, `taken over after ${Date.now() - written} ms, before the lock was ${election} ms old`);
   assert.equal(sleeper.exitCode, null, "its process lives on");
   const stale = readLogs(join(dir, "log"), { sources: ["hub"] }).find((record) => record.event === "hub_lock_stale");
   assert.equal(stale?.pid, sleeper.pid, "the hub's log tells whose lock it took");
+  assert.ok(Number(stale?.ageMs) > election, `taken over once older than an election: ${JSON.stringify(stale)}`);
+  if (Number(stale?.firstAgeMs) <= election) {
+    // found young: its holder was waited for, the lock taken only once old
+    assert.ok(Number(stale?.looks) > 1, `waited for its holder first: ${JSON.stringify(stale)}`);
+  } else {
+    // the window came to it already old (a loaded machine): taken at once, as an old lock is (below)
+  }
 
   // an old lock: taken over at once
   a.send("quit");
   await a.exited();
   writeFileSync(lock, String(sleeper.pid));
   utimesSync(lock, new Date(Date.now() - 3600_000), new Date(Date.now() - 3600_000));
-  const started = Date.now();
   const b = open(dir, "test", 60_000);
   assert.equal((await b.welcome(0)).holding, true);
-  assert.ok(Date.now() - started < 30_000, "not after an election's wait");
+  const old = readLogs(join(dir, "log"), { sources: ["hub"] }).filter((record) => record.event === "hub_lock_stale").at(-1);
+  assert.equal(old?.looks, 1, `taken over at its first look, not after an election's wait: ${JSON.stringify(old)}`);
 });
 
 test("hub_restart starts the hub again in its holder; its clients come back", async () => {

@@ -68,7 +68,8 @@ export class Browsers {
     if (running === undefined) {
       return; // not running
     } else {
-      const exited = new Promise<void>((resolve) => running.process.once("exit", () => resolve()));
+      // closed, not just exited: its last records (the browser's end) read from its pipes first
+      const exited = new Promise<void>((resolve) => running.process.once("close", () => resolve()));
       running.stream.end();
       await exited;
     }

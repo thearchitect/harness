@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { defineScenario, ScenarioRun } from "../scenario/scenario.ts";
+import { SILENT_TICKS, watchdog } from "../watchdog.ts";
 import { abnormalExits } from "./report.ts";
 
 test("the agents that exited abnormally are in the report with their whole stderr; normal exits are not", () => {
@@ -72,6 +73,40 @@ test("a failing step leaves a complete report", async () => {
     assert.ok(existsSync(join(dir, "screens", "expects-the-impossible-tui.txt")));
     assert.ok(existsSync(join(dir, "screens", "a-turn-tui.txt")), "the last passed step's screen");
     assert.match(readFileSync(join(dir, "screens", "a-turn-tui.txt"), "utf8"), /first answer/);
+  } finally {
+    await run.down();
+  }
+});
+
+test("a step that hangs fails once the stand falls silent; its report says what it waited for, where, and what the stand did last", async () => {
+  process.env.HARNESS_TEST_REPORTS = mkdtempSync(join(tmpdir(), "reports-"));
+  watchdog.bound(3); // a hang told in a few ticks, not a minute
+  const run = await ScenarioRun.up(
+    defineScenario({
+      name: "hangs on purpose",
+      clients: { tui: { kind: "tui" } },
+      steps: [
+        {
+          name: "waits for an answer never scripted",
+          async run({ clients: { tui } }) {
+            await tui.waitForText((screen) => screen.includes("an answer nobody gives"));
+          },
+        },
+      ],
+    }),
+  );
+  try {
+    try {
+      await assert.rejects(run.step(), /fell silent for 3 ticks/);
+    } finally {
+      watchdog.bound(SILENT_TICKS); // the rest of this process, the teardown included, by the usual bound
+    }
+    const report = readFileSync(join(run.report.dir, "report.md"), "utf8");
+    assert.match(report, /failed at "waits for an answer never scripted"/);
+    assert.match(report, /the TUI's screen to match\n {4}at packages\/testkit\/src\/report\/report\.test\.ts:\d+/, "what and where");
+    assert.match(report, /--- a TUI window\nit waits on: [^\n]+\n(?:.*\n)*.*│/, "the window as it was: what it waited on, its screen");
+    assert.match(report, /--- stand \S+\n(?:.|\n)*hub:\n/, "the stand's last records");
+    assert.match(report, /--- the processes\n/);
   } finally {
     await run.down();
   }

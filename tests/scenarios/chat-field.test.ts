@@ -116,17 +116,17 @@ export const scenario = defineScenario({
         stand.script(Array.from({ length: 20 }, () => ({ text: "ok" })));
         await tui.type("hello");
         await tui.submit();
-        await tui.waitForText((text) => text.includes("ok"), 30_000);
+        await tui.waitForText((text) => text.includes("ok"));
         // the web takes this one; the TUI goes on in a session of its own
         const first = tui.workbench.activeTab();
         assert.ok(first !== undefined);
         memo.web = first.sessionId;
         await tui.workbench.newTab(first.hub, stand.project);
-        await tui.waitForText(() => tui.workbench.activeTab()?.agent !== undefined && tui.workbench.activeTab()?.sessionId !== first.sessionId, 30_000);
+        await tui.waitForText(() => tui.workbench.activeTab()?.agent !== undefined && tui.workbench.activeTab()?.sessionId !== first.sessionId);
         if (unavailable === undefined) {
-          await web.waitForScreen((screen) => screen.tabs.length > 0, 30_000);
+          await web.waitForScreen((screen) => screen.tabs.length > 0);
           await web.page.getByRole("tablist", { name: "sessions" }).getByRole("button").filter({ hasNotText: "+ new" }).first().click();
-          await web.waitForText((text) => text.includes("ok"), 30_000);
+          await web.waitForText((text) => text.includes("ok"));
         } else {
           // no browser outside the bundle
         }

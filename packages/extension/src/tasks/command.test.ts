@@ -171,9 +171,23 @@ describe("command tasks", () => {
     assert.equal(server.facts.timeoutS, undefined);
     clock.fire();
     assert.equal(book.get(server.id)?.state, "running");
-    commands.stop(server.id, "model", "SIGKILL");
+    commands.stop(server.id, "model", true);
     clock.fire();
     await end(server.id);
+  });
+
+  test("a stop not obeyed: SIGTERM first, and the second, forced, kills; the end is told once, as stopped by its first", async () => {
+    const { start, end, commands, told, book } = setup();
+    // a shell that ignores SIGTERM, as a process that will not stop
+    const stubborn = start("trap '' TERM; echo ready; while :; do sleep 0.05; done");
+    commands.stop(stubborn.id, "operator");
+    assert.equal(book.get(stubborn.id)?.state, "stopped");
+    assert.equal(book.get(stubborn.id)?.endedAt, undefined, "it lives on after SIGTERM");
+    commands.stop(stubborn.id, "model", true);
+    const ended = await end(stubborn.id);
+    assert.equal(ended.task.state, "stopped");
+    assert.equal(ended.task.stoppedBy, "operator", "stopped by its first stop");
+    assert.equal(told.filter(({ event }) => event.task?.id === stubborn.id).length, 1, "one end");
   });
 
   test("a pipeline fails when any of its commands fails: a failure behind a filter, an output cut short", async () => {

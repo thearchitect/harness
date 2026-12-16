@@ -4,13 +4,17 @@
 // the logs; scripts get each stream whole.
 
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { watched } from "#testkit/watchdog.ts";
 import { Interrupts } from "../core/interrupts.ts";
-import { registerBuiltins } from "./builtins.ts";
+import { Commands } from "../tasks/command.ts";
+import { Journal } from "../tasks/journal.ts";
+import { TaskBook } from "../tasks/tasks.ts";
+import { BashCalls, registerBuiltins } from "./builtins.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "builtins-test-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -25,10 +29,10 @@ type Result = {
 type Tool = { name: string; execute(toolCallId: string, params: Record<string, unknown>, signal: AbortSignal | undefined, onUpdate: undefined, ctx: ExtensionContext): Promise<Result> };
 
 /** bash as registered: the extension API as far as the builtins use it, a context of one session. */
-function bash(): (command: string, timeout?: number) => Promise<Result> {
+function bash(parts = { commands: new Commands({ book: new TaskBook(() => undefined), journal: new Journal() }), calls: new BashCalls() }): (command: string, timeout?: number) => Promise<Result> {
   const tools = new Map<string, Tool>();
   const pi = { registerTool: (tool: Tool) => tools.set(tool.name, tool) } as unknown as ExtensionAPI;
-  registerBuiltins(pi, new Interrupts(), dir);
+  registerBuiltins(pi, { interrupts: new Interrupts(), agentDir: dir, commands: parts.commands, mode: () => "plan", calls: parts.calls });
   const ctx = {
     cwd: dir,
     model: undefined,
@@ -39,7 +43,7 @@ function bash(): (command: string, timeout?: number) => Promise<Result> {
   if (tool === undefined) {
     throw new Error("bash is not registered");
   } else {
-    return (command, timeout) => tool.execute(`call-${++n}`, { command, ...(timeout !== undefined ? { timeout } : {}) }, undefined, undefined, ctx);
+    return (command, timeout = 60) => tool.execute(`call-${++n}`, { command, timeout }, undefined, undefined, ctx);
   }
 }
 
@@ -91,6 +95,60 @@ test("bash: an output over 100 lines or 12 KB comes only as its logs; lines are 
   assert.match(text(long), /over 100 lines/);
   assert.equal(long.structuredContent.sizes.combined?.lines, 1);
   assert.equal(long.structuredContent.stdout?.length, 13001, "scripts get the stream whole");
+});
+
+/** bash with its tasks and calls at hand, and a gate file its commands wait for. */
+function handing(): { run: (command: string, timeout?: number) => Promise<Result>; commands: Commands; calls: BashCalls; gate: string; open(): void } {
+  const commands = new Commands({ book: new TaskBook(() => undefined), journal: new Journal() });
+  const calls = new BashCalls();
+  const gate = join(dir, `gate-${Math.random().toString(36).slice(2)}`);
+  return { run: bash({ commands, calls }), commands, calls, gate, open: () => writeFileSync(gate, "") };
+}
+
+test("bash: the timeout is required", async () => {
+  const tools = new Map<string, Tool>();
+  registerBuiltins({ registerTool: (tool: Tool) => tools.set(tool.name, tool) } as unknown as ExtensionAPI, { interrupts: new Interrupts(), agentDir: dir, commands: handing().commands, mode: () => "build", calls: new BashCalls() });
+  await assert.rejects(tools.get("bash")!.execute("call-x", { command: "true" }, undefined, undefined, {} as ExtensionContext), /timeout is required/);
+});
+
+test("bash: a call handed over runs on as a task, nothing of its output lost; its end is the task's event; what is left of its timeout goes with it", async () => {
+  const { run, commands, calls, gate, open } = handing();
+  const call = run(`echo before; while [ ! -e ${gate} ]; do sleep 0.05; done; echo after`, 600);
+  // the call is registered in execute's first turn: handed over before its command even runs, it is handed over once it does
+  const moved = await calls.handOverAll();
+  const answer = await call;
+  assert.equal(moved.length, 1, "the one call");
+  const id = moved[0] ?? "";
+  assert.match(text(answer), new RegExp(`handed over as task ${id}, running on`));
+  assert.equal(answer.isError, undefined);
+  const handed = answer.structuredContent as unknown as { task: { id: string; facts: { timeoutS?: number } }; logs: { combined: string } };
+  assert.equal(handed.task.id, id);
+  assert.ok((handed.task.facts.timeoutS ?? 0) <= 600 && (handed.task.facts.timeoutS ?? 0) > 0, "the rest of its timeout");
+  assert.match(answer.details.shown, new RegExp(`→ ${id}`));
+
+  open();
+  const end = await watched(commands.ended(id), "the task's end");
+  assert.equal(end.task?.state, "done");
+  assert.equal(end.mode, "plan", "handled in the mode of the run that called bash");
+  assert.equal(readFileSync(handed.logs.combined, "utf8"), "before\nafter\n", "its output whole, before and after");
+  assert.match(end.text, /before\nafter/);
+});
+
+test("bash: a call that ended is not handed over; with no call running, nothing is", async () => {
+  const { run, calls } = handing();
+  const done = await run("echo quick");
+  assert.equal(done.structuredContent.exit_code, 0);
+  assert.deepEqual(await calls.handOverAll(), []);
+});
+
+test("bash: a task handed over is stopped when the rest of its timeout is over", async () => {
+  const { run, commands, calls } = handing();
+  const call = run("echo started; sleep 600", 2);
+  const [id] = await calls.handOverAll();
+  await call;
+  const end = await watched(commands.ended(id ?? ""), "the task's end");
+  assert.equal(end.task?.state, "stopped");
+  assert.match(end.text, /timed out|timeout/);
 });
 
 test("bash: a command over its timeout is stopped, its group with it; the answer says so and keeps the logs", async () => {

@@ -90,7 +90,7 @@ export const scenario = defineScenario({
     {
       name: "Claude writes, pi runs its tool call and hands the result back; nothing billable reaches Claude",
       async run({ stand, clients: { raw }, memo }) {
-        stand.claude([{ text: "Checking.", toolCalls: [{ name: "bash", args: { command: "echo from-pi" } }] }, { text: "all done" }]);
+        stand.claude([{ text: "Checking.", toolCalls: [{ name: "bash", args: { command: "echo from-pi", timeout: 600 } }] }, { text: "all done" }]);
         stand.models(["probe-1"]); // the other model of a later step
         const agent = await open(raw, { cwd: stand.project });
         memo.agent = agent;

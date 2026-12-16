@@ -18,7 +18,8 @@ import type { App } from "#tui/app.ts";
 import { LOCAL_HUB, startWindow, type WindowStart } from "#cli/window.ts";
 import type { Remote } from "#cli/remotes.ts";
 import { gridHtml, screenshot } from "../capture/rasterize.ts";
-import { until, UNTIL_GUARD_MS } from "../wait.ts";
+import { until } from "../wait.ts";
+import { watchdog } from "../watchdog.ts";
 import { VirtualTerminal } from "./terminal.ts";
 import type { KittyPlacement } from "./kitty-graphics.ts";
 import { getCapabilities, setCapabilities } from "@earendil-works/pi-tui";
@@ -56,6 +57,11 @@ export class TuiDriver {
   /** Links the TUI opened in the browser, text it copied: recorded, never sent to this machine's. */
   readonly opened: string[];
   readonly copied: string[];
+  /** Its part in the watchdog: what it draws, what it waits on. */
+  private readonly letGo: () => void;
+  /** What the window told the operator (its `status` records), in order: a notice leaves the screen after a while, its record stays. */
+  private readonly statuses: string[] = [];
+  private readonly unobserve: () => void;
 
   private constructor(terminal: VirtualTerminal, client: ClientModel, workbench: Workbench, app: App, log: ClientLog, outside: { opened: string[]; copied: string[] }) {
     this.log = log;
@@ -65,6 +71,20 @@ export class TuiDriver {
     this.app = app;
     this.opened = outside.opened;
     this.copied = outside.copied;
+    this.unobserve = log.observe((record) => {
+      if (record.event === "status") {
+        this.statuses.push(String(record.message));
+      } else {
+        // not a notice
+      }
+    });
+    // its screen for the report; its progress is its stand's logs (a frame is none: a clock redraws a
+    // window that waits for nothing; what its hub sends on a clock, a reading ahead, neither)
+    this.letGo = watchdog.watch({
+      name: "a TUI window",
+      progress: () => 0,
+      describe: () => `it waits on: ${app.waitingNow().join(", ") || "nothing"}\n${terminal.text().join("\n")}`,
+    });
   }
 
   /** A TUI on `connection` (the client's home hub), started on a new session in `cwd`. */
@@ -150,30 +170,29 @@ export class TuiDriver {
     return this.terminal.images();
   }
 
-  /** Resolves when `predicate` holds for the screen text of an idle window; `guardMs` only guards against hanging. */
-  async waitForText(predicate: (text: string) => boolean, guardMs = UNTIL_GUARD_MS): Promise<string> {
+  /** Resolves when `predicate` holds for the screen text of an idle window (the watchdog's report shows the screen of a hang). */
+  async waitForText(predicate: (text: string) => boolean): Promise<string> {
     let text = "";
-    await until(
-      async () => {
-        await this.settle();
-        text = this.text();
-        return predicate(text);
-      },
-      `the screen to match; it shows:\n${this.text()}`,
-      guardMs,
-    ).catch((error: unknown) => {
-      throw new Error(`the screen never matched; it shows:\n${this.text()}`, { cause: error });
-    });
+    await until(async () => {
+      await this.settle();
+      text = this.text();
+      return predicate(text);
+    }, "the TUI's screen to match");
     return text;
+  }
+
+  /** Resolves with the first notice the window told (its status line) that matches, since the window started. */
+  async told(match: string | RegExp): Promise<string> {
+    const found = (): string | undefined => this.statuses.find((message) => (typeof match === "string" ? message.includes(match) : match.test(message)));
+    await until(() => found() !== undefined, `the window to tell: ${String(match)}`);
+    return found() ?? "";
   }
 
   /** The window is idle (it waits on nothing of its own, its last frame drawn: idle.ts) and that frame is on the virtual terminal. */
   async settle(): Promise<void> {
     let idle = false;
     void this.app.whenIdle().then(() => (idle = true));
-    await until(() => idle, "the window idle").catch((error: unknown) => {
-      throw new Error(`the window never got idle: it waits on ${this.app.waitingNow().join(", ") || "nothing now"}`, { cause: error });
-    });
+    await until(() => idle, "the TUI window idle");
     await this.terminal.flushed();
   }
 
@@ -194,6 +213,8 @@ export class TuiDriver {
   }
 
   stop(): void {
+    this.unobserve();
+    this.letGo();
     this.app.stop();
     this.client.dispose();
   }

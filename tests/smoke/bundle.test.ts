@@ -33,7 +33,7 @@ describe("the bundle", { skip }, () => {
   test("an agent of the bundle loads every package and runs a turn with bash", async () => {
     const stand = await createStand({ bundle: root });
     stands.push(stand);
-    stand.script([{ toolCalls: [{ name: "bash", args: { command: "echo smoke-ok" } }] }, { text: "done" }]);
+    stand.script([{ toolCalls: [{ name: "bash", args: { command: "echo smoke-ok", timeout: 600 } }] }, { text: "done" }]);
     const client = await stand.connect();
     const { agent } = await client.request("agent_start", { cwd: stand.project });
     await client.request("agent_attach", { agent: agent.id, level: "full" });

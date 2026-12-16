@@ -127,7 +127,7 @@ type AgentEntry = {
   /** The number of the last record of its stream the hub read (0 before any). */
   lastSeq: number;
   /** Clients following in full that draw bridged components, as last told to the agent. */
-  componentClients: number;
+  componentClients: string[];
   /** When the agent became idle (checked at `now`). */
   idleSince(now: number): number;
 };
@@ -351,12 +351,15 @@ export class Hub {
     return (frame) => void this.receive(connection, frame);
   }
 
-  /** Tells an agent how many clients following it in full can draw bridged components. */
+  /** Tells an agent which clients following it in full can draw bridged components. */
   private reportClients(entry: AgentEntry): void {
-    const count = [...entry.attachments].filter(([connection, attachment]) => attachment.level === "full" && (this.connections.get(connection.id)?.capabilities.has("component-bridge") ?? false)).length;
-    if (count !== entry.componentClients) {
-      entry.componentClients = count;
-      entry.link.send({ type: "harness_clients", componentBridge: count });
+    const clients = [...entry.attachments]
+      .filter(([connection, attachment]) => attachment.level === "full" && (this.connections.get(connection.id)?.capabilities.has("component-bridge") ?? false))
+      .map(([connection]) => connection.id)
+      .sort();
+    if (clients.join("\n") !== entry.componentClients.join("\n")) {
+      entry.componentClients = clients;
+      entry.link.send({ type: "harness_clients", componentBridge: clients });
     } else {
       // unchanged
     }
@@ -385,6 +388,10 @@ export class Hub {
     const checked = checkClientFrame(frame);
     if (state === undefined) {
       return; // closed meanwhile
+    } else if (this.closing && !state.welcomed) {
+      // a hub that is stopping takes no one new: told at its first frame, when the client listens (whatever its transport)
+      connection.send({ k: "refused", error: { code: "internal", message: `hub ${this.config.name} is stopping` } });
+      connection.close();
     } else if (!checked.ok) {
       if (!state.welcomed) {
         connection.send({ k: "refused", error: { code: "invalid_record", message: checked.error } });
@@ -856,7 +863,9 @@ export class Hub {
     const newId = "file" in target ? undefined : target.id;
     const served = [...this.agents.values()].find((entry) => (sessionFile !== undefined && entry.info.sessionFile === sessionFile) || (newId !== undefined && entry.info.sessionId === newId));
     const max = this.config.maxAgents ?? MAX_AGENTS;
-    if (served !== undefined) {
+    if (this.closing) {
+      throw new HarnessError("agent_failed", `hub ${this.config.name} is stopping: no agent starts`);
+    } else if (served !== undefined) {
       return { ...served.info, summary: served.summary.current };
     } else if (sessionFile !== undefined && !existsSync(sessionFile)) {
       // pi would start another session (another id) in its place: the tab asking for it would wait forever
@@ -902,6 +911,21 @@ export class Hub {
         env: { ...process.env, HARNESS_HOME: this.config.dataDir, HARNESS_LOG_LEVEL: this.telemetry.level(), HARNESS_CALLER: `${this.config.name}/${id}`, ...this.config.agentEnv },
         logPath: join(this.config.dataDir, "log", "agents", `${id}.stderr`),
       });
+      // starting: the hub's end stops it as it stops the agents it has (close)
+      this.launching.add(link);
+      try {
+        return await this.register(id, link, { sessionFile, newId, child });
+      } finally {
+        this.launching.delete(link);
+      }
+    }
+  }
+
+  /** An agent just launched: its hello read, its session locked, then it is the hub's. */
+  private async register(id: string, link: AgentLink, start: { sessionFile: string | undefined; newId: string | undefined; child: ChildStart | undefined }): Promise<AgentInfo> {
+    const { sessionFile, newId, child } = start;
+    // its hello, its session's lock, its entry: one step of the start
+    {
       const summary = new SummaryTracker(this.clock.now());
       // records after hello and before the agent is registered are kept and replayed then
       const early: AgentRecord[] = [];
@@ -927,7 +951,9 @@ export class Hub {
       });
       const session = hello.session as { sessionId: string; sessionFile?: string; sessionName?: string; cwd: string };
       try {
-        if (newId !== undefined && session.sessionId !== newId) {
+        if (this.closing) {
+          throw new HarnessError("agent_failed", `hub ${this.config.name} stopped while the agent started`);
+        } else if (newId !== undefined && session.sessionId !== newId) {
           throw new HarnessError("agent_failed", `the agent started session ${session.sessionId}, not ${newId}`);
         } else {
           this.locks.acquire(session.sessionId);
@@ -959,7 +985,7 @@ export class Hub {
         link,
         summary,
         attachments: new Map(),
-        componentClients: 0,
+        componentClients: [],
         idleSince: (() => {
           // when the agent last became idle (by the clock): busy agents are "idle since now"
           let since = this.clock.now();
@@ -1046,9 +1072,9 @@ export class Hub {
     } else {
       if (forwarded !== undefined && record.id !== undefined) {
         entry.requests.set(forwarded, { connection, id: record.id });
-        entry.link.send({ ...record, id: forwarded });
+        entry.link.send({ ...record, id: forwarded, client: connection.id });
       } else {
-        entry.link.send(record);
+        entry.link.send({ ...record, client: connection.id });
       }
     }
   }
@@ -1188,6 +1214,8 @@ export class Hub {
 
   /** Starts in progress, by session file. */
   private readonly starting = new Map<string, Promise<AgentInfo>>();
+  /** The agents launched and not yet registered (waiting for their hello). */
+  private readonly launching = new Set<AgentLink>();
 
   /** What closing the hub would stop: its working agents, and the clients of other processes (windows) on it. */
   activity(): { running: number; otherClients: number } {
@@ -1199,6 +1227,7 @@ export class Hub {
   async close(): Promise<void> {
     this.closing = true;
     this.telemetry.log({ event: "hub_stop" });
+    this.telemetry.stopped();
     this.clock.clearTimeout(this.unloadTimer);
     this.clock.clearTimeout(this.sweepTimer);
     this.clock.clearTimeout(this.idleTimer);
@@ -1210,7 +1239,8 @@ export class Hub {
     // what runs as the hub's own children ends whatever else does: the shells at once, the agents
     // asked (each its grace, then killed) while the network closes
     this.terminals.closeAll();
-    const agents = [...this.agents.values()].map((entry) => entry.link);
+    // the agents it has and those still starting (their start then fails)
+    const agents = [...[...this.agents.values()].map((entry) => entry.link), ...this.launching];
     const agentsStopped = Promise.all(agents.map((link) => link.stop()));
     await this.stopStep("network", this.network.close(), () => undefined);
     await this.stopStep("agents", agentsStopped, () => agents.forEach((link) => link.kill()));

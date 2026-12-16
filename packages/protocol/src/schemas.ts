@@ -212,7 +212,15 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
 
 const Image = Type.Object({ type: Type.Literal("image"), data: Str("base64"), mimeType: Str() });
 const Request = <P extends Record<string, TSchema>>(type: HapRequestType, properties: P, description: string) =>
-  Type.Object({ type: Type.Literal(type), id: Str("Chosen by the client; harness_response carries it back"), ...properties }, { description });
+  Type.Object(
+    {
+      type: Type.Literal(type),
+      id: Str("Chosen by the client; harness_response carries it back"),
+      client: Opt(Str("Set by the hub as it passes the request on: the client's connection it came from")),
+      ...properties,
+    },
+    { description },
+  );
 
 export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
   harness_snapshot: Request(
@@ -236,7 +244,11 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
   ),
   harness_interrupt: Request("harness_interrupt", { reason: Str("Steered to the model") }, "\"/-\": stops the long calls in flight and steers the reason."),
   harness_interaction_response: Request("harness_interaction_response", { interactionId: Str(), answer: Any("The answer of the interaction's kind") }, "Answers an open interaction; the first answer wins, others get closed: answered."),
-  harness_task_stop: Request("harness_task_stop", { taskId: Str() }, "Stops a task: a command's process group, a subagent's run."),
+  harness_task_stop: Request(
+    "harness_task_stop",
+    { taskId: Str(), force: Type.Optional(Type.Boolean({ description: "A command stopped already and still running: killed (SIGKILL)" })) },
+    "Stops a task: a command's process group (SIGTERM, SIGKILL after a grace), a subagent's run and its tasks.",
+  ),
   harness_work_stop: Request("harness_work_stop", {}, "A subagent's work stopped by its agent: its run and every task of it, their ends told to nobody."),
   harness_task_send: Request("harness_task_send", { taskId: Str(), text: Str("A command's stdin as given; a subagent's steering") }, "The operator's text for a running task."),
   harness_task_output: Request("harness_task_output", { taskId: Str(), offset: Int("Character offset in the command's output (its `next` continues)"), limit: Int("Characters at most") }, "A command's output from an offset: { text, offset, next, dropped }."),

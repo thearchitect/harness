@@ -86,7 +86,8 @@ describe("pure parts", () => {
 /** The browser server as an agent of a stand runs it, for a caller. */
 async function browserServer(stand: Stand, caller: string): Promise<McpClient> {
   const manifest = JSON.parse(readFileSync(process.env.HARNESS_MANIFEST ?? "", "utf8")) as { bin: Record<string, string> };
-  const connected = new McpClient({ name: "browser-test", version: "1.0.0", requestTimeoutMs: 60_000 });
+  // no deadline of the client's own: a hang is the watchdog's (the stand's hub stops, and the calls fail)
+  const connected = new McpClient({ name: "browser-test", version: "1.0.0", requestTimeoutMs: Number.POSITIVE_INFINITY });
   await connected.connect(
     new StdioTransport({
       command: manifest.bin.node,

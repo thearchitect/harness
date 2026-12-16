@@ -25,7 +25,12 @@ import type { Cell } from "../drivers/terminal.ts";
 import { gridHtml, screenshot, type TerminalColors } from "./rasterize.ts";
 
 /** Values that change from run to run, each written as a placeholder of the same width. */
-const VOLATILE: [RegExp, (match: string) => string][] = [
+/**
+ * A volatile value's pattern and its placeholder as wide as the value (the screen's picture draws
+ * it); `compared`, where the value's very form depends on it (a size of 9.8K or 12K), a placeholder
+ * of one form for the comparisons.
+ */
+const VOLATILE: [RegExp, (match: string) => string, ((match: string) => string)?][] = [
   // a stand's root (STAND_ROOT_WIDTH wide wherever the temporary directory is)
   // (its padding of dashes known, its random end may be cut short by a narrow screen)
   [/\/[\w./-]*?\/hs-(?:-+[A-Za-z0-9]{0,6}|[A-Za-z0-9]{6})/g, (root) => "~".repeat(root.length)],
@@ -47,20 +52,22 @@ const VOLATILE: [RegExp, (match: string) => string][] = [
   [/\bseconds: \d+/g, (span) => span.replace(/\d/g, "0")],
   [/\b\d+\.\d+ s\b/g, (span) => span.replace(/\d/g, "0")],
   [/\$\d+\.\d+/g, (cost) => cost.replace(/\d/g, "0")],
-  [/\b\d+(\.\d+)?[KkMm]?\s?\(\d+%\)/g, (size) => size.replace(/\d/g, "0")],
-  [/\b\d{1,3}%/g, (share) => share.replace(/\d/g, "0")],
+  // a context's size and share (magic-context's `mc: 9.8K (12%)`): its form changes with its value, so compared as one form
+  [/\b\d+(\.\d+)?[KkMm]?\s?\(\d+%\)/g, (size) => size.replace(/\d/g, "0"), (size) => size.replace(/\d+(\.\d+)?/g, "00")],
+  [/\b\d{1,3}%/g, (share) => share.replace(/\d/g, "0"), () => "00%"],
   [/\b\d+ (tokens?|lines?|entries|records)\b/g, (count) => count.replace(/\d/g, "0")],
 ];
 
-export function normalizeText(text: string): string {
-  return VOLATILE.reduce((current, [pattern, replace]) => current.replace(pattern, replace), text);
+/** The text with its volatile values as placeholders: `compared` (the default), or as `drawn`, each placeholder as wide as its value. */
+export function normalizeText(text: string, form: "compared" | "drawn" = "compared"): string {
+  return VOLATILE.reduce((current, [pattern, drawn, compared]) => current.replace(pattern, form === "compared" && compared !== undefined ? compared : drawn), text);
 }
 
 /** The cells with their volatile values as placeholders (each placeholder as wide as its value): what the screen's picture draws. */
 function normalizeCells(cells: Cell[][]): Cell[][] {
   return cells.map((row) => {
     const texts = row.map((cell) => (cell.width === 0 ? "" : cell.chars === "" ? " " : cell.chars));
-    const normalized = normalizeText(texts.join(""));
+    const normalized = normalizeText(texts.join(""), "drawn");
     let at = 0;
     return row.map((cell, index) => {
       const length = texts[index]?.length ?? 0;
@@ -71,14 +78,44 @@ function normalizeCells(cells: Cell[][]): Cell[][] {
   });
 }
 
+/**
+ * A row with its values of a changing form (`compared` placeholders) in one form: the cells of such
+ * a value give way to its placeholder's, each in the style of the value's first cell, so the row's
+ * text and its style runs compare whatever the value's width.
+ */
+function comparedRow(row: Cell[]): Cell[] {
+  return VOLATILE.reduce((current, [pattern, , compared]) => {
+    if (compared === undefined) {
+      return current; // a placeholder as wide as its value: the cells stay
+    } else {
+      const texts = current.map((cell) => (cell.width === 0 ? "" : cell.chars === "" ? " " : cell.chars));
+      const starts: number[] = [];
+      texts.reduce((at, text) => (starts.push(at), at + text.length), 0);
+      const cellAt = (offset: number): number => starts.findLastIndex((start) => start <= offset);
+      const next: Cell[] = [];
+      let from = 0;
+      for (const match of texts.join("").matchAll(new RegExp(pattern.source, pattern.flags))) {
+        const first = cellAt(match.index);
+        const end = cellAt(match.index + match[0].length - 1) + 1;
+        const style = current[first] as Cell;
+        next.push(...current.slice(from, first), ...[...compared(match[0])].map((chars) => ({ ...style, chars, width: 1 })));
+        from = end;
+      }
+      next.push(...current.slice(from));
+      return next;
+    }
+  }, row);
+}
+
 /** A TUI screen as compared: each row's normalized text and its style runs (`style*count`). */
 export type GridSnapshot = { columns: number; rows: string[]; styles: string[] };
 
-export function gridSnapshot(cells: Cell[][]): GridSnapshot {
+export function gridSnapshot(screen: Cell[][]): GridSnapshot {
+  const cells = screen.map(comparedRow);
   // a struck cell's mark after the rest: the styles of cells without it read as they always did
   const styleOf = (cell: Cell): string => [cell.fg ?? "-", cell.bg ?? "-", cell.bold ? "b" : "", cell.dim ? "d" : "", cell.italic ? "i" : "", cell.underline ? "u" : "", cell.inverse ? "r" : ""].join("/") + (cell.strikethrough ? "/s" : "");
   return {
-    columns: cells[0]?.length ?? 0,
+    columns: screen[0]?.length ?? 0,
     rows: cells.map((row) => normalizeText(row.map((cell) => (cell.width === 0 ? "" : cell.chars === "" ? " " : cell.chars)).join("")).replace(/\s+$/, "")),
     styles: cells.map((row) => {
       const runs: string[] = [];
@@ -259,7 +296,7 @@ async function settledSnapshot(page: Page): Promise<PageSnapshot> {
 }
 
 export async function pageSnapshot(page: Page): Promise<PageSnapshot> {
-  const aria = (await page.locator("body").ariaSnapshot()).split("\n").map(normalizeText);
+  const aria = (await page.locator("body").ariaSnapshot()).split("\n").map((line) => normalizeText(line));
   const drawn = await page.evaluate(() => {
     const background = (element: Element | null): string => {
       for (let current = element; current !== null; current = current.parentElement) {
@@ -314,7 +351,7 @@ export async function pageSnapshot(page: Page): Promise<PageSnapshot> {
     }
     return { styles, regions };
   });
-  return { aria, styles: drawn.styles.map(normalizeText), regions: drawn.regions.map(normalizeText) };
+  return { aria, styles: drawn.styles.map((line) => normalizeText(line)), regions: drawn.regions.map((line) => normalizeText(line)) };
 }
 
 /** Where two page snapshots first differ: the section, the line, what it was and what it is. */

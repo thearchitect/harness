@@ -22,7 +22,7 @@ export type HapRequest =
   | { type: "harness_set"; id: string; variant?: Variant; madness?: boolean; model?: string }
   | { type: "harness_interrupt"; id: string; reason: string }
   | { type: "harness_interaction_response"; id: string; interactionId: string; answer: unknown }
-  | { type: "harness_task_stop"; id: string; taskId: string }
+  | { type: "harness_task_stop"; id: string; taskId: string; force?: boolean }
   /** A subagent's work stopped by the agent that gave it: its run and every task of it; their ends told to nobody. */
   | { type: "harness_work_stop"; id: string }
   /** The operator's text for a task: a command's stdin as given, a subagent's steering. */
@@ -113,6 +113,9 @@ export type Inventory = {
 export type LoginProvider = { id: string; name: string; authType: "oauth" | "api_key"; configured: boolean; subscription: boolean };
 
 export type HapRequestType = HapRequest["type"];
+
+/** A request as the agent gets it: the hub names the client's connection it came from (`client`). */
+export type ForwardedRequest = HapRequest & { client?: string };
 
 export const HAP_REQUEST_TYPES: readonly HapRequestType[] = [
   "harness_snapshot",
@@ -244,7 +247,8 @@ export type HapEvent =
  * to its hub (an agent is a client of its hub for its subagents).
  */
 export type HubToAgentRecord =
-  | { type: "harness_clients"; componentBridge: number }
+  /** `componentBridge`: the connections attached in full that can draw bridged components. */
+  | { type: "harness_clients"; componentBridge: string[] }
   | { type: "harness_hub"; frame: unknown }
   /** The MCP servers other machines lend the hub's sessions now (whole, at the agent's start and at every change). */
   | { type: "harness_offers"; machines: { machine: string; servers: { name: string; description: string }[] }[] };

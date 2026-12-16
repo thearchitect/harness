@@ -5,12 +5,13 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Browser, Page } from "playwright-core";
+import type { Browser, Locator, Page } from "playwright-core";
 import type { Transport } from "#protocol/hub.ts";
 import { startAppWindow, type AppWindow } from "#hub/app-window.ts";
 import { appWebDir } from "#hub/endpoints/static.ts";
 import { bundledBrowser } from "../capture/rasterize.ts";
-import { until, UNTIL_GUARD_MS } from "../wait.ts";
+import { until } from "../wait.ts";
+import { watched, watchdog } from "../watchdog.ts";
 
 export type WebDriverOptions = { width?: number; height?: number };
 
@@ -39,11 +40,23 @@ export class WebDriver {
   private readonly browser: Browser;
   /** The web server this driver started (a stand's); undefined when a hub serves the app (the product). */
   private readonly app: AppWindow | undefined;
+  /** Its part in the watchdog: the page's traffic and messages; a hang closes it, so the page's own waits fail. */
+  private readonly letGo: () => void;
+  /** What the page showed last, for a hang's report. */
+  private lastSeen = "";
 
   private constructor(browser: Browser, page: Page, app: AppWindow | undefined) {
     this.browser = browser;
     this.page = page;
     this.app = app;
+    // its text for the report; its progress is its hub's logs (its traffic is none: the page reads
+    // ahead and sends its log on a clock); a hang closes it, so its own waits fail
+    this.letGo = watchdog.watch({
+      name: "a web page",
+      progress: () => 0,
+      describe: () => `${page.url()}\n${this.lastSeen}`,
+      onHang: () => void page.close(),
+    });
   }
 
   /** Whether this machine can run it: the app's web build and the bundle's browser. */
@@ -85,14 +98,17 @@ export class WebDriver {
         // the page's own fonts, drawn the same on every machine: no system fonts, one way of rasterizing
         env: { ...process.env, FONTCONFIG_FILE: plainFontconfig() },
       });
+      let driver: WebDriver | undefined;
       try {
         const page = await browser.newPage({ viewport: { width: options.width ?? 1400, height: options.height ?? 900 }, deviceScaleFactor: 1 });
-        // the page's waits guard against hanging as every wait does (wait.ts)
-        page.setDefaultTimeout(UNTIL_GUARD_MS);
-        await page.goto(url);
-        await page.getByRole("tablist", { name: "sessions" }).waitFor();
-        return new WebDriver(browser, page, app);
+        // no deadline of the page's own: a hang is the watchdog's (it closes the page)
+        page.setDefaultTimeout(0);
+        driver = new WebDriver(browser, page, app);
+        await watched(page.goto(url), `the app at ${url}`);
+        await driver.see(page.getByRole("tablist", { name: "sessions" }));
+        return driver;
       } catch (error) {
+        driver?.stop();
         await browser.close(); // the page did not come: the browser goes, or it keeps the test process alive
         throw error;
       }
@@ -103,21 +119,20 @@ export class WebDriver {
     return this.page.evaluate(() => (window as unknown as { __harnessScreen: () => WebScreen }).__harnessScreen());
   }
 
-  /** Resolves when `predicate` holds for the published screen. */
-  /** Resolves when the page's screen matches; `guardMs` only guards against hanging. */
-  async waitForScreen(predicate: (screen: WebScreen) => boolean, guardMs = UNTIL_GUARD_MS): Promise<WebScreen> {
+  /** Resolves when the page's published screen matches. */
+  async waitForScreen(predicate: (screen: WebScreen) => boolean): Promise<WebScreen> {
     let screen: WebScreen | undefined;
-    await until(
-      async () => {
-        screen = await this.screen();
-        return predicate(screen);
-      },
-      "the web screen to match",
-      guardMs,
-    ).catch((error: unknown) => {
-      throw new Error(`the web screen never matched; it is:\n${JSON.stringify(screen, null, 2)}`, { cause: error });
-    });
+    await until(async () => {
+      screen = await this.screen();
+      this.lastSeen = JSON.stringify(screen, null, 2);
+      return predicate(screen);
+    }, "the web screen to match");
     return screen as WebScreen;
+  }
+
+  /** Resolves when `locator` is visible (or, `state`, attached, hidden, detached): a registered wait. */
+  async see(locator: Locator, state: "visible" | "attached" | "hidden" | "detached" = "visible"): Promise<void> {
+    await watched(locator.waitFor({ state }), `the page: ${String(locator)} ${state}`);
   }
 
   async type(text: string): Promise<void> {
@@ -168,19 +183,14 @@ export class WebDriver {
     return this.page.locator("body").innerText();
   }
 
-  /** Resolves when the page's text matches; `guardMs` only guards against hanging. */
-  async waitForText(predicate: (text: string) => boolean, guardMs = UNTIL_GUARD_MS): Promise<string> {
+  /** Resolves when the page's text matches. */
+  async waitForText(predicate: (text: string) => boolean): Promise<string> {
     let text = "";
-    await until(
-      async () => {
-        text = await this.text();
-        return predicate(text);
-      },
-      "the web page to match",
-      guardMs,
-    ).catch((error: unknown) => {
-      throw new Error(`the web page never matched; it shows:\n${text}`, { cause: error });
-    });
+    await until(async () => {
+      text = await this.text();
+      this.lastSeen = text;
+      return predicate(text);
+    }, "the web page's text to match");
     return text;
   }
 
@@ -198,6 +208,7 @@ export class WebDriver {
   }
 
   stop(): void {
+    this.letGo();
     void this.browser.close();
     this.app?.close();
   }

@@ -29,3 +29,13 @@ the whole history, its header's parent the original. Started in the new folder:
 
 A project's memory in magic-context follows the project by its git repository; a folder without
 git is known by its path, and its memory does not follow it to another.
+
+## What a request cost
+
+The transcript tells, in yellow, a cache miss (the previous request's prompt billed again; after a
+model switch or an idle gap, it says so), what a compaction billed and reasoning a provider dropped,
+as pi does. A miss's causes follow it, a line each, when the agent saw them: before each request it
+compares what goes to the provider with the request before (`core/prefix-change.ts`) and records
+what of the cached prefix changed as a hidden `harness-prefix-change` entry — the history rewritten
+from a message on (magic-context's compaction), another system prompt, other tools. A new start
+on purpose (a pi compaction, a move in the tree, another model) is compared with nothing.

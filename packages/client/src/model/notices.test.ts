@@ -56,6 +56,35 @@ test("a cache miss is told against the previous request, its cause named; small 
   ]);
 });
 
+/** The agent's record of what of the next request's prefix changed. */
+function prefixChange(id: string, data: { system: boolean; tools: boolean; history?: { from: number; of: number } }) {
+  return { type: "custom", id, customType: "harness-prefix-change", data: { v: 1, ...data } };
+}
+
+test("a miss's causes the agent saw come each as a line after it; a change with no miss, or one an answer has passed, tells nothing", () => {
+  const model = new AgentModel("a");
+  load(model, [
+    answer("1", 0, { input: 100, cacheRead: 0, cacheWrite: 50_000 }),
+    prefixChange("x1", { system: false, tools: false, history: { from: 3, of: 40 } }),
+    answer("2", MINUTE, { input: 50_500, cacheRead: 0 }),
+    // a change the cache survived (a small tool list's change past the cached prefix): no miss, no cause
+    prefixChange("x2", { system: false, tools: true }),
+    answer("3", 2 * MINUTE, { input: 100, cacheRead: 50_500 }),
+    // the earlier change is the earlier answer's: a later miss without one of its own names none
+    answer("4", 3 * MINUTE, { input: 50_700, cacheRead: 0 }),
+    prefixChange("x3", { system: true, tools: true }),
+    answer("5", 4 * MINUTE, { input: 50_800, cacheRead: 0 }),
+  ]);
+  assert.deepEqual(notices(model), [
+    "Cache miss: 50K tokens re-billed (~$0.15)",
+    "Cache miss caused by magic-context compaction: history rewritten from message 4 of 40",
+    "Cache miss: 51K tokens re-billed (~$0.15)",
+    "Cache miss: 51K tokens re-billed (~$0.15)",
+    "Cache miss caused by a changed system prompt",
+    "Cache miss caused by changed tools",
+  ]);
+});
+
 test("a compaction starts anew: the next prompt is no miss; its bill is told", () => {
   const model = new AgentModel("a");
   load(

@@ -28,7 +28,7 @@ export const scenario = defineScenario({
         stand.script([{ text: "ready" }]);
         await tui.type("hello");
         await tui.submit();
-        await tui.waitForText((text) => text.includes("ready"), 30_000);
+        await tui.waitForText((text) => text.includes("ready"));
       },
     },
     {
@@ -43,12 +43,12 @@ export const scenario = defineScenario({
         await tui.press("\r");
         await tui.waitForText((text) => text.includes("the user (every project)"));
         await tui.press("\r");
-        await tui.waitForText((text) => text.includes("Reload this session now?"), 60_000);
+        await tui.waitForText((text) => text.includes("Reload this session now?"));
         await tui.press("\r");
         await tui.waitForText(() => tui.screen().zones.editor.kind === "editor");
         await tui.type("/pkg-hello");
         await tui.submit();
-        await tui.waitForText((text) => text.includes("hello from the package"), 30_000);
+        await tui.waitForText((text) => text.includes("hello from the package"));
       },
     },
     {
@@ -61,7 +61,7 @@ export const scenario = defineScenario({
         await tui.waitForText((text) => text.includes("remove"));
         await tui.press("\x1b[B");
         await tui.press("\r");
-        await tui.waitForText((text) => text.includes("Reload this session now?"), 60_000);
+        await tui.waitForText((text) => text.includes("Reload this session now?"));
         await tui.press("\x1b[B");
         await tui.press("\r");
         await tui.waitForText(() => tui.screen().zones.editor.kind === "editor");

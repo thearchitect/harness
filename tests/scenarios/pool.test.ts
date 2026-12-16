@@ -25,7 +25,7 @@ function agentsGone(stand: Stand, count: number): Promise<void> {
   }, `${count} agents left on the hub`);
 }
 
-test("idle agents are unloaded; followed ones stay", { timeout: 60_000 }, async () => {
+test("idle agents are unloaded; followed ones stay", async () => {
   const clock = new ManualClock(1_000_000);
   const stand = await createStand({ clock });
   stands.push(stand);
@@ -48,7 +48,7 @@ test("idle agents are unloaded; followed ones stay", { timeout: 60_000 }, async 
   assert.notEqual(idle.id, followed.id);
 });
 
-test("at the limit the oldest idle agent makes room; with none idle the start is refused", { timeout: 60_000 }, async () => {
+test("at the limit the oldest idle agent makes room; with none idle the start is refused", async () => {
   const stand = await createStand({ maxAgents: 1 });
   stands.push(stand);
   const client = await stand.connect();

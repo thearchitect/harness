@@ -93,7 +93,7 @@ export const scenario = defineScenario({
         assert.ok(session?.sessionFile !== undefined);
         await tui.workbench.openSession(tui.client.home ?? "", { id: session.sessionId, path: session.sessionFile, cwd: stand.project });
         const go = join(stand.root, "go");
-        stand.claude([{ text: "working on it", toolCalls: [{ name: "bash", args: { command: waitFor(go) } }] }, { text: "finished" }]);
+        stand.claude([{ text: "working on it", toolCalls: [{ name: "bash", args: { command: waitFor(go), timeout: 600 } }] }, { text: "finished" }]);
         stand.script([{ toolCalls: [builder("builder", "build the thing", { foreground: true })] }, { text: "reviewed" }]);
         await raw.api.call(agent, { type: "harness_prompt", text: "delegate in the foreground", mode: "build" });
         await until(model, () => laned(model).some((item) => text(item).includes("working on it")));

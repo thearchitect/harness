@@ -16,6 +16,7 @@ The agent's state for a client that attaches: entries (with the entries of its f
 |---|---|---|---|
 | `type` | `"harness_snapshot"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `limit` | integer | yes | The newest entries to include |
 
 ### `harness_prompt`
@@ -26,6 +27,7 @@ A message in an explicit mode; steers when a run is on. Answered after pi's pref
 |---|---|---|---|
 | `type` | `"harness_prompt"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `text` | string | yes | The message |
 | `mode` | `"plan"` \| `"build"` \| `"simple"` |  | The run's mode |
 | `images` | { type, data, mimeType }[] |  | Attached images |
@@ -38,6 +40,7 @@ Changes the session's harness state; answered with the new HarnessState.
 |---|---|---|---|
 | `type` | `"harness_set"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `variant` | string |  | advanced (PLAN/BUILD) or simple |
 | `madness` | boolean |  | Changes without gates |
 | `model` | string |  | A model reference (provider/family[:thinking]) to select and follow |
@@ -50,6 +53,7 @@ Changes the session's harness state; answered with the new HarnessState.
 |---|---|---|---|
 | `type` | `"harness_interrupt"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `reason` | string | yes | Steered to the model |
 
 ### `harness_interaction_response`
@@ -60,18 +64,21 @@ Answers an open interaction; the first answer wins, others get closed: answered.
 |---|---|---|---|
 | `type` | `"harness_interaction_response"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `interactionId` | string | yes |  |
 | `answer` | any | yes | The answer of the interaction's kind |
 
 ### `harness_task_stop`
 
-Stops a task: a command's process group, a subagent's run.
+Stops a task: a command's process group (SIGTERM, SIGKILL after a grace), a subagent's run and its tasks.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"harness_task_stop"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `taskId` | string | yes |  |
+| `force` | boolean |  | A command stopped already and still running: killed (SIGKILL) |
 
 ### `harness_work_stop`
 
@@ -81,6 +88,7 @@ A subagent's work stopped by its agent: its run and every task of it, their ends
 |---|---|---|---|
 | `type` | `"harness_work_stop"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 
 ### `harness_task_send`
 
@@ -90,6 +98,7 @@ The operator's text for a running task.
 |---|---|---|---|
 | `type` | `"harness_task_send"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `taskId` | string | yes |  |
 | `text` | string | yes | A command's stdin as given; a subagent's steering |
 
@@ -101,6 +110,7 @@ A command's output from an offset: { text, offset, next, dropped }.
 |---|---|---|---|
 | `type` | `"harness_task_output"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `taskId` | string | yes |  |
 | `offset` | integer | yes | Character offset in the command's output (its `next` continues) |
 | `limit` | integer | yes | Characters at most |
@@ -113,6 +123,7 @@ Completions of paths on the agent's machine.
 |---|---|---|---|
 | `type` | `"harness_complete"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `kind` | `"path"` \| `"file"` | yes |  |
 | `prefix` | string | yes |  |
 
@@ -124,6 +135,7 @@ Keys for a bridged component.
 |---|---|---|---|
 | `type` | `"harness_component_input"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `componentId` | string | yes |  |
 | `data` | string | yes | Keys as the terminal sends them |
 
@@ -135,6 +147,7 @@ The size a bridged component is drawn at.
 |---|---|---|---|
 | `type` | `"harness_component_resize"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `componentId` | string | yes |  |
 | `width` | integer | yes |  |
 | `rows` | integer |  | The client's height for it (the component's terminal.rows) |
@@ -147,6 +160,7 @@ The pointer over a bridged component: a click, a move, the wheel at a cell.
 |---|---|---|---|
 | `type` | `"harness_component_mouse"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `componentId` | string | yes |  |
 | `event` | { type, button, x, y, wheelDelta } | yes |  |
 
@@ -158,6 +172,7 @@ The agent's dependencies report: the bundle, Claude Code, bundled versions. → 
 |---|---|---|---|
 | `type` | `"harness_report"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 
 ### `harness_login_providers`
 
@@ -167,6 +182,7 @@ Providers one can log in to on the agent's machine. → { providers }
 |---|---|---|---|
 | `type` | `"harness_login_providers"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 
 ### `harness_login`
 
@@ -176,6 +192,7 @@ Logs in to a provider on the agent's machine; each step is a `login` interaction
 |---|---|---|---|
 | `type` | `"harness_login"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `provider` | string | yes |  |
 | `authType` | `"oauth"` \| `"api_key"` | yes |  |
 
@@ -187,6 +204,7 @@ The session's tree as the list one moves through (pi's /tree): a row for each us
 |---|---|---|---|
 | `type` | `"harness_tree"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 
 ### `harness_navigate`
 
@@ -196,6 +214,7 @@ Moves the session to another point of its tree (pi's /tree; no summary of the br
 |---|---|---|---|
 | `type` | `"harness_navigate"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `entryId` | string | yes |  |
 
 ### `harness_logout`
@@ -206,6 +225,7 @@ Removes a provider's stored login on the agent's machine. → {}
 |---|---|---|---|
 | `type` | `"harness_logout"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `provider` | string | yes |  |
 
 ### `harness_mc_get`
@@ -216,6 +236,7 @@ magic-context's settings of the panel: the historian's model, memory (with its d
 |---|---|---|---|
 | `type` | `"harness_mc_get"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 
 ### `harness_mc_set`
 
@@ -225,6 +246,7 @@ One of them into the user's magic-context.jsonc, its comments kept; memory turns
 |---|---|---|---|
 | `type` | `"harness_mc_set"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `setting` | any | yes | { key: historian \| dreamer, choice: ModelChoice } \| { key: memory, on } |
 
 ### `harness_model_select`
@@ -235,6 +257,7 @@ Selects the session's model with its thinking level: a reference the session fol
 |---|---|---|---|
 | `type` | `"harness_model_select"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `choice` | any | yes | ModelChoice: { ref, thinking? } (followed) \| { provider, id, thinking? } (exact) |
 
 ### `harness_favorite`
@@ -245,6 +268,7 @@ Adds a model to the user's favorites (pi's enabledModels, as `provider/family[:t
 |---|---|---|---|
 | `type` | `"harness_favorite"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `choice` | any | yes | ModelChoice: the reference or exact model, with the thinking level pinned with it |
 | `on` | boolean | yes |  |
 
@@ -256,6 +280,7 @@ Keeps the level a model is chosen at in the model lists (the hub's defaults.json
 |---|---|---|---|
 | `type` | `"harness_model_level"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `choice` | any | yes | ModelChoice: the reference or exact model, with the thinking level a list sets it to |
 
 ### `harness_model_default`
@@ -266,6 +291,7 @@ Makes a model the one new sessions start with (the hub's defaults.json, model: `
 |---|---|---|---|
 | `type` | `"harness_model_default"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `choice` | any | yes | ModelChoice: the reference or exact model, with the thinking level new sessions start at |
 
 ## Events

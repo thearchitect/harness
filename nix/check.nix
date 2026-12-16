@@ -31,6 +31,8 @@ stdenvNoCC.mkDerivation {
       ./check.sh
       # git review's script: its selftest (tests/git-review.test.ts)
       ./git-review
+      # the libraries' patches: each names its package and version (tests/patches.test.ts)
+      ./npm/patches
     ];
   };
   nativeBuildInputs = [

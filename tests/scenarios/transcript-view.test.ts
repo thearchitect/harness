@@ -64,7 +64,7 @@ export const scenario = defineScenario({
         await tui.press("\x1b[5~");
         const inSight = tui.text().split("\n").slice(0, 10).join("\n");
         assert.ok(!inSight.includes(`answer ${PAIRS - 1}`), "scrolled up");
-        await tui.waitForText(() => tui.screen().agent?.complete === true, 60_000);
+        await tui.waitForText(() => tui.screen().agent?.complete === true);
         await tui.settle();
         assert.equal(tui.text().split("\n").slice(0, 10).join("\n"), inSight, "the entries that came above did not move the view");
 
@@ -91,7 +91,7 @@ export const scenario = defineScenario({
           await web.page.getByRole("button", { name: "Jump to latest" }).waitFor();
           const inSight = await webRowsInSight(web);
           assert.ok(!inSight.includes("a new answer at the end"), `scrolled up: ${JSON.stringify(inSight)}`);
-          await web.waitForScreen((screen) => screen.transcriptComplete, 60_000);
+          await web.waitForScreen((screen) => screen.transcriptComplete);
           assert.deepEqual(await webRowsInSight(web), inSight, "the entries that came above did not move the view");
 
           await web.page.getByRole("button", { name: "Jump to latest" }).click();

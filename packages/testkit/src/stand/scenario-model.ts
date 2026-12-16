@@ -40,6 +40,8 @@ export type ScriptedTurn = {
   until?: string;
   /** Writes its message (text, calls), then holds its end until the test opens this gate: the message stays being written. */
   pause?: string;
+  /** Writes the first half of its first call's arguments, then holds the rest until the test opens this gate: the call stays being written. */
+  writing?: string;
   /** The runs it is played in: "operator" (started by the operator's message), "event" (started by an event); any when absent. */
   on?: "operator" | "event";
 };
@@ -145,6 +147,11 @@ export default function scenarioModel(pi: ExtensionAPI): void {
         }
         // its message's end held until its gate opens (the stream below)
         pausing = turn.pause !== undefined && scenarioPath !== undefined ? gatePath(scenarioPath, turn.pause) : undefined;
+        const firstCall = turn.toolCalls?.[0];
+        writing =
+          turn.writing !== undefined && scenarioPath !== undefined && firstCall !== undefined
+            ? { gate: gatePath(scenarioPath, turn.writing), half: JSON.stringify(firstCall.args).length / 2, written: 0 }
+            : undefined;
         const blocks: FauxContentBlock[] = [
           ...(turn.thinking !== undefined ? [fauxThinking(turn.thinking)] : []),
           ...(turn.text !== undefined ? [fauxText(turn.text)] : []),
@@ -163,6 +170,15 @@ export default function scenarioModel(pi: ExtensionAPI): void {
           const gate = pausing;
           pausing = undefined;
           await opened(gate);
+        } else if (event.type === "toolcall_delta" && writing !== undefined) {
+          if (writing.written >= writing.half) {
+            // the first half written: the rest once the gate opens
+            const gate = writing.gate;
+            writing = undefined;
+            await opened(gate);
+          } else {
+            writing.written += event.delta.length;
+          }
         } else {
           // written as it comes
         }
@@ -183,6 +199,8 @@ export default function scenarioModel(pi: ExtensionAPI): void {
 
 /** The gate of the turn being written whose end is held (ScriptedTurn.pause). */
 let pausing: string | undefined;
+/** The gate of the call whose arguments are being written (ScriptedTurn.writing): its half, and the characters written. */
+let writing: { gate: string; half: number; written: number } | undefined;
 
 /** Resolves once the test opened the gate (its file exists). */
 async function opened(gate: string): Promise<void> {

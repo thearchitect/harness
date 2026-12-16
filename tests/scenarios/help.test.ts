@@ -25,7 +25,7 @@ export const scenario = defineScenario({
         stand.script([{ text: "here" }]);
         await tui.type("hello");
         await tui.submit();
-        await tui.waitForText((text) => text.includes("here"), 30_000);
+        await tui.waitForText((text) => text.includes("here"));
       },
     },
     {
@@ -48,7 +48,7 @@ export const scenario = defineScenario({
         // under the keys, once: Alt works as Ctrl
         const notes = (tui.screen().agent?.items ?? []).flatMap((item) => (item.kind === "local" ? item.footer : []));
         assert.ok(notes.includes("Alt+key works as Ctrl+key everywhere."));
-        await tui.waitForText((text) => text.includes("scenario-model.ts"), 30_000);
+        await tui.waitForText((text) => text.includes("scenario-model.ts"));
       },
     },
     {
@@ -62,7 +62,7 @@ export const scenario = defineScenario({
         }
         await tui.waitForText((text) => text.includes("→") && text.includes("index.md"));
         await tui.press("\r");
-        await tui.waitForText((text) => text.includes("harness docs · index.md"), 30_000);
+        await tui.waitForText((text) => text.includes("harness docs · index.md"));
         assert.equal(shown(tui).at(-1)?.path, "index.md");
 
         // the link to the architecture, clicked where it shows
@@ -73,7 +73,7 @@ export const scenario = defineScenario({
         assert.ok(y >= 0 && x >= 0);
         await tui.press(`\x1b[<0;${x + 2};${y + 1}M`);
         await tui.press(`\x1b[<0;${x + 2};${y + 1}m`);
-        await tui.waitForText(() => shown(tui).at(-1)?.path === "architecture.md", 30_000);
+        await tui.waitForText(() => shown(tui).at(-1)?.path === "architecture.md");
       },
     },
     {
@@ -82,7 +82,7 @@ export const scenario = defineScenario({
         stand.script([{ text: "again" }]);
         await tui.type("next");
         await tui.submit();
-        await tui.waitForText(() => tui.screen().agent?.running === false && JSON.stringify(tui.screen().agent?.items ?? []).includes("again"), 30_000);
+        await tui.waitForText(() => tui.screen().agent?.running === false && JSON.stringify(tui.screen().agent?.items ?? []).includes("again"));
         const request = JSON.stringify(stand.requests().at(-1));
         assert.ok(!request.includes("harness docs") && !request.includes("Alt+key works as Ctrl+key"), "not the model's");
         const file = tui.screen().agent?.session?.sessionFile ?? "";
@@ -114,7 +114,7 @@ export const scenario = defineScenario({
         stand.script([{ toolCalls: [{ name: "display_file", args: { path: "shown.md" } }] }, { text: "displayed" }]);
         await web.page.getByRole("textbox", { name: "Message" }).fill("show it");
         await web.key("ctrl+enter");
-        await web.waitForText((text) => text.includes("displayed"), 30_000);
+        await web.waitForText((text) => text.includes("displayed"));
         await web.page.getByText("Shown here", { exact: true }).waitFor();
         assert.ok(!(await web.text()).includes("**bold**"), "its Markdown drawn");
       },

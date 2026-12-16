@@ -13,12 +13,10 @@ import { createStand, type Stand, type StandOptions } from "../stand/stand.ts";
 import { Report } from "../report/report.ts";
 import { agentKey } from "#client/model/client-model.ts";
 import { readLogs } from "#hub/log-files.ts";
-import { until, UNTIL_GUARD_MS } from "../wait.ts";
+import { until } from "../wait.ts";
+import { watched } from "../watchdog.ts";
 
 export type ClientKind = "tui" | "raw" | "web";
-
-/** A step that runs longer has hung (steps wait for events, never for time): beyond a wait's guard (wait.ts), within a test's timeout. */
-const STEP_TIMEOUT_MS = UNTIL_GUARD_MS + 30_000;
 
 /** `graphics`: the TUI's terminal shows images by the kitty graphics protocol (as kitty and Ghostty do). */
 export type ClientSpec = { kind: ClientKind; columns?: number; rows?: number; graphics?: "kitty" };
@@ -113,12 +111,8 @@ export class ScenarioRun<C extends Record<string, ClientSpec> = Record<string, C
       throw new Error(`${this.scenario.name}: no steps left`);
     } else {
       try {
-        // a hang fails the step here, so the report is written before the test runner gives up
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const hang = new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error(`step "${step.name}" hung for ${STEP_TIMEOUT_MS / 1000}s`)), STEP_TIMEOUT_MS);
-        });
-        await Promise.race([step.run(this.context), hang]).finally(() => clearTimeout(timer));
+        // a hang fails the step's wait (the watchdog, with its report): the step's report is written here
+        await step.run(this.context);
         await this.healthy(step);
         this.next += 1;
         await this.report.passed(step.name);
@@ -146,14 +140,9 @@ export class ScenarioRun<C extends Record<string, ClientSpec> = Record<string, C
           const tab = client.workbench.activeTab();
           return client.screen().input !== "editor" || tab === undefined || tab.unavailable !== undefined || (tab.agent !== undefined && client.client.full.has(agentKey(tab.hub, tab.agent.id)));
         };
-        // its agent coming up (a tab opened by the step): waited for; never coming, the guard tells it below
-        await until(live, "the active session's agent").catch(() => undefined);
-        if (!live()) {
-          const tab = client.workbench.activeTab();
-          problems.push(`${name}: the active session ${tab?.sessionId ?? "?"} shows its editor without a live agent (agent ${tab?.agent?.id ?? "none"})`);
-        } else {
-          // its session is served, or no session's editor shows
-        }
+        // its agent coming up (a tab opened by the step): waited for; one that never comes is a hang, the watchdog's to tell
+        const tab = client.workbench.activeTab();
+        await until(live, `${name}: the active session ${tab?.sessionId ?? "?"} shows its editor: its agent live (agent ${tab?.agent?.id ?? "none"})`);
       } else {
         // the web's and a raw client's state is checked by their own steps
       }
@@ -182,7 +171,8 @@ export class ScenarioRun<C extends Record<string, ClientSpec> = Record<string, C
     for (const client of Object.values(this.context.clients) as Driver[]) {
       client.stop();
     }
-    await this.context.stand.down();
+    // a teardown that never ends is a hang too: the watchdog names it
+    await watched(this.context.stand.down(), `${this.scenario.name}: the stand's teardown`);
   }
 }
 
@@ -202,9 +192,8 @@ export function runScenario<C extends Record<string, ClientSpec>>(scenario: Scen
       await run?.down();
     });
     for (const step of scenario.steps) {
-      // the timeout only guards against a hang: a step waits for events, never for time
-      // (beyond the step's own guard and its health check's: the step's report is written first)
-      test(step.name, { timeout: STEP_TIMEOUT_MS + UNTIL_GUARD_MS + 30_000 }, async () => {
+      // no timeout: a step waits for events, never for time; a hang is the watchdog's (wait.ts)
+      test(step.name, async () => {
         if (run.scenario.steps[run.next] !== step) {
           throw new Error(`skipped: an earlier step failed (${run.scenario.steps[run.next]?.name ?? "?"})`);
         } else {

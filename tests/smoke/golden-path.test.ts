@@ -50,7 +50,7 @@ describe("the golden path", { skip }, () => {
     }
   });
 
-  test("the TUI and the web app on one hub: sessions answer, survive a restart, the log ties them", { timeout: 240_000 }, async () => {
+  test("the TUI and the web app on one hub: sessions answer, survive a restart, the log ties them", async () => {
     const home = createStandHome();
     homes.push(home);
     const root = bundle ?? "";
@@ -145,7 +145,7 @@ describe("the golden path", { skip }, () => {
     // (sessions are named by their folders until named: the session is found by what it shows)
     await web.page.reload();
     const rows = web.page.getByRole("tablist", { name: "sessions" }).getByRole("button").filter({ hasNotText: "+ new" });
-    await rows.first().waitFor({ timeout: 30_000 });
+    await web.see(rows.first());
     // the tab of the session that answered last, by its place in the hub's workspace (the browser's tabs are in its order)
     const hub = await again.hub();
     const { sessions } = await hub.request("sessions_list", {});
@@ -172,7 +172,7 @@ describe("the golden path", { skip }, () => {
     );
   });
 
-  test("a kitty terminal: its keys as it sends them", { timeout: 120_000 }, async () => {
+  test("a kitty terminal: its keys as it sends them", async () => {
     const home = createStandHome();
     homes.push(home);
     const tui = await ProductTui.start({ bundle: bundle ?? "", home, kitty: true });

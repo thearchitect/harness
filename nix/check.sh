@@ -41,15 +41,26 @@ fi
 # test files at once: HARNESS_TEST_CONCURRENCY, else by the machine's cores (measured: 6 on 10 cores,
 # where 8 starves the browsers' tests), never fewer than CI's 4
 concurrency=${HARNESS_TEST_CONCURRENCY:-$(node -p 'Math.min(8, Math.max(4, require("node:os").availableParallelism() - 4))')}
-# every test has a guard against hanging: a test that hangs fails with its name instead of holding the run
-node --test --test-concurrency="$concurrency" --test-timeout=300000 "${tests[@]}" &
+# no test has a timeout: no test waits by time, and a hang is the watchdog's (packages/testkit/src/watchdog.ts),
+# which fails the test whose system under test fell silent, saying what it waited for and where
+node --test --test-concurrency="$concurrency" "${tests[@]}" &
 run=$!
 
-# so has the run: a test file whose process does not end (its test past its timeout, its teardown
-# waiting) holds the run past any test's guard. A run that has not ended in its time
+# the run's own guard, for what no watchdog sees: a test file's process that never ends (its
+# teardown waiting on what holds no wait). A run that has not ended in its time
 # (HARNESS_CHECK_GUARD_SECONDS, 40 minutes by default; a whole run takes a few) shows the machine's
 # load and what runs, then is interrupted: the runner names the files it was running and fails.
 guard=${HARNESS_CHECK_GUARD_SECONDS:-2400}
+
+# every process below one, by its parent
+descendants() {
+  local child
+  for child in $(pgrep -P "$1"); do
+    echo "$child"
+    descendants "$child"
+  done
+}
+
 (
   waited=0
   while kill -0 "$run" 2>/dev/null; do
@@ -61,9 +72,25 @@ guard=${HARNESS_CHECK_GUARD_SECONDS:-2400}
       else
         : # macOS: ps's memory columns say it
       fi
-      ps -eo pid,ppid,pcpu,pmem,rss,etime,args >&2
-      # the runner stops on SIGTERM, naming the files it was running (it lets a test go on past SIGINT)
+      # whole command lines: the test files' processes name their files
+      ps -ww -eo pid,ppid,pcpu,pmem,rss,etime,args >&2
+      # the runner stops on SIGTERM, naming the files it was running (it lets a test go on past
+      # SIGINT); what it leaves behind — a test file's process that does not end, its agents and
+      # browsers, which would hold the run's output open — is killed after a grace
+      left_behind=$(descendants "$run")
       kill -TERM "$run"
+      for ((left = 12; left > 0 && $(kill -0 "$run" 2>/dev/null && echo 1 || echo 0) == 1; left--)); do
+        sleep 5
+      done
+      alive=$(for pid in $left_behind; do kill -0 "$pid" 2>/dev/null && echo "$pid"; done)
+      if [[ -n $alive ]]; then
+        echo "=== left behind by the tests, killed:" >&2
+        ps -ww -o pid,ppid,etime,args -p "$(echo $alive | tr ' ' ',')" >&2 || true
+        kill -KILL $alive 2>/dev/null || true
+      else
+        : # nothing left behind
+      fi
+      kill -KILL "$run" 2>/dev/null || true
       exit 0
     else
       sleep 5
