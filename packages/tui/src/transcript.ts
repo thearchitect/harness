@@ -32,7 +32,7 @@ import { occurrences } from "#client/workbench/search.ts";
 import type { SearchView } from "#client/workbench/workbench.ts";
 import { paintLine, searchColors, visibleText, withLabel } from "./search-paint.ts";
 import { customEntryComponent } from "./pi-internals.ts";
-import { imageInSight } from "./image-in-sight.ts";
+import { KittyPlaceholders, usePlaceholders } from "./kitty-placeholders.ts";
 import { IntroTable } from "./intro-table.ts";
 import { DocumentView } from "./document-view.ts";
 import type { Renderers } from "./presentation.ts";
@@ -146,9 +146,12 @@ export class TranscriptView implements Component {
   blockDraws = 0;
   /** The width of the last frame (the main area's). */
   private drawnWidth = 0;
+  /** The transcript's images as placeholder cells, their data sent as they come in sight. */
+  private readonly placeholders: KittyPlaceholders;
 
   constructor(tui: TUI, theme: () => Theme, renderers: Renderers, cwd: string, options: TranscriptOptions) {
     this.tui = tui;
+    this.placeholders = new KittyPlaceholders((sequence) => tui.terminal.write(sequence));
     this.theme = theme;
     this.renderers = renderers;
     this.cwd = cwd;
@@ -252,18 +255,6 @@ export class TranscriptView implements Component {
           }
         }
       }
-    }
-  }
-
-  /** An image that reaches into the view from above, placed on its first line (image-in-sight.ts); put back with the search's marks. */
-  private paintImage(store: BlockStore, top: number, height: number): void {
-    const cut = imageInSight(store.lines, top, height);
-    const original = store.lines[top];
-    if (cut !== undefined && original !== undefined) {
-      store.lines[top] = cut;
-      this.painted.push({ lines: store.lines, at: top, original, marked: cut });
-    } else {
-      // no image reaches into the view from above
     }
   }
 
@@ -787,7 +778,9 @@ export class TranscriptView implements Component {
     // a lane's lines: its mark in the column the transcript keeps at the left
     const mark = lane !== undefined ? this.theme().fg("accent", "▌") : undefined;
     for (const component of block.components) {
-      for (const line of component.render(width)) {
+      // an image as its rows of placeholder cells where the terminal draws them (kitty-placeholders.ts)
+      const drawn = component.render(width);
+      for (const line of usePlaceholders() ? this.placeholders.lines(drawn) : drawn) {
         lines.push(mark !== undefined ? `${mark}${sliceByColumn(line, 1, width - 1)}` : line);
       }
     }
@@ -939,7 +932,11 @@ export class TranscriptView implements Component {
       const top = view.top;
       this.scroll.place(top, view.following);
       this.paint(store, top, height, width);
-      this.paintImage(store, top, height);
+      if (usePlaceholders()) {
+        this.placeholders.show(store.lines.slice(top, top + height));
+      } else {
+        // the terminal draws pi-tui's own placements, or no images
+      }
       return store.lines;
     }
   }

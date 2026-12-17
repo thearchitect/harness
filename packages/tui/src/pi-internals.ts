@@ -16,7 +16,6 @@ import { CustomEntryComponent } from "../../../node_modules/@earendil-works/pi-c
 import { copyToClipboard as piCopyToClipboard, readClipboardFilePaths, readClipboardText } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/clipboard.js";
 import { extensionForImageMimeType, readClipboardImage } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/clipboard-image.js";
 import { openBrowser as piOpenBrowser } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/open-browser.js";
-import { cropKittyImageLine, getKittyImageMetadata, getMaxKittyImageRows, isImageLine } from "../../../node_modules/@earendil-works/pi-tui/dist/terminal-image.js";
 import type { Clipboard } from "./clipboard.ts";
 
 /** The theme pi's components draw with now. */
@@ -75,21 +74,6 @@ export const systemClipboard: Clipboard = {
 /** Opens a link in this machine's browser, as pi does (no shell). */
 export function openBrowser(url: string): void {
   piOpenBrowser(url);
-}
-
-/**
- * A Kitty image line's placement cut to the rows in sight (`hidden` rows above them), as pi-tui's
- * layout cuts it for a scroll view that spans the screen; undefined when the line places no image
- * that reaches past `hidden` rows. The images' registry is pi-tui's own (one module instance).
- */
-export function croppedImageLine(line: string, hidden: number, visible: number): string | undefined {
-  const metadata = isImageLine(line) ? getKittyImageMetadata(line) : undefined;
-  return metadata !== undefined && hidden < metadata.rows ? cropKittyImageLine(line, hidden, Math.min(visible, metadata.rows - hidden)) : undefined;
-}
-
-/** How many rows the tallest image placed so far spans (how far above the view an image's line can be). */
-export function tallestImageRows(): number {
-  return getMaxKittyImageRows();
 }
 
 /** pi's keybindings (`tui.*` and `app.*`) with `bindings` over their defaults. */

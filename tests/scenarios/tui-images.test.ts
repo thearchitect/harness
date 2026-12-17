@@ -1,7 +1,9 @@
-// Images in the TUI by the kitty graphics protocol (the virtual terminal keeps its placements):
-// an image the model read is placed where its rows are; scrolled so that its first row is above the
-// view while the rest reaches into it, the view's first row places it, cut to the rows in sight; no
-// placement is of data the terminal no longer holds, whatever the scrolling did.
+// Images in the TUI by the kitty graphics protocol's Unicode placeholders (the virtual terminal keeps
+// the protocol's images and reads the placeholder cells): an image the model read is its rows of
+// placeholder cells where its rows are; scrolled so that its first row is above the view, its rows in
+// sight are the image's lower rows, from the view's first row, drawn (the terminal holds its data and
+// its virtual placement); its data sent once, not at every frame; whatever the scrolling did, no cell
+// shows an image the terminal does not hold.
 
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
@@ -17,7 +19,7 @@ export const scenario = defineScenario({
   clients: { tui: { kind: "tui", columns: 100, rows: 30, graphics: "kitty" } },
   steps: [
     {
-      name: "an image read is placed; scrolled out through its top, its rows in sight are placed from the view's first row; nothing placed of data gone",
+      name: "an image read is its placeholder cells; scrolled out through its top, its lower rows from the view's first row, drawn; its data sent once",
       async run({ stand, clients: { tui } }) {
         // tall: more rows than the view's half
         writeFileSync(join(stand.project, "tall.png"), png(240, 720, 0x80));
@@ -26,47 +28,37 @@ export const scenario = defineScenario({
         await tui.type("look at it");
         await tui.submit();
         await tui.waitForText((screen) => screen.includes("after the image, line 60"));
-        // the image is sent once it is drawn: up a page at a time until it is in sight
-        const id = (): number | undefined => tui.terminal.graphics.commands.find((command) => command.action === "T")?.image;
-        const pages: string[] = [];
-        for (let page = 0; page < 10 && !tui.images().some((placement) => placement.image === id()); page += 1) {
-          const commands = tui.terminal.graphics.commands.length;
+
+        // up a page at a time until its cells are in sight
+        for (let page = 0; page < 10 && tui.placeholders().length === 0; page += 1) {
           await tui.press("\x1b[5~");
-          pages.push(`page ${page}: ${JSON.stringify(tui.terminal.graphics.commands.slice(commands))}`);
         }
-        assert.ok(tui.images().some((placement) => placement.image === id()), `the image in sight:\n${tui.text()}\n${JSON.stringify(tui.terminal.graphics.commands)}`);
+        const shown = tui.placeholders();
+        assert.equal(shown.length, 1, `the image in sight:\n${tui.text()}`);
+        const image = shown[0]?.image ?? 0;
+        assert.ok(shown[0]?.drawn, "the terminal holds its data and its virtual placement");
+        assert.deepEqual(tui.images(), [], "no placement of pi-tui's: the cells show it");
+        const sent = (): number => tui.terminal.graphics.commands.filter((command) => command.image === image && command.action === "t").length;
+        assert.equal(sent(), 1);
 
         // down a wheel's step at a time until its top has left the view while its rows reach into it
-        const isCut = (): boolean => tui.images().some((placement) => placement.image === id() && placement.y !== undefined && placement.y > 0);
-        let cut = isCut();
-        const trace: string[] = [...pages, `in sight: ${JSON.stringify(tui.images())}\n${tui.text()}`];
-        for (let step = 0; step < 40 && !cut; step += 1) {
-          const commands = tui.terminal.graphics.commands.length;
+        const cut = (): boolean => tui.placeholders().some((region) => region.image === image && region.row === 0 && region.imageRow > 0);
+        const trace: string[] = [];
+        for (let step = 0; step < 60 && !cut(); step += 1) {
           await tui.press(wheel(false));
-          const text = tui.text().split("\n");
-          const placed = tui.images().filter((placement) => placement.image === id());
-          const topRows = text.findIndex((line) => line.includes("after the image, line"));
-          trace.push(`step ${step}: text from row ${topRows}; placed ${JSON.stringify(placed.map(({ row, rows, y, height }) => ({ row, rows, y, height })))}; commands ${JSON.stringify(tui.terminal.graphics.commands.slice(commands))}`);
-          cut = isCut();
-          if (!cut && placed.length === 0 && topRows === 0) {
-            break; // past it: no step showed it cut
-          } else {
-            // still the image's whole, or cut
-          }
+          trace.push(`step ${step}: ${JSON.stringify(tui.placeholders())}`);
         }
-        const placed = tui.images().filter((placement) => placement.image === id());
-        assert.ok(cut, `a step showed its lower rows from the view's first row:\n${trace.join("\n")}`);
-        assert.deepEqual(
-          placed.map((placement) => placement.row),
-          [0],
-          "placed once, on the transcript's first row",
-        );
-        // its first row in sight again: the whole image placed where its line is, of the data the terminal holds
-        for (let page = 0; page < 3 && !tui.images().some((placement) => placement.image === id() && (placement.y ?? 0) === 0); page += 1) {
+        assert.ok(cut(), `a step showed its lower rows from the view's first row:\n${trace.join("\n")}`);
+        const region = tui.placeholders().find((candidate) => candidate.image === image);
+        assert.ok(region?.drawn, "drawn: its data and placement held");
+
+        // back up to its whole: the same data, not sent again
+        for (let page = 0; page < 3 && !tui.placeholders().some((candidate) => candidate.image === image && candidate.imageRow === 0); page += 1) {
           await tui.press("\x1b[5~");
         }
-        assert.ok(tui.images().some((placement) => placement.image === id() && (placement.y ?? 0) === 0), `its top in sight again: ${JSON.stringify(tui.images())}`);
-        assert.deepEqual(tui.terminal.graphics.refusals, [], "no placement of data gone");
+        assert.ok(tui.placeholders().some((candidate) => candidate.image === image && candidate.imageRow === 0 && candidate.drawn), `its top in sight again: ${JSON.stringify(tui.placeholders())}`);
+        assert.equal(sent(), 1, "sent once: the terminal keeps it");
+        assert.deepEqual(tui.terminal.graphics.refusals, [], "nothing refused");
       },
     },
   ],

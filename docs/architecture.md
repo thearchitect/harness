@@ -98,6 +98,14 @@ layout's punctuation), and in a browser reads a Mac Option chord by the layout s
 (`packages/client/src/input/keys.ts`, `packages/tui/src/key-read.ts`). pi-tui's components keep
 its own reading.
 
+A deviation from pi-tui's semantics: how the transcript's images are drawn in kitty and Ghostty.
+pi-tui's Image places an image by its first line, and the terminal draws it downward from there:
+scrolled out through its top, its rows in sight are empty unless the layout places it again, cut.
+The transcript draws it instead as its rows of the protocol's Unicode placeholders
+(`packages/tui/src/kitty-placeholders.ts`): text the layout scrolls and clips as any text, the data
+sent once without a placement and a virtual placement its cells show, when they come in sight. A
+terminal of the kitty protocol without placeholders (WezTerm, Warp) keeps pi-tui's placement.
+
 ### Patches
 
 A fix harness needs in a library before its release has it is a patch of its package, applied
@@ -106,18 +114,16 @@ harness cannot do without the fix, and it goes once a release carries it. Each s
 header the build and `tests/patches.test.ts` read, then its reason:
 
 ```
-Package: @earendil-works/pi-tui      the package, as under node_modules
-Version: 1.10.0                      the version it was made for
-Until: a release with the fix        when it goes
-Test: tests/scenarios/tui-images.test.ts   the test that fails without it
+Package: @earendil-works/pi-agent-core   the package, as under node_modules
+Version: 1.10.0                          the version it was made for
+Until: a release with the fix            when it goes
+Test: tests/scenarios/interrupt.test.ts  the test that fails without it
 ```
 
 The build applies it to that version only, exactly (`patch --forward --fuzz=0`): an update of the
 package under a patch fails the build, naming the patch, so it is looked at — dropped if the
 release has the fix, made again on the new version otherwise — never applied by a guess. Now:
 
-- an image line the transcript cut to its rows in sight is not cut again from the image's top
-  (`pi-tui-image-cut.patch`);
 - one tool call is stopped without the run (`pi-agent-core-tool-abort.patch`): pi gives every
   call of a run the run's signal, so the operator's `/-` could stop only what harness runs itself
   (bash, a subagent in the foreground). Each call now has its own signal, and `abortToolCalls`

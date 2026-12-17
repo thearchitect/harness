@@ -3,7 +3,10 @@
 // `a=p`; the same image and placement id replaces the earlier one), deleted (`a=d`: `a`/`A` all,
 // `i`/`I` by id; the capital frees the image's data), moved with the text when the screen scrolls,
 // cleared with the screen. A placement of an image whose data is gone is refused (`ENOENT`), as
-// kitty refuses it. No pixels: where each placement is, its size in cells and its source rectangle.
+// kitty refuses it. A virtual placement (`a=p,U=1`, or `a=T` with `U=1`) has no place: Unicode
+// placeholder cells show it (terminal.ts reads them); only `d=i`/`d=I` (and the image's new data)
+// delete it, never `d=a`/`d=A` or a clear. No pixels: where each placement is, its size in cells and
+// its source rectangle.
 
 /** A placement on the screen: the cell its top-left corner is at, its size in cells, the image's rows it shows. */
 export type KittyPlacement = {
@@ -46,6 +49,8 @@ export class KittyGraphics {
   /** The images whose data the terminal holds, by id. */
   readonly images = new Set<number>();
   placements: KittyPlacement[] = [];
+  /** The virtual placements, by image id: the size in cells placeholder cells number into. */
+  readonly virtual = new Map<number, { rows: number; columns: number }>();
   readonly refusals: KittyRefusal[] = [];
   /** Every command, in order: what a test reads to know what was asked (deletions included). */
   readonly commands: { action: string; image: number; delete?: string; row: number; controls: string }[] = [];
@@ -101,6 +106,7 @@ export class KittyGraphics {
       case "T": {
         // new data for an id: the image and its placements before are gone (the spec's note)
         this.placements = this.placements.filter((placement) => placement.image !== image || image === 0);
+        this.virtual.delete(image);
         this.images.add(image);
         this.commands.push({ action, image, ...said });
         if (action === "T") {
@@ -112,7 +118,10 @@ export class KittyGraphics {
       }
       case "p": {
         this.commands.push({ action, image, ...said });
-        if (this.images.has(image)) {
+        if (this.images.has(image) && controls.get("U") === "1") {
+          this.virtual.set(image, { rows: number(controls, "r") ?? 1, columns: number(controls, "c") ?? 1 });
+          return quiet >= 1 ? undefined : `\x1b_Gi=${image};OK\x1b\\`;
+        } else if (this.images.has(image)) {
           this.place(controls, image, cursor);
           return quiet >= 1 ? undefined : `\x1b_Gi=${image};OK\x1b\\`;
         } else {
@@ -133,6 +142,7 @@ export class KittyGraphics {
           }
         } else if (what === "i" || what === "I") {
           this.placements = this.placements.filter((candidate) => candidate.image !== image || (placement !== undefined && candidate.placement !== placement));
+          this.virtual.delete(image);
           if (what === "I") {
             this.images.delete(image);
           } else {

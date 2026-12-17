@@ -4,14 +4,13 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getTheme, piKeybindings, tallestImageRows } from "./pi-internals.ts";
+import { getTheme, piKeybindings } from "./pi-internals.ts";
 
 test("pi's internal modules load, the same instances pi's own modules use", async () => {
   const { initTheme } = await import("@earendil-works/pi-coding-agent");
   initTheme("dark");
   assert.equal(typeof getTheme().fg, "function", "the theme pi initialized is the one pi-internals.ts reads");
   assert.equal(typeof piKeybindings({}).matches, "function");
-  assert.equal(typeof tallestImageRows(), "number");
 });
 
 test("pi-tui's scheduling of frames, as idle.ts reads it: a render requested, its timer, its drawing", async () => {

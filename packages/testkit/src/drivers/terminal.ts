@@ -2,11 +2,21 @@
 // size, the test reads the screen back (text, cells with colors, raw ANSI) and sends input as the
 // terminal would. Program status (OSC 7501) and the title are recorded for assertions. The kitty
 // graphics protocol's commands (APC `_G`), which xterm ignores, go to a model of their own
-// (kitty-graphics.ts) with the cursor where they came: where the images are placed.
+// (kitty-graphics.ts) with the cursor where they came: where the images are placed. Unicode
+// placeholder cells (U+10EEEE, the image's id in their color, its row and column in diacritics) are
+// read off the screen: which part of which image each region of them shows.
 
 import type { Terminal as TuiTerminal } from "@earendil-works/pi-tui";
 import xterm from "@xterm/headless";
 import { KittyGraphics, type KittyPlacement } from "./kitty-graphics.ts";
+import { diacriticIndex, PLACEHOLDER } from "#tui/kitty-placeholders.ts";
+
+/**
+ * An image shown by placeholder cells: the screen row and column of its first cell in sight, how many
+ * rows and columns of it are in sight, the image's first row among them, and whether the terminal
+ * can draw it (it holds the image's data and a virtual placement of it).
+ */
+export type PlaceholderImage = { image: number; row: number; column: number; rows: number; columns: number; imageRow: number; drawn: boolean };
 
 type ProgramStatus = Parameters<TuiTerminal["setProgramStatus"]>[0];
 
@@ -97,6 +107,35 @@ export class VirtualTerminal implements TuiTerminal {
   /** The placements on the screen now (rows from the top of the screen). */
   images(): KittyPlacement[] {
     return [...this.graphics.placements];
+  }
+
+  /** The images placeholder cells show on the screen now, one region each. */
+  placeholders(): PlaceholderImage[] {
+    const found = new Map<number, { rows: Set<number>; first: { row: number; column: number }; lastColumn: number; imageRows: number[] }>();
+    screenCells(this.xterm).forEach((cells, row) => {
+      cells.forEach((cell, column) => {
+        const chars = [...cell.chars];
+        if (chars[0] === PLACEHOLDER && cell.fg !== undefined && cell.fg.startsWith("#")) {
+          const image = Number.parseInt(cell.fg.slice(1), 16);
+          const known = found.get(image) ?? { rows: new Set<number>(), first: { row, column }, lastColumn: column, imageRows: [] };
+          known.rows.add(row);
+          known.lastColumn = Math.max(known.lastColumn, column);
+          known.imageRows.push(diacriticIndex(chars[1] ?? "") ?? -1);
+          found.set(image, known);
+        } else {
+          // text
+        }
+      });
+    });
+    return [...found].map(([image, region]) => ({
+      image,
+      row: region.first.row,
+      column: region.first.column,
+      rows: region.rows.size,
+      columns: region.lastColumn - region.first.column + 1,
+      imageRow: Math.min(...region.imageRows),
+      drawn: this.graphics.images.has(image) && this.graphics.virtual.has(image),
+    }));
   }
 
   private toXterm(data: string): void {

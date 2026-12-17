@@ -20,9 +20,10 @@ import type { Remote } from "#cli/remotes.ts";
 import { gridHtml, screenshot } from "../capture/rasterize.ts";
 import { until } from "../wait.ts";
 import { watchdog } from "../watchdog.ts";
-import { VirtualTerminal } from "./terminal.ts";
+import { VirtualTerminal, type PlaceholderImage } from "./terminal.ts";
 import type { KittyPlacement } from "./kitty-graphics.ts";
 import { getCapabilities, setCapabilities } from "@earendil-works/pi-tui";
+import { setPlaceholders } from "#tui/kitty-placeholders.ts";
 
 export type TuiDriverOptions = {
   columns?: number;
@@ -91,10 +92,12 @@ export class TuiDriver {
   static async start(open: () => Promise<HubConnection>, options: TuiDriverOptions): Promise<TuiDriver> {
     const terminal = new VirtualTerminal(options.columns ?? 140, options.rows ?? 40);
     if (options.graphics === "kitty") {
-      // what pi-tui would find in kitty's environment: the window draws its images by the protocol
+      // what pi-tui and the transcript would find in kitty's environment: images by the protocol, as placeholders
       setCapabilities({ ...getCapabilities(), images: "kitty" });
+      setPlaceholders(true);
     } else {
-      // the capabilities pi-tui finds in this process's environment
+      // the capabilities pi-tui finds in this process's environment; no placeholders
+      setPlaceholders(false);
     }
     const outside = { opened: [] as string[], copied: [] as string[] };
     const window = await startWindow({
@@ -168,6 +171,11 @@ export class TuiDriver {
   /** The kitty images placed on the screen now (rows from its top), once the last frame is on it. */
   images(): KittyPlacement[] {
     return this.terminal.images();
+  }
+
+  /** The images placeholder cells show on the screen now (rows from its top). */
+  placeholders(): PlaceholderImage[] {
+    return this.terminal.placeholders();
   }
 
   /** Resolves when `predicate` holds for the screen text of an idle window (the watchdog's report shows the screen of a hang). */

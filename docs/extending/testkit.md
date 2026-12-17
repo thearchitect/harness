@@ -104,8 +104,10 @@ The TUI driver runs the window `harness` puts together (`packages/cli/src/window
 terminal, clipboard, browser and view store are the test's. Its virtual terminal keeps the kitty
 graphics protocol's images as kitty does, without pixels (`drivers/kitty-graphics.ts`: transmitted,
 placed at the cursor, replaced by id, deleted, refused when their data is gone, moved as the screen
-scrolls); a client `{ kind: "tui", graphics: "kitty" }` draws images by it and `tui.images()` says
-where they are. The product driver
+scrolls; virtual placements kept apart, for the Unicode placeholders); a client
+`{ kind: "tui", graphics: "kitty" }` draws its transcript's images as placeholder cells, and
+`tui.placeholders()` reads them off the screen: which image, which of its rows from which screen
+row, and whether the terminal holds what draws it (`tui.images()`: placements made at the cursor). The product driver
 (`drivers/product.ts`) goes further: the bundle's real `bin/harness` in a pseudo-terminal on a
 stand's home (`createStandHome()`: the scripted model, no user configuration), its hub held by the
 window, keys sent as a terminal sends them (legacy bytes, or the kitty protocol with `kitty:
