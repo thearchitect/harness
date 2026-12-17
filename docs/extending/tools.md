@@ -97,7 +97,8 @@ syntax tree's format is checked when the bundle builds: a `shfmt` that writes it
 build);
 what other programs run (`ssh h '…'`, `bash -c '…'`) is a string to it. A command it cannot parse
 runs (the shell tells its error), and a session whose shell is neither bash nor sh is not checked.
-The refusal starts with `blocked (output cut):` and names each cut with its position.
+The refusal starts with `blocked (output cut): nothing ran.` and shows each part found as it is
+written, what it does to the output and what to do instead.
 
 ## Where an extension lives
 

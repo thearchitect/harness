@@ -60,17 +60,17 @@ describe("commands that cut their output", { skip }, () => {
     const script = ends.find((end) => end.toolName === "codemode");
     assert.equal(bash?.toolName, "bash", JSON.stringify(ends, null, 2));
     assert.equal(bash?.isError, true);
-    assert.match(bash?.text ?? "", /^blocked \(output cut\): this command would lose part of its output/);
-    assert.match(bash?.text ?? "", /> ran\.txt\s+sends it into a file/);
-    assert.match(bash?.text ?? "", /\| head -1\s+cuts the output after a pipe/);
+    assert.match(bash?.text ?? "", /^blocked \(output cut\): nothing ran\./);
+    assert.match(bash?.text ?? "", /- `> ran\.txt` sends the output into a file: drop it/);
+    assert.match(bash?.text ?? "", /- `\| head -1` cuts the output: run the command whole/);
     assert.equal(task?.toolName, "task_start");
     assert.equal(task?.isError, true);
-    assert.match(task?.text ?? "", /> task\.txt\s+sends it into a file/);
+    assert.match(task?.text ?? "", /- `> task\.txt` sends the output into a file/);
     assert.equal(scriptBash?.toolName, "bash");
     assert.equal(scriptBash?.isError, true);
     assert.equal(script?.toolName, "codemode");
     assert.match(script?.text ?? "", /blocked \(output cut\)/);
-    assert.match(script?.text ?? "", /\$\?\s+the exit status comes with the answer/);
+    assert.match(script?.text ?? "", /- `\$\?` asks for the exit status: drop it: the answer brings the status/);
     for (const file of ["ran.txt", "task.txt", "script.txt"]) {
       assert.equal(existsSync(join(stand.project, file)), false, `${file}: refused before it ran`);
     }

@@ -17,8 +17,8 @@ import type { ShellLaunch } from "./shell.ts";
 
 export type CutKind = "pipe" | "file" | "null" | "tee" | "status";
 
-/** A cut: where it is (line:column), its text, and what it does. */
-export type Cut = { at: string; text: string; kind: CutKind };
+/** A cut: its text as written, and what it does. */
+export type Cut = { text: string; kind: CutKind };
 
 type Pos = { Offset: number; Line: number; Col: number };
 type Node = { [key: string]: unknown; Type?: string; Pos?: Pos; End?: Pos };
@@ -33,19 +33,19 @@ const PIPES = new Set(["|", "|&"]);
 
 const PARSE_TIMEOUT_MS = 5000;
 
-/** What each kind does to the output, as the refusal says it. */
-export function cutWhy(kind: CutKind): string {
+/** What each kind does to the output, and what to do instead, as the refusal says it. */
+export function cutWhy(kind: CutKind): { does: string; instead: string } {
   switch (kind) {
     case "pipe":
-      return "cuts the output after a pipe";
+      return { does: "cuts the output", instead: "run the command whole, then read the part you need from its logs (rg, read with offset/limit, jq, task_output)" };
     case "file":
-      return "sends it into a file";
+      return { does: "sends the output into a file", instead: "drop it: the output is kept in the logs already" };
     case "null":
-      return "throws it away";
+      return { does: "throws the output away", instead: "drop it: errors are evidence, and stderr is kept apart in stderr.log" };
     case "tee":
-      return "sends it into a file";
+      return { does: "copies the output into a file", instead: "drop it: the output is kept in the logs already" };
     case "status":
-      return "the exit status comes with the answer";
+      return { does: "asks for the exit status", instead: "drop it: the answer brings the status; branch with `if cmd; then … else … fi`" };
     default:
       throw new Error(`unknown cut: ${String(kind satisfies never)}`);
   }
@@ -125,7 +125,7 @@ export async function findCuts(shfmt: string, command: string): Promise<Cut[] | 
     const add = (node: Node, kind: CutKind, prefix = ""): void => {
       if (node.Pos !== undefined && node.End !== undefined) {
         const text = source.subarray(node.Pos.Offset, node.End.Offset).toString("utf8").split("\n")[0] ?? "";
-        cuts.push({ at: `${node.Pos.Line}:${node.Pos.Col}`, text: `${prefix}${text}`, kind, offset: node.Pos.Offset });
+        cuts.push({ text: `${prefix}${text}`, kind, offset: node.Pos.Offset });
       } else {
         throw new Error(`shfmt gave a ${node.Type ?? "node"} without its position`);
       }
@@ -190,14 +190,14 @@ export async function outputCutRefusal(shfmt: string, shell: ShellLaunch, comman
   }
 }
 
-/** The refusal the model reads: what was found, where, and what to do instead. */
+/** The refusal the model reads: each part found, what it does, and what to do instead. */
 export function cutRefusal(cuts: Cut[]): string {
-  const width = Math.max(...cuts.map((cut) => cut.at.length));
-  const textWidth = Math.max(...cuts.map((cut) => cut.text.length));
   return [
-    "blocked (output cut): this command would lose part of its output, and the next step would rest on a guess",
-    ...cuts.map((cut) => `  ${cut.at.padEnd(width)}  ${cut.text.padEnd(textWidth)}  ${cutWhy(cut.kind)}`),
-    "Run it as it is: the answer brings the status, and a large output waits whole in the logs",
-    "(stdout.log, stderr.log, combined.log) for rg, read or task_output.",
+    "blocked (output cut): nothing ran. Every command keeps its whole output in its logs (stdout.log, stderr.log, combined.log); the answer brings the status and, when it is short, the output.",
+    ...cuts.map((cut) => {
+      const why = cutWhy(cut.kind);
+      return `- \`${cut.text}\` ${why.does}: ${why.instead}.`;
+    }),
+    "Run the command again without these parts.",
   ].join("\n");
 }
