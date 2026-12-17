@@ -46,7 +46,9 @@ import { completeCommand, completionScript } from "./complete.ts";
 import { mcpBridge } from "./mcp-bridge.ts";
 import { claudeBridge } from "./claude-bridge.ts";
 import { keysCommand } from "./keys.ts";
-import { canExecUpdate, checkUpdates, detectInstall, execUpdate, updateHint, updateLines, type Install, type UpdateState } from "./update.ts";
+import { canExecUpdate, detectInstall, execUpdate, updateHint, updateLines, type Install } from "./update.ts";
+import { UpdateWatch } from "#hub/update-check.ts";
+import { systemClock } from "#protocol/clock.ts";
 import { readRemotes, type Remote } from "./remotes.ts";
 import { logsCommand } from "./logs.ts";
 import { LOCAL_HUB, startWindow, type HarnessWindow, type WindowStart } from "./window.ts";
@@ -315,21 +317,28 @@ async function runTui(args: string[]): Promise<void> {
     }
   };
 
-  // the bundle's update: checked in the background, upgraded from the panel
-  let updateState: UpdateState = { kind: "checking" };
+  // the window's own bundle: what is new for it, asked at start and every hour (its hub asks of its
+  // own), upgraded from the panel when the user's profile holds it
   let install: Install = { kind: "system" };
   let upgrade: (() => void) | undefined;
   const manifestPath = process.env.HARNESS_MANIFEST;
-  if (process.env.HARNESS_UPDATE_CHECK === "off") {
-    updateState = { kind: "off" };
-  } else if (manifestPath !== undefined && manifestPath !== "") {
-    void Promise.all([checkUpdates(harnessVersion(), fetch), detectInstall(manifestPath)]).then(([state, found]) => {
-      updateState = state;
+  const bundled = manifestPath !== undefined && manifestPath !== "" ? manifestPath : undefined;
+  const updates = new UpdateWatch({
+    revision: harnessVersion(),
+    manifest: bundled,
+    env: process.env,
+    fetch,
+    clock: systemClock,
+    changed: () => window?.client.changed(),
+    log: (event) => window?.client.log.info(event.event, { state: event.state, installed: event.installed, ...(event.commits !== undefined ? { commits: event.commits } : {}), ...(event.reason !== undefined ? { reason: event.reason } : {}) }),
+  });
+  if (bundled !== undefined && process.env.HARNESS_UPDATE_CHECK !== "off") {
+    void detectInstall(bundled).then((found) => {
       install = found;
       window?.client.changed();
     });
   } else {
-    updateState = { kind: "dev" };
+    // not upgraded from here: a dev checkout, or not asked
   }
   const lost = async (reason: string): Promise<void> => {
     window?.app.stop();
@@ -388,9 +397,10 @@ async function runTui(args: string[]): Promise<void> {
     extensions: piExtensions(),
     holdsHome: () => local.holds,
     update: {
-      hint: () => updateHint(updateState, Date.now()),
-      lines: () => updateLines(updateState, install, Date.now()),
-      canRun: () => updateState.kind === "available" && install.kind === "profile" && canExecUpdate(),
+      hint: () => updateHint(updates.state, Date.now()),
+      lines: () => updateLines(updates.state, updates.installed, install, Date.now()),
+      news: () => updates.news(),
+      canRun: () => updates.state.kind === "available" && install.kind === "profile" && canExecUpdate(),
       run: async () => upgrade?.(),
     },
     viewStore: viewStoreOf(store),

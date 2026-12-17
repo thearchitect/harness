@@ -246,7 +246,15 @@ export type HubStatus = {
   pairings: PairingInfo[];
   /** What went wrong with the hub's files since it started (a broken one set aside, a newer format): docs/operations/data.md. */
   problems?: DocumentProblem[];
+  /** What is new for the hub's own bundle (none: nothing): a hub of an earlier version tells none. */
+  update?: BundleNews;
 };
+
+/**
+ * What is new for a running bundle: `installed`, another bundle is installed (it runs the old one
+ * until it starts again); `commits`, master's commits over the running revision.
+ */
+export type BundleNews = { installed: boolean; commits: number };
 
 /** A directory in dirs_list: `hasChildren` when it holds directories itself (it opens with →). */
 export type DirItem = { name: string; path: string; hasChildren: boolean };

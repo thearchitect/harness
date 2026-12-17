@@ -27,7 +27,8 @@ https://<hub>/pair { code, name?, cookie? }` and receives `{ device, token }` â€
 token is stored as a hash; the code is spent. `POST /unpair` from the hub's page revokes the
 browser's device and clears its cookie. `device_revoke` closes a device's connections at once
 (`refused` with `unauthorized`). `hub_status` and the `hub` event tell the network access, the
-devices and the codes of the last ten minutes.
+devices and the codes of the last ten minutes, and (`update`, when there is any) what is new for the
+hub's own bundle: another bundle installed (`installed`), master's new commits (`commits`).
 
 ## Operations and events
 

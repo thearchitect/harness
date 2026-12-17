@@ -1,12 +1,7 @@
 /**
- * harness - updates of the bundle, from the TUI (the harness panel's update row).
+ * harness - updates of the bundle, from the TUI (the harness panel's update row). What is new is
+ * the hub's update watch's (hub/update-check.ts), the window running its own; here:
  *
- * - checkUpdates: what the master branch has over the installed revision -
- *   one GitHub API request (compare), made in the background at startup: the
- *   number of new commits, when the latest landed, and the pin changes of the
- *   CI's "Update bundle pins" commits (nix/update.sh writes one
- *   "<component> <old> -> <new>" line per change into their body: the format
- *   is a contract between the two);
  * - detectInstall: how the bundle is installed - in the user's Nix profile
  *   (install.sh), which `nix profile upgrade` updates, or by a system
  *   configuration (NixOS / home-manager), which only its owner can update;
@@ -19,112 +14,11 @@
 
 import { execFile } from "node:child_process";
 import { realpath } from "node:fs/promises";
+import type { UpdateState } from "#hub/update-check.ts";
 
-const REPOSITORY_API = "https://api.github.com/repos/thearchitect/harness";
-const CHECK_TIMEOUT_MS = 10_000;
-const PIN_COMMIT_SUBJECT = "Update bundle pins";
-const PIN_LINE = /^(\S+) (\S+) -> (\S+)$/;
 const NIX = ["--extra-experimental-features", "nix-command flakes"];
 
-/** A pinned component that changed between the installed revision and master. */
-export type PinChange = { component: string; from: string; to: string };
-
-export type UpdateState =
-  | { kind: "checking" }
-  | { kind: "dev" }
-  /** HARNESS_UPDATE_CHECK=off: not asked (machines without the network, tests of the product). */
-  | { kind: "off" }
-  | { kind: "current" }
-  | { kind: "available"; count: number; latest: Date; changes: PinChange[] }
-  | { kind: "failed"; reason: string };
-
 export type Install = { kind: "profile"; element: string } | { kind: "system" };
-
-type Commit = { commit: { message: string; committer: { date: string } } };
-
-/**
- * What master has over the installed revision. A revision that is not a
- * commit SHA (a dev or dirty build) is not checked.
- */
-export async function checkUpdates(revision: string, fetchImpl: typeof fetch): Promise<UpdateState> {
-  if (!/^[0-9a-f]{7,40}$/.test(revision)) {
-    return { kind: "dev" };
-  } else {
-    try {
-      const compare = (await getJson(fetchImpl, `compare/${revision}...master`)) as {
-        ahead_by?: unknown;
-        commits?: unknown;
-      };
-      if (typeof compare.ahead_by !== "number" || !Array.isArray(compare.commits)) {
-        throw new Error("unexpected compare response");
-      } else if (compare.ahead_by === 0) {
-        return { kind: "current" };
-      } else {
-        const commits = compare.commits as Commit[];
-        // GitHub lists at most 250 commits: past that, the latest is asked for separately.
-        const head = commits.length >= compare.ahead_by ? commits.at(-1) : ((await getJson(fetchImpl, "commits/master")) as Commit);
-        const latest = new Date(head?.commit.committer.date ?? Number.NaN);
-        if (Number.isNaN(latest.getTime())) {
-          throw new Error("unexpected commit response");
-        } else {
-          return {
-            kind: "available",
-            count: compare.ahead_by,
-            latest,
-            changes: pinChanges(commits.map((entry) => entry.commit.message)),
-          };
-        }
-      }
-    } catch (error) {
-      return { kind: "failed", reason: error instanceof Error ? error.message : String(error) };
-    }
-  }
-}
-
-async function getJson(fetchImpl: typeof fetch, endpoint: string): Promise<unknown> {
-  const response = await fetchImpl(`${REPOSITORY_API}/${endpoint}`, {
-    headers: { accept: "application/vnd.github+json", "user-agent": "harness" },
-    signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
-  });
-  if (response.ok) {
-    return response.json();
-  } else if (response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0") {
-    throw new Error("GitHub rate limit");
-  } else if (response.status === 404) {
-    throw new Error("revision not found on GitHub");
-  } else {
-    throw new Error(`HTTP ${response.status}`);
-  }
-}
-
-/**
- * The pin changes of "Update bundle pins" commits, oldest first: each
- * component from its first old version to its last new one; a component back
- * at its old version did not change.
- */
-export function pinChanges(messages: readonly string[]): PinChange[] {
-  const changes = new Map<string, PinChange>();
-  for (const message of messages) {
-    const [subject = "", ...body] = message.split("\n");
-    if (subject.trim() === PIN_COMMIT_SUBJECT) {
-      for (const line of body) {
-        const match = PIN_LINE.exec(line.trim());
-        if (match === null) {
-          // not a pin line (blank, or prose)
-        } else {
-          const [, component = "", from = "", to = ""] = match;
-          const known = changes.get(component);
-          changes.set(component, { component, from: known?.from ?? from, to });
-        }
-      }
-    } else {
-      // only CI's pin commits list changes
-    }
-  }
-  return [...changes.values()]
-    .filter((change) => change.from !== change.to)
-    .sort((a, b) => a.component.localeCompare(b.component));
-}
 
 /**
  * The element of `nix profile list --json` that holds this bundle (its
@@ -190,8 +84,12 @@ export function updateHint(state: UpdateState, now: number): string {
   }
 }
 
-/** The Update section of the dependencies report. */
-export function updateLines(state: UpdateState, install: Install, now: number): string[] {
+/** The Update section of the dependencies report: another bundle installed first (`installed`), then master's news. */
+export function updateLines(state: UpdateState, installed: boolean, install: Install, now: number): string[] {
+  return [...(installed ? ["Installed: another harness than this window runs: restart it to run that one"] : []), ...masterLines(state, install, now)];
+}
+
+function masterLines(state: UpdateState, install: Install, now: number): string[] {
   switch (state.kind) {
     case "checking":
       return ["Update: checking…"];

@@ -68,10 +68,13 @@ own or a project's version wins), `"path"` also on yours at a low priority.
 
 Hubs as services: [docs/operations/nixos.md](docs/operations/nixos.md); a hub on Fly.io:
 [docs/operations/fly.md](docs/operations/fly.md). Upgrade: `nix flake update` of your flake and
-`nix profile upgrade harness` or a rebuild; installed by the script, rerun it. Host settings: `HARNESS_BROWSER` (your own Chrome/Chromium for `browser` and
+`nix profile upgrade harness` or a rebuild; installed by the script, rerun it. A window and every
+hub it is connected to tell over the field what is new for their own harness, checked at start and
+every hour, until it is no longer so: another bundle installed than the one running (start it
+again: the window, or `restart hub` in the panel), or master's new commits. Host settings: `HARNESS_BROWSER` (your own Chrome/Chromium for `browser` and
 playwright), `HARNESS_BROWSER_USER_DATA_DIR` (its profile for chromium-devtools), `HARNESS_HOME`
-(instead of `~/.harness`), `HARNESS_UPDATE_CHECK=off` (the window does not ask GitHub for a newer
-bundle).
+(instead of `~/.harness`), `HARNESS_UPDATE_CHECK=off` (the window and the hub ask nothing: neither
+GitHub nor the installed harness).
 
 ## Using it
 

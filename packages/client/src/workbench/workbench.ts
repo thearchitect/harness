@@ -13,7 +13,7 @@ import type { TreeRow } from "#protocol/tree.ts";
 import { modeOfText } from "#protocol/modes.ts";
 import { uiTheme } from "#protocol/ui-theme.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
-import type { AgentInfo, AgentSummary, WorkspaceData, WorkspaceTab } from "#protocol/hub.ts";
+import type { AgentInfo, AgentSummary, BundleNews, WorkspaceData, WorkspaceTab } from "#protocol/hub.ts";
 import { problemText } from "#protocol/documents/document.ts";
 import { RequestError } from "../connection.ts";
 import type { HarnessState, RunMode, Variant } from "#protocol/state.ts";
@@ -349,6 +349,8 @@ export type UpdateHook = {
   hint(): string;
   /** The update section of the dependencies report. */
   lines(): string[];
+  /** What is new for the window's own bundle (none: nothing): told over the field until it starts anew. */
+  news?(): BundleNews | undefined;
   /** Whether the row upgrades (the bundle is in the user's Nix profile and has news). */
   canRun(): boolean;
   run(): Promise<void>;
@@ -1614,7 +1616,26 @@ export class Workbench {
     } else {
       // nobody else waits
     }
-    return lines;
+    return [...lines, ...this.updateLines()];
+  }
+
+  /**
+   * What is new for the window's bundle and for each hub's: told over the field as long as it is so
+   * (no dismissing it: a restart or an update ends it). Another bundle installed first: the running
+   * process is the old one until it starts again.
+   */
+  private updateLines(): StatusLine[] {
+    const told = (news: BundleNews | undefined, whose: string, restart: string): StatusLine[] =>
+      news === undefined
+        ? []
+        : news.installed
+          ? [{ level: "warning", text: `${whose} runs an older harness than the one installed: ${restart}` }]
+          : news.commits > 0
+            ? [{ level: "info", text: `${whose}: ${news.commits} new commit${news.commits === 1 ? "" : "s"} of harness — ${this.keymap().hint("panel.toggle")} → update` }]
+            : [];
+    // a hub not online: what it said last is not its news now
+    const hubs = [...this.client.hubStatus].flatMap(([hub, status]) => (this.client.hubs.get(hub)?.state === "online" ? told(status.update, `hub ${hub}`, `${this.keymap().hint("panel.toggle")} → restart hub`) : []));
+    return [...told(this.update?.news?.(), "this window", "start it again"), ...hubs];
   }
 
   /** The output of the task shown in the main area, refreshed while it is shown. */

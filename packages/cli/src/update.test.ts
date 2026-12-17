@@ -10,7 +10,8 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { checkUpdates, pinChanges, profileElement } from "./update.ts";
+import { checkUpdates, installedAnew, pinChanges } from "#hub/update-check.ts";
+import { profileElement } from "./update.ts";
 
 const API = "https://api.github.com/repos/thearchitect/harness";
 
@@ -119,6 +120,27 @@ describe("pinChanges", () => {
       ]),
       [],
     );
+  });
+});
+
+describe("installedAnew", () => {
+  test("the first installed harness is another bundle's: anew; the running one's, or none installed: not", async () => {
+    const root = mkdtempSync(join(tmpdir(), "update-test-"));
+    // a bundle: bin/harness, and share/harness/manifest.json linking its manifest (a store path of its own)
+    for (const bundle of ["old", "new"]) {
+      mkdirSync(join(root, bundle, "bin"), { recursive: true });
+      mkdirSync(join(root, bundle, "share", "harness"), { recursive: true });
+      writeFileSync(join(root, bundle, "bin", "harness"), "#!/bin/sh\n");
+      writeFileSync(join(root, `${bundle}-manifest.json`), "{}");
+      symlinkSync(join(root, `${bundle}-manifest.json`), join(root, bundle, "share", "harness", "manifest.json"));
+    }
+    mkdirSync(join(root, "profile", "bin"), { recursive: true });
+    symlinkSync(join(root, "new", "bin", "harness"), join(root, "profile", "bin", "harness"));
+    const places = [join(root, "nowhere", "harness"), join(root, "profile", "bin", "harness")];
+    assert.equal(await installedAnew(join(root, "old-manifest.json"), places), true, "the profile has the new one");
+    assert.equal(await installedAnew(join(root, "new-manifest.json"), places), false, "it runs the installed one");
+    assert.equal(await installedAnew(join(root, "old-manifest.json"), [join(root, "nowhere", "harness")]), false, "none installed");
+    rmSync(root, { recursive: true, force: true });
   });
 });
 

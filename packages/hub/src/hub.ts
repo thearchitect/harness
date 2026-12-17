@@ -47,6 +47,7 @@ import { SummaryTracker } from "./summary.ts";
 import { Telemetry } from "./telemetry.ts";
 import { Browsers, defaultHostCommand } from "./browsers.ts";
 import { BROWSER_APP_ENV, browserAppPlace, ensureBrowserApp } from "./browser-app.ts";
+import { UpdateWatch } from "./update-check.ts";
 import { McpChannels, type Offers } from "./mcp-channels.ts";
 
 /**
@@ -99,6 +100,8 @@ export type HubConfig = {
   route?: string;
   /** The file the hub keeps while it may sleep (`asleepAllowed`), made when it became so (HubFileConfig.idleMarker). */
   idleMarker?: string;
+  /** How the hub asks what is new for its bundle (default: this process's environment and manifest, GitHub). */
+  updates?: { env?: NodeJS.ProcessEnv; manifest?: string; fetch?: typeof fetch; revision?: string };
 };
 
 /**
@@ -234,6 +237,18 @@ export class Hub {
       );
     }
     this.mcp = new McpChannels({ env: childEnv, offered: (offers) => this.tellOffers(offers), log: (event) => this.telemetry.log(event) });
+    // what is new for this hub's own bundle: its clients tell the operator (hub_status `update`)
+    const updateEnv = config.updates?.env ?? process.env;
+    const manifest = config.updates?.manifest ?? updateEnv.HARNESS_MANIFEST;
+    this.updates = new UpdateWatch({
+      revision: config.updates?.revision ?? config.harnessVersion,
+      manifest: manifest !== undefined && manifest !== "" ? manifest : undefined,
+      env: updateEnv,
+      fetch: config.updates?.fetch ?? fetch,
+      clock: this.clock,
+      changed: () => this.devicesChanged(),
+      log: (event) => this.telemetry.log(event),
+    });
     this.scheduleSweep(0);
     if (config.idleMarker !== undefined) {
       // a marker left by a hub before this one says nothing of this one
@@ -298,8 +313,12 @@ export class Hub {
       devices: this.auth.devices().map((device) => ({ ...device, connected: connected.has(device.name) })),
       pairings: this.auth.pairings(this.clock.now()),
       ...(this.problems.length > 0 ? { problems: [...this.problems] } : {}),
+      ...(this.updates.news() !== undefined ? { update: this.updates.news() } : {}),
     };
   }
+
+  /** What is new for this hub's bundle (update-check.ts). */
+  private readonly updates: UpdateWatch;
 
   /** The problems of the hub's documents since it started (store/document-file.ts): told to every client and logged. */
   private readonly problems: DocumentProblem[] = [];
@@ -1235,6 +1254,7 @@ export class Hub {
     this.clock.clearTimeout(this.unloadTimer);
     this.clock.clearTimeout(this.sweepTimer);
     this.clock.clearTimeout(this.idleTimer);
+    this.updates.stop();
     if (this.config.idleMarker !== undefined) {
       rmSync(this.config.idleMarker, { force: true });
     } else {

@@ -93,6 +93,8 @@ export type StandOptions = {
   route?: string;
   /** The file the hub keeps while it may sleep. */
   idleMarker?: string;
+  /** What the hub is told is new for its bundle (its manifest, the installed `harness` on its PATH, GitHub's answers); nothing is asked by default. */
+  updates?: { env: NodeJS.ProcessEnv; manifest: string; fetch: typeof fetch; revision: string };
 };
 
 export async function createStand(options: StandOptions = {}): Promise<Stand> {
@@ -119,6 +121,8 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
     snapshotEntries: options.snapshotEntries,
     ...(options.route !== undefined ? { route: options.route } : {}),
     ...(options.idleMarker !== undefined ? { idleMarker: options.idleMarker } : {}),
+    // a stand's hub asks nothing of GitHub nor of the machine's own installed harness, unless a test gives both
+    updates: options.updates ?? { env: { HARNESS_UPDATE_CHECK: "off" } },
   });
   const connections: HubConnection[] = [];
   let server: Server | undefined;

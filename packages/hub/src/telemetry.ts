@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { LOG_RETENTION_DAYS, type LogLevel, type LogRecord } from "#protocol/log.ts";
 import { formatLogRecord, LogFiles, readLogs, sweepLogs } from "./log-files.ts";
+import type { UpdateCheckEvent } from "./update-check.ts";
 
 export type TelemetryEvent =
   | { event: "hub_start"; network: boolean }
@@ -62,6 +63,8 @@ export type TelemetryEvent =
   /** The system's browser of harness (hub/browser-app.ts) placed or made to run this harness, or failing to be. */
   | { event: "browser_app"; outcome: "placed" | "refreshed" }
   | { event: "browser_app_failed"; error: string }
+  /** What is new for the hub's bundle, checked at its start and every hour (update-check.ts). */
+  | UpdateCheckEvent
   | { event: "browser_caller_gone_failed"; agent: string; error: string }
   | { event: "mcp_offer"; connection: string; machine: string; servers: string[] }
   | { event: "channel_open"; channel: string; server: string; caller: string; pid?: number; machine?: string; lender?: string }
