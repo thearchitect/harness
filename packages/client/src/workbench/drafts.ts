@@ -192,10 +192,10 @@ export class Drafts {
       } finally {
         entry.flight = undefined;
       }
-      if (entry.local !== entry.acked) {
+      if (entry.local !== text) {
         this.schedule(); // typed while it was written
       } else {
-        // all of it on the hub
+        // all of it on the hub; or a write the hub could not take yet, written again when the hub changes (hubChanged), never by a timer of its own
       }
     }
   }

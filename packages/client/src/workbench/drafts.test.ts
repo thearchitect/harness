@@ -156,18 +156,22 @@ test("the window's own replacement is a new version and goes to the hub within D
   assert.equal(hub.text, "queued\n\ntyped");
 });
 
-test("a write that cannot go yet (no file, no hub) keeps the text and goes when asked again; a forgotten tab writes nothing", async () => {
-  const { hub, drafts, writes, release } = stand("");
+test("a write that cannot go yet (no file, no hub) keeps the text and goes when asked again, never by a timer of its own; a forgotten tab writes nothing", async () => {
+  const { hub, drafts, writes, release, clock } = stand("");
   hub.next = "later";
   drafts.typed(TAB, "before its file");
   const first = drafts.flush();
   await release();
   await first;
   assert.equal(drafts.text(TAB), "before its file");
+  clock.advance(DRAFT_SAVE_MS);
+  assert.equal(writes.length, 0, "not tried again by time: a hub gone would be asked forever");
   hub.next = "failed";
   const second = drafts.flush(TAB);
   await release();
   await second;
+  clock.advance(DRAFT_SAVE_MS);
+  assert.equal(writes.length, 0, "a failed write neither");
   hub.next = undefined;
   drafts.hubChanged(); // the hub back: its workspace again
   const third = drafts.flush();
