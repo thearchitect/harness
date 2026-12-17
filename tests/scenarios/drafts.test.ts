@@ -156,7 +156,8 @@ export const scenario = defineScenario({
           await hubDraft(tui, String(memo.session), "from the editor");
           if (unavailable === undefined) {
             await webField(web, "from the editor");
-            assert.equal(await web.page.getByRole("textbox", { name: "Message" }).isEditable(), true, "open to typing again");
+            // the field's text and its lock come in one record; the page draws them in its own frames
+            await until(() => web.page.getByRole("textbox", { name: "Message" }).isEditable(), "the browser's field open to typing again");
           } else {
             // no browser outside the bundle
           }
