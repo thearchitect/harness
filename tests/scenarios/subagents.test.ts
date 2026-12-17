@@ -202,8 +202,17 @@ export const scenario = defineScenario({
         await assert.rejects(raw.api.call(main.id, { type: "harness_task_send", taskId: task?.id ?? "", text: "too late" }), /not a running subagent task/);
 
         // the next task of its name: the same session, which knows its earlier work
-        stand.script([{ toolCalls: [subagent("thinker", "What did you answer?")] }, { text: "asked" }, { agent: "thinker", text: "I answered: steered answer" }, { text: "thinker remembers", on: "event" }]);
+        // its answer held until the agent's run is over: its end then wakes a run of its own (an end
+        // within the run would be a message of that run, as the agent's rules have it)
+        stand.script([
+          { toolCalls: [subagent("thinker", "What did you answer?")] },
+          { text: "asked" },
+          { agent: "thinker", text: "I answered: steered answer", until: "asked" },
+          { text: "thinker remembers", on: "event" },
+        ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "ask thinker again", mode: "build" });
+        await until(main.model, () => says(main.model, "assistant", "asked") && !main.model.running);
+        stand.open("asked");
         await until(main.model, () => says(main.model, "assistant", "thinker remembers") && !main.model.running);
         const tasks = main.model.state.tasks.filter((candidate) => candidate.kind === "subagent" && candidate.name === "thinker");
         assert.deepEqual(
