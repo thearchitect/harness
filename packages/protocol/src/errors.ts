@@ -9,8 +9,10 @@ export const ERROR_CODES = [
   "session_locked",
   "invalid_record",
   "agent_failed",
-  /** A change made from a value another client changed meanwhile (settings_set ifRevision). */
+  /** A change made from a value another client changed meanwhile (settings_set ifRevision, workspace_draft_set base). */
   "conflict",
+  /** A draft open in a prompt editor: written when the editor closes, by no client meanwhile (workspace_draft_set). */
+  "draft_locked",
   /** A stored session whose folder is gone (moved, removed): it goes on only forked into another (session_fork). */
   "folder_gone",
   "internal",

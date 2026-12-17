@@ -584,11 +584,9 @@ function StripColumn({ width, overlay, onLeave, children }: { width: number; ove
 export function Shell(props: {
   screen: Screen;
   workbench: Workbench;
-  editorText: string;
-  /** The tab the message being written is of (`hub/sessionId`). */
-  editorTab: string;
-  onEditorText: (text: string) => void;
-  /** The message to send, its paste markers taken back. */
+  /** What is typed in a tab's field (`hub/sessionId`). */
+  onEditorText: (text: string, tab: string) => void;
+  /** The message to send. */
   onSubmit: (text: string) => void;
   /** Whether the field's completion is open (the window's keys leave its keys to it). */
   onCompleting: (open: boolean) => void;
@@ -656,9 +654,11 @@ export function Shell(props: {
             search={{ query: (text) => workbench.setSearch(text), step: (direction) => workbench.stepSearch(direction), end: (how) => workbench.endSearch(how) }}
             zone={screen.zones.editor}
             aboveEditor={screen.zones.aboveEditor}
-            text={props.editorText}
-            textTab={props.editorTab}
+            field={screen.tab !== undefined ? workbench.draftField(screen.tab) : { text: "", version: 0 }}
+            locked={screen.tab !== undefined && workbench.draftLocked(screen.tab)}
             onText={props.onEditorText}
+            onPasteFile={(text) => (screen.tab !== undefined ? workbench.pasteFile(screen.tab, text) : Promise.reject(new Error("open a session to paste into")))}
+            onPasteFailed={(error) => workbench.notify("error", `the paste was not kept: ${error instanceof Error ? error.message : String(error)}`)}
             onSubmit={props.onSubmit}
             tab={screen.tab !== undefined ? `${screen.tab.hub}/${screen.tab.sessionId}` : ""}
             source={workbench.completionSource()}

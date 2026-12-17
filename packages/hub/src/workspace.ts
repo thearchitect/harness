@@ -3,8 +3,11 @@
 // shared by every device: begun on one, finished on another). A session belongs here once it
 // differs from a new one — a message, a draft, a name — and leaves when it is closed, or when it
 // has no message and its draft is wiped (it is its window's alone again). Changes carry the
-// revision they were made on (a stale one is refused: the client applies its change again). Kept as
-// a document (protocol/documents): one process writes it, the hub.
+// revision they were made on (a stale one is refused: the client applies its change again); a draft
+// is written on the text its change was made from (`base`: another text there is a conflict, never
+// overwritten), and not at all while it is open in a prompt editor (`editing`, the hub's alone: not
+// kept, the editor writes it when it closes). Kept as a document (protocol/documents): one process
+// writes it, the hub.
 
 import { existsSync } from "node:fs";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
@@ -17,27 +20,52 @@ import { DocumentFile } from "#store/document-file.ts";
 export class Workspace {
   private readonly file: DocumentFile<typeof WORKSPACE.schema>;
   private readonly listeners = new Set<(workspace: WorkspaceData) => void>();
+  /** Sessions whose draft is open in a prompt editor. */
+  private readonly editing = new Set<string>();
 
   constructor(dataDir: string, report: (problem: DocumentProblem) => void) {
     this.file = new DocumentFile(WORKSPACE, layoutOf(dataDir).workspace, { report });
   }
 
+  /** The workspace as clients have it: its tabs, its revision, the drafts in a prompt editor. */
   read(): WorkspaceData {
-    return this.file.read();
+    return { ...this.file.read(), editing: [...this.editing] };
   }
 
   private write(tabs: WorkspaceTab[]): WorkspaceData {
-    const next = { revision: this.read().revision + 1, tabs };
-    this.file.write(next);
+    this.file.write({ revision: this.file.read().revision + 1, tabs });
+    return this.told();
+  }
+
+  /** Every listener hears the workspace as it is now. */
+  private told(): WorkspaceData {
+    const now = this.read();
     for (const listener of this.listeners) {
-      listener(next);
+      listener(now);
     }
-    return next;
+    return now;
+  }
+
+  /** A session's draft opens in a prompt editor: no client writes it until it closes. */
+  lock(session: string): WorkspaceData {
+    this.editing.add(session);
+    return this.told();
+  }
+
+  /** The prompt editor closed with `text`: the draft of a session among the tabs is that text now. */
+  unlock(session: string, text: string, now: number): WorkspaceData {
+    this.editing.delete(session);
+    const tab = this.file.read().tabs.find((candidate) => candidate.sessionId === session);
+    if (tab !== undefined && (tab.draft?.text ?? "") !== text) {
+      return this.setDraft(tab, text, tab.draft?.text ?? "", true, now);
+    } else {
+      return this.told(); // the same text, or a window's own session (its client keeps the text: editor_closed)
+    }
   }
 
   /** The tabs as a client arranged them (order, seen, closed ones gone); drafts stay the hub's. */
   setTabs(tabs: WorkspaceTab[], ifRevision: number): WorkspaceData {
-    const current = this.read();
+    const current = this.file.read();
     if (current.revision !== ifRevision) {
       throw new HarnessError("conflict", "the workspace changed meanwhile: apply the change to its current value");
     } else {
@@ -47,15 +75,20 @@ export class Workspace {
   }
 
   /**
-   * A session's draft: it joins the tabs when it differs from a new session (text, `keep`: a
-   * message or a name), and leaves them when it does not and has no message on disk. The last write
-   * wins.
+   * A session's draft, made from `base`: it joins the tabs when it differs from a new session (text,
+   * `keep`: a message or a name), and leaves them when it does not and has no message on disk. A
+   * draft whose text is not `base` any more is not overwritten (conflict); one in a prompt editor is
+   * not written (draft_locked).
    */
-  setDraft(tab: Omit<WorkspaceTab, "draft" | "seen">, text: string, keep: boolean, now: number): WorkspaceData {
+  setDraft(tab: Omit<WorkspaceTab, "draft" | "seen">, text: string, base: string, keep: boolean, now: number): WorkspaceData {
     const current = this.read();
     const known = current.tabs.find((candidate) => candidate.sessionId === tab.sessionId);
     const changed = text !== "" || keep || existsSync(tab.sessionFile);
-    if (known === undefined && !changed) {
+    if (this.editing.has(tab.sessionId) && known !== undefined) {
+      throw new HarnessError("draft_locked", "the draft is open in a prompt editor: it is written when the editor closes");
+    } else if (known !== undefined && (known.draft?.text ?? "") !== base) {
+      throw new HarnessError("conflict", "the draft changed meanwhile: apply the change to its current text");
+    } else if (known === undefined && !changed) {
       return current; // a new session's: its window's alone
     } else if (known === undefined) {
       return this.write([...current.tabs, { ...tab, ...(text !== "" ? { draft: { text, at: now } } : {}) }]);
@@ -74,7 +107,7 @@ export class Workspace {
    * file it has now. Nothing changes for a session no tab has, or one that names it already.
    */
   sessionFileOf(sessionId: string, sessionFile: string): WorkspaceData | undefined {
-    const current = this.read();
+    const current = this.file.read();
     if (current.tabs.some((tab) => tab.sessionId === sessionId && tab.sessionFile !== sessionFile)) {
       return this.write(current.tabs.map((tab) => (tab.sessionId === sessionId ? { ...tab, sessionFile } : tab)));
     } else {

@@ -36,6 +36,12 @@ the web client on the connection, harness's documents of the hub's bundle for th
 `docs_list`, `docs_read`) and get one `res` with the same id. `evt` frames tell every
 connection what changed: the agents, their summaries, the workspace, the hub's status.
 
+The workspace (`workspace_get`, the `workspace` event) is the tabs with their revision, and
+`editing`: the sessions whose draft is open in a prompt editor now. A draft is written over the
+text it was made from (`workspace_draft_set` `base`): another text there is a `conflict`, one in
+a prompt editor `draft_locked`; the client reads the workspace again and gives way to its text
+([architecture.md](../architecture.md#consistency-between-processes)).
+
 ## Following agents
 
 `agent_attach` at the `summary` level gives only `summary` events (status, mode, title, waiting
@@ -88,4 +94,4 @@ with "the machine is not reachable". `mcp_servers_list` names this hub's bundled
 
 Every failed request names a code (`packages/protocol/src/errors.ts`): `unauthorized`,
 `forbidden`, `not_found`, `version_mismatch`, `session_locked`, `invalid_record`,
-`agent_failed`, `conflict`, `folder_gone`, `internal`.
+`agent_failed`, `conflict`, `draft_locked`, `folder_gone`, `internal`.

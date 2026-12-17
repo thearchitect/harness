@@ -48,6 +48,7 @@ import { appSettings } from "./settings.ts";
 import { loadFonts } from "./theme/fonts";
 import { charWidth, DEFAULT_THEME, defaultFont, ThemeContext, zoneOf, type Colors, type Theme } from "./theme/theme.tsx";
 import { chatFieldPaste, chatFieldSubmit } from "./ui/ChatField.tsx";
+import { pastesAsFile } from "#client/input/paste.ts";
 import { ShowImage } from "./ui/DisplayView.tsx";
 import { Gallery } from "./ui/Gallery.tsx";
 import { Pairing } from "./ui/Pairing.tsx";
@@ -181,14 +182,44 @@ function WorkbenchApp() {
   const [connected, setConnected] = useState<Connected | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const [version, setVersion] = useState(0);
-  // the message being written, with the tab it is of: on a switch the field never takes one tab's
-  // text as another's while the new tab's comes (`shownTab` below)
-  const [editor, setEditor] = useState<{ tab: string; text: string }>({ tab: "", text: "" });
-  const editorText = editor.text;
-  const shownTabRef = useRef("");
+  // the message being written is the active tab's draft (workbench/drafts.ts); typing draws again
+  // (the field's mode follows its text)
+  const [, setTyped] = useState(0);
+  const typingTab = connected?.workbench.activeTab();
+  const editorText = typingTab !== undefined ? (connected?.workbench.draftText(typingTab) ?? "") : "";
+  /** The active tab's message replaced by the window (a prefill, a new line, a paste without a field): one undoable step in its field. */
   const setEditorText = useCallback(
-    (next: string | ((current: string) => string)): void => setEditor((current) => ({ tab: shownTabRef.current, text: typeof next === "function" ? next(current.text) : next })),
-    [],
+    (next: string | ((current: string) => string)): void => {
+      const tab = connected?.workbench.activeTab();
+      if (connected !== undefined && tab !== undefined) {
+        const current = connected.workbench.draftText(tab);
+        connected.workbench.replaceDraft(tab, typeof next === "function" ? next(current) : next);
+      } else {
+        // no session: no message
+      }
+    },
+    [connected],
+  );
+  /** Typed in a tab's field: its draft. */
+  const onEditorText = useCallback(
+    (text: string, key: string): void => {
+      const tab = connected?.workbench.tabs().find((candidate) => `${candidate.hub}/${candidate.sessionId}` === key);
+      if (connected !== undefined && tab !== undefined) {
+        connected.workbench.setDraft(tab, text);
+        setTyped((count) => count + 1);
+      } else {
+        // the tab closed meanwhile
+      }
+    },
+    [connected],
+  );
+  /** Text added to a tab's message (a file's mention, a voice message), a space before it where the message touches it. */
+  const addToDraft = useCallback(
+    (tab: { hub: string; sessionId: string }, addition: string): void => {
+      const current = connected?.workbench.draftText(tab) ?? "";
+      connected?.workbench.replaceDraft(tab, `${current}${current === "" || /\s$/.test(current) ? "" : " "}${addition}`);
+    },
+    [connected],
   );
   // the message as it is now, for the window's "send" without a field shown
   const editorTextRef = useRef(editorText);
@@ -303,31 +334,6 @@ function WorkbenchApp() {
     return () => subscription.remove();
   }, [connected]);
 
-  // each tab has its own message being written: it comes back with the tab, and is kept as it is typed
-  const shownTab = screen?.tab !== undefined ? `${screen.tab.hub}/${screen.tab.sessionId}` : "";
-  shownTabRef.current = shownTab;
-  useEffect(() => {
-    // the tab's draft as its hub has it (begun on another device, maybe); typing here then owns it
-    setEditorText(screen?.tab !== undefined ? (connected?.workbench.draftText(screen.tab) ?? "") : "");
-  }, [shownTab]);
-  // the prompt editor's text, when it closes, is the message
-  useEffect(() => {
-    const edited = screen?.tab !== undefined ? connected?.workbench.takeEditedDraft(screen.tab) : undefined;
-    if (edited !== undefined) {
-      setEditorText(edited);
-    } else {
-      // nothing came back from the editor
-    }
-  });
-  useEffect(() => {
-    const tab = connected?.workbench.activeTab();
-    if (tab !== undefined && `${tab.hub}/${tab.sessionId}` === shownTab && connected?.workbench.draftText(tab) !== editorText) {
-      connected?.workbench.setDraft(tab, editorText);
-    } else {
-      // the tab's draft already, or another tab coming
-    }
-  }, [editorText]);
-
   // what this screen shows, by meaning: test drivers compare it with the TUI's (plan 16.4)
   useEffect(() => {
     const target = globalThis as unknown as { __harnessScreen?: () => unknown };
@@ -426,11 +432,11 @@ function WorkbenchApp() {
         connected?.workbench.notify("warning", "open a session to hand it files");
       } else {
         void Promise.all(files.map((file) => connected.client.connection(tab.hub).request("attachments_put", { session: tab.sessionId, name: file.name, base64: file.base64 })))
-          .then((stored) => setEditorText((text) => `${text}${text === "" || text.endsWith(" ") ? "" : " "}${stored.map((file) => `@${file.path}`).join(" ")} `))
+          .then((stored) => addToDraft(tab, `${stored.map((file) => `@${file.path}`).join(" ")} `))
           .catch((reason: unknown) => connected.workbench.notify("error", `upload: ${String(reason)}`));
       }
     },
-    [connected],
+    [connected, addToDraft],
   );
   useEffect(() => (connected !== undefined ? onFilesDropped(globalThis.document?.body, upload) : undefined), [connected, upload]);
   useEffect(() => (connected !== undefined ? onFilesPasted(upload) : undefined), [connected, upload]);
@@ -450,7 +456,7 @@ function WorkbenchApp() {
       connected.workbench.notify("info", "transcribing…");
       void stopRecording()
         .then((audio) => connected.client.connection(tab.hub).request("transcribe", audio))
-        .then(({ text }) => setEditorText((current) => `${current}${current === "" || current.endsWith(" ") ? "" : " "}${text}`))
+        .then(({ text }) => addToDraft(tab, text))
         .catch((reason: unknown) => connected.workbench.notify("error", `voice: ${reason instanceof Error ? reason.message : String(reason)}`));
     }
   };
@@ -527,7 +533,7 @@ function WorkbenchApp() {
         transcriptPager.current?.("bottom");
       } else if (action === "clipboard.paste") {
         // harness's paste (the platform's own paste key stays the browser's): files to the session,
-        // text into the field as the browser's paste goes (a large one folded)
+        // text into the field as the browser's paste goes (a large one kept as a file, its path put in)
         void readClipboard()
           .then((content) => {
             if (content.files.length > 0) {
@@ -539,6 +545,16 @@ function WorkbenchApp() {
               // no text
             } else if (chatFieldPaste.current !== undefined) {
               chatFieldPaste.current(content.text);
+            } else if (pastesAsFile(content.text)) {
+              const tab = connected.workbench.activeTab();
+              if (tab !== undefined) {
+                void connected.workbench
+                  .pasteFile(tab, content.text)
+                  .then((path) => addToDraft(tab, path))
+                  .catch((error: unknown) => connected.workbench.notify("error", `the paste was not kept: ${error instanceof Error ? error.message : String(error)}`));
+              } else {
+                connected.workbench.notify("warning", "open a session to paste into");
+              }
             } else {
               setEditorText((current) => `${current}${content.text}`);
             }
@@ -631,7 +647,7 @@ function WorkbenchApp() {
   ) : (
     // a press on an image shows it over the window: the workbench's (the window's view)
     <ShowImage.Provider value={(image) => connected.workbench.showImage(image)}>
-      <Shell screen={screen} workbench={connected.workbench} editorText={editorText} editorTab={editor.tab} onEditorText={setEditorText} onSubmit={submit} onCompleting={onCompleting} onLoadOlder={loadOlder} device={device} panes={connected.client.ui.get("ui.panes")} onPanes={(panes) => void connected.client.ui.set("ui.panes", panes)} />
+      <Shell screen={screen} workbench={connected.workbench} onEditorText={onEditorText} onSubmit={submit} onCompleting={onCompleting} onLoadOlder={loadOlder} device={device} panes={connected.client.ui.get("ui.panes")} onPanes={(panes) => void connected.client.ui.set("ui.panes", panes)} />
     </ShowImage.Provider>
   );
   // the system's bars and keyboard never cover the screen (native; on web the insets are zero)

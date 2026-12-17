@@ -6,9 +6,13 @@
 //   at most 30% of the terminal's rows and scrolls); at the text's ends it comes to the edge.
 //   Enter on a command name's completion puts it in and sends it (pi-tui's own falls through to
 //   Enter, which is a new line here: sending is Ctrl+Enter).
+//   A large paste goes to the session as a file, its path into the field (client/input/paste.ts):
+//   never pi-tui's `[paste #N]` marker, so the field's text is the whole message, the draft's.
+//   While the draft is open in a prompt editor (here or in another window) the field takes no typing.
 
 import { Editor, matchesKey, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { inCommandName } from "#client/input/completion.ts";
+import { pastedText, pastesAsFile, spaced } from "#client/input/paste.ts";
 import { cut } from "#extension/presentation/tui/cut.ts";
 
 /** What pi-tui's editor keeps to itself and this one reads: its layout and what it drew last. */
@@ -29,7 +33,18 @@ export type ChatEditorOptions = {
   scrollOff: () => number;
   /** Sends the message (the window's "send": Enter on a command name's completion). */
   submit: () => void;
+  /** Whether the draft is open in a prompt editor: typing is told, not taken. */
+  locked: () => boolean;
+  /** Typing came while it is. */
+  typedLocked: () => void;
+  /** A large paste kept as a file of the session: its path. */
+  pasteFile: (text: string) => Promise<string>;
+  /** A paste that could not be kept. */
+  pasteFailed: (error: unknown) => void;
 };
+
+const PASTE_START = "\x1b[200~";
+const PASTE_END = "\x1b[201~";
 
 export class ChatEditor extends Editor {
   private readonly chat: ChatEditorOptions;
@@ -45,7 +60,61 @@ export class ChatEditor extends Editor {
     return this as unknown as EditorInternals;
   }
 
+  /** A bracketed paste coming in parts: what came of it so far. */
+  private pasting: string | undefined;
+
   override handleInput(data: string): void {
+    if (this.pasting !== undefined || data.includes(PASTE_START)) {
+      this.takePaste(data);
+    } else if (this.chat.locked()) {
+      this.chat.typedLocked();
+    } else {
+      this.edit(data);
+    }
+  }
+
+  /** A bracketed paste, whole once its end comes: small into the field as pi-tui takes it, large as a file's path. */
+  private takePaste(data: string): void {
+    const at = data.indexOf(PASTE_START);
+    const before = this.pasting === undefined && at > 0 ? data.slice(0, at) : "";
+    const collected = (this.pasting ?? "") + (this.pasting === undefined ? data.slice(at + PASTE_START.length) : data);
+    const end = collected.indexOf(PASTE_END);
+    if (before !== "") {
+      this.handleInput(before);
+    } else {
+      // the paste starts the input
+    }
+    if (end === -1) {
+      this.pasting = collected; // its end comes in a later part
+    } else {
+      this.pasting = undefined;
+      const text = collected.slice(0, end);
+      const rest = collected.slice(end + PASTE_END.length);
+      if (this.chat.locked()) {
+        this.chat.typedLocked();
+      } else if (pastesAsFile(text)) {
+        void this.chat.pasteFile(pastedText(text)).then(
+          (path) => {
+            const cursor = this.getCursor();
+            const line = this.getLines()[cursor.line] ?? "";
+            this.insertTextAtCursor(spaced(path, line[cursor.col - 1] ?? "", line[cursor.col] ?? ""));
+            this.host.requestRender();
+          },
+          (error: unknown) => this.chat.pasteFailed(error),
+        );
+      } else {
+        this.edit(`${PASTE_START}${text}${PASTE_END}`);
+      }
+      if (rest !== "") {
+        this.handleInput(rest);
+      } else {
+        // nothing after the paste
+      }
+    }
+  }
+
+  /** Input as pi-tui's editor takes it, Enter on a command name's completion sending it. */
+  private edit(data: string): void {
     const cursor = this.getCursor();
     const field = { lines: this.getLines(), line: cursor.line, col: cursor.col };
     const sends = this.isShowingAutocomplete() && matchesKey(data, "enter") && this.internals.autocompletePrefix.startsWith("/") && inCommandName(field);

@@ -59,6 +59,9 @@ fakes alike). A test waits for a condition or an event:
   nothing: requests are handled concurrently.
 - A manual clock is moved and then the work it started is awaited (`ManualClock.scheduled`: the
   next timer set), not a tick.
+- A request on its way is held, not raced: a scenario's `holds` (`stand/holds.ts`) keeps a
+  client's requests of an operation until the step lets them go (`hold`, `waiting`, `release`) —
+  two clients writing a draft at once, a tab switched while its write travels.
 
 ### The watchdog
 

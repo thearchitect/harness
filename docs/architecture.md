@@ -198,6 +198,16 @@ that no copy depends on when an answer is handled:
   was made from; of two copies the greater wins.
 - **Events are hints; state is read again by version** (files watched by their marks, the
   workspace by its revision).
+- **A draft is written over the text it was made from.** The message being written in a shared
+  tab is its hub's (the workspace); a client writes it with the text its change was made from
+  (`workspace_draft_set` `base`), and the hub refuses one made from a text that changed meanwhile
+  (`conflict`) or one open in the prompt editor (`draft_locked`, `editing`). The client keeps per
+  tab the field's text, the hub's text it was made from and the write on its way
+  (`packages/client/src/workbench/drafts.ts`): the hub's answers never take back what is typed; a
+  field with nothing of its own takes the hub's text; a refused write gives way to the hub's text,
+  the operator's own one undo away and told. The field changes only by typing or by a new version
+  of the draft (an undoable step), in every client alike. Its text is the whole message: a large
+  paste is a file of the session, its path in the field.
 - **An end is a record, told after the last one.** The hub tells an agent's exit after its stream
   ended. A run's outcome is its last answer's `stopReason` and its `harness-finished` entry; a
   run without `harness-finished` after its messages was cut short (its agent died).

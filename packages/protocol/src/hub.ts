@@ -125,8 +125,12 @@ export type HubOps = {
   workspace_get: { args: Record<string, never>; result: WorkspaceData };
   /** The tabs as arranged (order, seen, closed ones gone), on the revision they were read at. */
   workspace_tabs_set: { args: { tabs: WorkspaceTab[]; ifRevision: number }; result: WorkspaceData };
-  /** A session's draft (the last write wins); with it the session joins the tabs, or leaves them (see Workspace). */
-  workspace_draft_set: { args: { tab: { sessionId: string; sessionFile: string; cwd: string }; text: string; keep: boolean }; result: WorkspaceData };
+  /**
+   * A session's draft, made from `base` (the text it was written over: another text there now is a
+   * `conflict`, one in a prompt editor `draft_locked`); with it the session joins the tabs, or
+   * leaves them (see Workspace).
+   */
+  workspace_draft_set: { args: { tab: { sessionId: string; sessionFile: string; cwd: string }; text: string; base: string; keep: boolean }; result: WorkspaceData };
   /** A tab's session started anew in its place (its file was never written): the tab and its draft go with the new one. */
   /** Speech to text on the hub, with its user's OpenAI login (the app's voice input). */
   transcribe: { args: { base64: string; mime: string }; result: { text: string } };
@@ -224,7 +228,8 @@ export type DeviceInfo = { name: string; created: number; lastSeen?: number; add
 /** A tab of the workspace: its session, what of it was seen (ms), the message being written there. */
 export type WorkspaceTab = { sessionId: string; sessionFile: string; cwd: string; seen?: number; draft?: { text: string; at: number } };
 
-export type WorkspaceData = { revision: number; tabs: WorkspaceTab[] };
+/** The workspace: its tabs, its revision, and the sessions whose draft is open in a prompt editor now (the hub's, not kept). */
+export type WorkspaceData = { revision: number; tabs: WorkspaceTab[]; editing: string[] };
 
 /** A pairing code made in the last PAIRING_TTL_MS: open, or `used` by the device it paired. */
 export type PairingInfo = { id: string; expires: number; name?: string; used?: string };

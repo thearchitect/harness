@@ -119,18 +119,19 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     { session: Str("The session's id"), name: Str("The file's name (its extension is kept)"), base64: Str() },
     "A file the operator hands to a session (pasted, dropped, shared, picked), kept with its attachments by content (~/.harness/hub/attachments/<session>/<sha256>.<ext>). → { path }",
   ),
-  workspace_get: Obj({}, "The user's workspace on this hub: its tabs (session, file, directory, seen, draft) in order, and its revision. → { revision, tabs }"),
+  workspace_get: Obj({}, "The user's workspace on this hub: its tabs (session, file, directory, seen, draft) in order, its revision, and the sessions whose draft is open in a prompt editor. → { revision, tabs, editing }"),
   workspace_tabs_set: Obj(
     { tabs: Any("WorkspaceTab[]: the tabs as arranged; their drafts are kept from the hub's"), ifRevision: Type.Integer({ description: "The revision they were read at: another one is refused (conflict)" }) },
-    "Arranges the tabs: order, seen, closed ones gone. → { revision, tabs }",
+    "Arranges the tabs: order, seen, closed ones gone. → { revision, tabs, editing }",
   ),
   workspace_draft_set: Obj(
     {
       tab: Any("{ sessionId, sessionFile, cwd }"),
       text: Str("The message being written"),
+      base: Str("The draft's text this one was made from: another text on the hub now is refused (conflict)"),
       keep: Type.Boolean({ description: "The session differs from a new one besides its draft (a message, a name)" }),
     },
-    "A session's draft, the last write winning: the session joins the tabs when it differs from a new one, and leaves them when it does not and has no message on disk. → { revision, tabs }",
+    "A session's draft, written over the text it was made from (another text there: conflict; open in a prompt editor: draft_locked): the session joins the tabs when it differs from a new one, and leaves them when it does not and has no message on disk. → { revision, tabs, editing }",
   ),
   transcribe: Obj({ base64: Str("The recording"), mime: Str("Its type, e.g. audio/webm") }, "Speech to text on the hub with its user's OpenAI login (gpt-4o-transcribe). → { text }"),
   logs_tail: Obj({ lines: Opt(Type.Integer({ minimum: 1, maximum: 2000 })) }, "The last day's log of every source (the hub, its agents, the clients), merged by time, newest last, as lines. → { lines }"),
@@ -364,7 +365,7 @@ export const HUB_EVENT_SCHEMAS = {
   ),
   editor_closed: Obj({ ev: Type.Literal("editor_closed"), session: Str(), text: Str("The file's text: the draft now") }, "A session's prompt editor exited (to every client of the user)."),
   hub: Obj({ ev: Type.Literal("hub"), status: Any("HubStatus") }, "The network access or the devices changed (one paired, connected, was revoked)."),
-  workspace: Obj({ ev: Type.Literal("workspace"), workspace: Any("{ revision, tabs }") }, "The workspace changed: a tab opened, moved, closed, seen; a draft written."),
+  workspace: Obj({ ev: Type.Literal("workspace"), workspace: Any("{ revision, tabs, editing }") }, "The workspace changed: a tab opened, moved, closed, seen; a draft written; a prompt editor opened or closed."),
 } as const;
 
 export const HAP_EVENT_SCHEMAS = {

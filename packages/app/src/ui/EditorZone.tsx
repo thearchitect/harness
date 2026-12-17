@@ -18,6 +18,7 @@ import { HubDialogBlock } from "./HubDialog.tsx";
 import { KeysDialogBlock } from "./KeysDialog.tsx";
 import { ChatField } from "./ChatField.tsx";
 import type { CompletionSource } from "#client/input/completion.ts";
+import type { DraftField } from "#client/workbench/drafts.ts";
 import type { DeviceActions } from "./Shell.tsx";
 import { Button, Dialog, Frame, ListRow, T, TitledLine } from "./primitives.tsx";
 
@@ -317,11 +318,14 @@ export function EditorZoneView(props: {
   aboveEditor: Zones["aboveEditor"];
   /** The tab whose field shows (`hub/sessionId`). */
   tab: string;
-  text: string;
-  /** The tab `text` is of: another while the shown tab's text comes. */
-  textTab: string;
-  onText: (text: string) => void;
-  /** The message to send, its paste markers taken back. */
+  /** The tab's draft as its field shows it (drafts.ts). */
+  field: DraftField;
+  /** The draft is open in a prompt editor. */
+  locked: boolean;
+  onText: (text: string, tab: string) => void;
+  onPasteFile: (text: string) => Promise<string>;
+  onPasteFailed: (error: unknown) => void;
+  /** The message to send. */
   onSubmit: (text: string) => void;
   /** Where the field's completion gets its offers (the workbench's). */
   source: CompletionSource;
@@ -395,9 +399,11 @@ export function EditorZoneView(props: {
             return (
               <ChatField
                 tab={props.tab}
-                text={props.text}
-                textTab={props.textTab}
+                field={props.field}
+                locked={props.locked}
                 onText={props.onText}
+                onPasteFile={props.onPasteFile}
+                onPasteFailed={props.onPasteFailed}
                 onSubmit={props.onSubmit}
                 mode={zone.mode}
                 source={props.source}

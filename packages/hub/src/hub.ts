@@ -605,8 +605,8 @@ export class Hub {
         return this.workspace.setTabs(tabs, ifRevision) as HubOps[K]["result"];
       }
       case "workspace_draft_set": {
-        const { tab, text, keep } = args as HubOps["workspace_draft_set"]["args"];
-        return this.workspace.setDraft(tab, text, keep, this.clock.now()) as HubOps[K]["result"];
+        const { tab, text, base, keep } = args as HubOps["workspace_draft_set"]["args"];
+        return this.workspace.setDraft(tab, text, base, keep, this.clock.now()) as HubOps[K]["result"];
       }
       case "settings_get":
         return { settings: this.settings.read() } as HubOps[K]["result"];
@@ -742,11 +742,12 @@ export class Hub {
   }
 
   /**
-   * A session's draft in the prompt editor: the draft goes into a file among the session's
-   * attachments, `$HARNESS_EDITOR` (or the bundle's micro) runs on it in the terminal
-   * `prompt:<session>`; when it exits, the file's text is the draft — kept in the workspace when the
-   * session is there, and to every client (editor_closed) — and the file goes. Open already: its
-   * screen, nothing starts again.
+   * A session's draft in the prompt editor: the draft — the workspace's when the session is there,
+   * else the text its window sent — goes into a file among the session's attachments,
+   * `$HARNESS_EDITOR` (or the bundle's micro) runs on it in the terminal `prompt:<session>`, and no
+   * client writes the draft meanwhile (Workspace.lock). When it exits, the file's text is the draft —
+   * kept in the workspace when the session is there, and to every client (editor_closed) — and the
+   * file goes. Open already: its screen, nothing starts again.
    */
   private async openEditor(connection: Connection, session: string, cwd: string, text: string, cols: number, rows: number): Promise<{ screen: string }> {
     const command = process.env.HARNESS_EDITOR ?? process.env.HARNESS_BUNDLED_EDITOR ?? "micro";
@@ -754,25 +755,28 @@ export class Hub {
     if (this.terminals.editing(session)) {
       return this.terminals.openEditor(connection, session, cwd, cols, rows, command, file, () => undefined);
     } else {
+      const shared = this.workspace.read().tabs.find((candidate) => candidate.sessionId === session);
+      const opened = shared !== undefined ? (shared.draft?.text ?? "") : text;
       await mkdir(dirname(file), { recursive: true });
-      await writeFile(file, text, { mode: 0o600 });
+      await writeFile(file, opened, { mode: 0o600 });
+      this.workspace.lock(session);
       this.telemetry.log({ event: "prompt_editor_opened", session, command });
-      return this.terminals.openEditor(connection, session, cwd, cols, rows, command, file, (code) => {
+      const started = this.terminals.openEditor(connection, session, cwd, cols, rows, command, file, (code) => {
         void readFile(file, "utf8")
-          .catch(() => text)
+          .catch(() => opened)
           .then(async (written) => {
             // an editor saves with a final newline: the draft has none
             const draft = written.replace(/\n$/, "");
-            const tab = this.workspace.read().tabs.find((candidate) => candidate.sessionId === session);
-            if (tab !== undefined) {
-              this.workspace.setDraft(tab, draft, true, this.clock.now());
-            } else {
-              // a window's own session: its client keeps the draft (editor_closed)
-            }
+            this.workspace.unlock(session, draft, this.clock.now());
             this.telemetry.log({ event: "prompt_editor_closed", session, code });
             this.broadcast({ ev: "editor_closed", session, text: draft });
             await rm(file, { force: true });
           });
+      });
+      // an editor that did not start leaves the draft as it was, open to every client again
+      return started.catch((error: unknown) => {
+        this.workspace.unlock(session, opened, this.clock.now());
+        throw error;
       });
     }
   }

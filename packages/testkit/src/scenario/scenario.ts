@@ -10,6 +10,7 @@ import { TuiDriver } from "../drivers/tui.ts";
 import { RawDriver } from "../drivers/raw.ts";
 import { WebDriver } from "../drivers/web.ts";
 import { createStand, type Stand, type StandOptions } from "../stand/stand.ts";
+import { Holds } from "../stand/holds.ts";
 import { Report } from "../report/report.ts";
 import { agentKey } from "#client/model/client-model.ts";
 import { readLogs } from "#hub/log-files.ts";
@@ -30,6 +31,8 @@ export type ScenarioContext<C extends Record<string, ClientSpec>> = {
   clients: { [K in keyof C]: C[K]["kind"] extends "tui" ? TuiDriver : C[K]["kind"] extends "web" ? WebDriver : RawDriver };
   /** The step's scratch space for values later steps need. */
   memo: Record<string, unknown>;
+  /** Requests of a client held on their way to the hub until the step lets them go (holds.ts). */
+  holds: Holds;
 };
 
 export type Step<C extends Record<string, ClientSpec>> = {
@@ -69,10 +72,11 @@ export class ScenarioRun<C extends Record<string, ClientSpec> = Record<string, C
   static async up<C extends Record<string, ClientSpec>>(scenario: Scenario<C>): Promise<ScenarioRun<C>> {
     const stand = await createStand(scenario.stand);
     const report = new Report(scenario.name, stand);
+    const holds = new Holds();
     const clients: Clients = {};
     try {
       for (const [name, spec] of Object.entries(scenario.clients)) {
-        const open = (): Promise<HubConnection> => HubConnection.open(report.record(name, inProcessTransport(stand.hub)), name, undefined, spec.kind === "tui" ? ["component-bridge"] : undefined);
+        const open = (): Promise<HubConnection> => HubConnection.open(holds.wrap(name, report.record(name, inProcessTransport(stand.hub))), name, undefined, spec.kind === "tui" ? ["component-bridge"] : undefined);
         switch (spec.kind) {
           case "tui":
             clients[name] = await TuiDriver.start(open, { cwd: stand.project, columns: spec.columns, rows: spec.rows, ...(spec.graphics !== undefined ? { graphics: spec.graphics } : {}) });
@@ -82,7 +86,7 @@ export class ScenarioRun<C extends Record<string, ClientSpec> = Record<string, C
             break;
           case "web":
             // the page's connections go through the web app's relay, recorded like the others
-            clients[name] = await WebDriver.start(async () => report.record(name, inProcessTransport(stand.hub)), { width: spec.columns, height: spec.rows });
+            clients[name] = await WebDriver.start(async () => holds.wrap(name, report.record(name, inProcessTransport(stand.hub))), { width: spec.columns, height: spec.rows });
             break;
           default:
             throw new Error(`unknown client kind: ${String(spec.kind satisfies never)}`);
@@ -97,7 +101,7 @@ export class ScenarioRun<C extends Record<string, ClientSpec> = Record<string, C
       throw new Error(`${scenario.name}: its clients did not start: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
     report.clients = clients;
-    return new ScenarioRun(scenario, { stand, clients: clients as ScenarioContext<C>["clients"], memo: {} }, report);
+    return new ScenarioRun(scenario, { stand, clients: clients as ScenarioContext<C>["clients"], memo: {}, holds }, report);
   }
 
   get done(): boolean {

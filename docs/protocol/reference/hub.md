@@ -4,7 +4,7 @@
 
 Frames between a client and a hub, one JSON object per line ([behavior](../hub.md)).
 
-Protocol version: 10.
+Protocol version: 11.
 
 ## Client frames
 
@@ -305,13 +305,13 @@ A file the operator hands to a session (pasted, dropped, shared, picked), kept w
 
 ### `workspace_get`
 
-The user's workspace on this hub: its tabs (session, file, directory, seen, draft) in order, and its revision. → { revision, tabs }
+The user's workspace on this hub: its tabs (session, file, directory, seen, draft) in order, its revision, and the sessions whose draft is open in a prompt editor. → { revision, tabs, editing }
 
 No fields.
 
 ### `workspace_tabs_set`
 
-Arranges the tabs: order, seen, closed ones gone. → { revision, tabs }
+Arranges the tabs: order, seen, closed ones gone. → { revision, tabs, editing }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -320,12 +320,13 @@ Arranges the tabs: order, seen, closed ones gone. → { revision, tabs }
 
 ### `workspace_draft_set`
 
-A session's draft, the last write winning: the session joins the tabs when it differs from a new one, and leaves them when it does not and has no message on disk. → { revision, tabs }
+A session's draft, written over the text it was made from (another text there: conflict; open in a prompt editor: draft_locked): the session joins the tabs when it differs from a new one, and leaves them when it does not and has no message on disk. → { revision, tabs, editing }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `tab` | any | yes | { sessionId, sessionFile, cwd } |
 | `text` | string | yes | The message being written |
+| `base` | string | yes | The draft's text this one was made from: another text on the hub now is refused (conflict) |
 | `keep` | boolean | yes | The session differs from a new one besides its draft (a message, a name) |
 
 ### `transcribe`
@@ -607,9 +608,9 @@ The network access or the devices changed (one paired, connected, was revoked).
 
 ### `workspace`
 
-The workspace changed: a tab opened, moved, closed, seen; a draft written.
+The workspace changed: a tab opened, moved, closed, seen; a draft written; a prompt editor opened or closed.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `ev` | `"workspace"` | yes |  |
-| `workspace` | any | yes | { revision, tabs } |
+| `workspace` | any | yes | { revision, tabs, editing } |

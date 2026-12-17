@@ -1,13 +1,17 @@
 // The chat's field in the app, as the TUI's editor is (pi-tui's Editor in tui/chat-editor.ts): the
 // same lines around it (the mode's color above and below, no sides), the same keys and the same
-// meaning — words, undo, the tab's history on ↑/↓, large pastes folded into markers, completion of
-// `/commands` and `@files` above the field (↑↓ choose, Tab or Enter put in, Esc closes). The model
-// is the client's (input/chat-field.ts, input/completion.ts); the native field keeps typing, input
-// methods and the system's keyboard. On a device without a keyboard its buttons show on its line.
+// meaning — words, undo, the tab's history on ↑/↓, a large paste kept as a file of the session (its
+// path put in), completion of `/commands` and `@files` above the field (↑↓ choose, Tab or Enter put
+// in, Esc closes). The model is the client's (input/chat-field.ts, input/completion.ts); the field's
+// text is the tab's draft (workbench/drafts.ts): what is typed goes to it, and the draft's own
+// replacements (its version grows) come in as an undoable step. The native field keeps typing,
+// input methods and the system's keyboard. On a device without a keyboard its buttons show on its line.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { Pressable, TextInput, useWindowDimensions, View, type TextInputSelectionChangeEvent } from "react-native";
 import { ChatFieldModel, type FieldValue } from "#client/input/chat-field.ts";
+import { pastesAsFile, spaced } from "#client/input/paste.ts";
+import type { DraftField } from "#client/workbench/drafts.ts";
 import { apply, opens, submitsOnEnter, suggest, type CompletionItem, type CompletionSource, type FieldState, type Suggestions } from "#client/input/completion.ts";
 import { MODE_COLOR_HEX } from "#protocol/modes.ts";
 import { fontOf, lineHeight, useTheme } from "../theme/theme.tsx";
@@ -20,10 +24,10 @@ import { caretOf, keepScrollOff, placeCaret, selecting, touchOnly, useFieldEvent
 /** The sent messages of each tab (`hub/sessionId`), newest first: its ↑ history, as the TUI keeps one per tab. */
 const histories = new Map<string, string[]>();
 
-/** The shown field's way to send (the window's "send" action: its paste markers taken back as Enter's are). */
+/** The shown field's way to send (the window's "send" action, as Ctrl+Enter's). */
 export const chatFieldSubmit: { current: (() => void) | undefined } = { current: undefined };
 
-/** The shown field's way to take pasted text (the window's "paste" action: a large paste folded as the browser's is). */
+/** The shown field's way to take pasted text (the window's "paste" action: a large paste kept as a file as the browser's is). */
 export const chatFieldPaste: { current: ((text: string) => void) | undefined } = { current: undefined };
 
 /** Rows a page key moves in the completion (pi-tui's list shows five). */
@@ -46,11 +50,16 @@ type Completion = { suggestions: Suggestions; selected: number; force: boolean; 
 export function ChatField(props: {
   /** The tab whose field this is (`hub/sessionId`): its history and its model. */
   tab: string;
-  text: string;
-  /** The tab `text` is of: another while the shown tab's text comes (then the tab's own model shows). */
-  textTab: string;
-  onText: (text: string) => void;
-  /** The message to send, its paste markers taken back. */
+  /** The tab's draft as its field shows it, and its version (drafts.ts). */
+  field: DraftField;
+  /** The draft is open in a prompt editor: the field takes no typing. */
+  locked: boolean;
+  /** What is typed in the tab's field (the tab named: a paste kept late may come after a switch). */
+  onText: (text: string, tab: string) => void;
+  /** A large paste kept as a file of the session: its path. */
+  onPasteFile: (text: string) => Promise<string>;
+  onPasteFailed: (error: unknown) => void;
+  /** The message to send. */
   onSubmit: (text: string) => void;
   mode: keyof typeof MODE_COLOR_HEX;
   source: CompletionSource;
@@ -87,18 +96,18 @@ export function ChatField(props: {
   // as tall as its text, from one line up to 30% of the window (then it scrolls), as the TUI's
   const [contentHeight, setContentHeight] = useState(0);
 
-  // text from elsewhere (the tab's draft, a prefill, a dropped file's mention) comes into the model;
-  // the window's draft is the whole message (pastes' markers taken back): this field's own comes back as it is
+  // the draft's own text (another device's, the prompt editor's, a prefill, a file's mention) comes
+  // into the model when its version is one this tab's field has not taken: an undoable step
+  const applied = useRef(new Map<string, number>());
   useEffect(() => {
-    if (props.textTab !== props.tab) {
-      setValue({ ...model.value }); // the tab's text is coming: its own model meanwhile
-    } else if (props.text !== model.expanded()) {
-      setValue({ ...model.set(props.text) });
-      caret.current = props.text.length;
+    if (applied.current.get(props.tab) !== props.field.version) {
+      applied.current.set(props.tab, props.field.version);
+      setValue({ ...model.set(props.field.text) });
+      caret.current = props.field.text.length;
     } else {
-      setValue({ ...model.value });
+      setValue({ ...model.value }); // what is typed here: the model has it
     }
-  }, [props.text, props.textTab, model]);
+  }, [props.field.version, props.tab, model]);
 
   useLayoutEffect(() => {
     if (caret.current !== undefined) {
@@ -117,14 +126,9 @@ export function ChatField(props: {
     (next: FieldValue): void => {
       setValue({ ...next });
       caret.current = next.cursor;
-      const whole = model.expanded();
-      if (whole !== props.text) {
-        props.onText(whole);
-      } else {
-        // the same text: the cursor moved
-      }
+      props.onText(next.text, props.tab);
     },
-    [model, props.text, props.onText],
+    [model, props.tab, props.onText],
   );
 
   const close = (): void => {
@@ -169,13 +173,13 @@ export function ChatField(props: {
     const text = model.submit();
     setValue({ ...model.value });
     caret.current = 0;
-    props.onText("");
+    props.onText("", props.tab);
     if (text !== "") {
       props.onSubmit(text);
     } else {
       // nothing to send
     }
-  }, [model, props.onSubmit, props.onText]);
+  }, [model, props.tab, props.onSubmit, props.onText]);
 
   useEffect(() => {
     chatFieldSubmit.current = submit;
@@ -206,6 +210,14 @@ export function ChatField(props: {
 
   const onKey = (key: FieldKey): boolean => {
     const word = key.ctrl || key.alt;
+    if (props.locked) {
+      return false; // the prompt editor has the message: the window's keys only
+    } else {
+      return edit(key, word);
+    }
+  };
+
+  const edit = (key: FieldKey, word: boolean): boolean => {
     // offers asked for the field as it was: typed on since, they wait for the field's own
     const fresh = completion !== undefined && completion.at.text === model.value.text && completion.at.cursor === model.value.cursor;
     const selected = fresh ? completion?.suggestions.items[completion.selected] : undefined;
@@ -243,14 +255,9 @@ export function ChatField(props: {
       } else {
         return false; // the native field moves the cursor
       }
-    } else if ((key.key === "ArrowLeft" || key.key === "ArrowRight") && !key.shift) {
-      const next = word ? (key.key === "ArrowLeft" ? model.wordLeft() : model.wordRight()) : model.step(key.key === "ArrowLeft" ? -1 : 1);
-      if (next !== undefined) {
-        show(next);
-        return true;
-      } else {
-        return false; // a character: the native field
-      }
+    } else if ((key.key === "ArrowLeft" || key.key === "ArrowRight") && !key.shift && word) {
+      show(key.key === "ArrowLeft" ? model.wordLeft() : model.wordRight());
+      return true;
     } else if ((key.key === "Backspace" || key.key === "Delete") && selecting(field.current)) {
       return false; // a selection: the native field deletes it (the change comes as typing)
     } else if (key.key === "Backspace" || key.key === "Delete") {
@@ -269,8 +276,23 @@ export function ChatField(props: {
 
   const onPaste = (text: string): boolean => {
     close();
-    show(model.paste(text));
-    return true;
+    if (props.locked) {
+      return true; // the prompt editor has the message
+    } else if (pastesAsFile(text)) {
+      // kept as a file of the session: its path where the cursor is when it is kept
+      const tab = props.tab;
+      void props.onPasteFile(text).then((path) => {
+        const at = model.value;
+        const next = model.insert(spaced(path, at.text[at.cursor - 1] ?? "", at.text[at.cursor] ?? ""));
+        setValue({ ...next });
+        caret.current = next.cursor;
+        props.onText(next.text, tab);
+      }, props.onPasteFailed);
+      return true;
+    } else {
+      show(model.paste(text));
+      return true;
+    }
   };
 
   useFieldEvents(field, onKey, onPaste);
@@ -295,7 +317,7 @@ export function ChatField(props: {
     const cursor = caretOf(field.current) ?? Math.max(0, Math.min(text.length, before.cursor + grew));
     const next = model.typed({ text, cursor });
     setValue({ ...next });
-    props.onText(model.expanded());
+    props.onText(next.text, props.tab);
     follow(next);
   };
 
@@ -343,11 +365,13 @@ export function ChatField(props: {
           />
         </View>
       ) : null}
+      {props.locked ? <T color="dim">the message is open in the prompt editor: it comes back when the editor closes</T> : null}
       <View style={{ borderTopWidth: 1, borderBottomWidth: 1, borderColor: color, flexDirection: "row", alignItems: "flex-end" }}>
         <TextInput
           ref={field}
           accessibilityLabel="Message"
           testID="message"
+          editable={!props.locked}
           autoFocus
           multiline
           numberOfLines={1}

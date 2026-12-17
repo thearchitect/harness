@@ -18,7 +18,8 @@ with `harness keys --check`.
 - **Bracketed paste**, **the mouse** (SGR), **true color**, the kitty graphics protocol for
   pictures (else a picture is a line of text), and the glyphs `◉ ★ ☆ ● ◆ ⊘ ≈ ›` in the font.
 - **A picture from the clipboard**: Ctrl+V reads the clipboard itself (a terminal's own paste
-  passes text only).
+  passes text only). A paste over 10 lines or 1000 characters, by either way, goes to the session
+  as a file, its path into the message.
 
 ## The chain, and where a key is lost
 

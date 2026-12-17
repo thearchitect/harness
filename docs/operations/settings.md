@@ -37,9 +37,12 @@ A new version starts from what it finds in the home: it converts nothing of earl
 Each hub keeps the user's open tabs of its sessions in `workspace.json`, in order, each with what of
 it was seen (which clears its ✓/✗) and its draft — the message being written there, shared by every
 device: begun on one, finished on another. A draft goes to the hub at most once a second and at once
-on leaving its tab or quitting; the field being typed in is never overwritten by another device's
-write. Changes of the tabs carry the revision they were read at, so clients changing them at once
-keep each other's.
+on leaving its tab or quitting, written over the text it was made from: another device's text there
+is never overwritten. A field with nothing of its own takes another device's text at once; of two
+devices typing at once, the one whose write reached the hub first wins, and the other's field takes
+its text with its own one `Ctrl+Z` away, and says so. While the prompt editor has a draft (Ctrl+G)
+no field takes typing; its text is the draft when it closes. Changes of the tabs carry the revision
+they were read at, so clients changing them at once keep each other's.
 
 A session belongs there once it differs from a new one: a message, a draft (text or an attached
 file), a name. Until then it is its window's alone and closing it leaves nothing; wiped back to a

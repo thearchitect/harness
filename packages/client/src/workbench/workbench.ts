@@ -13,7 +13,7 @@ import type { TreeRow } from "#protocol/tree.ts";
 import { modeOfText } from "#protocol/modes.ts";
 import { uiTheme } from "#protocol/ui-theme.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
-import type { AgentInfo, AgentSummary, WorkspaceTab } from "#protocol/hub.ts";
+import type { AgentInfo, AgentSummary, WorkspaceData, WorkspaceTab } from "#protocol/hub.ts";
 import { problemText } from "#protocol/documents/document.ts";
 import { RequestError } from "../connection.ts";
 import type { HarnessState, RunMode, Variant } from "#protocol/state.ts";
@@ -28,6 +28,7 @@ import type { TerminalModel } from "../model/terminal-model.ts";
 import { Prefetch, PREFETCH_RECHECK_MS, prefetchMode, type PrefetchTarget } from "../model/prefetch.ts";
 import { watchStalls } from "#protocol/stall-watch.ts";
 import { NewSession } from "./new-session.ts";
+import { Drafts, type DraftField, type DraftWrite } from "./drafts.ts";
 import { taskHeading, type TaskHeading } from "./task-view.ts";
 import { isBackground, taskEnded, taskLabel, type CommandTask, type SubagentTask, type Task } from "#protocol/tasks.ts";
 import { terminalText } from "#protocol/terminal-text.ts";
@@ -502,9 +503,6 @@ function workspaceTab(record: TabRecord): WorkspaceTab {
 
 /** What an action without a session says. */
 
-/** How long a draft being typed waits before it goes to its hub (and on leaving its tab at once). */
-const DRAFT_SAVE_MS = 1000;
-
 /** What names a tab: its session on its hub. */
 export type TabKey = { hub: string; sessionId: string };
 
@@ -640,11 +638,29 @@ export class Workbench {
   private taskTimer: unknown;
   /** The task whose output is read: its key and the agent it is read from. */
   private taskShown: string | undefined;
+  /** The message being written in each tab, against its hub's (drafts.ts). */
+  private readonly draftSync: Drafts;
+  /** The workspaces the drafts were last held against: another one from a hub, and they follow it. */
+  private readonly draftsFollowed = new Map<string, WorkspaceData>();
 
   constructor(client: ClientModel, options: WorkbenchOptions = {}) {
     this.client = client;
     this.cwd = options.cwd;
     this.clock = options.clock ?? systemClock;
+    this.draftSync = new Drafts({
+      hubText: (key) => {
+        const shared = this.client.workspaces.get(key.hub)?.tabs.find((candidate) => candidate.sessionId === key.sessionId);
+        return shared !== undefined ? (shared.draft?.text ?? "") : undefined;
+      },
+      editing: (key) => this.client.workspaces.get(key.hub)?.editing.includes(key.sessionId) === true,
+      write: (key, text, base) => this.writeDraft(key, text, base),
+      displaced: (key, why) => {
+        const title = this.tabs().find((candidate) => sameTab(candidate, key))?.title ?? key.sessionId.slice(0, 8);
+        this.notify("warning", why === "conflict" ? `the draft of ${title} changed in another window first: yours is one undo away` : `the draft of ${title} is open in the prompt editor: yours is one undo away`);
+      },
+      changed: () => this.client.changed(),
+      clock: this.clock,
+    });
     this.update = options.update;
     this.themes = options.themes ?? (() => []);
     this.uiSettings = options.uiSettings ?? (() => []);
@@ -691,8 +707,12 @@ export class Workbench {
     } else {
       this.prefetch = undefined;
     }
-    // a window's own session joins the workspace once its transcript has a message
-    client.onChange(() => this.joinTalked());
+    // a window's own session joins the workspace once its transcript has a message; the drafts
+    // follow their hubs' workspaces
+    client.onChange(() => {
+      this.joinTalked();
+      this.followDrafts();
+    });
     client.onEditorClosed = (hub, session, text) => this.editorClosed(hub, session, text);
     client.onDocumentProblem((hub, problem) => this.notify(problem.problem === "newer" ? "warning" : "error", `${hub !== undefined ? `hub ${hub}: ` : ""}${problemText(problem)}`));
   }
@@ -1013,13 +1033,13 @@ export class Workbench {
         } else {
           // a shared tab: replaced in the workspace below
         }
-        this.draftsPending.delete(`${tab.hub}/${tab.sessionId}`);
+        this.draftSync.forget(tab);
         await this.updateTabs(tab.hub, (records) => {
           const at = records.findIndex((candidate) => sameTab(candidate, tab));
           return at === -1 ? [...records, record] : records.map((candidate, index) => (index === at ? record : candidate));
         });
         if (draft !== "") {
-          const workspace = await this.client.connection(tab.hub).request("workspace_draft_set", { tab: { sessionId: record.sessionId, sessionFile: fork.sessionFile, cwd: fork.cwd }, text: draft, keep: true });
+          const workspace = await this.client.connection(tab.hub).request("workspace_draft_set", { tab: { sessionId: record.sessionId, sessionFile: fork.sessionFile, cwd: fork.cwd }, text: draft, base: "", keep: true });
           this.client.applyWorkspace(tab.hub, workspace);
         } else {
           // nothing typed to carry over
@@ -2999,9 +3019,8 @@ export class Workbench {
           // a subagent's steering: through the session that runs it
           await api.call(tab.agent.id, { type: "harness_task_send", taskId: task.id, text });
         } else {
-          // the draft is sent: the tab keeps an empty one (a window's own session joins the workspace with its first message)
+          // the field emptied as it sent (its UI's own step): what is typed since is the next message's
           await api.call(tab.agent.id, { type: "harness_prompt", text, mode });
-          this.setDraft(tab, "");
         }
       } catch (error) {
         this.notify("error", error instanceof Error ? error.message : String(error));
@@ -3141,21 +3160,25 @@ export class Workbench {
 
   /** Sessions whose draft this window writes in the prompt editor now (`hub/sessionId`). */
   private readonly editing = new Set<string>();
-  /** Drafts given back for the UI's field (by the prompt editor, from the queue), taken once. */
-  private readonly editedDrafts = new Map<string, string>();
 
-  /** A session's prompt editor closed with the draft's text: this window's editor ends, the text is the draft. */
+  /** A session's prompt editor closed with the draft's text: this window's editor ends; a window's own session's text is its draft (a shared one's comes from its hub). */
   private editorClosed(hub: string, session: string, text: string): void {
-    const key = `${hub}/${session}`;
-    const tab = this.tabs().find((candidate) => candidate.hub === hub && candidate.sessionId === session);
-    if (this.editing.delete(key) && tab !== undefined) {
-      this.editedDrafts.set(key, text);
-      this.setDraft(tab, text);
-      void this.flushDrafts();
-    } else {
-      // another window's editor: the workspace brings its draft
-    }
+    this.editing.delete(`${hub}/${session}`);
+    this.draftSync.editorClosed({ hub, sessionId: session }, text);
     this.client.changed();
+  }
+
+  /** The hubs' workspaces changed: the drafts follow them (drafts.ts). */
+  private followDrafts(): void {
+    const changed = [...this.client.workspaces].filter(([hub, workspace]) => this.draftsFollowed.get(hub) !== workspace);
+    if (changed.length > 0) {
+      for (const [hub, workspace] of changed) {
+        this.draftsFollowed.set(hub, workspace);
+      }
+      this.draftSync.hubChanged();
+    } else {
+      // the same workspaces
+    }
   }
 
   /**
@@ -3172,62 +3195,52 @@ export class Workbench {
       if (queued.length === 0) {
         return 0;
       } else {
-        const text = [queued.join("\n\n"), this.draftText(tab)].filter((part) => part.trim() !== "").join("\n\n");
-        this.editedDrafts.set(`${tab.hub}/${tab.sessionId}`, text);
-        this.setDraft(tab, text);
-        this.client.changed();
+        this.draftSync.replace(tab, [queued.join("\n\n"), this.draftText(tab)].filter((part) => part.trim() !== "").join("\n\n"));
         return queued.length;
       }
     }
   }
 
-  /** The draft given back for this tab's field (by the prompt editor, from the queue), once. */
-  takeEditedDraft(tab: TabKey): string | undefined {
-    const key = `${tab.hub}/${tab.sessionId}`;
-    const text = this.editedDrafts.get(key);
-    this.editedDrafts.delete(key);
-    return text;
-  }
-
-  /** Drafts typed here and not on their hub yet, by `hub/sessionId`. */
-  private readonly draftsPending = new Map<string, { tab: Tab; text: string }>();
-  private draftTimer: unknown;
-
-  /** A tab's draft: what is typed here and not sent yet, else its hub's. */
+  /** A tab's message as its field has it. */
   draftText(tab: TabKey): string {
-    const key = `${tab.hub}/${tab.sessionId}`;
-    return this.draftsPending.get(key)?.text ?? this.client.workspaces.get(tab.hub)?.tabs.find((candidate) => candidate.sessionId === tab.sessionId)?.draft?.text ?? "";
+    return this.draftSync.text(tab);
   }
 
-  /** The draft as typed: to its hub at most once per DRAFT_SAVE_MS, and at once on leaving the tab. */
-  setDraft(tab: Tab, text: string): void {
-    if (text === this.draftText(tab)) {
-      return; // as it is
-    } else {
-      this.draftsPending.set(`${tab.hub}/${tab.sessionId}`, { tab, text });
-      if (this.draftTimer === undefined) {
-        this.draftTimer = this.clock.setTimeout(() => {
-          this.draftTimer = undefined;
-          void this.flushDrafts();
-        }, DRAFT_SAVE_MS);
-      } else {
-        // a write is coming
-      }
-    }
+  /** What a tab's field shows and its version: a UI puts the text into its field when the version is another than it put in last. */
+  draftField(tab: TabKey): DraftField {
+    return this.draftSync.field(tab);
+  }
+
+  /** Whether a tab's draft is open in a prompt editor (here or in another window): its field takes no typing then. */
+  draftLocked(tab: TabKey): boolean {
+    return this.draftSync.locked(tab);
+  }
+
+  /** The operator typed in a tab's field: its text now (to its hub within a second, and on leaving the tab). */
+  setDraft(tab: TabKey, text: string): void {
+    this.draftSync.typed(tab, text);
+  }
+
+  /** A tab's field text replaced by the window (a prefill, a file's mention, a voice message): one undoable step in the field. */
+  replaceDraft(tab: TabKey, text: string): void {
+    this.draftSync.replace(tab, text);
   }
 
   /** The drafts typed here go to their hubs now (leaving a tab, quitting). */
   async flushDrafts(): Promise<void> {
-    if (this.draftTimer !== undefined) {
-      this.clock.clearTimeout(this.draftTimer);
-      this.draftTimer = undefined;
-    } else {
-      // no write pending
-    }
-    const pending = [...this.draftsPending.values()];
-    this.draftsPending.clear();
-    // each tab as it is now (its agent may have started since the draft was typed: its file known)
-    await Promise.all(pending.map(({ tab, text }) => this.writeDraft(this.tabs().find((current) => sameTab(current, tab)) ?? tab, text)));
+    await this.draftSync.flush();
+  }
+
+  /**
+   * A large paste goes to the session as a file among its attachments (on its hub, so the agent reads
+   * it wherever it runs): the path to put into the message. Never folded into the field.
+   */
+  async pasteFile(tab: TabKey, text: string): Promise<string> {
+    // its UTF-8 bytes as base64, in every client (Node, a browser, the app)
+    const base64 = btoa(Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join(""));
+    const { path } = await this.client.connection(tab.hub).request("attachments_put", { session: tab.sessionId, name: "pasted.txt", base64 });
+    this.client.log.info("paste_kept", { hub: tab.hub, session: tab.sessionId, path, chars: text.length });
+    return path;
   }
 
   /**
@@ -3241,28 +3254,46 @@ export class Workbench {
     return named || talked(model);
   }
 
-  /** A draft to its hub: the session joins the workspace when it differs from a new one, and leaves it when wiped back to one. */
-  private async writeDraft(tab: Tab, text: string): Promise<void> {
-    const file = tab.agent?.sessionFile ?? tab.sessionFile;
-    if (!this.client.connections.has(tab.hub)) {
+  /**
+   * A draft to its hub, written over `base` (drafts.ts): the session joins the workspace when it
+   * differs from a new one, and leaves it when wiped back to one. Refused (another text there, or its
+   * prompt editor open): the hub's workspace is read again, its text current for the drafts.
+   */
+  private async writeDraft(key: TabKey, text: string, base: string): Promise<DraftWrite> {
+    // the tab as it is now (its agent may have started since the draft was typed: its file known)
+    const tab = this.tabs().find((candidate) => sameTab(candidate, key));
+    const file = tab?.agent?.sessionFile ?? tab?.sessionFile;
+    if (tab === undefined) {
+      return "later"; // closed meanwhile: nothing to write
+    } else if (!this.client.connections.has(tab.hub)) {
       this.notify("warning", `the draft of ${tab.title} was not kept: ${hubUnavailable(tab.hub, this.client.hubs.get(tab.hub))}`);
+      return "failed";
     } else if (file === undefined) {
-      // a new session whose agent is starting: its file comes with it, the draft goes then (startAgent)
-      this.draftsPending.set(`${tab.hub}/${tab.sessionId}`, { tab, text });
+      return "later"; // a new session whose agent is starting: its file comes with it, the draft goes then (startAgent)
     } else {
+      const api = this.client.connection(tab.hub);
       try {
-        const workspace = await this.client.connection(tab.hub).request("workspace_draft_set", { tab: { sessionId: tab.sessionId, sessionFile: file, cwd: tab.cwd }, text, keep: this.differs(tab) });
-        this.client.applyWorkspace(tab.hub, workspace);
+        const workspace = await api.request("workspace_draft_set", { tab: { sessionId: tab.sessionId, sessionFile: file, cwd: tab.cwd }, text, base, keep: this.differs(tab) });
         const shared = workspace.tabs.some((candidate) => candidate.sessionId === tab.sessionId);
-        this.client.log.info("draft_saved", { hub: tab.hub, session: tab.sessionId, text, shared });
+        this.client.log.info("draft_saved", { hub: tab.hub, session: tab.sessionId, chars: text.length, shared });
         const record: TabRecord = { hub: tab.hub, sessionId: tab.sessionId, sessionFile: file, cwd: tab.cwd };
-        // joined: every client has it; left: this window's own again
+        // joined: every client has it; left: this window's own again — before the workspace is
+        // applied, so the tab is never missing from the window between the two
         this.drafts = shared ? this.drafts.filter((draft) => !sameTab(draft, record)) : this.drafts.some((draft) => sameTab(draft, record)) ? this.drafts : [...this.drafts, record];
+        this.client.applyWorkspace(tab.hub, workspace);
+        this.client.changed();
+        return "written";
       } catch (error) {
-        this.notify("warning", `the draft of ${tab.title} was not kept: ${error instanceof Error ? error.message : String(error)}`);
+        if (error instanceof RequestError && (error.code === "conflict" || error.code === "draft_locked")) {
+          this.client.log.info("draft_refused", { hub: tab.hub, session: tab.sessionId, code: error.code });
+          this.client.applyWorkspace(tab.hub, await api.request("workspace_get", {}));
+          return error.code === "conflict" ? "conflict" : "locked";
+        } else {
+          this.notify("warning", `the draft of ${tab.title} was not kept: ${error instanceof Error ? error.message : String(error)}`);
+          return "failed";
+        }
       }
     }
-    this.client.changed();
   }
 
   /** A window's own session whose transcript got a message joins the workspace (its draft with it). */
@@ -3271,7 +3302,7 @@ export class Workbench {
       const key = `${tab.hub}/${tab.sessionId}`;
       if (!this.joining.has(key) && this.differs(tab)) {
         this.joining.add(key);
-        void this.writeDraft(tab, this.draftText(tab)).finally(() => this.joining.delete(key));
+        void this.draftSync.flush(tab, true).finally(() => this.joining.delete(key));
       } else {
         // joining already, or still a new session
       }
@@ -3401,11 +3432,7 @@ export class Workbench {
       this.starting.delete(key);
       this.client.changed();
       // a draft typed while the agent started goes now that its session's file is known
-      if (this.draftsPending.has(key)) {
-        void this.flushDrafts();
-      } else {
-        // nothing typed meanwhile
-      }
+      void this.draftSync.flush();
       for (const listener of this.settledListeners) {
         listener();
       }
@@ -3457,9 +3484,9 @@ export class Workbench {
       // from now on is the next session's, never the closed one's
       if (closed.draft) {
         this.drafts = this.drafts.filter((draft) => !sameTab(draft, closed));
-        this.draftsPending.delete(`${closed.hub}/${closed.sessionId}`);
+        this.draftSync.forget(closed);
       } else {
-        this.draftsPending.delete(`${closed.hub}/${closed.sessionId}`);
+        this.draftSync.forget(closed);
         await this.updateTabs(closed.hub, (records) => records.filter((record) => !sameTab(record, closed)));
       }
       const left = this.tabs().filter((tab) => tab.hub === closed.hub);

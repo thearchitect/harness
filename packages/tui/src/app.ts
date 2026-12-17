@@ -68,7 +68,8 @@ import { setLineFieldScrollOff } from "#extension/presentation/tui/line-field.ts
 import { interactionTitle } from "#client/workbench/dialogs.ts";
 import { AskUserView } from "./ask-user.ts";
 import { TranscriptView, type TranscriptOptions } from "./transcript.ts";
-import { clipboardInsert, spaced, type Clipboard, type PasteTarget } from "./clipboard.ts";
+import { clipboardInsert, type Clipboard, type PasteTarget } from "./clipboard.ts";
+import { spaced } from "#client/input/paste.ts";
 import { copyToClipboard, getTheme, mermaidTransformer, openBrowser, piKeybindings, systemClipboard, themeController, type ThemeController } from "./pi-internals.ts";
 
 // the strips: narrow, the transcript has the width
@@ -260,6 +261,8 @@ export class App {
   /** The active tab's editor: each tab has its own (its cursor, undo, history, pasted blocks). */
   private editor: Editor;
   private readonly editors = new Map<string, Editor>();
+  /** The version of each tab's draft its editor took last (drafts.ts): another one puts the model's text in. */
+  private readonly fieldVersions = new Map<string, number>();
   /** The tab shown now (`node/sessionId`), whose editor and scroll are in use. */
   private shownTab: TabKey | undefined;
   /** The scroll of a tab that came back, applied once its transcript is drawn. */
@@ -452,11 +455,21 @@ export class App {
     return this.editorMode();
   }
 
-  private newEditor(): Editor {
+  /** A tab's field (none: the window's before any session). */
+  private newEditor(tab?: { hub: string; sessionId: string }): Editor {
     return new ChatEditor(
       this.tui,
       { borderColor: (text) => modeColor(this.editorMode(), getTheme().getColorMode(), text), selectList: selectListTheme(getTheme()) },
-      { border: (text) => getTheme().fg("border", text), dim: (text) => getTheme().fg("dim", text), scrollOff: () => this.workbench.scrollOff().vertical, submit: () => void this.act("editor.submit") },
+      {
+        border: (text) => getTheme().fg("border", text),
+        dim: (text) => getTheme().fg("dim", text),
+        scrollOff: () => this.workbench.scrollOff().vertical,
+        submit: () => void this.act("editor.submit"),
+        locked: () => tab !== undefined && this.workbench.draftLocked(tab),
+        typedLocked: () => this.workbench.notify("info", "the message is open in the prompt editor: it comes back when the editor closes"),
+        pasteFile: (text) => (tab !== undefined ? this.workbench.pasteFile(tab, text) : Promise.reject(new Error("open a session to paste into"))),
+        pasteFailed: (error) => this.workbench.notify("error", `the paste was not kept: ${error instanceof Error ? error.message : String(error)}`),
+      },
     );
   }
 
@@ -470,17 +483,17 @@ export class App {
     const key = tab !== undefined ? `${tab.hub}/${tab.sessionId}` : "";
     let editor = this.editors.get(key);
     if (editor === undefined) {
-      editor = this.newEditor();
-      editor.setText(tab !== undefined ? this.workbench.draftText(tab) : "");
+      editor = this.newEditor(tab);
+      const field = tab !== undefined ? this.workbench.draftField(tab) : { text: "", version: 0 };
+      editor.setText(field.text);
+      this.fieldVersions.set(key, field.version);
       const made = editor;
       made.onChange = () => {
-        // the tab as it is now (it may have joined the workspace meanwhile); the draft is the whole
-        // message, a paste's marker taken back (the marker is this field's own way of showing it)
-        const current = this.workbench.tabs().find((candidate) => tab !== undefined && candidate.hub === tab.hub && candidate.sessionId === tab.sessionId);
-        if (current !== undefined) {
-          this.workbench.setDraft(current, made.getExpandedText());
+        // the field is the whole message: what is typed is the tab's draft
+        if (tab !== undefined) {
+          this.workbench.setDraft(tab, made.getText());
         } else {
-          // the tab is closed
+          // no session: nothing to keep
         }
       };
       this.editors.set(key, editor);
@@ -544,21 +557,20 @@ export class App {
   }
 
   /**
-   * The drafts of the tabs not shown follow their hub (written on another device meanwhile); the
-   * shown one is being typed in here and stays as it is.
+   * Each tab's field takes the text its draft's model put in (drafts.ts: another device's text when
+   * the field held nothing of its own, the winner's after a conflict, the prompt editor's, the
+   * queue's) — an undoable step; what is typed here the model has already.
    */
   private followDrafts(): void {
-    const shown = this.shownTab !== undefined ? `${this.shownTab.hub}/${this.shownTab.sessionId}` : "";
     for (const tab of this.workbench.tabs()) {
       const key = `${tab.hub}/${tab.sessionId}`;
       const editor = this.editors.get(key);
-      const edited = this.workbench.takeEditedDraft(tab);
-      const text = edited ?? this.workbench.draftText(tab);
-      if ((key !== shown || edited !== undefined) && editor !== undefined && editor.getExpandedText() !== text) {
-        // another device's draft, or the prompt editor's text for this one
-        editor.setText(text);
+      const field = this.workbench.draftField(tab);
+      if (editor !== undefined && field.version !== this.fieldVersions.get(key)) {
+        this.fieldVersions.set(key, field.version);
+        editor.setText(field.text);
       } else {
-        // shown and typed in here, not made yet, or as it is
+        // not made yet, or the field has the model's text
       }
     }
   }
@@ -1299,7 +1311,7 @@ export class App {
       this.onQuit();
     } else if (action === "editor.submit") {
       // the app submits: pi-tui's editor would take Alt+Enter for a new line
-      const text = this.editor.getExpandedText();
+      const text = this.editor.getText();
       this.editor.setText("");
       await this.submit(text);
     } else if (action === "editor.newline") {

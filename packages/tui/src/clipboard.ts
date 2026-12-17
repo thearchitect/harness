@@ -1,12 +1,14 @@
 // Ctrl+V as in pi (handleClipboardPaste of its interactive mode): copied files paste their paths, an
-// image pastes the path of a file holding it, anything else pastes as text. pi writes the image to
-// its own temp directory; here an image goes to the session's attachments on its hub
-// (attachments_put), so the draft naming it lasts across restarts and devices; copied files go there
-// too when the session runs on another machine, so the path is one its agent can read.
+// image pastes the path of a file holding it, anything else pastes as text — a large text as the path
+// of a file holding it (client/input/paste.ts). pi writes the image to its own temp directory; here an
+// image or a large text goes to the session's attachments on its hub (attachments_put), so the draft
+// naming it lasts across restarts and devices; copied files go there too when the session runs on
+// another machine, so the path is one its agent can read.
 
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
+import { pastedText, pastesAsFile } from "#client/input/paste.ts";
 
 export type Clipboard = {
   filePaths(): Promise<string[] | null>;
@@ -43,14 +45,13 @@ export async function clipboardInsert(clipboard: Clipboard, target: PasteTarget,
       return { text: await target.upload(name, Buffer.from(image.bytes).toString("base64")), paths: false };
     } else {
       const text = await clipboard.text();
-      return text !== null && text !== "" ? { text, paths: false } : undefined;
+      if (text === null || text === "") {
+        return undefined;
+      } else if (pastesAsFile(text)) {
+        return { text: await target.upload("pasted.txt", Buffer.from(pastedText(text), "utf8").toString("base64")), paths: true };
+      } else {
+        return { text, paths: false };
+      }
     }
   }
-}
-
-/** pi's spacing of pasted paths: a space where the text before or after the cursor touches them. */
-export function spaced(paths: string, before: string, after: string): string {
-  const leading = before !== "" && !/\s/.test(before) ? " " : "";
-  const trailing = after !== "" && !/\s/.test(after) ? " " : "";
-  return `${leading}${paths}${trailing}`;
 }

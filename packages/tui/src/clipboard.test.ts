@@ -1,13 +1,14 @@
 // Ctrl+V on a fake clipboard: copied files paste their paths (uploaded first for a session on
 // another machine), an image the path of its attachment on the hub (never a temp file), text as
-// text; pi's spacing around paths.
+// text, a large text the path of its attachment; pi's spacing around paths.
 
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { clipboardInsert, spaced, type Clipboard, type PasteTarget } from "./clipboard.ts";
+import { spaced } from "#client/input/paste.ts";
+import { clipboardInsert, type Clipboard, type PasteTarget } from "./clipboard.ts";
 
 function clipboard(content: { files?: string[]; image?: Uint8Array; text?: string }): Clipboard {
   return {
@@ -63,4 +64,15 @@ test("text pastes as text; an empty clipboard pastes nothing; paths get pi's spa
   assert.equal(await clipboardInsert(clipboard({}), here, false), undefined);
   assert.equal(spaced("/p", "x", "y"), " /p ");
   assert.equal(spaced("/p", " ", ""), "/p");
+});
+
+test("a large text pastes as the path of its attachment, its line ends as \\n; ten lines stay text", async () => {
+  const { target: here, uploads } = target(true);
+  const large = Array.from({ length: 11 }, (_, index) => `line ${index}`).join("\r\n");
+  const pasted = await clipboardInsert(clipboard({ text: large }), here, false);
+  assert.equal(pasted?.paths, true);
+  assert.match(pasted?.text ?? "", /^\/hub\/attachments\/s\/pasted\.txt$/);
+  assert.equal(uploads[0]?.data, large.replace(/\r\n/g, "\n"));
+  const ten = Array.from({ length: 10 }, (_, index) => `line ${index}`).join("\n");
+  assert.deepEqual(await clipboardInsert(clipboard({ text: ten }), here, false), { text: ten, paths: false });
 });

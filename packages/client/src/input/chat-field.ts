@@ -1,21 +1,15 @@
 // The app's chat field as the TUI's editor behaves (pi-tui's Editor in tui/chat-editor.ts), on the
 // text and cursor of a native field: words by pi-tui's navigation (words.ts), undo by its snapshots
 // (typed words coalesce, a space starts a new one; deletions, new lines, pastes and history each
-// one), the history of the tab's sent messages on ↑/↓ by its rules, a large paste folded into
-// `[paste #N +M lines]` / `[paste #N C chars]` taken back whole when sent, deleted whole, renumbered.
+// one), the history of the tab's sent messages on ↑/↓ by its rules. The field's text is the whole
+// message: a large paste goes to the session as a file, its path inserted here (paste.ts).
 // The native field keeps typing (IME, the system keyboard); the component hands every change here.
 
+import { pastedText } from "./paste.ts";
 import { findWordBackward, findWordForward } from "./words.ts";
 
 /** The field's text and where its cursor is (an offset in the text). */
 export type FieldValue = { text: string; cursor: number };
-
-type Snapshot = { value: FieldValue; pastes: [number, string][]; counter: number };
-
-const MARKER = /\[paste #(\d+)( (?:\+\d+ lines|\d+ chars))?\]/;
-const MARKER_ALL = new RegExp(MARKER.source, "g");
-const MARKER_BEFORE = new RegExp(`${MARKER.source}$`);
-const MARKER_AFTER = new RegExp(`^${MARKER.source}`);
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
@@ -36,10 +30,8 @@ export class ChatFieldModel {
   private readonly history: string[];
   private historyIndex = -1;
   private historyDraft: FieldValue | undefined;
-  private readonly undoStack: Snapshot[] = [];
+  private readonly undoStack: FieldValue[] = [];
   private lastAction: "type-word" | undefined;
-  private pastes = new Map<number, string>();
-  private counter = 0;
 
   constructor(history: string[]) {
     this.history = history;
@@ -50,7 +42,7 @@ export class ChatFieldModel {
   }
 
   private snapshot(): void {
-    this.undoStack.push({ value: { ...this.value }, pastes: [...this.pastes], counter: this.counter });
+    this.undoStack.push({ ...this.value });
   }
 
   private exitHistory(): void {
@@ -58,7 +50,7 @@ export class ChatFieldModel {
     this.historyDraft = undefined;
   }
 
-  /** Text put in from elsewhere (a draft from the hub, a prefill): undoable when it differs; pastes forgotten. */
+  /** Text put in from elsewhere (a draft from the hub, a prefill): undoable when it differs. */
   set(text: string): FieldValue {
     this.lastAction = undefined;
     this.exitHistory();
@@ -67,8 +59,6 @@ export class ChatFieldModel {
     } else {
       // the same text
     }
-    this.pastes.clear();
-    this.counter = 0;
     this.value = { text, cursor: text.length };
     return this.value;
   }
@@ -101,12 +91,10 @@ export class ChatFieldModel {
     return this.edit(this.value.cursor, this.value.cursor, "\n");
   }
 
-  /** Text pasted: cleaned, folded into a marker when large (over 10 lines or 1000 characters). */
+  /** Text pasted (a small one: a large one is a file, paste.ts), cleaned as pi-tui's editor cleans it. */
   paste(pasted: string): FieldValue {
     this.exitHistory();
-    let text = pasted
-      .replace(/\r\n/g, "\n")
-      .replace(/\r/g, "\n")
+    let text = pastedText(pasted)
       .replace(/\t/g, "    ")
       .split("")
       .filter((char) => char === "\n" || char.charCodeAt(0) >= 32)
@@ -117,38 +105,30 @@ export class ChatFieldModel {
     } else {
       // nothing to separate
     }
-    const lines = text.split("\n");
-    if (lines.length > 10 || text.length > 1000) {
-      this.counter += 1;
-      this.pastes.set(this.counter, text);
-      return this.edit(this.value.cursor, this.value.cursor, lines.length > 10 ? `[paste #${this.counter} +${lines.length} lines]` : `[paste #${this.counter} ${text.length} chars]`);
-    } else {
-      return this.edit(this.value.cursor, this.value.cursor, text);
-    }
+    return this.edit(this.value.cursor, this.value.cursor, text);
   }
 
-  /** Backspace: a grapheme, a paste marker whole, or the line break before the line. */
+  /** Text put in at the cursor as it is (a kept paste's path): one step. */
+  insert(text: string): FieldValue {
+    return this.edit(this.value.cursor, this.value.cursor, text);
+  }
+
+  /** Backspace: a grapheme, or the line break before the line. */
   backspace(): FieldValue {
     const { text, cursor } = this.value;
-    const marker = MARKER_BEFORE.exec(text.slice(0, cursor));
     if (cursor === 0) {
       return this.value;
-    } else if (marker !== null && this.pastes.has(Number(marker[1]))) {
-      return this.removeMarker(cursor - marker[0].length, cursor, Number(marker[1]));
     } else {
       const last = [...graphemes.segment(text.slice(0, cursor))].at(-1)?.segment ?? text.slice(cursor - 1, cursor);
       return this.edit(cursor - last.length, cursor, "");
     }
   }
 
-  /** Delete: a grapheme, a paste marker whole, or the line break after the line. */
+  /** Delete: a grapheme, or the line break after the line. */
   deleteForward(): FieldValue {
     const { text, cursor } = this.value;
-    const marker = MARKER_AFTER.exec(text.slice(cursor));
     if (cursor >= text.length) {
       return this.value;
-    } else if (marker !== null && this.pastes.has(Number(marker[1]))) {
-      return this.removeMarker(cursor, cursor + marker[0].length, Number(marker[1]));
     } else {
       const next = [...graphemes.segment(text.slice(cursor))][0]?.segment ?? text.slice(cursor, cursor + 1);
       return this.edit(cursor, cursor + next.length, "");
@@ -159,35 +139,28 @@ export class ChatFieldModel {
   deleteWordBackward(): FieldValue {
     const { text, cursor } = this.value;
     const line = lineOf(text, cursor);
-    return cursor === line.start ? this.backspace() : this.edit(line.start + findWordBackward(text.slice(line.start, line.end), cursor - line.start, MARKER), cursor, "");
+    return cursor === line.start ? this.backspace() : this.edit(line.start + findWordBackward(text.slice(line.start, line.end), cursor - line.start), cursor, "");
   }
 
   /** A word on (Ctrl/Alt+Delete); at a line's end the line break. */
   deleteWordForward(): FieldValue {
     const { text, cursor } = this.value;
     const line = lineOf(text, cursor);
-    return cursor === line.end ? this.deleteForward() : this.edit(cursor, line.start + findWordForward(text.slice(line.start, line.end), cursor - line.start, MARKER), "");
+    return cursor === line.end ? this.deleteForward() : this.edit(cursor, line.start + findWordForward(text.slice(line.start, line.end), cursor - line.start), "");
   }
 
   /** The cursor a word back (Ctrl/Alt+←); at a line's start to the line before's end. */
   wordLeft(): FieldValue {
     const { text, cursor } = this.value;
     const line = lineOf(text, cursor);
-    return this.move(cursor === line.start ? Math.max(0, cursor - 1) : line.start + findWordBackward(text.slice(line.start, line.end), cursor - line.start, MARKER));
+    return this.move(cursor === line.start ? Math.max(0, cursor - 1) : line.start + findWordBackward(text.slice(line.start, line.end), cursor - line.start));
   }
 
   /** The cursor a word on (Ctrl/Alt+→); at a line's end to the next line's start. */
   wordRight(): FieldValue {
     const { text, cursor } = this.value;
     const line = lineOf(text, cursor);
-    return this.move(cursor === line.end ? Math.min(text.length, cursor + 1) : line.start + findWordForward(text.slice(line.start, line.end), cursor - line.start, MARKER));
-  }
-
-  /** ← and →: over a paste marker whole; undefined: the native field moves by a character itself. */
-  step(direction: -1 | 1): FieldValue | undefined {
-    const { text, cursor } = this.value;
-    const marker = direction < 0 ? MARKER_BEFORE.exec(text.slice(0, cursor)) : MARKER_AFTER.exec(text.slice(cursor));
-    return marker !== null ? this.move(cursor + direction * marker[0].length) : undefined;
+    return this.move(cursor === line.end ? Math.min(text.length, cursor + 1) : line.start + findWordForward(text.slice(line.start, line.end), cursor - line.start));
   }
 
   /** Ctrl/Alt+Z: the field as it was before the last step. */
@@ -196,9 +169,7 @@ export class ChatFieldModel {
     this.exitHistory();
     this.lastAction = undefined;
     if (last !== undefined) {
-      this.value = last.value;
-      this.pastes = new Map(last.pastes);
-      this.counter = last.counter;
+      this.value = last;
     } else {
       // nothing to undo
     }
@@ -253,9 +224,9 @@ export class ChatFieldModel {
     return this.value;
   }
 
-  /** The message to send: its paste markers taken back; the field empties, the history keeps it. */
+  /** The message to send; the field empties, the history keeps it. */
   submit(): string {
-    const sent = this.expanded().trim();
+    const sent = this.value.text.trim();
     if (sent !== "" && this.history[0] !== sent) {
       this.history.unshift(sent);
       this.history.length = Math.min(this.history.length, HISTORY_LIMIT);
@@ -263,17 +234,10 @@ export class ChatFieldModel {
       // empty, or the same as the last one
     }
     this.value = { text: "", cursor: 0 };
-    this.pastes.clear();
-    this.counter = 0;
     this.undoStack.length = 0;
     this.lastAction = undefined;
     this.exitHistory();
     return sent;
-  }
-
-  /** The text with its paste markers taken back. */
-  expanded(): string {
-    return this.value.text.replace(MARKER_ALL, (marker: string, id: string) => this.pastes.get(Number(id)) ?? marker);
   }
 
   private move(cursor: number): FieldValue {
@@ -289,21 +253,6 @@ export class ChatFieldModel {
     this.snapshot();
     const { text } = this.value;
     this.value = { text: `${text.slice(0, from)}${inserted}${text.slice(to)}`, cursor: from + inserted.length };
-    return this.value;
-  }
-
-  /** A paste marker deleted whole: its text forgotten, the later markers numbered one down. */
-  private removeMarker(from: number, to: number, id: number): FieldValue {
-    const next = this.edit(from, to, "");
-    this.pastes.delete(id);
-    this.counter -= 1;
-    const renumbered = new Map<number, string>();
-    for (const [key, text] of [...this.pastes].sort(([a], [b]) => a - b)) {
-      renumbered.set(key > id ? key - 1 : key, text);
-    }
-    this.pastes = renumbered;
-    const text = next.text.replace(MARKER_ALL, (marker: string, number: string, rest: string | undefined) => (Number(number) > id ? `[paste #${Number(number) - 1}${rest ?? ""}]` : marker));
-    this.value = { text, cursor: next.cursor };
     return this.value;
   }
 }

@@ -133,8 +133,9 @@ The same in the TUI and the app:
   sides; Enter a new line, `Ctrl+Enter` sends; words by `Ctrl+←/→` and
   `Ctrl+Backspace/Delete`, `Ctrl+Z` undoes a word, a deletion or a paste; `↑` on the first
   line (empty, or the cursor at its start) brings back the tab's sent messages, `↓` goes back; a
-  paste over 10 lines or 1000 characters is a `[paste #N +M lines]` marker, deleted whole, sent
-  whole; in a completion `↑↓` choose, `Tab` puts in (alone: a path), `Enter` puts in and sends
+  paste over 10 lines or 1000 characters goes to the session as a file among its attachments, its
+  path into the field (the field's text is the whole message, the same in the prompt editor and on
+  every device; a large text in the message itself is written in the prompt editor); in a completion `↑↓` choose, `Tab` puts in (alone: a path), `Enter` puts in and sends
   a command's name, `Esc` closes. The app's field is native (input methods, the system keyboard);
   where there is no keyboard its line has the attach and send buttons, and the microphone's
   wherever there is one.
@@ -171,8 +172,8 @@ and the rest go to the shell); pasting goes to it. When the shell exits, Enter s
 Ctrl+G writes the message in an editor in the same frame as the terminal: the hub runs
 `$HARNESS_EDITOR` (set where the hub runs; a command with arguments is fine) or the bundle's
 `micro` on a file with the draft, in the session's directory. Every key is the editor's; Ctrl+G
-again does nothing; when the editor exits, the file's text is the draft — on the hub, so every
-device has it.
+again does nothing; while it is open no window's field takes typing (they say the message is in the
+editor); when the editor exits, the file's text is the draft — on the hub, so every device has it.
 
 ## What the browser adds
 
@@ -183,8 +184,8 @@ device has it.
   (`~/.harness/hub/attachments/<session>/`) and into the message as `@path`; the draft naming them
   lasts across restarts and devices. The platform's own paste (`Cmd+V` on a Mac, `Ctrl+V`
   elsewhere) is the browser's; harness's paste key (`Ctrl+V` on a Mac, `Alt+V` everywhere) reads
-  the clipboard itself — a picture as a file, text as the browser's paste (a large one folded); a
-  browser that keeps the clipboard says so.
+  the clipboard itself — a picture as a file, text as the browser's paste (a large one kept as a
+  file, its path in the message); a browser that keeps the clipboard says so.
 - Notifications (off by default, `/settings`) when a session starts waiting or finishes and the
   window is not in front.
 - The strip's width changes by dragging its edge (`ui.panes`); tabs reorder by dragging

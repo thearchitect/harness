@@ -1,4 +1,4 @@
-// The app's chat field behaves as the TUI's editor: undo steps, history on ↑/↓, paste markers, words.
+// The app's chat field behaves as the TUI's editor: undo steps, history on ↑/↓, pastes, words.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -52,19 +52,15 @@ test("history: ↑ on an empty field takes the last message, the cursor at its s
   assert.equal(field.down(), undefined, "not browsing: the native field moves");
 });
 
-test("a large paste is a marker: taken back when sent, deleted whole, the later ones renumbered", () => {
+test("a paste goes in as text, its line ends as \\n, one undo step; a kept paste's path goes in where the cursor is; the text is the message", () => {
   const field = new ChatFieldModel([]);
-  const long = Array.from({ length: 11 }, (_, index) => `line ${index}`).join("\n");
-  field.paste(long);
-  field.paste(" and ");
-  field.paste("x".repeat(1001));
-  assert.equal(field.value.text, "[paste #1 +11 lines] and [paste #2 1001 chars]");
-  assert.equal(field.expanded(), `${long} and ${"x".repeat(1001)}`);
-  field.typed({ text: field.value.text, cursor: 20 });
-  assert.equal(field.backspace().text, " and [paste #1 1001 chars]", "the marker whole, the later one renumbered");
-  assert.equal(field.expanded(), ` and ${"x".repeat(1001)}`);
-  field.typed({ text: field.value.text, cursor: 5 });
-  assert.deepEqual(field.step(1), { text: " and [paste #1 1001 chars]", cursor: 26 }, "→ over the marker");
-  assert.equal(field.submit(), `and ${"x".repeat(1001)}`);
+  field.paste("one\r\ntwo");
+  assert.equal(field.value.text, "one\ntwo");
+  field.insert(" /kept/pasted.txt");
+  assert.equal(field.value.text, "one\ntwo /kept/pasted.txt");
+  assert.equal(field.undo().text, "one\ntwo");
+  assert.equal(field.undo().text, "");
+  field.set("the whole message");
+  assert.equal(field.submit(), "the whole message");
   assert.equal(field.value.text, "");
 });

@@ -65,11 +65,11 @@ test("drafts are the hub's: shared by windows, joining and leaving the workspace
   await second.settle();
   assert.equal(second.app.editorText(), "begun here", "finished on another device");
 
-  // the second window writes on; the first shows it once it is not typing there (another tab shown)
+  // the second window writes on; the first, with nothing of its own typed since, shows it in its
+  // field (a field with its own text keeps it: drafts.test.ts)
   await second.type(", finished there");
   await second.workbench.flushDrafts();
-  await first.waitForText(() => first.workbench.draftText(fresh) === "begun here, finished there");
-  assert.equal(first.app.editorText(), "begun here", "the field being typed in is not overwritten");
+  await first.waitForText(() => first.workbench.draftText(fresh) === "begun here, finished there" && first.app.editorText() === "begun here, finished there");
 
   // wiped back to a new session: it leaves the workspace, the second window loses it, the first keeps it
   for (const _ of "begun here, finished there") {
