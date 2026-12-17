@@ -199,14 +199,17 @@ export class NewSession {
     this.deps.changed();
   }
 
-  /** Browses a folder: its directories replace the list, the filter clears. */
+  /**
+   * Browses a folder: its directories replace the list, the filter clears, `· this folder` is chosen
+   * (Enter starts there at once; going up chooses the folder left instead, up()).
+   */
   async browse(path: string): Promise<void> {
     this.mode = "browse";
     this.filter = "";
     this.selected = 0;
     const listing = await this.listing(path, false);
     this.path = listing?.path ?? path;
-    this.select(this.rows().length > 1 ? 1 : 0);
+    this.select(0);
   }
 
   async up(): Promise<void> {

@@ -3,7 +3,7 @@
 // lies over the right strip; a narrow screen hides the strips and brings them back as overlays.
 
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { readLogs } from "#hub/log-files.ts";
 import { until, untilValue } from "#testkit/wait.ts";
 import { homedir, tmpdir } from "node:os";
@@ -730,13 +730,17 @@ export const scenario = defineScenario({
         await tui.submit();
         await tui.waitForText(() => shared().some((record) => record.sessionId === draft?.sessionId));
 
-        // closed before a message, nothing of it remains
+        // closed before a message, nothing of it remains; opened by `/`, the folder itself is chosen
+        // (not its first folder): Enter starts there
+        mkdirSync(join(stand.project, "a-subfolder"), { recursive: true });
         await tui.press("\x0e");
         await tui.waitForText((screen) => screen.includes("folder ⇒"));
-        for (const key of "project") {
+        for (const key of "project/") {
           await tui.press(key);
         }
+        await tui.waitForText((screen) => screen.includes("a-subfolder") && screen.includes("· this folder"));
         await tui.press("\r");
+        await tui.waitForText(() => tui.workbench.activeTab()?.cwd === stand.project);
         await tui.waitForText(() => tui.workbench.activeTab()?.draft === true);
         const empty = tui.workbench.activeTab();
         await tui.press("\x04"); // Ctrl+D

@@ -96,7 +96,8 @@ The same in the TUI and the app:
   for it the app's `Sessions` button brings it over the screen.
 - `Ctrl+N` (or `+ new`) chooses the new session's folder in the chat zone, by typing alone: the
   folders of recent sessions (newest first) under `folder ⇒`, which browses the hub's folders.
-  Typing filters, `↑`/`↓` choose, `→` opens a folder, `←` goes up, `/` opens the best match (`har/cr/`
+  Typing filters, `↑`/`↓` choose, `→` opens a folder (its `· this folder` chosen: `Enter` starts
+  there at once), `←` goes up (back on the folder left), `/` opens the best match (`har/cr/`
   walks down), `~` or `/` first browse from the home or the root, `Enter` starts the session there,
   `Esc` cancels; a leading dot shows hidden folders. A session without a message is the window's
   alone and leaves nothing when closed; its first message makes it one of your tabs everywhere.

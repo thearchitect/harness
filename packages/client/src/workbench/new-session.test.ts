@@ -101,18 +101,29 @@ test("keys typed before the recent folders came act on them, in their order: Ent
   assert.deepEqual(created, ["/home/u/projects/crea"]);
 });
 
-test("folder ⇒ browses the home; → opens a folder, ← goes back to it; Enter on · this folder starts in the folder browsed", async () => {
+test("folder ⇒ browses the home; → opens a folder on · this folder, ← goes back to the folder left; Enter on · this folder starts there", async () => {
   const { choice: made, created } = choice();
   await made.start();
   await keys(made, "home", "right");
   assert.equal(made.path, "/home/u");
   assert.deepEqual(labels(made), ["· this folder", "harness ›", "notes", "projects ›"], "hidden folders only when the filter starts with a dot");
-  await keys(made, "down", "down", "right");
+  assert.equal(made.rows()[made.selected]?.kind, "here", "a folder opened: · this folder is chosen");
+  await keys(made, "down", "down", "down", "right");
   assert.equal(made.path, "/home/u/projects");
+  assert.equal(made.rows()[made.selected]?.kind, "here", "deeper: · this folder again");
   await keys(made, "left");
   assert.equal(made.path, "/home/u");
   assert.equal(made.rows()[made.selected]?.kind === "dir" ? (made.rows()[made.selected] as { label: string }).label : undefined, "projects", "back on the folder it came from");
-  await keys(made, "left", "left");
+  await keys(made, "right");
+  assert.equal(made.rows()[made.selected]?.kind, "here", "deeper again: · this folder");
+  await keys(made, "enter");
+  assert.deepEqual(created, ["/home/u/projects"], "Enter right after opening starts in the folder opened");
+});
+
+test("Enter on · this folder after going up starts in the folder above", async () => {
+  const { choice: made, created } = choice();
+  await made.start();
+  await keys(made, "home", "right", "left", "left");
   assert.equal(made.path, "/");
   await keys(made, "home", "enter");
   assert.deepEqual(created, ["/"]);
@@ -141,9 +152,9 @@ test("/ opens the best match: har/pa walks down by typing; a dot shows hidden fo
 test("a folder the hub's user may not read: ⊘ no access once the cursor reaches it, no error; → and Enter do nothing", async () => {
   const { choice: made, created } = choice();
   await made.start();
-  await keys(made, "home", "right", "down", "down", "right");
+  await keys(made, "home", "right", "down", "down", "down", "right");
   assert.equal(made.path, "/home/u/projects");
-  await keys(made, "down");
+  await keys(made, "down", "down");
   const row = made.rows()[made.selected];
   assert.ok(row?.kind === "dir" && row.label === "secret");
   await new Promise((resolve) => setImmediate(resolve));
