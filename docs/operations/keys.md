@@ -9,7 +9,8 @@ Every global key works with ctrl and with alt alike (Option on a Mac): where one
 harness (a browser keeps ctrl+n, macOS keeps ctrl+↑ for Mission Control), the other does. The keys
 are listed with ctrl alone. On a Mac's own keyboard pgup/pgdn are fn+↑/↓ (and home/end fn+←/→):
 ctrl+pgdn is fn+ctrl+↓, which is not Mission Control's. The strip takes no keyboard: its rows are
-reached by these keys, and by the pointer.
+reached by these keys, and by the pointer. The footer's gate line ends with the panel's key as it
+is now (`✻ ctrl+\ for menu`, or the key `/cfg:keys` gave it).
 
 ## Global
 

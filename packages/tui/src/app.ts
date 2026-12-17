@@ -628,6 +628,7 @@ export class App {
       this.footer.model = footer.agent;
       this.footer.hub = footer.hub;
       this.footer.account = footer.account;
+      this.footer.menuHint = footer.menuHint;
     } else {
       // a command's view: no footer
     }

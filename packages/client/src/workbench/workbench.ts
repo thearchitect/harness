@@ -269,7 +269,8 @@ export type Zones = {
   editor: EditorZone;
   /** Under the field: the session's gate line and its place, model and cost (the footer), then the extensions' statuses. */
   /** `account`: `user@host` the session's hub (and its agents) run as. */
-  footer: { hub: string; account: string | undefined; agent: AgentModel | undefined } | undefined;
+  /** `menuHint`: the panel's key as the window reads it now (`ctrl+\ for menu`), at the gate line's end. */
+  footer: { hub: string; account: string | undefined; agent: AgentModel | undefined; menuHint: string } | undefined;
   extensionStatus: string | undefined;
   overlays: OverlayKind[];
   /** An extension's overlay component drawn in the agent, over the screen. */
@@ -1194,7 +1195,7 @@ export class Workbench {
           widgets: bare ? [] : Object.values(agent?.widgets ?? {}).flat(),
         },
         editor: editorZone,
-        footer: bare ? undefined : { hub: tab?.hub ?? "", account: tab !== undefined ? this.client.account(tab.hub) : undefined, agent },
+        footer: bare ? undefined : { hub: tab?.hub ?? "", account: tab !== undefined ? this.client.account(tab.hub) : undefined, agent, menuHint: `${this.keymap().hint("panel.toggle")} for menu` },
         extensionStatus: !bare && Object.values(agent?.status ?? {}).length > 0 ? Object.values(agent?.status ?? {}).join(" · ") : undefined,
         overlays: this.overlays.filter((overlay) => (overlay === "tabs" ? width < LEFT_STRIP_MIN : true)),
         componentOverlay,

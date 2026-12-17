@@ -1,5 +1,6 @@
-// The footer of the active session: the gate line (madness, simple) with the
-// session id first; then where it runs, its model and thinking, how full its context is, what it cost.
+// The footer of the active session: the gate line (madness, simple) with the session id and, at
+// its end, the panel's key; then where it runs, its model and thinking, how full its context is,
+// what it cost.
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth, type Component } from "@earendil-works/pi-tui";
@@ -12,6 +13,8 @@ export class Footer implements Component {
   hub = "";
   /** `user@host` the session's hub runs as. */
   account: string | undefined;
+  /** The panel's key, said at the gate line's end (`ctrl+\ for menu`). */
+  menuHint = "";
   private readonly theme: () => Theme;
 
   constructor(theme: () => Theme) {
@@ -50,7 +53,8 @@ export class Footer implements Component {
       const simple = state.variant === "simple" ? `${theme.fg("success", "simple")} ` : "";
       const gate = state.madness ? theme.fg("error", theme.bold("this is madness")) : theme.fg("dim", "you shall not pass");
       const account = this.account !== undefined ? `✻ ${this.account} ` : "";
-      const second = cut(` ${simple}${theme.fg("dim", "✻")} ${gate} ${theme.fg("dim", `${account}✻ session ${session.sessionId}`)}`, width);
+      const menu = this.menuHint !== "" ? ` ✻ ${this.menuHint}` : "";
+      const second = cut(` ${simple}${theme.fg("dim", "✻")} ${gate} ${theme.fg("dim", `${account}✻ session ${session.sessionId}${menu}`)}`, width);
       return [second, first];
     }
   }

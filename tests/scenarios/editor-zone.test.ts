@@ -67,8 +67,8 @@ export const scenario = defineScenario({
         const notice = row(lines, /a fresh notice/);
         const widget = row(lines, /probe widget one/);
         const border = row(lines, /─{20}/, widget);
-        // the gate, the account the hub runs as, the session
-        const gate = row(lines, /✻ you shall not pass ✻ alice@harness ✻ session /, border + 1);
+        // the gate, the account the hub runs as, the session, the panel's key at its end
+        const gate = row(lines, /✻ you shall not pass ✻ alice@harness ✻ session \S+ ✻ ctrl\+\\ for menu/, border + 1);
         const place = row(lines, /scenario\/scripted · ctx/, border + 1);
         const statuses = row(lines, /probe status one/, border + 1);
         assert.ok(widget === notice + 1 && border === widget + 1, `the notice, then the widget, next to the field:\n${lines.join("\n")}`);
@@ -106,6 +106,7 @@ export const scenario = defineScenario({
           // the lines around the field are the page's last ones
           const at = (needle: string): number => text.lastIndexOf(needle);
           assert.ok(at("probe widget one") !== -1 && at("✻ you shall not pass ✻ alice@harness ✻ session ") > at("probe widget one"), text);
+          assert.match(text, /✻ session \S+ ✻ ctrl\+\\ for menu/, "the panel's key at the gate line's end");
           assert.ok(at("/project · scenario/scripted") > at("✻ you shall not pass ✻ alice@harness ✻ session "), "the place after the gate line");
           assert.ok(at("probe status one") > at("/project · scenario/scripted"), "the statuses last");
         }

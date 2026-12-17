@@ -336,7 +336,7 @@ function Panel({ workbench }: { workbench: Workbench }) {
   );
 }
 
-/** Under the field: the session's gate line (madness, simple, its id), then where it runs and what it costs. */
+/** Under the field: the session's gate line (madness, simple, its id, the panel's key), then where it runs and what it costs. */
 function Footer({ screen }: { screen: Screen }) {
   const footer = screen.zones.footer;
   const agent = footer?.agent;
@@ -359,6 +359,7 @@ function Footer({ screen }: { screen: Screen }) {
           )}
           {footer.account !== undefined ? ` ✻ ${footer.account}` : ""}
           {` ✻ session ${session.sessionId}`}
+          {` ✻ ${footer.menuHint}`}
         </T>
         <Place hub={footer.hub} session={session} />
       </View>
