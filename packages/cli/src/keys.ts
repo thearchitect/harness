@@ -195,7 +195,7 @@ function monitor(keymap: Keymap, json: boolean): Promise<void> {
       () => undefined,
     );
     if (!json) {
-      say(`kitty keyboard protocol: ${terminal.kittyProtocolActive ? "on" : "not (yet) confirmed"}; Ctrl+C twice ends`);
+      say(`kitty keyboard protocol: ${terminal.kittyProtocolActive ? "on" : "not (yet) confirmed"}; ctrl+c twice ends`);
       say(`${"bytes".padEnd(20)} ${"key".padEnd(20)} what harness does in the chat`);
     } else {
       // lines of JSON alone

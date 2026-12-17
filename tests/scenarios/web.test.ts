@@ -236,7 +236,7 @@ export const scenario = defineScenario({
         await web.waitForScreen((screen) => screen.input === "keys");
         // on New session's slot: Alt+T (the browser keeps Ctrl+T), taken with Ctrl too
         await web.key("alt+t");
-        await web.page.getByText("Ctrl+T: New session").waitFor();
+        await web.page.getByText("ctrl+t: New session").waitFor();
         await until(() => JSON.stringify(kept()["keys.tabs.new"]) === '["t"]', "the key kept in this client's store");
         await web.page.keyboard.press("Escape");
         await web.waitForScreen((screen) => screen.input === "editor");
@@ -251,13 +251,13 @@ export const scenario = defineScenario({
         await field.fill("/cfg:keys");
         await web.submit();
         await web.page.getByRole("button", { name: "remove Ctrl+T" }).click();
-        await web.page.getByText("Ctrl+T removed from New session").waitFor();
+        await web.page.getByText("ctrl+t removed from New session").waitFor();
         await until(() => kept()["keys.tabs.new"] === undefined, "the key gone from the store");
 
         // a key on the session's extension's command runs it without arguments
         await web.page.getByLabel("command /probe-widget").getByRole("button", { name: "add a key" }).click();
         await web.key("alt+y");
-        await web.page.getByText("Ctrl+Y: /probe-widget").waitFor();
+        await web.page.getByText("ctrl+y: /probe-widget").waitFor();
         await web.page.keyboard.press("Escape");
         await web.waitForScreen((screen) => screen.input === "editor");
         await web.key("alt+y");

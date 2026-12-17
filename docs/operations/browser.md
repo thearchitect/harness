@@ -126,7 +126,7 @@ dialog open (alert, confirm) does not answer until you answer it: the model is t
 ## A session on another machine
 
 A session on another hub (a workstation, a server) can work in this machine's browser, through your
-window: when the active session runs on another hub, the panel (Ctrl+\\) has a switch **lend
+window: when the active session runs on another hub, the panel (ctrl+\\) has a switch **lend
 browser** to that hub. Switched on, that hub's sessions get a server `browser-on-<machine>` — this
 machine's browser — and their scripts run here, in this machine's browser host. It works while the window is connected
 to both hubs; with the window closed, its calls say the machine is not reachable.

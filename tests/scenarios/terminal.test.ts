@@ -50,7 +50,7 @@ test("the session's terminal: shown and hidden by its key, the shell runs on, Ta
   // Ctrl+/: the frame, a shell in the session's directory
   setKittyProtocolActive(true);
   await tui.press(CTRL_SLASH);
-  await tui.waitForText((text) => framed(text) && text.includes("Ctrl+/ hide"));
+  await tui.waitForText((text) => framed(text) && text.includes("ctrl+/ hide"));
   await tui.type("PS1='$ '; cd \"$PWD\"; pwd\r");
   // the shell's answer and its prompt after it (the frame's title names the directory already):
   // what is typed before goes into the line still running
@@ -108,7 +108,7 @@ test("the session's terminal: shown and hidden by its key, the shell runs on, Ta
 
   // the shell exits: Enter starts another
   await tui.type("exit\r");
-  await tui.waitForText((text) => text.includes("[exited 0] · Enter restarts"));
+  await tui.waitForText((text) => text.includes("[exited 0] · enter restarts"));
   await tui.press("\r");
   await tui.type("echo again-$((1+1))\r");
   await tui.waitForText((text) => framed(text) && text.includes("again-2"));

@@ -12,9 +12,9 @@ const KEY_GROUPS: KeyGroup[] = ["global", "chat", "commands", "editing", "lists"
 
 /** Under the keys: what every group's keys share. */
 export const KEYS_FOOTER = [
-  "Alt+key works as Ctrl+key everywhere.",
-  "On a Mac: ⌘↑ ⌘↓ — the transcript's beginning and end; Fn+arrows — Home, End, PgUp, PgDn.",
-  "A picture from the clipboard: Ctrl+V (a terminal's ⌘V pastes text only).",
+  "alt+key works as ctrl+key everywhere.",
+  "On a Mac: ⌘↑ ⌘↓ — the transcript's beginning and end; fn+arrows — home, end, pgup, pgdn.",
+  "A picture from the clipboard: ctrl+v (a terminal's ⌘V pastes text only).",
 ];
 
 /** The help's tables; `key` tells them from the session's other items. `inventory`: what the session loaded, shown with them. */

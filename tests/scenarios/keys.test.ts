@@ -99,8 +99,8 @@ export const scenario = defineScenario({
         await tui.press("\x1b");
         await tui.waitForText(() => tui.screen().input === "editor");
         const rows = tui.workbench.keymap().keyList();
-        assert.ok(rows.some((row) => row.id === "tabs.new" && row.label === "Ctrl+T"), "its default taken: its own key");
-        assert.ok(rows.some((row) => row.id === "transcript.search" && row.label === "Ctrl+F Ctrl+N"), "its default and its own");
+        assert.ok(rows.some((row) => row.id === "tabs.new" && row.label === "ctrl+t"), "its default taken: its own key");
+        assert.ok(rows.some((row) => row.id === "transcript.search" && row.label === "ctrl+f ctrl+n"), "its default and its own");
         await tui.client.ui.setMany({ "keys.tabs.new": undefined, "keys.transcript.search": undefined });
       },
     },

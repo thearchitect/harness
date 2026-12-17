@@ -19,7 +19,7 @@ one hub per machine. To work on another machine, connect to that machine's hub.
 | `harness logs [--since 1h] [--follow] [--source …] [--agent <id>] [--session <id>] [--json]` | This machine's log, every source merged by time ([Logs](#logs)). |
 
 The hub's commands act on the running hub, so a revoked device is disconnected at once. In any
-client, `/hub` (or `hub…` in the panel, `Ctrl+\`) opens the same in a dialog: the network access,
+client, `/hub` (or `hub…` in the panel, `ctrl+\`) opens the same in a dialog: the network access,
 the devices (when each paired, last connected, from where; rename, revoke) and adding a device —
 a name, then the code's QR code, its link whole (selectable, `copy link`), `new code`, and whether
 it was used or expired.
@@ -29,7 +29,7 @@ it was used or expired.
 The first window of a user (`harness`, `harness app`) that finds no hub holds one: the hub
 runs inside that window's process and listens on `~/.harness/run/hub.sock` for the user's
 other windows. Agents live as long as their hub: quitting the holding window stops its agents and
-their background tasks, so `Ctrl+Q` there asks first while agents work or other windows use it.
+their background tasks, so `ctrl+q` there asks first while agents work or other windows use it.
 
 When the holder goes, its other windows elect a new one: each tries to create
 `~/.harness/run/hub.lock` (holding its PID); the one that does holds a new hub, the
@@ -63,7 +63,7 @@ A window refuses a local hub of another harness version and exits with the reaso
 `harness 7e3c99e: hub default runs harness 3bdafe7 (held by window PID 4242); close it or restart
 the service`. Remote hubs are checked for a compatible protocol only.
 
-`restart hub` in the panel (`Ctrl+\`) stops every agent of the hub and its processes and starts
+`restart hub` in the panel (`ctrl+\`) stops every agent of the hub and its processes and starts
 the hub again: in its holding window, or by its supervisor for a service (it exits with code 75).
 
 ## Reaching a hub from elsewhere
@@ -184,7 +184,7 @@ image): its agents get the `server` skill.
 provider's flow shows in the client's editor zone: the sign-in link (open it in this machine's
 browser, or copy it), a choice, a field for a code or the address the browser ended on. ←
 outside the field goes back one step (the flow starts again and answers the steps before by
-itself), from the first step back to the providers; Esc cancels.
+itself), from the first step back to the providers; esc cancels.
 
 A sign-in link usually sends the browser back to `127.0.0.1`/`localhost` on a port. A login on
 this machine's hub needs nothing more: its flow listens there. For a hub elsewhere the TUI listens

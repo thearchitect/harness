@@ -157,7 +157,7 @@ export class ChatEditor extends Editor {
     } else {
       const name = ` ${this.blockName()} `;
       const top = this.chat.border(`──${name}${"─".repeat(Math.max(0, width - 2 - name.length))}`);
-      const hint = this.chat.dim(cut("↑↓ choose · Tab/Enter insert · Esc close", width));
+      const hint = this.chat.dim(cut("↑↓ choose · tab/enter insert · esc close", width));
       return [top, ...lines.slice(lines.length - height), hint, ...lines.slice(0, lines.length - height)];
     }
   }

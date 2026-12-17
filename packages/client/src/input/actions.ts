@@ -82,35 +82,24 @@ export function globalKeys(key: string): [string, string] {
 }
 
 const KEY_NAMES: Record<string, string> = {
-  pageDown: "PgDn",
-  pageUp: "PgUp",
+  pageDown: "pgdn",
+  pageUp: "pgup",
   down: "↓",
   up: "↑",
   left: "←",
   right: "→",
-  shift: "Shift",
-  ctrl: "Ctrl",
-  alt: "Alt",
-  home: "Home",
-  end: "End",
-  space: "Space",
-  enter: "Enter",
-  escape: "Esc",
-  tab: "Tab",
-  backspace: "Backspace",
-  delete: "Delete",
-  type: "type",
+  escape: "esc",
 };
 
-/** How a key reads: `Ctrl+N`, `Shift+Tab`, `PgUp`, `Ctrl+Shift+↓`. */
+/** How a key reads, in lowercase everywhere: `ctrl+n`, `shift+tab`, `pgup`, `ctrl+shift+↓`. */
 export function keyLabel(key: string): string {
   return key
     .split("+")
-    .map((part) => KEY_NAMES[part] ?? part.toUpperCase())
+    .map((part) => KEY_NAMES[part] ?? part.toLowerCase())
     .join("+");
 }
 
-/** How a global key reads in hints and the help: the Ctrl one (`Ctrl+N`); Alt works alike. */
+/** How a global key reads in hints and the help: the Ctrl one (`ctrl+n`); Alt works alike. */
 export function hintOf(key: string): string {
   return keyLabel(`ctrl+${key}`);
 }

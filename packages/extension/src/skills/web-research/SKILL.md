@@ -34,7 +34,7 @@ The page stays open between scripts.
 1. Inspect: `tree` with `url` opens the page and outlines it; `findElement`, `interactiveElements`
    and `detectForms` locate controls.
 2. Act by CSS selector: `nodeDetails` turns a node of `tree` into one; then `click`, `fill`,
-   `press` (`Enter` submits a form), `selectOption`, `setChecked`, `scroll` for lazy lists.
+   `press` (`enter` submits a form), `selectOption`, `setChecked`, `scroll` for lazy lists.
 3. Wait for the effect: `waitForSelector` or `waitForState`.
 4. Read again with `tree` or `markdown`: node ids from before an action are stale.
 5. Take the result: `markdown` for text, `extract` for lists and tables, `download` for a file — it

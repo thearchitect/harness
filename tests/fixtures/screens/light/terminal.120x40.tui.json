@@ -3,7 +3,7 @@
  "rows": [
   "  inprocess       │ extension             probe-extension.ts                                                    harness",
   "+ add             │ extension             harness                                                               harness",
-  "──────────────────│ skill ╭─ terminal · ~~~~~~~~~~~~~~~~~~~~~~~~/project · Ctrl+/ hide ────────────────────────╮harness",
+  "──────────────────│ skill ╭─ terminal · ~~~~~~~~~~~~~~~~~~~~~~~~/project · ctrl+/ hide ────────────────────────╮harness",
   "  project         │ skill │$ echo screens-$((40+2))                                                            │harness",
   "+ new             │ skill │screens-42                                                                          │harness",
   "                  │ skill │$                                                                                   │harness",

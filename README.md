@@ -81,22 +81,22 @@ bundle).
   servers, context files), each with where it comes from: harness, the user, the project or a
   package; the session keeps that record, and later shows only what changed. Every project is
   trusted; this is what to look at. A message plans; a message starting with `!` builds
-  (`/simple`: one mode that decides itself). Ctrl+Enter sends, Enter breaks the line; PgUp/PgDn
-  turn the transcript's pages from the field, Ctrl+Home/End (⌘↑/↓ on a Mac) go to its beginning
-  and end. Every key of the workbench works with Ctrl and with Alt alike (where one does not reach
-  harness — a browser keeps Ctrl+N — the other does): N a new session, O an existing one of this
-  hub, D closes the tab (its agent keeps running), ↑/↓ the sessions, Shift+↑/↓ move the session,
-  PgUp/PgDn the session's tasks and subagents, Shift+PgUp/PgDn the hubs, U the messages queued
-  while the model works back into the field (Esc, stopping the run, brings them back too; a click
+  (`/simple`: one mode that decides itself). ctrl+enter sends, enter breaks the line; pgup/pgdn
+  turn the transcript's pages from the field, ctrl+home/end (⌘↑/↓ on a Mac) go to its beginning
+  and end. Every key of the workbench works with ctrl and with alt alike (where one does not reach
+  harness — a browser keeps ctrl+n — the other does): N a new session, O an existing one of this
+  hub, D closes the tab (its agent keeps running), ↑/↓ the sessions, shift+↑/↓ move the session,
+  pgup/pgdn the session's tasks and subagents, shift+pgup/pgdn the hubs, U the messages queued
+  while the model works back into the field (esc, stopping the run, brings them back too; a click
   on the queue as well), \
   the panel, / a terminal in the session's directory on its hub (the shell runs on while hidden),
   G writes the message in an editor in the same frame (`$HARNESS_EDITOR`, else the bundle's micro;
   its exit puts the text back, from any client), F searches the session (in the field's place: ↑
-  older, ↓ newer, Enter stays at the match, Esc goes back), L chooses the model, E expands tool
-  output, V pastes (text or a picture), Q quits. The message is edited by arrows, Home/End,
-  Ctrl+←/→, Backspace and Delete (Ctrl: words), Ctrl+Z undo; a key is the character it types, or
+  older, ↓ newer, enter stays at the match, esc goes back), L chooses the model, E expands tool
+  output, V pastes (text or a picture), Q quits. The message is edited by arrows, home/end,
+  ctrl+←/→, backspace and delete (ctrl: words), ctrl+z undo; a key is the character it types, or
   its place where that names no key, so they work in any keyboard layout. One mode owns the keyboard at a time: the chat, a dialog, the
-  panel or the strip, or a terminal (every key is its own but Ctrl+/). `/cfg:keys` gives an action
+  panel or the strip, or a terminal (every key is its own but ctrl+/). `/cfg:keys` gives an action
   more keys, a press on its row each (`keys.<action>` in the client's settings:
   [docs/operations/settings.md](docs/operations/settings.md#interface-settings)); every key:
   [docs/operations/keys.md](docs/operations/keys.md).
@@ -106,7 +106,7 @@ bundle).
   `/hub` there (browsers and phones too, behind a TLS proxy): [docs/operations/hub.md](docs/operations/hub.md).
 - Provider accounts: `/login` in any client (the login runs on the session's hub; its steps show in
   the editor's place: open the sign-in link in this machine's browser or copy it, ← goes back a
-  step, Esc cancels). MCP servers: `/mcp`; settings: `/settings`; pi packages: `/packages`.
+  step, esc cancels). MCP servers: `/mcp`; settings: `/settings`; pi packages: `/packages`.
 
 ## Code intelligence
 

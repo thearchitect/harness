@@ -21,9 +21,9 @@ const PHONE_KEYS: [string, string][] = [
   ["↑", "\x1b[A"],
   ["↓", "\x1b[B"],
   ["⏎", "\r"],
-  ["Esc", "\x1b"],
-  ["Tab", "\t"],
-  ["Ctrl+C", "\x03"],
+  ["esc", "\x1b"],
+  ["tab", "\t"],
+  ["ctrl+c", "\x03"],
 ];
 
 export function TerminalView({ terminal, client, onHide }: { terminal: TerminalModel; client: ClientModel; onHide: () => void }) {
@@ -86,7 +86,7 @@ export function TerminalView({ terminal, client, onHide }: { terminal: TerminalM
             </Text>
           );
         })}
-        {terminal.state === "exited" ? <T color="warning">{`[exited ${terminal.exitCode ?? "?"}] · Enter restarts`}</T> : null}
+        {terminal.state === "exited" ? <T color="warning">{`[exited ${terminal.exitCode ?? "?"}] · enter restarts`}</T> : null}
       </View>
       {Platform.OS !== "web" ? (
         <View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap", alignItems: "center", padding: 4 }}>

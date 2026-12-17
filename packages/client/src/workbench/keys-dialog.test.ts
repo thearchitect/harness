@@ -69,24 +69,24 @@ test("a key on the slot is added, a new slot follows; on an own key it replaces 
   dialog.moveChip(-1);
   await dialog.press({ character: "alt+shift+k" });
   assert.deepEqual(state.values["keys.tabs.new"], ["y", "shift+k"], "on the default: added, with Shift kept, by Alt as by Ctrl");
-  assert.equal(dialog.line()?.text, "Ctrl+Shift+K: New session");
+  assert.equal(dialog.line()?.text, "ctrl+shift+k: New session");
   await dialog.press({ character: "alt+shift+k" });
-  assert.equal(dialog.line()?.text, "Ctrl+Shift+K is New session's already");
+  assert.equal(dialog.line()?.text, "ctrl+shift+k is New session's already");
 });
 
 test("a key another action has: its own moves here in one write, its default is struck and comes back", async () => {
   const { dialog, state } = dialogOf({ "keys.transcript.search": ["y"] });
   await dialog.press(ctrl("y"));
   assert.deepEqual([state.values["keys.tabs.new"], state.values["keys.transcript.search"], state.writes], [["y"], undefined, 1]);
-  assert.equal(dialog.line()?.text, "Ctrl+Y moved from Search to New session");
+  assert.equal(dialog.line()?.text, "ctrl+y moved from Search to New session");
 
   dialog.toSlot();
   await dialog.press(ctrl("f"));
   const search = rowOf(dialog, "transcript.search");
   assert.deepEqual(dialog.rows()[search]?.chips[0], { kind: "default", key: "f", takenBy: "tabs.new" });
-  assert.equal(dialog.line()?.text, "Ctrl+F: no longer Search's, now New session's");
+  assert.equal(dialog.line()?.text, "ctrl+f: no longer Search's, now New session's");
   dialog.select("transcript.search", 0);
-  assert.equal(dialog.line()?.text, "Ctrl+F is New session's now: remove it there to have it back");
+  assert.equal(dialog.line()?.text, "ctrl+f is New session's now: remove it there to have it back");
 
   // its own default pressed on it: back, struck no longer
   await dialog.press(ctrl("f"));
@@ -112,11 +112,11 @@ test("Backspace removes an own key; a default stays; Esc's close is the dialog's
 test("refused: no Ctrl or Alt, both, editing's and the chat's keys, a legacy terminal's other keys; a modifier alone is nothing", async () => {
   const { dialog, state } = dialogOf();
   for (const [read, why] of [
-    [{ character: "k" }, "a key is set with Ctrl or Alt"],
-    [{ character: "ctrl+alt+k" }, "Ctrl or Alt, one of them"],
-    [ctrl("z"), "Ctrl+Z edits the message"],
-    [ctrl("enter"), "Ctrl+Enter is the chat's: Send"],
-    [ctrl("m"), "Ctrl+M is Enter in a terminal without the kitty protocol"],
+    [{ character: "k" }, "a key is set with ctrl or alt"],
+    [{ character: "ctrl+alt+k" }, "ctrl or alt, one of them"],
+    [ctrl("z"), "ctrl+z edits the message"],
+    [ctrl("enter"), "ctrl+enter is the chat's: Send"],
+    [ctrl("m"), "ctrl+m is enter in a terminal without the kitty protocol"],
   ] as const) {
     await dialog.press(read);
     assert.deepEqual(dialog.line(), { level: "warning", text: why });
@@ -160,11 +160,11 @@ test("the commands after the actions: no default, their keys set and moved as th
   dialog.select("/skill:web", 0);
   await dialog.press(ctrl("y"));
   assert.deepEqual(state.values["keys./skill:web"], ["y"]);
-  assert.equal(dialog.line()?.text, "Ctrl+Y: /skill:web");
+  assert.equal(dialog.line()?.text, "ctrl+y: /skill:web");
   dialog.select("tabs.new", 1);
   await dialog.press(ctrl("y"));
   assert.deepEqual([state.values["keys./skill:web"], state.values["keys.tabs.new"]], [undefined, ["y"]]);
-  assert.equal(dialog.line()?.text, "Ctrl+Y moved from /skill:web to New session");
+  assert.equal(dialog.line()?.text, "ctrl+y moved from /skill:web to New session");
   // a command takes an action's default: struck
   dialog.select("/cfg:keys", 0);
   await dialog.press(ctrl("f"));

@@ -40,7 +40,7 @@ device: begun on one, finished on another. A draft goes to the hub at most once 
 on leaving its tab or quitting, written over the text it was made from: another device's text there
 is never overwritten. A field with nothing of its own takes another device's text at once; of two
 devices typing at once, the one whose write reached the hub first wins, and the other's field takes
-its text with its own one `Ctrl+Z` away, and says so. While the prompt editor has a draft (Ctrl+G)
+its text with its own one `ctrl+z` away, and says so. While the prompt editor has a draft (ctrl+g)
 no field takes typing; its text is the draft when it closes. Changes of the tabs carry the revision
 they were read at, so clients changing them at once keep each other's.
 
@@ -92,8 +92,8 @@ A client's own (its store); one set of keys for every client, each drawing those
 | `ui.prefetch` | What the client loads ahead in the background, whole, so a session opens at once: `all` (default: the window's tabs, then every stored session of its hubs' lists, newest first), `tabs` (the window's tabs only), `off`. A session shown is read nearest to where its window looks first; what was read is kept in the client's copy (`client/cache/`, a browser's IndexedDB), from which a window opened again shows it, its hub asked only for what came since. |
 | `ui.transcript.cacheBlocks` | How many transcript blocks (entries) keep their drawn components in the TUI; past it the least recently drawn ones let them go and are made again when seen. Default: no limit. |
 | `mcp.offerTo` | The MCP servers of this machine each other hub's sessions may use through this client (`{ "<hub>": ["browser"] }`): they get them as `<server>-on-<machine>`, their calls run here; the panel's switch **lend browser** switches `browser` ([browser.md](browser.md#a-session-on-another-machine)). |
-| `keys./<command>` | A command's keys (`"keys./skill:web-research": ["w"]`), each taken with Ctrl and with Alt: the command runs without arguments in the active session; `/cfg:keys` sets them ([keys.md](keys.md#your-own-keys-cfgkeys)). An action's own key comes first: a command's key that an action has already is left out and the status line says why. |
-| `keys.<action>` | A global action's own keys besides its default (`"keys.tabs.new": ["t", "shift+k"]`), each taken with Ctrl and with Alt; `/cfg:keys` sets them ([keys.md](keys.md#your-own-keys-cfgkeys)). The actions are those of [keys.md](keys.md#global) (`harness keys --list` gives their ids). An own key that is another action's default takes it (that default is struck); one the dialog would not set, one another action has already, or one naming no action, is left out and the status line says why. |
+| `keys./<command>` | A command's keys (`"keys./skill:web-research": ["w"]`), each taken with ctrl and with alt: the command runs without arguments in the active session; `/cfg:keys` sets them ([keys.md](keys.md#your-own-keys-cfgkeys)). An action's own key comes first: a command's key that an action has already is left out and the status line says why. |
+| `keys.<action>` | A global action's own keys besides its default (`"keys.tabs.new": ["t", "shift+k"]`), each taken with ctrl and with alt; `/cfg:keys` sets them ([keys.md](keys.md#your-own-keys-cfgkeys)). The actions are those of [keys.md](keys.md#global) (`harness keys --list` gives their ids). An own key that is another action's default takes it (that default is struck); one the dialog would not set, one another action has already, or one naming no action, is left out and the status line says why. |
 | `log.level` | What the client's log writes from: `error`, `warn`, `info` (default), `debug` (also the TUI's raw key bytes). |
 | `log.retentionDays` | Days the client's own copy of its log is kept (default 3). |
 
@@ -112,14 +112,14 @@ key is refused).
 ## Defaults of new sessions
 
 `~/.harness/hub/defaults.json` keeps the last choice of the simple mode and madness, and the default
-model with its thinking level (`model`: a family's reference or an exact model; only Ctrl+Space in a
+model with its thinking level (`model`: a family's reference or an exact model; only ctrl+space in a
 model list changes it, and a home without one takes the first model chosen) (written under
 `defaults.json.lock`: every agent of the user may write it); a new session starts with them and
 records its own values in its entries. It also keeps the thinking level each
 model was last set to in a model list (`modelLevels`, by `provider/family` or `provider/id`): ←/→
 on a row keep it at once, a favorite's pinned level with it, and the lists open each model at it;
-the session's own level (Shift+Tab) stays the session's.
+the session's own level (shift+tab) stays the session's.
 
-The favorites of the model list (Space there) are pi's `enabledModels` in
+The favorites of the model list (space there) are pi's `enabledModels` in
 `~/.harness/agent/settings.json`, or the project's `.harness/settings.json`, which wins and is not
 changed from the list.

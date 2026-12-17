@@ -58,7 +58,7 @@ export class SecretDialog implements Component, Focusable {
       ...(this.payload.replaces ? [theme.fg("warning", `Replaces the value of $${this.payload.name} given earlier.`)] : []),
       ...this.input.render(width),
       ...(this.problem !== undefined ? [theme.fg("error", this.problem)] : []),
-      theme.fg("dim", "Enter store · Esc cancel"),
+      theme.fg("dim", "enter store · esc cancel"),
     ].map((line) => cut(line, width));
   }
 }

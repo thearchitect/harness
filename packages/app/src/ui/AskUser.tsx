@@ -135,9 +135,9 @@ function QuestionPage(props: { question: AskQuestion; allowComment: boolean; onA
         </View>
       )}
       <View style={{ flexDirection: "row", gap: 6 }}>
-        {mode === "select" && question.allowMultiple ? <Button label="Submit" kbd="Enter" tone="success" disabled={checked.length === 0} onPress={() => choose(checked)} /> : null}
-        {mode !== "select" ? <Button label={mode === "comment" ? "Submit" : "Send"} kbd="Ctrl+Enter" tone="success" disabled={mode === "freeform" && text.trim() === ""} onPress={submitText} /> : null}
-        <Button label={mode !== "select" && question.options.length > 0 ? "Back" : props.backLabel} kbd="Esc" onPress={() => (mode !== "select" && question.options.length > 0 ? setMode("select") : props.onBack())} />
+        {mode === "select" && question.allowMultiple ? <Button label="Submit" kbd="enter" tone="success" disabled={checked.length === 0} onPress={() => choose(checked)} /> : null}
+        {mode !== "select" ? <Button label={mode === "comment" ? "Submit" : "Send"} kbd="ctrl+enter" tone="success" disabled={mode === "freeform" && text.trim() === ""} onPress={submitText} /> : null}
+        <Button label={mode !== "select" && question.options.length > 0 ? "Back" : props.backLabel} kbd="esc" onPress={() => (mode !== "select" && question.options.length > 0 ? setMode("select") : props.onBack())} />
       </View>
       <HintLine
         hints={
@@ -197,8 +197,8 @@ function Batch({ call, done }: { call: Extract<AskCall, { kind: "batch" }>; done
             );
           })}
           <View style={{ flexDirection: "row", gap: 6 }}>
-            <Button label="Submit" kbd="Enter" tone="success" onPress={() => done(answers.map((answer) => answer ?? { status: "skipped" }))} />
-            <Button label="Cancel" kbd="Esc" onPress={() => done(undefined)} />
+            <Button label="Submit" kbd="enter" tone="success" onPress={() => done(answers.map((answer) => answer ?? { status: "skipped" }))} />
+            <Button label="Cancel" kbd="esc" onPress={() => done(undefined)} />
           </View>
         </View>
       )}

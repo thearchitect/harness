@@ -42,7 +42,7 @@ const COMPLETION_KEYS = new Set(["up", "down", "pageUp", "pageDown", "tab", "ent
 export const KEY_SETTING = "keys.";
 
 /** Without the kitty protocol these Ctrl keys are other keys' bytes: Tab, a new line, Enter, Esc. */
-const LEGACY_BYTES: Record<string, string> = { i: "Tab", j: "a new line", m: "Enter", "[": "Esc" };
+const LEGACY_BYTES: Record<string, string> = { i: "tab", j: "a new line", m: "enter", "[": "esc" };
 
 /** A key's own form: a key with Shift or without, its Ctrl and Alt left out (`k`, `shift+k`, `down`). */
 const KEY_FORM = /^(shift\+)?([^+]+|\+)$/;
@@ -55,7 +55,7 @@ export function refusal(key: string): string | undefined {
   const [ctrl = "", alt = ""] = globalKeys(key);
   const chat = CHAT_KEYS.get(ctrl) ?? CHAT_KEYS.get(alt);
   if (!KEY_FORM.test(key) || /^(ctrl|alt|super|meta)$/.test(key.replace(/^shift\+/, ""))) {
-    return `a key is written without Ctrl and Alt ("k", "shift+k"), got ${JSON.stringify(key)}`;
+    return `a key is written without ctrl and alt ("k", "shift+k"), got ${JSON.stringify(key)}`;
   } else if (editingKeys().includes(ctrl) || editingKeys().includes(alt)) {
     return `${hintOf(key)} edits the message`;
   } else if (chat !== undefined) {
@@ -103,7 +103,7 @@ export class Keymap {
         this.own.set(target, []);
       } else if (!Array.isArray(value) || value.some((key) => typeof key !== "string")) {
         this.own.set(target, []);
-        this.problems.push(`${setting}: a list of keys is expected (each taken with Ctrl and with Alt), got ${JSON.stringify(value)}`);
+        this.problems.push(`${setting}: a list of keys is expected (each taken with ctrl and with alt), got ${JSON.stringify(value)}`);
       } else {
         const keys: string[] = [];
         for (const key of value as string[]) {

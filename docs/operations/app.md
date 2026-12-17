@@ -43,14 +43,14 @@ its result (`packages/app/src/ui/tools.tsx`): a file read or written as code hig
 language, an edit's diff in one column, a task tool's facts in a line with its YAML a click away
 (the TUI shows the YAML whole), codemode's script with its nested calls; any other tool its name
 and its arguments, as pi draws one it does not know. A press on an image of a row shows it over the
-window, a dialog: Esc or a press closes it, and only it (a run goes on).
+window, a dialog: esc or a press closes it, and only it (a run goes on).
 
 A session is named when the operator names it (the panel's `name`, `/name`); until then its tab
 shows its folder.
 
 ## Searching the session
 
-The same in the TUI and the app. `Ctrl+F` opens the search in the field's place, in the
+The same in the TUI and the app. `ctrl+f` opens the search in the field's place, in the
 dialogs' frame, the last query in its field; the message's draft waits under it. Every key searches
 again, the whole session by what it holds: messages, thinking, a call's name and arguments (by
 their values: a script reads as written), a tool's output (collapsed too), extensions' data. Small
@@ -58,13 +58,13 @@ letters match any case, a capital matches exactly. The frame's line says where i
 12`; `3 of 12+ · read 1200 of 5000` while the rest of the session is read — opening the search reads
 it — and a match there comes as it arrives; `wrapped` after going round, `no match`).
 
-The first match is the nearest at or above where the view was. `↑` (or `Ctrl+F` again) goes to
+The first match is the nearest at or above where the view was. `↑` (or `ctrl+f` again) goes to
 the older match, `↓` to the newer; the current match's block opens (its output and arguments) and
 its first line with the query comes to the middle of the transcript (at the session's ends the
 view stops at the edge). Lines with the query are on the theme's violet background, the query in
 accent; the current block has a bar on its left; a collapsed block with matches says how many. A
-click on `↑ older`/`↓ newer` steps, a click on a matching block makes it current. `Enter` stays at
-the match and keeps its block open; `Esc` closes what the search opened and goes back where the view
+click on `↑ older`/`↓ newer` steps, a click on a matching block makes it current. `enter` stays at
+the match and keeps its block open; `esc` closes what the search opened and goes back where the view
 was. (The app's marks are the browser's; the phone builds show the bar and the opened block.)
 
 ## The strips and the panel, by keyboard and pointer
@@ -86,30 +86,30 @@ The same in the TUI and the app:
   subagent); the name's color a session's mode, or the mode a task's end is handled in. A `✓` or
   `✗` goes once seen.
 - A command chosen among the items shows its heading and output down to the window's bottom, with
-  nothing of the chat under it: `↑`/`↓`, `PgUp`/`PgDn` and `Ctrl+Home`/`End` scroll it, `Esc` goes
+  nothing of the chat under it: `↑`/`↓`, `pgup`/`pgdn` and `ctrl+home`/`end` scroll it, `esc` goes
   back to the session ([keys.md](keys.md#a-commands-output)); a question of the session takes the
   editor's place over it. A subagent's view keeps its field: what is written there goes to it.
 - The strip takes no keyboard: global keys reach its rows ([keys.md](keys.md#global)) —
-  `Ctrl+↑`/`↓` the sessions, `Ctrl+Shift+↑`/`↓` move the session, `Ctrl+PgUp`/`PgDn` its tasks
-  and subagents, `Ctrl+Shift+PgUp`/`PgDn` the hubs. A click opens a row, the middle button closes a
+  `ctrl+↑`/`↓` the sessions, `ctrl+shift+↑`/`↓` move the session, `ctrl+pgup`/`pgdn` its tasks
+  and subagents, `ctrl+shift+pgup`/`pgdn` the hubs. A click opens a row, the middle button closes a
   tab, the pointer lights a row up; a session's row drags to another place. On a screen too narrow
   for it the app's `Sessions` button brings it over the screen.
-- `Ctrl+N` (or `+ new`) chooses the new session's folder in the chat zone, by typing alone: the
+- `ctrl+n` (or `+ new`) chooses the new session's folder in the chat zone, by typing alone: the
   folders of recent sessions (newest first) under `folder ⇒`, which browses the hub's folders.
-  Typing filters, `↑`/`↓` choose, `→` opens a folder (its `· this folder` chosen: `Enter` starts
+  Typing filters, `↑`/`↓` choose, `→` opens a folder (its `· this folder` chosen: `enter` starts
   there at once), `←` goes up (back on the folder left), `/` opens the best match (`har/cr/`
-  walks down), `~` or `/` first browse from the home or the root, `Enter` starts the session there,
-  `Esc` cancels; a leading dot shows hidden folders. A session without a message is the window's
+  walks down), `~` or `/` first browse from the home or the root, `enter` starts the session there,
+  `esc` cancels; a leading dot shows hidden folders. A session without a message is the window's
   alone and leaves nothing when closed; its first message makes it one of your tabs everywhere.
 - `harness` reopens the window as it was (no tabs: the folder choice); `harness <dir>` (`.` for
   here) opens a new session in it.
-- `Ctrl+\` opens the harness panel on the right: MODE (madness, simple — switches that keep the
+- `ctrl+\` opens the harness panel on the right: MODE (madness, simple — switches that keep the
   panel open; new sessions start with the last choice), SESSION (its name — a field that takes
-  typing as soon as it is selected and names the session as you type, no Enter), MAGIC CONTEXT and
+  typing as soon as it is selected and names the session as you type, no enter), MAGIC CONTEXT and
   HARNESS (update, dependencies, logs, restart hub — actions that close it; lend browser — this
   machine's browser for the active session's hub when that is another machine's, a switch named by
-  that hub; `local`, dim, when the session runs here). `↑`/`↓`, `Space`/`Enter`
-  apply, `Esc` or `Ctrl+\` close (a name being typed applies); a click applies a row. A row that
+  that hub; `local`, dim, when the session runs here). `↑`/`↓`, `space`/`enter`
+  apply, `esc` or `ctrl+\` close (a name being typed applies); a click applies a row. A row that
   cannot change now is never hidden: it is dim and its keys and clicks do nothing.
 - MAGIC CONTEXT sets magic-context in `~/.config/cortexkit/magic-context.jsonc` on the session's
   hub (its own file, shared with pi and OpenCode on that machine; its comments are kept):
@@ -118,25 +118,25 @@ The same in the TUI and the app:
   started or restarted after; `dreamer` — its model (the historian's when memory is turned on
   without one), only with memory on. A setting the project's `.cortexkit/magic-context.jsonc` has
   is the project's: marked `project` and dim. A project's file with memory on gets its dreamer on.
-- Lists in the editor's place (`Ctrl+L` models, sessions, `/tree`, `/settings`) name each key in
-  their hint line; the model list has Favorites (pi's `enabledModels`) and All, `Tab` switches;
-  every row has its thinking level (`←`/`→`, or a click on `‹`/`›`) and its star (`Space`, or
+- Lists in the editor's place (`ctrl+l` models, sessions, `/tree`, `/settings`) name each key in
+  their hint line; the model list has Favorites (pi's `enabledModels`) and All, `tab` switches;
+  every row has its thinking level (`←`/`→`, or a click on `‹`/`›`) and its star (`space`, or
   a click on it) ([models.md](../extending/models.md#the-model-list)).
 - A window shows a session (its transcript and the message field) or the choice of a new session's
   folder, never a field without a session: closing the last tab, or starting without tabs, opens
-  the choice; `Esc` there goes back to a session if there is one.
+  the choice; `esc` there goes back to a session if there is one.
 - Every dialog in the field's place — a question, an edit to approve, a login, a secret, a list,
   `/hub`, an extension's component — has one frame: a line in the theme's border color with its
   title above, one below, nothing on the sides. Completion of `/commands` and `@files` shows above
   the field, which keeps the keyboard, under one such line naming it.
 - The message field is the same in the TUI and the app: the mode's color above and below it, no
-  sides; Enter a new line, `Ctrl+Enter` sends; words by `Ctrl+←/→` and
-  `Ctrl+Backspace/Delete`, `Ctrl+Z` undoes a word, a deletion or a paste; `↑` on the first
+  sides; enter a new line, `ctrl+enter` sends; words by `ctrl+←/→` and
+  `ctrl+backspace/delete`, `ctrl+z` undoes a word, a deletion or a paste; `↑` on the first
   line (empty, or the cursor at its start) brings back the tab's sent messages, `↓` goes back; a
   paste over 10 lines or 1000 characters goes to the session as a file among its attachments, its
   path into the field (the field's text is the whole message, the same in the prompt editor and on
-  every device; a large text in the message itself is written in the prompt editor); in a completion `↑↓` choose, `Tab` puts in (alone: a path), `Enter` puts in and sends
-  a command's name, `Esc` closes. The app's field is native (input methods, the system keyboard);
+  every device; a large text in the message itself is written in the prompt editor); in a completion `↑↓` choose, `tab` puts in (alone: a path), `enter` puts in and sends
+  a command's name, `esc` closes. The app's field is native (input methods, the system keyboard);
   where there is no keyboard its line has the attach and send buttons, and the microphone's
   wherever there is one.
 - The cursor of the message field keeps `ui.scrollOff.vertical` lines (2) above and below it, of a
@@ -156,22 +156,22 @@ The same in the TUI and the app:
   the session's hub (`~/.harness/hub/attachments/<session>/`) and into the message as `@path`.
 - `●` records a voice message; the session's hub transcribes it with its user's OpenAI login
   (`gpt-4o-transcribe`; `/login` there first) and the text goes into the message.
-- The panel (`Ctrl+\`) has the logs of the hub you came in through.
+- The panel (`ctrl+\`) has the logs of the hub you came in through.
 
 ## The session's terminal
 
-Ctrl+/ shows a terminal over the main area: a shell (the hub user's `$SHELL`) in the session's
+ctrl+/ shows a terminal over the main area: a shell (the hub user's `$SHELL`) in the session's
 directory on the session's hub, the same one the TUI shows for that session (`terminal_open`).
 Its first show starts it; hidden, it runs on, and showing it again brings its screen as it is now.
-While it is shown every key is the shell's but its way out, Ctrl+/ (the panel's, the tabs'
-and the rest go to the shell); pasting goes to it. When the shell exits, Enter starts another. On a phone the status line's
-`terminal` button shows it, with a strip of keys (↑ ↓ ⏎ Esc Tab Ctrl+C) and a field for typing.
+While it is shown every key is the shell's but its way out, ctrl+/ (the panel's, the tabs'
+and the rest go to the shell); pasting goes to it. When the shell exits, enter starts another. On a phone the status line's
+`terminal` button shows it, with a strip of keys (↑ ↓ ⏎ esc tab ctrl+c) and a field for typing.
 
 ## The prompt editor
 
-Ctrl+G writes the message in an editor in the same frame as the terminal: the hub runs
+ctrl+g writes the message in an editor in the same frame as the terminal: the hub runs
 `$HARNESS_EDITOR` (set where the hub runs; a command with arguments is fine) or the bundle's
-`micro` on a file with the draft, in the session's directory. Every key is the editor's; Ctrl+G
+`micro` on a file with the draft, in the session's directory. Every key is the editor's; ctrl+g
 again does nothing; while it is open no window's field takes typing (they say the message is in the
 editor); when the editor exits, the file's text is the draft — on the hub, so every device has it.
 
@@ -182,8 +182,8 @@ editor); when the editor exits, the file's text is the draft — on the hub, so 
   bookmarks and back/forward move between them.
 - Files dropped on the window or pasted (images) go to the session's hub
   (`~/.harness/hub/attachments/<session>/`) and into the message as `@path`; the draft naming them
-  lasts across restarts and devices. The platform's own paste (`Cmd+V` on a Mac, `Ctrl+V`
-  elsewhere) is the browser's; harness's paste key (`Ctrl+V` on a Mac, `Alt+V` everywhere) reads
+  lasts across restarts and devices. The platform's own paste (`cmd+v` on a Mac, `ctrl+v`
+  elsewhere) is the browser's; harness's paste key (`ctrl+v` on a Mac, `alt+v` everywhere) reads
   the clipboard itself — a picture as a file, text as the browser's paste (a large one kept as a
   file, its path in the message); a browser that keeps the clipboard says so.
 - Notifications (off by default, `/settings`) when a session starts waiting or finishes and the

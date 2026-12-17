@@ -94,8 +94,8 @@ export function ComponentView({ component, workbench, rows }: { component: Bridg
           <Button label="↑" onPress={key("\x1b[A")} />
           <Button label="↓" onPress={key("\x1b[B")} />
           <Button label="⏎" onPress={key("\r")} />
-          <Button label="Esc" onPress={key("\x1b")} />
-          <Button label="Tab" onPress={key("\t")} />
+          <Button label="esc" onPress={key("\x1b")} />
+          <Button label="tab" onPress={key("\t")} />
           <TextInput
             accessibilityLabel="type to the extension"
             placeholder="type"

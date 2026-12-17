@@ -112,7 +112,7 @@ export class TerminalView implements Component, Focusable {
     const view = model.view(this.focused && model.state === "open" ? CURSOR_MARKER : undefined);
     const body = Array.from({ length: rows }, (_, row) => view.lines[row] ?? "");
     if (model.state === "exited") {
-      body[rows - 1] = theme.fg("warning", `[exited ${model.exitCode ?? "?"}] · Enter restarts · ${this.hideKey()} hides`);
+      body[rows - 1] = theme.fg("warning", `[exited ${model.exitCode ?? "?"}] · enter restarts · ${this.hideKey()} hides`);
     } else if (model.state === "opening") {
       body[0] = theme.fg("dim", "starting…");
     } else {

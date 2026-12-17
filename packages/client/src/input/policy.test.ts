@@ -67,10 +67,10 @@ test("a client's own keys: each with Ctrl and Alt beside the default; one that i
   assert.deepEqual(keymap.route(CHAT, "ctrl+f"), { kind: "action", action: "transcript.search" }, "the taker keeps its default");
   assert.equal(keymap.defaultTakenBy("tabs.new"), "transcript.search");
   assert.deepEqual(keymap.liveKeys("tabs.new"), ["t", "shift+k"]);
-  assert.equal(keymap.hint("tabs.new"), "Ctrl+T", "its first live key");
-  assert.equal(keymap.hint("tabs.moveUp"), "Ctrl+Shift+↑", "a default key with Shift");
-  assert.equal(keymap.hint("items.prev"), "Ctrl+PgUp");
-  assert.equal(keymap.hint("hubs.next"), "Ctrl+Shift+PgDn");
+  assert.equal(keymap.hint("tabs.new"), "ctrl+t", "its first live key");
+  assert.equal(keymap.hint("tabs.moveUp"), "ctrl+shift+↑", "a default key with Shift");
+  assert.equal(keymap.hint("items.prev"), "ctrl+pgup");
+  assert.equal(keymap.hint("hubs.next"), "ctrl+shift+pgdn");
   assert.equal(new Keymap({ "keys.transcript.search": ["n"] }).hint("tabs.new"), "—", "no key left");
   assert.deepEqual(keymap.problems, []);
 });
@@ -88,11 +88,11 @@ test("a command's own keys run it, with Ctrl and Alt, where global actions act; 
   assert.deepEqual(
     keymap.keyList().filter((row) => row.group === "commands").map((row) => [row.label, row.description]),
     [
-      ["Ctrl+Y", "/skill:web"],
-      ["Ctrl+N", "/probe-widget"],
+      ["ctrl+y", "/skill:web"],
+      ["ctrl+n", "/probe-widget"],
     ],
   );
-  assert.deepEqual(new Keymap({ "keys.tabs.open": ["y"], "keys./skill:web": ["y"] }).problems, ["keys./skill:web: Ctrl+Y is tabs.open's"], "an action's key before a command's");
+  assert.deepEqual(new Keymap({ "keys.tabs.open": ["y"], "keys./skill:web": ["y"] }).problems, ["keys./skill:web: ctrl+y is tabs.open's"], "an action's key before a command's");
 });
 
 test("own keys the policy does not take are left out and said", () => {
@@ -108,13 +108,13 @@ test("own keys the policy does not take are left out and said", () => {
   const said = keymap.problems.join("\n");
   for (const expected of [
     "keys.nothing.here: no such action",
-    "keys.tabs.open: Ctrl+Z edits the message",
-    "keys.tabs.open: Ctrl+Enter is the chat's: Send",
-    "keys.tabs.open: Ctrl+M is Enter in a terminal without the kitty protocol",
-    "keys.tabs.open: Ctrl+Space is the model list's",
-    'keys.tabs.open: a key is written without Ctrl and Alt ("k", "shift+k"), got "ctrl+e"',
-    "keys.tabs.open: Ctrl+O is its default already",
-    "keys.tabs.close: Ctrl+Y is tabs.open's",
+    "keys.tabs.open: ctrl+z edits the message",
+    "keys.tabs.open: ctrl+enter is the chat's: Send",
+    "keys.tabs.open: ctrl+m is enter in a terminal without the kitty protocol",
+    "keys.tabs.open: ctrl+space is the model list's",
+    'keys.tabs.open: a key is written without ctrl and alt ("k", "shift+k"), got "ctrl+e"',
+    "keys.tabs.open: ctrl+o is its default already",
+    "keys.tabs.close: ctrl+y is tabs.open's",
     "keys.tools.expand: a list of keys is expected",
   ]) {
     assert.ok(said.includes(expected), `${expected} in\n${said}`);
@@ -145,10 +145,10 @@ test("the keys' list: by group, a global key read as its Ctrl one, a chat key ta
   const rows = DEFAULT_KEYMAP.keyList();
   assert.deepEqual([...new Set(rows.map((row) => row.group))], ["global", "chat", "editing", "lists"]);
   const row = (id: ActionId) => rows.find((candidate) => candidate.id === id);
-  assert.deepEqual(row("tabs.new"), { group: "global", id: "tabs.new", keys: ["ctrl+n", "alt+n"], label: "Ctrl+N", description: "New session" });
-  assert.equal(row("editor.submit")?.label, "Ctrl+Enter");
-  assert.equal(row("transcript.top")?.label, "Ctrl+Home");
-  assert.equal(row("transcript.pageUp")?.label, "PgUp");
+  assert.deepEqual(row("tabs.new"), { group: "global", id: "tabs.new", keys: ["ctrl+n", "alt+n"], label: "ctrl+n", description: "New session" });
+  assert.equal(row("editor.submit")?.label, "ctrl+enter");
+  assert.equal(row("transcript.top")?.label, "ctrl+home");
+  assert.equal(row("transcript.pageUp")?.label, "pgup");
   assert.ok(rows.every((candidate) => !candidate.label.includes("Alt")), "no Alt in the help: it works as Ctrl");
 });
 

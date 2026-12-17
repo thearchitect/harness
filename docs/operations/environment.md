@@ -7,17 +7,17 @@ with `harness keys --check`.
 
 ## What harness needs
 
-- **Keys** ([keys.md](keys.md)): every global key with Ctrl and with Alt (Option on a Mac); the
-  chat's Ctrl+Enter, Ctrl+Home/End, Shift+Tab; Ctrl+Shift+↑/↓; editing with Ctrl/Alt+←/→ and
-  Ctrl/Alt+Backspace. A key is the character it types, or its place where that character names no
-  key: in a Russian layout Ctrl+N is Ctrl with the key of N on a US keyboard
+- **Keys** ([keys.md](keys.md)): every global key with ctrl and with alt (Option on a Mac); the
+  chat's ctrl+enter, ctrl+home/end, shift+tab; ctrl+shift+↑/↓; editing with ctrl/alt+←/→ and
+  ctrl/alt+backspace. A key is the character it types, or its place where that character names no
+  key: in a Russian layout ctrl+n is ctrl with the key of N on a US keyboard
   ([keys.md](keys.md#in-any-layout)).
-- **The kitty keyboard protocol**: harness asks for it; it tells Ctrl+Enter from Enter,
-  Ctrl+Backspace from Ctrl+H, Ctrl+Shift+arrows, and reports keys whatever the layout. Without it those
+- **The kitty keyboard protocol**: harness asks for it; it tells ctrl+enter from enter,
+  ctrl+backspace from ctrl+h, ctrl+shift+arrows, and reports keys whatever the layout. Without it those
   keys are lost (keys.md says which way is left).
 - **Bracketed paste**, **the mouse** (SGR), **true color**, the kitty graphics protocol for
   pictures (else a picture is a line of text), and the glyphs `◉ ★ ☆ ● ◆ ⊘ ≈ ›` in the font.
-- **A picture from the clipboard**: Ctrl+V reads the clipboard itself (a terminal's own paste
+- **A picture from the clipboard**: ctrl+v reads the clipboard itself (a terminal's own paste
   passes text only). A paste over 10 lines or 1000 characters, by either way, goes to the session
   as a file, its path into the message.
 
@@ -25,12 +25,12 @@ with `harness keys --check`.
 
 A key goes OS → terminal → multiplexer (if any) → harness. Each may take it or change it:
 
-1. **The OS** keeps some keys for itself: macOS's Ctrl+↑/↓/←/→ (Mission Control, Spaces), ⌘H,
-   the shortcut that switches the layout; a Linux desktop its own (GNOME's Super, Ctrl+Alt+arrows).
+1. **The OS** keeps some keys for itself: macOS's ctrl+↑/↓/←/→ (Mission Control, Spaces), ⌘H,
+   the shortcut that switches the layout; a Linux desktop its own (GNOME's super, ctrl+alt+arrows).
 2. **The terminal** decides what a modifier sends: Option on a Mac is a character composer unless
-   it is set to be Alt; its own bindings take keys first (Ghostty's Option+←/→ send Alt+B/F by
-   default); in a layout other than US it sends the layout's character with Alt (Alt and the
-   Cyrillic letter for Alt+N).
+   it is set to be alt; its own bindings take keys first (Ghostty's option+←/→ send alt+b/f by
+   default); in a layout other than US it sends the layout's character with alt (alt and the
+   Cyrillic letter for alt+n).
 3. **The multiplexer** takes its own bindings, and passes the rest as it understands them: zellij
    passes the kitty protocol's first level only, so a key's place does not get through it (harness
    guesses it: [keys.md](keys.md#in-any-layout)); tmux passes extended keys only when told to.
@@ -45,8 +45,8 @@ another layout's character is not lost: harness reads it by its place, told or g
    (macOS: `defaults read com.apple.HIToolbox AppleEnabledInputSources`; Linux:
    `setxkbmap -query` or `gsettings get org.gnome.desktop.input-sources sources`).
 2. `harness keys`: press the key; what came — its bytes, its name, what the chat does with it.
-   Nothing at all: the OS or the terminal took it. Another name (`alt+b` for Option+←, Alt and a
-   Cyrillic letter for Alt+N): the terminal or the layout changed it. Fine outside the multiplexer, wrong inside:
+   Nothing at all: the OS or the terminal took it. Another name (`alt+b` for option+←, alt and a
+   Cyrillic letter for alt+n): the terminal or the layout changed it. Fine outside the multiplexer, wrong inside:
    the multiplexer.
 3. `harness keys --list`: what harness expects; `harness keys --check`: each asked for in turn,
    in each layout used.
@@ -56,21 +56,21 @@ another layout's character is not lost: harness reads it by its place, told or g
 ### Ghostty
 
 ```
-# Option is Alt (macOS)
+# Option is alt (macOS)
 macos-option-as-alt = true
-# Option+←/→ are Alt+←/→ (a word left/right), not Alt+B/F
+# option+←/→ are alt+←/→ (a word left/right), not alt+b/f
 keybind = alt+arrow_left=unbind
 keybind = alt+arrow_right=unbind
-# ⌘↑/⌘↓: the transcript's beginning and end (Ctrl+Home/End)
+# ⌘↑/⌘↓: the transcript's beginning and end (ctrl+home/end)
 keybind = super+arrow_up=csi:1;5H
 keybind = super+arrow_down=csi:1;5F
 ```
 
 No binding per key or layout: Ghostty reports a key's place (the kitty protocol's base layout
-key), and where a multiplexer drops it harness guesses it. A multiplexer's own Ctrl+Shift keys in
+key), and where a multiplexer drops it harness guesses it. A multiplexer's own ctrl+shift keys in
 another layout are the multiplexer's to read: `keybind = ctrl+shift+KeyT=csi:116;6u` (the key's
-code, 6 = Ctrl+Shift) makes zellij see `t`. Ghostty on Linux keeps its tab keys — Ctrl+PgUp/PgDn,
-Ctrl+Shift+PgUp/PgDn, Ctrl+Shift+↑/↓ — so harness's tasks, hubs and moving a session go by Alt
+code, 6 = ctrl+shift) makes zellij see `t`. Ghostty on Linux keeps its tab keys — ctrl+pgup/pgdn,
+ctrl+shift+pgup/pgdn, ctrl+shift+↑/↓ — so harness's tasks, hubs and moving a session go by alt
 there.
 
 ### Other terminals
@@ -79,26 +79,26 @@ there.
 - **WezTerm**: `config.enable_kitty_keyboard = true`, `config.send_composed_key_when_left_alt_is_pressed = false`
   (and `_right_`).
 - **iTerm2**: Profiles → Keys: Left/Right Option key `Esc+`; "Report keys using CSI u" on.
-- **Terminal.app**: Profiles → Keyboard: "Use Option as Meta key"; no kitty protocol: Ctrl+Enter
-  is lost (Alt+Enter sends).
+- **Terminal.app**: Profiles → Keyboard: "Use Option as Meta key"; no kitty protocol: ctrl+enter
+  is lost (alt+enter sends).
 - **Alacritty**: `[window] option_as_alt = "Both"` (macOS); the kitty protocol since 0.13.
-- **Windows Terminal**: no kitty protocol: Ctrl+Enter and Ctrl+Backspace are lost (Alt+Enter,
-  Alt+Backspace).
+- **Windows Terminal**: no kitty protocol: ctrl+enter and ctrl+backspace are lost (alt+enter,
+  alt+backspace).
 
-A terminal that sends Alt with another layout's character (no kitty protocol) is read by the place
+A terminal that sends alt with another layout's character (no kitty protocol) is read by the place
 harness guesses for it.
 
 ### Multiplexers
 
 - **zellij**: `support_kitty_keyboard_protocol true` (its default); its own bindings on keys harness
-  does not use (Ctrl+Shift+letters are free: harness uses Shift with arrows only). It passes no
+  does not use (ctrl+shift+letters are free: harness uses shift with arrows only). It passes no
   key's place: harness guesses it ([keys.md](keys.md#in-any-layout)).
 - **tmux**: `set -s extended-keys on`, `set -as terminal-features 'xterm*:extkeys'`,
   `set -g allow-passthrough on` (pictures), `set -g mouse on`.
 
 ### Shells
 
-Option+←/→ by words once the terminal sends Alt+←/→:
+option+←/→ by words once the terminal sends alt+←/→:
 
 - **fish**: `bind alt-left backward-word`, `bind alt-right forward-word`.
 - **zsh**: `bindkey '^[[1;3D' backward-word`, `bindkey '^[[1;3C' forward-word`.
@@ -106,9 +106,9 @@ Option+←/→ by words once the terminal sends Alt+←/→:
 
 ### Browsers
 
-A browser keeps some keys (Ctrl+N, Ctrl+T, Ctrl+W, Alt+Home…): their Alt or Ctrl twin works
+A browser keeps some keys (ctrl+n, ctrl+t, ctrl+w, alt+home…): their alt or ctrl twin works
 ([keys.md](keys.md)). The web app reads keys as every client does, the browser telling each key's place (`KeyN`), so every layout works there.
-On a Mac ⌘ counts as Ctrl, ⌘↑/⌘↓ are the transcript's ends, ⌘V pastes a picture too.
+On a Mac ⌘ counts as ctrl, ⌘↑/⌘↓ are the transcript's ends, ⌘V pastes a picture too.
 
 ## Checking a stack by itself
 

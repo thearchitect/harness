@@ -590,7 +590,7 @@ export class HapServer {
         }
       }
       case "cycle_model":
-        return fail("no next model in harness: the model list (Ctrl+L) chooses");
+        return fail("no next model in harness: the model list (ctrl+l) chooses");
       case "get_available_models":
         // with harness's: each model's thinking levels, the user's favorites as harness resolves them (favorites.ts)
         return ok(await modelListing(session, this.controller));

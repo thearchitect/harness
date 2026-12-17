@@ -182,7 +182,7 @@ export class GateDialog implements Component {
     const target = OPTIONS[this.selected]?.label ?? "";
     const status =
       this.warning ??
-      (this.zone === "comment" ? `submit: ${target} · Enter newline · Ctrl+Enter submit · Tab/Esc → options` : "↑/↓ choose · Enter submit · Tab → comment · Esc = Stop");
+      (this.zone === "comment" ? `submit: ${target} · enter newline · ctrl+enter submit · tab/esc → options` : "↑/↓ choose · enter submit · tab → comment · esc = Stop");
     const zone = theme.fg("accent", this.zone === "comment" ? "▸ comment" : "▸ options");
     lines.push(padLine(truncateToWidth(`${zone} ${this.warning !== undefined ? theme.fg("warning", status) : theme.fg("dim", status)}`, width, "", false), width));
     return lines;

@@ -49,7 +49,7 @@
   "search.tablet.web: contrast: 3.25 < 4.5 for \"PLAN\" (rgb(126, 136, 142) on rgb(33, 59, 73))",
   "search.tablet.web: contrast: 4.46 < 4.5 for \"line one\nline two\" (rgb(157, 165, 169) on rgb(37, 65, 49))",
   "task.desktop.web: contrast: 4.25 < 4.5 for \"PLAN\" (rgb(126, 136, 142) on rgb(33, 37, 44))",
-  "task.phone.web: contrast: 4.25 < 4.5 for \"↑↓ PgUp PgDn scroll · Es\" (rgb(126, 136, 142) on rgb(33, 37, 44))",
+  "task.phone.web: contrast: 4.25 < 4.5 for \"↑↓ pgup pgdn scroll · es\" (rgb(126, 136, 142) on rgb(33, 37, 44))",
   "task.tablet.web: contrast: 4.25 < 4.5 for \"PLAN\" (rgb(126, 136, 142) on rgb(33, 37, 44))",
   "terminal.desktop.web: contrast: 3.25 < 4.5 for \"PLAN\" (rgb(126, 136, 142) on rgb(33, 59, 73))",
   "terminal.desktop.web: contrast: 4.46 < 4.5 for \"line one\nline two\" (rgb(157, 165, 169) on rgb(37, 65, 49))",

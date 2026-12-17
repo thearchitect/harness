@@ -3,7 +3,7 @@
  "rows": [
   "  inprocess       │                       message",
   "+ add             │ /skill:web-research   Web search and page reading                                                                     harness",
-  "──────────────────│ /skill:testi╭─ terminal · ~~~~~~~~~~~~~~~~~~~~~~~~/project · Ctrl+/ hide ─────────────────────────────────────────────────────────────────────────────────────────────╮",
+  "──────────────────│ /skill:testi╭─ terminal · ~~~~~~~~~~~~~~~~~~~~~~~~/project · ctrl+/ hide ─────────────────────────────────────────────────────────────────────────────────────────────╮",
   "  project         │             │$ echo screens-$((40+2))                                                                                                                                 │",
   "+ new             │             │screens-42                                                                                                                                               │",
   "                  │ /skill:brows│$                                                                                                                                                        │",

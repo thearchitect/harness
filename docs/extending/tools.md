@@ -106,7 +106,7 @@ written, what it does to the output and what to do instead.
   `nix/npm/package.json` and the manifest's `piExtensions` (`nix/package.nix`).
 - For one user: `~/.harness/agent/extensions/`; for one project: `<project>/.harness/extensions/`.
   Both are picked up by the library's discovery when an agent starts; in a running session one it
-  loaded reloads by itself when its file changes, a new one on `/reload` (Ctrl+R)
+  loaded reloads by itself when its file changes, a new one on `/reload` (ctrl+r)
   ([extension locations](../../pi/coding-agent/docs/extensions.md#extension-locations), with
   `.harness` where it says `.pi`).
 - As a pi package (`npm:…`, `git:…` or a path; its `package.json` lists its resources under

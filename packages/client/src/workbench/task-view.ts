@@ -49,6 +49,6 @@ export function taskHeading(task: CommandTask, now: number): TaskHeading {
       // a task's logs: their directory (stdout.log, stderr.log, combined.log); one of an earlier format kept one file
       task.facts.stdoutLog !== undefined ? { label: "Logs", value: task.facts.log.slice(0, task.facts.log.lastIndexOf("/") + 1), copy: true } : { label: "Log", value: task.facts.log, copy: true },
     ],
-    hint: "↑↓ PgUp PgDn scroll · Esc back",
+    hint: "↑↓ pgup pgdn scroll · esc back",
   };
 }

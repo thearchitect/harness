@@ -146,7 +146,8 @@ otherwise.
   is the character it types, or its place where that names no key; it
   works the same on macOS and Linux, in any keyboard layout, and is as
   comfortable on a Mac's keyboard as on a TKL keyboard attached to a Mac;
-  hints and the help show Ctrl+… alone and say once that Alt works as Ctrl.
+  hints and the help show ctrl+… alone, every key in lowercase (`ctrl+shift+↓`, `esc`,
+  `pgup`), and say once that alt works as ctrl.
   A key one of the target environments (kitty, the bundle's terminal on
   macOS; Ghostty and zellij on macOS and Linux; a browser, the app) does not
   deliver is replaced, not documented as an exception.

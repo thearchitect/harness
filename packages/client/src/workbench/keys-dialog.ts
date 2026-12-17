@@ -32,7 +32,7 @@ export type KeysDialogDeps = {
   close(): void;
 };
 
-export const KEYS_HINT = "↑↓ row · ←→ key · press a key: set it · Enter another · Backspace remove · Esc close · Alt works as Ctrl";
+export const KEYS_HINT = "↑↓ row · ←→ key · press a key: set it · enter another · backspace remove · esc close · alt works as ctrl";
 
 /** What a chord sets: a key without Ctrl and Alt (`k`, `shift+k`), why it does not, or nothing (a modifier alone). */
 export type Chord = { kind: "key"; key: string } | { kind: "refused"; why: string } | { kind: "none" };
@@ -49,9 +49,9 @@ export function chordOf(read: KeyRead): Chord {
     const key = `${mods.includes("shift") ? "shift+" : ""}${parsed[2] ?? ""}`;
     const refused = refusal(key);
     if (!ctrl && !alt) {
-      return { kind: "refused", why: "a key is set with Ctrl or Alt" };
+      return { kind: "refused", why: "a key is set with ctrl or alt" };
     } else if ((ctrl && alt) || mods.includes("super")) {
-      return { kind: "refused", why: "Ctrl or Alt, one of them" };
+      return { kind: "refused", why: "ctrl or alt, one of them" };
     } else if (refused !== undefined) {
       return { kind: "refused", why: refused };
     } else {
@@ -140,7 +140,7 @@ export class KeysDialog {
     } else if (row?.kind === "command" && !row.present) {
       return { level: "info", text: `${row.label} is not in this session: its key says so there` };
     } else if (chip?.kind === "slot") {
-      return { level: "info", text: row?.kind === "command" ? `press a key with Ctrl or Alt to run ${row.label} by it` : "press a key with Ctrl or Alt to add it" };
+      return { level: "info", text: row?.kind === "command" ? `press a key with ctrl or alt to run ${row.label} by it` : "press a key with ctrl or alt to add it" };
     } else {
       return undefined;
     }

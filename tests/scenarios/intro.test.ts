@@ -34,10 +34,10 @@ export const scenario = defineScenario({
           ["keys: global", "keys: chat", "keys: editing", "keys: lists", "harness commands", "commands", "loaded"],
         );
         const table = (title: string) => tables().find((candidate) => candidate.title === title);
-        assert.ok(table("keys: global")?.rows.some((row) => row[0] === "Ctrl+N" && row[1] === "New session"));
-        assert.ok(table("keys: chat")?.rows.some((row) => row[0] === "Ctrl+Home" && row[1] === "Transcript to its beginning"));
-        assert.ok(tables().every((candidate) => candidate.rows.every((row) => !row[0]?.includes("Alt+"))), "no Alt in the help");
-        assert.deepEqual(table("keys: lists")?.footer[0], "Alt+key works as Ctrl+key everywhere.");
+        assert.ok(table("keys: global")?.rows.some((row) => row[0] === "ctrl+n" && row[1] === "New session"));
+        assert.ok(table("keys: chat")?.rows.some((row) => row[0] === "ctrl+home" && row[1] === "Transcript to its beginning"));
+        assert.ok(tables().every((candidate) => candidate.rows.every((row) => !row[0]?.includes("alt+"))), "no Alt in the help");
+        assert.deepEqual(table("keys: lists")?.footer[0], "alt+key works as ctrl+key everywhere.");
         assert.ok(table("harness commands")?.rows.some((row) => row[0] === "/model"));
         assert.ok(table("commands")?.rows.some((row) => row[0] === "/packages"));
         assert.ok(table("loaded")?.rows.some((row) => row.join(" ") === "skill project-skill project"));
@@ -58,11 +58,11 @@ export const scenario = defineScenario({
         await tui.submit();
         await tui.waitForText((text) => text.includes("answered"));
         const file = readFileSync(tui.workbench.activeTab()?.agent?.sessionFile ?? "", "utf8");
-        assert.doesNotMatch(file, /Ctrl\+N|New session/);
+        assert.doesNotMatch(file, /[Cc]trl\+[Nn]|New session/);
         assert.match(file, /"customType":"harness-inventory"/);
         assert.match(file, /project-skill/);
         const request = JSON.stringify(stand.requests().at(-1));
-        assert.doesNotMatch(request, /Ctrl\+N/);
+        assert.doesNotMatch(request, /[Cc]trl\+[Nn]/);
         assert.doesNotMatch(request, /harness-inventory/);
         assert.ok(!tui.workbench.panel().some((section) => section.title === "actions"), "the panel lists no keys");
       },
@@ -93,7 +93,7 @@ export const scenario = defineScenario({
           await web.see(web.page.getByLabel("loaded").getByText("project-skill"));
           // the help's beginning: drawn once the view is there (the transcript draws what is in sight)
           await web.key("ctrl+home");
-          await web.page.getByLabel("keys: global").getByText("Ctrl+N", { exact: true }).waitFor();
+          await web.page.getByLabel("keys: global").getByText("ctrl+n", { exact: true }).waitFor();
         }
       },
     },

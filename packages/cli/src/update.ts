@@ -219,7 +219,7 @@ export function updateLines(state: UpdateState, install: Install, now: number): 
 function updateHow(install: Install): string {
   switch (install.kind) {
     case "profile":
-      return "Ctrl+\\ → update";
+      return "ctrl+\\ → update";
     case "system":
       return "installed by your NixOS / home-manager config: update its harness flake input and rebuild";
     default:
@@ -242,7 +242,7 @@ if nix ${NIX.map((arg) => `"${arg}"`).join(" ")} profile upgrade "$1"; then
     : # no host integration on this platform
   fi
 else
-  echo "harness update failed; press Enter to resume the current version"
+  echo "harness update failed; press enter to resume the current version"
   read -r _ </dev/tty
 fi
 exec harness

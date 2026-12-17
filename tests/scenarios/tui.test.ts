@@ -161,12 +161,12 @@ export const scenario = defineScenario({
         assert.equal(tui.screen().input, "keys");
         // on New session's slot: Ctrl+T, set at once
         await tui.press("\x14");
-        await tui.waitForText((screen) => screen.includes("Ctrl+T: New session"));
+        await tui.waitForText((screen) => screen.includes("ctrl+t: New session"));
         assert.deepEqual(tui.client.ui.get("keys.tabs.new"), ["t"]);
         // on Open a session's: Ctrl+N, New session's default, which is struck
         await tui.press("\x1b[B");
         await tui.press("\x0e");
-        await tui.waitForText((screen) => screen.includes("Ctrl+N: no longer New session's, now Open a session of this hub's"));
+        await tui.waitForText((screen) => screen.includes("ctrl+n: no longer New session's, now Open a session of this hub's"));
         assert.deepEqual(tui.client.ui.get("keys.tabs.open"), ["n"]);
         await tui.press("\x1b");
         await tui.waitForText(() => tui.screen().input === "editor");
@@ -182,11 +182,11 @@ export const scenario = defineScenario({
         await tui.waitForText((screen) => screen.includes("press a key"));
         await tui.press("\x1b[D");
         await tui.press("\x7f");
-        await tui.waitForText((screen) => screen.includes("Ctrl+T removed from New session"));
+        await tui.waitForText((screen) => screen.includes("ctrl+t removed from New session"));
         await tui.press("\x1b[B");
         await tui.press("\x1b[D");
         await tui.press("\x7f");
-        await tui.waitForText((screen) => screen.includes("Ctrl+N removed from Open a session of this hub"));
+        await tui.waitForText((screen) => screen.includes("ctrl+n removed from Open a session of this hub"));
         assert.deepEqual([tui.client.ui.get("keys.tabs.new"), tui.client.ui.get("keys.tabs.open")], [undefined, undefined]);
         await tui.press("\x1b");
         await tui.waitForText(() => tui.screen().input === "editor");
@@ -213,7 +213,7 @@ export const scenario = defineScenario({
         assert.ok(dialog.rowOf("/probe-widget") >= 0, "the extension's command listed");
         dialog.select("/probe-widget", 0);
         await tui.press("\x19"); // Ctrl+Y
-        await tui.waitForText((screen) => screen.includes("Ctrl+Y: /probe-widget"));
+        await tui.waitForText((screen) => screen.includes("ctrl+y: /probe-widget"));
         await tui.press("\x1b");
         await tui.waitForText(() => tui.screen().input === "editor");
 
@@ -422,7 +422,7 @@ export const scenario = defineScenario({
         const queued = async (text: string): Promise<void> => {
           await tui.type(text);
           await tui.submit();
-          await tui.waitForText((screen) => screen.includes(`steer: ${text}`) && screen.includes("Ctrl+U edit"));
+          await tui.waitForText((screen) => screen.includes(`steer: ${text}`) && screen.includes("ctrl+u edit"));
         };
 
         const first = gate("queue-first");

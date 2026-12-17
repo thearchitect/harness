@@ -12,7 +12,7 @@
   "                  │ Output       62 B · 0 lines",
   "                  │ Logs         ~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/",
   "                  │              xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx/",
-  "                  │ ↑↓ PgUp PgDn scroll · Esc back",
+  "                  │ ↑↓ pgup pgdn scroll · esc back",
   "                  │─────────────────────────────────────────────────────────────────────────────────────────────────────",
   "                  │ compiled 3 files",
   "                  │ all checks pass",

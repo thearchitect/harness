@@ -47,7 +47,7 @@ export const scenario = defineScenario({
         assert.deepEqual(titles, ["keys: global", "keys: chat", "keys: editing", "keys: lists", "harness commands", "commands", "loaded"]);
         // under the keys, once: Alt works as Ctrl
         const notes = (tui.screen().agent?.items ?? []).flatMap((item) => (item.kind === "local" ? item.footer : []));
-        assert.ok(notes.includes("Alt+key works as Ctrl+key everywhere."));
+        assert.ok(notes.includes("alt+key works as ctrl+key everywhere."));
         await tui.waitForText((text) => text.includes("scenario-model.ts"));
       },
     },
@@ -84,7 +84,7 @@ export const scenario = defineScenario({
         await tui.submit();
         await tui.waitForText(() => tui.screen().agent?.running === false && JSON.stringify(tui.screen().agent?.items ?? []).includes("again"));
         const request = JSON.stringify(stand.requests().at(-1));
-        assert.ok(!request.includes("harness docs") && !request.includes("Alt+key works as Ctrl+key"), "not the model's");
+        assert.ok(!request.includes("harness docs") && !request.includes("alt+key works as ctrl+key"), "not the model's");
         const file = tui.screen().agent?.session?.sessionFile ?? "";
         const stored = readFileSync(file, "utf8");
         assert.ok(!stored.includes("harness docs") && !stored.includes("keys: global"), "not in the session's file");
