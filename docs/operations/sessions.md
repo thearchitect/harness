@@ -5,15 +5,17 @@ A session is the hub's: its file lives on the hub's machine under
 file names. Its tab, its draft and what the window shows are the workspace's and the client's
 ([architecture.md](../architecture.md)).
 
-## Moving a project
+## Copying a session, moving a project
 
-A session works in the folder it started in. To go on with it in another folder — a project moved
-or copied, a session to be carried into another checkout — fork it there:
+A session works in the folder it started in. To try another way from where it is, or to go on with
+it in another folder — a project moved or copied, a session to be carried into another checkout —
+fork it:
 
-- **`/fork`** opens the choice of a new session's folder (the recent folders, `folder ⇒` to browse)
-  under the heading `Fork <session> into`; Enter on a folder forks the session there. The fork takes
-  the session's place among the tabs, with its draft; the original stays on the hub as it was, out of
-  the tabs (Ctrl+O opens it again). A session that is working is forked once it is idle.
+- **`/fork`** copies the session. It opens the choice of a new session's folder under the heading
+  `Copy <session> to`, browsing the session's own folder with `· this folder` chosen: Enter copies it
+  there, `←` and `→` reach another folder. The copy, named `<session> fork` (rename it in the panel),
+  opens as a new tab right after the original, with an empty field; the original stays as it is,
+  with its draft. A session that is working is copied once it is idle.
 - **A session whose folder is gone** (moved, removed) does not start: its tab opens the same choice
   under `<folder> is gone: fork <session> into`. Nothing else can be done with it there.
 

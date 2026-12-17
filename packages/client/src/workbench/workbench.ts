@@ -450,7 +450,7 @@ export const CLIENT_COMMANDS: { name: string; description: string }[] = [
   { name: "logout", description: "Remove a provider's login on this session's hub" },
   { name: "hub", description: "The hub's network access and devices; add a device (a link and its QR code)" },
   { name: "tree", description: "Move to another point of the session's tree" },
-  { name: "fork", description: "Fork this session into a folder you choose: its whole history in a new session, the original kept" },
+  { name: "fork", description: "Copy this session into a folder you choose (its own first): its whole history in a new tab beside it" },
   { name: "settings", description: "Theme, message queues, keys" },
   { name: "cfg:keys", description: "Your keys for the actions and commands: press one on a row to set it" },
   { name: "browser", description: "This machine's browser: opened, or brought to the front" },
@@ -942,7 +942,7 @@ export class Workbench {
     });
   }
 
-  /** /fork: the active session forked into a folder chosen as a new session's is. */
+  /** /fork: a copy of the active session, in a folder chosen as a new session's is. */
   private forkActive(): void {
     const tab = this.activeTab();
     const file = tab?.agent?.sessionFile ?? tab?.sessionFile;
@@ -960,49 +960,87 @@ export class Workbench {
 
   /**
    * Choosing the folder a session is forked into: the choice of a new session's folder under its own
-   * heading — /fork's, or (`gone`) that the session's folder is gone and it goes on only forked.
+   * heading — /fork's copy, browsing the session's own folder first, or (`gone`) that the session's
+   * folder is gone and it goes on only forked, in its tab's place.
    */
   private openForkChoice(tab: Tab, file: string, gone: string | undefined): void {
-    const heading = gone !== undefined ? `${gone} is gone: fork ${tab.title} into` : `Fork ${tab.title} into`;
-    this.openFolderChoice(tab.hub, heading, async (path) => {
-      await this.forkInto(tab, file, path);
-    });
+    if (gone !== undefined) {
+      this.openFolderChoice(tab.hub, `${gone} is gone: fork ${tab.title} into`, async (path) => {
+        await this.forkInto(tab, file, path, "replace");
+      });
+    } else {
+      this.openFolderChoice(
+        tab.hub,
+        `Copy ${tab.title} to`,
+        async (path) => {
+          await this.forkInto(tab, file, path, "copy");
+        },
+        tab.cwd,
+      );
+    }
   }
 
   /**
-   * A session forked into `cwd` on its hub (session_fork: the library's fork, as `pi --fork`): the
-   * fork takes the original's place among the tabs with its draft, its agent starts on it. The
-   * original stays as it was, on its hub, out of the tabs.
+   * A session forked into `cwd` on its hub (session_fork: the library's fork, as `pi --fork`), its
+   * agent started on it. `copy` (/fork): the fork, named `‹name› fork`, is a new tab right after the
+   * original, which stays as it is with its draft. `replace` (its folder gone): the fork takes the
+   * original's place among the tabs with its draft; the original stays on its hub, out of the tabs.
    */
-  private async forkInto(tab: Tab, file: string, cwd: string): Promise<void> {
+  private async forkInto(tab: Tab, file: string, cwd: string, mode: "copy" | "replace"): Promise<void> {
     const fork = await this.client.connection(tab.hub).request("session_fork", { sessionFile: file, cwd });
     const record: TabRecord = { hub: tab.hub, sessionId: fork.sessionId, sessionFile: fork.sessionFile, cwd: fork.cwd };
-    const draft = this.draftText(tab);
-    this.client.log.info("session_forked", { hub: tab.hub, from: tab.sessionId, session: fork.sessionId, cwd: fork.cwd });
-    if (tab.draft) {
-      this.drafts = this.drafts.filter((candidate) => !sameTab(candidate, tab));
-    } else {
-      // a shared tab: replaced in the workspace below
+    this.client.log.info("session_forked", { hub: tab.hub, from: tab.sessionId, session: fork.sessionId, cwd: fork.cwd, mode });
+    switch (mode) {
+      case "copy": {
+        await this.updateTabs(tab.hub, (records) => {
+          const at = records.findIndex((candidate) => sameTab(candidate, tab));
+          return at === -1 ? [...records, record] : [...records.slice(0, at + 1), record, ...records.slice(at + 1)];
+        });
+        await this.activate(this.tabIndex(record));
+        await this.agentFor(record, "wait");
+        const agent = this.tabs().find((candidate) => sameTab(candidate, record))?.agent;
+        if (agent !== undefined) {
+          await this.applySessionName({ node: tab.hub, agent: agent.id, text: `${tab.title} fork` });
+        } else {
+          // its agent did not start: agentFor told why; the copy keeps the original's name
+        }
+        break;
+      }
+      case "replace": {
+        const draft = this.draftText(tab);
+        if (tab.draft) {
+          this.drafts = this.drafts.filter((candidate) => !sameTab(candidate, tab));
+        } else {
+          // a shared tab: replaced in the workspace below
+        }
+        this.draftsPending.delete(`${tab.hub}/${tab.sessionId}`);
+        await this.updateTabs(tab.hub, (records) => {
+          const at = records.findIndex((candidate) => sameTab(candidate, tab));
+          return at === -1 ? [...records, record] : records.map((candidate, index) => (index === at ? record : candidate));
+        });
+        if (draft !== "") {
+          const workspace = await this.client.connection(tab.hub).request("workspace_draft_set", { tab: { sessionId: record.sessionId, sessionFile: fork.sessionFile, cwd: fork.cwd }, text: draft, keep: true });
+          this.client.applyWorkspace(tab.hub, workspace);
+        } else {
+          // nothing typed to carry over
+        }
+        await this.activate(this.tabIndex(record));
+        await this.agentFor(record, "wait");
+        break;
+      }
+      default:
+        throw new Error(`unknown fork mode: ${String(mode satisfies never)}`);
     }
-    this.draftsPending.delete(`${tab.hub}/${tab.sessionId}`);
-    await this.updateTabs(tab.hub, (records) => {
-      const at = records.findIndex((candidate) => sameTab(candidate, tab));
-      return at === -1 ? [...records, record] : records.map((candidate, index) => (index === at ? record : candidate));
-    });
-    if (draft !== "") {
-      const workspace = await this.client.connection(tab.hub).request("workspace_draft_set", { tab: { sessionId: record.sessionId, sessionFile: fork.sessionFile, cwd: fork.cwd }, text: draft, keep: true });
-      this.client.applyWorkspace(tab.hub, workspace);
-    } else {
-      // nothing typed to carry over
-    }
-    await this.activate(this.tabIndex(record));
-    await this.agentFor(record, "wait");
   }
 
-  /** A folder chosen on a hub, in the chat zone (new-session.ts): for a new session, or a fork. */
-  private openFolderChoice(node: string, heading: string | undefined, create: (path: string) => Promise<void>): void {
+  /**
+   * A folder chosen on a hub, in the chat zone (new-session.ts): for a new session, or a fork;
+   * `from`: browsing starts in that folder (a fork's: its session's), else among the recent ones.
+   */
+  private openFolderChoice(node: string, heading: string | undefined, create: (path: string) => Promise<void>, from?: string): void {
     const choice = new NewSession(node, {
       ...(heading !== undefined ? { heading } : {}),
+      ...(from !== undefined ? { from } : {}),
       list: (path, hidden) =>
         this.client
           .connection(node)

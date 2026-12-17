@@ -1,9 +1,10 @@
 // A session forked into another folder (docs/operations/sessions.md, "Moving a project"): the
 // library's own fork (session_fork: SessionManager.forkFrom, as `pi --fork`) — a new session with
 // the whole history, its parent the original, which stays byte for byte. Its first start there tells
-// the model, once, where the history's paths were; a fork into its own folder tells nothing. A
-// stored session whose folder is gone does not start (folder_gone): /fork's folder choice opens for
-// it, and the fork takes its tab's place with its draft.
+// the model, once, where the history's paths were; a fork into its own folder tells nothing. /fork
+// in a window makes a copy: a new tab `‹name› fork` right after the original, which stays with its
+// draft. A stored session whose folder is gone does not start (folder_gone): the folder choice opens
+// for it, and the fork takes its tab's place with its draft.
 
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -120,19 +121,19 @@ describe("/fork in the window", () => {
     return main.kind === "newSession" ? main.choice : undefined;
   };
 
-  /** Chooses `path` among the choice's recent folders. */
+  /** Chooses `path` among the rows the choice shows (recent folders, or a folder's own). */
   const chooseFolder = async (workbench: Workbench, path: string): Promise<void> => {
     const choice = choiceOf(workbench);
     assert.ok(choice !== undefined, "the folder choice is open");
-    await until(() => choice.rows().some((row) => row.kind === "dir" && row.path === path), `${path} among the recent folders`);
+    await until(() => choice.rows().some((row) => row.kind === "dir" && row.path === path), `${path} among the folders shown`);
     const index = choice.rows().findIndex((row) => row.kind === "dir" && row.path === path);
-    for (let step = choice.selected; step < index; step += 1) {
-      await choice.key("down");
+    while (choice.selected !== index) {
+      await choice.key(choice.selected < index ? "down" : "up");
     }
     await choice.key("enter");
   };
 
-  test("the session forked into a folder chosen as a new session's: the fork takes its tab with its draft; a gone folder opens the choice", async () => {
+  test("/fork copies the session: its folder chosen at once, the copy `‹name› fork` right after the original, which keeps its draft; ← chooses another folder; a gone folder's fork takes its tab with its draft", async () => {
     const stand = await createStand();
     stands.push(stand);
     const client = new ClientModel();
@@ -159,25 +160,53 @@ describe("/fork in the window", () => {
     assert.ok(original !== undefined);
     workbench.setDraft(original, "half written");
     await workbench.flushDrafts();
+    const name = original.title;
+    const position = (sessionId: string | undefined): number => workbench.tabs().findIndex((tab) => tab.sessionId === sessionId);
 
+    // a copy in its own folder: the choice opens on it, · this folder chosen, Enter copies there
     await workbench.clientCommand("/fork", () => undefined);
-    assert.match(choiceOf(workbench)?.title() ?? "", /^Fork .* into$/);
-    await chooseFolder(workbench, elsewhere);
-    await until(() => workbench.activeTab()?.cwd === elsewhere && workbench.activeTab()?.agent !== undefined, "the fork's tab, its agent up");
-    const fork = workbench.activeTab();
-    assert.notEqual(fork?.sessionId, original.sessionId);
-    assert.ok(!workbench.tabs().some((tab) => tab.sessionId === original.sessionId), "the original's tab is gone");
-    assert.equal(workbench.draftText(fork ?? original), "half written", "its draft came along");
+    const choice = choiceOf(workbench);
+    await until(() => choice?.path === stand.project && choice.rows()[choice.selected]?.kind === "here", "the choice in the session's folder, · this folder chosen");
+    assert.equal(choice?.title().startsWith(`Copy ${name} to`), true, choice?.title());
+    await choice?.key("enter");
+    await until(() => workbench.activeTab()?.sessionId !== original.sessionId && workbench.activeTab()?.agent !== undefined, "the copy's tab, its agent up");
+    const copy = workbench.activeTab();
+    assert.equal(copy?.cwd, stand.project);
+    assert.equal(position(copy?.sessionId), position(original.sessionId) + 1, "right after the original");
+    await until(() => workbench.activeTab()?.title === `${name} fork`, "named ‹name› fork");
+    const kept = workbench.tabs().find((tab) => tab.sessionId === original.sessionId);
+    assert.ok(kept !== undefined, "the original stays");
+    assert.equal(workbench.draftText(kept), "half written", "with its draft");
+    assert.equal(workbench.draftText(copy ?? kept), "", "the copy starts with an empty field");
+    assert.match(readFileSync(copy?.agent?.sessionFile ?? "", "utf8"), /original answered/, "the whole history");
 
-    // its folder gone: activating its tab opens the choice for a fork
+    // a copy in another folder: ← goes up, the folder beside is chosen
+    await workbench.activate(position(original.sessionId));
+    await workbench.clientCommand("/fork", () => undefined);
+    const other = choiceOf(workbench);
+    await until(() => other?.path === stand.project, "the choice in the session's folder");
+    await other?.key("left");
+    await chooseFolder(workbench, elsewhere);
+    await until(() => workbench.activeTab()?.cwd === elsewhere && workbench.activeTab()?.agent !== undefined, "the copy's tab elsewhere, its agent up");
+    const fork = workbench.activeTab();
+    assert.equal(position(fork?.sessionId), position(original.sessionId) + 1, "right after the original");
+    assert.ok(workbench.tabs().some((tab) => tab.sessionId === original.sessionId), "the original stays");
+    workbench.setDraft(fork ?? original, "in the copy");
+    await workbench.flushDrafts();
+
+    // its folder gone: activating its tab opens the choice for a fork that takes its place
     const forkFile = fork?.agent?.sessionFile ?? "";
+    const count = workbench.tabs().length;
     await client.connection("local").request("agent_close", { agent: fork?.agent?.id ?? "" });
     await until(() => workbench.activeTab()?.agent === undefined, "its agent stopped");
     rmSync(elsewhere, { recursive: true });
     await workbench.activate(workbench.tabs().findIndex((tab) => tab.sessionId === fork?.sessionId));
     await until(() => (choiceOf(workbench)?.title() ?? "").startsWith(`${elsewhere} is gone: fork`), "the choice for a fork");
     await chooseFolder(workbench, stand.project);
-    await until(() => workbench.activeTab()?.cwd === stand.project && workbench.activeTab()?.agent !== undefined, "forked back here");
+    await until(() => workbench.activeTab()?.cwd === stand.project && workbench.activeTab()?.sessionId !== fork?.sessionId && workbench.activeTab()?.agent !== undefined, "forked back here");
     assert.ok(forkFile !== "");
+    assert.equal(workbench.tabs().length, count, "in its tab's place");
+    assert.ok(!workbench.tabs().some((tab) => tab.sessionId === fork?.sessionId), "the gone one's tab replaced");
+    assert.equal(workbench.draftText(workbench.activeTab() ?? original), "in the copy", "its draft came along");
   });
 });

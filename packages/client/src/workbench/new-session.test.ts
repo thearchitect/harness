@@ -24,7 +24,7 @@ const TREE: Record<string, string[]> = {
 /** Folders the hub's user may not read. */
 const DENIED = new Set(["/home/u/projects/secret"]);
 
-function choice(sessionsCame: Promise<void> = Promise.resolve()): { choice: NewSession; created: string[]; cancelled: () => boolean } {
+function choice(sessionsCame: Promise<void> = Promise.resolve(), from?: string): { choice: NewSession; created: string[]; cancelled: () => boolean } {
   const created: string[] = [];
   let cancelled = false;
   const list = async (path: string, hidden: boolean): Promise<HubOps["dirs_list"]["result"] | "denied"> => {
@@ -50,6 +50,7 @@ function choice(sessionsCame: Promise<void> = Promise.resolve()): { choice: NewS
     { id: "c", path: "/s/c", cwd: "/home/u/harness", created: 1_000, modified: 2_000, mtime: 2_000, messageCount: 2 },
   ];
   const made = new NewSession("laptop", {
+    ...(from !== undefined ? { from } : {}),
     list,
     sessions: async () => {
       await sessionsCame;
@@ -118,6 +119,26 @@ test("folder ⇒ browses the home; → opens a folder on · this folder, ← goe
   assert.equal(made.rows()[made.selected]?.kind, "here", "deeper again: · this folder");
   await keys(made, "enter");
   assert.deepEqual(created, ["/home/u/projects"], "Enter right after opening starts in the folder opened");
+});
+
+test("from a folder (a fork's): browsing starts there, · this folder chosen; a key typed before it came acts there", async () => {
+  let came = (): void => undefined;
+  const { choice: made, created } = choice(new Promise((resolve) => (came = resolve)), "/home/u/projects");
+  const started = made.start();
+  const typed = made.key("enter");
+  came();
+  await started;
+  await typed;
+  assert.equal(made.path, "/home/u/projects");
+  assert.equal(made.rows()[made.selected]?.kind, "here");
+  assert.deepEqual(created, ["/home/u/projects"], "Enter typed at once copies into the session's own folder");
+
+  const { choice: other, created: elsewhere } = choice(Promise.resolve(), "/home/u/projects");
+  await other.start();
+  await keys(other, "left");
+  assert.equal(other.path, "/home/u");
+  await keys(other, "up", "enter");
+  assert.deepEqual(elsewhere, ["/home/u/notes"], "← then the folder beside");
 });
 
 test("Enter on · this folder after going up starts in the folder above", async () => {

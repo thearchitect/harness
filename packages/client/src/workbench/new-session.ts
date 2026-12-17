@@ -40,6 +40,8 @@ export type NewSessionDeps = {
   create(path: string): Promise<void>;
   /** What the choice is for, as its title says it (default: a new session on the hub). */
   heading?: string;
+  /** The folder browsing starts in, `· this folder` chosen (a fork's: its session's); else the recent folders. */
+  from?: string;
   cancel(): void;
   changed(): void;
   now(): number;
@@ -86,17 +88,24 @@ export class NewSession {
   /** The recent folders' arrival: keys wait for it, so what is typed meanwhile acts on the list, not on its absence. */
   private recentLoaded: Promise<void> = Promise.resolve();
 
-  /** Loads the recent folders and the home; fetches the recent folders' listings for their `›`. */
+  /**
+   * Loads the recent folders and the home; fetches the recent folders' listings for their `›`. With
+   * `from`, browses that folder first: keys typed meanwhile wait for it as for the recent folders.
+   */
   async start(): Promise<void> {
     // the home names the folders under it `~/…`; the recent folders do not wait for it
     void this.listing("~", false).then((home) => {
       this.home = home?.home ?? home?.path;
       this.deps.changed();
     });
-    this.recentLoaded = this.deps.sessions().then(
-      (sessions) => this.takeRecent(sessions),
-      () => this.takeRecent([]),
-    );
+    const from = this.deps.from;
+    this.recentLoaded = this.deps
+      .sessions()
+      .then(
+        (sessions) => this.takeRecent(sessions),
+        () => this.takeRecent([]),
+      )
+      .then(() => (from !== undefined ? this.browse(from) : undefined));
     await this.recentLoaded;
     await Promise.all(this.recent.map((entry) => this.listing(entry.path, false)));
     this.deps.changed();
