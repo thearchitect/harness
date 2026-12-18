@@ -187,3 +187,22 @@ describe("following an agent", () => {
     assert.equal(client.summary("h", "a1")?.title, "newer");
   });
 });
+
+test("a prompt editor that exited stays as it is until opened again: shown between its exit and its hub's editor_closed, it starts no editor", async () => {
+  const { hub, client } = await connected();
+  const editor = client.promptEditor("h", "s", "/p", () => "draft", true);
+  const opening = editor.open(80, 24);
+  const open = await hub.sent((frame) => frame.k === "req" && frame.op === "editor_open");
+  hub.chunk({ k: "res", id: open.id ?? "", ok: true, data: { screen: "", seq: 0 } });
+  await opening;
+  hub.chunk({ k: "evt", event: { ev: "terminal_exit", session: "prompt:s", code: 0, seq: 1 } });
+  assert.equal(editor.state, "exited");
+
+  // the window draws it again before the hub's editor_closed
+  const shown = client.promptEditor("h", "s", "/p", () => "draft");
+  // a view opens what it shows only when closed (terminal-view.ts): an exited one stays as it is
+  assert.equal(shown, editor, "the editor that exited, not a new, closed one a view would open");
+  assert.equal(shown.state, "exited");
+
+  assert.notEqual(client.promptEditor("h", "s", "/p", () => "draft", true), editor, "opened again by the operator: a new one");
+});

@@ -467,11 +467,15 @@ export class ClientModel {
     }
   }
 
-  /** A session's prompt editor on its hub, `draft` the text it opens on (made at its first show, anew after it closed). */
-  promptEditor(node: string, session: string, cwd: string, draft: () => string): TerminalModel {
+  /**
+   * A session's prompt editor on its hub, `draft` the text it opens on: made at its first show, and
+   * anew only when the operator opens it again (`anew`) — an exited one stays until its hub says
+   * the editor closed (editor_closed comes after the exit), never opened again by being shown.
+   */
+  promptEditor(node: string, session: string, cwd: string, draft: () => string, anew = false): TerminalModel {
     const key = `${node}\u0000prompt:${session}`;
     const known = this.terminals.get(key);
-    if (known !== undefined && known.state !== "exited") {
+    if (known !== undefined && !(anew && known.state === "exited")) {
       return known;
     } else {
       const made = new TerminalModel(node, session, cwd, () => this.connection(node), () => this.changed(), { kind: "prompt", draft });

@@ -2514,6 +2514,8 @@ export class Workbench {
           if (tab !== undefined && !this.editing.has(`${tab.hub}/${tab.sessionId}`)) {
             // the draft as typed goes first: the editor opens on it
             await this.flushDrafts();
+            // a new editor: the one that exited before is done
+            this.client.promptEditor(tab.hub, tab.sessionId, tab.cwd, () => this.draftText(tab), true);
             this.editing.add(`${tab.hub}/${tab.sessionId}`);
             this.client.changed();
           } else {
