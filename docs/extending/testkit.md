@@ -78,9 +78,15 @@ longer than any limit of the product's own (a browser call's 100 s, an MCP reque
 that works without a word decides by its own limit first. At the bound the open waits fail with one report: what was awaited and where, what
 each part showed last (a window's screen and what it waits on, the stand's last records by
 source), and the processes with their state. The parts let go of what the test awaits of its
-own (a page closes, the stand's hub stops), so the test fails at once. No test has a timeout; the
-run keeps one guard (`HARNESS_CHECK_GUARD_SECONDS` in `nix/check.sh`) for a test file's process
-that never ends. The stand host of `harness-test up`, which waits for a person between steps, has
+own (a page closes, the stand's hub stops), so the test fails at once.
+
+A test file's process ends by itself once its tests are over. `nix/check.sh` preloads
+`packages/testkit/src/file-end.ts` into every file's process: it keeps where each timer was made,
+and when the file's tests are over the watchdog's ticks go on without holding the process. A
+process that lives on in silence for the same bound fails: the report names what holds it, every
+timer left with where it was made, and the processes below it. No test has a timeout; the run
+keeps one guard (`HARNESS_CHECK_GUARD_SECONDS` in `nix/check.sh`) for what no watchdog sees: a
+runner that never ends, a file whose event loop is blocked. The stand host of `harness-test up`, which waits for a person between steps, has
 the watchdog off.
 
 ## Reports and screens

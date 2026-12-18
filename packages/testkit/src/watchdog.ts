@@ -14,6 +14,10 @@
 // open wait fails with one report — what was awaited and where, what each party did last, the
 // processes and their state — and the parties let go of what the test may wait on outside the
 // registry (a page closes, a hub stops), so the test fails at once, with why.
+//
+// Once a test file's tests are over (`ending`, file-end.ts), its process should end by itself: the
+// ticks go on without holding it, and a process that lives on in silence for the same bound is a
+// hang of its own — something of the product or the test (a timer, a socket, a child) holds it.
 
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
@@ -70,6 +74,8 @@ export class Watchdog {
   private running: Ticks | undefined;
   private readonly enabled: () => boolean;
   private readonly tell: (report: string) => void;
+  /** The test file's tests are over: who is told when its process lives on in silence. */
+  private end: ((silence: number) => void) | undefined;
   private silence = 0;
   private lastProgress = "";
 
@@ -120,18 +126,31 @@ export class Watchdog {
     });
   }
 
-  /** One tick: the silence grows unless something progressed; at its bound, the open waits fail. */
+  /**
+   * The test file's tests are over: its process should end by itself. The ticks go on without
+   * holding it; if it lives on in silence for the bound, `hung` is told (with the ticks of silence).
+   */
+  ending(hung: (silence: number) => void): void {
+    this.end = hung;
+    this.ticking();
+  }
+
+  /** One tick: the silence grows unless something progressed; at its bound, the open waits fail (or, the tests over, the process lives on). */
   tick(): void {
-    if (this.waits.size === 0 && this.parties.size === 0) {
+    if (this.waits.size === 0 && this.parties.size === 0 && this.end === undefined) {
       this.silence = 0; // nothing waits, nothing runs: silence is no hang
     } else if (this.progressed()) {
       this.silence = 0;
     } else {
       this.silence += 1;
-      if (this.silence >= this.silentTicks) {
-        this.fire();
-      } else {
+      if (this.silence < this.silentTicks) {
         // silent, within the bound
+      } else if (this.end !== undefined && this.waits.size === 0 && this.parties.size === 0) {
+        const silence = this.silence;
+        this.silence = 0;
+        this.end(silence);
+      } else {
+        this.fire();
       }
     }
   }
@@ -153,7 +172,7 @@ export class Watchdog {
 
   /** Ticks while a wait is open or a party is up; silence is counted from their start. */
   private ticking(): void {
-    const needed = (this.waits.size > 0 || this.parties.size > 0) && this.enabled();
+    const needed = (this.waits.size > 0 || this.parties.size > 0 || this.end !== undefined) && this.enabled();
     if (needed && this.running === undefined) {
       this.silence = 0;
       this.lastProgress = this.fingerprint();
@@ -164,7 +183,8 @@ export class Watchdog {
     } else {
       // as it is
     }
-    // an open wait holds the process: what it waits for may come from a source that holds nothing (a file watch)
+    // an open wait holds the process: what it waits for may come from a source that holds nothing (a
+    // file watch); the ticks of a file's end never do: a process free to end ends
     this.running?.hold(this.waits.size > 0);
   }
 
@@ -297,7 +317,8 @@ function descendants(): Proc[] {
   return procs.filter((proc) => proc.pid !== process.pid && below.has(proc.pid));
 }
 
-function descendantsTable(): string {
+/** The processes below this one, a line each (for a report). */
+export function descendantsTable(): string {
   const procs = descendants();
   return procs.length > 0 ? [process.platform === "linux" ? "pid ppid state cpu command" : "pid ppid cpu elapsed command", ...procs.map((proc) => proc.line)].join("\n") : "(none)";
 }

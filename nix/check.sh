@@ -42,12 +42,13 @@ fi
 # where 8 starves the browsers' tests), never fewer than CI's 4
 concurrency=${HARNESS_TEST_CONCURRENCY:-$(node -p 'Math.min(8, Math.max(4, require("node:os").availableParallelism() - 4))')}
 # no test has a timeout: no test waits by time, and a hang is the watchdog's (packages/testkit/src/watchdog.ts),
-# which fails the test whose system under test fell silent, saying what it waited for and where
-node --test --test-concurrency="$concurrency" "${tests[@]}" &
+# which fails the test whose system under test fell silent, saying what it waited for and where; a
+# file whose tests are over but whose process lives on is its too (file-end.ts, in every file's process)
+node --test --test-concurrency="$concurrency" --import ./packages/testkit/src/file-end.ts "${tests[@]}" &
 run=$!
 
-# the run's own guard, for what no watchdog sees: a test file's process that never ends (its
-# teardown waiting on what holds no wait). A run that has not ended in its time
+# the run's own guard, for what no watchdog sees: a runner that never ends, or a file's process
+# whose watchdog cannot tick (its event loop blocked). A run that has not ended in its time
 # (HARNESS_CHECK_GUARD_SECONDS, 40 minutes by default; a whole run takes a few) shows the machine's
 # load and what runs, then is interrupted: the runner names the files it was running and fails.
 guard=${HARNESS_CHECK_GUARD_SECONDS:-2400}

@@ -51,7 +51,9 @@ The development loop is local; CI is a second check, never the first.
   (`#testkit/watchdog.ts`): a wait fails when the system under test falls
   silent — no new record in its logs, no request to its fakes — and the failure names what was
   awaited, where, and what each process did last; a loaded machine slows a
-  test, never fails it. `tests/no-sleeps.test.ts` checks it
+  test, never fails it. A file whose tests are over but whose process
+  lives on in silence fails the same way, naming what holds it
+  (`#testkit/file-end.ts`). `tests/no-sleeps.test.ts` checks it
   (`docs/extending/testkit.md`).
 - Commits that arrive during the work (other agents', the operator's, local
   or on `origin`) are worked on top of: the work goes on in this checkout,
