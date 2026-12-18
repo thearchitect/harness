@@ -359,7 +359,9 @@ function Footer({ screen }: { screen: Screen }) {
           )}
           {footer.account !== undefined ? ` ✻ ${footer.account}` : ""}
           {` ✻ session ${session.sessionId}`}
-          {` ✻ ${footer.menuHint}`}
+          {" ✻ ["}
+          <T color="text">{footer.menuKey}</T>
+          {"] for menu"}
         </T>
         <Place hub={footer.hub} session={session} />
       </View>

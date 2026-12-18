@@ -6,13 +6,13 @@
 // {used-percent,window-minutes,reset-at}) and in a `codex.rate_limits` event of its stream over a
 // WebSocket (openai/codex codex-rs/codex-api/src/rate_limits.rs). An API key's answers tell none:
 // then there is nothing to show. The status line under the field shows what the last answer told,
-// until another model is chosen (its own answers tell its own):
+// until another model is chosen (its own answers tell its own; the model names the provider):
 //
-//   claude 5h 47%·2h30m 7d 38%·3d4h
-//   codex 5h 12%·4h10m 7d 61%·2d15m !
+//   [47% 2h 30m] [38% 3d 4h]
+//   [12% 4h 10m] [61% 2d 15m] !
 //
-// the share of each window used, the time until it resets, then `!` when the provider warns that
-// a limit is near and `limited` when one is reached. A window whose reset has passed is not shown
+// each window, short first: the share of it used, the time until it resets; then `!` when the
+// provider warns that a limit is near and `limited` when one is reached. A window whose reset has passed is not shown
 // until the next answer tells it again.
 
 /** A window of a limit: the share used (0–100), its length, when it resets (epoch ms; undefined: not told). */
@@ -21,9 +21,8 @@ export type LimitWindow = { usedPercent: number; minutes: number | undefined; re
 /** What a provider told last: its windows, short first, and whether it warns or refuses. */
 export type Limits = { windows: LimitWindow[]; state: "ok" | "near" | "limited" };
 
-/** The subscriptions told apart, by pi's provider id, and the name the line gives each. */
-export const LIMITED_PROVIDERS = { anthropic: "claude", "openai-codex": "codex" } as const;
-export type LimitedProvider = keyof typeof LIMITED_PROVIDERS;
+/** The subscriptions told apart, by pi's provider id. */
+export type LimitedProvider = "anthropic" | "openai-codex";
 
 function header(headers: Record<string, string>, name: string): string | undefined {
   const found = Object.entries(headers).find(([key]) => key.toLowerCase() === name);
@@ -89,46 +88,28 @@ function stateOf(windows: LimitWindow[]): Limits["state"] {
   return windows.some((window) => window.usedPercent >= 100) ? "limited" : "ok";
 }
 
-/** A window's length as its name: 5h, 7d, 30m. */
-function windowName(minutes: number | undefined): string | undefined {
-  if (minutes === undefined || minutes <= 0) {
-    return undefined;
-  } else if (minutes % 1440 === 0) {
-    return `${minutes / 1440}d`;
-  } else if (minutes % 60 === 0) {
-    return `${minutes / 60}h`;
-  } else {
-    return `${minutes}m`;
-  }
-}
-
-/** The time until a reset: 45m, 2h30m, 3d4h. */
+/** The time until a reset: 45m, 2h 30m, 3d 4h. */
 function until(ms: number): string {
   const minutes = Math.max(1, Math.ceil(ms / 60_000));
   if (minutes < 60) {
     return `${minutes}m`;
   } else if (minutes < 1440) {
-    return `${Math.floor(minutes / 60)}h${minutes % 60 > 0 ? `${minutes % 60}m` : ""}`;
+    return `${Math.floor(minutes / 60)}h${minutes % 60 > 0 ? ` ${minutes % 60}m` : ""}`;
   } else {
     const hours = Math.floor((minutes % 1440) / 60);
-    return `${Math.floor(minutes / 1440)}d${hours > 0 ? `${hours}h` : ""}`;
+    return `${Math.floor(minutes / 1440)}d${hours > 0 ? ` ${hours}h` : ""}`;
   }
 }
 
-/** The status line of a provider's limits at `now`; undefined when no window is left to show. */
-export function limitsLine(provider: LimitedProvider, limits: Limits, now: number): string | undefined {
+/** The status line of the limits told at `now`; undefined when no window is left to show. */
+export function limitsLine(limits: Limits, now: number): string | undefined {
   const shown = limits.windows.filter((window) => window.resetsAt === undefined || window.resetsAt > now);
   if (shown.length === 0) {
     return undefined;
   } else {
-    const windows = shown.map((window) => {
-      const name = windowName(window.minutes);
-      const used = `${Math.round(window.usedPercent)}%`;
-      const reset = window.resetsAt !== undefined ? `·${until(window.resetsAt - now)}` : "";
-      return `${name !== undefined ? `${name} ` : ""}${used}${reset}`;
-    });
+    const windows = shown.map((window) => `[${Math.round(window.usedPercent)}%${window.resetsAt !== undefined ? ` ${until(window.resetsAt - now)}` : ""}]`);
     const mark = limits.state === "limited" ? " limited" : limits.state === "near" ? " !" : "";
-    return `${LIMITED_PROVIDERS[provider]} ${windows.join(" ")}${mark}`;
+    return `${windows.join(" ")}${mark}`;
   }
 }
 
@@ -155,6 +136,6 @@ export class SubscriptionLimits {
 
   /** The status line at `now`; undefined: nothing to show. */
   line(now: number): string | undefined {
-    return this.told !== undefined ? limitsLine(this.told.provider, this.told.limits, now) : undefined;
+    return this.told !== undefined ? limitsLine(this.told.limits, now) : undefined;
   }
 }

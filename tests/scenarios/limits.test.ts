@@ -1,6 +1,6 @@
 // A subscription's limits under the field, the same in the TUI and the web: an answer that comes
-// with Claude's limits in its headers shows `claude 5h …% ·… 7d …%·…`, the share used and the time
-// to each reset; a warning marks it; Codex's, told by its stream's event, replace them; another
+// with Claude's limits in its headers shows `[…% …] […% …]`, each window's share used and the time
+// to its reset; a warning marks it; Codex's, told by its stream's event, replace them; another
 // model chosen shows none until it answers. The stand's model answers with the headers and events a
 // provider would (ScriptedTurn.headers, .events): nothing is asked of Anthropic or OpenAI.
 
@@ -21,7 +21,7 @@ const claude = (status: string): Record<string, string> => ({
 });
 
 /** Claude's line: the minutes to each reset may have turned by one while it was drawn. */
-const CLAUDE = /claude 5h 47%·2h(29|30)m 7d 38%·3d(4|5)h/;
+const CLAUDE = /\[47% 2h (29|30)m\] \[38% 3d (4|5)h\]/;
 
 export const scenario = defineScenario({
   name: "subscription limits",
@@ -33,7 +33,7 @@ export const scenario = defineScenario({
         stand.script([{ text: "first", headers: claude("allowed") }, { text: "second", headers: claude("allowed_warning") }]);
         await tui.type("hello");
         await tui.submit();
-        await tui.waitForText((screen) => CLAUDE.test(screen) && !/3d(4|5)h !/.test(screen));
+        await tui.waitForText((screen) => CLAUDE.test(screen) && !/3d (4|5)h\] !/.test(screen));
         if (unavailable === undefined) {
           await web.waitForText((text) => CLAUDE.test(text));
         } else {
@@ -41,7 +41,7 @@ export const scenario = defineScenario({
         }
         await tui.type("again");
         await tui.submit();
-        await tui.waitForText((screen) => screen.includes("second") && /claude 5h 47%·2h(29|30)m 7d 38%·3d(4|5)h !/.test(screen));
+        await tui.waitForText((screen) => screen.includes("second") && /\[47% 2h (29|30)m\] \[38% 3d (4|5)h\] !/.test(screen));
       },
     },
     {
@@ -60,8 +60,8 @@ export const scenario = defineScenario({
         ]);
         await tui.type("on codex");
         await tui.submit();
-        const codex = /codex 5h 100%·4[45]m 7d 61%·2d1h limited/;
-        await tui.waitForText((screen) => codex.test(screen) && !screen.includes("claude 5h"));
+        const codex = /\[100% 4[45]m\] \[61% 2d 1h\] limited/;
+        await tui.waitForText((screen) => codex.test(screen) && !CLAUDE.test(screen));
         if (unavailable === undefined) {
           await web.waitForText((text) => codex.test(text));
         } else {

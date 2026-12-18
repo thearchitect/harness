@@ -42,7 +42,7 @@
   "  - button \"The hub protocol\": The hub protocol protocol/hub.md",
   "  - button \"HAP reference\": HAP reference protocol/reference/hap.md",
   "  - button \"Hub protocol reference\": Hub protocol reference protocol/reference/hub.md",
-  "- text: \"↑↓ select · type filter · enter choose · esc cancel ✻ you shall not pass ✻ alice@harness ✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx ✻ ctrl+\\\\ for menu default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/scripted · off · 00% · $0.000 mc: 00K (00%) · idle\""
+  "- text: \"↑↓ select · type filter · enter choose · esc cancel ✻ you shall not pass ✻ alice@harness ✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx ✻ [ctrl+\\\\] for menu default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/scripted · off · 00% · $0.000 mc: 00K (00%) · idle\""
  ],
  "styles": [
   "default │ rgb(59, 63, 65) │ rgb(223, 231, 236) │ 400 │ normal │ none │ 1",
@@ -172,7 +172,9 @@
   "you shall not pass │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "✻ alice@harness │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "✻ ctrl+\\ for menu │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "✻ [ │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "ctrl+\\ │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "] for menu │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/script │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "mc: 00K (00%) · idle │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1"
  ],

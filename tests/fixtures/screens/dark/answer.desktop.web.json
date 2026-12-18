@@ -14,7 +14,7 @@
   "- text: line one line two Took 0.0s all done here planning finished scenario/scripted • off / 0.0s / $0.000",
   "- textbox \"Message\"",
   "- button \"Record a voice message\": ●",
-  "- text: \"✻ you shall not pass ✻ alice@harness ✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx ✻ ctrl+\\\\ for menu default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/scripted · off · 00% · $0.000 mc: 00K (00%) · idle\""
+  "- text: \"✻ you shall not pass ✻ alice@harness ✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx ✻ [ctrl+\\\\] for menu default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/scripted · off · 00% · $0.000 mc: 00K (00%) · idle\""
  ],
  "styles": [
   "default │ rgb(222, 224, 225) │ rgb(33, 59, 73) │ 400 │ normal │ none │ 1",
@@ -158,7 +158,9 @@
   "you shall not pass │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "✻ alice@harness │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
-  "✻ ctrl+\\ for menu │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "✻ [ │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "ctrl+\\ │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "] for menu │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/script │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "mc: 00K (00%) · idle │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1"
  ],

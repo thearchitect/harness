@@ -13,8 +13,8 @@ export class Footer implements Component {
   hub = "";
   /** `user@host` the session's hub runs as. */
   account: string | undefined;
-  /** The panel's key, said at the gate line's end (`ctrl+\ for menu`). */
-  menuHint = "";
+  /** The panel's key, said at the gate line's end (`[ctrl+\] for menu`, the key in the text's color). */
+  menuKey = "";
   private readonly theme: () => Theme;
 
   constructor(theme: () => Theme) {
@@ -53,8 +53,8 @@ export class Footer implements Component {
       const simple = state.variant === "simple" ? `${theme.fg("success", "simple")} ` : "";
       const gate = state.madness ? theme.fg("error", theme.bold("this is madness")) : theme.fg("dim", "you shall not pass");
       const account = this.account !== undefined ? `✻ ${this.account} ` : "";
-      const menu = this.menuHint !== "" ? ` ✻ ${this.menuHint}` : "";
-      const second = cut(` ${simple}${theme.fg("dim", "✻")} ${gate} ${theme.fg("dim", `${account}✻ session ${session.sessionId}${menu}`)}`, width);
+      const menu = this.menuKey !== "" ? `${theme.fg("dim", " ✻ [")}${theme.fg("text", this.menuKey)}${theme.fg("dim", "] for menu")}` : "";
+      const second = cut(` ${simple}${theme.fg("dim", "✻")} ${gate} ${theme.fg("dim", `${account}✻ session ${session.sessionId}`)}${menu}`, width);
       return [second, first];
     }
   }

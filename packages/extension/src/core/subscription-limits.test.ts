@@ -1,6 +1,6 @@
 // The subscription's limits (subscription-limits.ts): Claude's from its headers, Codex's from its
-// headers (SSE) and its stream's event (WebSocket), drawn as one compact line — the share of each
-// window used and the time to its reset, `!` when near, `limited` when reached; nothing from an
+// headers (SSE) and its stream's event (WebSocket), drawn as one compact line — each window as
+// `[share used, time to its reset]`, `!` when near, `limited` when reached; nothing from an
 // answer that tells no limits; a window whose reset has passed is not shown.
 
 import assert from "node:assert/strict";
@@ -20,9 +20,9 @@ test("Claude: its 5h and 7d windows from the headers, used share and time to res
   };
   const told = claudeLimits(headers);
   assert.ok(told !== undefined);
-  assert.equal(limitsLine("anthropic", told, NOW), "claude 5h 47%·2h30m 7d 38%·4d4h");
-  assert.equal(limitsLine("anthropic", claudeLimits({ ...headers, "anthropic-ratelimit-unified-status": "allowed_warning" }) ?? assert.fail(), NOW), "claude 5h 47%·2h30m 7d 38%·4d4h !");
-  assert.equal(limitsLine("anthropic", claudeLimits({ ...headers, "anthropic-ratelimit-unified-status": "rejected" }) ?? assert.fail(), NOW), "claude 5h 47%·2h30m 7d 38%·4d4h limited");
+  assert.equal(limitsLine(told, NOW), "[47% 2h 30m] [38% 4d 4h]");
+  assert.equal(limitsLine(claudeLimits({ ...headers, "anthropic-ratelimit-unified-status": "allowed_warning" }) ?? assert.fail(), NOW), "[47% 2h 30m] [38% 4d 4h] !");
+  assert.equal(limitsLine(claudeLimits({ ...headers, "anthropic-ratelimit-unified-status": "rejected" }) ?? assert.fail(), NOW), "[47% 2h 30m] [38% 4d 4h] limited");
 });
 
 test("an answer that tells no limits (an API key) gives none", () => {
@@ -31,7 +31,7 @@ test("an answer that tells no limits (an API key) gives none", () => {
   assert.equal(codexEventLimits({ type: "response.created" }), undefined);
 });
 
-test("Codex over SSE: its windows from the headers, named by their length; a reset given in seconds after counts from now", () => {
+test("Codex over SSE: its windows from the headers; a reset given in seconds after counts from now", () => {
   const told = codexHeaderLimits(
     {
       "x-codex-primary-used-percent": "12",
@@ -43,7 +43,7 @@ test("Codex over SSE: its windows from the headers, named by their length; a res
     },
     NOW,
   );
-  assert.equal(limitsLine("openai-codex", told ?? assert.fail(), NOW), "codex 5h 12%·4h10m 7d 61%·2d");
+  assert.equal(limitsLine(told ?? assert.fail(), NOW), "[12% 4h 10m] [61% 2d]");
 });
 
 test("Codex over a WebSocket: the codex.rate_limits event; a window used up says limited", () => {
@@ -51,7 +51,7 @@ test("Codex over a WebSocket: the codex.rate_limits event; a window used up says
     type: "codex.rate_limits",
     rate_limits: { primary: { used_percent: 100, window_minutes: 300, reset_at: Number(at(45)) }, secondary: { used_percent: 53, window_minutes: 10080, reset_at: Number(at(3 * 1440)) } },
   });
-  assert.equal(limitsLine("openai-codex", told ?? assert.fail(), NOW), "codex 5h 100%·45m 7d 53%·3d limited");
+  assert.equal(limitsLine(told ?? assert.fail(), NOW), "[100% 45m] [53% 3d] limited");
 });
 
 test("a response's headers say whose limits they are", () => {
@@ -63,7 +63,7 @@ test("a response's headers say whose limits they are", () => {
 test("a window whose reset has passed is not shown; none left, no line; another model chosen, nothing until it answers", () => {
   const limits = new SubscriptionLimits();
   limits.tell("anthropic", claudeLimits({ "anthropic-ratelimit-unified-5h-utilization": "0.9", "anthropic-ratelimit-unified-5h-reset": at(10), "anthropic-ratelimit-unified-7d-utilization": "0.2", "anthropic-ratelimit-unified-7d-reset": at(3000) }) ?? assert.fail());
-  assert.equal(limits.line(NOW + 11 * 60_000), "claude 7d 20%·2d1h");
+  assert.equal(limits.line(NOW + 11 * 60_000), "[20% 2d 1h]");
   assert.equal(limits.line(NOW + 3001 * 60_000), undefined);
   limits.forget();
   assert.equal(limits.line(NOW), undefined, "another model: nothing told yet");
