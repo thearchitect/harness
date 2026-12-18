@@ -460,8 +460,6 @@ let
   # loads their renderers.
   piPackages = [
     "@cortexkit/pi-magic-context"
-    "pi-ollama-cloud"
-    "pi-deepseek-search"
     "@narumitw/pi-usage"
   ];
 

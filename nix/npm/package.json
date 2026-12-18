@@ -27,8 +27,6 @@
     "qrcode": "1.5.4",
     "pi-ask-user": "0.17.2",
     "pngjs": "7.0.0",
-    "pi-deepseek-search": "1.2.2",
-    "pi-ollama-cloud": "0.13.1",
     "typebox": "1.4.9",
     "typescript": "7.0.2",
     "ws": "8.23.3",

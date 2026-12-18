@@ -13,17 +13,9 @@ description: Web search and page reading. Load before any web search, documentat
 3. Content rendered by JavaScript is missing (empty list, spinner, skeleton): wait with
    `mcp__lightpanda__waitForState`, then read again with `markdown`.
 
-### Fallback: DeepSeek, then Ollama
-
-Switch when Lightpanda fails: `search` errors, is rate-limited or finds nothing; a page comes back
-with an HTTP error, a CAPTCHA or bot challenge, or access denied.
-
-1. DeepSeek: `web_search`, `web_fetch`.
-2. Ollama: `ollama_web_search`, `ollama_web_fetch`.
-
-A tool that reports a missing API key or an authentication error is unavailable: move to the next
-one and do not call it again in this session. If the page must be acted on — a login, a form — or
-the fallback fails too, see [A real browser](#a-real-browser).
+When Lightpanda fails — `search` errors, is rate-limited or finds nothing; a page comes back with
+an HTTP error, a CAPTCHA or bot challenge, or access denied — a raw file or an API answer is still
+`curl`'s; for a page, see [A real browser](#a-real-browser).
 
 ## Interactive pages
 

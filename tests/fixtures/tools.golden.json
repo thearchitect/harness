@@ -1035,72 +1035,6 @@
     }
   },
   {
-    "name": "ollama_web_fetch",
-    "description": "Fetch and extract text content from a web page URL using Ollama Cloud's web fetch API. Returns the page title, a 3000-char slice of the content, and links. Pages are cached for 24h. Pass offset=N to continue reading from char N (the output tells you the next offset), or full=true to get all remaining content from offset in one call. A failed URL is cached for 15 min — retrying it within the failure TTL (15 min) costs 0 API calls and fails the same way; pass refresh=true to force a live retry. Requires an Ollama Cloud API key.",
-    "parameters": {
-      "type": "object",
-      "required": [
-        "url"
-      ],
-      "properties": {
-        "url": {
-          "type": "string",
-          "description": "URL to fetch and extract content from",
-          "format": "uri"
-        },
-        "offset": {
-          "type": "integer",
-          "description": "Start reading from this character index (default: 0)",
-          "default": 0,
-          "minimum": 0
-        },
-        "full": {
-          "type": "boolean",
-          "description": "Return all remaining content from offset in one call (default: false)",
-          "default": false
-        },
-        "refresh": {
-          "type": "boolean",
-          "description": "Bypass the cached page (or cached failure) and re-call the API (default: false). The fresh result replaces the cache entry.",
-          "default": false
-        }
-      }
-    }
-  },
-  {
-    "name": "ollama_web_search",
-    "description": "Search the web for real-time information using Ollama Cloud's web search API. Returns up to max_results results (default 5, max 10; title, URL, 500-char snippet; [truncated] means the source is longer — pass expand=<index> to get that result's full content from the cached search, 0 extra API calls). Results are cached for 24h: the same query within that window costs 0 API calls. Pass refresh=true to bypass the cache and re-call the API (e.g. results look stale). Requires an Ollama Cloud API key.",
-    "parameters": {
-      "type": "object",
-      "required": [
-        "query"
-      ],
-      "properties": {
-        "query": {
-          "type": "string",
-          "description": "The search query to execute"
-        },
-        "max_results": {
-          "type": "integer",
-          "description": "Maximum number of search results to return (default: 5, max: 10)",
-          "default": 5,
-          "minimum": 1,
-          "maximum": 10
-        },
-        "refresh": {
-          "type": "boolean",
-          "description": "Bypass the cached search and re-call the API (default: false). The fresh result replaces the cache entry.",
-          "default": false
-        },
-        "expand": {
-          "type": "integer",
-          "description": "Return the full content of this result (1-based index) instead of snippets. Served from the cached search — 0 API calls if the query was searched recently.",
-          "minimum": 1
-        }
-      }
-    }
-  },
-  {
     "name": "project_tree",
     "description": "The whole directory tree of a project in one call, as sorted paths, one per line: every directory, ending with /, with the number of files directly in it and the first line of its .dirinfo.md after \" - \", plus the files of the listed directory itself (manifests, entry points). The first line is the listed directory. Use it in two steps: first without arguments, the full tree of the project, to see its modules and decide where to look; then, only where you need the files, path with files: true for each such directory, which lists every file of that subtree. Paths start with path as given (relative to the cwd when path is omitted), so they go straight to read. Leaves out what .ignore, .gitignore and the repository's info/exclude ignore (global git excludes are not read), plus .git and session workspaces; hidden entries are listed, symlinks are not. Unreadable directories and rule files are marked in place, never skipped silently.",
     "parameters": {
@@ -1363,55 +1297,6 @@
       "properties": {
         "id": {
           "type": "string"
-        }
-      }
-    }
-  },
-  {
-    "name": "web_fetch",
-    "description": "Fetch one HTTP(S) web page as Markdown using DeepSeek's standalone Fetch API. Works with any active Pi model when a DeepSeek API key is configured.",
-    "parameters": {
-      "type": "object",
-      "required": [
-        "url"
-      ],
-      "properties": {
-        "url": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 8192,
-          "description": "HTTP(S) page URL to fetch as Markdown."
-        }
-      }
-    }
-  },
-  {
-    "name": "web_search",
-    "description": "Search the live web with DeepSeek's Search API. Returns ranked pages with links and summaries.",
-    "parameters": {
-      "type": "object",
-      "required": [
-        "query"
-      ],
-      "properties": {
-        "query": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Search query of up to 128 Unicode characters; supports site:, -site:, exact phrases, lang:, after:, and before:."
-        },
-        "allowed_domains": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Restrict results to these domains. Cannot combine with blocked_domains."
-        },
-        "blocked_domains": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Exclude these domains. Cannot combine with allowed_domains."
         }
       }
     }
