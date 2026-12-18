@@ -44,6 +44,10 @@ export type ScriptedTurn = {
   writing?: string;
   /** The runs it is played in: "operator" (started by the operator's message), "event" (started by an event); any when absent. */
   on?: "operator" | "event";
+  /** The HTTP response's headers its answer comes with, as a provider's (pi's `after_provider_response`). */
+  headers?: Record<string, string>;
+  /** Raw events of the provider's stream before its message (pi's `provider_stream_event`). */
+  events?: unknown[];
 };
 
 /** A gate's file: it exists once the test opened it. */
@@ -145,6 +149,8 @@ export default function scenarioModel(pi: ExtensionAPI): void {
         } else {
           // answers at once
         }
+        // what the provider tells around its message: its response's headers, raw events of its stream
+        told = { headers: turn.headers, events: turn.events };
         // its message's end held until its gate opens (the stream below)
         pausing = turn.pause !== undefined && scenarioPath !== undefined ? gatePath(scenarioPath, turn.pause) : undefined;
         const firstCall = turn.toolCalls?.[0];
@@ -162,10 +168,27 @@ export default function scenarioModel(pi: ExtensionAPI): void {
     }),
   );
   // the faux provider's streams, a turn's end held while its `pause` gate is closed
-  const held = (inner: AssistantMessageEventStream): AssistantMessageEventStream => {
+  const held = (inner: AssistantMessageEventStream, model: Parameters<Provider["stream"]>[0], options: Parameters<Provider["stream"]>[2]): AssistantMessageEventStream => {
     const outer = createAssistantMessageEventStream();
     void (async () => {
+      let first = true;
       for await (const event of inner) {
+        if (first) {
+          // the turn's response has been made (the faux provider made it as the stream began): what it tells, first
+          first = false;
+          const said = told;
+          told = undefined;
+          if (said?.headers !== undefined) {
+            await options?.onResponse?.({ status: 200, headers: said.headers }, model);
+          } else {
+            // a response without headers of note
+          }
+          for (const data of said?.events ?? []) {
+            await options?.onProviderStreamEvent?.(data, model);
+          }
+        } else {
+          // told at its start
+        }
         if ((event.type === "done" || event.type === "error") && pausing !== undefined) {
           const gate = pausing;
           pausing = undefined;
@@ -191,14 +214,16 @@ export default function scenarioModel(pi: ExtensionAPI): void {
   const provider: Provider = {
     ...faux.provider,
     getModels: () => faux.provider.getModels(),
-    stream: (model, context, options) => held(faux.provider.stream(model, context, options)),
-    streamSimple: (model, context, options) => held(faux.provider.streamSimple(model, context, options)),
+    stream: (model, context, options) => held(faux.provider.stream(model, context, options), model, options),
+    streamSimple: (model, context, options) => held(faux.provider.streamSimple(model, context, options), model, options),
   };
   pi.registerProvider(provider);
 }
 
 /** The gate of the turn being written whose end is held (ScriptedTurn.pause). */
 let pausing: string | undefined;
+/** What the turn being played tells around its message (ScriptedTurn.headers, .events). */
+let told: { headers: Record<string, string> | undefined; events: unknown[] | undefined } | undefined;
 /** The gate of the call whose arguments are being written (ScriptedTurn.writing): its half, and the characters written. */
 let writing: { gate: string; half: number; written: number } | undefined;
 

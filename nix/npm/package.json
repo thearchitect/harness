@@ -10,7 +10,6 @@
     "@earendil-works/pi-coding-agent": "1.10.0",
     "@earendil-works/pi-tui": "1.10.0",
     "@modelcontextprotocol/server": "2.5.0",
-    "@narumitw/pi-usage": "0.71.3",
     "@playwright/mcp": "0.0.87",
     "@types/pngjs": "6.0.5",
     "@types/qrcode": "1.5.6",

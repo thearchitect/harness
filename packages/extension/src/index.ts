@@ -35,6 +35,11 @@ import { lastModelRef, ModelRefs } from "./models/refs.ts";
 import { StateStore } from "./state/store.ts";
 import { ENTRY, type PrefixChangeEntry, type TaskEntryData } from "#protocol/entry-types.ts";
 import { PrefixWatch } from "./core/prefix-change.ts";
+import { codexEventLimits, responseLimits, SubscriptionLimits } from "./core/subscription-limits.ts";
+
+/** The status line of the subscription's limits, and how often its countdown is drawn again. */
+const LIMITS_STATUS = "limits";
+const LIMITS_TICK_MS = 60_000;
 import { sessionCost, storedState } from "#protocol/stored-view.ts";
 import { Commands } from "./tasks/command.ts";
 import { receiveExtensionEvents } from "./tasks/extensions.ts";
@@ -598,8 +603,50 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       return undefined; // the payload as it is
     });
 
+    // the subscription's limits under the field: told by the provider's own answers (core/subscription-limits.ts)
+    const limits = new SubscriptionLimits();
+    let limitsCtx: ExtensionContext | undefined;
+    // the time to each reset counts down between answers, while a session is on; the timer holds nothing open
+    let limitsTicker: NodeJS.Timeout | undefined;
+    const showLimits = (ctx: ExtensionContext): void => {
+      limitsCtx = ctx;
+      ctx.ui.setStatus(LIMITS_STATUS, limits.line(Date.now()));
+      if (limitsTicker === undefined) {
+        limitsTicker = setInterval(() => (limitsCtx !== undefined ? showLimits(limitsCtx) : undefined), LIMITS_TICK_MS);
+        limitsTicker.unref();
+      } else {
+        // counting down already
+      }
+    };
+    pi.on("after_provider_response", (event, ctx) => {
+      const told = responseLimits(event.headers, Date.now());
+      if (told !== undefined) {
+        limits.tell(told.provider, told.limits);
+        showLimits(ctx);
+      } else {
+        // an answer that tells no limits: another provider, an API key
+      }
+    });
+    pi.on("provider_stream_event", (event, ctx) => {
+      const told = codexEventLimits(event.data);
+      if (told !== undefined) {
+        limits.tell("openai-codex", told);
+        showLimits(ctx);
+      } else {
+        // not Codex's limits
+      }
+    });
+    pi.on("model_select", (_event, ctx) => {
+      limits.forget();
+      showLimits(ctx);
+    });
+    pi.on("session_start", (_event, ctx) => showLimits(ctx));
+
     pi.on("session_shutdown", async (event) => {
       live = undefined;
+      limitsCtx = undefined;
+      clearInterval(limitsTicker);
+      limitsTicker = undefined;
       offExtensionEvents();
       // tasks outlive a /reload (they are the host's); another session does not inherit them
       if (event.reason === "reload") {

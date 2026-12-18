@@ -460,7 +460,6 @@ let
   # loads their renderers.
   piPackages = [
     "@cortexkit/pi-magic-context"
-    "@narumitw/pi-usage"
   ];
 
   # The cage skill is cage's own (`cage skill`): it always matches the bundled cage.

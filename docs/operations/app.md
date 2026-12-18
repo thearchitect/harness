@@ -30,7 +30,14 @@ notices, a session starting or unavailable, other sessions waiting for you); the
 widgets, next to the field. Under the field three lines: the session's gate (`✻ you shall not
 pass` or `✻ this is madness`, `simple`), the `user@host` its hub and agents run
 as, and its id; where it runs, its model,
-thinking, context and cost; the extensions' statuses (magic-context's `mc:`, usage limits).
+thinking, context and cost; the extensions' statuses (magic-context's `mc:`) and the
+subscription's limits.
+
+The limits of a Claude or ChatGPT (Codex) subscription a session works on are told by the
+provider with each answer, and shown after the first one: `claude 5h 47%·2h30m 7d 38%·3d4h` —
+each window, the share of it used and the time until it resets; `!` at the end when the provider
+warns that a limit is near, `limited` when one is reached. Nothing is asked for them, and an API
+key's answers tell none. Another model chosen shows none until it answers.
 
 A tool call shows while the model writes it: its arguments (a command, a file's content, a
 script) grow in its block as they arrive, before the call runs; while it runs it counts its time
