@@ -3092,11 +3092,11 @@ export class Workbench {
 
   /** The items of a session: itself first, then its tasks of both kinds in one list (stripOrder). */
   items(tab: Tab, state: HarnessState | undefined): Item[] {
-    // the strip's sessions block above names it already: the row is just `session`, in its mode's color
-    const session: Item = { kind: "session", id: "session", label: "session", detail: tab.mode.toUpperCase(), glyph: tab.glyph === "⊘" ? "⊘" : tab.glyph };
+    // the strip's sessions block above names the session: its row is its own agent, `agent`, in its mode's color
+    const session: Item = { kind: "session", id: "session", label: "agent", detail: tab.mode.toUpperCase(), glyph: tab.glyph === "⊘" ? "⊘" : tab.glyph };
     const seen = this.tasksSeen.get(tab.sessionId);
     const now = this.clock.now();
-    // live subagents and background processes right under `session`, then the rest; while one runs,
+    // live subagents and background processes right under `agent`, then the rest; while one runs,
     // how long; after, a command's exit code (its glyph says the rest, a subagent's alone)
     const row = (task: Task, id: string, indent: string): Item => ({
       kind: task.kind === "command" ? "task" : "subagent",

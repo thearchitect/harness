@@ -490,7 +490,7 @@ export const scenario = defineScenario({
         // the two and the earlier steps' two tasks, all ended
         await web.waitForScreen((screen) => screen.items.filter((item) => item.kind === "task" && item.glyph !== "●").length === 4);
         const rows = await web.page.getByRole("list", { name: "session items" }).evaluate((list) => {
-          // the tasks scroll under a fixed `session`: one column for both, clear of the tasks' lane
+          // the tasks scroll under a fixed `agent`: one column for both, clear of the tasks' lane
           const scroller = list.querySelector("[data-scrollable]") as HTMLElement;
           const lane = (scroller.parentElement?.querySelector("[data-scroll-lane]") as HTMLElement | null)?.getBoundingClientRect().width ?? 8;
           const edge = scroller.getBoundingClientRect().right - lane;

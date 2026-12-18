@@ -400,7 +400,7 @@ export const scenario = defineScenario({
         assert.ok(rows.filter((row) => row.slice(0, 20).includes("│")).length > 10, "a rule down the screen after the strip");
         assert.equal(rows.filter((row) => /^─{18}│/.test(row)).length, 2, "the strip's three blocks");
         assert.ok(rows.slice(0, 3).some((row) => row.slice(0, 18).includes(tui.client.home ?? "?")), "the client's own node first");
-        assert.ok(rows.some((row) => /^.{0,2}session\s/.test(row)), "the items block starts with session");
+        assert.ok(rows.some((row) => /^.{0,2}agent\s/.test(row)), "the items block starts with the session's agent");
         const plain = tui.app.borderMode();
         await tui.type("!");
         assert.equal(tui.app.borderMode(), "build");
@@ -457,7 +457,7 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "the session's tasks: a living background process right under session (≈), then the newest first, an ended one with its exit code; the wheel over the strip scrolls its tasks under a fixed session, not the transcript",
+      name: "the session's tasks: a living background process right under its agent (≈), then the newest first, an ended one with its exit code; the wheel over the strip scrolls its tasks under a fixed agent row, not the transcript",
       async run({ stand, clients: { tui } }) {
         const started = Array.from({ length: 24 }, (_, index) => `echo t${index}`);
         // the background process is started first: the oldest, and still on top while it lives
@@ -499,7 +499,7 @@ export const scenario = defineScenario({
         }
         const after = { strip: strip(), transcript: transcript() };
         assert.ok(after.strip.some((row) => oldest.test(row)), `the wheel brought the oldest in sight:\n${after.strip.join("\n")}`);
-        assert.ok(after.strip.some((row) => /^session\s/.test(row)), `session stays in sight:\n${after.strip.join("\n")}`);
+        assert.ok(after.strip.some((row) => /^agent\s/.test(row)), `the session's agent stays in sight:\n${after.strip.join("\n")}`);
         assert.ok(!after.strip.some((row) => /^sleep 600/.test(row)), "the first task went out of sight above");
         assert.deepEqual(after.transcript, before.transcript, "the transcript stays");
         assert.deepEqual(after.strip.slice(0, 10), before.strip.slice(0, 10), "the other blocks stay");
@@ -508,7 +508,7 @@ export const scenario = defineScenario({
         await tui.press("\x1b[6;3~");
         await tui.waitForText(() => strip().some((row) => /^sleep 600/.test(row)));
         await tui.press("\x1b[5;3~");
-        await tui.waitForText(() => strip().some((row) => /^session\s/.test(row)) && tui.screen().selected === "session");
+        await tui.waitForText(() => strip().some((row) => /^agent\s/.test(row)) && tui.screen().selected === "session");
       },
     },
     {

@@ -189,7 +189,7 @@ function Items({ screen, workbench, onMenu }: { screen: Screen; workbench: Workb
 }
 
 /**
- * The items block: `session` first (its mode's color), fixed, then its tasks, commands and subagents
+ * The items block: `agent` (the session's own) first (its mode's color), fixed, then its tasks, commands and subagents
  * in one list that scrolls under it.
  */
 export function ItemsStrip({ items, selected, onSelect, onMenu }: { items: Item[]; selected: string | undefined; onSelect: (id: string) => void; onMenu?: (item: Item, x: number, y: number) => void }) {

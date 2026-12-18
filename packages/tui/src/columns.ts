@@ -1,6 +1,6 @@
 // The strip on the left of the workbench, in three blocks under one another, divided by rules and
 // with no titles: the hubs (as tall as their rows, `+ add` last), the chosen hub's sessions (two
-// thirds of the rest, `+ new` last) and the active session's items (a third: `session` first, then
+// thirds of the rest, `+ new` last) and the active session's items (a third: `agent`, the session's own, first, then
 // its tasks and subagents). One glyph, then the name; the active row on the selection background;
 // a session's mode in its name's color.
 //
@@ -172,7 +172,7 @@ export class SideStrip implements Component {
         break;
       case "item": {
         const item = row.item;
-        const label = item.kind === "session" ? modeColor(this.content.mode, theme.getColorMode(), "session") : item.mode !== undefined ? modeColor(item.mode, theme.getColorMode(), item.label) : item.label;
+        const label = item.kind === "session" ? modeColor(this.content.mode, theme.getColorMode(), item.label) : item.mode !== undefined ? modeColor(item.mode, theme.getColorMode(), item.label) : item.label;
         const detail = item.kind !== "session" && item.detail !== "" ? ` ${theme.fg("dim", item.detail)}` : "";
         // the name cut or padded to its width: the detail (a task's exit code, its state) at the right edge
         const labelWidth = Math.max(4, width - 2 - visibleWidth(detail));
@@ -217,7 +217,7 @@ export class SideStrip implements Component {
     const sessions = Math.ceil((rest * 2) / 3);
     const items = rest - sessions;
     const rule: StripRow | undefined = undefined;
-    // `session` stays on the items block's first line: only its tasks scroll under it
+    // `agent` stays on the items block's first line: only its tasks scroll under it
     const [session, ...tasks] = blocks.items;
     const itemLines = session !== undefined ? [session, ...this.window("items", tasks, items - 1)] : this.window("items", [], items);
     this.lineRows = [...this.window("hubs", blocks.hubs, hubs), rule, ...this.window("sessions", blocks.sessions, sessions), rule, ...itemLines];

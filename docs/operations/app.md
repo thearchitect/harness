@@ -81,7 +81,7 @@ The same in the TUI and the app:
 - The strip on the left has three blocks, without titles: the hubs (this machine's first —
   `inprocess` in the window that holds it — then other machines' ones, `+ add` to pair a hub; one
   glyph each: `⊘` offline, `◆` a session waits for you, `●` something works), the chosen hub's
-  sessions (`+ new` last) and the active session's items (`session` first in its mode's color,
+  sessions (`+ new` last) and the active session's items (`agent`, the session's own, first in its mode's color,
   fixed, then its tasks in one list that scrolls under it: live subagents, then live background
   processes, then the rest, the newest first within each; commands by name, subagents as
   `@name`). Choosing a hub shows its sessions and opens its last active one; new sessions start
