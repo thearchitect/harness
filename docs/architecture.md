@@ -94,6 +94,12 @@ What is harness's own: the hub and its protocol, the clients and their interface
 the window), the workspace, the documents. No pi CLI runs, and there is no project trust: every
 project is trusted.
 
+A deviation from pi's semantics: the agents' network. pi's `httpProxy` setting and its
+`configureHttpDispatcher` are not used: every connection of an agent but loopback's goes through
+its hub's gateway (`hub/src/provider-proxy.ts`, `extension/src/core/provider-gate.ts`), which
+dials straight or through the proxy the hub is set to ([proxy](operations/proxy.md)) — a mode of
+the hub, the same for every agent and changed without restarting one.
+
 A deviation from pi's semantics: the context is magic-context's alone. pi's compaction (automatic
 or `/compact`) and its summary of a branch left behind (`/tree`) never run — harness cancels them
 whatever magic-context's settings, its RPC `compact` and `set_auto_compaction` fail, and its

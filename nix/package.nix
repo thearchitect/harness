@@ -144,6 +144,18 @@ let
   # takes the package's prebuilds).
   npmTools = importNpmLock.buildNodeModules {
     npmRoot = ./npm;
+    # npm writes a GitHub dependency as git+ssh (a key the builder has not): fetched over https
+    packageLock =
+      let
+        lock = lib.importJSON ./npm/package-lock.json;
+        overHttps =
+          module:
+          if lib.hasPrefix "git+ssh://git@github.com/" (module.resolved or "") then
+            module // { resolved = "git+https://github.com/" + lib.removePrefix "git+ssh://git@github.com/" module.resolved; }
+          else
+            module;
+      in
+      lock // { packages = lib.mapAttrs (_: overHttps) lock.packages; };
     inherit nodejs;
     # named by its own inputs (the lockfile), never by the commit: a change of harness's sources
     # leaves it built
@@ -194,6 +206,24 @@ let
           --packages=external --alias:@sinclair/typebox=typebox --log-level=warning \
           "--define:import.meta.url=\"file://$out/node_modules/pi-ask-user/harness.js\"" \
           --outfile=$out/node_modules/pi-ask-user/harness.js
+        # @themakers/proxy comes from its git tag (nix/npm/package.json): TypeScript only, its build
+        # (prepare) never ran; its client compiled into harness.js beside it the same way, undici left
+        # an import (the process's one); its directory is a link to its git checkout: a copy of it here
+        themakers=$out/node_modules/@themakers/proxy
+        checkout=$(readlink -f $themakers)
+        rm $themakers
+        cp -r $checkout $themakers
+        chmod -R u+w $themakers
+        ${lib.getExe esbuild} $out/node_modules/@themakers/proxy/src/client/index.ts --bundle --format=esm --platform=node \
+          --packages=external --log-level=warning \
+          --outfile=$out/node_modules/@themakers/proxy/harness.js
+        # its package's exports name what harness imports
+        ${nodejs}/bin/node -e '
+          const fs = require("node:fs");
+          const manifest = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+          manifest.exports = { ...manifest.exports, "./harness.js": "./harness.js" };
+          fs.writeFileSync(process.argv[1], JSON.stringify(manifest, null, 2) + "\n");
+        ' $out/node_modules/@themakers/proxy/package.json
         # pi's way to rename a fork (its docs/cli-integration.md, "Fork and rebrand Pi"): the
         # library names itself harness, keeps its agent directory in ~/.harness/agent
         # (HARNESS_CODING_AGENT_DIR) and a project's resources in <project>/.harness/. Its

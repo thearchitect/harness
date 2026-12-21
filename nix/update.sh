@@ -49,6 +49,10 @@ update_npm() {
   local pkg old new tmp
   for pkg in $(jq -r '.dependencies | keys[]' "$NPM_DIR/package.json"); do
     old="$(jq -r --arg p "$pkg" '.dependencies[$p]' "$NPM_DIR/package.json")"
+    if [[ "$old" == git+* ]]; then
+      # a dependency from its git tag (@themakers/proxy): not in the registry, bumped by hand
+      continue
+    fi
     new="$(npm view "$pkg" version)"
     [[ -n "$new" ]] || { log "npm: cannot resolve $pkg"; return 1; }
     if [[ "$old" != "$new" ]]; then

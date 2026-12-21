@@ -1,0 +1,378 @@
+// The gateway of the agents' traffic to their model providers (docs/operations/proxy.md): an HTTP
+// CONNECT proxy on the hub's loopback that every agent goes through for everything but loopback
+// (extension/core/provider-gate.ts), whatever the mode — so a change of mode takes effect at once,
+// for every agent, and no connection of theirs ever goes past it. It never terminates TLS nor reads
+// what passes: it dials the target and joins the two streams.
+//
+// The dial is one per mode, the proxy's scheme naming it:
+//   off                                 straight from this machine (net.connect)
+//   socks5://[user:pass@]host:port      SOCKS5, the target's name resolved by the proxy
+//   http://[user:pass@]host:port        CONNECT to it
+//   themakers-proxy+https://<address>   a tunnel of github.com/themakers/proxy (its client's connect)
+// With a proxy there is no way around it: its failure is the request's (502, X-Harness-Proxy-Error).
+
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createServer, request as httpRequest, type IncomingMessage, type Server } from "node:http";
+import { connect as netConnect, type AddressInfo, type Socket } from "node:net";
+import type { Duplex } from "node:stream";
+import { ProxyClient } from "@themakers/proxy/harness.js";
+
+/** The mode the gateway dials in: off, or a proxy and its token (a themakers proxy's). */
+export type ProviderProxyMode = { enabled: false } | { enabled: true; url: string; token?: string };
+
+/** The kind a proxy's address names, by its scheme; undefined: not one the gateway knows. */
+export function proxyKind(url: string): "socks5" | "http" | "themakers-proxy" | undefined {
+  const scheme = /^([a-z0-9+.-]+):\/\//i.exec(url)?.[1]?.toLowerCase();
+  // themakers-proxy+http: a deployment run locally (wrangler dev), or a test's
+  return scheme === "socks5" ? "socks5" : scheme === "http" ? "http" : scheme === "themakers-proxy+https" || scheme === "themakers-proxy+http" ? "themakers-proxy" : undefined;
+}
+
+/** The address with its user and password left out (for the status and the log). */
+export function shownProxyUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    parsed.username = "";
+    parsed.password = "";
+    return parsed.toString().replace(/\/$/, "");
+  } catch {
+    return url.replace(/\/\/[^@/]*@/, "//");
+  }
+}
+
+/** A failure of the way to the target: its code goes to the agent and the log. */
+export class DialError extends Error {
+  readonly code: string;
+
+  constructor(code: string, detail?: string) {
+    super(detail !== undefined ? `${code}: ${detail}` : code);
+    this.code = code;
+  }
+}
+
+type Dial = (host: string, port: number) => Promise<Duplex>;
+type Via = "direct" | "socks5" | "http" | "themakers-proxy";
+
+export type ProviderGateEvent =
+  | { event: "provider_connect"; host: string; port: number; via: Via }
+  | { event: "provider_proxy_failed"; host: string; port: number; code: string }
+  | { event: "provider_proxy_mode"; via: Via; url?: string };
+
+export type ProviderGateDeps = {
+  log(event: ProviderGateEvent): void;
+  /** Its problem appeared or went (the hub tells its clients). */
+  changed(): void;
+  now(): number;
+};
+
+export class ProviderGate {
+  private readonly deps: ProviderGateDeps;
+  private readonly secret = randomBytes(24).toString("hex");
+  private readonly server: Server;
+  private readonly tunnels = new Set<{ client: Socket; target: Duplex }>();
+  private port = 0;
+  private via: Via = "direct";
+  private dial: Dial = dialDirect;
+  /** The themakers client of the mode now: closed, its tunnels with it, when the mode changes. */
+  private themakers: Promise<ProxyClient> | undefined;
+  private failure: { code: string; at: number } | undefined;
+
+  constructor(deps: ProviderGateDeps) {
+    this.deps = deps;
+    this.server = createServer((_request, response) => {
+      // the agents tunnel everything (CONNECT): a plain request is none of theirs
+      response.writeHead(405, { "content-type": "text/plain" }).end("the gateway takes CONNECT only\n");
+    });
+    this.server.on("connect", (request: IncomingMessage, client: Socket, head: Buffer) => void this.tunnel(request, client, head));
+  }
+
+  async start(): Promise<void> {
+    await new Promise<void>((resolve, reject) => {
+      this.server.once("error", reject);
+      this.server.listen(0, "127.0.0.1", () => {
+        this.server.off("error", reject);
+        resolve();
+      });
+    });
+    this.port = (this.server.address() as AddressInfo).port;
+  }
+
+  /** The gateway as an agent reaches it: its address with the hub's own credentials (never the proxy's). */
+  address(): string {
+    return `http://harness:${this.secret}@127.0.0.1:${this.port}`;
+  }
+
+  /** The last failure to reach the proxy, until a connection goes through again. */
+  problem(): { code: string; at: number } | undefined {
+    return this.failure;
+  }
+
+  /** Dials by `mode` from now on; what is open the old way is closed (its clients connect again). */
+  configure(mode: ProviderProxyMode): void {
+    const previous = this.themakers;
+    this.themakers = undefined;
+    if (!mode.enabled) {
+      this.via = "direct";
+      this.dial = dialDirect;
+    } else {
+      const url = mode.url;
+      const kind = proxyKind(url);
+      switch (kind) {
+        case "socks5":
+          this.via = "socks5";
+          this.dial = (host, port) => dialSocks5(new URL(url), host, port);
+          break;
+        case "http":
+          this.via = "http";
+          this.dial = (host, port) => dialHttp(new URL(url), host, port);
+          break;
+        case "themakers-proxy": {
+          this.via = "themakers-proxy";
+          const client = ProxyClient.open({ url: url.replace(/^themakers-proxy\+/i, ""), ...(mode.token !== undefined ? { token: mode.token } : {}) });
+          client.catch(() => undefined); // its failure is each dial's, told there
+          this.themakers = client;
+          this.dial = async (host, port) => {
+            try {
+              return await (await client).connect(host, port);
+            } catch (error) {
+              throw new DialError(typeof (error as { code?: unknown }).code === "string" ? (error as { code: string }).code : "tunnel_unavailable", error instanceof Error ? error.message : String(error));
+            }
+          };
+          break;
+        }
+        case undefined:
+          this.via = "direct";
+          this.dial = async () => {
+            throw new DialError("proxy_invalid", `not a proxy harness knows: ${shownProxyUrl(url)} (socks5://, http://, themakers-proxy+https://)`);
+          };
+          break;
+        default:
+          throw new Error(`unknown proxy kind: ${JSON.stringify(kind satisfies never)}`);
+      }
+    }
+    for (const tunnel of this.tunnels) {
+      tunnel.client.destroy();
+      tunnel.target.destroy();
+    }
+    this.tunnels.clear();
+    void previous?.then((client) => client.close()).catch(() => undefined); // its tunnels are closed above
+    this.failure = undefined;
+    this.deps.log({ event: "provider_proxy_mode", via: this.via, ...(mode.enabled ? { url: shownProxyUrl(mode.url) } : {}) });
+    this.deps.changed();
+  }
+
+  async close(): Promise<void> {
+    for (const tunnel of this.tunnels) {
+      tunnel.client.destroy();
+      tunnel.target.destroy();
+    }
+    this.tunnels.clear();
+    await this.themakers?.then((client) => client.close()).catch(() => undefined);
+    await new Promise<void>((resolve) => this.server.close(() => resolve()));
+  }
+
+  private authorized(request: IncomingMessage): boolean {
+    const given = /^Basic\s+(.+)$/i.exec(request.headers["proxy-authorization"] ?? "")?.[1];
+    const expected = Buffer.from(`harness:${this.secret}`).toString("base64");
+    return given !== undefined && given.length === expected.length && timingSafeEqual(Buffer.from(given), Buffer.from(expected));
+  }
+
+  private async tunnel(request: IncomingMessage, client: Socket, head: Buffer): Promise<void> {
+    client.on("error", () => undefined); // the agent went: its side ends
+    const target = /^\[?([^\]]+?)\]?:(\d+)$/.exec(request.url ?? "");
+    if (!this.authorized(request)) {
+      client.end('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="harness"\r\nContent-Length: 0\r\n\r\n');
+    } else if (target === null) {
+      client.end("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n");
+    } else {
+      const host = target[1] ?? "";
+      const port = Number(target[2]);
+      const via = this.via;
+      const dial = this.dial;
+      try {
+        const upstream = await dial(host, port);
+        if (client.destroyed) {
+          upstream.destroy();
+        } else {
+          const tunnel = { client, target: upstream };
+          this.tunnels.add(tunnel);
+          const done = (): void => {
+            this.tunnels.delete(tunnel);
+            client.destroy();
+            upstream.destroy();
+          };
+          upstream.on("error", done);
+          upstream.on("close", done);
+          client.on("close", done);
+          this.deps.log({ event: "provider_connect", host, port, via });
+          if (this.failure !== undefined) {
+            this.failure = undefined;
+            this.deps.changed();
+          } else {
+            // no problem to clear
+          }
+          client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+          if (head.length > 0) {
+            upstream.write(head);
+          } else {
+            // nothing sent ahead
+          }
+          client.pipe(upstream);
+          upstream.pipe(client);
+        }
+      } catch (error) {
+        const code = error instanceof DialError ? error.code : "connect_failed";
+        this.deps.log({ event: "provider_proxy_failed", host, port, code });
+        if (via !== "direct") {
+          this.failure = { code, at: this.deps.now() };
+          this.deps.changed();
+        } else {
+          // the target's own failure: nothing about a proxy
+        }
+        client.end(`HTTP/1.1 502 Bad Gateway\r\nX-Harness-Proxy-Error: ${code}\r\nContent-Length: 0\r\n\r\n`);
+      }
+    }
+  }
+}
+
+/** Straight from this machine. */
+function dialDirect(host: string, port: number): Promise<Duplex> {
+  return new Promise((resolve, reject) => {
+    const socket = netConnect({ host, port });
+    socket.once("connect", () => {
+      socket.off("error", reject);
+      resolve(socket);
+    });
+    socket.once("error", (error) => reject(new DialError("connect_failed", error.message)));
+  });
+}
+
+/** A connection to the proxy itself: proxy_unreachable when it does not answer. */
+function toProxy(proxy: URL, defaultPort: number): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    const socket = netConnect({ host: proxy.hostname.replace(/^\[(.*)\]$/, "$1"), port: proxy.port !== "" ? Number(proxy.port) : defaultPort });
+    socket.once("connect", () => {
+      socket.removeAllListeners("error");
+      resolve(socket);
+    });
+    socket.once("error", (error) => reject(new DialError("proxy_unreachable", error.message)));
+  });
+}
+
+/** Reads exactly `count` bytes of a socket's handshake. */
+function readBytes(socket: Socket, buffered: { data: Buffer }, count: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const take = (): boolean => {
+      if (buffered.data.length >= count) {
+        const bytes = buffered.data.subarray(0, count);
+        buffered.data = buffered.data.subarray(count);
+        resolve(bytes);
+        return true;
+      } else {
+        return false;
+      }
+    };
+    if (take()) {
+      return; // had them already
+    } else {
+      const onData = (chunk: Buffer): void => {
+        buffered.data = Buffer.concat([buffered.data, chunk]);
+        if (take()) {
+          cleanup();
+        } else {
+          // more to come
+        }
+      };
+      const onEnd = (): void => {
+        cleanup();
+        reject(new DialError("proxy_refused", "the proxy closed the connection"));
+      };
+      const cleanup = (): void => {
+        socket.off("data", onData);
+        socket.off("end", onEnd);
+        socket.off("error", onEnd);
+      };
+      socket.on("data", onData);
+      socket.on("end", onEnd);
+      socket.on("error", onEnd);
+    }
+  });
+}
+
+/** SOCKS5 (RFC 1928, with RFC 1929's user and password when the address has them), the name resolved by the proxy. */
+async function dialSocks5(proxy: URL, host: string, port: number): Promise<Duplex> {
+  const socket = await toProxy(proxy, 1080);
+  try {
+    const buffered = { data: Buffer.alloc(0) };
+    const user = decodeURIComponent(proxy.username);
+    const password = decodeURIComponent(proxy.password);
+    const withPassword = user !== "" || password !== "";
+    socket.write(Buffer.from(withPassword ? [5, 1, 2] : [5, 1, 0]));
+    const choice = await readBytes(socket, buffered, 2);
+    if (choice[0] !== 5 || choice[1] !== (withPassword ? 2 : 0)) {
+      throw new DialError(choice[1] === 0xff ? "auth_failed" : "proxy_refused", `the proxy chose method ${choice[1]}`);
+    } else if (withPassword) {
+      const name = Buffer.from(user);
+      const secret = Buffer.from(password);
+      socket.write(Buffer.concat([Buffer.from([1, name.length]), name, Buffer.from([secret.length]), secret]));
+      const answer = await readBytes(socket, buffered, 2);
+      if (answer[1] !== 0) {
+        throw new DialError("auth_failed", "the proxy refused the user and password");
+      } else {
+        // signed in
+      }
+    } else {
+      // no authentication
+    }
+    const name = Buffer.from(host);
+    socket.write(Buffer.concat([Buffer.from([5, 1, 0, 3, name.length]), name, Buffer.from([port >> 8, port & 0xff])]));
+    const reply = await readBytes(socket, buffered, 4);
+    if (reply[1] !== 0) {
+      throw new DialError(reply[1] === 2 ? "proxy_refused" : "connect_failed", `the proxy answered ${reply[1]}`);
+    } else {
+      // the bound address after it: its length by its type
+      const kind = reply[3];
+      const length = kind === 1 ? 4 : kind === 4 ? 16 : (await readBytes(socket, buffered, 1))[0] ?? 0;
+      await readBytes(socket, buffered, length + 2);
+      if (buffered.data.length > 0) {
+        socket.unshift(buffered.data);
+      } else {
+        // nothing of the target's yet
+      }
+      return socket;
+    }
+  } catch (error) {
+    socket.destroy();
+    throw error;
+  }
+}
+
+/** CONNECT through an HTTP proxy (Basic, when the address has a user and password). */
+function dialHttp(proxy: URL, host: string, port: number): Promise<Duplex> {
+  return new Promise((resolve, reject) => {
+    const authority = host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`;
+    const user = decodeURIComponent(proxy.username);
+    const password = decodeURIComponent(proxy.password);
+    const request = httpRequest({
+      host: proxy.hostname.replace(/^\[(.*)\]$/, "$1"),
+      port: proxy.port !== "" ? Number(proxy.port) : 80,
+      method: "CONNECT",
+      path: authority,
+      headers: { host: authority, ...(user !== "" || password !== "" ? { "proxy-authorization": `Basic ${Buffer.from(`${user}:${password}`).toString("base64")}` } : {}) },
+    });
+    request.once("connect", (response, socket, head) => {
+      if (response.statusCode === 200) {
+        if (head.length > 0) {
+          socket.unshift(head);
+        } else {
+          // nothing of the target's yet
+        }
+        resolve(socket);
+      } else {
+        socket.destroy();
+        reject(new DialError(response.statusCode === 407 ? "auth_failed" : "proxy_refused", `the proxy answered ${response.statusCode}`));
+      }
+    });
+    request.once("error", (error) => reject(new DialError("proxy_unreachable", error.message)));
+    request.end();
+  });
+}

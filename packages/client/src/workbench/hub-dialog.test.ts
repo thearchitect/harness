@@ -14,8 +14,13 @@ function networkLabel(row: HubDialogRow | undefined): string {
 
 const NOW = Date.UTC(2026, 10, 27, 12, 0);
 
-function status(change: Partial<HubStatus["network"]> = {}, devices: HubStatus["devices"] = [], pairings: HubStatus["pairings"] = []): HubStatus {
-  return { network: { enabled: false, listen: "127.0.0.1:8790", proxy: false, source: "settings", running: false, ...change }, devices, pairings };
+function status(change: Partial<HubStatus["network"]> = {}, devices: HubStatus["devices"] = [], pairings: HubStatus["pairings"] = [], providerProxy: Partial<HubStatus["providerProxy"]> = {}): HubStatus {
+  return {
+    network: { enabled: false, listen: "127.0.0.1:8790", proxy: false, source: "settings", running: false, ...change },
+    devices,
+    pairings,
+    providerProxy: { enabled: false, token: false, source: "settings", ...providerProxy },
+  };
 }
 
 function dialog(initial: HubStatus) {
@@ -28,6 +33,11 @@ function dialog(initial: HubStatus) {
     network: async (change) => {
       calls.push(["network", change]);
       current = status({ ...current.network, ...change, running: change.enabled ?? current.network.enabled }, current.devices, current.pairings);
+      return current;
+    },
+    providerProxy: async (change) => {
+      calls.push(["providerProxy", change]);
+      current = status(current.network, current.devices, current.pairings, { ...current.providerProxy, ...change });
       return current;
     },
     pair: async (name) => {
@@ -58,7 +68,7 @@ test("the main screen: the network toggles, a field typed applies with Enter", a
   await made.refresh();
   assert.deepEqual(
     made.rows().map((row) => row.kind),
-    ["network", "field", "toggle", "field", "action"],
+    ["network", "field", "toggle", "field", "toggle", "field", "action"],
   );
   await made.enter();
   assert.deepEqual(calls.at(-1), ["network", { enabled: true }]);
@@ -120,4 +130,43 @@ test("a service's network access is read-only", async () => {
   await made.enter();
   assert.equal(calls.length, 0, "nothing changes");
   assert.match(networkLabel(made.rows()[0]), /set by the service/);
+});
+
+/** The row of the providers' proxy (its label), its address's (its value), and where it is. */
+function proxyRows(made: HubDialog): { label: string; address: string; at: number } {
+  const rows = made.rows();
+  const at = rows.findIndex((row) => row.kind === "toggle" && row.id === "providerProxy");
+  const toggle = rows[at];
+  const field = rows[at + 1];
+  return { label: toggle?.kind === "toggle" ? toggle.label : "", address: field?.kind === "field" && field.id === "proxyUrl" ? field.value : "", at };
+}
+
+test("the providers' proxy: toggled, its address typed; its failure and token told, never a token's value", async () => {
+  const { made, calls, set } = dialog(status());
+  await made.refresh();
+  const { at } = proxyRows(made);
+  assert.equal(proxyRows(made).label, "providers through a proxy", "the toggle says on or off itself");
+  made.move(at + 1 - made.selected);
+  made.type("socks5://proxy.example:1080");
+  await made.enter();
+  made.move(-1);
+  await made.enter();
+  assert.deepEqual(calls, [
+    ["providerProxy", { url: "socks5://proxy.example:1080" }],
+    ["providerProxy", { enabled: true }],
+  ]);
+  assert.equal(proxyRows(made).address, "socks5://proxy.example:1080");
+
+  set(status({}, [], [], { enabled: true, url: "themakers-proxy+https://proxy.example", token: true, problem: { code: "client_not_allowed", at: NOW } }));
+  await made.refresh();
+  assert.equal(proxyRows(made).label, "providers through a proxy (failing: the proxy refused the token · token set)");
+});
+
+test("a proxy the system sets is read-only", async () => {
+  const { made, calls } = dialog(status({}, [], [], { enabled: true, url: "themakers-proxy+https://proxy.example", token: true, source: "service" }));
+  await made.refresh();
+  made.move(proxyRows(made).at - made.selected);
+  await made.enter();
+  assert.equal(calls.length, 0, "nothing changes");
+  assert.equal(proxyRows(made).label, "providers through a proxy (token set) (set by the system)");
 });

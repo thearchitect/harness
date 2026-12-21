@@ -1,4 +1,6 @@
-// The /hub dialog, the same model in every UI: a hub's network access and its paired devices, and
+// The /hub dialog, the same model in every UI: a hub's network access, the proxy its agents reach
+// their model providers through (its token is set by `harness hub proxy --token-stdin`, never typed
+// on a screen), its paired devices, and
 // adding a device (a name, then a one-time code with its link and QR code, and whether it was used
 // or expired). ↑/↓ choose a row, Enter acts on it, ← goes back a screen, Esc closes. Rows that take
 // text (the address, the link's address, a device's new name, the new device's name) are fields:
@@ -11,8 +13,8 @@ export type DialogPairing = { id: string; code: string; expires: number; link?: 
 
 export type HubDialogRow =
   | { kind: "network"; label: string; on: boolean; locked: boolean }
-  | { kind: "field"; id: "listen" | "url" | "rename" | "name"; label: string; value: string; locked: boolean }
-  | { kind: "toggle"; id: "proxy"; label: string; on: boolean; locked: boolean }
+  | { kind: "field"; id: "listen" | "url" | "proxyUrl" | "rename" | "name"; label: string; value: string; locked: boolean }
+  | { kind: "toggle"; id: "proxy" | "providerProxy"; label: string; on: boolean; locked: boolean }
   | { kind: "device"; name: string; detail: string; connected: boolean }
   | { kind: "action"; id: "add" | "copy" | "again" | "revoke" | "keep"; label: string };
 
@@ -21,6 +23,7 @@ export type HubDialogScreen = { kind: "main" } | { kind: "device"; name: string 
 export type HubDialogDeps = {
   status(): Promise<HubStatus>;
   network(change: { enabled?: boolean; listen?: string; proxy?: boolean; url?: string }): Promise<HubStatus>;
+  providerProxy(change: { enabled?: boolean; url?: string }): Promise<HubStatus>;
   pair(name: string | undefined): Promise<DialogPairing>;
   rename(name: string, to: string): Promise<HubStatus>;
   revoke(name: string): Promise<HubStatus>;
@@ -39,6 +42,31 @@ function since(now: number, at: number): string {
 function clock(at: number): string {
   const date = new Date(at);
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+/** What a proxy's failure codes mean to the operator (provider-proxy.ts, themakers' PROTOCOL.md). */
+const PROXY_PROBLEMS: Record<string, string> = {
+  client_not_allowed: "the proxy refused the token",
+  auth_failed: "the proxy refused the user and password",
+  proxy_unreachable: "the proxy does not answer",
+  proxy_refused: "the proxy refused the connection",
+  proxy_invalid: "not a proxy harness knows",
+  tunnel_unavailable: "the proxy does not answer",
+  egress_unavailable: "the proxy's way out is down",
+  connect_failed: "the proxy could not reach the provider",
+};
+
+/**
+ * What the providers' proxy's on or off does not say: that it is on with no proxy given (so
+ * direct), why it fails when it does, whether it has a token; "" when nothing.
+ */
+export function providerProxyState(proxy: HubStatus["providerProxy"]): string {
+  const parts = [
+    ...(proxy.enabled && proxy.url === undefined ? ["no proxy given: direct"] : []),
+    ...(proxy.enabled && proxy.problem !== undefined ? [`failing: ${PROXY_PROBLEMS[proxy.problem.code] ?? proxy.problem.code}`] : []),
+    ...(proxy.token ? ["token set"] : []),
+  ];
+  return parts.join(" · ");
 }
 
 export class HubDialog {
@@ -95,15 +123,19 @@ export class HubDialog {
     } else {
       switch (screen.kind) {
         case "main": {
-          const { network } = status;
+          const { network, providerProxy } = status;
           const locked = network.source === "service";
           const state = !network.enabled ? "off" : network.running ? "on" : `off: ${network.problem ?? "starting"}`;
+          const proxyLocked = providerProxy.source === "service";
+          const proxyState = providerProxyState(providerProxy);
           const now = this.deps.now();
           return [
             { kind: "network", label: `network ${state}${locked ? " (set by the service)" : ""}`, on: network.enabled, locked },
             { kind: "field", id: "listen", label: "listen", value: network.listen, locked },
             { kind: "toggle", id: "proxy", label: "behind a TLS proxy", on: network.proxy, locked },
             { kind: "field", id: "url", label: "address for links", value: network.url ?? "", locked },
+            { kind: "toggle", id: "providerProxy", label: `providers through a proxy${proxyState !== "" ? ` (${proxyState})` : ""}${proxyLocked ? " (set by the system)" : ""}`, on: providerProxy.enabled, locked: proxyLocked },
+            { kind: "field", id: "proxyUrl", label: "proxy", value: providerProxy.url ?? "", locked: proxyLocked },
             ...status.devices.map(
               (device): HubDialogRow => ({
                 kind: "device",
@@ -179,7 +211,11 @@ export class HubDialog {
           await this.unlocked(row.locked, () => this.deps.network({ enabled: !row.on }));
           break;
         case "toggle":
-          await this.unlocked(row.locked, () => this.deps.network({ proxy: !row.on }));
+          if (row.id === "proxy") {
+            await this.unlocked(row.locked, () => this.deps.network({ proxy: !row.on }));
+          } else {
+            await this.unlockedProxy(row.locked, () => this.deps.providerProxy({ enabled: !row.on }));
+          }
           break;
         case "field":
           await this.applyField(row);
@@ -222,6 +258,9 @@ export class HubDialog {
       case "url":
         await this.unlocked(row.locked, () => this.deps.network({ url: value }));
         break;
+      case "proxyUrl":
+        await this.unlockedProxy(row.locked, () => this.deps.providerProxy({ url: value }));
+        break;
       case "rename":
         if (screen.kind === "device" && value !== "" && value !== screen.name) {
           await this.run(async () => {
@@ -251,6 +290,16 @@ export class HubDialog {
   private async unlocked(locked: boolean, change: () => Promise<HubStatus>): Promise<void> {
     if (locked) {
       this.deps.notify("the service's configuration sets the network access: change it there");
+    } else {
+      await this.run(async () => {
+        this.status = await change();
+      });
+    }
+  }
+
+  private async unlockedProxy(locked: boolean, change: () => Promise<HubStatus>): Promise<void> {
+    if (locked) {
+      this.deps.notify("the system's configuration sets the providers' proxy: change it there");
     } else {
       await this.run(async () => {
         this.status = await change();

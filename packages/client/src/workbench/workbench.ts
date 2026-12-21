@@ -2266,6 +2266,7 @@ export class Workbench {
       this.hubDialog = new HubDialog(hub, {
         status: () => api().request("hub_status", {}),
         network: (change) => api().request("hub_network_set", change),
+        providerProxy: (change) => api().request("hub_provider_proxy_set", change),
         pair: (device) => api().request("device_pair", device !== undefined ? { name: device } : {}),
         rename: (device, to) => api().request("device_rename", { name: device, to }),
         revoke: (device) => api().request("device_revoke", { name: device }),

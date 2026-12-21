@@ -116,7 +116,13 @@ const NetworkSettings = Obj({ enabled: Bool(), listen: Str(), proxy: Bool(), url
 export const HUB_CONFIG = defineDocument({
   kind: "hub-config",
   version: 1,
-  schema: Obj({ network: Opt(Type.Partial(NetworkSettings)), route: Opt(Str()), idleMarker: Opt(Str()), server: Opt(Bool()) }),
+  schema: Obj({
+    network: Opt(Type.Partial(NetworkSettings)),
+    route: Opt(Str()),
+    idleMarker: Opt(Str()),
+    server: Opt(Bool()),
+    providerProxy: Opt(Obj({ url: Str(), tokenFile: Opt(Str()) })),
+  }),
   migrations: { 1: ADOPT },
   initial: () => ({}),
 });

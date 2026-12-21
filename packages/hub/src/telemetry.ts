@@ -9,6 +9,7 @@ import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { LOG_RETENTION_DAYS, type LogLevel, type LogRecord } from "#protocol/log.ts";
 import { formatLogRecord, LogFiles, readLogs, sweepLogs } from "./log-files.ts";
 import type { UpdateCheckEvent } from "./update-check.ts";
+import type { ProviderGateEvent } from "./provider-proxy.ts";
 
 export type TelemetryEvent =
   | { event: "hub_start"; network: boolean }
@@ -63,6 +64,8 @@ export type TelemetryEvent =
   /** harness among the system's apps (hub/apps.ts): the Harness app, the system's browser of harness, placed or made current, or failing to be. */
   | { event: "app"; app: "harness" | "browser"; outcome: "placed" | "refreshed" }
   | { event: "app_failed"; app: "harness" | "browser"; error: string }
+  /** The providers' gateway (provider-proxy.ts): a connection, a failure of its way, a change of mode; never a token or password. */
+  | ProviderGateEvent
   /** What is new for the hub's bundle, checked at its start and every hour (update-check.ts). */
   | UpdateCheckEvent
   | { event: "browser_caller_gone_failed"; agent: string; error: string }
@@ -74,7 +77,7 @@ export type TelemetryEvent =
   | { event: "logs_removed"; count: number };
 
 /** Events that tell of something going wrong. */
-const WARN = new Set(["loop_stall", "hub_stop_late", "hub_stop_failed", "refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale", "browser_profiles_unused", "app_failed", "callback_failed"]);
+const WARN = new Set(["loop_stall", "hub_stop_late", "hub_stop_failed", "refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale", "browser_profiles_unused", "app_failed", "callback_failed", "provider_proxy_failed"]);
 /** Events that tell of something lost or refused: the operator acts. */
 const ERROR = new Set(["document_problem"]);
 

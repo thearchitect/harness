@@ -30,6 +30,7 @@ import { HubConnection } from "#client/connection.ts";
 import { wsTransport } from "#client/ws-transport.ts";
 import { readHubConfig } from "#hub/config.ts";
 import { AGENT_DIR_ENV, layoutOf } from "#protocol/layout.ts";
+import { PROVIDER_PROXY_TOKEN_ENV } from "#protocol/provider-gate.ts";
 import { errorFields } from "#protocol/log.ts";
 import { harnessHome, ensureHome } from "#hub/home.ts";
 import { HomeBusy, HomeTooNew, migrateHome } from "#store/home.ts";
@@ -98,6 +99,26 @@ function piExtensions(): string[] {
   }
 }
 
+/**
+ * The token of the configuration's proxy: from its `tokenFile` (dotenv, a systemd credential: its
+ * HARNESS_PROVIDER_PROXY_TOKEN line), else from the hub's environment; none for a proxy that takes none.
+ */
+function providerProxyToken(tokenFile: string | undefined): { token?: string } {
+  if (tokenFile !== undefined) {
+    const text = readFileSync(tokenFile, "utf8");
+    const line = text.split(/\r?\n/).find((candidate) => candidate.startsWith(`${PROVIDER_PROXY_TOKEN_ENV}=`));
+    const token = line?.slice(PROVIDER_PROXY_TOKEN_ENV.length + 1).trim().replace(/^(["'])(.*)\1$/, "$2");
+    if (token === undefined || token === "") {
+      throw new Error(`${tokenFile}: no ${PROVIDER_PROXY_TOKEN_ENV}=… line`);
+    } else {
+      return { token };
+    }
+  } else {
+    const token = process.env[PROVIDER_PROXY_TOKEN_ENV];
+    return token !== undefined && token !== "" ? { token } : {};
+  }
+}
+
 /** The user's hub as a service: its socket, and its network endpoint when it listens. */
 async function runHub(args: string[]): Promise<void> {
   const { values } = parseArgs({ args, options: { config: { type: "string" } } });
@@ -105,6 +126,9 @@ async function runHub(args: string[]): Promise<void> {
   await openHome(home);
   const name = DEFAULT_HUB;
   const config = readHubConfig(home, values.config);
+  // a themakers proxy's token: the hub's own, never its children's (agents, shells, browsers)
+  const providerProxy = config.providerProxy !== undefined ? { url: config.providerProxy.url, ...providerProxyToken(config.providerProxy.tokenFile) } : undefined;
+  delete process.env[PROVIDER_PROXY_TOKEN_ENV];
   const hub = new Hub({
     name,
     dataDir: home,
@@ -113,6 +137,8 @@ async function runHub(args: string[]): Promise<void> {
     ...(config.server === true ? { agentEnv: { HARNESS_SERVER: "1" } } : {}),
     // the configuration's network access wins over the user's setting (the /hub dialog shows it read-only)
     ...(config.network !== undefined ? { network: networkOf({ enabled: true, ...config.network }) } : {}),
+    // the configuration's proxy for the agents' providers wins over the user's setting (the /hub dialog shows it read-only)
+    ...(providerProxy !== undefined ? { providerProxy } : {}),
     // behind the machine's router (several users' hubs): its name, and whether it may sleep
     ...(config.route !== undefined ? { route: config.route } : {}),
     ...(config.idleMarker !== undefined ? { idleMarker: config.idleMarker } : {}),
@@ -425,7 +451,7 @@ async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
   switch (command) {
     case "hub":
-      if (rest[0] === "device" || rest[0] === "network" || rest[0] === "agents") {
+      if (rest[0] === "device" || rest[0] === "network" || rest[0] === "proxy" || rest[0] === "agents") {
         await hubAdmin(harnessHome(), rest);
       } else if (rest[0] === "attach") {
         await attachHub(harnessHome());

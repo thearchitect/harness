@@ -28,11 +28,14 @@ import { InteractionHub } from "./interactions.ts";
 import { bundleLayout, dataDir } from "./paths.ts";
 import { createHarnessRuntime } from "./runtime.ts";
 import { mcDefaults, mcPaths } from "#extension/magic-context/config.ts";
+import { installProviderGate } from "#extension/core/provider-gate.ts";
 
 async function main(): Promise<void> {
   // pi-ai's Bedrock and login flows load on first use by literal imports: in the bundle, chunks of its own
   registerLazyBedrockProvider();
   registerLazyOAuthFlows();
+  // every connection to a provider through the hub's gateway (Bedrock's loader wrapped, so after the above)
+  installProviderGate();
 
   const { values } = parseArgs({
     options: {

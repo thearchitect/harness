@@ -461,6 +461,16 @@ Changes the network access (the user's hub.network setting); refused when the se
 | `proxy` | boolean |  | Only a TLS proxy in front reaches the port (Fly, tailscale serve, Caddy) |
 | `url` | string |  | The address devices use, for pairing links |
 
+### `hub_provider_proxy_set`
+
+Changes the proxy the agents reach their model providers through (the user's agents.proxy setting), at once; refused when the system's configuration sets it. → HubStatus
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `enabled` | boolean |  |  |
+| `url` | string |  | The proxy: socks5://[user:pass@]host:port, http://[user:pass@]host:port or themakers-proxy+https://<deployment> |
+| `token` | string |  | A themakers proxy's token; empty removes it |
+
 ### `device_pair`
 
 A one-time code for a new device, for ten minutes. → { id, code, expires, link? }

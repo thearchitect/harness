@@ -101,6 +101,15 @@ on: `callback_relay { host, port, target }` (`target`: path and query) is a GET 
 answered; nothing listening is `not_listening` (`packages/protocol/src/callback.ts`,
 `docs/operations/hub.md`).
 
+## The providers' proxy
+
+`hub_status` tells `providerProxy { enabled, url?, token, source, problem? }`: whether the agents
+reach their providers through a proxy, its address without a user or password, whether the hub has
+a token for it (never its value), whether the user or the system's configuration sets it, and the
+last failure to reach it (`{ code, at }`) until a connection goes through. `hub_provider_proxy_set
+{ enabled?, url?, token? }` changes the user's (`forbidden` when the system sets it); it takes
+effect at once (docs/operations/proxy.md). `settings_get` never returns it.
+
 ## Errors
 
 Every failed request names a code (`packages/protocol/src/errors.ts`): `unauthorized`,

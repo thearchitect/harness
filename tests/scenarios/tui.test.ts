@@ -263,7 +263,9 @@ export const scenario = defineScenario({
         await tui.press("\x1b[B");
         await tui.type(`http://127.0.0.1:${port}`);
         await tui.press("\r");
-        // + add device, Enter on the empty name: the device names itself
+        // past the providers' proxy (its toggle, its address) to + add device, Enter on the empty name: the device names itself
+        await tui.press("\x1b[B");
+        await tui.press("\x1b[B");
         await tui.press("\x1b[B");
         await tui.press("\r");
         await tui.waitForText((screen) => screen.includes("add device") && screen.includes("name (empty"));

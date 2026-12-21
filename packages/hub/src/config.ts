@@ -25,6 +25,12 @@ export type HubFileConfig = {
   idleMarker?: string;
   /** A shared server (the Fly image): agents get the `server` skill (no root, installing into ~, credentials). */
   server?: boolean;
+  /**
+   * The proxy the agents reach their model providers through (provider-proxy.ts), instead of the
+   * user's setting: its address, and a themakers proxy's token in `tokenFile` — a dotenv file
+   * (`HARNESS_PROVIDER_PROXY_TOKEN=…`, a systemd credential) — or else in the hub's environment.
+   */
+  providerProxy?: { url: string; tokenFile?: string };
 };
 
 /** `path`: an explicit file (the NixOS module's); otherwise ~/.harness/hub/config.json. */

@@ -53,6 +53,17 @@ export const COMMANDS: readonly Command[] = [
     ],
     args: [{ kind: "words", words: ["on", "off"] }],
   },
+  {
+    path: ["hub", "proxy"],
+    usage: "[on|off] [--url U] [--token-stdin|--no-token]",
+    help: "the proxy its agents reach their model providers through",
+    flags: [
+      { name: "url", value: { kind: "none" }, help: "socks5://, http:// or themakers-proxy+https://" },
+      { name: "token-stdin", help: "a themakers proxy's token, from stdin" },
+      { name: "no-token", help: "remove the token" },
+    ],
+    args: [{ kind: "words", words: ["on", "off"] }],
+  },
   { path: ["hub", "router"], usage: "--config F", help: "a machine's one address in front of its users' hubs", flags: [{ name: "config", value: { kind: "file" }, help: "its configuration" }] },
   { path: ["connect"], usage: "<ssh://user@host | link>", help: "another machine's hub, over SSH or by a pairing link", args: [{ kind: "none" }] },
   { path: ["remote", "list"], usage: "", help: "other machines' hubs this client connects to" },

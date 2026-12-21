@@ -2,6 +2,7 @@
 //   harness hub device add|list|rename|revoke   the devices paired with this machine's hub
 //   harness hub agents                          its agents, and whether they work (a restart stops them)
 //   harness hub network [on|off] [--listen h:p] [--proxy|--no-proxy] [--url U]   its network access
+//   harness hub proxy [on|off] [--url U] [--token-stdin|--no-token]   its agents' way to their providers
 //   harness connect <ssh://[user@]host[:port] | https://hub/#pair=<code> | https://hub>   another hub
 //   harness remote list|remove <name>           the hubs this client connects to
 //   harness browser run [URL]                   this machine's browser (its hub's browser host)
@@ -17,6 +18,7 @@ import { PAIRING_TTL_MS } from "#hub/auth.ts";
 import { socketAlive, socketPath } from "#hub/endpoints/unix.ts";
 import { sshTransport, unixTransport } from "#hub/endpoints/transports.ts";
 import type { AgentInfo, HubStatus } from "#protocol/hub.ts";
+import { providerProxyState } from "#client/workbench/hub-dialog.ts";
 import { problemText, type DocumentProblem } from "#protocol/documents/document.ts";
 import { browserAppPlace, ensureApps, makeDefaultBrowser } from "#hub/apps.ts";
 import { importBrowser, importPlace } from "#hub/browser-import.ts";
@@ -170,6 +172,20 @@ function printStatus(status: HubStatus): void {
   }
 }
 
+function printProviderProxy(status: HubStatus): void {
+  const proxy = status.providerProxy;
+  const state = providerProxyState(proxy);
+  print(`providers through a proxy: ${proxy.enabled ? "on" : "off"}${state !== "" ? ` · ${state}` : ""}${proxy.url !== undefined ? ` — ${proxy.url}` : ""}${proxy.source === "service" ? " (set by the system)" : ""}`);
+}
+
+async function readStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 /** Whether an agent works: a run, an open question to the operator, or a task of its running. A restart would stop it. */
 function working(agent: AgentInfo): boolean {
   return agent.summary.status === "running" || agent.summary.status === "waiting" || agent.summary.tasks.running > 0;
@@ -192,7 +208,16 @@ export async function hubAdmin(home: string, args: string[]): Promise<void> {
   const { values } = parseArgs({
     args: rest,
     allowPositionals: false,
-    options: { name: { type: "string" }, to: { type: "string" }, listen: { type: "string" }, proxy: { type: "boolean" }, "no-proxy": { type: "boolean" }, url: { type: "string" } },
+    options: {
+      name: { type: "string" },
+      to: { type: "string" },
+      listen: { type: "string" },
+      proxy: { type: "boolean" },
+      "no-proxy": { type: "boolean" },
+      url: { type: "string" },
+      "token-stdin": { type: "boolean" },
+      "no-token": { type: "boolean" },
+    },
   });
   const hub = await localHub(home);
   try {
@@ -237,8 +262,23 @@ export async function hubAdmin(home: string, args: string[]): Promise<void> {
         printStatus(Object.keys(change).length > 0 ? await hub.request("hub_network_set", change) : await hub.request("hub_status", {}));
         break;
       }
+      case "proxy":
+      case "proxy on":
+      case "proxy off": {
+        // a token from stdin: never an argument (the process list) nor a line of the shell's history
+        const token = values["token-stdin"] === true ? (await readStdin()).trim() : values["no-token"] === true ? "" : undefined;
+        const change = {
+          ...(verb === "on" ? { enabled: true } : verb === "off" ? { enabled: false } : {}),
+          ...(values.url !== undefined ? { url: values.url } : {}),
+          ...(token !== undefined ? { token } : {}),
+        };
+        printProviderProxy(Object.keys(change).length > 0 ? await hub.request("hub_provider_proxy_set", change) : await hub.request("hub_status", {}));
+        break;
+      }
       default:
-        usage("harness hub device add|list|rename|revoke, harness hub agents, harness hub network [on|off] [--listen h:p] [--proxy|--no-proxy] [--url U]");
+        usage(
+          "harness hub device add|list|rename|revoke, harness hub agents, harness hub network [on|off] [--listen h:p] [--proxy|--no-proxy] [--url U], harness hub proxy [on|off] [--url U] [--token-stdin|--no-token]",
+        );
     }
   } finally {
     hub.close();

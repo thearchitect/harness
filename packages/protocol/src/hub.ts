@@ -172,6 +172,12 @@ export type HubOps = {
   /** Changes the network access (kept in the user's settings, `hub.network`); refused when the service's configuration sets it. */
   hub_network_set: { args: Partial<NetworkSettings>; result: HubStatus };
   /**
+   * Changes the providers' proxy (the user's settings, `agents.proxy`): on or off, its address, a
+   * themakers proxy's token ("" removes it). It takes effect at once: the connections open through
+   * the old way are closed. Refused when the system's configuration sets it.
+   */
+  hub_provider_proxy_set: { args: { enabled?: boolean; url?: string; token?: string }; result: HubStatus };
+  /**
    * A one-time code for a new device (`name`: its name, else the one it gives); `link` when the hub
    * knows its address, and its QR code: `size`×`size` modules, row by row, "1" dark.
    */
@@ -255,6 +261,24 @@ export type HubStatus = {
   problems?: DocumentProblem[];
   /** What is new for the hub's own bundle (none: nothing): a hub of an earlier version tells none. */
   update?: BundleNews;
+  /** The agents' way to their model providers (docs/operations/proxy.md). */
+  providerProxy: ProviderProxyStatus;
+};
+
+/**
+ * The proxy the agents' providers are reached through: off, every connection goes straight from the
+ * hub's machine. `url` names the proxy and its kind by its scheme (`socks5://`, `http://`,
+ * `themakers-proxy+https://`; a user and password in it never told); `token` whether the hub has
+ * one (a themakers proxy's), never its value. `source`: the user's setting, or the system's
+ * configuration (read-only). `problem`: the last failure to reach the proxy, until a connection
+ * goes through again.
+ */
+export type ProviderProxyStatus = {
+  enabled: boolean;
+  url?: string;
+  token: boolean;
+  source: "settings" | "service";
+  problem?: { code: string; at: number };
 };
 
 /**
@@ -311,6 +335,7 @@ export const HUB_OPS: readonly HubOp[] = [
   "logs_put",
   "hub_status",
   "hub_network_set",
+  "hub_provider_proxy_set",
   "device_pair",
   "device_rename",
   "device_revoke",

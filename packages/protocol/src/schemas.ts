@@ -182,6 +182,14 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     },
     "Changes the network access (the user's hub.network setting); refused when the service's configuration sets it. → HubStatus",
   ),
+  hub_provider_proxy_set: Obj(
+    {
+      enabled: Opt(Type.Boolean()),
+      url: Opt(Str("The proxy: socks5://[user:pass@]host:port, http://[user:pass@]host:port or themakers-proxy+https://<deployment>")),
+      token: Opt(Str("A themakers proxy's token; empty removes it")),
+    },
+    "Changes the proxy the agents reach their model providers through (the user's agents.proxy setting), at once; refused when the system's configuration sets it. → HubStatus",
+  ),
   device_pair: Obj({ name: Opt(Str("The device's name; else the one it gives when it pairs")) }, "A one-time code for a new device, for ten minutes. → { id, code, expires, link? }"),
   device_rename: Obj({ name: Str(), to: Str() }, "Renames a paired device. → HubStatus"),
   device_revoke: Obj({ name: Str() }, "Revokes a paired device; its connections close at once. → HubStatus"),

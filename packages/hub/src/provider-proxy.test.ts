@@ -1,0 +1,155 @@
+// The providers' gateway against proxies standing in for the operator's: each mode reaches the
+// target through its proxy alone, a failure of the proxy is the request's (502 and its code, never
+// a way around it), a change of mode closes what is open, and only the hub's own agents get in.
+
+import assert from "node:assert/strict";
+import { request } from "node:http";
+import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
+import { after, test } from "node:test";
+import { startHttpProxy, startSocks5Proxy, startThemakersProxy, type FakeProxy } from "#testkit/fakes/proxies.ts";
+import { until } from "#testkit/wait.ts";
+import { watched } from "#testkit/watchdog.ts";
+import { ProviderGate, proxyKind, shownProxyUrl, type ProviderGateEvent } from "./provider-proxy.ts";
+
+/** A provider standing in: echoes what it gets, counts who connected. */
+async function provider(): Promise<{ port: number; connections: () => number; server: Server }> {
+  let count = 0;
+  const server = createServer((socket) => {
+    count += 1;
+    socket.on("error", () => undefined);
+    socket.pipe(socket);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { port: (server.address() as AddressInfo).port, connections: () => count, server };
+}
+
+const closing: (() => Promise<void>)[] = [];
+after(async () => {
+  for (const close of closing.reverse()) {
+    await close();
+  }
+});
+
+async function gate(): Promise<{ gate: ProviderGate; events: ProviderGateEvent[] }> {
+  const events: ProviderGateEvent[] = [];
+  const made = new ProviderGate({ log: (event) => events.push(event), changed: () => undefined, now: () => 1 });
+  await made.start();
+  closing.push(() => made.close());
+  return { gate: made, events };
+}
+
+/** CONNECT through the gateway as an agent does: the status, the error code, and the tunnel when it opened. */
+function tunnel(address: string, authority: string, credentials = true): Promise<{ status: number; code?: string; socket?: Socket }> {
+  const url = new URL(address);
+  return watched(
+    new Promise((resolve, reject) => {
+      const made = request({
+        host: url.hostname,
+        port: Number(url.port),
+        method: "CONNECT",
+        path: authority,
+        headers: credentials ? { "proxy-authorization": `Basic ${Buffer.from(`${url.username}:${url.password}`).toString("base64")}` } : {},
+      });
+      made.once("connect", (response, socket) => {
+        const code = response.headers["x-harness-proxy-error"];
+        resolve({ status: response.statusCode ?? 0, ...(typeof code === "string" ? { code } : {}), ...(response.statusCode === 200 ? { socket } : {}) });
+        if (response.statusCode !== 200) {
+          socket.destroy();
+        } else {
+          // the test's
+        }
+      });
+      made.once("error", reject);
+      made.end();
+    }),
+    `CONNECT ${authority}`,
+  );
+}
+
+/** Sends a line through a tunnel and reads it back. */
+async function echo(socket: Socket, line: string): Promise<string> {
+  const back = new Promise<string>((resolve) => socket.once("data", (data: Buffer) => resolve(data.toString())));
+  socket.write(line);
+  return await watched(back, "the echo");
+}
+
+async function fake(start: Promise<FakeProxy>): Promise<FakeProxy> {
+  const proxy = await start;
+  closing.push(() => proxy.close());
+  return proxy;
+}
+
+test("the kinds of proxy by their scheme; an address shown without its user and password", () => {
+  assert.equal(proxyKind("socks5://u:p@host:1080"), "socks5");
+  assert.equal(proxyKind("http://host:3128"), "http");
+  assert.equal(proxyKind("themakers-proxy+https://proxy.example.workers.dev"), "themakers-proxy");
+  assert.equal(proxyKind("https://host"), undefined);
+  assert.equal(shownProxyUrl("socks5://user:secret@host:1080"), "socks5://host:1080");
+});
+
+test("off: straight to the provider; the hub's credentials are required", async () => {
+  const { gate: made, events } = await gate();
+  const target = await provider();
+  closing.push(() => new Promise((resolve) => target.server.close(() => resolve())));
+  made.configure({ enabled: false });
+  assert.equal((await tunnel(made.address(), `127.0.0.1:${target.port}`, false)).status, 407);
+  const opened = await tunnel(made.address(), `127.0.0.1:${target.port}`);
+  assert.equal(opened.status, 200);
+  assert.equal(await echo(opened.socket as Socket, "direct\n"), "direct\n");
+  opened.socket?.destroy();
+  assert.deepEqual(
+    events.filter((event) => event.event === "provider_connect"),
+    [{ event: "provider_connect", host: "127.0.0.1", port: target.port, via: "direct" }],
+  );
+});
+
+for (const kind of ["socks5", "http", "themakers-proxy"] as const) {
+  test(`${kind}: the provider is reached through the proxy alone; its failure is the request's; a change of mode closes what is open`, async () => {
+    const { gate: made, events } = await gate();
+    const target = await provider();
+    closing.push(() => new Promise((resolve) => target.server.close(() => resolve())));
+    // the provider by a name only the proxy resolves: reaching it is going through the proxy
+    const resolve = { "provider.test": target.port };
+    const proxy = await fake(
+      kind === "socks5" ? startSocks5Proxy({ resolve, auth: { user: "u", password: "p w" } }) : kind === "http" ? startHttpProxy({ resolve, auth: { user: "u", password: "p" } }) : startThemakersProxy({ resolve, token: "the-token" }),
+    );
+    made.configure({ enabled: true, url: proxy.url, ...(kind === "themakers-proxy" ? { token: "the-token" } : {}) });
+
+    const opened = await tunnel(made.address(), "provider.test:443");
+    assert.equal(opened.status, 200, opened.code);
+    assert.equal(await echo(opened.socket as Socket, `through ${kind}\n`), `through ${kind}\n`);
+    assert.deepEqual(proxy.asked, ["provider.test:443"]);
+    assert.ok(events.some((event) => event.event === "provider_connect" && event.via === kind));
+
+    // a change of mode: the tunnel open the old way is closed
+    const closed = new Promise<void>((resolveClosed) => opened.socket?.once("close", () => resolveClosed()));
+    made.configure({ enabled: true, url: proxy.url, ...(kind === "themakers-proxy" ? { token: "the-token" } : {}) });
+    await watched(closed, "the tunnel closed by the change of mode");
+
+    // a proxy that refuses: 502 and its code, the provider never reached another way
+    const before = target.connections();
+    made.configure({ enabled: true, url: kind === "themakers-proxy" ? proxy.url : proxy.url.replace(/\/\/[^@]*@/, "//wrong:wrong@"), ...(kind === "themakers-proxy" ? { token: "wrong" } : {}) });
+    const refused = await tunnel(made.address(), "provider.test:443");
+    assert.equal(refused.status, 502);
+    assert.equal(refused.code, kind === "themakers-proxy" ? "client_not_allowed" : "auth_failed");
+    assert.deepEqual(made.problem(), { code: refused.code, at: 1 });
+
+    // a proxy gone: 502, and still no way around it
+    await proxy.close();
+    made.configure({ enabled: true, url: proxy.url, ...(kind === "themakers-proxy" ? { token: "the-token" } : {}) });
+    const gone = await tunnel(made.address(), "provider.test:443");
+    assert.equal(gone.status, 502);
+    assert.ok(gone.code === "proxy_unreachable" || gone.code === "tunnel_unavailable", gone.code);
+    assert.equal(target.connections(), before, "no connection past the proxy");
+    await until(() => events.some((event) => event.event === "provider_proxy_failed"), "the failure logged");
+    assert.ok(!JSON.stringify(events).includes("the-token") && !JSON.stringify(events).includes("p w"), "no token or password in the log");
+  });
+}
+
+test("an address harness does not know: refused with its code", async () => {
+  const { gate: made } = await gate();
+  made.configure({ enabled: true, url: "ftp://proxy.example" });
+  const refused = await tunnel(made.address(), "provider.test:443");
+  assert.equal(refused.status, 502);
+  assert.equal(refused.code, "proxy_invalid");
+});

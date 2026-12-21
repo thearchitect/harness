@@ -1,6 +1,8 @@
 # The NixOS module in a VM: a hub service for each of two users, one with network access; each
 # hub's socket is its user's, and a device pairs with the networked one; a hub's agents get a
-# login's PATH and variables (the system's tools, environment.sessionVariables).
+# login's PATH and variables (the system's tools, environment.sessionVariables); a proxy for the
+# providers set by the system, its token from a credential file, is the hub's, read-only to the
+# user and never in the hub's environment.
 {
   pkgs,
   self,
@@ -23,8 +25,19 @@ pkgs.testers.runNixOSTest {
       users.users.bob = {
         isNormalUser = true;
       };
+      # the token as a systemd credential (as cage's module gives it)
+      systemd.services.harness-alice.serviceConfig.LoadCredential = [ "provider-proxy:/etc/harness-proxy.env" ];
+      environment.etc."harness-proxy.env" = {
+        text = "HARNESS_PROVIDER_PROXY_TOKEN=the-token\n";
+        mode = "0600";
+      };
       services.harness.hubs = {
-        alice = { };
+        alice = {
+          providerProxy = {
+            url = "themakers-proxy+https://proxy.example.workers.dev";
+            tokenFile = "/run/credentials/harness-alice.service/provider-proxy";
+          };
+        };
         bob = {
           listen = "127.0.0.1:8790";
           url = "http://127.0.0.1:8790";
@@ -43,6 +56,11 @@ pkgs.testers.runNixOSTest {
     assert "HARNESS_MODULE_PROBE=from the login" in env, env
     path = next(line[len("PATH="):] for line in env.splitlines() if line.startswith("PATH="))
     machine.succeed(f"env -i PATH={path} sh -c 'command -v rg'")
+    # the system's proxy: the hub tells it set by the system, its token held, never its value
+    proxy = machine.succeed("su alice -c 'harness hub proxy'")
+    assert "providers through a proxy: on · token set — themakers-proxy+https://proxy.example.workers.dev (set by the system)" in proxy, proxy
+    machine.fail("su alice -c 'harness hub proxy off'")
+    assert "the-token" not in env, "the token is no variable of the hub's"
     machine.wait_until_succeeds("curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8790/pair | grep -qx 405")
     code = machine.succeed("su bob -c 'harness hub device add --name phone' | sed -n 2p").strip()
     machine.succeed(f"curl -sf -X POST -H 'content-type: application/json' -d '{{\"code\":\"{code}\"}}' http://127.0.0.1:8790/pair | grep -q '\"device\":\"phone\"'")

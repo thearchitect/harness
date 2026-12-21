@@ -5,7 +5,13 @@
 #   services.harness.hubs.alice = { };
 #   services.harness.hubs.bob = { listen = "127.0.0.1:8790"; url = "https://bob.example.ts.net"; };
 #
-# The network access set here wins over the user's own (the /hub dialog shows it read-only).
+# The network access and the providers' proxy set here win over the user's own (the /hub dialog
+# shows them read-only):
+#
+#   services.harness.hubs.alice.providerProxy = {
+#     url = "themakers-proxy+https://proxy.example.workers.dev";
+#     tokenFile = "/run/credentials/harness-alice.service/provider-proxy";   # HARNESS_PROVIDER_PROXY_TOKEN=…
+#   };
 # The hub and its agents get what a login of the user gets from the system: its PATH (the
 # wrappers, the user's and the system's profiles) and environment.sessionVariables; what a
 # shell's own configuration adds is not the system's and stays out.
@@ -51,6 +57,26 @@ let
           default = false;
           description = "Only a TLS proxy reaches `listen` (required for an address off loopback: the hub has no TLS of its own).";
         };
+        providerProxy = lib.mkOption {
+          type = lib.types.nullOr (
+            lib.types.submodule {
+              options = {
+                url = lib.mkOption {
+                  type = lib.types.str;
+                  example = "socks5://127.0.0.1:1080";
+                  description = "The proxy: socks5://[user:pass@]host:port, http://[user:pass@]host:port or themakers-proxy+https://<deployment>.";
+                };
+                tokenFile = lib.mkOption {
+                  type = lib.types.nullOr lib.types.str;
+                  default = null;
+                  description = "A dotenv file with HARNESS_PROVIDER_PROXY_TOKEN=… (a themakers proxy's token), read by the hub alone: a systemd credential.";
+                };
+              };
+            }
+          );
+          default = null;
+          description = "The proxy the hub's agents reach their model providers through (docs/operations/proxy.md).";
+        };
       };
     };
   configFile =
@@ -62,6 +88,12 @@ let
             inherit (hub) listen proxy;
           }
           // lib.optionalAttrs (hub.url != null) { inherit (hub) url; };
+        }
+        // lib.optionalAttrs (hub.providerProxy != null) {
+          providerProxy = {
+            inherit (hub.providerProxy) url;
+          }
+          // lib.optionalAttrs (hub.providerProxy.tokenFile != null) { inherit (hub.providerProxy) tokenFile; };
         }
       )
     );
