@@ -1,12 +1,13 @@
 // The /hub dialog, the same model in every UI: a hub's network access, the proxy its agents reach
-// their model providers through (its token is set by `harness hub proxy --token-stdin`, never typed
-// on a screen), its paired devices, and
+// their model providers through (an address with credentials is set by `harness hub proxy on
+// --stdin`, never typed on a screen), its paired devices, and
 // adding a device (a name, then a one-time code with its link and QR code, and whether it was used
 // or expired). ↑/↓ choose a row, Enter acts on it, ← goes back a screen, Esc closes. Rows that take
 // text (the address, the link's address, a device's new name, the new device's name) are fields:
 // typing goes into them, Enter applies.
 
 import type { HubStatus } from "#protocol/hub.ts";
+import { hasCredentials } from "#protocol/provider-gate.ts";
 
 /** A pairing made here: its code, its link (when the hub knows its address) and its QR code. */
 export type DialogPairing = { id: string; code: string; expires: number; link?: string; qr?: { size: number; modules: string } };
@@ -44,6 +45,9 @@ function clock(at: number): string {
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
+/** How an address with credentials is given: never typed on a screen nor an argument. */
+export const PROXY_WITH_CREDENTIALS = "harness hub proxy on --stdin (the whole address from stdin)";
+
 /** What a proxy's failure codes mean to the operator (provider-proxy.ts, themakers' PROTOCOL.md). */
 const PROXY_PROBLEMS: Record<string, string> = {
   client_not_allowed: "the proxy refused the token",
@@ -67,7 +71,7 @@ export function providerProxyState(proxy: HubStatus["providerProxy"]): string {
   const parts = [
     ...(proxy.enabled && proxy.url === undefined ? [`no proxy given: ${asSystem}`] : !proxy.enabled ? [asSystem] : []),
     ...(proxy.problem !== undefined && (!off || proxy.system !== undefined) ? [`failing: ${PROXY_PROBLEMS[proxy.problem.code] ?? proxy.problem.code}`] : []),
-    ...(proxy.token ? ["token set"] : []),
+    ...(proxy.credentials ? ["credentials set"] : []),
   ];
   return parts.join(" · ");
 }
@@ -262,7 +266,12 @@ export class HubDialog {
         await this.unlocked(row.locked, () => this.deps.network({ url: value }));
         break;
       case "proxyUrl":
-        await this.unlockedProxy(row.locked, () => this.deps.providerProxy({ url: value }));
+        // credentials are never typed on a screen: an address with them goes through stdin
+        if (hasCredentials(value) || this.status?.providerProxy.credentials === true) {
+          this.error = `an address with a password or token is changed by ${PROXY_WITH_CREDENTIALS}`;
+        } else {
+          await this.unlockedProxy(row.locked, () => this.deps.providerProxy({ url: value }));
+        }
         break;
       case "rename":
         if (screen.kind === "device" && value !== "" && value !== screen.name) {

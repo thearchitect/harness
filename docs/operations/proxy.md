@@ -64,22 +64,35 @@ The hub reads the variables of its own environment when it starts. Where they ar
 
 ```bash
 harness hub proxy                                       # what it is now
-harness hub proxy on --url socks5://127.0.0.1:1080
-harness hub proxy on --url http://user:password@proxy.example:3128
-harness hub proxy on --url themakers-proxy+https://proxy.example.workers.dev --token-stdin < token
+harness hub proxy on --url socks5://127.0.0.1:1080      # an address without credentials
+printf '%s' "$PROXY" | harness hub proxy on --stdin     # an address with credentials, from stdin
 harness hub proxy off
 ```
 
-or in `/hub`: "providers through a proxy" toggles it, "proxy" takes its address. A themakers
-proxy's token is given only by `--token-stdin` (never an argument, never typed on a screen); the
-hub keeps it in its settings (`~/.harness/hub/settings.json`, `agents.proxy`, mode 0600) and tells
-clients only that it has one. The addresses:
+or in `/hub`: "providers through a proxy" toggles it, "proxy" takes an address without
+credentials. A proxy is one address, its credentials inside it: the user and password of SOCKS5
+and HTTP, a themakers proxy's token as its user. An address with credentials is given only by
+`--stdin` (never an argument, which the process list shows; never typed on a screen); the hub keeps
+it in its settings (`~/.harness/hub/settings.json`, `agents.proxy`, mode 0600) and tells clients
+only the address without them and that it has some. The addresses:
 
 | Scheme | Proxy |
 |---|---|
 | `socks5://[user:pass@]host:port` | SOCKS5; the provider's name is resolved by the proxy |
 | `http://[user:pass@]host:port` | an HTTP proxy, by CONNECT |
-| `themakers-proxy+https://<deployment>` | a themakers/proxy deployment, its token by `--token-stdin` |
+| `themakers-proxy+https://<token>@<deployment>` | a themakers/proxy deployment, its token the address's user |
+
+A token or password with `@`, `/`, `:` or `%` in it is written percent-encoded (`%40`, `%2F`,
+`%3A`, `%25`).
+
+### Set up by an agent
+
+The operator may ask an agent to set the proxy up. The agent agrees it in its plan first: which
+proxy, and that it will ask for its secret. It then asks the operator for the address without
+credentials (`ask_user`), asks for the address with them as a secret (`ask_secret`, the value never
+reaching the agent), and gives it to the hub from the secret's variable:
+`printf '%s' "$HARNESS_PROXY_URL" | harness hub proxy on --stdin`. `harness hub proxy` then shows
+the way taken.
 
 ## Set by the system
 
@@ -87,13 +100,16 @@ A hub service's configuration (`harness hub --config <file>`) sets it instead of
 `/hub` shows it read-only ("set by the system"):
 
 ```json
-{ "providerProxy": { "url": "themakers-proxy+https://proxy.example.workers.dev", "tokenFile": "/run/credentials/harness-alice.service/provider-proxy" } }
+{ "version": 2, "providerProxy": { "file": "/run/credentials/harness-alice.service/provider-proxy" } }
 ```
 
-`tokenFile` is a dotenv file — `HARNESS_PROVIDER_PROXY_TOKEN=…`, a systemd credential's format —
-read by the hub itself; without it the token comes from the hub's `HARNESS_PROVIDER_PROXY_TOKEN`
-(e.g. `cage run … harness hub`). Either way it is the hub's alone: no agent, command or browser
-gets it. The NixOS module: `services.harness.hubs.<name>.providerProxy = { url; tokenFile; }`.
+The address is a secret (its credentials inside). `file` is a dotenv file —
+`HARNESS_PROVIDER_PROXY=themakers-proxy+https://<token>@<deployment>`, a systemd credential's
+format — read by the hub itself; without `file` (`"providerProxy": {}`) the address comes from the
+hub's `HARNESS_PROVIDER_PROXY` (e.g. `cage run … harness hub`). Either way it is the hub's alone:
+no agent, command or browser gets it. The NixOS module:
+`services.harness.hubs.<name>.providerProxy.file`. A configuration of an earlier harness
+(`providerProxy { url, tokenFile }`) is refused at the hub's start, saying what to write instead.
 
 ## themakers/proxy
 

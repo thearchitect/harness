@@ -15,9 +15,9 @@ import { uuidv7 } from "@earendil-works/pi-ai";
 /** The library's rule for a session id (assertValidSessionId). */
 const SESSION_ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 import type { AgentInfo, AttachLevel, ClientFrame, HubEvent, HubFrame, HubHost, HubOp, HubOps, HubStatus, NetworkSettings, ProviderProxyStatus } from "#protocol/hub.ts";
-import { PROVIDER_GATE_ENV } from "#protocol/provider-gate.ts";
+import { hasCredentials, PROVIDER_GATE_ENV } from "#protocol/provider-gate.ts";
 import { shownSystemProxy, systemProxy, type SystemProxy } from "#protocol/system-proxy.ts";
-import { ProviderGate, proxyKind, shownProxyUrl, type ProviderProxyMode } from "./provider-proxy.ts";
+import { ProviderGate, proxyKind, shownProxyUrl, withToken, type ProviderProxyMode } from "./provider-proxy.ts";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { guardPiFiles } from "#store/pi-files.ts";
 import { UNUSED_BROWSER_PROFILES } from "#store/home.ts";
@@ -100,8 +100,8 @@ export type HubConfig = {
   restart?: () => Promise<void>;
   /** The network access the service's configuration sets (the user's `hub.network` setting otherwise). */
   network?: NetworkSettings;
-  /** The providers' proxy the system's configuration sets, its token read (the user's `agents.proxy` setting otherwise). */
-  providerProxy?: { url: string; token?: string };
+  /** The providers' proxy the system's configuration sets: its whole address, credentials inside (the user's `agents.proxy` setting otherwise). */
+  providerProxy?: { url: string };
   /** The hub's name behind a router: the first part of its tokens and pairing codes. */
   route?: string;
   /** The file the hub keeps while it may sleep (`asleepAllowed`), made when it became so (HubFileConfig.idleMarker). */
@@ -355,33 +355,34 @@ export class Hub {
   private readonly gateReady: Promise<void>;
   private gateMode: ProviderProxyMode | undefined;
 
-  /** The user's `agents.proxy` setting as it is kept: on or off, an address, a token. */
-  private providerProxySetting(): { enabled: boolean; url?: string; token?: string } {
+  /**
+   * The user's `agents.proxy` setting: on or off, and an address, its credentials inside. A setting
+   * kept by an earlier harness, a themakers proxy's token beside its address, reads as the one
+   * address (the token its user); it is written so at the next change.
+   */
+  private providerProxySetting(): { enabled: boolean; url?: string } {
     const kept = this.settings.read()["agents.proxy"];
     const value = typeof kept === "object" && kept !== null ? (kept as Record<string, unknown>) : {};
-    return {
-      enabled: value.enabled === true,
-      ...(typeof value.url === "string" && value.url !== "" ? { url: value.url } : {}),
-      ...(typeof value.token === "string" && value.token !== "" ? { token: value.token } : {}),
-    };
+    const url = typeof value.url === "string" && value.url !== "" ? value.url : undefined;
+    const token = typeof value.token === "string" && value.token !== "" ? value.token : undefined;
+    return { enabled: value.enabled === true, ...(url !== undefined ? { url: token !== undefined ? withToken(url, token) : url } : {}) };
   }
 
   /** The mode the gateway dials in: the system's proxy, else the user's when it is on and has an address. */
   private providerProxyMode(): ProviderProxyMode {
     const system = this.config.providerProxy;
-    const user = this.providerProxySetting();
-    const chosen = system !== undefined ? { enabled: true, ...system } : user;
-    return chosen.enabled && chosen.url !== undefined ? { enabled: true, url: chosen.url, ...(chosen.token !== undefined ? { token: chosen.token } : {}) } : { enabled: false };
+    const chosen = system !== undefined ? { enabled: true, url: system.url } : this.providerProxySetting();
+    return chosen.enabled && chosen.url !== undefined ? { enabled: true, url: chosen.url } : { enabled: false };
   }
 
   private providerProxyStatus(): ProviderProxyStatus {
     const system = this.config.providerProxy;
-    const shown = system !== undefined ? { enabled: true, ...system } : this.providerProxySetting();
+    const shown = system !== undefined ? { enabled: true, url: system.url } : this.providerProxySetting();
     const problem = this.providerGate.problem();
     return {
       enabled: shown.enabled,
       ...(shown.url !== undefined ? { url: shownProxyUrl(shown.url) } : {}),
-      token: shown.token !== undefined,
+      credentials: shown.url !== undefined && hasCredentials(shown.url),
       ...(shownSystemProxy(this.systemProxy) !== undefined ? { system: shownSystemProxy(this.systemProxy) } : {}),
       source: system !== undefined ? "service" : "settings",
       ...(problem !== undefined ? { problem } : {}),
@@ -797,7 +798,6 @@ export class Hub {
           const next = {
             enabled: change.enabled ?? current.enabled,
             ...(change.url !== undefined ? (change.url !== "" ? { url: change.url } : {}) : current.url !== undefined ? { url: current.url } : {}),
-            ...(change.token !== undefined ? (change.token !== "" ? { token: change.token } : {}) : current.token !== undefined ? { token: current.token } : {}),
           };
           this.settings.set("agents.proxy", next);
           // the gateway takes it at once (settings.onChange); the answer tells the mode taken

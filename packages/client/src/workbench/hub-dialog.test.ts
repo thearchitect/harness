@@ -19,7 +19,7 @@ function status(change: Partial<HubStatus["network"]> = {}, devices: HubStatus["
     network: { enabled: false, listen: "127.0.0.1:8790", proxy: false, source: "settings", running: false, ...change },
     devices,
     pairings,
-    providerProxy: { enabled: false, token: false, source: "settings", ...providerProxy },
+    providerProxy: { enabled: false, credentials: false, source: "settings", ...providerProxy },
   };
 }
 
@@ -141,7 +141,7 @@ function proxyRows(made: HubDialog): { label: string; address: string; at: numbe
   return { label: toggle?.kind === "toggle" ? toggle.label : "", address: field?.kind === "field" && field.id === "proxyUrl" ? field.value : "", at };
 }
 
-test("the providers' proxy: toggled, its address typed; its failure and token told, never a token's value", async () => {
+test("the providers' proxy: toggled, its address typed; its failure and credentials told; credentials never typed here", async () => {
   const { made, calls, set } = dialog(status());
   await made.refresh();
   const { at } = proxyRows(made);
@@ -157,21 +157,34 @@ test("the providers' proxy: toggled, its address typed; its failure and token to
   ]);
   assert.equal(proxyRows(made).address, "socks5://proxy.example:1080");
 
-  set(status({}, [], [], { enabled: true, url: "themakers-proxy+https://proxy.example", token: true, problem: { code: "client_not_allowed", at: NOW } }));
+  // an address with credentials is refused here: they go through stdin, never a screen
+  made.move(1);
+  made.type("http://user:secret@proxy.example:3128");
+  await made.enter();
+  assert.equal(calls.length, 2, "not sent");
+  assert.match(made.error ?? "", /harness hub proxy on --stdin/);
+  made.move(-1);
+
+  set(status({}, [], [], { enabled: true, url: "themakers-proxy+https://proxy.example", credentials: true, problem: { code: "client_not_allowed", at: NOW } }));
   await made.refresh();
-  assert.equal(proxyRows(made).label, "providers through a proxy (failing: the proxy refused the token · token set)");
+  assert.equal(proxyRows(made).label, "providers through a proxy (failing: the proxy refused the token · credentials set)");
+  // an address that has credentials is not changed here either: typing a new one would drop them
+  made.move(proxyRows(made).at + 1 - made.selected);
+  made.type("socks5://other.example:1080");
+  await made.enter();
+  assert.equal(calls.length, 2, "not sent");
 
   // off with a system proxy: through it, and its failure told
-  set(status({}, [], [], { enabled: false, token: false, system: "http://proxy.corp:3128", problem: { code: "proxy_unreachable", at: NOW } }));
+  set(status({}, [], [], { enabled: false, credentials: false, system: "http://proxy.corp:3128", problem: { code: "proxy_unreachable", at: NOW } }));
   await made.refresh();
   assert.equal(proxyRows(made).label, "providers through a proxy (through the system proxy http://proxy.corp:3128 · failing: the proxy does not answer)");
 });
 
 test("a proxy the system sets is read-only", async () => {
-  const { made, calls } = dialog(status({}, [], [], { enabled: true, url: "themakers-proxy+https://proxy.example", token: true, source: "service" }));
+  const { made, calls } = dialog(status({}, [], [], { enabled: true, url: "themakers-proxy+https://proxy.example", credentials: true, source: "service" }));
   await made.refresh();
   made.move(proxyRows(made).at - made.selected);
   await made.enter();
   assert.equal(calls.length, 0, "nothing changes");
-  assert.equal(proxyRows(made).label, "providers through a proxy (token set) (set by the system)");
+  assert.equal(proxyRows(made).label, "providers through a proxy (credentials set) (set by the system)");
 });

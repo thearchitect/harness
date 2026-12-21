@@ -103,14 +103,14 @@ answered; nothing listening is `not_listening` (`packages/protocol/src/callback.
 
 ## The providers' proxy
 
-`hub_status` tells `providerProxy { enabled, url?, token, system?, source, problem? }`: whether the
-agents reach their providers through a proxy, its address without a user or password, whether the
-hub has a token for it (never its value), the system's proxy of the hub's environment (the way
-while this one is off, without a user or password), whether the user or the system's configuration
-sets it, and the last failure to reach the proxy in use (`{ code, at }`) until a connection goes
-through. `hub_provider_proxy_set
-{ enabled?, url?, token? }` changes the user's (`forbidden` when the system sets it); it takes
-effect at once (docs/operations/proxy.md). `settings_get` never returns it.
+`hub_status` tells `providerProxy { enabled, url?, credentials, system?, source, problem? }`:
+whether the agents reach their providers through a proxy, its address without its credentials,
+whether the address has credentials (a user and password, a themakers proxy's token; never their
+value), the system's proxy of the hub's environment (the way while this one is off, without a user
+or password), whether the user or the system's configuration sets it, and the last failure to reach
+the proxy in use (`{ code, at }`) until a connection goes through. `hub_provider_proxy_set
+{ enabled?, url? }` changes the user's — `url` the whole address, its credentials inside —
+(`forbidden` when the system sets it); it takes effect at once (docs/operations/proxy.md). `settings_get` never returns it.
 
 ## Errors
 

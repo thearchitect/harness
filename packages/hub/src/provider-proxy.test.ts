@@ -10,7 +10,7 @@ import { startHttpProxy, startSocks5Proxy, startThemakersProxy, type FakeProxy }
 import { until } from "#testkit/wait.ts";
 import { watched } from "#testkit/watchdog.ts";
 import { systemProxy } from "#protocol/system-proxy.ts";
-import { ProviderGate, proxyKind, shownProxyUrl, type ProviderGateEvent } from "./provider-proxy.ts";
+import { ProviderGate, proxyKind, shownProxyUrl, themakersAddress, withToken, type ProviderGateEvent } from "./provider-proxy.ts";
 
 /** A provider standing in: echoes what it gets, counts who connected. */
 async function provider(): Promise<{ port: number; connections: () => number; server: Server }> {
@@ -86,6 +86,11 @@ test("the kinds of proxy by their scheme; an address shown without its user and 
   assert.equal(proxyKind("themakers-proxy+https://proxy.example.workers.dev"), "themakers-proxy");
   assert.equal(proxyKind("https://host"), undefined);
   assert.equal(shownProxyUrl("socks5://user:secret@host:1080"), "socks5://host:1080");
+  assert.equal(shownProxyUrl("themakers-proxy+https://tok%2Fen@proxy.example.workers.dev"), "themakers-proxy+https://proxy.example.workers.dev");
+  assert.deepEqual(themakersAddress("themakers-proxy+https://tok%2Fen@proxy.example.workers.dev"), { url: "https://proxy.example.workers.dev", token: "tok/en" });
+  assert.deepEqual(themakersAddress("themakers-proxy+http://127.0.0.1:8787"), { url: "http://127.0.0.1:8787" });
+  assert.equal(withToken("themakers-proxy+https://proxy.example", "t/k"), "themakers-proxy+https://t%2Fk@proxy.example");
+  assert.equal(withToken("themakers-proxy+https://kept@proxy.example", "other"), "themakers-proxy+https://kept@proxy.example");
 });
 
 test("off: straight to the provider; the hub's credentials are required", async () => {
@@ -114,7 +119,9 @@ for (const kind of ["socks5", "http", "themakers-proxy"] as const) {
     const proxy = await fake(
       kind === "socks5" ? startSocks5Proxy({ resolve, auth: { user: "u", password: "p w" } }) : kind === "http" ? startHttpProxy({ resolve, auth: { user: "u", password: "p" } }) : startThemakersProxy({ resolve, token: "the-token" }),
     );
-    made.configure({ enabled: true, url: proxy.url, ...(kind === "themakers-proxy" ? { token: "the-token" } : {}) });
+    // the credentials inside the address, for every kind: a themakers proxy's token is its user
+    const address = kind === "themakers-proxy" ? withToken(proxy.url, "the-token") : proxy.url;
+    made.configure({ enabled: true, url: address });
 
     const opened = await tunnel(made.address(), "provider.test:443");
     assert.equal(opened.status, 200, opened.code);
@@ -124,12 +131,12 @@ for (const kind of ["socks5", "http", "themakers-proxy"] as const) {
 
     // a change of mode: the tunnel open the old way is closed
     const closed = new Promise<void>((resolveClosed) => opened.socket?.once("close", () => resolveClosed()));
-    made.configure({ enabled: true, url: proxy.url, ...(kind === "themakers-proxy" ? { token: "the-token" } : {}) });
+    made.configure({ enabled: true, url: address });
     await watched(closed, "the tunnel closed by the change of mode");
 
     // a proxy that refuses: 502 and its code, the provider never reached another way
     const before = target.connections();
-    made.configure({ enabled: true, url: kind === "themakers-proxy" ? proxy.url : proxy.url.replace(/\/\/[^@]*@/, "//wrong:wrong@"), ...(kind === "themakers-proxy" ? { token: "wrong" } : {}) });
+    made.configure({ enabled: true, url: kind === "themakers-proxy" ? withToken(proxy.url, "wrong") : proxy.url.replace(/\/\/[^@]*@/, "//wrong:wrong@") });
     const refused = await tunnel(made.address(), "provider.test:443");
     assert.equal(refused.status, 502);
     assert.equal(refused.code, kind === "themakers-proxy" ? "client_not_allowed" : "auth_failed");
@@ -137,7 +144,7 @@ for (const kind of ["socks5", "http", "themakers-proxy"] as const) {
 
     // a proxy gone: 502, and still no way around it
     await proxy.close();
-    made.configure({ enabled: true, url: proxy.url, ...(kind === "themakers-proxy" ? { token: "the-token" } : {}) });
+    made.configure({ enabled: true, url: address });
     const gone = await tunnel(made.address(), "provider.test:443");
     assert.equal(gone.status, 502);
     assert.ok(gone.code === "proxy_unreachable" || gone.code === "tunnel_unavailable", gone.code);

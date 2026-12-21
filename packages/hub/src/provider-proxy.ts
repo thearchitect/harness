@@ -9,7 +9,8 @@
 //                                       system's proxy for this target, if any; else straight
 //   socks5://[user:pass@]host:port      SOCKS5, the target's name resolved by the proxy
 //   http://[user:pass@]host:port        CONNECT to it
-//   themakers-proxy+https://<address>   a tunnel of github.com/themakers/proxy (its client's connect)
+//   themakers-proxy+https://[<token>@]<address>   a tunnel of github.com/themakers/proxy (its client's
+//                                       connect), the token its address's user
 // With a proxy — the providers' or the system's — there is no way around it: its failure is the
 // request's (502, X-Harness-Proxy-Error), never a straight connection.
 
@@ -22,8 +23,22 @@ import { proxyFor, shownProxyUrl, systemProxyKind, type SystemProxy } from "#pro
 
 export { shownProxyUrl } from "#protocol/system-proxy.ts";
 
-/** The mode the gateway dials in: off, or a proxy and its token (a themakers proxy's). */
-export type ProviderProxyMode = { enabled: false } | { enabled: true; url: string; token?: string };
+/** The mode the gateway dials in: off, or a proxy, its credentials in its address. */
+export type ProviderProxyMode = { enabled: false } | { enabled: true; url: string };
+
+/** An address with a token as its user (a themakers proxy's), unless it has credentials already. */
+export function withToken(url: string, token: string): string {
+  return /^[a-z][a-z0-9+.-]*:\/\/[^@/]*@/i.test(url) ? url : url.replace(/^([a-z][a-z0-9+.-]*:\/\/)/i, `$1${encodeURIComponent(token)}@`);
+}
+
+/** A themakers proxy's address as its client takes it: the deployment's https:// address, and the token its user holds. */
+export function themakersAddress(url: string): { url: string; token?: string } {
+  const parsed = new URL(url.replace(/^themakers-proxy\+/i, ""));
+  const token = decodeURIComponent(parsed.username);
+  parsed.username = "";
+  parsed.password = "";
+  return { url: parsed.toString().replace(/\/$/, ""), ...(token !== "" ? { token } : {}) };
+}
 
 /** The kind a proxy's address names, by its scheme; undefined: not one the gateway knows. */
 export function proxyKind(url: string): "socks5" | "http" | "themakers-proxy" | undefined {
@@ -125,7 +140,7 @@ export class ProviderGate {
           break;
         case "themakers-proxy": {
           this.via = "themakers-proxy";
-          const client = ProxyClient.open({ url: url.replace(/^themakers-proxy\+/i, ""), ...(mode.token !== undefined ? { token: mode.token } : {}) });
+          const client = ProxyClient.open(themakersAddress(url));
           client.catch(() => undefined); // its failure is each dial's, told there
           this.themakers = client;
           const dial: Dial = async (host, port) => {

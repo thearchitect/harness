@@ -112,18 +112,35 @@ export const MODEL_REFS = defineDocument({
 
 const NetworkSettings = Obj({ enabled: Bool(), listen: Str(), proxy: Bool(), url: Opt(Str()) });
 
-/** hub/config.json or a service's --config: written by the operator or a system (the NixOS module): read, never rewritten. */
+/**
+ * hub/config.json or a service's --config: written by the operator or a system (the NixOS module):
+ * read, never rewritten. Format 2: the providers' proxy is one secret address (`providerProxy.file`
+ * or the hub's HARNESS_PROVIDER_PROXY); format 1's `url` and `tokenFile` cannot become it without
+ * reading the secret, so such a configuration is refused, saying what to write instead.
+ */
 export const HUB_CONFIG = defineDocument({
   kind: "hub-config",
-  version: 1,
+  version: 2,
   schema: Obj({
     network: Opt(Type.Partial(NetworkSettings)),
     route: Opt(Str()),
     idleMarker: Opt(Str()),
     server: Opt(Bool()),
-    providerProxy: Opt(Obj({ url: Str(), tokenFile: Opt(Str()) })),
+    providerProxy: Opt(Obj({ file: Opt(Str()) })),
   }),
-  migrations: { 1: ADOPT },
+  migrations: {
+    1: ADOPT,
+    2: (previous) => {
+      const proxy = previous.providerProxy as Record<string, unknown> | undefined;
+      if (proxy !== undefined && (proxy.url !== undefined || proxy.tokenFile !== undefined)) {
+        throw new Error(
+          'providerProxy { url, tokenFile } is gone: the proxy is one address with its credentials inside (themakers-proxy+https://<token>@<deployment>), given as providerProxy { "file": <a dotenv file with HARNESS_PROVIDER_PROXY=<address>> } or in the hub\'s HARNESS_PROVIDER_PROXY (docs/operations/proxy.md)',
+        );
+      } else {
+        return previous;
+      }
+    },
+  },
   initial: () => ({}),
 });
 

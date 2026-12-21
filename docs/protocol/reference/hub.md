@@ -4,7 +4,7 @@
 
 Frames between a client and a hub, one JSON object per line ([behavior](../hub.md)).
 
-Protocol version: 12.
+Protocol version: 13.
 
 ## Client frames
 
@@ -468,8 +468,7 @@ Changes the proxy the agents reach their model providers through (the user's age
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean |  |  |
-| `url` | string |  | The proxy: socks5://[user:pass@]host:port, http://[user:pass@]host:port or themakers-proxy+https://<deployment> |
-| `token` | string |  | A themakers proxy's token; empty removes it |
+| `url` | string |  | The proxy, its credentials inside: socks5://[user:pass@]host:port, http://[user:pass@]host:port or themakers-proxy+https://<token>@<deployment>; empty removes it |
 
 ### `device_pair`
 

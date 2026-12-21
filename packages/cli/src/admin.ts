@@ -2,7 +2,8 @@
 //   harness hub device add|list|rename|revoke   the devices paired with this machine's hub
 //   harness hub agents                          its agents, and whether they work (a restart stops them)
 //   harness hub network [on|off] [--listen h:p] [--proxy|--no-proxy] [--url U]   its network access
-//   harness hub proxy [on|off] [--url U] [--token-stdin|--no-token]   its agents' way to their providers
+//   harness hub proxy [on|off] [--url U | --stdin]   its agents' way to their providers (an address
+//                                                     with credentials only from stdin)
 //   harness connect <ssh://[user@]host[:port] | https://hub/#pair=<code> | https://hub>   another hub
 //   harness remote list|remove <name>           the hubs this client connects to
 //   harness browser run [URL]                   this machine's browser (its hub's browser host)
@@ -23,6 +24,7 @@ import { problemText, type DocumentProblem } from "#protocol/documents/document.
 import { browserAppPlace, ensureApps, makeDefaultBrowser } from "#hub/apps.ts";
 import { importBrowser, importPlace } from "#hub/browser-import.ts";
 import { layoutOf } from "#protocol/layout.ts";
+import { hasCredentials } from "#protocol/provider-gate.ts";
 import { existsSync } from "node:fs";
 import { addRemote, readRemotes, updateRemotes } from "./remotes.ts";
 
@@ -203,7 +205,8 @@ export function agentRows(agents: AgentInfo[], home: string): string[] {
   return [...rows, `${agents.length} ${agents.length === 1 ? "agent" : "agents"}, ${busy} working`];
 }
 
-export async function hubAdmin(home: string, args: string[]): Promise<void> {
+/** `stdin`: the whole of what comes on stdin (a test gives its own). */
+export async function hubAdmin(home: string, args: string[], stdin: () => Promise<string> = readStdin): Promise<void> {
   const [subject, verb, ...rest] = args;
   const { values } = parseArgs({
     args: rest,
@@ -215,8 +218,7 @@ export async function hubAdmin(home: string, args: string[]): Promise<void> {
       proxy: { type: "boolean" },
       "no-proxy": { type: "boolean" },
       url: { type: "string" },
-      "token-stdin": { type: "boolean" },
-      "no-token": { type: "boolean" },
+      stdin: { type: "boolean" },
     },
   });
   const hub = await localHub(home);
@@ -265,19 +267,25 @@ export async function hubAdmin(home: string, args: string[]): Promise<void> {
       case "proxy":
       case "proxy on":
       case "proxy off": {
-        // a token from stdin: never an argument (the process list) nor a line of the shell's history
-        const token = values["token-stdin"] === true ? (await readStdin()).trim() : values["no-token"] === true ? "" : undefined;
+        // credentials only from stdin: never an argument (the process list) nor a line of the shell's history
+        if (values.url !== undefined && hasCredentials(values.url)) {
+          throw new Error(`a proxy with a password or token goes through --stdin: printf '%s' "$ADDRESS" | harness hub proxy on --stdin`);
+        } else if (values.url !== undefined && values.stdin === true) {
+          usage("harness hub proxy [on|off] [--url U | --stdin]: one address, from --url or from stdin");
+        } else {
+          // one way of giving the address, checked above
+        }
+        const url = values.stdin === true ? (await stdin()).trim() : values.url;
         const change = {
           ...(verb === "on" ? { enabled: true } : verb === "off" ? { enabled: false } : {}),
-          ...(values.url !== undefined ? { url: values.url } : {}),
-          ...(token !== undefined ? { token } : {}),
+          ...(url !== undefined ? { url } : {}),
         };
         printProviderProxy(Object.keys(change).length > 0 ? await hub.request("hub_provider_proxy_set", change) : await hub.request("hub_status", {}));
         break;
       }
       default:
         usage(
-          "harness hub device add|list|rename|revoke, harness hub agents, harness hub network [on|off] [--listen h:p] [--proxy|--no-proxy] [--url U], harness hub proxy [on|off] [--url U] [--token-stdin|--no-token]",
+          "harness hub device add|list|rename|revoke, harness hub agents, harness hub network [on|off] [--listen h:p] [--proxy|--no-proxy] [--url U], harness hub proxy [on|off] [--url U | --stdin]",
         );
     }
   } finally {

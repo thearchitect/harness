@@ -55,12 +55,11 @@ export const COMMANDS: readonly Command[] = [
   },
   {
     path: ["hub", "proxy"],
-    usage: "[on|off] [--url U] [--token-stdin|--no-token]",
+    usage: "[on|off] [--url U | --stdin]",
     help: "the proxy its agents reach their model providers through",
     flags: [
-      { name: "url", value: { kind: "none" }, help: "socks5://, http:// or themakers-proxy+https://" },
-      { name: "token-stdin", help: "a themakers proxy's token, from stdin" },
-      { name: "no-token", help: "remove the token" },
+      { name: "url", value: { kind: "none" }, help: "socks5://, http:// or themakers-proxy+https://, without credentials" },
+      { name: "stdin", help: "the whole address from stdin, its credentials inside" },
     ],
     args: [{ kind: "words", words: ["on", "off"] }],
   },

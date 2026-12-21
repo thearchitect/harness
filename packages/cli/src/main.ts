@@ -30,7 +30,7 @@ import { HubConnection } from "#client/connection.ts";
 import { wsTransport } from "#client/ws-transport.ts";
 import { readHubConfig } from "#hub/config.ts";
 import { AGENT_DIR_ENV, layoutOf } from "#protocol/layout.ts";
-import { PROVIDER_PROXY_TOKEN_ENV } from "#protocol/provider-gate.ts";
+import { PROVIDER_PROXY_ENV } from "#protocol/provider-gate.ts";
 import { errorFields } from "#protocol/log.ts";
 import { harnessHome, ensureHome } from "#hub/home.ts";
 import { HomeBusy, HomeTooNew, migrateHome } from "#store/home.ts";
@@ -101,22 +101,26 @@ function piExtensions(): string[] {
 }
 
 /**
- * The token of the configuration's proxy: from its `tokenFile` (dotenv, a systemd credential: its
- * HARNESS_PROVIDER_PROXY_TOKEN line), else from the hub's environment; none for a proxy that takes none.
+ * The address of the proxy the configuration sets, credentials inside: the HARNESS_PROVIDER_PROXY
+ * line of its `file` (dotenv, a systemd credential), else the hub's HARNESS_PROVIDER_PROXY.
  */
-function providerProxyToken(tokenFile: string | undefined): { token?: string } {
-  if (tokenFile !== undefined) {
-    const text = readFileSync(tokenFile, "utf8");
-    const line = text.split(/\r?\n/).find((candidate) => candidate.startsWith(`${PROVIDER_PROXY_TOKEN_ENV}=`));
-    const token = line?.slice(PROVIDER_PROXY_TOKEN_ENV.length + 1).trim().replace(/^(["'])(.*)\1$/, "$2");
-    if (token === undefined || token === "") {
-      throw new Error(`${tokenFile}: no ${PROVIDER_PROXY_TOKEN_ENV}=… line`);
+function providerProxyUrl(file: string | undefined): string {
+  if (file !== undefined) {
+    const text = readFileSync(file, "utf8");
+    const line = text.split(/\r?\n/).find((candidate) => candidate.startsWith(`${PROVIDER_PROXY_ENV}=`));
+    const url = line?.slice(PROVIDER_PROXY_ENV.length + 1).trim().replace(/^(["'])(.*)\1$/, "$2");
+    if (url === undefined || url === "") {
+      throw new Error(`${file}: no ${PROVIDER_PROXY_ENV}=… line`);
     } else {
-      return { token };
+      return url;
     }
   } else {
-    const token = process.env[PROVIDER_PROXY_TOKEN_ENV];
-    return token !== undefined && token !== "" ? { token } : {};
+    const url = process.env[PROVIDER_PROXY_ENV];
+    if (url === undefined || url === "") {
+      throw new Error(`the configuration sets the providers' proxy, but neither its file nor ${PROVIDER_PROXY_ENV} gives its address`);
+    } else {
+      return url;
+    }
   }
 }
 
@@ -127,9 +131,9 @@ async function runHub(args: string[]): Promise<void> {
   await openHome(home);
   const name = DEFAULT_HUB;
   const config = readHubConfig(home, values.config);
-  // a themakers proxy's token: the hub's own, never its children's (agents, shells, browsers)
-  const providerProxy = config.providerProxy !== undefined ? { url: config.providerProxy.url, ...providerProxyToken(config.providerProxy.tokenFile) } : undefined;
-  delete process.env[PROVIDER_PROXY_TOKEN_ENV];
+  // the proxy's address and its credentials: the hub's own, never its children's (agents, shells, browsers)
+  const providerProxy = config.providerProxy !== undefined ? { url: providerProxyUrl(config.providerProxy.file) } : undefined;
+  delete process.env[PROVIDER_PROXY_ENV];
   const hub = new Hub({
     name,
     dataDir: home,

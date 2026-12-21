@@ -172,11 +172,12 @@ export type HubOps = {
   /** Changes the network access (kept in the user's settings, `hub.network`); refused when the service's configuration sets it. */
   hub_network_set: { args: Partial<NetworkSettings>; result: HubStatus };
   /**
-   * Changes the providers' proxy (the user's settings, `agents.proxy`): on or off, its address, a
-   * themakers proxy's token ("" removes it). It takes effect at once: the connections open through
-   * the old way are closed. Refused when the system's configuration sets it.
+   * Changes the providers' proxy (the user's settings, `agents.proxy`): on or off, its address —
+   * credentials inside it: `user:password@` of SOCKS5 and HTTP, a themakers proxy's token as its
+   * user ("" removes the address). It takes effect at once: the connections open through the old
+   * way are closed. Refused when the system's configuration sets it.
    */
-  hub_provider_proxy_set: { args: { enabled?: boolean; url?: string; token?: string }; result: HubStatus };
+  hub_provider_proxy_set: { args: { enabled?: boolean; url?: string }; result: HubStatus };
   /**
    * A one-time code for a new device (`name`: its name, else the one it gives); `link` when the hub
    * knows its address, and its QR code: `size`×`size` modules, row by row, "1" dark.
@@ -266,10 +267,10 @@ export type HubStatus = {
 };
 
 /**
- * The proxy the agents' providers are reached through: off, every connection goes straight from the
- * hub's machine. `url` names the proxy and its kind by its scheme (`socks5://`, `http://`,
- * `themakers-proxy+https://`; a user and password in it never told); `token` whether the hub has
- * one (a themakers proxy's), never its value. `system`: the system's proxy of the hub's environment
+ * The proxy the agents' providers are reached through: off, every connection goes as the system
+ * says. `url` names the proxy and its kind by its scheme (`socks5://`, `http://`,
+ * `themakers-proxy+https://`), its credentials left out; `credentials` whether its address has
+ * them (a user and password, a themakers proxy's token), never their value. `system`: the system's proxy of the hub's environment
  * (protocol/system-proxy.ts), its user and password left out — the way while this proxy is off.
  * `source`: the user's setting, or the system's configuration (read-only). `problem`: the last
  * failure to reach the proxy, until a connection goes through again.
@@ -277,7 +278,7 @@ export type HubStatus = {
 export type ProviderProxyStatus = {
   enabled: boolean;
   url?: string;
-  token: boolean;
+  credentials: boolean;
   system?: string;
   source: "settings" | "service";
   problem?: { code: string; at: number };

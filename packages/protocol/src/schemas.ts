@@ -185,8 +185,7 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
   hub_provider_proxy_set: Obj(
     {
       enabled: Opt(Type.Boolean()),
-      url: Opt(Str("The proxy: socks5://[user:pass@]host:port, http://[user:pass@]host:port or themakers-proxy+https://<deployment>")),
-      token: Opt(Str("A themakers proxy's token; empty removes it")),
+      url: Opt(Str("The proxy, its credentials inside: socks5://[user:pass@]host:port, http://[user:pass@]host:port or themakers-proxy+https://<token>@<deployment>; empty removes it")),
     },
     "Changes the proxy the agents reach their model providers through (the user's agents.proxy setting), at once; refused when the system's configuration sets it. → HubStatus",
   ),

@@ -36,7 +36,8 @@
   },
   "hub-config": {
     "0": { "network": { "enabled": true, "listen": "127.0.0.1:8791", "proxy": true, "url": "https://h.example" }, "route": "artem", "idleMarker": "/data/idle/artem", "server": true },
-    "1": { "version": 1 }
+    "1": { "version": 1 },
+    "2": { "version": 2, "providerProxy": { "file": "/run/credentials/harness-alice.service/provider-proxy" } }
   },
   "router-config": {
     "0": { "listen": "0.0.0.0:8080", "proxy": true, "routes": { "artem": "127.0.0.1:8791" }, "sleep": { "minutes": 15, "markers": { "artem": "/data/idle/artem" } } },
