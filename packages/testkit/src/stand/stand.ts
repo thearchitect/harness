@@ -87,6 +87,8 @@ export type StandOptions = {
   tokensPerSecond?: number;
   /** The longest timeout a bash call may have (seconds): the product's 30 here; a day by default, so that a scripted command waiting for a step is never stopped by a slow machine's chance. */
   bashMaxS?: number;
+  /** The system's proxy of the stand's environment (HTTPS_PROXY, ALL_PROXY, NO_PROXY…); none by default, whatever the machine's. */
+  systemProxy?: Record<string, string>;
   /** Files of the project, by their path in it (its own skills, extensions, settings), written before any agent starts. */
   projectFiles?: Record<string, string>;
   /** The hub's name behind a router (its credentials start with it). */
@@ -179,7 +181,7 @@ if (tmpdir().length > STAND_ROOT_WIDTH - 10) {
   // short enough
 }
 
-export function createStandHome(options: Pick<StandOptions, "server" | "claudeCommand" | "mcpProbe" | "tokensPerSecond" | "bashMaxS" | "projectFiles"> = {}): StandHome {
+export function createStandHome(options: Pick<StandOptions, "server" | "claudeCommand" | "mcpProbe" | "tokensPerSecond" | "bashMaxS" | "systemProxy" | "projectFiles"> = {}): StandHome {
   // short: unix socket paths are limited to about 100 bytes; and of one width wherever the temporary
   // directory is: screens show the project's path, and compare between machines
   const root = mkdtempSync(join(tmpdir(), `hs-${"-".repeat(STAND_ROOT_WIDTH - tmpdir().length - 10)}`));
@@ -267,6 +269,9 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
       HARNESS_TEST_MODELS: modelsPath,
       ...(options.tokensPerSecond !== undefined ? { HARNESS_TEST_TOKENS_PER_SECOND: String(options.tokensPerSecond) } : {}),
       HARNESS_BASH_MAX_S: String(options.bashMaxS ?? 24 * 3600),
+      // the machine's proxy stays out of a stand (an empty variable is none, as for curl); a test gives its own
+      ...Object.fromEntries(["https_proxy", "http_proxy", "all_proxy", "no_proxy"].flatMap((name) => [[name, ""], [name.toUpperCase(), ""]])),
+      ...options.systemProxy,
       HARNESS_CLAUDE: options.claudeCommand ?? claudeCommand,
       HARNESS_TEST_CLAUDE_DIR: claudeDir,
       HARNESS_TEST_GATES: `${scenarioPath}.gates`,

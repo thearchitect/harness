@@ -16,6 +16,7 @@ import { uuidv7 } from "@earendil-works/pi-ai";
 const SESSION_ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 import type { AgentInfo, AttachLevel, ClientFrame, HubEvent, HubFrame, HubHost, HubOp, HubOps, HubStatus, NetworkSettings, ProviderProxyStatus } from "#protocol/hub.ts";
 import { PROVIDER_GATE_ENV } from "#protocol/provider-gate.ts";
+import { shownSystemProxy, systemProxy, type SystemProxy } from "#protocol/system-proxy.ts";
 import { ProviderGate, proxyKind, shownProxyUrl, type ProviderProxyMode } from "./provider-proxy.ts";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { guardPiFiles } from "#store/pi-files.ts";
@@ -249,8 +250,10 @@ export class Hub {
         }
       });
     }
-    // the agents' way to their providers: always through the gateway, which dials by the mode
-    this.providerGate = new ProviderGate({ log: (event) => this.telemetry.log(event), changed: () => this.devicesChanged(), now: () => this.clock.now() });
+    // the agents' way to their providers: always through the gateway, which dials by the mode; with
+    // the providers' proxy off, as the system says (the system's proxy of the environment the agents get)
+    this.systemProxy = systemProxy(childEnv);
+    this.providerGate = new ProviderGate({ log: (event) => this.telemetry.log(event), system: this.systemProxy, changed: () => this.devicesChanged(), now: () => this.clock.now() });
     this.gateReady = this.providerGate.start().then(() => this.providerGate.configure(this.providerProxyMode()));
     this.settings.onChange(() => {
       // a change of the user's proxy setting (the system's, when it sets one, stays)
@@ -348,6 +351,7 @@ export class Hub {
 
   /** The gateway the agents reach their providers through (provider-proxy.ts). */
   private readonly providerGate: ProviderGate;
+  private readonly systemProxy: SystemProxy | undefined;
   private readonly gateReady: Promise<void>;
   private gateMode: ProviderProxyMode | undefined;
 
@@ -378,6 +382,7 @@ export class Hub {
       enabled: shown.enabled,
       ...(shown.url !== undefined ? { url: shownProxyUrl(shown.url) } : {}),
       token: shown.token !== undefined,
+      ...(shownSystemProxy(this.systemProxy) !== undefined ? { system: shownSystemProxy(this.systemProxy) } : {}),
       source: system !== undefined ? "service" : "settings",
       ...(problem !== undefined ? { problem } : {}),
     };
@@ -710,7 +715,8 @@ export class Hub {
       }
       case "transcribe": {
         const { base64, mime } = args as HubOps["transcribe"]["args"];
-        return { text: await transcribe(this.config.dataDir, Buffer.from(base64, "base64"), mime) } as HubOps[K]["result"];
+        await this.gateReady;
+        return { text: await transcribe(this.config.dataDir, Buffer.from(base64, "base64"), mime, this.providerGate.address()) } as HubOps[K]["result"];
       }
       case "logs_tail": {
         const { lines } = args as HubOps["logs_tail"]["args"];

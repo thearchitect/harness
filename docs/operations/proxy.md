@@ -8,7 +8,8 @@ that tunnels to any address, those behind Cloudflare too).
 
 Every agent connects to anything but loopback through its hub's gateway
 (`packages/hub/src/provider-proxy.ts`): an HTTP CONNECT proxy on the hub's loopback, which dials
-the target straight when the proxy is off and through the proxy when it is on. So:
+the target through the proxy when it is on, and as the system says when it is off: through the
+system's proxy (below) when there is one for the target, straight otherwise. So:
 
 - a change takes effect at once, for running agents too: what is open the old way is closed, and
   the next request goes the new way;
@@ -21,9 +22,43 @@ Through it: the agent's own connections — every provider pi reaches by `fetch`
 (Anthropic, OpenAI, Codex, Google, OpenAI-compatible ones), Bedrock (its SDK is given the gateway
 as its proxy), remote HTTP MCP servers — and Claude Code's (the `claude-code` provider: the gateway
 in its `HTTPS_PROXY`, with `NO_PROXY` for loopback; it sends every request through it, OAuth's
-refresh included: [its documentation](https://code.claude.com/docs/en/network-config)). Not
+refresh included: [its documentation](https://code.claude.com/docs/en/network-config)) — and the
+hub's own transcription of voice messages (OpenAI's). Not
 through it: loopback (a local model, the hub itself), and what the agent's commands, tasks,
 stdio MCP servers and browser do — their environment is not touched.
+
+## The system's proxy
+
+The system's proxy is the one the standard variables of the environment name, as curl, git and
+Claude Code read them (`packages/protocol/src/system-proxy.ts`):
+
+- `HTTPS_PROXY` for TLS (every port but 80), `HTTP_PROXY` for port 80, `ALL_PROXY` for what they
+  leave; each in lower case first, then upper case; an empty one is none;
+- `NO_PROXY`: hosts reached straight — a host and its subdomains (`example.com`, `.example.com`),
+  `host:port`, an IP, `*`; loopback is always straight;
+- the kinds harness dials: `http://[user:pass@]host:port` (CONNECT) and
+  `socks5://`/`socks5h://[user:pass@]host:port`; an address without a scheme is an HTTP proxy.
+  Another kind fails its connections (`proxy_invalid`): a proxy the system names is never passed by.
+
+The way of every connection of harness:
+
+| Traffic | Way |
+|---|---|
+| the providers' (the agents', Claude Code's, Bedrock's, remote HTTP MCP servers', the transcription) | the hub's gateway: the providers' proxy when it is on; else the system's proxy, when it names one for the target; else straight |
+| the hub's and the window's own requests (update checks, pairing with another machine's hub) | the system's proxy, else straight |
+| the agents' commands, tasks, stdio MCP servers, browser | theirs: they get the hub's environment, the variables included |
+| loopback | straight |
+
+A system proxy that fails fails the connection (502 and its code to the agent; `/hub` and
+`harness hub proxy` tell it), never a straight one. `harness hub proxy` and `/hub` say the way
+while the providers' proxy is off: `through the system proxy http://…` or `straight`.
+
+The hub reads the variables of its own environment when it starts. Where they are set for it:
+
+- a hub inside a harness window: the window's terminal (your shell's environment);
+- a hub run by systemd as a user service: `~/.config/environment.d/*.conf` (with home-manager,
+  `systemd.user.sessionVariables`), then the service started again;
+- a hub run by launchd: the `EnvironmentVariables` of its job.
 
 ## Setting it
 

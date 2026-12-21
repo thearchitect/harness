@@ -47,6 +47,7 @@ import { completeCommand, completionScript } from "./complete.ts";
 import { mcpBridge } from "./mcp-bridge.ts";
 import { claudeBridge } from "./claude-bridge.ts";
 import { keysCommand } from "./keys.ts";
+import { installSystemProxy } from "./system-proxy.ts";
 import { canExecUpdate, detectInstall, execUpdate, updateHint, updateLines, type Install } from "./update.ts";
 import { UpdateWatch } from "#hub/update-check.ts";
 import { systemClock } from "#protocol/clock.ts";
@@ -449,6 +450,8 @@ async function runTui(args: string[]): Promise<void> {
 
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
+  // every request of this process goes as the system says (its proxy, else straight)
+  installSystemProxy();
   switch (command) {
     case "hub":
       if (rest[0] === "device" || rest[0] === "network" || rest[0] === "proxy" || rest[0] === "agents") {

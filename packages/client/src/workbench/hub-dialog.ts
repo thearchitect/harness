@@ -57,13 +57,16 @@ const PROXY_PROBLEMS: Record<string, string> = {
 };
 
 /**
- * What the providers' proxy's on or off does not say: that it is on with no proxy given (so
- * direct), why it fails when it does, whether it has a token; "" when nothing.
+ * What the providers' proxy's on or off does not say: which way the connections go while it is off
+ * (through the system's proxy, or straight), that it is on with no proxy given (so as when off),
+ * why the proxy in use fails when it does, whether it has a token.
  */
 export function providerProxyState(proxy: HubStatus["providerProxy"]): string {
+  const asSystem = proxy.system !== undefined ? `through the system proxy ${proxy.system}` : "straight";
+  const off = !proxy.enabled || proxy.url === undefined;
   const parts = [
-    ...(proxy.enabled && proxy.url === undefined ? ["no proxy given: direct"] : []),
-    ...(proxy.enabled && proxy.problem !== undefined ? [`failing: ${PROXY_PROBLEMS[proxy.problem.code] ?? proxy.problem.code}`] : []),
+    ...(proxy.enabled && proxy.url === undefined ? [`no proxy given: ${asSystem}`] : !proxy.enabled ? [asSystem] : []),
+    ...(proxy.problem !== undefined && (!off || proxy.system !== undefined) ? [`failing: ${PROXY_PROBLEMS[proxy.problem.code] ?? proxy.problem.code}`] : []),
     ...(proxy.token ? ["token set"] : []),
   ];
   return parts.join(" · ");

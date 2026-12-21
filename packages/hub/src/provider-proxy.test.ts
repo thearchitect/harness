@@ -9,6 +9,7 @@ import { after, test } from "node:test";
 import { startHttpProxy, startSocks5Proxy, startThemakersProxy, type FakeProxy } from "#testkit/fakes/proxies.ts";
 import { until } from "#testkit/wait.ts";
 import { watched } from "#testkit/watchdog.ts";
+import { systemProxy } from "#protocol/system-proxy.ts";
 import { ProviderGate, proxyKind, shownProxyUrl, type ProviderGateEvent } from "./provider-proxy.ts";
 
 /** A provider standing in: echoes what it gets, counts who connected. */
@@ -30,9 +31,9 @@ after(async () => {
   }
 });
 
-async function gate(): Promise<{ gate: ProviderGate; events: ProviderGateEvent[] }> {
+async function gate(env: Record<string, string> = {}): Promise<{ gate: ProviderGate; events: ProviderGateEvent[] }> {
   const events: ProviderGateEvent[] = [];
-  const made = new ProviderGate({ log: (event) => events.push(event), changed: () => undefined, now: () => 1 });
+  const made = new ProviderGate({ log: (event) => events.push(event), system: systemProxy(env), changed: () => undefined, now: () => 1 });
   await made.start();
   closing.push(() => made.close());
   return { gate: made, events };
@@ -145,6 +146,61 @@ for (const kind of ["socks5", "http", "themakers-proxy"] as const) {
     assert.ok(!JSON.stringify(events).includes("the-token") && !JSON.stringify(events).includes("p w"), "no token or password in the log");
   });
 }
+
+test("off, with the system's proxy: through it (HTTPS_PROXY, ALL_PROXY SOCKS5); NO_PROXY and loopback straight; its failure is the request's", async () => {
+  const target = await provider();
+  closing.push(() => new Promise((resolve) => target.server.close(() => resolve())));
+  const resolve = { "provider.test": target.port, "bypassed.test": target.port };
+  const http = await fake(startHttpProxy({ resolve }));
+  const socks = await fake(startSocks5Proxy({ resolve }));
+
+  // HTTPS_PROXY: a provider's TLS port goes through it
+  const viaHttp = await gate({ HTTPS_PROXY: http.url, NO_PROXY: "bypassed.test" });
+  viaHttp.gate.configure({ enabled: false });
+  const opened = await tunnel(viaHttp.gate.address(), "provider.test:443");
+  assert.equal(opened.status, 200, opened.code);
+  assert.equal(await echo(opened.socket as Socket, "through the system's proxy\n"), "through the system's proxy\n");
+  opened.socket?.destroy();
+  assert.deepEqual(http.asked, ["provider.test:443"]);
+  assert.ok(viaHttp.events.some((event) => event.event === "provider_connect" && event.via === "system-http"));
+
+  // NO_PROXY: straight — the proxy is not asked (the name resolves nowhere else, so it fails straight)
+  const bypassed = await tunnel(viaHttp.gate.address(), "bypassed.test:443");
+  assert.equal(bypassed.status, 502);
+  assert.equal(bypassed.code, "connect_failed");
+  // loopback: straight
+  const local = await tunnel(viaHttp.gate.address(), `127.0.0.1:${target.port}`);
+  assert.equal(local.status, 200);
+  local.socket?.destroy();
+  assert.deepEqual(http.asked, ["provider.test:443"], "neither the bypassed nor the loopback target went to the proxy");
+
+  // ALL_PROXY with SOCKS5
+  const viaSocks = await gate({ all_proxy: socks.url });
+  viaSocks.gate.configure({ enabled: false });
+  const throughSocks = await tunnel(viaSocks.gate.address(), "provider.test:443");
+  assert.equal(throughSocks.status, 200, throughSocks.code);
+  throughSocks.socket?.destroy();
+  assert.deepEqual(socks.asked, ["provider.test:443"]);
+  assert.ok(viaSocks.events.some((event) => event.event === "provider_connect" && event.via === "system-socks5"));
+
+  // the providers' proxy on: the system's is not used
+  const both = await gate({ HTTPS_PROXY: socks.url.replace(/^socks5:/, "http:") });
+  both.gate.configure({ enabled: true, url: http.url });
+  const chosen = await tunnel(both.gate.address(), "provider.test:443");
+  assert.equal(chosen.status, 200, chosen.code);
+  chosen.socket?.destroy();
+  assert.deepEqual(socks.asked, ["provider.test:443"], "the system's proxy was not asked");
+  assert.deepEqual(http.asked, ["provider.test:443", "provider.test:443"], "the providers' proxy was");
+
+  // the system's proxy gone: 502 with its code, never straight
+  const before = target.connections();
+  await http.close();
+  const gone = await tunnel(viaHttp.gate.address(), "provider.test:443");
+  assert.equal(gone.status, 502);
+  assert.equal(gone.code, "proxy_unreachable");
+  assert.equal(target.connections(), before, "no connection past the system's proxy");
+  assert.deepEqual(viaHttp.gate.problem(), { code: "proxy_unreachable", at: 1 });
+});
 
 test("an address harness does not know: refused with its code", async () => {
   const { gate: made } = await gate();

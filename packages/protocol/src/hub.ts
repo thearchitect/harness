@@ -269,14 +269,16 @@ export type HubStatus = {
  * The proxy the agents' providers are reached through: off, every connection goes straight from the
  * hub's machine. `url` names the proxy and its kind by its scheme (`socks5://`, `http://`,
  * `themakers-proxy+https://`; a user and password in it never told); `token` whether the hub has
- * one (a themakers proxy's), never its value. `source`: the user's setting, or the system's
- * configuration (read-only). `problem`: the last failure to reach the proxy, until a connection
- * goes through again.
+ * one (a themakers proxy's), never its value. `system`: the system's proxy of the hub's environment
+ * (protocol/system-proxy.ts), its user and password left out — the way while this proxy is off.
+ * `source`: the user's setting, or the system's configuration (read-only). `problem`: the last
+ * failure to reach the proxy, until a connection goes through again.
  */
 export type ProviderProxyStatus = {
   enabled: boolean;
   url?: string;
   token: boolean;
+  system?: string;
   source: "settings" | "service";
   problem?: { code: string; at: number };
 };

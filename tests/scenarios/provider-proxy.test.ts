@@ -15,7 +15,7 @@ import { after, test } from "node:test";
 import { HubConnection } from "#client/connection.ts";
 import { inProcessTransport } from "#hub/endpoints/transports.ts";
 import { readLogs } from "#hub/log-files.ts";
-import { startSocks5Proxy } from "#testkit/fakes/proxies.ts";
+import { startHttpProxy, startSocks5Proxy } from "#testkit/fakes/proxies.ts";
 import { TuiDriver } from "#testkit/drivers/tui.ts";
 import { createStand } from "#testkit/stand/stand.ts";
 import { until } from "#testkit/wait.ts";
@@ -94,4 +94,64 @@ test("a session's provider is reached through the hub's proxy alone, set and cha
   await tui.submit();
   await until(async () => (await hub.request("hub_status", {})).providerProxy.problem?.code === "proxy_unreachable", "the hub tells the proxy's failure");
   assert.equal(model.requests(), served);
+});
+
+test("with the providers' proxy off, the system's proxy of the hub's environment carries the session and the transcription", async () => {
+  const model = await provider("answered through the system's proxy");
+  // the transcription's provider standing in
+  const spoken: string[] = [];
+  const speech = createServer((request, response) => {
+    spoken.push(request.headers.authorization ?? "");
+    request.resume();
+    request.on("end", () => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ text: "spoken words" })));
+  });
+  await new Promise<void>((resolve) => speech.listen(0, "127.0.0.1", resolve));
+  closing.push(() => new Promise<void>((resolve) => speech.close(() => resolve())));
+  const speechPort = (speech.address() as AddressInfo).port;
+  const system = await startHttpProxy({ resolve: { "provider.test": model.port, "speech.test": speechPort } });
+  closing.push(() => system.close());
+
+  const stand = await createStand({ systemProxy: { HTTPS_PROXY: system.url } });
+  closing.push(() => stand.down());
+  writeFileSync(
+    join(stand.layout.agent, "models.json"),
+    JSON.stringify({
+      providers: {
+        proxied: {
+          baseUrl: `http://provider.test:${model.port}/v1`,
+          api: "openai-completions",
+          apiKey: "none",
+          models: [{ id: "m", name: "Proxied", reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 10000, maxTokens: 100 }],
+        },
+      },
+    }),
+  );
+  writeFileSync(join(stand.layout.agent, "settings.json"), JSON.stringify({ defaultProvider: "proxied", defaultModel: "m" }));
+  writeFileSync(join(stand.layout.agent, "auth.json"), JSON.stringify({ openai: { type: "api_key", key: "sk-voice" } }));
+  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui"), { cwd: stand.project });
+  closing.push(() => tui.stop());
+  const hub = await stand.connect();
+  closing.push(() => hub.close());
+
+  // the status tells the way
+  const status = await hub.request("hub_status", {});
+  assert.deepEqual(status.providerProxy, { enabled: false, token: false, system: system.url, source: "settings" });
+
+  // the session's provider, by a name only the system's proxy resolves
+  await tui.type("hello");
+  await tui.submit();
+  await tui.waitForText((screen) => screen.includes("answered through the system's proxy"));
+  assert.ok(system.asked.includes(`provider.test:${model.port}`));
+  await until(() => readLogs(stand.layout.log, { sources: ["hub"] }).some((record) => record.event === "provider_connect" && record.via === "system-http"), "the gateway logs the way through the system's proxy");
+
+  // the transcription: through the hub's gateway, so through the system's proxy too
+  process.env.HARNESS_TRANSCRIBE_URL = `http://speech.test:${speechPort}/v1/audio/transcriptions`;
+  try {
+    const { text } = await hub.request("transcribe", { base64: Buffer.from("audio").toString("base64"), mime: "audio/webm" });
+    assert.equal(text, "spoken words");
+    assert.deepEqual(spoken, ["Bearer sk-voice"]);
+    assert.ok(system.asked.includes(`speech.test:${speechPort}`));
+  } finally {
+    delete process.env.HARNESS_TRANSCRIBE_URL;
+  }
 });

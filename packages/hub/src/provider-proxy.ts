@@ -5,17 +5,22 @@
 // what passes: it dials the target and joins the two streams.
 //
 // The dial is one per mode, the proxy's scheme naming it:
-//   off                                 straight from this machine (net.connect)
+//   off                                 as the system says (protocol/system-proxy.ts): through the
+//                                       system's proxy for this target, if any; else straight
 //   socks5://[user:pass@]host:port      SOCKS5, the target's name resolved by the proxy
 //   http://[user:pass@]host:port        CONNECT to it
 //   themakers-proxy+https://<address>   a tunnel of github.com/themakers/proxy (its client's connect)
-// With a proxy there is no way around it: its failure is the request's (502, X-Harness-Proxy-Error).
+// With a proxy — the providers' or the system's — there is no way around it: its failure is the
+// request's (502, X-Harness-Proxy-Error), never a straight connection.
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, request as httpRequest, type IncomingMessage, type Server } from "node:http";
 import { connect as netConnect, type AddressInfo, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { ProxyClient } from "@themakers/proxy/harness.js";
+import { proxyFor, shownProxyUrl, systemProxyKind, type SystemProxy } from "#protocol/system-proxy.ts";
+
+export { shownProxyUrl } from "#protocol/system-proxy.ts";
 
 /** The mode the gateway dials in: off, or a proxy and its token (a themakers proxy's). */
 export type ProviderProxyMode = { enabled: false } | { enabled: true; url: string; token?: string };
@@ -25,18 +30,6 @@ export function proxyKind(url: string): "socks5" | "http" | "themakers-proxy" | 
   const scheme = /^([a-z0-9+.-]+):\/\//i.exec(url)?.[1]?.toLowerCase();
   // themakers-proxy+http: a deployment run locally (wrangler dev), or a test's
   return scheme === "socks5" ? "socks5" : scheme === "http" ? "http" : scheme === "themakers-proxy+https" || scheme === "themakers-proxy+http" ? "themakers-proxy" : undefined;
-}
-
-/** The address with its user and password left out (for the status and the log). */
-export function shownProxyUrl(url: string): string {
-  try {
-    const parsed = new URL(url);
-    parsed.username = "";
-    parsed.password = "";
-    return parsed.toString().replace(/\/$/, "");
-  } catch {
-    return url.replace(/\/\/[^@/]*@/, "//");
-  }
 }
 
 /** A failure of the way to the target: its code goes to the agent and the log. */
@@ -50,7 +43,9 @@ export class DialError extends Error {
 }
 
 type Dial = (host: string, port: number) => Promise<Duplex>;
-type Via = "direct" | "socks5" | "http" | "themakers-proxy";
+type Via = "direct" | "system-http" | "system-socks5" | "socks5" | "http" | "themakers-proxy";
+/** The way to one target: how it is named in the log, and the dial. */
+type Route = { via: Via; dial: Dial };
 
 export type ProviderGateEvent =
   | { event: "provider_connect"; host: string; port: number; via: Via }
@@ -59,6 +54,8 @@ export type ProviderGateEvent =
 
 export type ProviderGateDeps = {
   log(event: ProviderGateEvent): void;
+  /** The system's proxy of the hub's environment: the way of the mode off. */
+  system: SystemProxy | undefined;
   /** Its problem appeared or went (the hub tells its clients). */
   changed(): void;
   now(): number;
@@ -71,13 +68,14 @@ export class ProviderGate {
   private readonly tunnels = new Set<{ client: Socket; target: Duplex }>();
   private port = 0;
   private via: Via = "direct";
-  private dial: Dial = dialDirect;
+  private route: (host: string, port: number) => Route;
   /** The themakers client of the mode now: closed, its tunnels with it, when the mode changes. */
   private themakers: Promise<ProxyClient> | undefined;
   private failure: { code: string; at: number } | undefined;
 
   constructor(deps: ProviderGateDeps) {
     this.deps = deps;
+    this.route = (host, port) => systemRoute(deps.system, host, port);
     this.server = createServer((_request, response) => {
       // the agents tunnel everything (CONNECT): a plain request is none of theirs
       response.writeHead(405, { "content-type": "text/plain" }).end("the gateway takes CONNECT only\n");
@@ -112,38 +110,42 @@ export class ProviderGate {
     this.themakers = undefined;
     if (!mode.enabled) {
       this.via = "direct";
-      this.dial = dialDirect;
+      this.route = (host, port) => systemRoute(this.deps.system, host, port);
     } else {
       const url = mode.url;
       const kind = proxyKind(url);
       switch (kind) {
         case "socks5":
           this.via = "socks5";
-          this.dial = (host, port) => dialSocks5(new URL(url), host, port);
+          this.route = () => ({ via: "socks5", dial: (host, port) => dialSocks5(new URL(url), host, port) });
           break;
         case "http":
           this.via = "http";
-          this.dial = (host, port) => dialHttp(new URL(url), host, port);
+          this.route = () => ({ via: "http", dial: (host, port) => dialHttp(new URL(url), host, port) });
           break;
         case "themakers-proxy": {
           this.via = "themakers-proxy";
           const client = ProxyClient.open({ url: url.replace(/^themakers-proxy\+/i, ""), ...(mode.token !== undefined ? { token: mode.token } : {}) });
           client.catch(() => undefined); // its failure is each dial's, told there
           this.themakers = client;
-          this.dial = async (host, port) => {
+          const dial: Dial = async (host, port) => {
             try {
               return await (await client).connect(host, port);
             } catch (error) {
               throw new DialError(typeof (error as { code?: unknown }).code === "string" ? (error as { code: string }).code : "tunnel_unavailable", error instanceof Error ? error.message : String(error));
             }
           };
+          this.route = () => ({ via: "themakers-proxy", dial });
           break;
         }
         case undefined:
           this.via = "direct";
-          this.dial = async () => {
-            throw new DialError("proxy_invalid", `not a proxy harness knows: ${shownProxyUrl(url)} (socks5://, http://, themakers-proxy+https://)`);
-          };
+          this.route = () => ({
+            via: "http",
+            dial: async () => {
+              throw new DialError("proxy_invalid", `not a proxy harness knows: ${shownProxyUrl(url)} (socks5://, http://, themakers-proxy+https://)`);
+            },
+          });
           break;
         default:
           throw new Error(`unknown proxy kind: ${JSON.stringify(kind satisfies never)}`);
@@ -186,8 +188,7 @@ export class ProviderGate {
     } else {
       const host = target[1] ?? "";
       const port = Number(target[2]);
-      const via = this.via;
-      const dial = this.dial;
+      const { via, dial } = this.route(host, port);
       try {
         const upstream = await dial(host, port);
         if (client.destroyed) {
@@ -230,6 +231,34 @@ export class ProviderGate {
         }
         client.end(`HTTP/1.1 502 Bad Gateway\r\nX-Harness-Proxy-Error: ${code}\r\nContent-Length: 0\r\n\r\n`);
       }
+    }
+  }
+}
+
+/**
+ * The way of the mode off: through the system's proxy for this target, if it names one; straight
+ * otherwise. A system proxy harness cannot dial fails the connection: it never goes straight.
+ */
+function systemRoute(system: SystemProxy | undefined, host: string, port: number): Route {
+  const proxy = proxyFor(system, host, port);
+  if (proxy === undefined) {
+    return { via: "direct", dial: dialDirect };
+  } else {
+    const kind = systemProxyKind(proxy);
+    switch (kind) {
+      case "http":
+        return { via: "system-http", dial: (target, targetPort) => dialHttp(proxy, target, targetPort) };
+      case "socks5":
+        return { via: "system-socks5", dial: (target, targetPort) => dialSocks5(proxy, target, targetPort) };
+      case undefined:
+        return {
+          via: "system-http",
+          dial: async () => {
+            throw new DialError("proxy_invalid", `the system's proxy is not one harness dials: ${shownProxyUrl(proxy.toString())} (http://, socks5://)`);
+          },
+        };
+      default:
+        throw new Error(`unknown proxy kind: ${JSON.stringify(kind satisfies never)}`);
     }
   }
 }
@@ -298,8 +327,12 @@ function readBytes(socket: Socket, buffered: { data: Buffer }, count: number): P
   });
 }
 
-/** SOCKS5 (RFC 1928, with RFC 1929's user and password when the address has them), the name resolved by the proxy. */
-async function dialSocks5(proxy: URL, host: string, port: number): Promise<Duplex> {
+/**
+ * SOCKS5 (RFC 1928, with RFC 1929's user and password when the address has them), the name resolved
+ * by the proxy. Also the window's and the hub's own requests' way through a SOCKS5 system proxy
+ * (cli/system-proxy.ts): one implementation of SOCKS5 in harness.
+ */
+export async function dialSocks5(proxy: URL, host: string, port: number): Promise<Duplex> {
   const socket = await toProxy(proxy, 1080);
   try {
     const buffered = { data: Buffer.alloc(0) };

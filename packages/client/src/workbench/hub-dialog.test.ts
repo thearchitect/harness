@@ -145,7 +145,7 @@ test("the providers' proxy: toggled, its address typed; its failure and token to
   const { made, calls, set } = dialog(status());
   await made.refresh();
   const { at } = proxyRows(made);
-  assert.equal(proxyRows(made).label, "providers through a proxy", "the toggle says on or off itself");
+  assert.equal(proxyRows(made).label, "providers through a proxy (straight)", "off: the way they go instead");
   made.move(at + 1 - made.selected);
   made.type("socks5://proxy.example:1080");
   await made.enter();
@@ -160,6 +160,11 @@ test("the providers' proxy: toggled, its address typed; its failure and token to
   set(status({}, [], [], { enabled: true, url: "themakers-proxy+https://proxy.example", token: true, problem: { code: "client_not_allowed", at: NOW } }));
   await made.refresh();
   assert.equal(proxyRows(made).label, "providers through a proxy (failing: the proxy refused the token · token set)");
+
+  // off with a system proxy: through it, and its failure told
+  set(status({}, [], [], { enabled: false, token: false, system: "http://proxy.corp:3128", problem: { code: "proxy_unreachable", at: NOW } }));
+  await made.refresh();
+  assert.equal(proxyRows(made).label, "providers through a proxy (through the system proxy http://proxy.corp:3128 · failing: the proxy does not answer)");
 });
 
 test("a proxy the system sets is read-only", async () => {
