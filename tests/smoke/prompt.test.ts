@@ -132,7 +132,7 @@ describe("what the bundle sends to models", { skip }, () => {
     const claudePrompt = start.argv[start.argv.indexOf("--system-prompt") + 1] ?? "";
     assert.ok(!start.argv.includes("--append-system-prompt"));
     assert.match(claudePrompt, /Project rule: run the local checks\./);
-    assert.match(claudePrompt, /<mode_policies>[\s\S]*# The Subagent Rule[\s\S]*<engineering_principles>[\s\S]*<code_exploration>/);
+    assert.match(claudePrompt, /<mode_policies>[\s\S]*# Subagents[\s\S]*<engineering_principles>[\s\S]*<code_exploration>/);
     assert.ok(normalized(claudePrompt, stand).includes(normalized(section(prompt, "mode_policies"), stand)), "the agent's mode policies, the same text but its own session workspace");
     assert.match(claudePrompt, /are yours as `mcp__harness__<name>`/);
     // what the model was given: the tools in its request (none deferred to a tool search), pi's result

@@ -14,7 +14,7 @@ test("every assembled prompt carries the rule on starting subagents and the suba
   assert.match(options.sections.rules ?? "", /Start a subagent only when the operator asks for it, never on your own\s+initiative/);
   assert.match(options.sections.rules ?? "", /in the foreground only when the operator asks for that/);
   assert.match(options.sections.mode_policies ?? "", /A selector with `role="subagent"` says this session is a subagent/);
-  assert.match(options.sections.mode_policies ?? "", /You start no subagents of your own/);
+  assert.match(options.sections.mode_policies ?? "", /you start no subagents of your own/);
 });
 
 test("the operator's packages for harness are named when there are any, and nothing is said when there are none", () => {

@@ -128,7 +128,7 @@ test("the prompt's documentation paths exist", () => {
 });
 
 test("shipped text is English (the one exception: operator phrases quoted in the prompt)", () => {
-  const exception = "«запиши план»";
+  const exceptions = ["«запиши план»", "«зафиксируй»"];
   const sources = files(join(ROOT, "packages"), "")
     .filter((path) => /\.(ts|yaml|md)$/.test(path) && !path.endsWith(".test.ts") && !path.includes("/testdata/") && !path.includes("/fixtures/"))
     .concat(files(DOCS, ".md"), [join(ROOT, "README.md")]);
@@ -137,7 +137,7 @@ test("shipped text is English (the one exception: operator phrases quoted in the
     readFileSync(file, "utf8")
       .split("\n")
       .forEach((line, index) => {
-        if (/[\u0400-\u04ff]/.test(line) && !line.includes(exception)) {
+        if (/[\u0400-\u04ff]/.test(exceptions.reduce((rest, phrase) => rest.replaceAll(phrase, ""), line))) {
           found.push(`${relative(ROOT, file)}:${index + 1}`);
         } else {
           // English, or the exception
