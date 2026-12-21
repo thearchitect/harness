@@ -34,6 +34,7 @@ way out.
 | ctrl+g | Write the message in an editor |
 | ctrl+/ | The session's terminal |
 | ctrl+\ | The panel |
+| ctrl+b | This machine's browser (`/browser`): opened, or brought to the front |
 | ctrl+v | Paste: text, or a picture from the clipboard |
 | ctrl+h | Help: the keys, the commands, what the session loaded; harness's documents |
 | ctrl+q | Quit |

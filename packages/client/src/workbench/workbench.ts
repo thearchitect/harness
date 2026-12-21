@@ -511,6 +511,12 @@ function workspaceTab(record: TabRecord): WorkspaceTab {
 /** What names a tab: its session on its hub. */
 export type TabKey = { hub: string; sessionId: string };
 
+/**
+ * What a window shows: a session, or the choice of a new session's folder (with the session it goes
+ * back to). One value: the screen and every action follow the same thing, never a session out of sight.
+ */
+type Shown = { kind: "session"; key: TabKey } | { kind: "choice"; choice: NewSession; back?: TabKey };
+
 /** Whether a record is a tab's: the same session on the same hub. */
 /** The item a scroll anchor is at; undefined while it follows the end. */
 function anchorKey(anchor: ScrollAnchor): string | undefined {
@@ -585,10 +591,12 @@ export type UiSetting = { value: string; label: string; description?: string; ch
 
 export class Workbench {
   readonly client: ClientModel;
-  /** The active tab, by identity: other clients' changes of the tab set keep it. */
-  private activeKey: TabKey | undefined;
-  /** The node the strip shows the sessions of (where new sessions start, what HARNESS acts on). */
-  private chosenHub: string | undefined;
+  /** What the window shows (Shown); nothing before its start shows something. */
+  private shown: Shown | undefined;
+  /** The shown session's place among its hub's tabs: where its neighbour is taken from when it goes. */
+  private shownPlace = 0;
+  /** The hub the window was left on (its state), until it shows something. */
+  private restoredHub: string | undefined;
   /** The last active tab of each hub (choosing a hub opens it again). */
   private readonly lastActive = new Map<string, string>();
   /**
@@ -596,8 +604,6 @@ export class Workbench {
    * once they differ they join their hub's workspace (writeDraft, joinTalked).
    */
   private drafts: TabRecord[] = [];
-  /** Choosing where a new session starts. */
-  private newSessionChoice: NewSession | undefined;
   private readonly holdsHome: () => boolean;
   private readonly addHub: WorkbenchOptions["addHub"];
   private readonly copyText: (text: string) => void;
@@ -730,6 +736,7 @@ export class Workbench {
     client.onChange(() => {
       this.joinTalked();
       this.followDrafts();
+      this.followShown();
     });
     client.onEditorClosed = (hub, session, text) => this.editorClosed(hub, session, text);
     client.onDocumentProblem((hub, problem) => this.notify(problem.problem === "newer" ? "warning" : "error", `${hub !== undefined ? `hub ${hub}: ` : ""}${problemText(problem)}`));
@@ -807,11 +814,11 @@ export class Workbench {
     }
   }
 
-  /** The window's state to keep: the views of the tabs there are, the active tab, the hub, the drafts with text. */
+  /** The window's state to keep: the views of the tabs there are, the session shown, the hub of what is shown. */
   windowState(): WindowState {
     const tabs = this.tabs();
     const active = this.activeTab();
-    const hub = this.chosenHub;
+    const hub = this.shownHub();
     return {
       tabs: Object.fromEntries(tabs.filter((tab) => !tab.draft).flatMap((tab) => (this.views.has(`${tab.hub}/${tab.sessionId}`) ? [[`${tab.hub}/${tab.sessionId}`, this.view(tab)]] : []))),
       ...(active !== undefined && !active.draft ? { active: { hub: active.hub, sessionId: active.sessionId } } : {}),
@@ -854,37 +861,135 @@ export class Workbench {
       for (const [key, view] of Object.entries(state.tabs)) {
         this.views.set(key, { ...DEFAULT_VIEW, ...view });
       }
-      const tabs = this.tabs();
+      // the session shown, if its tab is still there; else what the start shows on the hub left (showStart)
       const active = state.active;
-      const index = active !== undefined ? tabs.findIndex((tab) => sameTab(tab, active)) : -1;
-      if (index >= 0) {
-        this.activeKey = active;
-        this.chosenHub = active?.hub;
+      const kept = active !== undefined ? this.tabs().find((tab) => sameTab(tab, active)) : undefined;
+      if (kept !== undefined) {
+        this.show({ kind: "session", key: { hub: kept.hub, sessionId: kept.sessionId } });
+      } else if (state.hub !== undefined && this.client.hubs.has(state.hub)) {
+        this.restoredHub = state.hub;
       } else {
-        // the tab is gone: the first one opens
-      }
-      if (state.hub !== undefined && this.client.hubs.has(state.hub)) {
-        this.chosenHub = state.hub;
-      } else {
-        // the hub is gone: the active tab's or the home hub
+        // the tab and the hub are gone: the start shows the home hub's
       }
       this.client.changed();
     }
   }
 
-  /** The index of the active tab among all tabs (0 without tabs). */
-  get active(): number {
-    const key = this.activeKey;
-    return Math.max(0, key !== undefined ? this.tabs().findIndex((tab) => sameTab(tab, key)) : 0);
+  /** The index of the session shown among all tabs; undefined while the window shows no session. */
+  get active(): number | undefined {
+    const tab = this.activeTab();
+    return tab !== undefined ? tab.index : undefined;
+  }
+
+  /** The hub of what the window shows: the session's, or the choice's. */
+  private shownHub(): string | undefined {
+    const shown = this.shown;
+    if (shown === undefined) {
+      return undefined;
+    } else if (shown.kind === "session") {
+      return shown.key.hub;
+    } else {
+      return shown.choice.hub;
+    }
   }
 
   /**
-   * The hub the strip shows: chosen, else the active tab's, else the home hub when it is connected,
-   * else the first hub reached.
+   * The hub the strip shows: that of what the window shows; before it shows anything, the hub it was
+   * left on, else the home hub when it is connected, else the first hub reached.
    */
   hub(): string | undefined {
     const home = this.client.home;
-    return this.chosenHub ?? this.activeTab()?.hub ?? (home !== undefined && this.client.connections.has(home) ? home : [...this.client.connections.keys()][0]);
+    return this.shownHub() ?? this.restoredHub ?? (home !== undefined && this.client.connections.has(home) ? home : [...this.client.connections.keys()][0]);
+  }
+
+  /** Shows a session or a folder's choice: the one way what the window shows changes. */
+  private show(next: Shown): void {
+    this.shown = next;
+    this.restoredHub = undefined;
+    if (next.kind === "session") {
+      this.client.log.info("shown_changed", { shown: "session", hub: next.key.hub, session: next.key.sessionId });
+    } else {
+      this.client.log.info("shown_changed", { shown: "choice", hub: next.choice.hub, ...(next.back !== undefined ? { back: next.back.sessionId } : {}) });
+    }
+  }
+
+  /**
+   * What a window shows as it starts (the UIs call it once): the session it shows, followed again;
+   * else the first session of its hub; else the choice of a new session's folder there.
+   */
+  async showStart(): Promise<void> {
+    const shown = this.shown;
+    const tabs = this.tabs();
+    if (shown?.kind === "session") {
+      const tab = tabs.find((candidate) => sameTab(candidate, shown.key));
+      if (tab !== undefined) {
+        await this.activate(tab.index);
+      } else {
+        this.showNeighbourOf(shown.key);
+      }
+    } else if (shown?.kind === "choice") {
+      // the choice of a folder is shown already
+    } else {
+      const hub = this.hub();
+      const online = hub !== undefined && this.client.connections.has(hub);
+      const first = tabs.find((tab) => tab.hub === hub);
+      if (first !== undefined) {
+        await this.activate(first.index);
+      } else if (online) {
+        this.openNewSession(hub);
+      } else if (tabs[0] !== undefined) {
+        // its hub offline: another hub's session
+        await this.activate(tabs[0].index);
+      } else {
+        // no session and no hub online: nothing to show until one connects
+      }
+    }
+  }
+
+  /**
+   * The session shown is gone from the tabs (closed here or in another window, removed by its hub):
+   * its neighbour on the same hub shows, at the place it had; without one, the choice of a new
+   * session's folder there.
+   */
+  private showNeighbourOf(gone: TabKey): void {
+    const tabs = this.tabs();
+    const left = tabs.filter((tab) => tab.hub === gone.hub);
+    // its hub offline and without tabs: another hub's first session, if any
+    const next = left[Math.min(this.shownPlace, left.length - 1)] ?? (this.client.connections.has(gone.hub) ? undefined : tabs[0]);
+    this.client.log.info("shown_gone", { hub: gone.hub, session: gone.sessionId, ...(next !== undefined ? { next: next.sessionId } : {}) });
+    if (next !== undefined) {
+      // shown at once (what is typed from now on is its); its agent followed meanwhile
+      this.show({ kind: "session", key: { hub: next.hub, sessionId: next.sessionId } });
+      void this.activate(next.index).catch((error: unknown) => this.notify("error", error instanceof Error ? error.message : String(error)));
+    } else if (this.client.connections.has(gone.hub)) {
+      this.openNewSession(gone.hub);
+    } else {
+      // no session anywhere and its hub offline: nothing to show until a hub connects (showStart)
+      this.shown = undefined;
+      this.client.changed();
+    }
+  }
+
+  /**
+   * Keeps what is shown true as the tabs change: the shown session's place among its hub's tabs, or
+   * (it went) its neighbour; a choice whose session to go back to went goes back to none.
+   */
+  private followShown(): void {
+    const shown = this.shown;
+    if (shown?.kind === "session") {
+      const place = this.tabs()
+        .filter((tab) => tab.hub === shown.key.hub)
+        .findIndex((tab) => sameTab(tab, shown.key));
+      if (place >= 0) {
+        this.shownPlace = place;
+      } else {
+        this.showNeighbourOf(shown.key);
+      }
+    } else if (shown?.kind === "choice" && shown.back !== undefined && !this.tabs().some((tab) => shown.back !== undefined && sameTab(tab, shown.back))) {
+      this.shown = { kind: "choice", choice: shown.choice };
+    } else {
+      // a choice (its way back still there), or nothing shown yet
+    }
   }
 
   /** The chosen hub's tabs, each with its index among all. */
@@ -918,7 +1023,6 @@ export class Workbench {
     if (!this.client.connections.has(hub)) {
       this.notify("warning", hubUnavailable(hub, this.client.hubs.get(hub)));
     } else {
-      this.chosenHub = hub;
       const tabs = this.tabs();
       const last = this.lastActive.get(hub);
       const index = tabs.findIndex((tab) => tab.hub === hub && (last === undefined || tab.sessionId === last));
@@ -1093,9 +1197,11 @@ export class Workbench {
       sessions: () => this.client.sessions(node),
       create,
       cancel: () => {
-        if (this.activeTab() !== undefined) {
-          this.newSessionChoice = undefined;
-          this.client.changed();
+        const shown = this.shown;
+        const back = shown?.kind === "choice" && shown.choice === choice ? shown.back : undefined;
+        const tab = back !== undefined ? this.tabs().find((candidate) => sameTab(candidate, back)) : undefined;
+        if (tab !== undefined) {
+          void this.activate(tab.index).catch((error: unknown) => this.notify("error", error instanceof Error ? error.message : String(error)));
         } else {
           // no session to go back to: the choice stays, the window has nothing else to show
         }
@@ -1104,8 +1210,10 @@ export class Workbench {
       now: () => this.clock.now(),
       failed: (message) => this.notify("error", message),
     });
-    this.chosenHub = node;
-    this.newSessionChoice = choice;
+    // back to the session shown, or to the one the choice shown went back to
+    const shown = this.shown;
+    const back = shown?.kind === "session" ? shown.key : shown?.back;
+    this.show({ kind: "choice", choice, ...(back !== undefined ? { back } : {}) });
     this.client.changed();
     void choice.start();
   }
@@ -1151,8 +1259,11 @@ export class Workbench {
     // what goes by time (a run, a tool, a task) moves on by itself: the screen is drawn again a tick later
     this.tickWhile(agent?.running === true || (agent?.state.tasks ?? []).some((task) => task.endedAt === undefined));
     const selected = tab !== undefined ? this.selectedItem(tab) : "session";
-    const choice = this.newSessionChoice;
+    // a folder's choice shown: no session is (tab is undefined), nothing of one is drawn
+    const shown = this.shown;
+    const choice = shown?.kind === "choice" ? shown.choice : undefined;
     const main: MainZone = choice !== undefined ? { kind: "newSession", choice } : this.mainZone(selected, agent, tab);
+    const footerHub = tab?.hub ?? choice?.hub ?? "";
     const owner = main.kind === "task" && tab?.agent !== undefined ? taskOwner(main.taskId, tab.agent.id, agent?.state.tasks ?? []) : undefined;
     this.followTask(main.kind === "task" && tab !== undefined && owner !== undefined ? { key: taskKey(tab, main.taskId), hub: tab.hub, agentId: owner.agentId, taskId: owner.taskId } : undefined);
     const asking = tab?.agent !== undefined ? this.asking(tab.hub, tab.agent.id, agent) : undefined;
@@ -1212,7 +1323,7 @@ export class Workbench {
           widgets: bare ? [] : Object.values(agent?.widgets ?? {}).flat(),
         },
         editor: editorZone,
-        footer: bare ? undefined : { hub: tab?.hub ?? "", account: tab !== undefined ? this.client.account(tab.hub) : undefined, agent, menuKey: this.keymap().hint("panel.toggle") },
+        footer: bare ? undefined : { hub: footerHub, account: footerHub !== "" ? this.client.account(footerHub) : undefined, agent, menuKey: this.keymap().hint("panel.toggle") },
         extensionStatus: !bare && Object.values(agent?.status ?? {}).length > 0 ? Object.values(agent?.status ?? {}).join(" · ") : undefined,
         overlays: this.overlays.filter((overlay) => (overlay === "tabs" ? width < LEFT_STRIP_MIN : true)),
         componentOverlay,
@@ -1645,7 +1756,7 @@ export class Workbench {
     } else {
       // available, its agent up
     }
-    const waiting = tabs.filter((candidate, index) => index !== this.active && candidate.glyph === "◆").length;
+    const waiting = tabs.filter((candidate) => !this.isShown(candidate) && candidate.glyph === "◆").length;
     if (waiting > 0) {
       lines.push({ level: "warning", text: `◆ ${waiting} other session${waiting > 1 ? "s" : ""} waiting for you` });
     } else {
@@ -2472,7 +2583,8 @@ export class Workbench {
         case "tabs.prev": {
           const tabs = this.hubTabs();
           const at = tabs.findIndex((candidate) => tab !== undefined && sameTab(candidate, tab));
-          const target = tabs[tabs.length === 0 ? 0 : (Math.max(0, at) + (action === "tabs.next" ? 1 : tabs.length - 1)) % tabs.length];
+          // from a folder's choice (no session shown): the first or the last of the hub's
+          const target = at === -1 ? (action === "tabs.next" ? tabs[0] : tabs.at(-1)) : tabs[(at + (action === "tabs.next" ? 1 : tabs.length - 1)) % tabs.length];
           if (target !== undefined) {
             await this.gotoTab(target.index);
           } else {
@@ -2490,11 +2602,16 @@ export class Workbench {
           break;
         }
         case "tabs.close":
-          // closes what is shown: a task shown stops (its view stays), else the tab closes
+          // closes what is shown: a task shown stops (its view stays), a session's tab closes, a
+          // folder's choice goes back (as esc does)
           if (tab !== undefined && this.selectedItem(tab) !== "session") {
             await this.stopShown(tab, this.selectedItem(tab));
+          } else if (tab !== undefined) {
+            await this.closeTab(tab.index);
+          } else if (this.shown?.kind === "choice") {
+            await this.shown.choice.key("escape");
           } else {
-            await this.closeTab(this.active);
+            this.notify("warning", this.noSession());
           }
           break;
         case "tabs.open":
@@ -2503,12 +2620,15 @@ export class Workbench {
         case "help.open":
           await this.openHelp();
           break;
+        case "browser.open":
+          await this.openBrowser();
+          break;
         case "tabs.moveDown":
         case "tabs.moveUp":
           if (tab !== undefined) {
             await this.moveTabBy(tab, action === "tabs.moveDown" ? 1 : -1);
           } else {
-            // no session to move
+            this.notify("warning", this.noSession());
           }
           break;
         case "hubs.next":
@@ -3114,10 +3234,16 @@ export class Workbench {
     });
   }
 
+  /** The tab of the session the window shows; undefined while it shows a folder's choice, or nothing yet. */
   activeTab(): Tab | undefined {
-    const tabs = this.tabs();
-    const key = this.activeKey;
-    return (key !== undefined ? tabs.find((tab) => sameTab(tab, key)) : undefined) ?? tabs.find((tab) => tab.hub === this.chosenHub) ?? tabs[0];
+    const shown = this.shown;
+    return shown?.kind === "session" ? this.tabs().find((tab) => sameTab(tab, shown.key)) : undefined;
+  }
+
+  /** Whether the window shows this tab's session. */
+  private isShown(tab: TabKey): boolean {
+    const shown = this.shown;
+    return shown?.kind === "session" && sameTab(shown.key, tab);
   }
 
   /** The items of a session: itself first, then its tasks of both kinds in one list (stripOrder). */
@@ -3166,15 +3292,14 @@ export class Workbench {
     // the draft of the tab left goes to its hub now
     void this.flushDrafts();
     if (tabs.length === 0) {
-      this.activeKey = undefined;
+      // no session to show: what is shown stays (the choice of a folder, or nothing yet)
     } else {
       const tab = tabs[Math.max(0, Math.min(index, tabs.length - 1))];
       if (tab !== undefined) {
-        this.activeKey = { hub: tab.hub, sessionId: tab.sessionId };
+        this.show({ kind: "session", key: { hub: tab.hub, sessionId: tab.sessionId } });
+        this.shownPlace = tabs.filter((candidate) => candidate.hub === tab.hub && candidate.index < tab.index).length;
         this.usedAt.set(`${tab.hub}/${tab.sessionId}`, this.clock.now());
-        this.chosenHub = tab.hub;
         this.lastActive.set(tab.hub, tab.sessionId);
-        this.newSessionChoice = undefined;
       } else {
         // tabs is not empty
       }
@@ -3326,11 +3451,19 @@ export class Workbench {
       return "later"; // a new session whose agent is starting: its file comes with it, the draft goes then (startAgent)
     } else {
       const api = this.client.connection(tab.hub);
+      const keep = this.differs(tab);
+      const record: TabRecord = { hub: tab.hub, sessionId: tab.sessionId, sessionFile: file, cwd: tab.cwd };
+      if (!keep && !this.drafts.some((draft) => sameTab(draft, record))) {
+        // it may leave the workspace: the window's own already, so the hub's event telling the others
+        // (it may come before this answer) never finds the tab missing here
+        this.drafts = [...this.drafts, record];
+      } else {
+        // it stays in the workspace, or is the window's own already
+      }
       try {
-        const workspace = await api.request("workspace_draft_set", { tab: { sessionId: tab.sessionId, sessionFile: file, cwd: tab.cwd }, text, base, keep: this.differs(tab) });
+        const workspace = await api.request("workspace_draft_set", { tab: { sessionId: tab.sessionId, sessionFile: file, cwd: tab.cwd }, text, base, keep });
         const shared = workspace.tabs.some((candidate) => candidate.sessionId === tab.sessionId);
         this.client.log.info("draft_saved", { hub: tab.hub, session: tab.sessionId, chars: text.length, shared });
-        const record: TabRecord = { hub: tab.hub, sessionId: tab.sessionId, sessionFile: file, cwd: tab.cwd };
         // joined: every client has it; left: this window's own again — before the workspace is
         // applied, so the tab is never missing from the window between the two
         this.drafts = shared ? this.drafts.filter((draft) => !sameTab(draft, record)) : this.drafts.some((draft) => sameTab(draft, record)) ? this.drafts : [...this.drafts, record];
@@ -3340,7 +3473,9 @@ export class Workbench {
       } catch (error) {
         if (error instanceof RequestError && (error.code === "conflict" || error.code === "draft_locked")) {
           this.client.log.info("draft_refused", { hub: tab.hub, session: tab.sessionId, code: error.code });
-          this.client.applyWorkspace(tab.hub, await api.request("workspace_get", {}));
+          const workspace = await api.request("workspace_get", {});
+          this.drafts = workspace.tabs.some((candidate) => candidate.sessionId === tab.sessionId) ? this.drafts.filter((draft) => !sameTab(draft, record)) : this.drafts;
+          this.client.applyWorkspace(tab.hub, workspace);
           return error.code === "conflict" ? "conflict" : "locked";
         } else {
           this.notify("warning", `the draft of ${tab.title} was not kept: ${error instanceof Error ? error.message : String(error)}`);
@@ -3474,7 +3609,7 @@ export class Workbench {
         await this.removeGoneTab(tab);
       } else if (error instanceof RequestError && error.code === "folder_gone" && tab.sessionFile !== undefined) {
         // the session goes on only forked into another folder: chosen when its tab is in sight
-        if (this.activeKey !== undefined && sameTab(this.activeKey, tab)) {
+        if (this.isShown(tab)) {
           this.openForkChoice(tab, tab.sessionFile, tab.cwd);
         } else {
           this.notify("warning", `tab ${tab.title}: its folder ${tab.cwd} is gone; open it to fork it into another`);
@@ -3514,7 +3649,7 @@ export class Workbench {
     this.client.noteAgent(tab.hub, agent);
     this.client.log.info("tab_started", { hub: tab.hub, session: tab.sessionId, agent: agent.id, opened: agent.sessionId });
     this.expectAgent(tab, agent.id);
-    if (this.activeKey !== undefined && sameTab(this.activeKey, tab)) {
+    if (this.isShown(tab)) {
       // the active tab's agent: followed, as activating a tab with one does
       await this.client.follow(tab.hub, agent.id);
       const served = this.tabs().find((candidate) => sameTab(candidate, tab)) ?? tab;
@@ -3543,15 +3678,9 @@ export class Workbench {
         this.draftSync.forget(closed);
         await this.updateTabs(closed.hub, (records) => records.filter((record) => !sameTab(record, closed)));
       }
-      const left = this.tabs().filter((tab) => tab.hub === closed.hub);
-      const next = left[Math.min(left.length - 1, this.nodeTabIndexBefore(closed, left))];
-      if (next !== undefined) {
-        await this.activate(next.index);
-      } else {
-        // the window shows a session or the choice of a new one's folder, never a field without a session
-        this.activeKey = undefined;
-        this.openNewSession(closed.hub);
-      }
+      // the closed session shown: its neighbour shows, or the choice of a new one's folder (never a
+      // field without a session); another tab closed leaves what is shown as it is
+      this.followShown();
       // a draft's agent stops: nothing of it remains
       if (closed.draft && closed.agent !== undefined) {
         await this.client
@@ -3562,12 +3691,6 @@ export class Workbench {
         // a session's agent keeps running on its hub; a draft without one has nothing to stop
       }
     }
-  }
-
-  /** Where a closed tab was among its hub's remaining tabs. */
-  private nodeTabIndexBefore(closed: Tab, left: Tab[]): number {
-    const before = this.tabs().filter((tab) => tab.hub === closed.hub && tab.index < closed.index).length;
-    return Math.max(0, Math.min(before, left.length - 1));
   }
 
   /** Moves a session one place up or down among its hub's (Ctrl+Shift+↑/↓). */

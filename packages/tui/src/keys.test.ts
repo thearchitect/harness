@@ -71,7 +71,7 @@ test("with it: CSI u, a key in any layout", () => {
     // a Latin layout means its letters as typed
     ["Dvorak: n at l", "\x1b[110::108;5u", "ctrl+n"],
     ["Dvorak: / at [", "\x1b[47::91;5u", "ctrl+/"],
-    ["Dvorak: b at n is no Ctrl+N", "\x1b[98::110;5u", undefined],
+    ["Dvorak: p at r is no Ctrl+R", "\x1b[112::114;5u", undefined],
     ["Dvorak: ' at q is no Ctrl+Q", "\x1b[39::113;5u", undefined],
   ];
   for (const [what, data, expected] of cases) {

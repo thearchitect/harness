@@ -23,7 +23,7 @@ nobody logged in), the browsers run headless. Its log is in the hub's: `harness 
 
 ## Opening it
 
-`/browser` in a window opens this machine's browser, or brings it to the front. The command line
+`/browser` (ctrl+b) in a window opens this machine's browser, or brings it to the front. The command line
 does the same without a window, through the running hub (it never starts one); with a link it opens
 it, a new tab in front of your front window (beside the tabs it restores when it opens now):
 

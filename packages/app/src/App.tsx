@@ -111,13 +111,8 @@ async function connect(endpoint: Endpoint): Promise<Connected> {
         .then((file) => saveFile(path.split("/").at(-1) ?? "file", file.base64))
         .catch((reason: unknown) => workbench.notify("error", `download: ${reason instanceof Error ? reason.message : String(reason)}`)),
   });
-  // the window as it was on this device; without tabs, the choice of a new session's folder
+  // the window as it was on this device (what it shows: showStart, once it is drawn)
   await workbench.restoreViews();
-  if (workbench.tabs().length === 0 && client.home !== undefined) {
-    workbench.openNewSession(client.home);
-  } else {
-    // the window's tabs: the active one shows
-  }
   // days of this device's log past the retention go
   const days = client.ui.get("log.retentionDays");
   void Promise.resolve(logs.sweep(typeof days === "number" && days > 0 ? days : LOG_RETENTION_DAYS)).catch(() => undefined);
@@ -297,7 +292,7 @@ function WorkbenchApp() {
                 // a redraw is coming
               }
             });
-            void made.workbench.activate(0);
+            void made.workbench.showStart();
           }
         })
         .catch((reason: unknown) => {

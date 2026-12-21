@@ -190,7 +190,7 @@ test("a browser reads a key as the character it types, else by its place: any la
   assert.equal(web("Digit7", "/", { ctrlKey: true, shiftKey: true }), "ctrl+/", "German: / typed with Shift+7");
   assert.equal(web("Backslash", "\\", { altKey: true }), "alt+\\");
   assert.equal(web("KeyL", "n", { ctrlKey: true }), "ctrl+n", "Dvorak: the letter typed");
-  assert.ok(!DEFAULT_KEYMAP.routes(web("KeyN", "b", { ctrlKey: true })), "Dvorak: b at n is no Ctrl+N");
+  assert.ok(!DEFAULT_KEYMAP.routes(web("KeyR", "p", { ctrlKey: true })), "Dvorak: p at r is no Ctrl+R");
   assert.ok(!DEFAULT_KEYMAP.routes(web("KeyQ", "'", { ctrlKey: true })), "Dvorak: ' at q is no Ctrl+Q");
   assert.equal(web("KeyL", "¬", { altKey: true }, new Map([["KeyL", "n"]]), true), "alt+n", "Dvorak's Option: the letter its key was seen typing");
   assert.equal(web("Digit3", "3", { altKey: true }), "alt+3");

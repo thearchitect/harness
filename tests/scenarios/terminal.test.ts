@@ -100,7 +100,7 @@ test("the session's terminal: shown and hidden by its key, the shell runs on, Ta
   await tui.waitForText((text) => framed(text) && text.includes("done-21"));
 
   // another tab hides it, coming back shows it
-  const first = tui.workbench.active;
+  const first = tui.workbench.active ?? assert.fail("the window shows a session");
   await tui.workbench.newTab(tui.client.home ?? "", stand.project);
   await tui.waitForText((text) => !framed(text));
   await tui.workbench.activate(first);

@@ -79,7 +79,7 @@ export const scenario = defineScenario({
         const before = tui.app.editorText();
         holds.hold("tui", "workspace_draft_set");
         await tui.type(" and more");
-        const first = tui.workbench.active;
+        const first = tui.workbench.active ?? assert.fail("the window shows a session");
         // leaving the tab sends its draft now: held on its way
         await tui.workbench.newTab(tui.client.home ?? "", stand.project);
         await until(() => holds.waiting("tui", "workspace_draft_set") > 0, "the draft's write held on its way");

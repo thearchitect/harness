@@ -444,8 +444,9 @@ export class App {
     this.tui.start();
     this.theme.applyFromSettings();
     this.tui.setFocus(this.editor);
-    // the active tab: its agent followed, or started in the background (activate: `starting…` meanwhile)
-    await this.workbench.activate(this.workbench.active);
+    // what the window shows: a session (its agent followed, or started in the background: `starting…`
+    // meanwhile), or the choice of a new session's folder
+    await this.workbench.showStart();
     this.refresh();
   }
 

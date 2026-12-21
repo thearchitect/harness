@@ -11,7 +11,7 @@
   "  - text: New session on default type to filter",
   "  - button \"folder ⇒\"",
   "  - button \"~~~~~~~~~~~~~~~~~~~~~~~~/project\": ~~~~~~~~~~~~~~~~~~~~~~~~/project 0m",
-  "- text: \"↑↓ select · → open · ← up · type filter · enter create here · esc cancel ✻ you shall not pass ✻ alice@harness ✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx ✻ [ctrl+\\\\] for menu default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/scripted · off · 00% · $0.000 mc: 00K (00%) · idle\""
+  "- text: ↑↓ select · → open · ← up · type filter · enter create here · esc cancel"
  ],
  "styles": [
   "default │ rgb(59, 63, 65) │ rgb(223, 231, 236) │ 400 │ normal │ none │ 1",
@@ -23,21 +23,12 @@
   "folder ⇒ │ rgb(116, 89, 180) │ rgb(223, 231, 236) │ 400 │ normal │ none │ 1",
   "~~~~~~~~~~~~~~~~~~~~~~~~/project │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "0m │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "↑↓ select · → open · ← up · type filter · enter create here  │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "✻ │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "you shall not pass │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "✻ alice@harness │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "✻ session xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "✻ [ │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "ctrl+\\ │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "] for menu │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "default · ~~~~~~~~~~~~~~~~~~~~~~~~/project · scenario/script │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "mc: 00K (00%) · idle │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1"
+  "↑↓ select · → open · ← up · type filter · enter create here  │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1"
  ],
  "regions": [
   "strip │ 0,0 192×1180",
   "hubs │ 0,0 191×52",
   "Resize the strip │ 188,0 8×1180",
-  "new session folder │ 192,0 628×1084"
+  "new session folder │ 192,0 628×1154"
  ]
 }

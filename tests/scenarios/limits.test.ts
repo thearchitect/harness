@@ -35,6 +35,14 @@ export const scenario = defineScenario({
         await tui.submit();
         await tui.waitForText((screen) => CLAUDE.test(screen) && !/3d (4|5)h\] !/.test(screen));
         if (unavailable === undefined) {
+          // the page started before the session joined the workspace: on a new session's folders,
+          // which draw nothing of a session; esc goes to the session its hub has now
+          await web.waitForScreen((screen) => screen.tabs.length > 0);
+          if ((await web.screen()).editor !== "editor") {
+            await web.page.keyboard.press("Escape");
+          } else {
+            // on the session already
+          }
           await web.waitForText((text) => CLAUDE.test(text));
         } else {
           // no browser outside the bundle

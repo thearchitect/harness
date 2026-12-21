@@ -30,6 +30,7 @@ export const GLOBAL_ACTIONS = {
   "prompt.edit": { key: "g", description: "Write the message in an editor" },
   "terminal.toggle": { key: "/", description: "Terminal" },
   "panel.toggle": { key: "\\", description: "Panel" },
+  "browser.open": { key: "b", description: "This machine's browser (/browser): opened, or brought to the front" },
   "clipboard.paste": { key: "v", description: "Paste (text or a picture)" },
   "help.open": { key: "h", description: "Help: keys, commands, documents" },
   "app.quit": { key: "q", description: "Quit" },

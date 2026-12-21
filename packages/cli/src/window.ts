@@ -194,11 +194,7 @@ async function openStart(client: ClientModel, workbench: Workbench, options: Win
       await workbench.newTab(LOCAL_HUB, options.cwd, "background");
       break;
     case "as-left":
-      if (workbench.tabs().length === 0) {
-        workbench.openNewSession(LOCAL_HUB);
-      } else {
-        // the window's tabs: the active one opens
-      }
+      // the window as it was left: what it shows, the App's start shows (Workbench.showStart)
       break;
     default:
       throw new Error(`unknown start: ${JSON.stringify(start satisfies never)}`);
