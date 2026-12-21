@@ -55,6 +55,12 @@ export default function probeExtension(pi: ExtensionAPI): void {
       ctx.ui.setStatus("probe", `probe status ${args.trim()}`);
     },
   });
+  pi.registerCommand("probe-notify", {
+    description: "Tells a notice; `|` parts its lines (testkit)",
+    handler: async (args, ctx) => {
+      ctx.ui.notify(args.trim().split("|").join("\n"), "warning");
+    },
+  });
   pi.registerCommand("probe-component", {
     description: "Opens a test component (testkit)",
     handler: async (args, ctx) => {

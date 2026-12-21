@@ -140,6 +140,23 @@ export const scenario = defineScenario({
         await tui.waitForText((text) => /Took \d+\.\ds/.test(text) && text.includes("waited"));
       },
     },
+    {
+      name: "a notice of several lines shows whole over the field, each line in order, in both clients",
+      async run({ clients: { tui, web } }) {
+        await tui.type("/probe-notify Servers need attention:|  one: failed to connect|Run /mcp to fix.");
+        await tui.submit();
+        const lines = (await tui.waitForText((text) => text.includes("Run /mcp to fix."))).split("\n");
+        const head = row(lines, /Servers need attention:/);
+        assert.ok(head >= 0 && /one: failed to connect/.test(lines[head + 1] ?? "") && /Run \/mcp to fix\./.test(lines[head + 2] ?? ""), `the notice's three lines in order:\n${lines.join("\n")}`);
+        if (unavailable === undefined) {
+          const page = await web.waitForText((text) => text.includes("Run /mcp to fix."));
+          const at = ["Servers need attention:", "one: failed to connect", "Run /mcp to fix."].map((part) => page.indexOf(part));
+          assert.ok(at.every((index, place) => index >= 0 && (place === 0 || index > (at[place - 1] ?? -1))), `the web shows them in order:\n${page}`);
+        } else {
+          // no browser outside the bundle
+        }
+      },
+    },
   ],
 });
 

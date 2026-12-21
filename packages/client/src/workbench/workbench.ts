@@ -1199,7 +1199,9 @@ export class Workbench {
       cancel: () => {
         const shown = this.shown;
         const back = shown?.kind === "choice" && shown.choice === choice ? shown.back : undefined;
-        const tab = back !== undefined ? this.tabs().find((candidate) => sameTab(candidate, back)) : undefined;
+        // the session it was opened from; without one (the window started on it), a session of its
+        // hub there is now
+        const tab = back !== undefined ? this.tabs().find((candidate) => sameTab(candidate, back)) : this.tabs().find((candidate) => candidate.hub === choice.hub);
         if (tab !== undefined) {
           void this.activate(tab.index).catch((error: unknown) => this.notify("error", error instanceof Error ? error.message : String(error)));
         } else {
@@ -1745,7 +1747,10 @@ export class Workbench {
     const lines: StatusLine[] = [];
     const notice = [this.notice, ...(agent?.notices.slice(-1) ?? [])].filter((candidate) => candidate !== undefined && now - candidate.at < NOTICE_MS).sort((a, b) => (b?.at ?? 0) - (a?.at ?? 0))[0];
     if (notice !== undefined) {
-      lines.push({ level: notice.level, text: notice.message.split("\n")[0] ?? "" });
+      // whole: a notice of several lines (an extension's list of servers) is each of its lines, in order
+      for (const text of notice.message.split("\n").filter((line) => line.trim() !== "")) {
+        lines.push({ level: notice.level, text });
+      }
     } else {
       // no recent notice
     }
