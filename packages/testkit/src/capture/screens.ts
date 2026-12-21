@@ -47,10 +47,11 @@ const VOLATILE: [RegExp, (match: string) => string, ((match: string) => string)?
   [/\b\d{4}-\d{2}-\d{2}(?=\b|T\d)/g, () => "2000-01-01"],
   // times, whole or cut short by a narrow screen, with their milliseconds
   [/(?:\b|(?<=\dT))\d{1,2}:\d{1,2}(:\d{0,2}(\.\d{1,3})?)?/g, (time) => time.replace(/\d/g, "0")],
-  [/\b\d+(\.\d+)?(ms|s|m|h|d)\b/g, (span) => span.replace(/\d/g, "0")],
+  // spans of time: a loaded machine makes `0.4s` a `12.3s`, so compared as one form
+  [/\b\d+(\.\d+)?(ms|s|m|h|d)\b/g, (span) => span.replace(/\d/g, "0"), (span) => span.replace(/\d+/g, "0")],
   // a task's duration: in its YAML, in its end event's line (`· 0.2 s`)
-  [/\bseconds: \d+/g, (span) => span.replace(/\d/g, "0")],
-  [/\b\d+\.\d+ s\b/g, (span) => span.replace(/\d/g, "0")],
+  [/\bseconds: \d+/g, (span) => span.replace(/\d/g, "0"), (span) => span.replace(/\d+/g, "0")],
+  [/\b\d+\.\d+ s\b/g, (span) => span.replace(/\d/g, "0"), (span) => span.replace(/\d+/g, "0")],
   [/\$\d+\.\d+/g, (cost) => cost.replace(/\d/g, "0")],
   // a context's size and share (magic-context's `mc: 9.8K (12%)`): its form changes with its value, so compared as one form
   [/\b\d+(\.\d+)?[KkMm]?\s?\(\d+%\)/g, (size) => size.replace(/\d/g, "0"), (size) => size.replace(/\d+(\.\d+)?/g, "00")],

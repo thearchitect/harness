@@ -2,7 +2,7 @@
  "aria": [
   "- button \"Sessions\"",
   "- text: what name from extension @cortexkit/pi-magic-context harness extension scenario-model.ts harness extension probe-extension.ts harness extension harness harness skill web-research harness skill testing harness skill system-config harness skill browser harness skill documents harness skill cage harness skill git-review harness mcp lightpanda harness mcp browser harness mcp playwright harness mcp chromium-devtools harness run a command and answer",
-  "- button \"bash printf 'line one\\\\nline two\\\\n'\": $ printf 'line one\\nline two\\n' (timeout 000s)",
+  "- button \"bash printf 'line one\\\\nline two\\\\n'\": $ printf 'line one\\nline two\\n' (timeout 0s)",
   "- text: line one line two Took 0.0s all done here planning finished scenario/scripted • off / 0.0s / $0.000 Model",
   "- tablist:",
   "  - text: \"Scope:\"",
@@ -308,7 +308,7 @@
   "harness │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "run a command and answer │ rgb(222, 224, 225) │ rgb(33, 59, 73) │ 400 │ normal │ none │ 1",
   "$ printf 'line one\\nline two\\n' │ rgb(222, 224, 225) │ rgb(37, 65, 49) │ 700 │ normal │ none │ 1",
-  "(timeout 000s) │ rgb(222, 224, 225) │ rgb(37, 65, 49) │ 400 │ normal │ none │ 1",
+  "(timeout 0s) │ rgb(222, 224, 225) │ rgb(37, 65, 49) │ 400 │ normal │ none │ 1",
   "line one line two │ rgb(157, 165, 169) │ rgb(37, 65, 49) │ 400 │ normal │ none │ 1",
   "Took 0.0s │ rgb(157, 165, 169) │ rgb(37, 65, 49) │ 400 │ normal │ none │ 1",
   "all done here │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
