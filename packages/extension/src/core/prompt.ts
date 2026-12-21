@@ -32,7 +32,7 @@ import { APP_ROOT, appPath } from "#protocol/app-root.ts";
 import YAML from "yaml";
 
 /** prompt.yaml `sections`, rendered as <name> blocks in this order after <tools> and <rules>. */
-const SECTION_NAMES = ["mode_policies", "engineering_principles", "code_exploration", "harness_docs"] as const;
+const SECTION_NAMES = ["ground_rules", "mode_policies", "engineering_principles", "code_exploration", "harness_docs"] as const;
 
 /** The sources' root: the checkout, or share/harness/src of the bundle. */
 export const HARNESS_SRC = APP_ROOT;

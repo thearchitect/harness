@@ -15,6 +15,7 @@ commands), harness's documents say what holds here.
 | Understand the parts, processes and boundaries | [architecture.md](architecture.md) |
 | Write a tool or an extension that works with every client | [extending/tools.md](extending/tools.md) |
 | Add a skill | [extending/skills.md](extending/skills.md) |
+| Write or change a text for the model: the system prompt, a tool's description or answer, a skill | [extending/prompt-style.md](extending/prompt-style.md) |
 | Tasks, events (an extension's too) and subagents; run one in the foreground | [extending/subagents.md](extending/subagents.md) |
 | Add or change a theme | [extending/themes.md](extending/themes.md) |
 | Name a model without its version | [extending/models.md](extending/models.md) |

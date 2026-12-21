@@ -26,8 +26,17 @@ export function registerAskSecret(pi: ExtensionAPI, interactions: Interactions):
       "The operator answers in one of three ways: saves the value (maybe with a comment), declines with a comment (go on with the work as the comment says), or stops the run.",
     ].join(" "),
     promptSnippet: "Get a secret from the operator into a bash environment variable without seeing it",
+    // one rule of the prompt: its points nested under its heading, as the prompt's own rules are
     promptGuidelines: [
-      "Secrets:\n- When you plan work that needs a secret only the operator has (a proxy's address with its token, a password, an API key), list it in the plan: its variable name, what it is, what it is for, where to get it, where it will be kept. The operator agrees to it with the plan.\n- When the work needs it, call ask_secret at once: the agreed plan is the operator's consent, and no second \"yes\" is needed.\n- If the work needs a secret the agreed plan did not list, first say in chat which secret and why, then call ask_secret.\n- Never ask for a secret for work the operator did not ask for. Never ask for a secret's value in chat.\n- Use a secret only as `$NAME` inside bash commands; never print it.\n- When it must outlive the session, store it without reading it: give it to the program that keeps it (`printf '%s' \"$NAME\" | harness hub proxy on --stdin`), or to cage (`printf '%s' \"$NAME\" | cage set -stdin <ref> NAME`, the cage skill).",
+      [
+        "Secrets:",
+        "When you plan work that needs a secret only the operator has (a proxy's address with its token, a password, an API key), list it in the plan: its variable name, what it is, what it is for, where to get it, where it will be kept. The operator agrees to it with the plan.",
+        'When the work needs it, call ask_secret at once: the agreed plan is the operator\'s consent, and no second "yes" is needed.',
+        "If the work needs a secret the agreed plan did not list, first say in chat which secret and why, then call ask_secret.",
+        "Never ask for a secret for work the operator did not ask for. Never ask for a secret's value in chat.",
+        "Use a secret only as `$NAME` inside bash commands; never print it.",
+        "When it must outlive the session, store it without reading it: give it to the program that keeps it (`printf '%s' \"$NAME\" | harness hub proxy on --stdin`), or to cage (`printf '%s' \"$NAME\" | cage set -stdin <ref> NAME`, the cage skill).",
+      ].join("\n  - "),
     ],
     parameters: Type.Object({
       name: Type.String({ description: "The environment variable for bash commands: A-Z, 0-9 and _, e.g. GITHUB_TOKEN" }),

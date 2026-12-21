@@ -54,5 +54,5 @@ function runOptions(overrides: Partial<NormalizedBuildSystemPromptOptions> = {})
 test("harness's sections come first, then other extensions' in the order they came", () => {
   const options = runOptions({ selectedTools: ["read"], sections: { magic_context: "m", mcp_servers: "s" } });
   assembleSystemPrompt(options, { activeTools: ["read"], workspaceRoot: "/w", skills: [] });
-  assert.deepEqual(Object.keys(options.sections), ["tools", "rules", "mode_policies", "engineering_principles", "code_exploration", "harness_docs", "magic_context", "mcp_servers"]);
+  assert.deepEqual(Object.keys(options.sections), ["tools", "rules", "ground_rules", "mode_policies", "engineering_principles", "code_exploration", "harness_docs", "magic_context", "mcp_servers"]);
 });

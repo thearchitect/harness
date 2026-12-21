@@ -98,7 +98,7 @@ describe("what the bundle sends to models", { skip }, () => {
 
     // the order of the sections: harness's, then the other extensions'
     const names = sectionNames(prompt);
-    assert.deepEqual(names.slice(names.indexOf("tools"), names.indexOf("tools") + 6), ["tools", "rules", "mode_policies", "engineering_principles", "code_exploration", "harness_docs"]);
+    assert.deepEqual(names.slice(names.indexOf("tools"), names.indexOf("tools") + 7), ["tools", "rules", "ground_rules", "mode_policies", "engineering_principles", "code_exploration", "harness_docs"]);
     for (const name of ["project_context", "skills", "cwd", "magic_context", "codemode"]) {
       assert.ok(names.includes(name), `<${name}> in ${names.join(", ")}`);
     }

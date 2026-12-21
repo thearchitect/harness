@@ -213,6 +213,8 @@ otherwise.
   concurrent writers merge by revision or lock — consistency is predictable.
 - Every user-facing behavior has a scenario on the built bundle; prompts and
   tools have golden files.
+- Every text for the model (the system prompt, a tool's description, answer
+  or refusal, a skill) follows `docs/extending/prompt-style.md`.
 
 ## Testing the product
 
