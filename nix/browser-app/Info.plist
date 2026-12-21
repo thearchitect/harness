@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleIdentifier</key>
-  <string>dev.harness.browser</string>
+  <string>io.github.thearchitect.harness.browser</string>
   <key>CFBundleName</key>
   <string>Harness Browser</string>
   <key>CFBundleDisplayName</key>

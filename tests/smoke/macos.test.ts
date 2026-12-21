@@ -36,7 +36,7 @@ describe(
       const info = plist(join(app, "Contents", "Info.plist"));
       assert.equal(info.CFBundleName, "Harness");
       assert.equal(info.CFBundleDisplayName, "Harness");
-      assert.equal(info.CFBundleIdentifier, "dev.harness.app");
+      assert.equal(info.CFBundleIdentifier, "io.github.thearchitect.harness.app");
       assert.equal(info.CFBundleIconFile, "Harness");
       assert.equal(info.CFBundleIconName, undefined, "kitty's own icon would win");
       assert.equal(info.CFBundleURLTypes, undefined);
@@ -89,7 +89,7 @@ describe(
       const manifest = JSON.parse(readFileSync(join(root, "share", "harness", "manifest.json"), "utf8")) as { bin: { browserApp?: string } };
       const browser = manifest.bin.browserApp ?? "";
       const info = plist(join(browser, "Contents", "Info.plist"));
-      assert.equal(info.CFBundleIdentifier, "dev.harness.browser");
+      assert.equal(info.CFBundleIdentifier, "io.github.thearchitect.harness.browser");
       assert.equal(info.CFBundleIconFile, "app", "the icon of the browser it opens");
       assert.ok(existsSync(join(browser, "Contents", "Resources", "app.icns")));
       assert.deepEqual(info.CFBundleURLTypes?.[0]?.CFBundleURLSchemes, ["http", "https"]);

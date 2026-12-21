@@ -14,7 +14,7 @@ with open(source, "rb") as file:
 
 info["CFBundleName"] = "Harness"
 info["CFBundleDisplayName"] = "Harness"
-info["CFBundleIdentifier"] = "dev.harness.app"
+info["CFBundleIdentifier"] = "io.github.thearchitect.harness.app"
 info["CFBundleIconFile"] = "Harness"
 info.pop("CFBundleIconName", None)  # kitty's icon in its Assets.car would win over Harness.icns
 for claim in ("CFBundleURLTypes", "CFBundleDocumentTypes", "UTExportedTypeDeclarations", "UTImportedTypeDeclarations", "NSServices"):

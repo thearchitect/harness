@@ -1,6 +1,6 @@
 # The app on a device: pairs with a hub by its address and a one-time code, starts a session on
 # the hub's node and sees the editor. HUB and CODE come from the run (native-android.yml).
-appId: dev.harness.app
+appId: io.github.thearchitect.harness.app
 ---
 - launchApp:
     clearState: true

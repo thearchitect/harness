@@ -9,8 +9,8 @@
     "backgroundColor": "#1e1e24",
     "icon": "./assets/icon.png",
     "platforms": ["ios", "android", "web"],
-    "ios": { "bundleIdentifier": "dev.harness.app", "supportsTablet": true },
-    "android": { "package": "dev.harness.app", "adaptiveIcon": { "foregroundImage": "./assets/adaptive-foreground.png", "backgroundColor": "#1e1e24" } },
+    "ios": { "bundleIdentifier": "io.github.thearchitect.harness.app", "supportsTablet": true },
+    "android": { "package": "io.github.thearchitect.harness.app", "adaptiveIcon": { "foregroundImage": "./assets/adaptive-foreground.png", "backgroundColor": "#1e1e24" } },
     "web": { "bundler": "metro", "output": "single", "name": "harness", "favicon": "./assets/favicon.png" },
     "plugins": [
       "./plugins/local-cleartext.js",
