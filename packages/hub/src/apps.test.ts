@@ -1,7 +1,9 @@
 /**
- * The system's browser of harness: placed by the hub's start (macOS: the bundle's app copied, naming
- * the harness it runs, registered; Linux: a desktop entry) and kept current, asked to be the default
- * only by its command — with the system's commands faked.
+ * harness among the system's apps, with the system's commands faked. The system's browser of
+ * harness: placed by the hub's start (macOS: the bundle's app copied, naming the harness it runs,
+ * registered; Linux: a desktop entry) and kept current, asked to be the default only by its
+ * command. The Harness app: the bundle's copied, links and all (macOS), or a desktop entry running
+ * the bundle's harness-open (Linux); none in a bundle without it.
  */
 
 import assert from "node:assert/strict";
@@ -9,7 +11,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { browserAppPath, browserIcon, desktopEntry, ensureBrowserApp, makeDefaultBrowser, type BrowserAppPlace } from "./browser-app.ts";
+import { browserAppPath, browserIcon, desktopEntry, ensureApps, ensureBrowserApp, harnessAppOf, harnessDesktopEntry, makeDefaultBrowser, type BrowserAppPlace } from "./apps.ts";
 
 /** A bundle's app as the store has it: its program, its plist, its icon in Resources; all read-only. */
 function storeApp(root: string, name: string): string {
@@ -171,4 +173,79 @@ test("Linux: a desktop entry running the harness, made the default by xdg-settin
   // another browser (an update: its store path): its icon
   assert.equal(await ensureBrowserApp({ ...place, executable: "/other/harness", icon: "/new/chromium.png" }), "refreshed");
   assert.match(readFileSync(path, "utf8"), /^Icon=\/new\/chromium\.png$/m);
+});
+
+/** A desktop bundle as the store has it: `bin/harness`, a Harness.app of links into kitty, the icon; a profile's link to its harness. */
+function desktopBundle(root: string, name: string): { executable: string; bundle: string } {
+  const bundle = join(root, "store", name);
+  const kitty = join(root, "store", "kitty", "kitty.app");
+  mkdirSync(join(kitty, "Contents", "MacOS"), { recursive: true });
+  writeFileSync(join(kitty, "Contents", "MacOS", "kitty"), "#!/bin/sh\n");
+  const app = join(bundle, "Applications", "Harness.app");
+  mkdirSync(join(app, "Contents", "MacOS"), { recursive: true });
+  mkdirSync(join(app, "Contents", "Resources"), { recursive: true });
+  writeFileSync(join(app, "Contents", "Info.plist"), "<plist/>");
+  symlinkSync(join(kitty, "Contents", "MacOS", "kitty"), join(app, "Contents", "MacOS", "kitty"));
+  writeFileSync(join(app, "Contents", "Resources", "Harness.icns"), "icns");
+  mkdirSync(join(bundle, "bin"), { recursive: true });
+  writeFileSync(join(bundle, "bin", "harness"), "#!/bin/sh\n");
+  writeFileSync(join(bundle, "bin", "harness-open"), "#!/bin/sh\n");
+  mkdirSync(join(bundle, "share", "icons", "hicolor", "256x256", "apps"), { recursive: true });
+  writeFileSync(join(bundle, "share", "icons", "hicolor", "256x256", "apps", "harness.png"), "png");
+  readOnly(bundle);
+  // the profile: links to the bundle's commands
+  const profile = join(root, "profile", "bin");
+  mkdirSync(profile, { recursive: true });
+  for (const command of ["harness", "harness-open"]) {
+    symlinkSync(join(bundle, "bin", command), join(profile, command));
+  }
+  return { executable: join(profile, "harness"), bundle };
+}
+
+test("macOS: the bundle's Harness.app copied to ~/Applications, its links to kitty kept, registered; kept current; none in a bundle without it", async () => {
+  const root = mkdtempSync(join(tmpdir(), "harness-app-"));
+  const { executable, bundle } = desktopBundle(root, "one");
+  const harness = harnessAppOf("darwin", executable);
+  assert.deepEqual(harness, { app: realpathSync(join(bundle, "Applications", "Harness.app")) });
+  const place = { ...macPlace(root, storeApp(root, "browser"), executable), ...(harness !== undefined ? { harness } : {}) };
+  const path = join(root, "home", "Applications", "Harness.app");
+  assert.deepEqual(await ensureApps(place), { harness: "placed", browser: "placed" });
+  assert.equal(readlinkSync(join(path, "Contents", "MacOS", "kitty")), join(root, "store", "kitty", "kitty.app", "Contents", "MacOS", "kitty"), "a link stays a link");
+  assert.equal(readFileSync(join(path, "Contents", "Resources", "Harness.icns"), "utf8"), "icns");
+  assert.equal(readFileSync(join(path, "Contents", "Resources", "source"), "utf8"), realpathSync(join(bundle, "Applications", "Harness.app")));
+  assert.ok(place.ran.some((run) => run[0] === "lsregister" && run[2] === path), "registered");
+  assert.ok(!existsSync(join(root, "home", "Applications", ".Harness.app.next")), "nothing left beside it");
+
+  assert.deepEqual(await ensureApps(place), { harness: "current", browser: "current" });
+  // an update: another bundle
+  const two = desktopBundle(join(root, "next"), "two");
+  const updated = harnessAppOf("darwin", two.executable);
+  assert.equal((await ensureApps({ ...place, ...(updated !== undefined ? { harness: updated } : {}) })).harness, "refreshed");
+  assert.equal(readFileSync(join(path, "Contents", "Resources", "source"), "utf8"), realpathSync(join(two.bundle, "Applications", "Harness.app")));
+
+  // a server's bundle, or a checkout: no Harness app of its own, what is placed stays
+  const bare = join(root, "bare");
+  mkdirSync(join(bare, "bin"), { recursive: true });
+  writeFileSync(join(bare, "bin", "harness"), "");
+  assert.equal(harnessAppOf("darwin", join(bare, "bin", "harness")), undefined);
+  assert.equal((await ensureApps({ ...place, harness: undefined })).harness, "none");
+  assert.ok(existsSync(path));
+});
+
+test("Linux: the Harness app is a desktop entry running the profile's harness-open with the bundle's icon; current, refreshed by an update", async () => {
+  const root = mkdtempSync(join(tmpdir(), "harness-app-"));
+  const { executable, bundle } = desktopBundle(root, "one");
+  const harness = harnessAppOf("linux", executable);
+  const icon = join(realpathSync(bundle), "share", "icons", "hicolor", "256x256", "apps", "harness.png");
+  assert.deepEqual(harness, { open: join(root, "profile", "bin", "harness-open"), icon });
+  const place: BrowserAppPlace = { platform: "linux", home: join(root, "home"), dataHome: join(root, "data"), executable, ...(harness !== undefined ? { harness } : {}), run: async () => ({ code: 0, stdout: "", stderr: "" }) };
+  assert.deepEqual(await ensureApps(place), { harness: "placed", browser: "placed" });
+  const entry = readFileSync(join(root, "data", "applications", "harness.desktop"), "utf8");
+  assert.equal(entry, harnessDesktopEntry(join(root, "profile", "bin", "harness-open"), icon));
+  assert.deepEqual(launched(entry, undefined), [join(root, "profile", "bin", "harness-open")]);
+  assert.match(entry, /^Name=Harness$/m);
+  assert.match(entry, /^StartupWMClass=Harness$/m, "its windows: kitty's class as harness-open gives it");
+  assert.doesNotMatch(entry, /NoDisplay/);
+  assert.equal((await ensureApps(place)).harness, "current");
+  assert.equal((await ensureApps({ ...place, harness: { open: join(root, "profile", "bin", "harness-open"), icon: "/new/harness.png" } })).harness, "refreshed");
 });

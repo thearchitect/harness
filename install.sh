@@ -79,12 +79,14 @@ fi
 PROFILE_HARNESS="$HOME/.nix-profile/bin/harness"
 [[ -x "$PROFILE_HARNESS" ]] || PROFILE_HARNESS="${XDG_STATE_HOME:-$HOME/.local/state}/nix/profile/bin/harness"
 
-# macOS: the Finder Quick Action "Harness" (macos/).
+# The Harness app among the system's apps at once (the hub keeps it current from then on); macOS
+# also the Finder Quick Action "Harness" (macos/)
 if [[ "$(uname -s)" == Darwin ]]; then
   "$(dirname "$PROFILE_HARNESS")/harness-setup" ||
-    warn "the macOS integration (Finder's Harness item) failed; rerun it: harness-setup"
+    warn "the macOS integration (the Harness app, Finder's Harness item) failed; rerun it: harness-setup"
 else
-  : # no host integration on Linux
+  "$PROFILE_HARNESS" __apps ||
+    warn "the Harness app's menu entry failed; rerun it: harness __apps"
 fi
 
 found_harness="$(command -v harness 2>/dev/null || true)"

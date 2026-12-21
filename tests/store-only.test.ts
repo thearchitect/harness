@@ -18,7 +18,7 @@ const ALLOWED: Record<string, string> = {
   "packages/hub/src/hub.ts": "the idle marker: an empty file whose presence is the signal",
   "packages/cli/src/keys.ts": "harness keys --out: the operator's report file",
   "packages/hub/src/browser-import.ts": "the system's browser's data, Chrome's own files: copied beside the profile, renamed into place whole",
-  "packages/hub/src/browser-app.ts": "the system's browser of harness: an app copied into ~/Applications (made beside it, swapped in), the operator's, not harness's data",
+  "packages/hub/src/apps.ts": "harness among the system's apps: apps copied into ~/Applications (made beside them, swapped in), the operator's, not harness's data",
 };
 
 function sources(dir: string): string[] {

@@ -21,8 +21,26 @@ Rules for every flake that installs harness:
     are on the PATH of harness (its hub, its agents, their commands and terminals), at its end, and
     never on yours; the agents are told which they are. `pkgs.libreoffice` makes the `documents`
     skill convert office documents as they look.
-- On macOS, `harness-setup` after each switch installs the Finder item (it opens kitty: the
-  user's own, else the bundled one).
+  - `desktop = false`: a server's bundle, without the Harness app (kitty, on Linux Mesa).
+- On macOS, `harness-setup` after each switch places the Harness app and installs the Finder item;
+  on Linux `harness __apps` places the app's menu entry. The hub does it at each start too.
+
+## The Harness app
+
+harness in the bundle's kitty with harness's own configuration (`nix/kitty/harness.conf`):
+Terminus, the Deep colors, the bell heard and seen; its first window and every new one
+(cmd+n, ctrl+shift+n) run harness through your login shell (its PATH, your projects'
+toolchains), its tabs and splits (ctrl+shift+t, o, e) your shell. It reads nothing of
+`~/.config/kitty`, and a kitty of your own stays as it is. Every key not listed there reaches
+harness.
+
+- macOS: `~/Applications/Harness.app` — a copy of the bundle's of a few kilobytes (links into its
+  kitty), so Spotlight and the Dock know it; the hub refreshes it after an update.
+- Linux: `~/.local/share/applications/harness.desktop` (Development, a launcher shows it), running
+  `harness-open`. OpenGL: on NixOS the host's drivers; elsewhere the bundle's Mesa — the GPU's
+  driver where Mesa has one (Intel, AMD, a VM's), software (llvmpipe) otherwise, NVIDIA's own
+  driver outside NixOS included.
+- From a terminal: `harness-open [DIR...]`, a window in each directory.
 
 ### Only Nix
 

@@ -13,8 +13,11 @@
 # the operator's own packages for harness: their bin/ on the PATH of harness
 # (its hub, agents, their commands and terminals) at its end, as the hidden
 # tools, never on the user's; the manifest and the agents' prompt name them.
-# On macOS the bundle also carries kitty and the Finder Quick Action
-# "Harness" (macos/): `harness-open`, installed by `harness-setup`.
+# A desktop bundle (`desktop`, the default) carries the Harness app: kitty with
+# harness's configuration (kitty/), on Linux with Mesa (harness-kitty.sh),
+# placed among the system's apps by `harness __apps` and the hub; `harness-open`
+# opens it. On macOS also the Finder Quick Action "Harness" (macos/),
+# installed by `harness-setup`. A server's bundle (the remote image) has none.
 {
   lib,
   callPackage,
@@ -37,6 +40,10 @@
   replaceVars,
   runtimeShell,
   kitty,
+  mesa,
+  libglvnd,
+  terminus_font_ttf,
+  util-linux,
   installShellFiles,
   gopls,
   rust-analyzer,
@@ -66,6 +73,8 @@
   bundled ? { },
   # The operator's packages for harness alone: on its PATH, not on the user's.
   agentPackages ? [ ],
+  # The Harness app (kitty, on Linux Mesa): a machine with a desktop; a server's bundle goes without.
+  desktop ? true,
 }:
 let
   system = stdenv.hostPlatform.system;
@@ -121,8 +130,11 @@ let
     '';
   };
 
+  # harness's icon in every format (icons.nix): the apps, the web, the desktop entry.
+  icons = callPackage ./icons.nix { };
+
   # The app (Expo + React Native): its web build is served by hubs and `harness app`.
-  appBuild = callPackage ./app.nix { inherit nodejs; };
+  appBuild = callPackage ./app.nix { inherit nodejs icons; };
 
   # pi, the bundled pi packages and the npm-distributed MCP servers, from one
   # generated lockfile (nix/npm). Install scripts are skipped: none of the
@@ -570,7 +582,7 @@ let
         cage = cage.version;
       }
       // lib.mapAttrs (_: tool: tool.version) installedTools
-      // lib.optionalAttrs stdenv.hostPlatform.isDarwin { kitty = kitty.version; }
+      // lib.optionalAttrs desktop { kitty = kitty.version; }
       // lib.genAttrs piPackages npmVersion;
       # The modes of the bundled tools, the executables "path" links and the
       # agent's PATH entries of the installed ones (nix/smoke.sh checks them).
@@ -719,19 +731,112 @@ let
     exec ${lib.getExe nodejs} "$HARNESS_DEV_DIR/packages/testkit/src/control/cli.ts" "$@"
   '';
 
-  # macOS: kitty and the Finder Quick Action "Harness" (macos/). The
-  # workflow is static and finds harness-open in the Nix profiles, so a
-  # profile upgrade updates the behavior without reinstalling it.
+  # The Harness app (a desktop bundle): the bundle's kitty with harness's configuration
+  # (kitty/harness.conf: its first and new windows run harness through the user's login shell,
+  # tabs and splits the user's shell), whatever kitty of their own the user has. Placed among the
+  # system's apps by packages/hub/src/apps.ts, which finds it in this bundle.
+  executable =
+    name: file:
+    runCommand name { } ''
+      install -Dm755 ${file} $out/bin/${name}
+    '';
+  harnessShell = "${
+    executable "harness-shell" (
+      replaceVars ./harness-shell.sh {
+        inherit runtimeShell;
+        harness = "${harness}/bin/harness";
+      }
+    )
+  }/bin/harness-shell";
+  # Linux: the variables harness-kitty sets for kitty alone, its windows' programs without them
+  kittyEnv = lib.optionalString stdenv.hostPlatform.isLinux ''
+    env __EGL_VENDOR_LIBRARY_FILENAMES
+    env __GLX_VENDOR_LIBRARY_NAME
+    env LIBGL_DRIVERS_PATH
+    env GBM_BACKENDS_PATH
+    env LD_LIBRARY_PATH=''${HARNESS_HOST_LD_LIBRARY_PATH}
+    env HARNESS_HOST_LD_LIBRARY_PATH
+    env FONTCONFIG_FILE
+  '';
+  kittyConfig = runCommand "harness-kitty-config" { } ''
+    mkdir -p $out
+    substitute ${./kitty/harness.conf} $out/kitty.conf \
+      --replace-fail @harnessShell@ ${harnessShell} \
+      --replace-fail @linuxEnv@ ${lib.escapeShellArg (kittyEnv + "env KITTY_CONFIG_DIRECTORY\n")}
+    # the first window when it is started with no command (the Dock, Spotlight, a launcher): harness
+    echo "launch ${harnessShell}" > $out/session.conf
+  '';
   kittyApp = "${kitty}/Applications/kitty.app";
-  macosLib = ../macos/lib.sh;
+  # macOS: an app of its own around the bundle's kitty — its name, identifier and icon
+  # (harness-app.py), kitty's executable and resources by links (kitty finds them through its
+  # real path), Terminus in its own fonts
+  harnessApp = runCommand "harness-app-macos" { nativeBuildInputs = [ python3 ]; } ''
+    app=$out/Applications/Harness.app
+    mkdir -p $app/Contents/MacOS $app/Contents/Resources/fonts
+    ln -s ${kittyApp}/Contents/MacOS/kitty $app/Contents/MacOS/kitty
+    ln -s ${kittyApp}/Contents/MacOS/kitten $app/Contents/MacOS/kitten
+    ln -s ${kittyApp}/Contents/Frameworks $app/Contents/Frameworks
+    for resource in ${kittyApp}/Contents/Resources/*; do
+      case "$(basename "$resource")" in
+        kitty.icns | Assets.car) ;; # kitty's icons: the app has its own
+        *) ln -s "$resource" $app/Contents/Resources/ ;;
+      esac
+    done
+    cp ${icons}/Harness.icns $app/Contents/Resources/Harness.icns
+    ln -s ${terminus_font_ttf}/share/fonts/truetype/TerminusTTF-Bold.ttf $app/Contents/Resources/fonts/
+    ln -s ${terminus_font_ttf}/share/fonts/truetype/TerminusTTF.ttf $app/Contents/Resources/fonts/
+    python3 ${./harness-app.py} ${kittyApp}/Contents/Info.plist $app/Contents/Info.plist ${kittyConfig}
+  '';
+  # Linux: kitty with Mesa where the host has no drivers of its own, its fonts and configuration
+  kittyFonts = writeText "harness-kitty-fonts.conf" ''
+    <?xml version="1.0"?>
+    <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+    <fontconfig>
+      <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+      <dir>${terminus_font_ttf}/share/fonts</dir>
+      <cachedir prefix="xdg">fontconfig</cachedir>
+    </fontconfig>
+  '';
+  harnessKitty = "${
+    executable "harness-kitty" (
+      replaceVars ./harness-kitty.sh {
+        inherit
+          runtimeShell
+          mesa
+          libglvnd
+          kitty
+          ;
+        fontsConf = kittyFonts;
+        config = kittyConfig;
+      }
+    )
+  }/bin/harness-kitty";
+  # each platform's part alone (the other's names nothing that builds there)
+  harnessOpen = replaceVars ./harness-open.sh (
+    {
+      inherit runtimeShell harnessShell;
+    }
+    // (
+      if stdenv.hostPlatform.isDarwin then
+        {
+          harnessApp = "${harnessApp}/Applications/Harness.app";
+          harnessKitty = "/no-kitty-wrapper-on-macos";
+          setsid = "/no-setsid-on-macos";
+        }
+      else
+        {
+          harnessApp = "/no-harness-app-on-linux";
+          inherit harnessKitty;
+          setsid = "${util-linux}/bin/setsid";
+        }
+    )
+  );
+  # macOS: the Finder Quick Action "Harness" (macos/); static, it finds harness-open in the Nix
+  # profiles, so a profile upgrade updates the behavior without reinstalling it
   workflow = ../macos/Harness.workflow;
-  harnessOpen = replaceVars ../macos/harness-open.sh {
-    inherit runtimeShell macosLib;
-    kitty = kittyApp;
-    harness = "${harness}/bin/harness";
-  };
   harnessSetup = replaceVars ../macos/harness-setup.sh {
-    inherit runtimeShell macosLib workflow;
+    inherit runtimeShell workflow;
+    harness = "${harness}/bin/harness";
   };
 in
 assert lib.assertMsg (unknownBundled == [ ])
@@ -785,12 +890,16 @@ stdenvNoCC.mkDerivation {
       '') content.bins
     ) tool.contents
   ) (lib.attrValues toolsOnPath)
-  + lib.optionalString stdenv.hostPlatform.isDarwin ''
+  # the Harness app: found here by packages/hub/src/apps.ts (Applications/Harness.app, the icon)
+  + lib.optionalString desktop ''
+    install -Dm755 ${harnessOpen} $out/bin/harness-open
+    install -Dm644 ${icons}/share/icons/hicolor/256x256/apps/harness.png $out/share/icons/hicolor/256x256/apps/harness.png
+  ''
+  + lib.optionalString (desktop && stdenv.hostPlatform.isDarwin) ''
     mkdir -p $out/Applications $out/share/harness/macos
-    ln -s ${kittyApp} $out/Applications/kitty.app
+    ln -s ${harnessApp}/Applications/Harness.app $out/Applications/Harness.app
     ln -s ${kitty}/bin/kitty $out/bin/kitty
     ln -s ${kitty}/bin/kitten $out/bin/kitten
-    install -Dm755 ${harnessOpen} $out/bin/harness-open
     install -Dm755 ${harnessSetup} $out/bin/harness-setup
     ln -s ${workflow} $out/share/harness/macos/Harness.workflow
   ''
@@ -805,6 +914,7 @@ stdenvNoCC.mkDerivation {
     appWeb = appBuild.web;
     appFonts = appBuild.fonts;
     appModules = appBuild.appModules;
+    inherit icons;
     inherit
       app
       npmTools

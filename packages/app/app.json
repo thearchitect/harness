@@ -7,10 +7,11 @@
     "orientation": "default",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#1e1e24",
+    "icon": "./assets/icon.png",
     "platforms": ["ios", "android", "web"],
     "ios": { "bundleIdentifier": "dev.harness.app", "supportsTablet": true },
-    "android": { "package": "dev.harness.app" },
-    "web": { "bundler": "metro", "output": "single", "name": "harness" },
+    "android": { "package": "dev.harness.app", "adaptiveIcon": { "foregroundImage": "./assets/adaptive-foreground.png", "backgroundColor": "#1e1e24" } },
+    "web": { "bundler": "metro", "output": "single", "name": "harness", "favicon": "./assets/favicon.png" },
     "plugins": [
       "./plugins/local-cleartext.js",
       ["expo-audio", { "microphonePermission": "Voice messages to your sessions: harness records what you say and your hub turns it into text." }],

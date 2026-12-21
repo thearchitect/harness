@@ -118,7 +118,9 @@ Lists in the field's place: models, sessions, the tree, settings, logins, the he
 
 Without home, end, pgup and pgdn keys: Fn with the arrows. ⌘↑ and ⌘↓ go to the transcript's
 beginning and end (in a browser always; in a terminal when it sends them as ctrl+home/end). A
-terminal's ⌘V pastes text only; a picture from the clipboard is ctrl+v.
+terminal's ⌘V pastes text only; a picture from the clipboard is ctrl+v. The Harness app's own
+keys (its windows, the shell's tabs and splits) take ctrl+shift+t, w, o, e, ← and → from harness:
+[environment.md](environment.md#the-harness-app).
 
 ## Your own keys: /cfg:keys
 

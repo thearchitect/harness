@@ -99,6 +99,7 @@ export const COMMANDS: readonly Command[] = [
   { path: ["claude-bridge"], usage: "mcp", help: "run by Claude Code for harness (claude-code models)", hidden: true },
   { path: ["mcp", "bridge"], usage: "<machine> <server>", help: "an MCP server another machine lends, over stdio (run by a session)", hidden: true },
   { path: ["__complete"], usage: "<shell> <word> <words…>", help: "the completions of a command line (run by the shell's script)", hidden: true },
+  { path: ["__apps"], usage: "", help: "the Harness app and Harness Browser among the system's apps (run by an install)", hidden: true },
 ];
 
 /** `harness --help`: every command but the hidden ones, aligned. */

@@ -1,12 +1,13 @@
 #!@runtimeShell@
-# harness-setup: the bundle's macOS integration. Run by install.sh, after an
-# update from the panel and by a home-manager activation; idempotent.
-#   - the Finder Quick Action "Harness" (~/Library/Services/Harness.workflow):
-#     a copy, macOS does not reliably pick up symlinked services;
-#   - which kitty the Quick Action opens: the user's own, else the bundled one
-#     (its update check off on each start: Nix updates it).
+# harness-setup: the bundle's macOS integration. Run by install.sh, after an update from the panel
+# and by a home-manager activation; idempotent.
+#   - the Harness app and Harness Browser in ~/Applications (harness __apps: the hub at its start
+#     keeps them current too);
+#   - the Finder Quick Action "Harness" (~/Library/Services/Harness.workflow): a copy, macOS does
+#     not reliably pick up symlinked services.
 set -euo pipefail
-source @macosLib@
+
+@harness@ __apps
 
 workflow=@workflow@
 installed="$HOME/Library/Services/Harness.workflow"
@@ -19,11 +20,4 @@ else
   chmod -R u+w "$installed"
   /System/Library/CoreServices/pbs -flush
   echo "Finder: the Harness Quick Action is installed (right-click a folder → Harness)"
-fi
-
-own="$(own_kitty)"
-if [[ -z "$own" ]]; then
-  echo "kitty: the bundled one (Nix updates it)"
-else
-  echo "kitty: your own, $own"
 fi

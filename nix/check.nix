@@ -14,6 +14,9 @@
   zsh,
   fish,
   mandoc,
+  mesa-demos,
+  desktop-file-utils,
+  stdenv,
   bundle,
   claudeCode,
 }:
@@ -45,6 +48,11 @@ stdenvNoCC.mkDerivation {
     fish
     # man: git review --help opens the bundle's manual page
     mandoc
+  ]
+  # Linux: the Harness app's OpenGL (eglinfo) and its desktop entry (tests/smoke/linux.test.ts)
+  ++ lib.optionals stdenv.hostPlatform.isLinux [
+    mesa-demos
+    desktop-file-utils
   ]
   ++ bundle.passthru.toolchain;
   dontConfigure = true;

@@ -1,5 +1,7 @@
 # harness
 
+<img src="nix/icon/harness.svg" alt="" width="96" align="right">
+
 A multi-session coding agent platform on [pi](https://github.com/earendil-works/pi), distributed as
 a Nix bundle. A user's hub runs their agents — pi sessions with the harness extension — on its
 machine and serves the user's devices; the full-screen TUI (`harness`) works with sessions on
@@ -20,12 +22,14 @@ without leaving the review: [docs/operations/git-review.md](docs/operations/git-
 The shells' completions of `harness` (bash, zsh, fish) come with the package
 (`harness completions <shell>` prints one to install by hand).
 
-On macOS the bundle also brings kitty and a Finder item: right-click a folder → **Harness**
-opens a kitty window running `harness` in that folder. On PATH: `kitty`, `kitten`, `harness-open
-[DIR...]` (the same from a terminal) and `harness-setup`, which installs the item
-(`~/Library/Services/Harness.workflow`). A kitty of your own (`/Applications` or
-`~/Applications`) wins over the bundled one; the bundled one is started with its update check off
-(Nix updates it).
+The **Harness** app comes with it, among your apps (`~/Applications/Harness.app` on macOS, a menu
+entry `harness.desktop` on Linux, placed at the install and kept current by the hub): `harness` in
+the bundle's kitty with harness's own configuration — Terminus, the Deep colors, its new windows
+running harness, its tabs and splits your own shell; your own kitty and its configuration are
+not touched. On Linux it brings Mesa: the host's drivers on NixOS, else Mesa's own (software
+where it has no driver for the GPU). `harness-open [DIR...]` opens it from a terminal; on macOS
+right-click a folder → **Harness** does the same (`harness-setup` installs the Finder item,
+`~/Library/Services/Harness.workflow`), and `kitty`, `kitten` are on PATH.
 
 ## Install
 

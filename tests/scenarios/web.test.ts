@@ -40,6 +40,19 @@ export const scenario = defineScenario({
       },
     },
     {
+      name: "the page names harness's icons, and the hub serves them",
+      async run({ clients: { web } }) {
+        // the home screen's icon as the page names it; the favicon is the build's (the page draws its own over it while sessions wait)
+        const touch = await watched(web.page.locator('link[rel="apple-touch-icon"]').getAttribute("href"), "the page's apple-touch-icon link");
+        assert.equal(touch, "/apple-touch-icon.png");
+        for (const href of [touch, "/favicon.ico"]) {
+          const served = await watched(web.page.request.get(new URL(href, web.page.url()).toString()), `the hub serving ${href}`);
+          assert.equal(served.status(), 200, href);
+          assert.match(served.headers()["content-type"] ?? "", /^image\//, href);
+        }
+      },
+    },
+    {
       name: "a message from the field gets its answer",
       async run({ stand, clients: { web } }) {
         stand.script([{ text: "the web answer is seven" }]);

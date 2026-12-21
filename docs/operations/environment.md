@@ -53,6 +53,16 @@ another layout's character is not lost: harness reads it by its place, told or g
 
 ## Setting each part up
 
+### The Harness app
+
+The bundle's kitty with harness's configuration ([install.md](install.md#the-harness-app)): set
+up for harness already, nothing to do. Its own keys are cmd+c/v and ctrl+shift+c/v (copy, paste),
+⌘↑/⌘↓ (the transcript's beginning and end), cmd+n and ctrl+shift+n (a new window: harness),
+cmd+w and ctrl+shift+q (close the window), and for the shell's tabs and splits ctrl+shift+t, w,
+←/→, o, e; every other key reaches harness. On Linux it draws with the host's OpenGL on NixOS and
+the bundle's Mesa elsewhere: software (llvmpipe) where Mesa has no driver for the GPU — NVIDIA's
+own driver outside NixOS — which is slower to draw but works the same.
+
 ### Ghostty
 
 ```

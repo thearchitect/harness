@@ -40,7 +40,7 @@ import { networkOf } from "#hub/network.ts";
 import { readRouterConfig, startRouter } from "#hub/router.ts";
 import { listenUnix, socketAlive, socketPath } from "#hub/endpoints/unix.ts";
 import { sshTransport } from "#hub/endpoints/transports.ts";
-import { browserAdmin, connect, hubAdmin, remoteAdmin, toldOnStderr } from "./admin.ts";
+import { appsCommand, browserAdmin, connect, hubAdmin, remoteAdmin, toldOnStderr } from "./admin.ts";
 import { helpText } from "./commands.ts";
 import { completeCommand, completionScript } from "./complete.ts";
 import { mcpBridge } from "./mcp-bridge.ts";
@@ -471,6 +471,9 @@ async function main(): Promise<void> {
       break;
     case "__complete":
       await completeCommand(rest);
+      break;
+    case "__apps":
+      await appsCommand();
       break;
     case "doctor":
       doctorCommand(harnessHome(), rest);

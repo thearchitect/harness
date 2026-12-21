@@ -1,5 +1,5 @@
-# the fonts the native builds carry come from the Nix build (nix/app-native.sh copies them)
-/assets/fonts/
+# the fonts and icons the builds carry come from the Nix build (nix/app.nix, nix/app-native.sh copy them)
+/assets/
 # expo prebuild's native projects are generated, never edited
 /android/
 /ios/

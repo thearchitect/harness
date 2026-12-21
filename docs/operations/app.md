@@ -6,7 +6,9 @@ same glyphs, the same zones, interactions in the editor's place, the same `/comm
 What differs is how a platform does things (pointer, touch, a browser's title and address).
 
 Its web build ships in the bundle (`share/harness/app-web`, `HARNESS_APP_WEB`). iOS and Android
-builds are not published yet.
+builds are not published yet. Its icon is harness's everywhere (the web's favicon and home-screen
+icon, iOS, Android, the Harness app): one source, `nix/icon/harness.svg`, every format made from
+it by `nix/icons.nix` (`nix build .#icons`).
 
 ## Opening it
 

@@ -18,7 +18,7 @@ import { socketAlive, socketPath } from "#hub/endpoints/unix.ts";
 import { sshTransport, unixTransport } from "#hub/endpoints/transports.ts";
 import type { AgentInfo, HubStatus } from "#protocol/hub.ts";
 import { problemText, type DocumentProblem } from "#protocol/documents/document.ts";
-import { browserAppPlace, makeDefaultBrowser } from "#hub/browser-app.ts";
+import { browserAppPlace, ensureApps, makeDefaultBrowser } from "#hub/apps.ts";
 import { importBrowser, importPlace } from "#hub/browser-import.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { existsSync } from "node:fs";
@@ -87,7 +87,7 @@ async function localHub(home: string): Promise<HubConnection> {
 /**
  * `harness browser run [URL]`: this machine's browser opened, or brought to the front; a link opened
  * in it in front. Through its running hub (never started here).
- * `harness browser default`: it as the system's web browser (hub/browser-app.ts); the system's
+ * `harness browser default`: it as the system's web browser (hub/apps.ts); the system's
  * browser's data carried into it first, while it has none.
  * `harness browser import [--from DIR]`: that carrying alone (hub/browser-import.ts).
  */
@@ -130,6 +130,33 @@ export async function browserAdmin(home: string, args: string[]): Promise<void> 
     }
   } else {
     usage("harness browser run [URL] | harness browser default | harness browser import [--from DIR]");
+  }
+}
+
+/**
+ * `harness __apps` (an install, harness-setup): the Harness app and the system's browser of harness
+ * placed among the system's apps and current (hub/apps.ts), as the hub does at its start; a line
+ * each, a failure the command's.
+ */
+export async function appsCommand(): Promise<void> {
+  const outcomes = await ensureApps(browserAppPlace());
+  const failed: string[] = [];
+  for (const [app, outcome] of [
+    ["Harness", outcomes.harness],
+    ["Harness Browser", outcomes.browser],
+  ] as const) {
+    if (typeof outcome === "object") {
+      failed.push(`${app}: ${outcome.failed}`);
+    } else if (outcome === "none") {
+      // not on this platform, or not of this bundle
+    } else {
+      print(`${app}: ${outcome}`);
+    }
+  }
+  if (failed.length > 0) {
+    throw new Error(failed.join("\n"));
+  } else {
+    // every app placed and current
   }
 }
 

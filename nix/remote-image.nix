@@ -35,7 +35,8 @@
 }:
 let
   system = pkgs.stdenv.hostPlatform.system;
-  bundle = self.packages.${system}.default;
+  # a server's bundle: no Harness app (kitty, Mesa) — nobody sits at it
+  bundle = self.packages.${system}.default.override { desktop = false; };
   inherit (bundle.passthru) cage;
   harness = "${bundle}/bin/harness";
 

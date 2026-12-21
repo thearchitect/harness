@@ -64,7 +64,7 @@
         {
           default = bundle;
           harness = bundle;
-          inherit (bundle.passthru) npmTools lightpanda appWeb appModules appFonts;
+          inherit (bundle.passthru) npmTools lightpanda appWeb appModules appFonts icons;
         }
       );
 
@@ -108,6 +108,11 @@
               pkgs.fish
               # man: git review --help opens the bundle's manual page
               pkgs.mandoc
+            ]
+            # Linux: the Harness app's OpenGL (eglinfo) and its desktop entry (tests/smoke/linux.test.ts)
+            ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+              pkgs.mesa-demos
+              pkgs.desktop-file-utils
             ];
           };
         }

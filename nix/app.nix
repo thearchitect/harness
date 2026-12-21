@@ -12,6 +12,8 @@
   terminus_font_ttf,
   runCommand,
   fetchurl,
+  # harness's icon in every format (icons.nix)
+  icons,
 }:
 let
   # The fonts of the two zones (plan 10.3): subset, woff2 for web and ttf for native, with licenses.
@@ -95,7 +97,13 @@ let
       mkdir -p public/fonts
       cp ${fonts}/*.woff2 public/fonts/
       cp -r ${fonts}/licenses public/fonts/
+      # the icons app.json names (assets/ is the build's, never in git)
+      mkdir -p assets
+      cp ${icons}/icon.png ${icons}/adaptive-foreground.png ${icons}/favicon.png assets/
+      cp ${icons}/apple-touch-icon.png public/
       node node_modules/expo/bin/cli export --platform web --output-dir $out
+      # the favicon comes linked from app.json; the home screen's icon (iOS, Android's browsers) not
+      substituteInPlace $out/index.html --replace-fail '<link rel="icon"' '<link rel="apple-touch-icon" href="/apple-touch-icon.png"/><link rel="icon"'
       runHook postBuild
     '';
     dontInstall = true;
@@ -103,5 +111,5 @@ let
   };
 in
 {
-  inherit appModules web fonts;
+  inherit appModules web fonts icons;
 }
