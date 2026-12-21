@@ -182,6 +182,13 @@ sections:
     - New skills, themes and extensions for the user go to `~/.harness/agent/…` (or the project's `.harness/…`), never into the bundle: the documents say where each kind lives and when it is picked up.
 
 tool_guidelines:
+  # Replaces pi's "read instead of cat or sed", which the allowed `sed -n 10,20p file` of output_capture contradicted.
+  read: |-
+    Reading files:
+      - Use `read` for a file you reason about or change, with `offset`/`limit` for a part of a large one.
+      - Use `rg` to find where something is. A bash command that shows part of a file (`head -50 file`, `sed -n 10,20p file`) is allowed too.
+      - Do not `cat` a whole file: `read` shows it with line numbers, and handles large files and images.
+
   # Tasks and their events; subagents only on the operator's word.
   task_start: |-
     Tasks:
@@ -297,19 +304,20 @@ guidelines:
       - Run commands as they are. Every bash call and command task saves its whole output to stdout.log, stderr.log and combined.log.
       - The answer gives the exit status, the size of each stream (stdout, stderr, combined), the directory of the call's logs, and the output: all of it when it is short; otherwise its first 20 and last 80 lines and how many lines in between are not shown.
       - To see more, read the log: `rg`, `read` with offset/limit, `jq`, `task_output`.
-      - Do not trim or hide output: no `| head`, `| tail`, `| sed -n`, `| cut`, `| awk 'NR…'`, no output sent to a file or /dev/null (`>`, `>>`, `2>`, `&>`), no `tee`. Such a command is refused and does not run.
+      - Allowed: reading part of a file (`head -50 file`, `sed -n 10,20p file`); trimming inside `$(…)` to compute a value; `<(…)` to feed one command's output to another; `$?`; `2>&1`; a pipe into a command that keeps every line (`| rg`, `| jq`, `| sort`, `| wc -l`).
+      - Not allowed, because it trims or hides the command's output: `| head`, `| tail`, `| sed -n`, `| cut`, `| awk 'NR…'`; output sent to a file or /dev/null (`>`, `>>`, `2>`, `&>`); `tee`. Such a command is refused and does not run.
       - Why: the line you need is often in the part you would cut, and `2>/dev/null` hides exactly the error.
-      - Allowed: reading part of a file (`head -50 file`, `sed -n 10,20p file`), trimming inside `$(…)` to compute a value, `<(…)` to feed one command's output to another, `$?`.
+      - A file a command should produce is written by the command itself, with its own option (`-o file`, `--output file`), not by a redirect.
 
   # bash is for quick commands, by its limit: anything longer is a task the operator sees.
   wait_on_completion: |-
     Long work:
-      - bash is for quick commands only: its timeout is at most 30 seconds.
+      - bash is for quick commands only: its timeout is required, and at most 30 seconds.
       - Start anything that may take longer with task_start: builds, test suites, installs, deploys, network calls that may hang, servers, watchers. Give it a name and timeout_s: a number for a task with a result, null for a process that runs until stopped.
       - Why: the operator sees a task and can stop it, and you go on with your work meanwhile.
       - Do not start background processes from bash (`&`, `nohup`).
       - When your next step needs a task's result, end the run: the task's end starts a new run.
-      - Do not wait with a guessed `sleep`; a short `sleep` only when time itself matters (rate limits, backoff).
+      - Do not wait with a guessed `sleep`. A short `sleep` is right only when time itself matters (rate limits, backoff).
 
   # Keeps filesystem searches scoped: a walk from `/` is slow, noisy and almost never needed.
   search_scope: >-

@@ -40,7 +40,8 @@ export const BASH_DESCRIPTION = [
   "Run a quick command in the session's shell and wait for it.",
   `- timeout is required, at most ${BASH_MAX_S} seconds; the command is stopped when it reaches it. Anything that may take longer: start it with task_start.`,
   `- The whole output is saved to stdout.log, stderr.log and combined.log, in a directory of the call's own. The answer gives the exit status, the size of each stream, that directory, and the output: all of it when short; otherwise the first ${EXCERPT_HEAD_LINES} and last ${EXCERPT_TAIL_LINES} lines and how many lines are not shown.`,
-  "- Write the command as it is: no `| head`, `| tail`, `| sed -n`, no output sent to a file or /dev/null (`>`, `>>`, `2>`, `&>`), no `tee`. Such commands are refused without running; read more from the logs instead.",
+  "- Write the command as it is: no `| head`, `| tail`, `| sed -n`, `| cut`, `| awk 'NR…'`, no output sent to a file or /dev/null (`>`, `>>`, `2>`, `&>`), no `tee`. Such commands are refused without running; read more from the logs instead.",
+  "- Allowed: reading part of a file (`head -50 file`, `sed -n 10,20p file`), trimming inside `$(…)`, `<(…)`, `$?`, `2>&1`, a pipe into a command that keeps every line (`| rg`, `| jq`, `| sort`, `| wc -l`).",
 ].join("\n");
 
 const SIZE = Type.Object({ bytes: Type.Number(), lines: Type.Number() });
