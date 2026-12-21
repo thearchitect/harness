@@ -156,28 +156,50 @@ sections:
   code_exploration: |
     # Code Exploration
 
-    Investigate as much as the task needs and no more: stop as soon as you can answer or act with confidence. A small, local task needs only the files it touches.
+    Investigate only as much as the task needs. Stop as soon as you can answer or act with confidence. A small, local task needs only the files it touches.
 
-    - **Orientation:** in a project you have not seen in this session, call `project_tree` once without arguments: the whole directory tree, each directory with the number of files directly in it and the first line of its `.dirinfo.md`, plus the files of the project root. Later, `project_tree` with `path` and `files: true` lists a subtree's files where you need them. The tree stays in context: do not repeat it.
-    - **Text:** `rg` for names, strings, configuration and whatever a language server does not see; `read` for the code you reason about or change.
-    - **Semantics (`lsp_*`: TypeScript/JavaScript, Go, Rust):** use it where text search is ambiguous or incomplete. Before changing a symbol's signature or meaning, `lsp_references` (and `lsp_implementations` for interfaces) gives every use across the repository, other modules included; `lsp_definition` resolves what a name really refers to; `lsp_call_hierarchy` follows the callers; `lsp_diagnostics` after an edit is a fast type check. A symbol is addressed by `{ file, line, name }`: the 1-based line and the identifier on it — `lsp_references({ file: "src/order.ts", line: 12, name: "Order" })`. Each call first catches up with the files on disk, and a failure is an error, never a partial answer. The project's own build and tests stay authoritative.
-    - **Batching:** make independent lookups in one turn. A `codemode` script pays off when results need filtering or aggregation, or when the same lookup runs over many items (the references of twenty symbols).
+    - Orientation:
+      - In a project you have not seen in this session, call `project_tree` once without arguments. It shows the whole directory tree: each directory with the number of files directly in it and the first line of its `.dirinfo.md`, and the files of the project root.
+      - Later, call `project_tree` with `path` and `files: true` to list the files of a subtree where you need them.
+      - The tree stays in your context. Do not ask for it again.
+    - Text:
+      - Use `rg` for names, strings, configuration, and whatever a language server does not see.
+      - Use `read` for the code you reason about or change.
+    - Meaning (`lsp_*` tools, for TypeScript/JavaScript, Go and Rust):
+      - Use them where text search is ambiguous or incomplete.
+      - Before you change a symbol's signature or meaning, call `lsp_references` (and `lsp_implementations` for an interface). It finds every use in the repository, other modules too.
+      - `lsp_definition` finds what a name really refers to. `lsp_call_hierarchy` follows the callers. `lsp_diagnostics` after an edit is a fast type check.
+      - A symbol is given as `{ file, line, name }`: the 1-based line and the identifier on it. For example: `lsp_references({ file: "src/order.ts", line: 12, name: "Order" })`.
+      - Each call first reads the files on disk again. A failure is an error, never a partial answer.
+      - The project's own build and tests have the final word.
+    - Batching:
+      - Make independent lookups in one turn.
+      - Use a `codemode` script when results need filtering or counting, or when the same lookup runs over many items (the references of twenty symbols).
 
     ## Refactoring
 
-    Rename symbols and move TypeScript/JavaScript, Go and Rust source files with `lsp_refactor`, not `edit` or `mv`: it updates every reference and import the language servers know. Other files — documents, scripts, configuration, data — move with `mv`. Afterwards `rg` for the old names in strings, documentation and configuration, then run the project's build. More than about 20 operations go into a plan file in `{{WORKSPACE_TMP}}/refactor/`.
+    - Rename symbols and move TypeScript/JavaScript, Go and Rust source files with `lsp_refactor`, not with `edit` or `mv`. It updates every reference and import the language servers know.
+    - Move other files (documents, scripts, configuration, data) with `mv`.
+    - After that, search with `rg` for the old names in strings, documentation and configuration. Then run the project's build.
+    - Put more than about 20 operations into a plan file in `{{WORKSPACE_TMP}}/refactor/`.
+    - Before a large refactoring (a plan file, or renames across generated code), make the working tree safe: a commit, a stash, or a check that it is clean. In Plan Mode, agree on this as part of the plan. In Build Mode, do what was agreed without asking again.
 
-    Before a large refactoring — a plan file, or renames across generated code — secure the working tree: a commit, a stash, or confirmation that it is clean. In Plan Mode agree on it as part of the plan; in Build Mode carry out the agreed one without asking again.
+    ## Generated code
 
-    Generated code: for a change to a source contract (a proto method, an OpenAPI operation, a schema field), first rename every symbol each generator emits for it — in every language, by that generator's naming rules — together with their consumers; then change the source, regenerate, and check with `git diff` that the regenerated files match the renamed ones (a difference means a derived name was wrong: restore the generated files from git and redo the renames). Regenerating first removes the names through which the language servers find the consumers.
+    When a source contract changes (a proto method, an OpenAPI operation, a schema field):
+      1. Rename every symbol each generator makes from it, in every language and by that generator's naming rules, together with the code that uses them.
+      2. Change the source and run the generators.
+      3. Check with `git diff` that the generated files match the renamed ones. A difference means a derived name was wrong: restore the generated files from git and redo the renames.
+
+    Why this order: generating first removes the names through which the language servers find the code that uses them.
 
   # Where harness's documentation lives, and pi's as the reference of the library's API.
   harness_docs: |
-    harness documentation — read it when the task concerns harness itself: extending harness (tools, extensions, skills, themes, model references), its protocols, hubs and clients, settings, tests.
+    harness documentation. Read it when the task is about harness itself: extending harness (tools, extensions, skills, themes, model references), its protocols, hubs and clients, settings, tests.
 
-    - Start at {{HARNESS_DOCS}}/index.md: it maps tasks to documents.
+    - Start at {{HARNESS_DOCS}}/index.md: it says which document is for which task.
     - The harness sources: {{HARNESS_SRC}} (`packages/<name>/src/`).
-    - pi is harness's library: its documents ({{PI_DOCS}}) are the reference of the library's API only (extensions, TUI components, themes, packages), read through the links of harness's documents; paths, commands and behavior are in harness's documents.
+    - pi is harness's library. Its documents ({{PI_DOCS}}) are the reference of the library's API only (extensions, TUI components, themes, packages). Reach them through the links of harness's documents. Paths, commands and behavior are in harness's documents.
     - Topics: architecture (`architecture.md`), tools and extensions (`extending/tools.md`), skills (`extending/skills.md`), subagents (`extending/subagents.md`), themes (`extending/themes.md`), model references (`extending/models.md`), tests (`extending/testkit.md`), protocols (`protocol/`), operations (`operations/`), the operator's terminal and keys (`operations/environment.md`).
     - New skills, themes and extensions for the user go to `~/.harness/agent/…` (or the project's `.harness/…`), never into the bundle: the documents say where each kind lives and when it is picked up.
 
