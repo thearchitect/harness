@@ -100,8 +100,11 @@ export type HubConfig = {
   restart?: () => Promise<void>;
   /** The network access the service's configuration sets (the user's `hub.network` setting otherwise). */
   network?: NetworkSettings;
-  /** The providers' proxy the system's configuration sets: its whole address, credentials inside (the user's `agents.proxy` setting otherwise). */
-  providerProxy?: { url: string };
+  /**
+   * The providers' proxy the system's configuration sets: its whole address, credentials inside (the
+   * user's `agents.proxy` address otherwise), and whether it is on until the operator switches it.
+   */
+  providerProxy?: { url: string; enabled: boolean };
   /** The hub's name behind a router: the first part of its tokens and pairing codes. */
   route?: string;
   /** The file the hub keeps while it may sleep (`asleepAllowed`), made when it became so (HubFileConfig.idleMarker). */
@@ -360,24 +363,34 @@ export class Hub {
    * kept by an earlier harness, a themakers proxy's token beside its address, reads as the one
    * address (the token its user); it is written so at the next change.
    */
-  private providerProxySetting(): { enabled: boolean; url?: string } {
+  private providerProxySetting(): { enabled?: boolean; url?: string } {
     const kept = this.settings.read()["agents.proxy"];
     const value = typeof kept === "object" && kept !== null ? (kept as Record<string, unknown>) : {};
     const url = typeof value.url === "string" && value.url !== "" ? value.url : undefined;
     const token = typeof value.token === "string" && value.token !== "" ? value.token : undefined;
-    return { enabled: value.enabled === true, ...(url !== undefined ? { url: token !== undefined ? withToken(url, token) : url } : {}) };
+    return { ...(typeof value.enabled === "boolean" ? { enabled: value.enabled } : {}), ...(url !== undefined ? { url: token !== undefined ? withToken(url, token) : url } : {}) };
   }
 
-  /** The mode the gateway dials in: the system's proxy, else the user's when it is on and has an address. */
-  private providerProxyMode(): ProviderProxyMode {
+  /**
+   * The proxy chosen: the system's address, else the user's; on as the operator switched it, else as
+   * the system declares it, else off.
+   */
+  private providerProxyChosen(): { enabled: boolean; url?: string } {
     const system = this.config.providerProxy;
-    const chosen = system !== undefined ? { enabled: true, url: system.url } : this.providerProxySetting();
+    const setting = this.providerProxySetting();
+    const url = system?.url ?? setting.url;
+    return { enabled: setting.enabled ?? system?.enabled ?? false, ...(url !== undefined ? { url } : {}) };
+  }
+
+  /** The mode the gateway dials in: the proxy chosen, when it is on and has an address. */
+  private providerProxyMode(): ProviderProxyMode {
+    const chosen = this.providerProxyChosen();
     return chosen.enabled && chosen.url !== undefined ? { enabled: true, url: chosen.url } : { enabled: false };
   }
 
   private providerProxyStatus(): ProviderProxyStatus {
     const system = this.config.providerProxy;
-    const shown = system !== undefined ? { enabled: true, url: system.url } : this.providerProxySetting();
+    const shown = this.providerProxyChosen();
     const problem = this.providerGate.problem();
     return {
       enabled: shown.enabled,
@@ -789,14 +802,16 @@ export class Hub {
       }
       case "hub_provider_proxy_set": {
         const change = args as HubOps["hub_provider_proxy_set"]["args"];
-        if (this.config.providerProxy !== undefined) {
-          throw new HarnessError("forbidden", "the system's configuration sets the providers' proxy: change it there");
+        if (this.config.providerProxy !== undefined && change.url !== undefined) {
+          throw new HarnessError("forbidden", "the system's configuration sets the providers' proxy's address: change it there (on and off are yours)");
         } else if (change.url !== undefined && change.url !== "" && proxyKind(change.url) === undefined) {
           throw new HarnessError("invalid_record", `${shownProxyUrl(change.url)}: not a proxy harness knows (socks5://, http://, themakers-proxy+https://)`);
         } else {
+          // on or off is the operator's, over the system's declaration too; the address only without one
           const current = this.providerProxySetting();
+          const enabled = change.enabled ?? current.enabled;
           const next = {
-            enabled: change.enabled ?? current.enabled,
+            ...(enabled !== undefined ? { enabled } : {}),
             ...(change.url !== undefined ? (change.url !== "" ? { url: change.url } : {}) : current.url !== undefined ? { url: current.url } : {}),
           };
           this.settings.set("agents.proxy", next);

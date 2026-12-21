@@ -110,7 +110,7 @@ value), the system's proxy of the hub's environment (the way while this one is o
 or password), whether the user or the system's configuration sets it, and the last failure to reach
 the proxy in use (`{ code, at }`) until a connection goes through. `hub_provider_proxy_set
 { enabled?, url? }` changes the user's — `url` the whole address, its credentials inside —
-(`forbidden` when the system sets it); it takes effect at once (docs/operations/proxy.md). `settings_get` never returns it.
+(`url` is `forbidden` when the system sets the address; `enabled` is the user's either way); it takes effect at once (docs/operations/proxy.md). `settings_get` never returns it.
 
 ## Errors
 

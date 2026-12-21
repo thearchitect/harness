@@ -28,9 +28,10 @@ export type HubFileConfig = {
   /**
    * The proxy the agents reach their model providers through (provider-proxy.ts), instead of the
    * user's setting. Its address is a secret (its credentials inside): the HARNESS_PROVIDER_PROXY line
-   * of the dotenv `file` (a systemd credential), or else the hub's HARNESS_PROVIDER_PROXY.
+   * of the dotenv `file` (a systemd credential), or else the hub's HARNESS_PROVIDER_PROXY. Declared,
+   * it is off unless `enabled`; the operator's switch (/hub, `harness hub proxy on|off`) wins.
    */
-  providerProxy?: { file?: string };
+  providerProxy?: { file?: string; enabled?: boolean };
 };
 
 /** `path`: an explicit file (the NixOS module's); otherwise ~/.harness/hub/config.json. */

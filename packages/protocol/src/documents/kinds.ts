@@ -119,17 +119,19 @@ const NetworkSettings = Obj({ enabled: Bool(), listen: Str(), proxy: Bool(), url
  * hub/config.json or a service's --config: written by the operator or a system (the NixOS module):
  * read, never rewritten. Format 2: the providers' proxy is one secret address (`providerProxy.file`
  * or the hub's HARNESS_PROVIDER_PROXY); format 1's `url` and `tokenFile` cannot become it without
- * reading the secret, so such a configuration is refused, saying what to write instead.
+ * reading the secret, so such a configuration is refused, saying what to write instead. Format 3:
+ * the system's proxy is declared, and off unless `enabled` (the operator switches it in /hub); a
+ * format 2 one was always in use, so it reads as enabled.
  */
 export const HUB_CONFIG = defineDocument({
   kind: "hub-config",
-  version: 2,
+  version: 3,
   schema: Obj({
     network: Opt(Type.Partial(NetworkSettings)),
     route: Opt(Str()),
     idleMarker: Opt(Str()),
     server: Opt(Bool()),
-    providerProxy: Opt(Obj({ file: Opt(Str()) })),
+    providerProxy: Opt(Obj({ file: Opt(Str()), enabled: Opt(Bool()) })),
   }),
   migrations: {
     1: ADOPT,
@@ -142,6 +144,10 @@ export const HUB_CONFIG = defineDocument({
       } else {
         return previous;
       }
+    },
+    3: (previous) => {
+      const proxy = previous.providerProxy as Record<string, unknown> | undefined;
+      return proxy !== undefined ? { ...previous, providerProxy: { ...proxy, enabled: true } } : previous;
     },
   },
   initial: () => ({}),

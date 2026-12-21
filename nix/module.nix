@@ -5,8 +5,8 @@
 #   services.harness.hubs.alice = { };
 #   services.harness.hubs.bob = { listen = "127.0.0.1:8790"; url = "https://bob.example.ts.net"; };
 #
-# The network access and the providers' proxy set here win over the user's own (the /hub dialog
-# shows them read-only):
+# The network access and the providers' proxy's address set here win over the user's own (the /hub
+# dialog shows them read-only); the proxy is off unless `enable`, and the user switches it on and off:
 #
 #   # a dotenv file, HARNESS_PROVIDER_PROXY=themakers-proxy+https://<token>@<deployment> (the address
 #   # is a secret: its credentials inside), read by the hub alone — a systemd credential
@@ -65,6 +65,11 @@ let
                   example = "/run/credentials/harness-alice.service/provider-proxy";
                   description = "A dotenv file with HARNESS_PROVIDER_PROXY=<the proxy's address, its credentials inside: socks5://[user:pass@]host:port, http://[user:pass@]host:port or themakers-proxy+https://<token>@<deployment>>, read by the hub alone: a systemd credential.";
                 };
+                enable = lib.mkOption {
+                  type = lib.types.bool;
+                  default = false;
+                  description = "Whether the proxy is on until the user switches it (/hub, `harness hub proxy on|off`): off, it is declared and one switch away.";
+                };
               };
             }
           );
@@ -78,7 +83,7 @@ let
     pkgs.writeText "harness-hub-${user}.json" (
       builtins.toJSON (
         # the format of hub-config (packages/protocol/src/documents/kinds.ts)
-        { version = 2; }
+        { version = 3; }
         // lib.optionalAttrs (hub.listen != null) {
           network = {
             inherit (hub) listen proxy;
@@ -88,6 +93,7 @@ let
         // lib.optionalAttrs (hub.providerProxy != null) {
           providerProxy = {
             inherit (hub.providerProxy) file;
+            enabled = hub.providerProxy.enable;
           };
         }
       )

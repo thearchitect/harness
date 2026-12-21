@@ -105,11 +105,13 @@ The operator may ask an agent to set the proxy up (the `system-config` skill doe
 
 ## Set by the system
 
-A hub service's configuration (`harness hub --config <file>`) sets it instead of the user, and
-`/hub` shows it read-only ("set by the system"):
+A hub service's configuration (`harness hub --config <file>`) declares its address instead of the
+user's, and `/hub` shows the address read-only ("set by the system"). Declared, it is off unless
+`enabled`; switching it on and off stays the user's (`/hub`, `harness hub proxy on|off`), and the
+user's switch wins over `enabled` — a proxy that refuses is one switch from off, never a dead end:
 
 ```json
-{ "version": 2, "providerProxy": { "file": "/run/credentials/harness-alice.service/provider-proxy" } }
+{ "version": 3, "providerProxy": { "file": "/run/credentials/harness-alice.service/provider-proxy", "enabled": false } }
 ```
 
 The address is a secret (its credentials inside). `file` is a dotenv file —
@@ -117,7 +119,8 @@ The address is a secret (its credentials inside). `file` is a dotenv file —
 format — read by the hub itself; without `file` (`"providerProxy": {}`) the address comes from the
 hub's `HARNESS_PROVIDER_PROXY` (e.g. `cage run … harness hub`). Either way it is the hub's alone:
 no agent, command or browser gets it. The NixOS module:
-`services.harness.hubs.<name>.providerProxy.file`. A configuration of an earlier harness
+`services.harness.hubs.<name>.providerProxy.file` and `.enable` (default off). A configuration of
+format 2 had its proxy always in use: it reads as `enabled`. One of an earlier harness
 (`providerProxy { url, tokenFile }`) is refused at the hub's start, saying what to write instead.
 
 ## themakers/proxy

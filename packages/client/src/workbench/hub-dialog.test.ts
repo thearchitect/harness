@@ -180,11 +180,15 @@ test("the providers' proxy: toggled, its address typed; its failure and credenti
   assert.equal(proxyRows(made).label, "providers through a proxy (through the system proxy http://proxy.corp:3128 · failing: the proxy does not answer)");
 });
 
-test("a proxy the system sets is read-only", async () => {
-  const { made, calls } = dialog(status({}, [], [], { enabled: true, url: "themakers-proxy+https://proxy.example", credentials: true, source: "service" }));
+test("a proxy the system sets: its address read-only, on and off the operator's", async () => {
+  const { made, calls } = dialog(status({}, [], [], { enabled: false, url: "themakers-proxy+https://proxy.example", credentials: true, source: "service" }));
   await made.refresh();
+  assert.equal(proxyRows(made).label, "providers through a proxy (straight · credentials set)");
+  const field = made.rows()[proxyRows(made).at + 1];
+  assert.deepEqual(field?.kind === "field" ? { label: field.label, locked: field.locked } : undefined, { label: "proxy (set by the system)", locked: true }, "its address is the system's");
+
+  // the switch turns it on
   made.move(proxyRows(made).at - made.selected);
   await made.enter();
-  assert.equal(calls.length, 0, "nothing changes");
-  assert.equal(proxyRows(made).label, "providers through a proxy (credentials set) (set by the system)");
+  assert.deepEqual(calls, [["providerProxy", { enabled: true }]]);
 });

@@ -141,8 +141,9 @@ export class HubDialog {
             { kind: "field", id: "listen", label: "listen", value: network.listen, locked },
             { kind: "toggle", id: "proxy", label: "behind a TLS proxy", on: network.proxy, locked },
             { kind: "field", id: "url", label: "address for links", value: network.url ?? "", locked },
-            { kind: "toggle", id: "providerProxy", label: `providers through a proxy${proxyState !== "" ? ` (${proxyState})` : ""}${proxyLocked ? " (set by the system)" : ""}`, on: providerProxy.enabled, locked: proxyLocked },
-            { kind: "field", id: "proxyUrl", label: "proxy", value: providerProxy.url ?? "", locked: proxyLocked },
+            // a proxy the system sets: its address is the system's, on and off the operator's
+            { kind: "toggle", id: "providerProxy", label: `providers through a proxy${proxyState !== "" ? ` (${proxyState})` : ""}`, on: providerProxy.enabled, locked: false },
+            { kind: "field", id: "proxyUrl", label: `proxy${proxyLocked ? " (set by the system)" : ""}`, value: providerProxy.url ?? "", locked: proxyLocked },
             ...status.devices.map(
               (device): HubDialogRow => ({
                 kind: "device",
@@ -311,7 +312,7 @@ export class HubDialog {
 
   private async unlockedProxy(locked: boolean, change: () => Promise<HubStatus>): Promise<void> {
     if (locked) {
-      this.deps.notify("the system's configuration sets the providers' proxy: change it there");
+      this.deps.notify("the system's configuration sets the providers' proxy's address: change it there");
     } else {
       await this.run(async () => {
         this.status = await change();

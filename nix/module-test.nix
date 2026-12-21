@@ -53,11 +53,15 @@ pkgs.testers.runNixOSTest {
     assert "HARNESS_MODULE_PROBE=from the login" in env, env
     path = next(line[len("PATH="):] for line in env.splitlines() if line.startswith("PATH="))
     machine.succeed(f"env -i PATH={path} sh -c 'command -v rg'")
-    # the system's proxy: the hub tells it set by the system, its credentials held, never their value
+    # the system's proxy: declared and off; the hub tells its address set by the system, its
+    # credentials held, never their value; the user switches it on, never changes its address
     proxy = machine.succeed("su alice -c 'harness hub proxy'")
+    assert proxy.startswith("providers through a proxy: off"), proxy
+    assert "credentials set — themakers-proxy+https://proxy.example.workers.dev (set by the system)" in proxy, proxy
+    proxy = machine.succeed("su alice -c 'harness hub proxy on'")
     assert "providers through a proxy: on · credentials set — themakers-proxy+https://proxy.example.workers.dev (set by the system)" in proxy, proxy
     assert "the-token" not in proxy, proxy
-    machine.fail("su alice -c 'harness hub proxy off'")
+    machine.fail("su alice -c 'harness hub proxy on --url http://other.example:3128'")
     assert "the-token" not in env, "the address is no variable of the hub's"
     machine.wait_until_succeeds("curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8790/pair | grep -qx 405")
     code = machine.succeed("su bob -c 'harness hub device add --name phone' | sed -n 2p").strip()

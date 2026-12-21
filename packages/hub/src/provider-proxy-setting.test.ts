@@ -39,3 +39,39 @@ test("an earlier setting's token joins its address; clients never see a credenti
     await hub.close();
   }
 });
+
+test("a proxy the system declares: on as the operator switched it, else as the system says, else off; its address the system's alone", async () => {
+  const system = { url: "themakers-proxy+https://the-token@proxy.example.workers.dev" };
+  const status = async (declared: boolean, switched: boolean | undefined): Promise<{ enabled: boolean; source: string }> => {
+    const home = join(mkdtempSync(join(tmpdir(), "proxy-system-")), "home");
+    const settings = layoutOf(home).hubSettings;
+    mkdirSync(join(settings, ".."), { recursive: true });
+    writeFileSync(settings, JSON.stringify({ version: 1, ...(switched !== undefined ? { "agents.proxy": { enabled: switched } } : {}) }));
+    const hub = new Hub({ name: "test", dataDir: home, harnessVersion: "test", providerProxy: { ...system, enabled: declared }, updates: { env: { HARNESS_UPDATE_CHECK: "off" } } });
+    try {
+      const connection = await watched(HubConnection.open(inProcessTransport(hub), "test"), "the connection");
+      const { providerProxy } = await connection.request("hub_status", {});
+      await connection.close();
+      return { enabled: providerProxy.enabled, source: providerProxy.source };
+    } finally {
+      await hub.close();
+    }
+  };
+  assert.deepEqual(await status(false, undefined), { enabled: false, source: "service" }, "declared, not enabled: off");
+  assert.deepEqual(await status(true, undefined), { enabled: true, source: "service" }, "declared enabled: on");
+  assert.deepEqual(await status(true, false), { enabled: false, source: "service" }, "the operator switched it off");
+  assert.deepEqual(await status(false, true), { enabled: true, source: "service" }, "the operator switched it on");
+
+  // switched by the operator; its address refused
+  const home = join(mkdtempSync(join(tmpdir(), "proxy-system-")), "home");
+  const hub = new Hub({ name: "test", dataDir: home, harnessVersion: "test", providerProxy: { ...system, enabled: false }, updates: { env: { HARNESS_UPDATE_CHECK: "off" } } });
+  try {
+    const connection = await watched(HubConnection.open(inProcessTransport(hub), "test"), "the connection");
+    const on = await connection.request("hub_provider_proxy_set", { enabled: true });
+    assert.deepEqual({ enabled: on.providerProxy.enabled, url: on.providerProxy.url }, { enabled: true, url: "themakers-proxy+https://proxy.example.workers.dev" });
+    await assert.rejects(connection.request("hub_provider_proxy_set", { url: "socks5://127.0.0.1:1080" }), /the system's configuration sets the providers' proxy's address/);
+    await connection.close();
+  } finally {
+    await hub.close();
+  }
+});

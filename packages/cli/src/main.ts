@@ -132,7 +132,7 @@ async function runHub(args: string[]): Promise<void> {
   const name = DEFAULT_HUB;
   const config = readHubConfig(home, values.config);
   // the proxy's address and its credentials: the hub's own, never its children's (agents, shells, browsers)
-  const providerProxy = config.providerProxy !== undefined ? { url: providerProxyUrl(config.providerProxy.file) } : undefined;
+  const providerProxy = config.providerProxy !== undefined ? { url: providerProxyUrl(config.providerProxy.file), enabled: config.providerProxy.enabled === true } : undefined;
   delete process.env[PROVIDER_PROXY_ENV];
   const hub = new Hub({
     name,
