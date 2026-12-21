@@ -80,6 +80,20 @@ their system must stay working, understandable and reversible.
     modules apart.
 26. Before a commit: `nix flake check` and `nixfmt`.
 
+## Network: VPN and proxies
+
+When the user's network needs a VPN or a proxy (a provider refuses the country, a company proxy):
+
+- Find out how the user goes out: a VPN with a tunnel (TUN), a VPN client working as a proxy (and
+  its port), a company proxy. Ask the user only what you cannot see.
+- Check what the system sees: the `*_proxy` variables, `curl -s https://ipinfo.io/country`.
+- Set the system's proxy declaratively where the hub lives (`HTTPS_PROXY`, `NO_PROXY`: your
+  machine's reference says where), in the usual order of a change; then restart the hub and check
+  again with `curl` and `harness hub proxy` (it names the way the providers' traffic takes).
+- A proxy for the providers alone, or a themakers/proxy deployment: harness's documentation,
+  `docs/operations/proxy.md`, "Set up by an agent". Its credentials are a secret: name it in your
+  plan, get it by `ask_secret`, give it to `harness hub proxy on --stdin`.
+
 ## Your machine's reference
 
 Read the one for the machine you work on — `uname -s`, `WSL_DISTRO_NAME`, `/etc/NIXOS` tell which:

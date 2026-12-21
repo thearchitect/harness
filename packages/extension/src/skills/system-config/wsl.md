@@ -17,6 +17,22 @@ processors, networking of WSL) are not this repository's: it cannot own them. A 
 user's to make by hand; if they want it remembered, write it in the repository's `AGENTS.md` (what,
 where, why).
 
+## Network: a VPN of Windows
+
+WSL2 in NAT mode does not see a Windows VPN client that works as a proxy on `127.0.0.1`, and often
+not its tunnel either (harness's documentation: `docs/operations/windows.md`, "Network: VPN and
+proxies"). Check `wslinfo --networking-mode`, the `*_proxy` variables and
+`curl -s https://ipinfo.io/country`. Then, with the user:
+
+- the VPN client's TUN mode, if it has one: nothing to change in WSL;
+- else mirrored networking: `.wslconfig` is not the repository's. Read it through
+  `$(wslpath "$(cmd.exe /c 'echo %UserProfile%' | tr -d '\r')")/.wslconfig`, explain the lines
+  (`networkingMode=mirrored`, `autoProxy=true` under `[wsl2]`), and with the user's consent change
+  it with a backup beside it; the user runs `wsl --shutdown` from Windows. Then set the proxy's
+  variables for the hub's service in the repository (`systemd.user.sessionVariables`,
+  [linux.md](linux.md)) and write the decision into `AGENTS.md`;
+- else a proxy for the providers alone (`docs/operations/proxy.md`).
+
 ## Notes
 
 - Files of Windows are under `/mnt/c/…`: work on projects inside the distribution's own filesystem

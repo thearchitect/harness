@@ -26,6 +26,14 @@ root, and what the system's package manager installed for the whole machine: the
 them. A change there is done with the user's consent, named in the repository's `AGENTS.md` (what,
 why, the exact command) so that the machine can be rebuilt from it.
 
+## The system's proxy
+
+The hub as a user service reads its variables from systemd's user manager:
+`systemd.user.sessionVariables = { HTTPS_PROXY = "…"; NO_PROXY = "localhost,127.0.0.1"; }`, then
+`systemctl --user restart harness-hub` (a hub inside a window takes its terminal's environment).
+Shells and the window: `home.sessionVariables`, the same values. A proxy's password is a secret:
+not in the repository.
+
 ## Notes
 
 - GUI programs from nixpkgs need OpenGL from the host: on a non-NixOS distribution a wrapper such as

@@ -35,6 +35,48 @@ nothing of harness but its installer knows Windows (AGENTS.md, "Windows: through
   not arrive (alt+enter and alt+backspace do), and pictures in the transcript are not drawn. The
   Harness app has neither limit.
 
+## Network: VPN and proxies
+
+WSL2 in its default networking (NAT) does not see a Windows VPN client that works as a proxy
+(Happ, v2rayN, Clash and others in their "system proxy" mode): the proxy listens on Windows'
+`127.0.0.1`, which from WSL2 is another machine, and WSL's `autoProxy` drops such an address on
+purpose ("A localhost proxy configuration was detected but not mirrored into WSL"). Often the
+VPN's tunnel is not seen by WSL2 either. harness then goes straight to the providers, and a provider
+that refuses the country answers so (`403 unsupported_country_region` at an OpenAI sign-in).
+
+Check from the distribution:
+
+```bash
+wslinfo --networking-mode           # nat or mirrored
+env | grep -i _proxy                # the system's proxy WSL gives the distribution, if any
+curl -s https://ipinfo.io/country   # the country the providers see
+```
+
+Ways out, the first that fits:
+
+1. **The VPN client in its TUN mode** ("TUN", "VPN mode", "enhanced mode"): all of Windows'
+   traffic, WSL's included, goes through the tunnel; nothing to set in WSL.
+2. **Mirrored networking**: in `%UserProfile%\.wslconfig`
+
+   ```ini
+   [wsl2]
+   networkingMode=mirrored
+   autoProxy=true
+   ```
+
+   then `wsl --shutdown` from Windows. WSL then shares Windows' network and `127.0.0.1`, and gives
+   the distribution Windows' proxy as its variables. Set the same variables for the hub's service
+   explicitly (`~/.config/environment.d/`, [the system's proxy](proxy.md#the-systems-proxy)): whether
+   the variables of `autoProxy` reach systemd's user services is not checked. Mirrored networking
+   needs Windows 11 22H2 or newer, does not carry `::1`, and some VPN clients do not work with it
+   ([Microsoft: mirrored mode](https://learn.microsoft.com/windows/wsl/networking#mirrored-mode-networking),
+   [WSL settings](https://learn.microsoft.com/windows/wsl/wsl-config#wslconfig)).
+3. **A proxy for the providers alone** ([the providers' proxy](proxy.md)): a SOCKS5 or HTTP proxy
+   WSL reaches (the VPN client's port on Windows' address in NAT, or `127.0.0.1` in mirrored), or a
+   themakers/proxy deployment, which needs nothing of Windows.
+
+The `system-config` skill sets these up with the user.
+
 ## What there is not
 
 No native Windows build, no hub as a Windows service, no Windows shortcut kept current by updates,

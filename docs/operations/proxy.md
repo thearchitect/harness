@@ -87,12 +87,21 @@ A token or password with `@`, `/`, `:` or `%` in it is written percent-encoded (
 
 ### Set up by an agent
 
-The operator may ask an agent to set the proxy up. The agent agrees it in its plan first: which
-proxy, and that it will ask for its secret. It then asks the operator for the address without
-credentials (`ask_user`), asks for the address with them as a secret (`ask_secret`, the value never
-reaching the agent), and gives it to the hub from the secret's variable:
-`printf '%s' "$HARNESS_PROXY_URL" | harness hub proxy on --stdin`. `harness hub proxy` then shows
-the way taken.
+The operator may ask an agent to set the proxy up (the `system-config` skill does it this way):
+
+1. In its plan the agent names the proxy and the secret it will ask for (`ask_secret`: its
+   variable, what it is, what for, where to get it, where it is kept); the operator agrees to it
+   with the plan.
+2. It asks the operator for the address without credentials (`ask_user`): the scheme, the host,
+   the port or the deployment.
+3. It asks for the credentials as a secret (`ask_secret`, e.g. `HARNESS_PROXY_CREDENTIALS`: a
+   themakers proxy's token, or `user:password`); the value never reaches the agent.
+4. It gives the hub the whole address from the secret's variable, e.g.
+   `printf 'themakers-proxy+https://%s@%s' "$HARNESS_PROXY_CREDENTIALS" proxy.example.workers.dev | harness hub proxy on --stdin`.
+5. It checks: `harness hub proxy` says `on · credentials set`, and the hub's log has
+   `provider_connect` through the proxy after the next request of a session (`harness logs`).
+6. It writes the address without credentials and the decision into the `AGENTS.md` of the user's
+   configuration repository.
 
 ## Set by the system
 

@@ -36,6 +36,14 @@ sudo darwin-rebuild switch --flake ~/.config/home-manager
 sudo darwin-rebuild switch --rollback
 ```
 
+## The system's proxy
+
+The hub, run by launchd, takes the `EnvironmentVariables` of its job: set `HTTPS_PROXY` and
+`NO_PROXY = "localhost,127.0.0.1"` there in the repository, then restart the hub (the panel's
+`restart hub`). A hub inside a window takes its terminal's environment: `home.sessionVariables`.
+macOS's own proxy settings (System Settings → Network) are not read by harness. A proxy's password
+is a secret: not in the repository.
+
 ## A Mac without administrator rights
 
 A managed Mac whose user is no administrator: home-manager only. What needs root (casks, system
