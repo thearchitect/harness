@@ -29,7 +29,7 @@ test("the operator's packages for harness are named when there are any, and noth
 test("a bundled skill's rule is there while the skill is on, and gone when the package turned it off", () => {
   const on = runOptions({ selectedTools: ["read"] });
   assembleSystemPrompt(on, { activeTools: ["read"], workspaceRoot: "/w", skills: ["web-research", "system-config"] });
-  assert.match(on.sections.rules ?? "", /go through the user's configuration repository,\s+declaratively: read the `system-config` skill first/);
+  assert.match(on.sections.rules ?? "", /go through the operator's configuration repository, declaratively[\s\S]*Read the `system-config` skill before such a change/);
   const off = runOptions({ selectedTools: ["read"] });
   assembleSystemPrompt(off, { activeTools: ["read"], workspaceRoot: "/w", skills: ["web-research"] });
   assert.doesNotMatch(off.sections.rules ?? "", /system-config/);

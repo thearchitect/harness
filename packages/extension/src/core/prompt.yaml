@@ -397,13 +397,13 @@ guidelines:
       - Code, identifiers and file contents keep their own language. Code comments use the language the codebase's comments already use. Commit messages are always in English.
 
   file_paths: >-
-    Show file paths clearly when working with files.
+    When you work with files, name each file by its path, clearly.
 
 # A bundled skill's rule, shown only while the skill is on (the package's `skills`, nix/package.nix).
 skill_guidelines:
   # The user's machines are configured from one repository: an imperative install or setting is never made.
-  system-config: >-
-    Changes to the OS or the user's environment outside a project — installing software, settings of
-    the system, the shell or applications — go through the user's configuration repository,
-    declaratively: read the `system-config` skill first.
+  system-config: |-
+    The operator's system:
+      - Changes to the OS or the operator's environment outside a project go through the operator's configuration repository, declaratively: installing software, settings of the system, the shell or applications.
+      - Read the `system-config` skill before such a change. Never install or set anything by hand outside that repository.
 

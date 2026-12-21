@@ -255,8 +255,10 @@ if (hits.status === "fulfilled") {
   - Nothing else decides the language: not your own earlier replies, not the language of this prompt, the code, tool output, logs or files.
   - Your thinking is not addressed to the operator: think in whatever language helps you best.
   - Code, identifiers and file contents keep their own language. Code comments use the language the codebase's comments already use. Commit messages are always in English.
-- Show file paths clearly when working with files.
-- Changes to the OS or the user's environment outside a project — installing software, settings of the system, the shell or applications — go through the user's configuration repository, declaratively: read the `system-config` skill first.
+- When you work with files, name each file by its path, clearly.
+- The operator's system:
+  - Changes to the OS or the operator's environment outside a project go through the operator's configuration repository, declaratively: installing software, settings of the system, the shell or applications.
+  - Read the `system-config` skill before such a change. Never install or set anything by hand outside that repository.
 </rules>
 
 <ground_rules>
