@@ -33,6 +33,8 @@ export type Manifest = {
   packages: Record<string, string>;
   /** SKILL.md files generated from bundled tools (cage: `cage skill`). */
   skills: Record<string, string>;
+  /** The bundled skills the package turned off (nix/package.nix `skills`). */
+  disabledSkills?: string[];
   /** The tools bundled in a mode (nix/package.nix `bundledTools`): the mode, the executables, the agent's PATH entries of an installed one. */
   bundled?: Record<string, { mode: "none" | "hidden" | "path"; bins: string[]; path?: string }>;
   /** The operator's packages for harness (nix/package.nix `agentPackages`): on its PATH, not on the user's. */

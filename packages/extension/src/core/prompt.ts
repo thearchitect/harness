@@ -50,6 +50,8 @@ type PromptConfig = {
   /** Per tool name: the rule that replaces the tool's own promptGuidelines. */
   toolGuidelines: Record<string, string>;
   guidelines: string[];
+  /** Per bundled skill: a rule shown only while the skill is on (nix `skills`). */
+  skillGuidelines: Record<string, string>;
 };
 
 /**
@@ -106,6 +108,7 @@ function loadPromptConfig(): PromptConfig {
       ) as Record<SectionName, string>,
       toolGuidelines: textMap(top.tool_guidelines, "tool_guidelines"),
       guidelines: Object.values(guidelines),
+      skillGuidelines: textMap(top.skill_guidelines, "skill_guidelines"),
     };
   }
 }
@@ -181,7 +184,7 @@ function fillPlaceholders(text: string, placeholders: Record<string, string>): s
  */
 export function assembleSystemPrompt(
   options: NormalizedBuildSystemPromptOptions,
-  run: { activeTools: string[]; workspaceRoot: string; addedTools?: readonly string[] },
+  run: { activeTools: string[]; workspaceRoot: string; addedTools?: readonly string[]; skills: readonly string[] },
 ): { foreignCustomPrompt: boolean } {
   const foreignCustomPrompt = options.customPrompt?.trim() ?? "";
   // pi lists and rules only the declared tools; hidden ones reach the model through codemode.
@@ -198,7 +201,12 @@ export function assembleSystemPrompt(
   // came, whichever extension loaded first.
   const own: Record<string, string> = {
     tools: renderTools(declaredTools, options.toolSnippets),
-    rules: renderRules(declaredTools, options.toolGuidelines, [...PROMPT.guidelines, ...options.promptGuidelines]),
+    rules: renderRules(declaredTools, options.toolGuidelines, [
+      ...PROMPT.guidelines,
+      // a bundled skill's rule while the skill is on
+      ...Object.entries(PROMPT.skillGuidelines).flatMap(([skill, rule]) => (run.skills.includes(skill) ? [rule] : [])),
+      ...options.promptGuidelines,
+    ]),
     ...Object.fromEntries(SECTION_NAMES.map((name) => [name, fillPlaceholders(PROMPT.sections[name], placeholders)])),
     // the operator's packages for harness (nix `agentPackages`): named only when there are any
     ...((run.addedTools ?? []).length > 0 ? { operator_tools: `Tools the operator added to your PATH: ${(run.addedTools ?? []).join(", ")}.` } : {}),

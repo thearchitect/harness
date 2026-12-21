@@ -36,6 +36,9 @@ stdenvNoCC.mkDerivation {
       ./git-review
       # the libraries' patches: each names its package and version (tests/patches.test.ts)
       ./npm/patches
+      # the installer and the configuration it makes (tests/install.test.ts)
+      ../install.sh
+      ../templates
     ];
   };
   nativeBuildInputs = [

@@ -24,6 +24,8 @@ commands), harness's documents say what holds here.
 | Talk to a hub | [protocol/hub.md](protocol/hub.md), [reference](protocol/reference/hub.md) |
 | Install and configure harness: a flake of your own, the bundled tools, your packages for harness | [operations/install.md](operations/install.md) |
 | Run a hub, pair devices | [operations/hub.md](operations/hub.md) |
+| Windows (WSL2, best effort) | [operations/windows.md](operations/windows.md) |
+| The agents' model providers through a proxy (SOCKS5, HTTP, themakers/proxy) | [operations/proxy.md](operations/proxy.md) |
 | The browser you work in with the models (`/browser`, `harness browser`); a session on another machine in this one's | [operations/browser.md](operations/browser.md) |
 | Reviewing a branch in the working copy, fixes committed on top (`git review`) | [operations/git-review.md](operations/git-review.md) |
 | A session in another folder: a moved project, `/fork` | [operations/sessions.md](operations/sessions.md) |

@@ -690,7 +690,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       cycleStart = Date.now();
       baselineCost = sessionCost(ctx.sessionManager.getEntries());
       const workspaceRoot = await scratchWorkspaceRoot(ctx);
-      const { foreignCustomPrompt } = assembleSystemPrompt(event.systemPromptOptions, { activeTools: pi.getActiveTools(), workspaceRoot, addedTools: agentPackagesOf(readManifest()) });
+      const { foreignCustomPrompt } = assembleSystemPrompt(event.systemPromptOptions, { activeTools: pi.getActiveTools(), workspaceRoot, addedTools: agentPackagesOf(readManifest()), skills: skillsOf(readManifest()).map((skill) => skill.name) });
       if (foreignCustomPrompt) {
         ctx.ui.notify("[harness] SYSTEM.md (or another extension's customPrompt) appended after the harness preamble.", "info");
       } else {
@@ -913,6 +913,23 @@ function shellParser(): string | undefined {
 }
 
 /** The tools, servers, skills and commands of the bundle. */
+/**
+ * The skills harness brings: `server` only on a hub its configuration declares a shared server
+ * (HARNESS_SERVER from the hub); a bundled tool's skill only when the tool is installed
+ * (`documents`), and those generated from bundled tools (the manifest's); none the package turned
+ * off (nix `skills`: the manifest's disabledSkills).
+ */
+function skillsOf(bundle: ReturnType<typeof readManifest>): { name: string; path: string }[] {
+  const disabled = new Set("manifest" in bundle ? (bundle.manifest.disabledSkills ?? []) : []);
+  return [
+    ...["web-research", "testing", "system-config", ...(process.env.HARNESS_SERVER === "1" ? ["server"] : []), ...bundledSkills(bundle)].map((name) => ({
+      name,
+      path: appPath("packages", "extension", "src", "skills", name, "SKILL.md"),
+    })),
+    ...("manifest" in bundle ? Object.entries(bundle.manifest.skills).map(([name, path]) => ({ name, path })) : []),
+  ].filter((skill) => !disabled.has(skill.name));
+}
+
 function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, builtins: BuiltinsDeps, authorize: Authorize): void {
   const { interrupts } = builtins;
   const bundle = readManifest();
@@ -924,6 +941,8 @@ function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, builtins:
     // outside the bundle (tests, a checkout without the manifest): no bundled servers
   }
 
+  const enabledSkills = skillsOf(bundle);
+
   registerLsp(pi, "manifest" in bundle ? lspToolchain(bundle.manifest) : { problem: bundle.problem }, authorize, (ctx, path) => isScratchPath(ctx, path));
   registerBuiltins(pi, builtins);
   registerPackages(pi, layoutOf(host.dataDir).agent);
@@ -933,13 +952,8 @@ function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, builtins:
   registerAskUser(pi, host.interactions);
   registerDisplayFile(pi);
 
-  // `server`: only on a hub its configuration declares a shared server (HARNESS_SERVER from the hub);
-  // a bundled tool's skill only when the tool is installed (`documents`)
-  const skills = ["web-research", "testing", ...(process.env.HARNESS_SERVER === "1" ? ["server"] : []), ...bundledSkills(bundle)].map((name) =>
-    appPath("packages", "extension", "src", "skills", name, "SKILL.md"),
-  );
   pi.on("resources_discover", () => ({
-    skillPaths: [...skills, ...("manifest" in bundle ? Object.values(bundle.manifest.skills) : [])],
+    skillPaths: enabledSkills.map((skill) => skill.path),
   }));
 }
 

@@ -393,12 +393,12 @@ async function runTui(args: string[]): Promise<void> {
     }
   };
   upgrade = () => {
-    if (install.kind === "profile" && window !== undefined) {
-      const element = install.element;
+    const current = install;
+    if ((current.kind === "profile" || current.kind === "config") && window !== undefined) {
       void window.app.keepWindow();
       window.app.stop();
       window.client.dispose();
-      void local.close().then(() => execUpdate(element));
+      void local.close().then(() => execUpdate(current));
     } else {
       // a system configuration updates the bundle
     }
@@ -426,7 +426,7 @@ async function runTui(args: string[]): Promise<void> {
       hint: () => updateHint(updates.state, Date.now()),
       lines: () => updateLines(updates.state, updates.installed, install, Date.now()),
       news: () => updates.news(),
-      canRun: () => updates.state.kind === "available" && install.kind === "profile" && canExecUpdate(),
+      canRun: () => updates.state.kind === "available" && (install.kind === "profile" || install.kind === "config") && canExecUpdate(),
       run: async () => upgrade?.(),
     },
     viewStore: viewStoreOf(store),

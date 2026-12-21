@@ -10,7 +10,7 @@ import { assembleSystemPrompt } from "./prompt.ts";
 
 test("every assembled prompt carries the rule on starting subagents and the subagent rule", () => {
   const options = runOptions({ selectedTools: ["read", "task_start"] });
-  assembleSystemPrompt(options, { activeTools: ["read", "task_start"], workspaceRoot: "/w" });
+  assembleSystemPrompt(options, { activeTools: ["read", "task_start"], workspaceRoot: "/w", skills: [] });
   assert.match(options.sections.rules ?? "", /Start a subagent only when the operator asks for it, never on your own\s+initiative/);
   assert.match(options.sections.rules ?? "", /in the foreground only when the operator asks for that/);
   assert.match(options.sections.mode_policies ?? "", /A selector with `role="subagent"` says this session is a subagent/);
@@ -19,11 +19,20 @@ test("every assembled prompt carries the rule on starting subagents and the suba
 
 test("the operator's packages for harness are named when there are any, and nothing is said when there are none", () => {
   const added = runOptions({ selectedTools: ["read"] });
-  assembleSystemPrompt(added, { activeTools: ["read"], workspaceRoot: "/w", addedTools: ["libreoffice 26.8", "tesseract 5.5"] });
+  assembleSystemPrompt(added, { activeTools: ["read"], workspaceRoot: "/w", addedTools: ["libreoffice 26.8", "tesseract 5.5"], skills: [] });
   assert.equal(added.sections.operator_tools, "Tools the operator added to your PATH: libreoffice 26.8, tesseract 5.5.");
   const none = runOptions({ selectedTools: ["read"] });
-  assembleSystemPrompt(none, { activeTools: ["read"], workspaceRoot: "/w", addedTools: [] });
+  assembleSystemPrompt(none, { activeTools: ["read"], workspaceRoot: "/w", addedTools: [], skills: [] });
   assert.equal("operator_tools" in none.sections, false);
+});
+
+test("a bundled skill's rule is there while the skill is on, and gone when the package turned it off", () => {
+  const on = runOptions({ selectedTools: ["read"] });
+  assembleSystemPrompt(on, { activeTools: ["read"], workspaceRoot: "/w", skills: ["web-research", "system-config"] });
+  assert.match(on.sections.rules ?? "", /go through the user's configuration repository,\s+declaratively: read the `system-config` skill first/);
+  const off = runOptions({ selectedTools: ["read"] });
+  assembleSystemPrompt(off, { activeTools: ["read"], workspaceRoot: "/w", skills: ["web-research"] });
+  assert.doesNotMatch(off.sections.rules ?? "", /system-config/);
 });
 
 function runOptions(overrides: Partial<NormalizedBuildSystemPromptOptions> = {}): NormalizedBuildSystemPromptOptions {
@@ -44,6 +53,6 @@ function runOptions(overrides: Partial<NormalizedBuildSystemPromptOptions> = {})
 
 test("harness's sections come first, then other extensions' in the order they came", () => {
   const options = runOptions({ selectedTools: ["read"], sections: { magic_context: "m", mcp_servers: "s" } });
-  assembleSystemPrompt(options, { activeTools: ["read"], workspaceRoot: "/w" });
+  assembleSystemPrompt(options, { activeTools: ["read"], workspaceRoot: "/w", skills: [] });
   assert.deepEqual(Object.keys(options.sections), ["tools", "rules", "mode_policies", "engineering_principles", "code_exploration", "harness_docs", "magic_context", "mcp_servers"]);
 });

@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { checkUpdates, installedAnew, pinChanges } from "#hub/update-check.ts";
-import { profileElement } from "./update.ts";
+import { CONFIG_MARK, detectInstall, profileElement } from "./update.ts";
 
 const API = "https://api.github.com/repos/thearchitect/harness";
 
@@ -141,6 +141,26 @@ describe("installedAnew", () => {
     assert.equal(await installedAnew(join(root, "new-manifest.json"), places), false, "it runs the installed one");
     assert.equal(await installedAnew(join(root, "old-manifest.json"), [join(root, "nowhere", "harness")]), false, "none installed");
     rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe("detectInstall", () => {
+  test("the configuration install.sh made (its mark): updated by the bundle's own installer; another configuration: the system's", async () => {
+    const root = mkdtempSync(join(tmpdir(), "harness-install-kind-"));
+    try {
+      // a bundle outside any Nix profile, its manifest naming its installer
+      const manifest = join(root, "manifest.json");
+      writeFileSync(manifest, JSON.stringify({ installer: "/store/install.sh" }));
+      const config = join(root, "home", ".config", "home-manager");
+      mkdirSync(config, { recursive: true });
+      writeFileSync(join(config, "flake.nix"), `${CONFIG_MARK}\n{ }\n`);
+      assert.deepEqual(await detectInstall(manifest, join(root, "home")), { kind: "config", installer: "/store/install.sh" });
+      writeFileSync(join(config, "flake.nix"), "{ }\n");
+      assert.deepEqual(await detectInstall(manifest, join(root, "home")), { kind: "system" });
+      assert.deepEqual(await detectInstall(manifest, join(root, "elsewhere")), { kind: "system" });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

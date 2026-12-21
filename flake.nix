@@ -9,6 +9,11 @@
     url = "github:nlewo/nix2container";
     inputs.nixpkgs.follows = "nixpkgs";
   };
+  # The config template's home-manager (checks.config-template, the install's VM check): never in the bundle.
+  inputs.home-manager = {
+    url = "github:nix-community/home-manager";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
 
   outputs =
     {
@@ -16,6 +21,7 @@
       nixpkgs,
       cage,
       nix2container,
+      home-manager,
     }:
     let
       # The systems CI builds (check.yml on x86_64-linux, compatibility.yml on all); Intel macOS is not one of them.
@@ -59,6 +65,8 @@
             harnessSrc = self;
             cage = cage.packages.${system}.default;
             inherit browser;
+            # the package's own parameter (bundled skills turned off), not nixpkgs' package of that name
+            skills = { };
           };
         in
         {
@@ -175,19 +183,38 @@
             };
             agentPackages = [ pkgs.hello ];
           };
-          # The install template evaluates against this harness (its package's derivation, nothing built).
-          install-template =
+          # The config template evaluates against this harness: its home configuration, harness in its
+          # packages, the store's collection on (its derivation, nothing built).
+          config-template =
             let
-              template = import ./templates/install/flake.nix;
+              template = import ./templates/config/flake.nix;
               outputs = template.outputs {
                 harness = self;
-                inherit nixpkgs;
+                inherit nixpkgs home-manager;
               };
+              # the template's example machine (install.sh writes the real one): evaluated, never built
+              machine = import ./templates/config/machine.nix;
+              home = outputs.homeConfigurations.${machine.user}.config;
+              packages = map (p: p.pname or p.name) home.home.packages;
             in
+            assert nixpkgs.lib.elem "harness" packages;
+            assert home.nix.gc.automatic;
             # the path alone (its context dropped): the derivation is evaluated, its sources are not fetched
-            pkgs.writeText "install-template" (
-              builtins.unsafeDiscardStringContext outputs.packages.${pkgs.stdenv.hostPlatform.system}.default.drvPath
-            );
+            pkgs.writeText "config-template" (builtins.unsafeDiscardStringContext home.home.activationPackage.drvPath);
+          # skills: a bundled skill turned off is named in the manifest (index.ts leaves it out, and its
+          # rule with it); a name the bundle has not fails the evaluation.
+          skills-off =
+            let
+              package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+              off = package.override { skills.system-config = false; };
+              unknown = builtins.tryEval (package.override { skills.no-such-skill = false; }).drvPath;
+            in
+            assert !unknown.success;
+            pkgs.runCommand "skills-off" { nativeBuildInputs = [ pkgs.jq ]; } ''
+              jq -e '.disabledSkills == ["system-config"]' ${off}/share/harness/manifest.json
+              jq -e '.disabledSkills == []' ${package}/share/harness/manifest.json
+              touch $out
+            '';
           # agentPackages: on harness's PATH (the launcher's), named in the manifest, never in bin/.
           agent-packages =
             let
@@ -215,10 +242,10 @@
       # The OCI image of a machine of users' hubs behind a router (under s6): nix/remote-image.nix.
       lib.mkRemoteImage = import ./nix/remote-image.nix { inherit self nix2container; };
 
-      # Your harness as a flake of your own (docs/operations/install.md).
-      templates.install = {
-        path = ./templates/install;
-        description = "harness as you configure it: the bundled tools' modes and your packages for harness, installed with nix profile";
+      # Your machine's configuration with harness in it: home-manager, one repository (docs/operations/install.md).
+      templates.config = {
+        path = ./templates/config;
+        description = "Your machine's configuration (home-manager) with harness in it, changed by its agents declaratively";
       };
 
       templates.remote = {

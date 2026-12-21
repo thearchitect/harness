@@ -4,10 +4,13 @@
 #   curl -fsSL https://raw.githubusercontent.com/thearchitect/harness/master/install.sh | bash
 #
 # Installs the harness bundle (the `harness` command: nodes, the TUI, agents on
-# pi with the bundled packages and pinned tools) into the user's Nix profile, or
-# upgrades it when already installed. Never changes the system silently: when
-# Nix is missing it asks first on a terminal, and without a terminal (an agent
-# running it) it stops and prints what a human has to approve.
+# pi with the bundled packages and pinned tools) into a configuration of the
+# user's own: ~/.config/home-manager, one git repository made from the #config
+# template, which harness's agents then change declaratively. Run again, it
+# updates harness there. Never changes the system silently: when Nix is missing
+# it asks first on a terminal, and without a terminal (an agent running it) it
+# stops and prints what a human has to approve (exit 2); a Nix configuration of
+# the user's own it does not touch: it prints what to add (exit 3).
 set -euo pipefail
 
 FLAKE="github:thearchitect/harness"
@@ -62,17 +65,80 @@ fi
 
 NIX=(nix --extra-experimental-features "nix-command flakes")
 
-# --- install / upgrade -------------------------------------------------------------
+# --- the user's configuration ---------------------------------------------------------
+# harness lives in a configuration of the user's own, one git repository: ~/.config/home-manager,
+# made from the template (#config) and recognised by its mark. A configuration of the user's that
+# harness did not make (their home-manager, nix-darwin, NixOS) is theirs: nothing is changed,
+# the lines to add are printed, exit 3 (install/SKILL.md: an agent adds them there).
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/home-manager"
+MARK="# harness: config template"
+own_config() { [[ -f "$CONFIG/flake.nix" ]] && grep -qxF "$MARK" "$CONFIG/flake.nix"; }
+
+if ! own_config && { [[ -e "$CONFIG/flake.nix" || -e "$CONFIG/home.nix" || -e /etc/nix-darwin/flake.nix || -e /etc/NIXOS ]]; }; then
+  say "You already configure this machine with Nix; harness goes into that configuration:"
+  say "  an input:    harness.url = \"$FLAKE\";   (no inputs.harness.inputs.nixpkgs.follows)"
+  say "  a package:   harness.packages.\${system}.default   (home.packages, or environment.systemPackages)"
+  say "then rebuild it. Details: https://github.com/thearchitect/harness/blob/master/docs/operations/install.md"
+  exit 3
+fi
+
+# what an earlier installer left: harness in the Nix profile (home-manager's own profile entry would collide with it)
+OLD_PROFILE=""
 if "${NIX[@]}" profile list --json 2>/dev/null | grep -q '"harness"'; then
-  say "Upgrading harness…"
-  "${NIX[@]}" profile upgrade harness
-else
-  say "Installing harness…"
-  if "${NIX[@]}" profile add --help >/dev/null 2>&1; then
-    "${NIX[@]}" profile add "$FLAKE"
-  else
-    "${NIX[@]}" profile install "$FLAKE"
+  OLD_PROFILE=1
+fi
+
+switch_config() {
+  local activation
+  activation="$("${NIX[@]}" build --no-link --print-out-paths "$CONFIG#homeConfigurations.\"$USER_NAME\".activationPackage")" || return 1
+  if [[ -n "$OLD_PROFILE" ]]; then
+    "${NIX[@]}" profile remove harness >/dev/null
   fi
+  # files of the user's the configuration takes over are kept as *.backup
+  if HOME_MANAGER_BACKUP_EXT=backup "$activation/activate"; then
+    return 0
+  else
+    if [[ -n "$OLD_PROFILE" ]]; then
+      "${NIX[@]}" profile add "$FLAKE" || true # the earlier install back
+    fi
+    return 1
+  fi
+}
+
+USER_NAME="$(id -un)"
+if own_config; then
+  say "Updating harness in $CONFIG…"
+  "${NIX[@]}" flake update harness --flake "$CONFIG"
+  switch_config || die "the configuration did not apply; nothing changed (git -C $CONFIG diff shows the update)"
+  if ! git -C "$CONFIG" diff --quiet -- flake.lock; then
+    git -C "$CONFIG" commit -q -m "harness: update" -- flake.lock
+  fi
+else
+  say "Making your configuration in $CONFIG (home-manager, one git repository) with harness in it…"
+  mkdir -p "$CONFIG"
+  (cd "$CONFIG" && "${NIX[@]}" flake init -t "$FLAKE#config" >/dev/null)
+  case "$(uname -s)/$(uname -m)" in
+    Linux/x86_64) SYSTEM=x86_64-linux ;;
+    Linux/aarch64) SYSTEM=aarch64-linux ;;
+    Darwin/arm64) SYSTEM=aarch64-darwin ;;
+  esac
+  printf '# This machine and its user (install.sh writes them).\n{\n  user = "%s";\n  home = "%s";\n  system = "%s";\n}\n' "$USER_NAME" "$HOME" "$SYSTEM" >"$CONFIG/machine.nix"
+  git -C "$CONFIG" init -q
+  # commits need a name: the user's, else this repository's own
+  if ! git -C "$CONFIG" config user.email >/dev/null; then
+    git -C "$CONFIG" config user.name harness
+    git -C "$CONFIG" config user.email harness@localhost
+  fi
+  git -C "$CONFIG" add -A
+  # the flake's lock in its first commit: a build reads it from git
+  "${NIX[@]}" flake lock "$CONFIG"
+  git -C "$CONFIG" add -A
+  git -C "$CONFIG" commit -q -m "The machine's configuration, harness in it"
+  switch_config || die "the configuration did not apply (your files are as they were); see the error above"
+fi
+
+if [[ -d "$HOME/.config/harness" ]]; then
+  warn "$HOME/.config/harness (an earlier install's flake) is no longer used: carry what you set there (bundled, agentPackages) into $CONFIG/home.nix, then remove it"
 fi
 
 # --- post-install checks -------------------------------------------------------------
@@ -87,6 +153,39 @@ if [[ "$(uname -s)" == Darwin ]]; then
 else
   "$PROFILE_HARNESS" __apps ||
     warn "the Harness app's menu entry failed; rerun it: harness __apps"
+fi
+
+# Windows (WSL2, docs/operations/windows.md): a shortcut on the Windows desktop opening the Harness
+# app through WSLg — the one thing harness does for Windows. Its target goes through the profile, so
+# an update keeps it working; its icon needs a Windows path (a copy in %LOCALAPPDATA%\harness).
+if [[ -n "${WSL_DISTRO_NAME-}" ]] && command -v powershell.exe >/dev/null 2>&1; then
+  if command -v wslg.exe >/dev/null 2>&1 || [[ -e /mnt/c/Windows/System32/wslg.exe ]]; then
+    PROFILE_BIN="$(dirname "$PROFILE_HARNESS")"
+    ICON="$(readlink -f "$PROFILE_BIN/../share/harness/Harness.ico")"
+    # values reach PowerShell as its arguments, never spliced into its script
+    # shellcheck disable=SC2016 # the script is PowerShell's, its $ are its own
+    if powershell.exe -NoProfile -NonInteractive -Command '
+      param($Distro, $Open, $IconSource)
+      $dir = Join-Path $env:LOCALAPPDATA "harness"
+      New-Item -ItemType Directory -Force -Path $dir | Out-Null
+      $icon = Join-Path $dir "Harness.ico"
+      Copy-Item -Force -Path $IconSource -Destination $icon
+      $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath("Desktop")) "Harness.lnk"))
+      $link.TargetPath = Join-Path $env:SystemRoot "System32\wslg.exe"
+      $link.Arguments = "-d $Distro -- $Open"
+      $link.IconLocation = $icon
+      $link.Description = "harness in WSL"
+      $link.Save()
+    ' -Distro "$WSL_DISTRO_NAME" -Open "$PROFILE_BIN/harness-open" -IconSource "$(wslpath -w "$ICON")"; then
+      say "Windows: Harness is on your desktop (it opens the Harness app through WSLg)."
+    else
+      warn "the Windows desktop shortcut failed; harness works in Windows Terminal: wsl -d $WSL_DISTRO_NAME -- harness"
+    fi
+  else
+    warn "no WSLg here (Windows 11, or WSL from the Microsoft Store): no desktop shortcut; harness works in Windows Terminal: wsl -d $WSL_DISTRO_NAME -- harness"
+  fi
+else
+  : # not WSL
 fi
 
 found_harness="$(command -v harness 2>/dev/null || true)"

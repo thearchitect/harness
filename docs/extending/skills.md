@@ -7,9 +7,16 @@ Where harness takes them from, in this order of precedence:
 
 1. The project: `.harness/skills/` of the session's directory (every project is trusted).
 2. The user: `~/.harness/agent/skills/`.
-3. The bundle: `packages/extension/src/skills/` (`web-research`, `testing`; `documents` when the
-   bundled documents tools are installed, `server` on a shared server's hub) and the skills of
-   bundled tools (the manifest's `skills`, e.g. cage's).
+3. The bundle: `packages/extension/src/skills/` (`web-research`, `testing`, `system-config`,
+   `browser`; `documents` when the bundled documents tools are installed, `server` on a shared
+   server's hub) and the skills of bundled tools (the manifest's `skills`: `cage`, `git-review`).
+
+A bundled skill is turned off by the package: `.override { skills = { system-config = false; }; }`
+([install](../operations/install.md)). The manifest names it (`disabledSkills`), agents leave it
+out, and a rule of the prompt that comes with it (`skill_guidelines` in
+`packages/extension/src/core/prompt.yaml`) goes with it. A name the bundle has not fails the
+evaluation. The remote image turns `system-config` off: its users' machines are not configured
+from a server.
 
 A new or changed skill is picked up when an agent starts (a new session, or a session opened
 again); in a running session a skill it loaded reloads by itself when its file changes (after the

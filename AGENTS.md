@@ -136,6 +136,17 @@ otherwise.
   (`docs/extending/data.md`).
 - Every project is trusted: harness has no project trust — no question, no
   store of decisions, no resource of a project skipped.
+- Windows: through WSL2 only, best effort. harness on Windows is the Linux
+  bundle in WSL2; there is no native Windows build. Windows never shapes the
+  architecture: no code path, abstraction, protocol, document format or test
+  exists for its sake, except the installer's: on WSL, `install.sh` places a
+  desktop shortcut that opens harness in the bundle's kitty through WSLg, and
+  nothing else in harness knows Windows. What pi already does for WSL (links
+  and the clipboard through Windows) is used as it is; what WSL2 lacks is
+  listed in `docs/operations/windows.md`, never worked around. Windows
+  Terminal is not a target environment of the input policy. The WSL2 workflow
+  runs only by hand, when the operator asks: it is not part of the checks
+  before a push, and a red run never blocks one.
 - Input follows one policy (`packages/client/src/input/`): exactly one mode
   owns the keyboard — chat, dialog, panel or capture. Global actions are
   Ctrl+key and Alt+key alike, always both, never other duplicates but the

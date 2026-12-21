@@ -1,0 +1,41 @@
+# Windows, best effort (AGENTS.md, "Windows: through WSL2 only"; docs/operations/windows.md): the
+# Linux bundle built in WSL2 on GitHub's Windows runner, and its smoke tests run there. By hand
+# only, when the operator asks (`gh workflow run wsl.yml`): it is no check before a push, and a red
+# run blocks nothing.
+#
+# GitHub does not officially support nested virtualization on its Windows runners: WSL2 may not
+# start there, and the run then fails saying so. That is not worked around. WSLg, the desktop
+# shortcut and Windows' clipboard cannot be checked here.
+name: wsl
+
+on:
+  workflow_dispatch:
+
+jobs:
+  wsl2:
+    runs-on: windows-2022
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: wsl-bash {0}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Vampire/setup-wsl@v6
+        with:
+          distribution: Ubuntu-24.04
+          wsl-version: 2
+          additional-packages: curl xz-utils git
+      - name: systemd in the distribution (the hub as a user service)
+        run: |
+          printf '[boot]\nsystemd=true\n' | sudo tee /etc/wsl.conf
+      - name: Nix
+        run: |
+          curl -fsSL https://install.determinate.systems/nix | sh -s -- install linux --no-confirm --init none
+      - name: The bundle
+        run: |
+          . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
+          nix build -L --print-out-paths --out-link result .#default
+      - name: The bundle's smoke tests
+        run: |
+          . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
+          HARNESS_BUNDLE="$(readlink -f result)" nix develop --command nix/check.sh tests/smoke/startup.test.ts tests/smoke/golden-path.test.ts

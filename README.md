@@ -31,24 +31,26 @@ where it has no driver for the GPU). `harness-open [DIR...]` opens it from a ter
 right-click a folder → **Harness** does the same (`harness-setup` installs the Finder item,
 `~/Library/Services/Harness.workflow`), and `kitty`, `kitten` are on PATH.
 
+## For agents
+
+To install harness for a user, follow
+[install/SKILL.md](https://raw.githubusercontent.com/thearchitect/harness/master/install/SKILL.md).
+
 ## Install
-
-The way to keep harness is a flake of your own: pinned, configured, upgraded and rolled back by
-Nix ([docs/operations/install.md](docs/operations/install.md): a template, home-manager, NixOS):
-
-```bash
-mkdir -p ~/.config/harness && cd ~/.config/harness
-nix flake init -t github:thearchitect/harness#install
-nix profile add ~/.config/harness
-```
-
-To try it (installs Nix first if needed, after asking):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/thearchitect/harness/master/install.sh | bash
 ```
 
-A configuration chooses the mode of each bundled tool with `bundled` (unlisted tools keep their
+It installs Nix first if needed (after asking), then makes your machine's configuration:
+`~/.config/home-manager`, one git repository (home-manager) with harness in it, which harness's
+agents change for you declaratively (their `system-config` skill; your decisions in its
+`AGENTS.md`). Run again, it updates harness there; the panel's update does the same. Already
+configuring your machine with Nix (home-manager, nix-darwin, NixOS)? It changes nothing and prints
+what to add: [docs/operations/install.md](docs/operations/install.md). Windows: in WSL2,
+[docs/operations/windows.md](docs/operations/windows.md).
+
+The package is configured in `home.nix`. It chooses the mode of each bundled tool with `bundled` (unlisted tools keep their
 defaults): `"none"` leaves it out, `"hidden"` puts it on the agents' PATH only (appended, so your
 own or a project's version wins), `"path"` also on yours at a low priority.
 
@@ -63,16 +65,18 @@ own or a project's version wins), `"path"` also on yours at a low priority.
 | `rust` | `rustc`, `rustdoc`, `cargo`, clippy, rustfmt, `cc`, `c++` (rustc's linker) | `none` | `none`, `hidden`, `path` |
 
 ```nix
-(inputs.harness.packages.${pkgs.stdenv.hostPlatform.system}.default.override {
+(harness.packages.${pkgs.stdenv.hostPlatform.system}.default.override {
   bundled = { go = "path"; rust = "hidden"; ffmpeg = "path"; };
   # your packages for harness alone: on its agents' PATH, not on yours
   agentPackages = [ pkgs.libreoffice ];
+  # bundled skills turned off
+  skills = { system-config = false; };
 })
 ```
 
 Hubs as services: [docs/operations/nixos.md](docs/operations/nixos.md); a hub on Fly.io:
-[docs/operations/fly.md](docs/operations/fly.md). Upgrade: `nix flake update` of your flake and
-`nix profile upgrade harness` or a rebuild; installed by the script, rerun it. A window and every
+[docs/operations/fly.md](docs/operations/fly.md). Upgrade: installed by the script, rerun it (or
+the panel's update); in a configuration of your own, `nix flake update harness` and a rebuild. A window and every
 hub it is connected to tell over the field what is new for their own harness, checked at start and
 every hour, until it is no longer so: another bundle installed than the one running (start it
 again: the window, or `restart hub` in the panel), or master's new commits. Host settings: `HARNESS_BROWSER` (your own Chrome/Chromium for `browser` and

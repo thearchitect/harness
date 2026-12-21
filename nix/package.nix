@@ -75,6 +75,8 @@
   agentPackages ? [ ],
   # The Harness app (kitty, on Linux Mesa): a machine with a desktop; a server's bundle goes without.
   desktop ? true,
+  # Bundled skills turned off: { system-config = false; } (docs/extending/skills.md).
+  skills ? { },
 }:
 let
   system = stdenv.hostPlatform.system;
@@ -660,6 +662,27 @@ let
         version = p.version or "";
       }) agentPackages;
       agentPath = lib.makeBinPath agentPackages;
+      # install.sh: the panel's update of a configuration it made runs the bundle's own (cli/update.ts)
+      installer = "${../install.sh}";
+      # Bundled skills the package turned off (index.ts leaves them out); a name it has not is an error.
+      disabledSkills =
+        let
+          known = [
+            "web-research"
+            "testing"
+            "system-config"
+            "server"
+            "browser"
+            "documents"
+            "cage"
+            "git-review"
+          ];
+          unknown = lib.filter (name: !(lib.elem name known)) (lib.attrNames skills);
+        in
+        if unknown != [ ] then
+          throw "harness: skills: no bundled skill ${lib.concatStringsSep ", " unknown} (there are ${lib.concatStringsSep ", " known})"
+        else
+          lib.attrNames (lib.filterAttrs (_: on: !on) skills);
       # Skills generated from bundled tools (index.ts registers them).
       skills = {
         cage = "${cageSkill}/cage/SKILL.md";
@@ -924,6 +947,10 @@ stdenvNoCC.mkDerivation {
   + lib.optionalString desktop ''
     install -Dm755 ${harnessOpen} $out/bin/harness-open
     install -Dm644 ${icons}/share/icons/hicolor/256x256/apps/harness.png $out/share/icons/hicolor/256x256/apps/harness.png
+  ''
+  # WSL: the Windows desktop shortcut's icon (install.sh)
+  + lib.optionalString (desktop && stdenv.hostPlatform.isLinux) ''
+    install -Dm644 ${icons}/Harness.ico $out/share/harness/Harness.ico
   ''
   + lib.optionalString (desktop && stdenv.hostPlatform.isDarwin) ''
     mkdir -p $out/Applications $out/share/harness/macos

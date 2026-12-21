@@ -1,41 +1,41 @@
 ---
 name: install-harness
-description: Install or upgrade harness (the multi-session agent platform on pi, with its bundled packages and tools) on NixOS, Linux or macOS.
+description: Install or upgrade harness (the multi-session agent platform on pi, with its bundled packages and tools) on NixOS, Linux, macOS or Windows (WSL2).
 ---
 
 # Install harness
 
-Supported: x86_64/aarch64 Linux, Apple Silicon macOS. Delivered through Nix (flakes).
+Supported: x86_64/aarch64 Linux, Apple Silicon macOS; Windows through WSL2
+(docs/operations/windows.md). Delivered through Nix (flakes).
 
-## The preferred way: a flake of the user's own
-harness is kept by a flake that pins and configures it (docs/operations/install.md in the
-repository: rules and complete examples). Never add `inputs.harness.inputs.nixpkgs.follows`:
-harness pins its own nixpkgs. Configure with `.override { bundled = { … }; agentPackages = [ … ]; }`.
-- Only Nix: `mkdir -p ~/.config/harness && cd ~/.config/harness && nix flake init -t
-  github:thearchitect/harness#install && nix profile add ~/.config/harness`; upgrade with
-  `nix flake update --flake ~/.config/harness && nix profile upgrade harness`.
-- home-manager / NixOS: the flake input `harness.url = "github:thearchitect/harness";` and the
-  package `inputs.harness.packages.${pkgs.stdenv.hostPlatform.system}.default` (overridden as
-  needed) in `home.packages` or `environment.systemPackages`, then rebuild; upgrade with
-  `nix flake update harness` and a rebuild. Hubs as services: `nixosModules.default` with
-  `services.harness.package` (docs/operations/nixos.md).
-- On macOS, run `harness-setup` after each switch (home-manager activation): the Finder item
-  "Harness".
+## The script
 
-## To try it: the script
     curl -fsSL https://raw.githubusercontent.com/thearchitect/harness/master/install.sh | bash
-Rerunning it upgrades. If Nix is missing, the script exits with code 2 and prints the Nix
-install command: ask the user to approve it (it uses sudo and creates /nix), run it, then
-rerun the script in a new shell. Moving to a flake later: `nix profile remove harness`, then
-the flake.
+
+It makes the user's machine configuration — `~/.config/home-manager`, one git repository
+(home-manager, from the template `github:thearchitect/harness#config`) with harness in it — and
+applies it; run again, it updates harness there. Its exit codes:
+
+- **2**: Nix is missing. It prints the Nix install command: ask the user to approve it (it uses
+  sudo and creates /nix), run it, then run the script again in a new shell.
+- **3**: the user already configures the machine with Nix (their own home-manager, nix-darwin or
+  NixOS), and the script changed nothing. Add harness to that configuration yourself:
+  1. the input `harness.url = "github:thearchitect/harness";` — never
+     `inputs.harness.inputs.nixpkgs.follows` (harness pins its own nixpkgs);
+  2. the package `harness.packages.${pkgs.stdenv.hostPlatform.system}.default` (`.override { … }`
+     as needed: docs/operations/install.md) in `home.packages` or `environment.systemPackages`;
+  3. build without switching, show the user what changes (`nix store diff-closures`), switch,
+     check `harness --version`, commit. Hubs as services on NixOS: `nixosModules.default`
+     (docs/operations/nixos.md).
 
 ## After installing
+
 - Act on the script's warnings, with the user's consent: another `harness` earlier on PATH;
-  provider logins still only in `~/.pi/agent/auth.json` (harness reads `~/.harness`).
-- Optional host settings: `HARNESS_BROWSER` (your own Chrome/Chromium executable, used
-  instead of the bundled one by the `browser` and playwright servers),
-  `HARNESS_BROWSER_USER_DATA_DIR` (its profile, for chromium-devtools), `HARNESS_HOME`.
-- macOS: the script runs `harness-setup`: right-click a folder in Finder → **Harness** opens
-  harness in a new kitty window there. A kitty of the user's own (`/Applications` or
-  `~/Applications`) is used instead of the bundled one.
+  provider logins still only in `~/.pi/agent/auth.json` (harness reads `~/.harness`); an earlier
+  install's `~/.config/harness` (carry its settings into `home.nix`, then remove it).
+- The Harness app is among the system's apps (macOS: `~/Applications/Harness.app`; Linux: its menu
+  entry; WSL: a shortcut on the Windows desktop).
+- Optional host settings: `HARNESS_BROWSER` (your own Chrome/Chromium executable for the `browser`
+  and playwright servers), `HARNESS_BROWSER_USER_DATA_DIR` (its profile, for chromium-devtools),
+  `HARNESS_HOME`.
 - Verify: `harness --version`; `harness` opens the TUI.

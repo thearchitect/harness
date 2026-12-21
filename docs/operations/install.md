@@ -1,10 +1,33 @@
 # Installing harness
 
-harness is delivered through Nix (flakes) for x86_64 and aarch64 Linux and Apple Silicon macOS.
-The way to keep it is a flake of your own: it pins the version (`flake.lock`), says how harness is
-configured (the bundled tools' modes, your packages for harness) and makes an upgrade and its
-rollback one command each. The script and `nix profile add github:thearchitect/harness` install it
-imperatively: good for a try.
+harness is delivered through Nix (flakes) for x86_64 and aarch64 Linux and Apple Silicon macOS;
+on Windows, the Linux bundle in WSL2 ([windows.md](windows.md)).
+It is kept by a flake of your own: it pins the version (`flake.lock`), says how harness is
+configured (the bundled tools' modes, your packages for harness, its skills) and makes an upgrade
+and its rollback one command each.
+
+## The installer: your machine's configuration
+
+`install.sh` (the [README](../../README.md#install)) makes that flake for you:
+`~/.config/home-manager`, a git repository from the template `github:thearchitect/harness#config`
+(`templates/config/`):
+
+- `flake.nix` — nixpkgs (unstable), home-manager, harness; `homeConfigurations.<user>` for this
+  machine (`machine.nix`: the user, home and system the installer wrote);
+- `home.nix` — harness with its settings, home-manager itself, `nix.gc` weekly and the store's
+  optimisation;
+- `AGENTS.md` — the decisions you make, kept by harness's agents: they change this configuration
+  for you, declaratively (the `system-config` skill), never the machine by hand.
+
+It applies it (files of yours it takes over are kept as `*.backup`) and commits. Run again, it
+updates harness there (`nix flake update harness`, a switch, a commit); the panel's update runs the
+same. Going back: `home-manager switch --rollback`, or the previous commit and a switch.
+
+The installer knows its configuration by the template's first line (`# harness: config
+template`). A Nix configuration of yours that it did not make — `~/.config/home-manager`,
+`/etc/nix-darwin`, NixOS — it does not touch: it prints the two lines to add there and exits 3.
+An earlier install (harness in the Nix profile) is replaced by the configuration's; an earlier
+`~/.config/harness` flake is left for you to carry its settings into `home.nix`.
 
 ## A flake of your own
 
@@ -21,7 +44,9 @@ Rules for every flake that installs harness:
     are on the PATH of harness (its hub, its agents, their commands and terminals), at its end, and
     never on yours; the agents are told which they are. `pkgs.libreoffice` makes the `documents`
     skill convert office documents as they look.
-  - `desktop = false`: a server's bundle, without the Harness app (kitty, on Linux Mesa).
+  - `desktop = false`: a server's bundle, without the Harness app (kitty, on Linux Mesa);
+  - `skills = { system-config = false; }`: bundled skills turned off
+    ([skills](../extending/skills.md)); a name the bundle has not fails the evaluation.
 - On macOS, `harness-setup` after each switch places the Harness app and installs the Finder item;
   on Linux `harness __apps` places the app's menu entry. The hub does it at each start too.
 
@@ -41,53 +66,6 @@ harness.
   driver where Mesa has one (Intel, AMD, a VM's), software (llvmpipe) otherwise, NVIDIA's own
   driver outside NixOS included.
 - From a terminal: `harness-open [DIR...]`, a window in each directory.
-
-### Only Nix
-
-A flake that is your harness, made from the template:
-
-```bash
-mkdir -p ~/.config/harness && cd ~/.config/harness
-nix flake init -t github:thearchitect/harness#install
-nix profile add ~/.config/harness
-harness-setup      # macOS
-```
-
-The template (`templates/install/flake.nix`):
-
-```nix
-{
-  inputs = {
-    harness.url = "github:thearchitect/harness";
-    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
-  };
-
-  outputs =
-    { harness, nixpkgs, ... }:
-    let
-      systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
-      forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
-    in
-    {
-      packages = forAllSystems (pkgs: {
-        default = harness.packages.${pkgs.stdenv.hostPlatform.system}.default.override {
-          bundled = {
-            # go = "hidden";
-            # rust = "hidden";
-            # documents = "path";
-          };
-          agentPackages = [
-            # pkgs.libreoffice
-            # pkgs.tesseract
-          ];
-        };
-      });
-    };
-}
-```
-
-Upgrade: `nix flake update --flake ~/.config/harness && nix profile upgrade harness` (then
-`harness-setup` on macOS). Roll back: `nix profile rollback`.
 
 ### home-manager (any Linux or macOS)
 
@@ -134,7 +112,8 @@ in
 
 Upgrade: `nix flake update harness` and a rebuild; roll back to the previous generation.
 
-## From the script to a flake
+## From an earlier install
 
-`nix profile remove harness`, then the flake of your choice above. Your sessions, settings and
-logins stay in `~/.harness`.
+harness in the Nix profile (an earlier `install.sh`, `nix profile add`): run the installer, which
+moves it into the configuration it makes, or `nix profile remove harness` and the flake of your
+choice above. Your sessions, settings and logins stay in `~/.harness`.

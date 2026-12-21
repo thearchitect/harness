@@ -2,9 +2,11 @@
  * harness - updates of the bundle, from the TUI (the harness panel's update row). What is new is
  * the hub's update watch's (hub/update-check.ts), the window running its own; here:
  *
- * - detectInstall: how the bundle is installed - in the user's Nix profile
- *   (install.sh), which `nix profile upgrade` updates, or by a system
- *   configuration (NixOS / home-manager), which only its owner can update;
+ * - detectInstall: how the bundle is installed - by the configuration install.sh made
+ *   (`~/.config/home-manager` from the `#config` template), which the bundle's own install.sh
+ *   updates; in the user's Nix profile (an earlier install.sh), which `nix profile upgrade`
+ *   updates; or by a system configuration of the user's own (NixOS, nix-darwin, their
+ *   home-manager), which only its owner can update;
  * - updateLines / updateHint: the Update section of the dependencies report and the
  *   panel row's hint;
  * - execUpdate: replaces the exiting TUI with a shell that upgrades the
@@ -13,12 +15,17 @@
  */
 
 import { execFile } from "node:child_process";
-import { realpath } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { UpdateState } from "#hub/update-check.ts";
 
 const NIX = ["--extra-experimental-features", "nix-command flakes"];
 
-export type Install = { kind: "profile"; element: string } | { kind: "system" };
+export type Install = { kind: "config"; installer: string } | { kind: "profile"; element: string } | { kind: "system" };
+
+/** The line by which install.sh knows the configuration it made (templates/config/flake.nix). */
+export const CONFIG_MARK = "# harness: config template";
 
 /**
  * The element of `nix profile list --json` that holds this bundle (its
@@ -41,15 +48,28 @@ export async function profileElement(listJson: string, manifestPath: string): Pr
   return undefined;
 }
 
-/** How the bundle is installed: nix missing or the bundle outside the user's profile means a system configuration. */
-export async function detectInstall(manifestPath: string): Promise<Install> {
+/**
+ * How the bundle is installed: in the user's profile; else by the configuration install.sh made (its
+ * flake carries the template's mark; the bundle's own install.sh updates it); else a system
+ * configuration of the user's own.
+ */
+export async function detectInstall(manifestPath: string, home: string = homedir()): Promise<Install> {
   const listJson = await new Promise<string | undefined>((resolve) => {
     execFile("nix", [...NIX, "profile", "list", "--json"], { timeout: 10_000 }, (error, stdout) => {
       resolve(error ? undefined : stdout);
     });
   });
   const element = listJson === undefined ? undefined : await profileElement(listJson, manifestPath);
-  return element === undefined ? { kind: "system" } : { kind: "profile", element };
+  const flake = await readFile(join(home, ".config", "home-manager", "flake.nix"), "utf8").catch(() => "");
+  // the bundle's own installer, named by its manifest
+  const installer = ((JSON.parse(await readFile(manifestPath, "utf8")) as { installer?: string }).installer ?? "");
+  if (element !== undefined) {
+    return { kind: "profile", element };
+  } else if (flake.split("\n").includes(CONFIG_MARK) && installer !== "") {
+    return { kind: "config", installer };
+  } else {
+    return { kind: "system" };
+  }
 }
 
 /** "15m ago", "2h ago", "3d ago". */
@@ -116,6 +136,7 @@ function masterLines(state: UpdateState, install: Install, now: number): string[
 
 function updateHow(install: Install): string {
   switch (install.kind) {
+    case "config":
     case "profile":
       return "ctrl+\\ → update";
     case "system":
@@ -146,12 +167,29 @@ fi
 exec harness
 `;
 
-/** Replaces this process with the update script; called after the TUI stopped and the embedded hub closed. */
-export function execUpdate(element: string): void {
+/**
+ * The configuration install.sh made: its installer updates it (the flake's harness input, a switch,
+ * a commit), then harness starts again; a failed update resumes the current version.
+ */
+const CONFIG_UPDATE_SCRIPT = `
+echo "Updating harness…"
+if bash "$1"; then
+  echo "harness updated"
+else
+  echo "harness update failed; press enter to resume the current version"
+  read -r _ </dev/tty
+fi
+exec harness
+`;
+
+/** Replaces this process with the update of its install; called after the TUI stopped and the embedded hub closed. */
+export function execUpdate(install: Install & { kind: "config" | "profile" }): void {
   if (process.execve === undefined) {
     throw new Error("this Node has no process.execve");
+  } else if (install.kind === "config") {
+    process.execve("/bin/sh", ["sh", "-c", CONFIG_UPDATE_SCRIPT, "sh", install.installer], process.env);
   } else {
-    process.execve("/bin/sh", ["sh", "-c", UPDATE_SCRIPT, "sh", element], process.env);
+    process.execve("/bin/sh", ["sh", "-c", UPDATE_SCRIPT, "sh", install.element], process.env);
   }
 }
 

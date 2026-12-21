@@ -335,3 +335,11 @@ guidelines:
   file_paths: >-
     Show file paths clearly when working with files.
 
+# A bundled skill's rule, shown only while the skill is on (the package's `skills`, nix/package.nix).
+skill_guidelines:
+  # The user's machines are configured from one repository: an imperative install or setting is never made.
+  system-config: >-
+    Changes to the OS or the user's environment outside a project — installing software, settings of
+    the system, the shell or applications — go through the user's configuration repository,
+    declaratively: read the `system-config` skill first.
+
