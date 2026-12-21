@@ -14,7 +14,7 @@ import type { SearchView } from "#client/workbench/workbench.ts";
 import { columnWidths, TABLE_NARROW, TABLE_SHARE } from "#client/model/tables.ts";
 import { matchOffset, paintSearch } from "./search-marks";
 import { CLOCK_TICK_MS, formatDuration } from "#client/spinner.ts";
-import { MODE_TEXT, isRunMode } from "#protocol/modes.ts";
+import { MODE_TEXT, readRunMode } from "#protocol/modes.ts";
 import type { Lane } from "#protocol/state.ts";
 import { charWidth, lineHeight, useTheme, type Token } from "../theme/theme.tsx";
 import { layoutHeight, ownScrolling } from "./web-events";
@@ -514,12 +514,14 @@ function Summary({ title, text }: { title: string; text: string }) {
 /** harness's entries: the mode of a run and its finish banner; other extensions' entries are not drawn. */
 function CustomEntry({ type, data }: { type: string; data: unknown }) {
   const record = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>;
-  if (type === "harness-finished" && isRunMode(record.mode)) {
+  // a mode of an earlier harness's entry read as it is now (SIMPLE as BUILD)
+  const mode = readRunMode(record.mode);
+  if (type === "harness-finished" && mode !== undefined) {
     const seconds = typeof record.durationMs === "number" ? (record.durationMs / 1000).toFixed(1) : "?";
     const cost = typeof record.costUsd === "number" ? record.costUsd.toFixed(3) : "0.000";
     return (
       <T zone="chat" color={record.interrupted === true ? "warning" : "dim"}>
-        {`${record.interrupted === true ? MODE_TEXT[record.mode].interrupted : MODE_TEXT[record.mode].finished}  ${String(record.model ?? "")} • ${String(record.effort ?? "")} / ${seconds}s / $${cost}`}
+        {`${record.interrupted === true ? MODE_TEXT[mode].interrupted : MODE_TEXT[mode].finished}  ${String(record.model ?? "")} • ${String(record.effort ?? "")} / ${seconds}s / $${cost}`}
       </T>
     );
   } else {

@@ -122,7 +122,7 @@ function summary(status: "idle" | "running" | "waiting" | "error", extra: Partia
 export const TABS: Tab[] = [
   summary("running", { glyph: "●", title: "harness", mode: "build" }),
   summary("waiting", { glyph: "◆", title: "infra", hub: "hub", mode: "plan" }),
-  summary("idle", { glyph: "✓", title: "api", hub: "work", mode: "simple" }),
+  summary("idle", { glyph: "✓", title: "api", hub: "work", mode: "build" }),
   summary("error", { glyph: "✗", title: "docs", hub: "work" }),
   summary("idle", { glyph: "⊘", title: "offline-box", hub: "nas", unavailable: "hub nas is offline" }),
   summary("idle", { glyph: " ", title: "a very long session name that will not fit into the strip at all" }),

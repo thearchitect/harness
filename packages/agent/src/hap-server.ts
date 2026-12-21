@@ -414,7 +414,7 @@ export class HapServer {
         return turn;
       }
       case "harness_set":
-        this.controller.set({ variant: request.variant, madness: request.madness });
+        this.controller.set({ madness: request.madness });
         if (request.model !== undefined) {
           await this.controller.setModelRef(request.model);
         } else {

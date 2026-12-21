@@ -48,7 +48,7 @@ async function followed(running: boolean, early: ChildRecord[] = [], messages = 
       return Promise.resolve(agent);
     },
   };
-  const session = await SubagentSession.start(children, { name: "x", cwd: "/p", variant: "advanced", madness: false, background: false });
+  const session = await SubagentSession.start(children, { name: "x", cwd: "/p", madness: false, background: false });
   return {
     session,
     calls,

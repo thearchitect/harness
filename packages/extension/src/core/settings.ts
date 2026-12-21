@@ -1,5 +1,5 @@
 /**
- * harness - the defaults of new sessions: the variant, madness and model they start with, and the
+ * harness - the defaults of new sessions: the madness and model they start with, and the
  * level each model is chosen at in the model lists, kept in ~/.harness/hub/defaults.json (the
  * `defaults` document: protocol/documents). A session records its own values in session entries
  * (state/); this file only seeds new ones. Every agent of the user writes it: each change is one

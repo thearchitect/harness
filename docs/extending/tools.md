@@ -55,7 +55,7 @@ renderers live in `packages/extension/src/presentation/`, without side effects a
 
 What the model must learn while it works or waits — an alert, a CI run's end, a mail — is an event
 of the session's journal: `pi.events.emit("harness:event", { source, text, facts?, mode })`, with
-`mode` `plan`, `build` or `simple`: the mode the model handles it in, whatever mode the session is
+`mode` `plan` or `build`: the mode the model handles it in, whatever mode the session is
 in (idle, it starts a run of that mode; a run of another mode makes it wait for that run's end).
 The journal records it, the model reads it once, the operator sees it in the transcript; a wrong one comes back on
 `harness:event-rejected` with its reason ([subagents.md](subagents.md#events)). An extension
@@ -65,8 +65,7 @@ sends events only: tasks are the model's.
 
 A tool that changes files asks `authorize(ctx, { tool, toolCallId, paths, lines })`
 (`packages/extension/src/core/authorize.ts`): PLAN refuses changes outside the session
-workspace, BUILD asks the operator with a `gate` interaction, SIMPLE allows the working
-directory, madness allows all. `write` and `edit` are gated by the extension itself; `lsp_refactor`
+workspace, BUILD asks the operator with a `gate` interaction, madness allows all. `write` and `edit` are gated by the extension itself; `lsp_refactor`
 asks once for its whole plan.
 
 ## Commands keep their output

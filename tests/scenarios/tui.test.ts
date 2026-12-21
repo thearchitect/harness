@@ -331,7 +331,6 @@ export const scenario = defineScenario({
       async run({ clients: { tui } }) {
         await tui.act("panel.toggle");
         await tui.waitForText((screen) => screen.includes("SESSION") && screen.includes("name") && screen.includes("restart hub"));
-        await tui.press("\x1b[B"); // simple
         await tui.press("\x1b[B"); // name
         for (const key of "rnamed") {
           await tui.press(key);

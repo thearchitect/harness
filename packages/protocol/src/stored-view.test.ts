@@ -11,6 +11,7 @@ const subagent = { id: "t2", kind: "subagent", title: "look", name: "scout", sta
 
 const entries = [
   { type: "model_change", provider: "scenario", modelId: "probe-1" },
+  // an earlier harness's entry: read by none
   { type: "custom", customType: "harness-variant", data: { variant: "simple" } },
   { type: "custom", customType: "harness-madness", data: { enabled: true } },
   { type: "custom", customType: "harness-task", data: { task: command } },
@@ -24,9 +25,9 @@ const entries = [
   { type: "compaction", usage: { cost: { total: 0.25 } } },
 ];
 
-test("the state: variant, madness, mode, the reference, the tasks newest first; a command left running is stopped by the session", () => {
+test("the state: madness, mode, the reference, the tasks newest first; a command left running is stopped by the session", () => {
   const state = storedState(entries);
-  assert.equal(state.variant, "simple");
+  assert.equal("variant" in state, false);
   assert.equal(state.madness, true);
   assert.equal(state.mode, "build");
   assert.deepEqual(state.model, { ref: "scenario/probe:low", resolved: "scenario/probe-2" });

@@ -25,7 +25,7 @@ export type Layout = {
   hub: string;
   /** The hub's own settings (its log, retention, network access). */
   hubSettings: string;
-  /** The defaults new sessions take (variant, madness, model), written by agents under a lock. */
+  /** The defaults new sessions take (madness, model), written by agents under a lock. */
   defaults: string;
   /** The references behind magic-context's models (its file holds their exact models), written by agents under a lock. */
   modelRefs: string;

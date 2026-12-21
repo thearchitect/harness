@@ -336,7 +336,7 @@ function Panel({ workbench }: { workbench: Workbench }) {
   );
 }
 
-/** Under the field: the session's gate line (madness, simple, its id, the panel's key), then where it runs and what it costs. */
+/** Under the field: the session's gate line (madness, its id, the panel's key), then where it runs and what it costs. */
 function Footer({ screen }: { screen: Screen }) {
   const footer = screen.zones.footer;
   const agent = footer?.agent;
@@ -348,7 +348,6 @@ function Footer({ screen }: { screen: Screen }) {
     return (
       <View>
         <T color="dim" lines={1} style={{ paddingHorizontal: 6 }}>
-          {state.variant === "simple" ? <T color="success">simple </T> : null}
           {"✻ "}
           {state.madness ? (
             <T color="error" bold>

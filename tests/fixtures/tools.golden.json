@@ -1271,10 +1271,6 @@
                 {
                   "type": "string",
                   "const": "build"
-                },
-                {
-                  "type": "string",
-                  "const": "simple"
                 }
               ],
               "description": "The mode its own work runs in, whatever yours: build when it is to make changes (they still ask the operator), plan for investigation, review or a plan"

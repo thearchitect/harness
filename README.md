@@ -91,8 +91,8 @@ GitHub nor the installed harness).
   client's keys and commands, and what the session loaded (extensions, packages, skills, MCP
   servers, context files), each with where it comes from: harness, the user, the project or a
   package; the session keeps that record, and later shows only what changed. Every project is
-  trusted; this is what to look at. A message plans; a message starting with `!` builds
-  (`/simple`: one mode that decides itself). ctrl+enter sends, enter breaks the line; pgup/pgdn
+  trusted; this is what to look at. A message plans; a message starting with `!` builds.
+  ctrl+enter sends, enter breaks the line; pgup/pgdn
   turn the transcript's pages from the field, ctrl+home/end (⌘↑/↓ on a Mac) go to its beginning
   and end. Every key of the workbench works with ctrl and with alt alike (where one does not reach
   harness — a browser keeps ctrl+n — the other does): N a new session, O an existing one of this

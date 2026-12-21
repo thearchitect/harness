@@ -6,7 +6,6 @@ import { ENTRY_TYPES } from "./documents/entries.ts";
 import type { Task } from "./tasks.ts";
 
 export const ENTRY = {
-  variant: ENTRY_TYPES.variant.type,
   madness: ENTRY_TYPES.madness.type,
   mode: ENTRY_TYPES.mode.type,
   finished: ENTRY_TYPES.finished.type,

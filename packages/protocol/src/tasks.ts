@@ -18,15 +18,14 @@ import { ENTRY_TYPES } from "./documents/entries.ts";
 export type TaskState = "running" | "waiting" | "done" | "failed" | "stopped";
 
 /**
- * Whether a run of mode `run` grants `needed`: a PLAN run grants PLAN only, a BUILD or SIMPLE run
- * any mode (what the operator granted it, or less).
+ * Whether a run of mode `run` grants `needed`: a PLAN run grants PLAN only, a BUILD run any mode
+ * (what the operator granted it, or less).
  */
 export function grants(run: RunMode, needed: RunMode): boolean {
   switch (run) {
     case "plan":
       return needed === "plan";
     case "build":
-    case "simple":
       return true;
     default:
       throw new Error(`unknown run mode: ${String(run satisfies never)}`);

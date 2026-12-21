@@ -15,9 +15,8 @@ describe("changeReview", () => {
     const expected: Record<RunMode, Record<ChangeReach, string>> = {
       plan: { scratch: "allow", cwd: "refuse", outside: "refuse" },
       build: { scratch: "allow", cwd: "ask", outside: "ask" },
-      simple: { scratch: "allow", cwd: "allow", outside: "ask" },
     };
-    for (const mode of ["plan", "build", "simple"] as const) {
+    for (const mode of ["plan", "build"] as const) {
       for (const reach of ["scratch", "cwd", "outside"] as const) {
         assert.equal(changeReview(mode, reach), expected[mode][reach], `${mode}/${reach}`);
       }
@@ -95,12 +94,12 @@ describe("the change authorizer", () => {
     }
   });
 
-  test("SIMPLE writes the current directory freely and asks for paths outside it", async () => {
-    const { authorize, asked } = setup("simple", { action: "allow" });
+  test("BUILD asks for a change inside the current directory as for one outside it", async () => {
+    const { authorize, asked } = setup("build", { action: "allow" });
     assert.deepEqual(await authorize(ctx, change("src/a.ts")), { kind: "allowed" });
-    assert.equal(asked.length, 0);
-    assert.deepEqual(await authorize(ctx, change("/etc/harness-gate-test")), { kind: "allowed" });
     assert.equal(asked.length, 1);
+    assert.deepEqual(await authorize(ctx, change("/etc/harness-gate-test")), { kind: "allowed" });
+    assert.equal(asked.length, 2);
   });
 
   test("madness lets everything through in every mode", async () => {

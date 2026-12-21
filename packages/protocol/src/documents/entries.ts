@@ -43,22 +43,39 @@ const TASK_RESULT_MODE: Migration = (previous) => {
 /** An event of the formats before modes: handled in PLAN, and delivered by the rules of its time already — never again. */
 const EVENT_MODE: Migration = (previous) => ({ ...previous, mode: "plan", deliver: false });
 
+/** SIMPLE, a mode of earlier harnesses, is gone: what it granted is BUILD's. */
+const unsimple = (mode: unknown): unknown => (mode === "simple" ? "build" : mode);
+
+/** An entry with a `mode` of the formats with SIMPLE. */
+const NO_SIMPLE_MODE: Migration = (previous) => ({ ...previous, mode: unsimple(previous.mode) });
+
+/** A task of the formats with SIMPLE: its result's mode, and a subagent's mode. */
+const NO_SIMPLE_TASK: Migration = (previous) => {
+  const task = (previous.task ?? {}) as Record<string, unknown>;
+  const facts = task.facts as Record<string, unknown> | undefined;
+  return {
+    ...previous,
+    task: { ...task, resultMode: unsimple(task.resultMode), ...(facts !== undefined && "mode" in facts ? { facts: { ...facts, mode: unsimple(facts.mode) } } : {}) },
+  };
+};
+
 /** The custom entries harness writes, by their customType. */
 export const ENTRY_TYPES = {
-  variant: defineEntry({ type: "harness-variant", version: 1, schema: Obj({ variant: Str() }), migrations: { 1: ADOPT } }),
+  // (`harness-variant`, the advanced or simple variant of earlier harnesses, is written no more and read by none)
   madness: defineEntry({ type: "harness-madness", version: 1, schema: Obj({ enabled: Bool() }), migrations: { 1: ADOPT } }),
-  // v2: `cause`, what started a run no message of the operator's did ({ task } or { event })
-  mode: defineEntry({ type: "harness-mode", version: 2, schema: Obj({ mode: Str(), cause: Opt(Type.Unknown()) }), migrations: { 1: ADOPT, 2: ADOPT } }),
-  finished: defineEntry({ type: "harness-finished", version: 1, schema: Obj({ mode: Str() }), migrations: { 1: ADOPT } }),
+  // v2: `cause`, what started a run no message of the operator's did ({ task } or { event }); v3: no SIMPLE
+  mode: defineEntry({ type: "harness-mode", version: 3, schema: Obj({ mode: Str(), cause: Opt(Type.Unknown()) }), migrations: { 1: ADOPT, 2: ADOPT, 3: NO_SIMPLE_MODE } }),
+  // v2: no SIMPLE
+  finished: defineEntry({ type: "harness-finished", version: 2, schema: Obj({ mode: Str() }), migrations: { 1: ADOPT, 2: NO_SIMPLE_MODE } }),
   systemPrompt: defineEntry({ type: "harness-system-prompt", version: 1, schema: Obj({ text: Str(), model: Str() }), migrations: { 1: ADOPT } }),
   modelRef: defineEntry({ type: "harness-model-ref", version: 1, schema: Obj({ ref: Opt(Str()), resolved: Opt(Str()), previous: Opt(Str()) }), migrations: { 1: ADOPT } }),
-  // v2: `resultMode` (the mode its end is handled in) in place of `notify`
-  task: defineEntry({ type: "harness-task", version: 2, schema: Obj({ task: TaskShape }), migrations: { 1: ADOPT, 2: TASK_RESULT_MODE } }),
+  // v2: `resultMode` (the mode its end is handled in) in place of `notify`; v3: no SIMPLE
+  task: defineEntry({ type: "harness-task", version: 3, schema: Obj({ task: TaskShape }), migrations: { 1: ADOPT, 2: TASK_RESULT_MODE, 3: NO_SIMPLE_TASK } }),
   status: defineEntry({ type: "harness-status", version: 1, schema: Obj({ command: Str(), text: Str() }), migrations: { 1: ADOPT } }),
   lane: defineEntry({ type: "harness-lane", version: 1, schema: Obj({ lane: Type.Unknown(), file: Str(), at: Num() }), migrations: { 1: ADOPT } }),
   inventory: defineEntry({ type: "harness-inventory", version: 1, schema: Obj({ inventory: Obj({}), shown: Str() }), migrations: { 1: ADOPT } }),
-  // v2: `mode` (the mode it is handled in) and `deliver` (whether it is told as a message)
-  event: defineEntry({ type: "harness-event", version: 2, schema: Obj({ id: Str(), at: Num(), source: Str(), text: Str(), mode: Str(), deliver: Bool() }), migrations: { 1: ADOPT, 2: EVENT_MODE } }),
+  // v2: `mode` (the mode it is handled in) and `deliver` (whether it is told as a message); v3: no SIMPLE
+  event: defineEntry({ type: "harness-event", version: 3, schema: Obj({ id: Str(), at: Num(), source: Str(), text: Str(), mode: Str(), deliver: Bool() }), migrations: { 1: ADOPT, 2: EVENT_MODE, 3: NO_SIMPLE_MODE } }),
   claudeCode: defineEntry({ type: "harness-claude-code", version: 1, schema: Obj({ session: Str(), count: Num(), digest: Str() }), migrations: { 1: ADOPT } }),
   // what of a request's prefix changed since the session's request before it (prefix-change.ts):
   // its system prompt, its tools, its messages rewritten from `from` of the `of` the earlier request had

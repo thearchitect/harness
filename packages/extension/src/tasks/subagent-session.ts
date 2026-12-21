@@ -11,7 +11,7 @@
 // a result again. The snapshot's facts come first and the records after it in order: the session
 // is the child's follower (host.ts ChildFollower), its replica keeps that order.
 
-import type { HarnessState, RunMode, Variant } from "#protocol/state.ts";
+import type { HarnessState, RunMode } from "#protocol/state.ts";
 import type { Task } from "#protocol/tasks.ts";
 import type { ChildAgent, ChildAgents, ChildFollower, ChildRecord, ChildSnapshot } from "../host.ts";
 
@@ -32,7 +32,6 @@ export type SubagentEvent =
 /** Its stored session to continue (in that session's directory), or a new one in `cwd`. */
 export type SubagentStart = ({ sessionFile: string; cwd?: never } | { cwd: string; sessionFile?: never }) & {
   name: string;
-  variant: Variant;
   madness: boolean;
   /** The model reference its runs take from now on; undefined: the one it has. */
   model?: string;
@@ -150,7 +149,7 @@ export class SubagentSession implements ChildFollower {
       {
         ...(start.sessionFile !== undefined ? { sessionFile: start.sessionFile } : { cwd: start.cwd }),
         background: start.background,
-        subagent: { name: start.name, variant: start.variant, madness: start.madness },
+        subagent: { name: start.name, madness: start.madness },
       },
       session,
     );

@@ -71,7 +71,7 @@ const STATES: State[] = [
   { name: "new-session", action: "tabs.new", shows: "folder", leave: "escape" },
   // the list in the editor's place, its title drawn (`scripted` alone is in the footer already)
   { name: "models", action: "model.select", shows: "scripted", ready: { tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("── Model ──")), web: (page) => page.getByText("Model", { exact: true }).waitFor() }, leave: "escape" },
-  // its magic context rows wait disabled until the agent tells them: drawn as the enabled `simple` then
+  // its magic context rows wait disabled until the agent tells them: drawn as the always enabled `dependencies` then
   { name: "panel", action: "panel.toggle", shows: "HARNESS", ready: { tui: tuiRowsAlike, web: webRowsAlike }, leave: "panel.toggle" },
   { name: "terminal", action: "terminal.toggle", shows: "terminal", then: { type: "echo screens-$((40+2))\r", shows: "screens-42", web: undefined }, leave: "terminal.toggle" },
   { name: "search", action: "transcript.search", shows: "search", then: { type: "line", shows: "2 of 2", web: "Search the session" }, leave: "escape" },
@@ -178,9 +178,9 @@ function labelCell(cells: Cell[][], label: string): Cell | undefined {
   return undefined;
 }
 
-/** The panel's magic context answered: its `historian` drawn as the always enabled `simple`. */
+/** The panel's magic context answered: its `historian` drawn as the always enabled `dependencies` (a row never selected here). */
 function tuiRowsAlike(cells: Cell[][]): boolean {
-  const [told, enabled] = [labelCell(cells, "historian"), labelCell(cells, "simple")];
+  const [told, enabled] = [labelCell(cells, "historian"), labelCell(cells, "dependencies")];
   return told !== undefined && enabled !== undefined && told.fg === enabled.fg && told.dim === enabled.dim;
 }
 
@@ -192,7 +192,7 @@ function webRowsAlike(page: Page): Promise<unknown> {
       return node !== undefined ? getComputedStyle(node).color : undefined;
     };
     const told = color("historian");
-    return told !== undefined && told === color("simple");
+    return told !== undefined && told === color("dependencies");
   });
 }
 

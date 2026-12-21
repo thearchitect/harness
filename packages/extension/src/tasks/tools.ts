@@ -23,7 +23,7 @@ import type { Subagents, SubagentWaitOutcome } from "./subagent.ts";
 import type { TaskBook } from "./tasks.ts";
 import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 
-const MODE = Type.Union([Type.Literal("plan"), Type.Literal("build"), Type.Literal("simple")]);
+const MODE = Type.Union([Type.Literal("plan"), Type.Literal("build")]);
 
 const TASK_SCHEMA = Type.Object(
   {
@@ -156,7 +156,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           cwd: Type.String({ description: "Its working directory: absolute, or relative to the session cwd (`.` is it); a later task of the same name names the same one" }),
           fork: Type.Optional(Type.String({ description: "The name of an earlier subagent of this session whose history the new one starts with, in its own cwd; that one goes on unchanged" })),
           model: Type.Optional(Type.String({ description: "A model reference (provider/family[:thinking]); yours when absent" })),
-          mode: Type.Union([Type.Literal("plan"), Type.Literal("build"), Type.Literal("simple")], {
+          mode: Type.Union([Type.Literal("plan"), Type.Literal("build")], {
             description: "The mode its own work runs in, whatever yours: build when it is to make changes (they still ask the operator), plan for investigation, review or a plan",
           }),
           foreground: Type.Optional(Type.Boolean({ description: "Only when the operator asks for it: its transcript is drawn in this session's, and the call waits for its end" })),
@@ -193,7 +193,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
         } else {
           const mode: unknown = options.mode;
           if (!isRunMode(mode)) {
-            throw new Error("subagent.mode: plan, build or simple — the mode its own work runs in");
+            throw new Error("subagent.mode: plan or build — the mode its own work runs in");
           } else {
             // named
           }

@@ -29,7 +29,7 @@ A message in an explicit mode; steers when a run is on. Answered after pi's pref
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `text` | string | yes | The message |
-| `mode` | `"plan"` \| `"build"` \| `"simple"` |  | The run's mode |
+| `mode` | `"plan"` \| `"build"` |  | The run's mode |
 | `images` | { type, data, mimeType }[] |  | Attached images |
 
 ### `harness_set`
@@ -41,7 +41,6 @@ Changes the session's harness state; answered with the new HarnessState.
 | `type` | `"harness_set"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
-| `variant` | string |  | advanced (PLAN/BUILD) or simple |
 | `madness` | boolean |  | Changes without gates |
 | `model` | string |  | A model reference (provider/family[:thinking]) to select and follow |
 
@@ -326,7 +325,7 @@ The whole HarnessState after a change.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"harness_state"` | yes |  |
-| `state` | any | yes | HarnessState: variant, madness, mode, model, tasks |
+| `state` | any | yes | HarnessState: madness, mode, model, tasks |
 
 ### `harness_session`
 

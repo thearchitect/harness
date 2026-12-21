@@ -1,33 +1,21 @@
-// Modes of a run. The advanced variant switches PLAN/BUILD per message; the simple variant has
-// the single SIMPLE mode. A client names the mode of a prompt explicitly (harness_prompt); a plain
-// pi prompt names it the classic way: a leading "!" asks for BUILD.
+// Modes of a run: PLAN or BUILD, per message. A client names the mode of a prompt explicitly
+// (harness_prompt); a plain pi prompt names it the classic way: a leading "!" asks for BUILD.
 
-import type { RunMode, Variant } from "./state.ts";
+import type { RunMode } from "./state.ts";
 
 /** The mode a message asks for, and its text without the "!" marker. */
-export function modeOfText(text: string, variant: Variant): { mode: RunMode; text: string } {
+export function modeOfText(text: string): { mode: RunMode; text: string } {
   const marked = text.startsWith("!");
   const stripped = marked ? text.slice(text.startsWith("! ") ? 2 : 1) : text;
-  switch (variant) {
-    case "simple":
-      return { mode: "simple", text: stripped };
-    case "advanced":
-      return { mode: marked ? "build" : "plan", text: stripped };
-    default:
-      throw new Error(`unknown variant: ${String(variant satisfies never)}`);
-  }
+  return { mode: marked ? "build" : "plan", text: stripped };
 }
 
-/** The mode a client asked for, as the variant allows it: the simple variant has only SIMPLE. */
-export function effectiveMode(requested: RunMode, variant: Variant): RunMode {
-  switch (variant) {
-    case "simple":
-      return "simple";
-    case "advanced":
-      return requested === "simple" ? "build" : requested;
-    default:
-      throw new Error(`unknown variant: ${String(variant satisfies never)}`);
-  }
+/**
+ * A mode as an earlier harness may have written it (a session's entry, a task's result mode):
+ * SIMPLE, gone, is read as BUILD — the mode it granted what BUILD grants.
+ */
+export function readRunMode(value: unknown): RunMode | undefined {
+  return value === "plan" ? "plan" : value === "build" || value === "simple" ? "build" : undefined;
 }
 
 /** Who a session is: the operator's (an agent), or an agent's (a subagent, by its name). */
@@ -73,12 +61,11 @@ export function modeSelector(mode: RunMode, role: SessionRole, cause?: RunCause)
 export const MODE_TEXT: Record<RunMode, { chip: string; working: string; finished: string; interrupted: string }> = {
   plan: { chip: "PLAN", working: "Planning...", finished: "planning finished", interrupted: "planning interrupted" },
   build: { chip: "BUILD", working: "Building...", finished: "building finished", interrupted: "building interrupted" },
-  simple: { chip: "SIMPLE", working: "Working...", finished: "finished", interrupted: "interrupted" },
 };
 
 /** Mode colors as hex (the TUI's are the same as ANSI), for clients that are not terminals. */
-export const MODE_COLOR_HEX: Record<RunMode, string> = { plan: "#ff8b3d", build: "#b072ff", simple: "#5ec978" };
+export const MODE_COLOR_HEX: Record<RunMode, string> = { plan: "#ff8b3d", build: "#b072ff" };
 
 export function isRunMode(value: unknown): value is RunMode {
-  return value === "plan" || value === "build" || value === "simple";
+  return value === "plan" || value === "build";
 }

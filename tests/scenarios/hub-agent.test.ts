@@ -28,7 +28,7 @@ describe("hub and agent", () => {
     const { agent } = await client.request("agent_start", { cwd: stand.project });
     const { snapshot } = await client.request("agent_attach", { agent: agent.id, level: "full" });
     assert.equal(snapshot?.session.cwd, stand.project);
-    assert.equal(snapshot?.state.variant, "advanced");
+    assert.equal(snapshot?.state.madness, false);
 
     const gate = nextRecord(client, agent.id, (record) => record.type === "harness_interaction_request");
     await client.call(agent.id, { type: "harness_prompt", text: "write hello", mode: "build" });

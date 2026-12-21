@@ -72,7 +72,7 @@ function setup() {
   const journal = new Journal();
   book.attach(pi);
   journal.attach(pi, ctx);
-  const subagents = new Subagents({ book, journal, mode: () => "build", children: childAgents, variant: () => "advanced", madness: () => false, publishLane: () => undefined, sessionsDir });
+  const subagents = new Subagents({ book, journal, mode: () => "build", children: childAgents, madness: () => false, publishLane: () => undefined, sessionsDir });
 
   /** A task begun: its prompt sent. */
   const start = async (options: Pick<SubagentStartOptions, "name" | "cwd" | "fork">) => {

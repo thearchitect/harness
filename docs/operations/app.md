@@ -27,10 +27,10 @@ it by `nix/icons.nix` (`nix build .#icons`).
 
 The same in the TUI and the app. After the transcript a blank line, then, top to bottom: the
 messages queued for the run (`⤤ steer:`, `⤤ next:`); the run going on, in its mode's color — a
-turning spinner and `PLANNING` in PLAN, `BUILDING` in BUILD, `WORKING` otherwise; the window's own lines (fresh
+turning spinner and `PLANNING` in PLAN, `BUILDING` in BUILD; the window's own lines (fresh
 notices, a session starting or unavailable, other sessions waiting for you); the extensions'
 widgets, next to the field. Under the field three lines: the session's gate (`✻ you shall not
-pass` or `✻ this is madness`, `simple`), the `user@host` its hub and agents run
+pass` or `✻ this is madness`), the `user@host` its hub and agents run
 as, and its id; where it runs, its model,
 thinking, context and cost; the extensions' statuses (magic-context's `mc:`) and the
 subscription's limits.
@@ -112,7 +112,7 @@ The same in the TUI and the app:
   alone and leaves nothing when closed; its first message makes it one of your tabs everywhere.
 - `harness` reopens the window as it was (no tabs: the folder choice); `harness <dir>` (`.` for
   here) opens a new session in it.
-- `ctrl+\` opens the harness panel on the right: MODE (madness, simple — switches that keep the
+- `ctrl+\` opens the harness panel on the right: MODE (madness — a switch that keeps the
   panel open; new sessions start with the last choice), SESSION (its name — a field that takes
   typing as soon as it is selected and names the session as you type, no enter), MAGIC CONTEXT and
   HARNESS (update, dependencies, logs, restart hub — actions that close it; lend browser — this

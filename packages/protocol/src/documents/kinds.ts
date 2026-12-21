@@ -81,12 +81,14 @@ export const PAIRINGS = defineDocument({
   wrap: (raw) => ({ pairings: raw }),
 });
 
-/** hub/defaults.json: what new sessions start with, and the level each model list set a model to. */
+/**
+ * hub/defaults.json: what new sessions start with, and the level each model list set a model to.
+ * Format 2: no variant (SIMPLE is gone; every session is PLAN/BUILD per message).
+ */
 export const DEFAULTS = defineDocument({
   kind: "defaults",
-  version: 1,
+  version: 2,
   schema: Obj({
-    variant: Type.Union([Type.Literal("advanced"), Type.Literal("simple")]),
     madness: Bool(),
     model: Opt(Type.String({ pattern: "/" })),
     modelLevels: Opt(Type.Record(Type.String({ pattern: "/" }), Type.String({ minLength: 1 }), { additionalProperties: false })),
@@ -95,8 +97,9 @@ export const DEFAULTS = defineDocument({
   // earlier harnesses (foreground, implementer) were not read and go
   migrations: {
     1: ({ variant = "advanced", madness = false, model, modelLevels }) => ({ variant, madness, ...(model !== undefined ? { model } : {}), ...(modelLevels !== undefined ? { modelLevels } : {}) }),
+    2: ({ variant: _variant, ...rest }) => rest,
   },
-  initial: () => ({ variant: "advanced" as const, madness: false }),
+  initial: () => ({ madness: false }),
 });
 
 const RefRecord = Obj({ ref: Str(), resolved: Str(), thinking: Opt(Str()) });

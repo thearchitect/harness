@@ -93,3 +93,17 @@ test("a task of the formats before result modes has its end handled in PLAN, not
   const mode = readEntry(ENTRY_TYPES.mode, { v: 1, mode: "build" });
   assert.deepEqual(mode.ok ? mode.value : undefined, { mode: "build" });
 });
+
+test("SIMPLE of earlier harnesses reads as BUILD: a run's mode, its end, a task's result and a subagent's mode, an event's", () => {
+  const mode = readEntry(ENTRY_TYPES.mode, { v: 2, mode: "simple" });
+  assert.deepEqual(mode.ok ? mode.value : undefined, { mode: "build" });
+  const finished = readEntry(ENTRY_TYPES.finished, { v: 1, mode: "simple" });
+  assert.deepEqual(finished.ok ? finished.value : undefined, { mode: "build" });
+  const task = readEntry(ENTRY_TYPES.task, { v: 2, task: { id: "t1", kind: "subagent", state: "done", startedAt: 1, resultMode: "simple", facts: { session: "s", mode: "simple" } } });
+  assert.deepEqual(task.ok ? task.value : undefined, { task: { id: "t1", kind: "subagent", state: "done", startedAt: 1, resultMode: "build", facts: { session: "s", mode: "build" } } });
+  const event = readEntry(ENTRY_TYPES.event, { v: 2, id: "e1", at: 1, source: "ci", text: "x", mode: "simple", deliver: true });
+  assert.deepEqual(event.ok ? event.value : undefined, { id: "e1", at: 1, source: "ci", text: "x", mode: "build", deliver: true });
+  // PLAN and BUILD as they were
+  const plan = readEntry(ENTRY_TYPES.mode, { v: 2, mode: "plan" });
+  assert.deepEqual(plan.ok ? plan.value : undefined, { mode: "plan" });
+});

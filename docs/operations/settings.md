@@ -10,7 +10,7 @@
     themes/             #   themes (pi's format)
   hub/                  # the hub's
     settings.json       #   the hub's own settings (below)
-    defaults.json       #   defaults of new sessions: variant, madness, model, modelLevels
+    defaults.json       #   defaults of new sessions: madness, model, modelLevels
     model-refs.json     #   the references behind magic-context's historian and dreamer (models.md)
     workspace.json      #   the open tabs of this hub's sessions and their drafts (below)
     devices.json, pairings.json  # paired devices and pairing codes (hashes)
@@ -111,7 +111,7 @@ key is refused).
 
 ## Defaults of new sessions
 
-`~/.harness/hub/defaults.json` keeps the last choice of the simple mode and madness, and the default
+`~/.harness/hub/defaults.json` keeps the last choice of madness, and the default
 model with its thinking level (`model`: a family's reference or an exact model; only ctrl+space in a
 model list changes it, and a home without one takes the first model chosen) (written under
 `defaults.json.lock`: every agent of the user may write it); a new session starts with them and

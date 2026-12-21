@@ -1,7 +1,7 @@
 /**
  * harness - the extension inside every harness-agent.
  *
- * Modes (PLAN/BUILD per message, or the single SIMPLE mode) and madness; the change gate
+ * Modes (PLAN/BUILD per message) and madness; the change gate
  * (core/authorize.ts) that asks the operator through the `gate` interaction; the system prompt
  * (core/prompt.ts); the run's chip and "… finished" banner; "/-"; the bundled tools (tools/) and
  * MCP servers; the session's tasks and journal (tasks/). The extension knows nothing of hubs,
@@ -12,13 +12,13 @@
 import { abortToolCalls } from "@earendil-works/pi-agent-core";
 import type { BeforeAgentStartEventResult, ExtensionAPI, ExtensionContext, ExtensionFactory, InputEventResult, McpServerConfig, NormalizedBuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
 import { appPath, entry } from "#protocol/app-root.ts";
-import type { ChangedResource, HarnessState, Lane, RunMode, SubagentLaunch, Variant } from "#protocol/state.ts";
+import type { ChangedResource, HarnessState, Lane, RunMode, SubagentLaunch } from "#protocol/state.ts";
 import { INSTRUCTIONS_MESSAGE_TYPE, instructionsMessage, instructionsText } from "./core/instructions.ts";
 import { MOVED_MESSAGE_TYPE, movedMessage, movedSession } from "./core/moved.ts";
 import type { ExtensionHost } from "./host.ts";
 import { createAuthorizer, isScratchPath, scratchWorkspaceRoot, type Authorize } from "./core/authorize.ts";
 import { Interrupts } from "./core/interrupts.ts";
-import { effectiveMode, modeOfText, modeSelector } from "#protocol/modes.ts";
+import { modeOfText, modeSelector } from "#protocol/modes.ts";
 import { assembleSystemPrompt, systemPromptProblem } from "./core/prompt.ts";
 import { defaultsFile, saveDefault, saveModelLevel, type Defaults } from "./core/settings.ts";
 import { problemText } from "#protocol/documents/document.ts";
@@ -68,7 +68,7 @@ const DISABLED_MCP_SERVERS = new Set(["playwright", "chromium-devtools"]);
 export type HarnessController = {
   /** The mode of the next prompt a client sends (harness_prompt names it explicitly). */
   setNextMode(mode: RunMode): void;
-  set(change: { variant?: Variant; madness?: boolean }): void;
+  set(change: { madness?: boolean }): void;
   /** Selects the model a reference (plan 6.2) names now; the session follows the reference. */
   setModelRef(ref: string): Promise<{ resolved: string }>;
   /**
@@ -167,7 +167,6 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     journal,
     mode: () => store.current.mode,
     children: host.children,
-    variant: () => store.current.variant,
     madness: () => store.current.madness,
     publishLane: ({ lane, record, key }) => host.publishLane(lane, record, key),
     sessionsDir: layoutOf(host.dataDir).sessions,
@@ -231,13 +230,6 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     set(change) {
       const current = store.current;
       const next: Partial<HarnessState> = {};
-      if (change.variant !== undefined && change.variant !== current.variant) {
-        live?.pi.appendEntry(ENTRY.variant, writeEntry(ENTRY_TYPES.variant, { variant: change.variant }));
-        rememberDefault("variant", change.variant);
-        next.variant = change.variant;
-      } else {
-        // variant unchanged
-      }
       if (change.madness !== undefined && change.madness !== current.madness) {
         live?.pi.appendEntry(ENTRY.madness, writeEntry(ENTRY_TYPES.madness, { enabled: change.madness }));
         rememberDefault("madness", change.madness);
@@ -667,8 +659,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       if (event.source === "extension") {
         return { action: "continue" };
       } else {
-        const marked = modeOfText(event.text, store.current.variant);
-        const requested = nextMode !== undefined ? effectiveMode(nextMode, store.current.variant) : marked.mode;
+        const marked = modeOfText(event.text);
+        const requested = nextMode ?? marked.mode;
         nextMode = undefined;
         if (event.streamingBehavior === undefined) {
           // the mode of the run this message starts: decided as it starts (before_agent_start)
@@ -820,14 +812,6 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       },
     });
 
-    pi.registerCommand("simple", {
-      description: "Toggle the simple mode (one mode, no PLAN/BUILD switching); new sessions start with the last choice",
-      handler: async (_args, ctx) => {
-        controller.set({ variant: store.current.variant === "simple" ? "advanced" : "simple" });
-        ctx.ui.notify(store.current.variant === "simple" ? "simple mode: one mode from the next message on" : "advanced mode: PLAN/BUILD from the next message on", "info");
-      },
-    });
-
     // The session runs it by itself at every change of what it loaded (the agent's resource watch), and
     // Ctrl+R too: idle, it reloads at once; during a run the instructions' new text reaches the model at
     // its next step — each text once — and one reload follows the run, however many changes came.
@@ -957,25 +941,24 @@ function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, builtins:
   }));
 }
 
-/** A subagent's state: its agent's variant and madness; it never reads or writes the user's defaults. */
+/** A subagent's state: its agent's madness; it never reads or writes the user's defaults. */
 function restoreChildState(previous: HarnessState, launch: SubagentLaunch): HarnessState {
-  return { ...previous, variant: launch.variant, madness: launch.madness };
+  return { ...previous, madness: launch.madness };
 }
 
 /** The session's state as its entries hold it; a new session takes the saved defaults and records them. */
 function restoreState(pi: ExtensionAPI, ctx: ExtensionContext, defaultsFile: { read(): Defaults }, previous: HarnessState): HarnessState {
   const branch = ctx.sessionManager.getBranch();
-  const recorded = branch.some((entry) => entry.type === "message" || (entry.type === "custom" && entry.customType === ENTRY.variant));
+  const recorded = branch.some((entry) => entry.type === "message" || (entry.type === "custom" && entry.customType === ENTRY.madness));
   // the same reading a client makes of a session without its agent (protocol/stored-view.ts)
-  const { variant, madness, mode } = storedState(branch);
+  const { madness, mode } = storedState(branch);
 
   if (recorded) {
-    return { ...previous, variant, madness, mode };
+    return { ...previous, madness, mode };
   } else {
     // a problem of the file is told by the file itself (its report)
     const defaults = defaultsFile.read();
-    pi.appendEntry(ENTRY.variant, writeEntry(ENTRY_TYPES.variant, { variant: defaults.variant }));
     pi.appendEntry(ENTRY.madness, writeEntry(ENTRY_TYPES.madness, { enabled: defaults.madness }));
-    return { ...previous, variant: defaults.variant, madness: defaults.madness, mode };
+    return { ...previous, madness: defaults.madness, mode };
   }
 }

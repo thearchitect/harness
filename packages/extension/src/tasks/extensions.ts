@@ -1,6 +1,6 @@
 // Events of other extensions: they send them on pi's event bus (`harness:event`) — an alert, a CI
 // run's end, a mail — and the journal records and delivers them as it does a task's, in the mode the
-// extension gives each (plan, build or simple), whatever mode the session is in: extensions are the
+// extension gives each (plan or build), whatever mode the session is in: extensions are the
 // operator's own code. An extension creates no tasks: `task` is not an event's field of theirs. A
 // rejected event is not recorded; its reason goes back on `harness:event-rejected` and into the
 // agent's log.
@@ -25,7 +25,7 @@ export function checkExtensionEvent(data: unknown): { ok: true; event: Extension
   } else if (typeof record.text !== "string" || record.text.trim() === "") {
     return { ok: false, reason: "text: what the model and the operator read, a non-empty string" };
   } else if (!isRunMode(record.mode)) {
-    return { ok: false, reason: "mode: plan, build or simple — the mode the event is handled in" };
+    return { ok: false, reason: "mode: plan or build — the mode the event is handled in" };
   } else if ("task" in record) {
     return { ok: false, reason: "task: an extension's event belongs to no task (tasks are the model's: task_start)" };
   } else if (facts !== undefined && !isFacts(facts)) {

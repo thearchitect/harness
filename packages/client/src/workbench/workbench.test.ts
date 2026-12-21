@@ -6,7 +6,7 @@ import { glyphOf, runningLabel, stripOrder, taskGlyph, taskOwner } from "./workb
 
 describe("the run going on, over the field", () => {
   test("named by the mode it runs in, without a hint", () => {
-    assert.deepEqual([runningLabel("plan"), runningLabel("build"), runningLabel("simple")], ["PLANNING", "BUILDING", "WORKING"]);
+    assert.deepEqual([runningLabel("plan"), runningLabel("build")], ["PLANNING", "BUILDING"]);
   });
 });
 

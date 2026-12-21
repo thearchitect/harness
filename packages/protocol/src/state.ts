@@ -4,11 +4,8 @@
 
 import type { Task } from "./tasks.ts";
 
-/** The variant of a session: per-message PLAN/BUILD, or the single SIMPLE mode. */
-export type Variant = "advanced" | "simple";
-
-/** The mode a run is in. */
-export type RunMode = "plan" | "build" | "simple";
+/** The mode a run is in: PLAN or BUILD, named by each message. */
+export type RunMode = "plan" | "build";
 
 export type ModelRef = { ref: string; resolved: string };
 
@@ -17,12 +14,11 @@ export const SUBAGENT_ENV = "HARNESS_SUBAGENT";
 
 /**
  * How an agent runs as a subagent: a session like any, started by an agent (its role), with the
- * agent's variant and madness. Its model and the mode of each run come with each task.
+ * agent's madness. Its model and the mode of each run come with each task.
  */
 export type SubagentLaunch = {
   /** Its name in the agent's session (`@name`). */
   name: string;
-  variant: Variant;
   madness: boolean;
 };
 
@@ -30,7 +26,6 @@ export type SubagentLaunch = {
 export type Lane = { session: string; name: string };
 
 export type HarnessState = {
-  variant: Variant;
   madness: boolean;
   /** The mode of the current or last run. */
   mode: RunMode;
@@ -54,5 +49,5 @@ export type ResourceKind = "instructions" | "skill" | "prompt" | "extension" | "
 export type ChangedResource = { path: string; absolute: string; kind: ResourceKind };
 
 export function initialHarnessState(): HarnessState {
-  return { variant: "advanced", madness: false, mode: "build", tasks: [], changed: [], reloadPending: false, settled: true };
+  return { madness: false, mode: "build", tasks: [], changed: [], reloadPending: false, settled: true };
 }

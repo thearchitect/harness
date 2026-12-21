@@ -56,7 +56,7 @@ export const FRAME_SCHEMAS = {
 
 const McpOffer = Type.Object({ name: Str(), description: Str() });
 
-const Mode = Type.Union([Type.Literal("plan"), Type.Literal("build"), Type.Literal("simple")], { description: "The run's mode" });
+const Mode = Type.Union([Type.Literal("plan"), Type.Literal("build")], { description: "The run's mode" });
 
 const Level = Type.Union([Type.Literal("full"), Type.Literal("summary")], { description: "full: snapshot and live stream; summary: summaries only" });
 
@@ -93,7 +93,6 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
         Obj(
           {
             name: Str("Its name in the agent's session"),
-            variant: Str("The agent's variant: advanced or simple"),
             madness: Type.Boolean(),
           },
           "How the child runs as a subagent; only the connection of an agent that is no subagent itself may start one",
@@ -252,7 +251,6 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
   harness_set: Request(
     "harness_set",
     {
-      variant: Opt(Str("advanced (PLAN/BUILD) or simple")),
       madness: Opt(Type.Boolean({ description: "Changes without gates" })),
       model: Opt(Str("A model reference (provider/family[:thinking]) to select and follow")),
     },
@@ -386,7 +384,7 @@ export const HUB_EVENT_SCHEMAS = {
 export const HAP_EVENT_SCHEMAS = {
   harness_hello: Obj({ type: Type.Literal("harness_hello"), protocol: Type.Integer(), harness: Str(), session: Any("SessionView") }, "The agent is ready (hub only)."),
   harness_response: Obj({ type: Type.Literal("harness_response"), id: Str(), ok: Type.Boolean(), data: Opt(Any("The result")), error: Opt(Any("{ code, message }")) }, "The answer to a harness request."),
-  harness_state: Obj({ type: Type.Literal("harness_state"), state: Any("HarnessState: variant, madness, mode, model, tasks") }, "The whole HarnessState after a change."),
+  harness_state: Obj({ type: Type.Literal("harness_state"), state: Any("HarnessState: madness, mode, model, tasks") }, "The whole HarnessState after a change."),
   harness_session: Obj({ type: Type.Literal("harness_session"), session: Any("SessionView: id, file, name, cwd, model, thinking, activity, queue, usage") }, "pi's view of the session changed."),
   harness_interaction_request: Obj({ type: Type.Literal("harness_interaction_request"), request: Any("InteractionRequest: id, kind, payload, toolCallId?, openedAt") }, "An interaction opens for the operator."),
   harness_interaction_closed: Obj({ type: Type.Literal("harness_interaction_closed"), interactionId: Str(), reason: Str("answered, cancelled, expired or ended") }, "An interaction closed."),

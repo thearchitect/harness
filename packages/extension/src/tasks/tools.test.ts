@@ -31,7 +31,7 @@ type Tool = { name: string; parameters: { properties: Record<string, { required?
 type Command = { handler(args: string, ctx: ExtensionContext): Promise<void> };
 
 /** The extension API and a session as far as the task tools use them: what they send and record, the tools and commands they register. */
-function setup(options: { subagent?: boolean; agentDir?: string; mode?: "plan" | "build" | "simple" } = {}) {
+function setup(options: { subagent?: boolean; agentDir?: string; mode?: "plan" | "build" } = {}) {
   const sent: Sent[] = [];
   const sentListeners: (() => void)[] = [];
   const entries: Entry[] = [];
@@ -60,7 +60,7 @@ function setup(options: { subagent?: boolean; agentDir?: string; mode?: "plan" |
   book.attach(pi);
   journal.attach(pi, ctx);
   const commandTasks = new Commands({ book, journal });
-  const subagents = new Subagents({ book, journal, mode: () => options.mode ?? "build", children: {} as ChildAgents, variant: () => "advanced", madness: () => false, publishLane: () => undefined, sessionsDir: join(dir, "sessions") });
+  const subagents = new Subagents({ book, journal, mode: () => options.mode ?? "build", children: {} as ChildAgents, madness: () => false, publishLane: () => undefined, sessionsDir: join(dir, "sessions") });
   registerTaskTools(pi, {
     book,
     journal,
@@ -94,7 +94,7 @@ function setup(options: { subagent?: boolean; agentDir?: string; mode?: "plan" |
 }
 
 test("a task's end is handled in the mode of the run that started it: idle, it starts a run of that mode", async () => {
-  for (const mode of ["plan", "build", "simple"] as const) {
+  for (const mode of ["plan", "build"] as const) {
     const { sent, entries, call, nextSent } = setup({ mode });
     const told = nextSent();
     const started = await call("task_start", { command: { command: "exit 0", timeout_s: 60 } });

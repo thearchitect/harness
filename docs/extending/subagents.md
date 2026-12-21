@@ -29,7 +29,7 @@ type Task = {
   title: string;
   state: "running" | "waiting" | "done" | "failed" | "stopped";
   startedAt: number; endedAt?: number;
-  resultMode: "plan" | "build" | "simple"; // the mode its end is handled in
+  resultMode: "plan" | "build"; // the mode its end is handled in
   stoppedBy?: "operator" | "model" | "session";
   facts: CommandFacts | SubagentFacts; // protocol/src/tasks.ts
 };
@@ -71,7 +71,7 @@ is told when the session opens again.
 type HarnessEvent = {
   id: string; at: number; source: string; text: string;
   facts?: Record<string, string | number | boolean>; task?: Task;
-  mode: "plan" | "build" | "simple"; // the mode it is handled in
+  mode: "plan" | "build"; // the mode it is handled in
   deliver: boolean;                  // false: a wait took it, in a run that grants its mode
 };
 ```
@@ -83,7 +83,7 @@ An extension sends events on pi's event bus, never tasks, each in the mode it is
 pi.events.emit("harness:event", { source: "quake-alerts", text: "M6.1 near Tokyo", facts: { magnitude: 6.1 }, mode: "plan" });
 ```
 
-`source` (the extension's name), `text` and `mode` (`plan`, `build` or `simple`) are required,
+`source` (the extension's name), `text` and `mode` (`plan` or `build`) are required,
 `task` is not an extension's field. A wrong event is not recorded: its reason comes back on
 `harness:event-rejected` (`{ event, reason }`) and goes into the agent's log.
 
@@ -108,7 +108,7 @@ A subagent's task names the mode its own work runs in (`mode`), whatever the age
 agent planning with the operator gives the agreed changes to a subagent in BUILD (its changes ask
 the operator, signed with its name). It takes the agent's model unless it names its own (`model`:
 a reference, [models.md](models.md); a subagent on Claude Code: `claude-code/opus:medium`); its
-variant and madness are the agent's. Its `cwd` is named by every task (absolute, or relative to the agent's;
+madness is the agent's. Its `cwd` is named by every task (absolute, or relative to the agent's;
 `.` is the agent's). A subagent has one task in a session: a later `task_start` of the same `name`
 gives it its next work in the same task (its id, its row in the strip) and the same session, in the
 same directory: pi's session is bound to its own, so another directory is refused; the same name

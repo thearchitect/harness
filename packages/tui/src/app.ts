@@ -1156,7 +1156,7 @@ export class App {
     } else {
       this.editor.addToHistory(text);
       this.editor.setText("");
-      const { mode, text: message } = modeOfText(text, this.screen?.agent?.state.variant ?? "advanced");
+      const { mode, text: message } = modeOfText(text);
       if (this.screen?.zones.main.kind === "transcript") {
         this.transcript.jump("end"); // the message sent and its answer in sight
       } else {

@@ -1,6 +1,6 @@
 // The change gate's rules: what a mode does with a file change, by how far the change reaches.
 // Scratch space (/tmp, the session workspace) is free in every mode; PLAN refuses everything
-// else; BUILD asks the operator; SIMPLE writes the current directory freely and asks for the rest.
+// else; BUILD asks the operator.
 // Madness lets everything through before these rules apply. An ask is an Interaction `gate`: it
 // stays open until a client answers, whether or not one is connected now.
 
@@ -20,8 +20,6 @@ export function changeReview(mode: RunMode, reach: ChangeReach): ChangeReview {
         return "refuse";
       case "build":
         return "ask";
-      case "simple":
-        return reach === "cwd" ? "allow" : "ask";
       default:
         throw new Error(`unknown mode: ${String(mode satisfies never)}`);
     }

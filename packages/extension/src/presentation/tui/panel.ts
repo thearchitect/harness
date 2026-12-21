@@ -1,7 +1,7 @@
 /**
  * harness - the side panel: a full-height overlay on the right quarter of the
  * screen, opened and closed by Ctrl+\ (desktop profile, TUI only). It holds
- * sections of rows - toggles (madness, simple) and actions (update, dependencies) - and is
+ * sections of rows - toggles (madness) and actions (update, dependencies) - and is
  * built to take more sections later without changing this component.
  *
  * Keys are layout-independent: ↑/↓ move between rows (cyclic, section titles

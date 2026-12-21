@@ -5,7 +5,7 @@
 import type { CustomEntry, EntryRenderOptions, Theme } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import type { RunMode } from "#protocol/state.ts";
-import { causeText, isRunMode, MODE_TEXT, type RunCause } from "#protocol/modes.ts";
+import { causeText, MODE_TEXT, readRunMode, type RunCause } from "#protocol/modes.ts";
 
 type ColorMode = ReturnType<Theme["getColorMode"]>;
 
@@ -13,12 +13,10 @@ const MODE_COLOR_ANSI: Record<ColorMode, Record<RunMode, string>> = {
   truecolor: {
     plan: "\x1b[38;2;255;139;61m",
     build: "\x1b[38;2;176;114;255m",
-    simple: "\x1b[38;2;94;201;120m",
   },
   "256color": {
     plan: "\x1b[38;5;209m",
     build: "\x1b[38;5;135m",
-    simple: "\x1b[38;5;78m",
   },
 };
 
@@ -42,8 +40,9 @@ export type FinishedEntryData = {
 
 export type SystemPromptEntryData = { text: string; model: string };
 
+/** The mode an entry names, read as it is now (SIMPLE of an earlier harness as BUILD). */
 function storedMode(data: { mode?: unknown } | undefined): RunMode {
-  return isRunMode(data?.mode) ? data.mode : "plan";
+  return readRunMode(data?.mode) ?? "plan";
 }
 
 export function formatDuration(ms: number): string {

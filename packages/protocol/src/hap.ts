@@ -5,7 +5,7 @@
 // harness keeps them as opaque objects here and types them in the client.
 
 import type { InteractionCloseReason, InteractionRequest } from "./interactions.ts";
-import type { HarnessState, Lane, RunMode, Variant } from "./state.ts";
+import type { HarnessState, Lane, RunMode } from "./state.ts";
 import type { ProtocolError } from "./errors.ts";
 import type { LogRecord } from "./log.ts";
 
@@ -19,7 +19,7 @@ export type HapRequest =
   | { type: "harness_snapshot"; id: string; limit: number }
   | { type: "harness_prompt"; id: string; text: string; mode?: RunMode; images?: ImageAttachment[] }
   /** `model`: a model reference (model-ref.ts) the session selects and follows. */
-  | { type: "harness_set"; id: string; variant?: Variant; madness?: boolean; model?: string }
+  | { type: "harness_set"; id: string; madness?: boolean; model?: string }
   | { type: "harness_interrupt"; id: string; reason: string }
   | { type: "harness_interaction_response"; id: string; interactionId: string; answer: unknown }
   | { type: "harness_task_stop"; id: string; taskId: string; force?: boolean }

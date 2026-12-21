@@ -1,5 +1,5 @@
 // What lies around the field, the same in the TUI and the web: after the transcript a blank line,
-// the queue, the run going on (a turning spinner and PLANNING / BUILDING / WORKING, no hint), the window's fresh
+// the queue, the run going on (a turning spinner and PLANNING / BUILDING, no hint), the window's fresh
 // notices, the extensions' widgets next to the field; under it the session's gate line, its place
 // and cost, the extensions' statuses. A tool call's arguments show while the model writes them.
 

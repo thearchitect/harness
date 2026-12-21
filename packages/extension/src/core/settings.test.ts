@@ -28,23 +28,24 @@ describe("defaults of new sessions", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test("nothing saved yet: advanced, no madness, no problem", () => {
-    assert.deepEqual(file().read(), { variant: "advanced", madness: false });
+  test("nothing saved yet: no madness, no problem", () => {
+    assert.deepEqual(file().read(), { madness: false });
     assert.deepEqual(problems, []);
   });
 
-  test("the format before versions: a missing value takes its built-in default, a key of an earlier harness goes", () => {
+  test("the formats before: a missing value takes its built-in default, a key of an earlier harness goes (the variant with SIMPLE)", () => {
     writeFileSync(path, JSON.stringify({ variant: "simple", madness: true, foreground: false, implementer: "builder" }));
-    assert.deepEqual(file().read(), { variant: "simple", madness: true });
+    assert.deepEqual(file().read(), { madness: true });
     writeFileSync(path, JSON.stringify({ variant: "simple" }));
-    assert.deepEqual(file().read(), { variant: "simple", madness: false });
+    assert.deepEqual(file().read(), { madness: false });
+    writeFileSync(path, JSON.stringify({ version: 1, variant: "simple", madness: true, model: "anthropic/opus:medium" }));
+    assert.deepEqual(file().read(), { madness: true, model: "anthropic/opus:medium" });
     assert.deepEqual(problems, []);
   });
 
   for (const [name, content, problem] of [
     ["broken JSON", "{ variant", "unparsable"],
     ["not an object", "[]", "invalid"],
-    ["unknown variant", JSON.stringify({ variant: "plan" }), "invalid"],
     ["madness not a boolean", JSON.stringify({ madness: "yes" }), "invalid"],
     ["modelLevels not models to levels", JSON.stringify({ modelLevels: { opus: "high" } }), "invalid"],
     ["modelLevels with an empty level", JSON.stringify({ modelLevels: { "anthropic/opus": "" } }), "invalid"],
@@ -61,9 +62,9 @@ describe("defaults of new sessions", () => {
   test("saving one default keeps the others, in the current format, its last good copy beside it", () => {
     const defaults = file();
     saveDefault(defaults, "madness", true);
-    saveDefault(defaults, "variant", "simple");
+    saveDefault(defaults, "model", "anthropic/opus:medium");
     saveDefault(defaults, "madness", false);
-    assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { version: 1, variant: "simple", madness: false });
+    assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { version: 2, madness: false, model: "anthropic/opus:medium" });
     assert.deepEqual(readdirSync(dir).sort(), [DEFAULTS_FILE, `${DEFAULTS_FILE}.bak`]);
   });
 
@@ -73,6 +74,6 @@ describe("defaults of new sessions", () => {
     saveModelLevel(defaults, "anthropic/opus", "high");
     saveModelLevel(defaults, "openai/gpt-5", "low");
     saveModelLevel(defaults, "anthropic/opus", "medium");
-    assert.deepEqual(defaults.read(), { variant: "advanced", madness: true, modelLevels: { "anthropic/opus": "medium", "openai/gpt-5": "low" } });
+    assert.deepEqual(defaults.read(), { madness: true, modelLevels: { "anthropic/opus": "medium", "openai/gpt-5": "low" } });
   });
 });

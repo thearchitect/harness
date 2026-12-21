@@ -16,7 +16,7 @@ import type { InteractionRequest } from "#protocol/interactions.ts";
 import type { AgentInfo, AgentSummary, BundleNews, WorkspaceData, WorkspaceTab } from "#protocol/hub.ts";
 import { problemText } from "#protocol/documents/document.ts";
 import { RequestError } from "../connection.ts";
-import type { HarnessState, RunMode, Variant } from "#protocol/state.ts";
+import type { HarnessState, RunMode } from "#protocol/state.ts";
 import type { ActionId } from "../input/actions.ts";
 import { keymapOf, type Keymap } from "../input/policy.ts";
 import type { AgentModel, TranscriptItem } from "../model/agent-model.ts";
@@ -151,8 +151,6 @@ export function runningLabel(mode: RunMode): string {
       return "PLANNING";
     case "build":
       return "BUILDING";
-    case "simple":
-      return "WORKING";
     default:
       throw new Error(`unknown mode: ${String(mode satisfies never)}`);
   }
@@ -255,7 +253,7 @@ export type Zones = {
   main: MainZone;
   /**
    * Between the transcript and the field, top to bottom: the queued messages (a click or `queueHint`'s
-   * key takes them back into the field), the run going on (`PLANNING`, `BUILDING`, `WORKING`, after a
+   * key takes them back into the field), the run going on (`PLANNING`, `BUILDING`, after a
    * spinner the UI turns), the window's own lines (fresh notices, a session starting or unavailable,
    * sessions waiting), the extensions' widgets next to the field.
    */
@@ -327,7 +325,7 @@ export type Screen = {
   reveal: { key: string; seq: number } | undefined;
 };
 
-export type PanelId = "madness" | "simple" | "name" | "dependencies" | "hub" | "logs" | "restart" | "update" | "lend.browser" | "mc.historian" | "mc.memory" | "mc.dreamer";
+export type PanelId = "madness" | "name" | "dependencies" | "hub" | "logs" | "restart" | "update" | "lend.browser" | "mc.historian" | "mc.memory" | "mc.dreamer";
 
 /**
  * A row of the harness panel (Ctrl+\): a toggle (on/off, its tone when on) keeps the panel open; an
@@ -1122,7 +1120,7 @@ export class Workbench {
   editorMode(text: string): RunMode {
     const tab = this.activeTab();
     const agent = tab?.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : undefined;
-    return agent?.running === true ? agent.state.mode : modeOfText(text, agent?.state.variant ?? "advanced").mode;
+    return agent?.running === true ? agent.state.mode : modeOfText(text).mode;
   }
 
   /** The tick that draws the screen again while something on it goes by time (CLOCK_TICK_MS). */
@@ -2059,7 +2057,6 @@ export class Workbench {
               title: "mode",
               items: [
                 { kind: "toggle", id: "madness", label: "madness", tone: "error", on: state.madness },
-                { kind: "toggle", id: "simple", label: "simple", tone: "success", on: state.variant === "simple" },
               ],
             },
             {
@@ -2367,8 +2364,7 @@ export class Workbench {
           if (!commands.some((command) => command.name === name)) {
             this.notify("warning", `no /${name} in this session`);
           } else {
-            const variant = this.client.full.get(agentKey(tab.hub, agentId))?.state.variant ?? "advanced";
-            await api.call(agentId, { type: "harness_prompt", text: `/${name}`, mode: modeOfText(`/${name}`, variant).mode });
+            await api.call(agentId, { type: "harness_prompt", text: `/${name}`, mode: modeOfText(`/${name}`).mode });
           }
         } catch (error) {
           this.notify("error", error instanceof Error ? error.message : String(error));
@@ -2444,13 +2440,9 @@ export class Workbench {
       this.showList("dependencies", `Dependencies (hub ${tab.hub})`, [...text.split("\n"), ...(this.update?.lines() ?? [])].map((label) => ({ label })));
     } else {
       const state = agent.state;
-      const variant: Variant = state.variant === "simple" ? "advanced" : "simple";
       switch (value) {
         case "madness":
           await this.client.connection(tab.hub).call(tab.agent.id, { type: "harness_set", madness: !state.madness });
-          break;
-        case "simple":
-          await this.client.connection(tab.hub).call(tab.agent.id, { type: "harness_set", variant });
           break;
         case "name":
           break; // a field: typing applies it (editSessionName)

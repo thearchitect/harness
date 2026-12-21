@@ -160,7 +160,7 @@ test("a run's mode: an event's that starts it, with what started it; any other r
   const event = (fields: Partial<HarnessEvent>): HarnessEvent => ({ id: "e1", at: 0, source: "ci", text: "x", mode: "build", deliver: true, ...fields });
   const started = (details: HarnessEvent) => ({ messageType: "custom", message: { customType: EVENT_MESSAGE_TYPE, details: { event: details } } });
   assert.deepEqual(runModeOf(started(event({})), "plan"), { mode: "build", cause: { event: "ci" } });
-  assert.deepEqual(runModeOf(started(event({ source: "task", mode: "simple", task: { id: "t5" } as HarnessEvent["task"] })), "plan"), { mode: "simple", cause: { task: "t5" } });
+  assert.deepEqual(runModeOf(started(event({ source: "task", mode: "plan", task: { id: "t5" } as HarnessEvent["task"] })), "build"), { mode: "plan", cause: { task: "t5" } });
   assert.deepEqual(runModeOf({ messageType: "user", message: { role: "user" } }, "plan"), { mode: "plan" });
   assert.deepEqual(runModeOf({ messageType: "custom", message: { customType: "other" } }, "build"), { mode: "build" });
 });
@@ -168,10 +168,10 @@ test("a run's mode: an event's that starts it, with what started it; any other r
 test("an extension's event is recorded in its mode and told; the session's numbering goes on", () => {
   const { pi, entries, sent } = setup();
   pi.events.emit(EVENT_CHANNEL, { source: "quake-alerts", text: "M6.1 near Tokyo", facts: { magnitude: 6.1 }, mode: "build" });
-  pi.events.emit(EVENT_CHANNEL, { source: "quake-alerts", text: "M4.0 aftershock", mode: "simple" });
+  pi.events.emit(EVENT_CHANNEL, { source: "quake-alerts", text: "M4.0 aftershock", mode: "plan" });
   assert.deepEqual(
     entries.filter((entry) => entry.type === "custom" && entry.customType === EVENT_ENTRY).map((entry) => (entry.data as { id: string; mode: string }).id + (entry.data as { mode: string }).mode),
-    ["e1build", "e2simple"],
+    ["e1build", "e2plan"],
   );
   assert.deepEqual(sent[0], { text: "M6.1 near Tokyo", mode: "build", options: START });
 });
@@ -183,7 +183,8 @@ test("a wrong event is not recorded: its reason goes back to the extension and i
     [{ text: "x", mode: "plan" }, /source/],
     [{ source: "task", text: "x", mode: "plan" }, /source/],
     [{ source: "ci", mode: "plan" }, /text/],
-    [{ source: "ci", text: "x" }, /mode: plan, build or simple/],
+    [{ source: "ci", text: "x" }, /mode: plan or build/],
+    [{ source: "ci", text: "x", mode: "simple" }, /mode: plan or build/],
     [{ source: "ci", text: "x", mode: "wake" }, /mode/],
     [{ source: "ci", text: "x", mode: "plan", task: "t1" }, /belongs to no task/],
     [{ source: "ci", text: "x", mode: "plan", facts: { nested: { a: 1 } } }, /facts/],
@@ -195,7 +196,7 @@ test("a wrong event is not recorded: its reason goes back to the extension and i
   }
   assert.deepEqual(entries, []);
   assert.deepEqual(sent, []);
-  assert.equal(warnings.length, 8);
+  assert.equal(warnings.length, 9);
 });
 
 test("event_list selects from an event on (its id or a time), by source, by task", () => {

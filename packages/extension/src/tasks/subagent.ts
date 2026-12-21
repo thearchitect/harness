@@ -20,7 +20,7 @@ import { ENTRY } from "#protocol/entry-types.ts";
 import { cwdSessionsDir } from "#protocol/layout.ts";
 import { sessionCwd } from "#store/session-files.ts";
 import { systemClock, type Clock } from "#protocol/clock.ts";
-import type { RunMode, Variant } from "#protocol/state.ts";
+import type { RunMode } from "#protocol/state.ts";
 import { SUBAGENT_NAME, taskEnded, type Task, taskLabel, taskResult, type HarnessEvent, type SubagentTask, type TaskStopper } from "#protocol/tasks.ts";
 import type { ChildAgents } from "../host.ts";
 import type { Journal } from "./journal.ts";
@@ -72,7 +72,6 @@ export type SubagentsDeps = {
   book: TaskBook;
   journal: Journal;
   children: ChildAgents;
-  variant: () => Variant;
   madness: () => boolean;
   publishLane: LanePublish;
   /** The hub's sessions directory (a fork's session goes into its directory's there). */
@@ -149,7 +148,6 @@ export class Subagents {
         (await SubagentSession.start(this.deps.children, {
           ...placement.at,
           name: options.name,
-          variant: this.deps.variant(),
           madness: this.deps.madness(),
           ...(options.model !== undefined ? { model: options.model } : {}),
           background,
@@ -472,7 +470,7 @@ export class Subagents {
         this.deps.book.show(this.runs.get(task.id)?.task ?? task);
       } else if (resume?.background === true && resume.sessionFile !== undefined) {
         try {
-          const session = await SubagentSession.start(this.deps.children, { name: task.name, variant: this.deps.variant(), madness: this.deps.madness(), sessionFile: resume.sessionFile, background: true });
+          const session = await SubagentSession.start(this.deps.children, { name: task.name, madness: this.deps.madness(), sessionFile: resume.sessionFile, background: true });
           const run = this.follow({ ...task, facts: { ...task.facts, agentId: session.info.agentId } }, session, undefined, true);
           if (!session.info.working) {
             // it ended while nobody followed it: as its last run did, what it did so far its report

@@ -5,7 +5,7 @@
 import { customData, ENTRY_TYPES, isCustom, type EntryDef } from "./documents/entries.ts";
 import type { ModelRefEntry, TaskEntryData } from "./entry-types.ts";
 import type { SessionView } from "./hap.ts";
-import { isRunMode } from "./modes.ts";
+import { readRunMode } from "./modes.ts";
 import { initialHarnessState, type HarnessState } from "./state.ts";
 import { taskEnded, type Task } from "./tasks.ts";
 
@@ -48,7 +48,8 @@ function lastData<T>(entries: readonly StoredEntry[], def: EntryDef): T | undefi
 }
 
 /**
- * The session's HarnessState from its entries: variant, madness, the mode of its last run, the
+ * The session's HarnessState from its entries: madness, the mode of its last run (SIMPLE of an
+ * earlier harness read as BUILD; its `harness-variant` entries not read), the
  * reference it follows, its tasks (each by its last record, the newest first). A command recorded as
  * running ended with the agent that ran it: shown stopped by the session, as its agent records it
  * when it starts again; a subagent goes on (its agent follows it again).
@@ -69,9 +70,8 @@ export function storedState(entries: readonly StoredEntry[]): HarnessState {
   }
   return {
     ...initial,
-    variant: lastData<{ variant?: unknown }>(entries, ENTRY_TYPES.variant)?.variant === "simple" ? "simple" : "advanced",
     madness: lastData<{ enabled?: unknown }>(entries, ENTRY_TYPES.madness)?.enabled === true,
-    mode: isRunMode(mode) ? mode : "plan",
+    mode: readRunMode(mode) ?? "plan",
     ...(ref?.ref !== undefined && ref.resolved !== undefined ? { model: { ref: ref.ref, resolved: ref.resolved } } : {}),
     tasks: [...tasks.values()].sort((a, b) => b.startedAt - a.startedAt || Number(b.id.slice(1)) - Number(a.id.slice(1))),
   };

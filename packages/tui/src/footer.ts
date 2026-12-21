@@ -1,4 +1,4 @@
-// The footer of the active session: the gate line (madness, simple) with the session id and, at
+// The footer of the active session: the gate line (madness) with the session id and, at
 // its end, the panel's key; then where it runs, its model and thinking, how full its context is,
 // what it cost.
 
@@ -50,11 +50,10 @@ export class Footer implements Component {
       const first = theme.fg("dim", cut(` ${left}${" ".repeat(gap)}${right} `, width));
 
       const state = model.state;
-      const simple = state.variant === "simple" ? `${theme.fg("success", "simple")} ` : "";
       const gate = state.madness ? theme.fg("error", theme.bold("this is madness")) : theme.fg("dim", "you shall not pass");
       const account = this.account !== undefined ? `✻ ${this.account} ` : "";
       const menu = this.menuKey !== "" ? `${theme.fg("dim", " ✻ [")}${theme.fg("text", this.menuKey)}${theme.fg("dim", "] for menu")}` : "";
-      const second = cut(` ${simple}${theme.fg("dim", "✻")} ${gate} ${theme.fg("dim", `${account}✻ session ${session.sessionId}`)}${menu}`, width);
+      const second = cut(` ${theme.fg("dim", "✻")} ${gate} ${theme.fg("dim", `${account}✻ session ${session.sessionId}`)}${menu}`, width);
       return [second, first];
     }
   }

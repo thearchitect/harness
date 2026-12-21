@@ -1,6 +1,6 @@
 // The change review shared by write/edit, lsp_refactor and subagent file changes: one decision per
 // change. Madness lets everything through; otherwise the farthest path decides (gate.ts): scratch
-// space is free, PLAN refuses, SIMPLE writes the current directory freely, the rest asks the
+// space is free, PLAN refuses, BUILD asks the
 // operator through the `gate` interaction (Allow / Allow with comment / Reject with comment / Stop).
 
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";

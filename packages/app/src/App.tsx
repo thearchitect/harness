@@ -316,15 +316,12 @@ function WorkbenchApp() {
     }
   }, [endpoint]);
 
-  // the editor's mode follows its text (a leading "!" asks for BUILD) in the active session's variant
-  const variant = useRef<"advanced" | "simple">("advanced");
+  // the editor's mode follows its text (a leading "!" asks for BUILD)
   const screen: Screen | undefined = useMemo(() => {
     if (connected === undefined) {
       return undefined;
     } else {
-      const drawn = connected.workbench.screen(Math.floor(width / charWidth(theme.chrome)), { mode: modeOfText(editorText, variant.current).mode });
-      variant.current = drawn.agent?.state.variant ?? "advanced";
-      return drawn;
+      return connected.workbench.screen(Math.floor(width / charWidth(theme.chrome)), { mode: modeOfText(editorText).mode });
     }
   }, [connected, version, width, editorText, theme.chrome]);
 
@@ -597,8 +594,7 @@ function WorkbenchApp() {
       setEditorText("");
       void (async () => {
         if (!(await connected.workbench.clientCommand(text, () => undefined))) {
-          const variant = screen?.agent?.state.variant ?? "advanced";
-          const { mode, text: message } = modeOfText(text, variant);
+          const { mode, text: message } = modeOfText(text);
           transcriptPager.current?.("bottom"); // the message sent and its answer in sight
           await connected.workbench.prompt(message, mode);
         } else {
