@@ -156,8 +156,9 @@ export function CodemodeBody({ code, details, children }: { code: string; detail
             // pi's marks: running …, ok ✓, error ✗, cancelled ⊘
             const mark = call.status === "ok" ? "✓" : call.status === "error" ? "✗" : call.status === "cancelled" ? "⊘" : "…";
             const color = mark === "✓" ? theme.colors.success : mark === "✗" ? theme.colors.error : mark === "…" ? theme.colors.warning : theme.colors.muted;
+            // whole: a call's arguments wrap, never cut
             return (
-              <T key={index} zone="chat" lines={1}>
+              <T key={index} zone="chat">
                 <T zone="chat" style={{ color }}>
                   {`${mark} `}
                 </T>

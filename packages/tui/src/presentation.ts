@@ -27,6 +27,7 @@ import {
   type ToolRendererResolver,
   type ToolRenderers,
 } from "@earendil-works/pi-coding-agent";
+import { Container } from "@earendil-works/pi-tui";
 import { createHarnessExtension } from "#extension/index.ts";
 import { GateCommentRow } from "#extension/presentation/tui/gate.ts";
 
@@ -168,6 +169,36 @@ export async function loadRenderers(cwd: string, extensionPaths: readonly string
     } else {
       // a tool without a result renderer draws its text: no comment row
     }
+  }
+
+  // a codemode script is code the operator reads: it and its nested calls always whole; its output
+  // follows the transcript's collapsing as any tool's (pi's renderer, drawn twice: one flag folds both)
+  const codemode = renderers.tools.get("codemode");
+  if (codemode?.renderCall !== undefined && codemode.renderResult !== undefined) {
+    const renderCall = codemode.renderCall.bind(codemode);
+    const renderResult = codemode.renderResult.bind(codemode);
+    renderers.tools.set("codemode", {
+      ...codemode,
+      renderCall: (args, theme, context) => renderCall(args as never, theme, { ...context, expanded: true }),
+      renderResult: (result, options, theme, context) => {
+        // the calls alone, expanded, without a timing line (a state of their own has no start)
+        const calls = renderResult({ ...result, content: [] } as never, { ...options, expanded: true }, theme, { ...context, state: {}, durationMs: undefined, lastComponent: undefined });
+        // the output and the timing, as the transcript folds them
+        const details = (result.details ?? {}) as Record<string, unknown>;
+        const output = renderResult({ ...result, details: { ...details, calls: [] } } as never, options, theme, { ...context, lastComponent: undefined });
+        const whole = new Container();
+        for (const part of [calls, output]) {
+          if (part !== undefined) {
+            whole.addChild(part);
+          } else {
+            // nothing of that part to draw
+          }
+        }
+        return whole;
+      },
+    } satisfies ToolRenderers);
+  } else {
+    // codemode not loaded: its rows draw as text
   }
   return renderers;
 }

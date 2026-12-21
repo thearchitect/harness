@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { WebDriver } from "#testkit/drivers/web.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
+import { until } from "#testkit/wait.ts";
 
 const unavailable = WebDriver.available();
 
@@ -59,6 +60,25 @@ const CALLS: { name: string; args: Record<string, unknown>; title: string; web?:
   { name: "task_status", args: {}, title: "task_status" },
 ];
 
+/** A script of 15 lines making 10 nested calls, its output 20 lines. */
+const LONG_SCRIPT = [
+  "// ten calls, one after another",
+  "const outputs = [];",
+  "",
+  "for (let index = 0; index < 10; index++) {",
+  "  const result = await tools.bash({ command: `echo call-${index}`, timeout: 30 });",
+  "",
+  "  outputs.push(result.stdout);",
+  "}",
+  "",
+  "// twenty lines of output",
+  "const lines = Array.from({ length: 20 }, (_, index) => `out-${index}`);",
+  "",
+  "text(lines.join('\\n'));",
+  "",
+  "// the script's last line",
+].join("\n");
+
 export const scenario = defineScenario({
   name: "tool rows",
   clients: { tui: { kind: "tui", columns: 160, rows: 120 }, web: { kind: "web" } },
@@ -93,6 +113,23 @@ export const scenario = defineScenario({
         const shown = tui.text();
         const yaml = shown.slice(shown.lastIndexOf("tasks:"));
         assert.ok(yaml.includes("- id: t1") && yaml.includes("exitCode: 0") && !yaml.includes("more lines"), `task_status's YAML whole:\n${yaml}`);
+      },
+    },
+    {
+      name: "codemode in the TUI: its script and every nested call whole, its output folded as any tool's; the web lists every call",
+      async run({ stand, clients: { tui, web } }) {
+        stand.script([{ toolCalls: [{ name: "codemode", args: { code: LONG_SCRIPT } }] }, { text: "drew the long script" }]);
+        await tui.type("call the long script");
+        await tui.submit();
+        await tui.waitForText((text) => text.includes("drew the long script"));
+        await tui.settle();
+        const shown = tui.text();
+        const row = shown.slice(shown.lastIndexOf("codemode"));
+        assert.ok(row.includes("// the script's last line"), `the script whole:\n${row}`);
+        assert.equal(row.split("\n").filter((line) => /✓ bash/.test(line)).length, 10, `every nested call:\n${row}`);
+        assert.ok(row.includes("out-0") && !row.includes("out-19") && row.includes("more lines"), `the output folded:\n${row}`);
+        await web.waitForText((text) => text.includes("drew the long script"));
+        await until(async () => (await web.page.getByLabel("nested calls").last().getByText("✓", { exact: false }).count()) === 10, "the web lists the ten calls");
       },
     },
   ],

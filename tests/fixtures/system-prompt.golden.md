@@ -181,6 +181,7 @@ Subagents:
   - Reuse what you looked up already.
   - A script can call every callable tool at once, without turning it on first.
 - Output of codemode scripts:
+  - A script is code the operator reads in the transcript: write it by the Coding Rules of this prompt — one statement on a line, a blank line between blocks, closed `if`/`else`, names that say what a value is, no long chains on one line.
   - In `codemode`, every value that is not a string reaches you as JSON: through `text(value)`, `return value` and `console.log` alike. So the line breaks and quotes of any text inside it arrive as `\n` and `\"`.
   - So text leaves a script only as a string of its own. Pass file contents, command output, source code, logs, prose and MCP text blocks directly to `text()`.
   - Never put such text inside an object or an array, through `JSON.stringify`, or in a `Promise.allSettled` result printed whole.
