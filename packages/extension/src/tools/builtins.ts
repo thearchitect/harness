@@ -39,8 +39,8 @@ const BASH_LIMIT_S = Number(process.env.HARNESS_BASH_MAX_S ?? BASH_MAX_S);
 export const BASH_DESCRIPTION = [
   "Run a quick command in the session's shell and wait for it.",
   `- timeout is required, at most ${BASH_MAX_S} seconds; the command is stopped when it reaches it. Anything that may take longer: start it with task_start.`,
-  `- The whole output is saved to stdout.log, stderr.log and combined.log. The answer gives the exit status and the output: all of it when short; otherwise the first ${EXCERPT_HEAD_LINES} and last ${EXCERPT_TAIL_LINES} lines, how many lines are not shown, and the log path.`,
-  "- Write the command as it is: no `| head`, `| tail`, `| sed -n`, `2>/dev/null`, `> file`, `tee`. Such commands are refused without running; read more from the logs instead.",
+  `- The whole output is saved to stdout.log, stderr.log and combined.log, in a directory of the call's own. The answer gives the exit status, the size of each stream, that directory, and the output: all of it when short; otherwise the first ${EXCERPT_HEAD_LINES} and last ${EXCERPT_TAIL_LINES} lines and how many lines are not shown.`,
+  "- Write the command as it is: no `| head`, `| tail`, `| sed -n`, no output sent to a file or /dev/null (`>`, `>>`, `2>`, `&>`), no `tee`. Such commands are refused without running; read more from the logs instead.",
 ].join("\n");
 
 const SIZE = Type.Object({ bytes: Type.Number(), lines: Type.Number() });

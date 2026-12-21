@@ -142,14 +142,15 @@ if (hits.status === "fulfilled") {
 - Inside a `codemode` script, calls passed together to `Promise.all`/`Promise.allSettled` run concurrently; only `tools.bash`, `tools.write` and `tools.edit` wait for one another. A call that needs another call's effect — reading a file a command creates, checking what a command changed — follows it with its own `await`, never in the same `Promise.all`.
 - Command output:
   - Run commands as they are. Every bash call and command task saves its whole output to stdout.log, stderr.log and combined.log.
-  - The answer shows the output: all of it when it is short; otherwise its first 20 and last 80 lines, how many lines in between are not shown, and the log path.
+  - The answer gives the exit status, the size of each stream (stdout, stderr, combined), the directory of the call's logs, and the output: all of it when it is short; otherwise its first 20 and last 80 lines and how many lines in between are not shown.
   - To see more, read the log: `rg`, `read` with offset/limit, `jq`, `task_output`.
-  - Do not trim or hide output: no `| head`, `| tail`, `| sed -n`, `| cut`, `| awk 'NR…'`, `2>/dev/null`, `> file`, `tee`. Such a command is refused and does not run.
+  - Do not trim or hide output: no `| head`, `| tail`, `| sed -n`, `| cut`, `| awk 'NR…'`, no output sent to a file or /dev/null (`>`, `>>`, `2>`, `&>`), no `tee`. Such a command is refused and does not run.
   - Why: the line you need is often in the part you would cut, and `2>/dev/null` hides exactly the error.
   - Allowed: reading part of a file (`head -50 file`, `sed -n 10,20p file`), trimming inside `$(…)` to compute a value, `<(…)` to feed one command's output to another, `$?`.
 - Long work:
   - bash is for quick commands only: its timeout is at most 30 seconds.
   - Start anything that may take longer with task_start: builds, test suites, installs, deploys, network calls that may hang, servers, watchers. Give it a name and timeout_s: a number for a task with a result, null for a process that runs until stopped.
+  - Why: the operator sees a task and can stop it, and you go on with your work meanwhile.
   - Do not start background processes from bash (`&`, `nohup`).
   - When your next step needs a task's result, end your turn: the task's end wakes you.
   - Do not wait with a guessed `sleep`; a short `sleep` only when time itself matters (rate limits, backoff).

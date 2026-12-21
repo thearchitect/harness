@@ -153,7 +153,7 @@
   },
   {
     "name": "bash",
-    "description": "Run a quick command in the session's shell and wait for it.\n- timeout is required, at most 30 seconds; the command is stopped when it reaches it. Anything that may take longer: start it with task_start.\n- The whole output is saved to stdout.log, stderr.log and combined.log. The answer gives the exit status and the output: all of it when short; otherwise the first 20 and last 80 lines, how many lines are not shown, and the log path.\n- Write the command as it is: no `| head`, `| tail`, `| sed -n`, `2>/dev/null`, `> file`, `tee`. Such commands are refused without running; read more from the logs instead.\n\nCodemode: `tools.bash(args)` resolves to `{ exit_code, wall_time_seconds, logs, sizes, stdout?, stderr? } | { task, logs }`.",
+    "description": "Run a quick command in the session's shell and wait for it.\n- timeout is required, at most 30 seconds; the command is stopped when it reaches it. Anything that may take longer: start it with task_start.\n- The whole output is saved to stdout.log, stderr.log and combined.log, in a directory of the call's own. The answer gives the exit status, the size of each stream, that directory, and the output: all of it when short; otherwise the first 20 and last 80 lines and how many lines are not shown.\n- Write the command as it is: no `| head`, `| tail`, `| sed -n`, no output sent to a file or /dev/null (`>`, `>>`, `2>`, `&>`), no `tee`. Such commands are refused without running; read more from the logs instead.\n\nCodemode: `tools.bash(args)` resolves to `{ exit_code, wall_time_seconds, logs, sizes, stdout?, stderr? } | { task, logs }`.",
     "parameters": {
       "type": "object",
       "required": [
