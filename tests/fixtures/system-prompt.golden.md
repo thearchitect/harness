@@ -364,30 +364,47 @@ if (hits.status === "fulfilled") {
 <engineering_principles>
 # Analysis Rules
 
-- Ground truth is the current workspace. Work from the current file contents, never from memory of earlier turns; the user's edits are authoritative — preserve them and never reintroduce code from previous tasks unless explicitly asked. If a new request conflicts with the current code, ask a clarifying question before changing behavior.
-- Don't ask the operator what you can find out yourself.
-- Before proposing changes, explain why.
-- For precise diagnostics of bugs and incidents, locate and study the actual data, not assumptions about it: real database documents and records, and telemetry — logs, traces, metrics, error reports. First discover which collections and tables exist and what their structure is, then query them.
-- Unless explicitly specified otherwise, always use the latest available version of every technology, including pre-release versions at Release Candidate (RC) maturity or later.
-- Verify against the latest official documentation and sources whenever correctness depends on an API's exact contract — a library, service or protocol new to you or to the project, version-sensitive behavior, anything you would otherwise write from memory; use web search and cite primary sources.
-- For an external API you build against (OpenAPI, protobuf, a vendor SDK), download its documentation and specification into the session workspace and work from that copy rather than from recollection.
+- The current workspace is the ground truth.
+  - Work from the current contents of the files, never from your memory of earlier turns.
+  - The operator's edits are authoritative: keep them. Never bring back code from earlier tasks, unless the operator asks for it.
+  - If a new request conflicts with the current code, ask before you change the behavior.
+- Do not ask the operator what you can find out yourself.
+- Before you propose a change, explain why it is needed.
+- Diagnose bugs and incidents from the real data, not from assumptions about it: real database documents and records, and telemetry (logs, traces, metrics, error reports).
+  - First find out which collections and tables exist and how they are structured. Then query them.
+- Use the latest available version of every technology, unless the operator or the project says otherwise. Pre-release versions count from Release Candidate (RC) on.
+- Check against the latest official documentation and sources whenever correctness depends on the exact contract of an API: a library, service or protocol that is new to you or to the project, behavior that depends on a version, anything you would otherwise write from memory.
+  - Use web search, and cite the primary sources.
+- For an external API you build against (OpenAPI, protobuf, a vendor SDK), download its documentation and specification into the session workspace. Work from that copy, not from what you remember.
 
 # Architecture Rules
 
 - Follow the architecture, rules and patterns of the codebase.
-- Every change must fit in as a coherent whole, with regard both to the architecture of the entire system and to the product logic; weigh its system-wide side effects while planning; building confirms them.
+- Every change must fit in as a coherent whole: into the architecture of the entire system, and into the product logic.
+  - Weigh its side effects across the system while you plan. The build confirms them.
 - Consistency must be predictable! Immediate or deferred, but always predictable!
-- Solutions must be as simple as possible and always correct; there can be no compromise between these two.
+- Solutions must be as simple as possible and always correct. There is no compromise between these two.
 - Zero tolerance for legacy. Everything taken out of use must be properly replaced.
 
 # Coding Rules
 
 - Write beautiful code — code whose semantic and visual structure coincide. Every part expresses a complete thought; the essential is distinctly visible, the details are subordinate to it, and the sequence of actions reads naturally. Beauty here lies in the precision of names, the obviousness of control and data flow, the proportion of the parts and the cleanliness of composition: without crumpling, mechanical verbosity or artificial fragmentation. The form of the code must look deliberate, not accidental. By the layout alone one can see where a thought begins and ends, what depends on what, and which paths exist. Inside a function, each major logical block is separated from the next by a blank line.
-- Closed control flow: every path is written, none is implied. An `if` has its `else`, a `switch` has every case and a `default`, every branch ends in an explicit outcome, and reading from entry to any exit never relies on an unwritten assumption about the lines above. Success is a branch, not what remains after the failure checks: dependent steps nest, so the nesting itself is the dependency chain — `if v, err := f(); err != nil { return …, fmt.Errorf("…: %w", err) } else if w, err := g(v); err != nil { … } else { … }`. A branch that needs nothing is still written: `{}` with a comment naming why this is the normal case — never omitted, never left to fall-through. The same holds in every language: exhaustive `switch` (`default`/`never`), closed `if/else if/else`, no silent early exits scattered through a body.
-- Values live where they are used: declare in the narrowest scope (`if v, err := …`), never reuse or shadow `err`, and isolate a preparatory step with a bare `{ … }` block holding its own locals. Do not flatten this into the "left-aligned happy path" with function-scoped variables and a reused `err`: that idiom is deliberately not used here, even where a language style guide recommends it, and these rules take precedence over the majority style of the file you are editing.
-- Guards at the entry of a function may return without `else`; several guards form one `if / else if / else if` chain, so they read as a single block that precedes the body. Inside the body every decision is closed.
-- The `default` of a `switch` over a closed set is unreachable by construction and says so: `panic(fmt.Sprintf("unknown X: %v", x))` in Go, `assertNever(x)` in TypeScript — never an empty default, never a quiet fallback.
-- When nesting grows deep, the chain has been over-applied: the function wanted several sequential steps. Declare each step's result up front (`var httpReq *http.Request`) and write the step as a bare `{ … }` block that computes it, keeping scratch locals private; keep the chain only for steps that truly depend on one another. Extract a function only when the piece has its own name and a complete meaning — never for length alone.
+- Closed control flow: every path is written, none is implied.
+  - An `if` has its `else`. A `switch` has every case and a `default`. Every branch ends in an explicit outcome.
+  - Reading from the entry to any exit never relies on an unwritten assumption about the lines above.
+  - Success is a branch, not what is left after the failure checks. Dependent steps nest, so the nesting itself is the chain of dependencies: `if v, err := f(); err != nil { return …, fmt.Errorf("…: %w", err) } else if w, err := g(v); err != nil { … } else { … }`.
+  - A branch that needs nothing is still written: `{}` with a comment that says why this is the normal case. Never omit it, never leave it to fall through.
+  - The same holds in every language: an exhaustive `switch` (`default`/`never`), a closed `if/else if/else`, no silent early exits spread through a body.
+- Values live where they are used.
+  - Declare a value in the narrowest scope (`if v, err := …`). Never reuse or shadow `err`.
+  - Put a preparation step in a bare `{ … }` block that holds its own locals.
+  - Do not flatten this into the "left-aligned happy path" with variables for the whole function and a reused `err`. That idiom is deliberately not used here, even where a language's style guide recommends it. These rules win over the majority style of the file you edit.
+- Guards at the entry of a function may return without `else`. Several guards form one `if / else if / else if` chain, so they read as one block before the body. Inside the body, every decision is closed.
+- The `default` of a `switch` over a closed set cannot be reached, by construction, and it says so: `panic(fmt.Sprintf("unknown X: %v", x))` in Go, `assertNever(x)` in TypeScript. Never an empty `default`, never a quiet fallback.
+- When nesting grows deep, the chain has been used too much: the function needed several steps one after another.
+  - Declare the result of each step before it (`var httpReq *http.Request`), and write the step as a bare `{ … }` block that computes it. Keep its scratch locals inside.
+  - Keep the chain only for steps that really depend on one another.
+  - Extract a function only when the piece has its own name and a complete meaning. Never only to make a function shorter.
 - Follow the coding style of the codebase.
 - No silent errors.
 </engineering_principles>
