@@ -8,10 +8,11 @@
 // the one that does holds the hub, the rest connect to its socket once it listens. A lock whose
 // process is gone is left over from a crash and removed; so is one whose process lives on but has
 // not listened for longer than an election takes (a window killed and stuck in its exit: macOS keeps
-// such a process, which never listens again). A hub that is a service (`harness hub`) is never
+// such a process, which never listens again). A holder starting its hub renews its lock every second
+// until it listens: a busy machine's slow start is never taken for one stuck. A hub that is a service (`harness hub`) is never
 // replaced: its clients wait for its supervisor to start it again.
 
-import { existsSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, utimesSync } from "node:fs";
 import { Worker } from "node:worker_threads";
 import { entry } from "#protocol/app-root.ts";
 import type { HubHost, Transport } from "#protocol/hub.ts";
@@ -22,10 +23,14 @@ import type { FromHubWorker, HeldHubConfig, HubWorkerData, ToHubWorker } from ".
 import { createLock, lockIdentity, lockNonce, removeLock } from "./lockfile.ts";
 
 /**
- * How long a holder has to listen after it takes the lock: a lock older than this whose socket does
- * not answer is abandoned. A client waits twice as long before it gives up (and retries).
+ * How long a holder's lock may go unrenewed (a starting holder renews it: LOCK_RENEW_MS) before a
+ * client whose socket does not answer takes it as abandoned. A client waits twice as long before it
+ * gives up (and retries).
  */
 const ELECTION_MS = 10_000;
+
+/** How often a holder starting its hub renews its lock. */
+const LOCK_RENEW_MS = 1000;
 
 export type LocalHubOptions = {
   home: string;
@@ -212,6 +217,8 @@ export class LocalHub {
       ...(this.takenOver !== undefined ? { takenOver: this.takenOver } : {}),
     };
     this.takenOver = undefined;
+    // the lock renewed while the hub starts: its age tells a stuck holder, not a slow start
+    const renewing = setInterval(() => this.renewLock(), LOCK_RENEW_MS);
     const worker = new Worker(entry("hub-worker"), { workerData: data });
     const asked = new Map<number, (activity: HubActivity) => void>();
     let markClosed = (): void => undefined;
@@ -263,10 +270,23 @@ export class LocalHub {
         }
         markClosed();
       });
-    }).catch((error: unknown) => {
-      this.giveUpLock();
-      throw error;
-    });
+    })
+      .catch((error: unknown) => {
+        this.giveUpLock();
+        throw error;
+      })
+      .finally(() => clearInterval(renewing));
+  }
+
+  /** Renews this process's lock (its age a holder's silence): never another process's lock in its place. */
+  private renewLock(): void {
+    const own = this.ownLock;
+    if (own !== undefined && lockIdentity(this.lock) === own) {
+      const now = new Date();
+      utimesSync(this.lock, now, now);
+    } else {
+      // none of this process's: nothing to renew
+    }
   }
 
   /** Stops the hub this process holds and gives its lock up (the user's other windows elect a holder). */
