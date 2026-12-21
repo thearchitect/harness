@@ -1,6 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clampLevel, familyRefs, joinThinking, resolveModelRef, splitThinking, type CatalogModel } from "./model-ref.ts";
+import { clampLevel, familyRefs, joinThinking, parseModelRef, resolveModelRef, splitThinking, type CatalogModel } from "./model-ref.ts";
+
+test("a model's id may hold a colon: a suffix is a thinking level only when it names one", () => {
+  assert.deepEqual(parseModelRef("p/a:free"), { provider: "p", name: "a:free" });
+  assert.deepEqual(parseModelRef("p/a:free:high"), { provider: "p", name: "a:free", thinking: "high" });
+  assert.deepEqual(parseModelRef("anthropic/opus:medium"), { provider: "anthropic", name: "opus", thinking: "medium" });
+  assert.equal(parseModelRef("p/a:"), undefined, "an empty suffix");
+  assert.equal(parseModelRef("p/:high"), undefined, "a level without a model");
+  assert.deepEqual(resolveModelRef("openrouter/x:free", [{ provider: "openrouter", id: "x:free" }]), { ok: true, model: { provider: "openrouter", id: "x:free" }, thinking: undefined, family: false });
+});
 
 test("a thinking suffix: split off, joined", () => {
   assert.deepEqual(splitThinking("anthropic/opus:high"), { base: "anthropic/opus", thinking: "high" });
@@ -78,8 +87,9 @@ test("a reference that cannot resolve says why", () => {
   const invalid = resolveModelRef("opus", catalog);
   assert.equal(!invalid.ok && invalid.error, "invalid");
 
-  const badThinking = resolveModelRef("anthropic/opus:loud", catalog);
-  assert.equal(!badThinking.ok && badThinking.error, "invalid");
+  // a suffix that is no thinking level is part of the id: no such model
+  const notALevel = resolveModelRef("anthropic/opus:loud", catalog);
+  assert.equal(!notALevel.ok && notALevel.error, "not_found");
 
   const twoFamilies = resolveModelRef("x/mini", [
     { provider: "x", id: "alpha-mini-2" },

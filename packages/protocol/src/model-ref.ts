@@ -24,11 +24,14 @@ export function parseModelRef(ref: string): ParsedModelRef | undefined {
     if (colon === -1) {
       return { provider, name: rest };
     } else {
+      // a thinking level only when the suffix names one: a model's own id may hold a colon (`x:free`)
       const suffix = rest.slice(colon + 1);
-      if ((THINKING_LEVELS as readonly string[]).includes(suffix) && colon > 0) {
+      if (colon === 0 || suffix === "") {
+        return undefined;
+      } else if ((THINKING_LEVELS as readonly string[]).includes(suffix)) {
         return { provider, name: rest.slice(0, colon), thinking: suffix as ThinkingSuffix };
       } else {
-        return undefined;
+        return { provider, name: rest };
       }
     }
   }
