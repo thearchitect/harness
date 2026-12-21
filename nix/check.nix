@@ -39,6 +39,8 @@ stdenvNoCC.mkDerivation {
       # the installer and the configuration it makes (tests/install.test.ts)
       ../install.sh
       ../templates
+      # the Harness window's script (tests/harness-shell.test.ts)
+      ./harness-shell.sh
     ];
   };
   nativeBuildInputs = [
