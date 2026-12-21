@@ -212,7 +212,7 @@ export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
           throw new Error(`Not run: timeout is required, a number of seconds, at most ${BASH_MAX_S}.`);
         } else if (params.timeout > BASH_LIMIT_S) {
           throw new Error(
-            `Not run: bash is for commands that finish within ${BASH_MAX_S} seconds, and this timeout is ${params.timeout}. Start this command with task_start (a name, timeout_s): it runs as a task, the operator sees it, and its end wakes you.`,
+            `Not run: bash is for commands that finish within ${BASH_MAX_S} seconds, and this timeout is ${params.timeout}. Start this command with task_start (a name, timeout_s): it runs as a task, the operator sees it, and its end starts a new run.`,
           );
         } else {
           const output = new CommandOutput(commandLogDir(await scratchWorkspaceRoot(ctx), "bash", toolCallId));
@@ -242,7 +242,7 @@ export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
             told(adopted.id);
             const seconds = commandSeconds(end.ms);
             const text = [
-              `The operator moved this command to task ${adopted.id} after ${seconds}. It keeps running, now without a timeout. Its end will come as an event: if your next step needs its result, end your turn. task_output reads its output, task_stop stops it.`,
+              `The operator moved this command to task ${adopted.id} after ${seconds}. It keeps running, now without a timeout. Its end will come as an event: if your next step needs its result, end the run. task_output reads its output, task_stop stops it.`,
               `logs: ${output.logs.dir}/{stdout,stderr,combined}.log`,
             ].join("\n");
             const details = writeEntry(DETAIL_TYPES.bash, { shown: [live.latest(SHOWN_LINES), `→ ${adopted.id} · ${seconds}`].filter((part) => part !== "").join("\n\n") });

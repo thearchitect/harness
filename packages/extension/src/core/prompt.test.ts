@@ -11,8 +11,8 @@ import { assembleSystemPrompt } from "./prompt.ts";
 test("every assembled prompt carries the rule on starting subagents and the subagent rule", () => {
   const options = runOptions({ selectedTools: ["read", "task_start"] });
   assembleSystemPrompt(options, { activeTools: ["read", "task_start"], workspaceRoot: "/w", skills: [] });
-  assert.match(options.sections.rules ?? "", /Start a subagent only when the operator asks for it, never on your own\s+initiative/);
-  assert.match(options.sections.rules ?? "", /in the foreground only when the operator asks for that/);
+  assert.match(options.sections.rules ?? "", /Start a subagent only when the operator asks for it\. Never on your own initiative\./);
+  assert.match(options.sections.rules ?? "", /Start it in the foreground only when the operator asks for that\./);
   assert.match(options.sections.mode_policies ?? "", /A selector with `role="subagent"` says this session is a subagent/);
   assert.match(options.sections.mode_policies ?? "", /you start no subagents of your own/);
 });

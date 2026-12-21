@@ -133,7 +133,7 @@ export const operator = defineScenario({
         assert.equal(task?.facts.timeoutS, undefined, "no timeout: the operator moved it to go on");
         assert.equal(task?.resultMode, "plan", "its end handled in the mode of the run that called bash");
         assert.equal(said(stand, `The operator moved this command to task ${task?.id} after`), 1, "the answer names the task");
-        assert.equal(said(stand, "Its end will come as an event: if your next step needs its result, end your turn."), 1, "and says what to do");
+        assert.equal(said(stand, "Its end will come as an event: if your next step needs its result, end the run."), 1, "and says what to do");
 
         writeFileSync(go, "");
         await until(main.model, () => says(main.model, "its end came") && !main.model.running, "its end handled");
