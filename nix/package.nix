@@ -943,7 +943,8 @@ stdenvNoCC.mkDerivation {
       '') content.bins
     ) tool.contents
   ) (lib.attrValues toolsOnPath)
-  # the Harness app: found here by packages/hub/src/apps.ts (Applications/Harness.app, the icon)
+  # the Harness app: found here by packages/hub/src/apps.ts (share/harness/macos/Harness.app, the
+  # icon), which places its copy; never in Applications/, which home-manager and nix-darwin would copy too
   + lib.optionalString desktop ''
     install -Dm755 ${harnessOpen} $out/bin/harness-open
     install -Dm644 ${icons}/share/icons/hicolor/256x256/apps/harness.png $out/share/icons/hicolor/256x256/apps/harness.png
@@ -953,8 +954,8 @@ stdenvNoCC.mkDerivation {
     install -Dm644 ${icons}/Harness.ico $out/share/harness/Harness.ico
   ''
   + lib.optionalString (desktop && stdenv.hostPlatform.isDarwin) ''
-    mkdir -p $out/Applications $out/share/harness/macos
-    ln -s ${harnessApp}/Applications/Harness.app $out/Applications/Harness.app
+    mkdir -p $out/share/harness/macos
+    ln -s ${harnessApp}/Applications/Harness.app $out/share/harness/macos/Harness.app
     ln -s ${kitty}/bin/kitty $out/bin/kitty
     ln -s ${kitty}/bin/kitten $out/bin/kitten
     install -Dm755 ${harnessSetup} $out/bin/harness-setup

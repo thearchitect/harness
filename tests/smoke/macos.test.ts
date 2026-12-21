@@ -25,7 +25,12 @@ describe(
   { skip: process.platform !== "darwin" ? "macOS only" : bundle === undefined ? "needs a bundle: HARNESS_BUNDLE=$(nix build --print-out-paths)" : false },
   () => {
     const root = bundle ?? "";
-    const app = join(root, "Applications", "Harness.app");
+    const app = join(root, "share", "harness", "macos", "Harness.app");
+
+    test("no Applications/ in the bundle: a profile's manager (home-manager, nix-darwin) would copy it as a second app; the hub places the one", () => {
+      assert.equal(existsSync(join(root, "Applications")), false);
+      assert.ok(existsSync(join(app, "Contents", "Info.plist")));
+    });
 
     test("the Harness app: kitty as an app of its own \u2014 harness's name, identifier, icon and font, no claims on links or files", () => {
       const info = plist(join(app, "Contents", "Info.plist"));

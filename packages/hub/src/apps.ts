@@ -88,7 +88,7 @@ export function browserAppPlace(env: NodeJS.ProcessEnv = process.env): BrowserAp
 
 /**
  * The Harness app of the bundle the harness command belongs to (its real path's `bin/harness`), if
- * it has one: macOS `Applications/Harness.app`; Linux the `harness-open` beside the command — a
+ * it has one: macOS `share/harness/macos/Harness.app`; Linux the `harness-open` beside the command — a
  * profile's link, which an update keeps — and the bundle's icon.
  */
 export function harnessAppOf(platform: NodeJS.Platform, executable: string): HarnessAppSource | undefined {
@@ -99,7 +99,7 @@ export function harnessAppOf(platform: NodeJS.Platform, executable: string): Har
     return undefined; // no command there
   }
   if (platform === "darwin") {
-    const app = join(bundle, "Applications", "Harness.app");
+    const app = join(bundle, "share", "harness", "macos", "Harness.app");
     return existsSync(app) ? { app: realpathSync(app) } : undefined;
   } else if (platform === "linux") {
     const open = join(dirname(executable), "harness-open");

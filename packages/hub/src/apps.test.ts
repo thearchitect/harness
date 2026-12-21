@@ -181,7 +181,7 @@ function desktopBundle(root: string, name: string): { executable: string; bundle
   const kitty = join(root, "store", "kitty", "kitty.app");
   mkdirSync(join(kitty, "Contents", "MacOS"), { recursive: true });
   writeFileSync(join(kitty, "Contents", "MacOS", "kitty"), "#!/bin/sh\n");
-  const app = join(bundle, "Applications", "Harness.app");
+  const app = bundleApp(bundle);
   mkdirSync(join(app, "Contents", "MacOS"), { recursive: true });
   mkdirSync(join(app, "Contents", "Resources"), { recursive: true });
   writeFileSync(join(app, "Contents", "Info.plist"), "<plist/>");
@@ -202,17 +202,22 @@ function desktopBundle(root: string, name: string): { executable: string; bundle
   return { executable: join(profile, "harness"), bundle };
 }
 
+/** Where a bundle keeps its Harness.app: no `Applications/` of its own, which a profile's manager would copy. */
+function bundleApp(bundle: string): string {
+  return join(bundle, "share", "harness", "macos", "Harness.app");
+}
+
 test("macOS: the bundle's Harness.app copied to ~/Applications, its links to kitty kept, registered; kept current; none in a bundle without it", async () => {
   const root = mkdtempSync(join(tmpdir(), "harness-app-"));
   const { executable, bundle } = desktopBundle(root, "one");
   const harness = harnessAppOf("darwin", executable);
-  assert.deepEqual(harness, { app: realpathSync(join(bundle, "Applications", "Harness.app")) });
+  assert.deepEqual(harness, { app: realpathSync(bundleApp(bundle)) });
   const place = { ...macPlace(root, storeApp(root, "browser"), executable), ...(harness !== undefined ? { harness } : {}) };
   const path = join(root, "home", "Applications", "Harness.app");
   assert.deepEqual(await ensureApps(place), { harness: "placed", browser: "placed" });
   assert.equal(readlinkSync(join(path, "Contents", "MacOS", "kitty")), join(root, "store", "kitty", "kitty.app", "Contents", "MacOS", "kitty"), "a link stays a link");
   assert.equal(readFileSync(join(path, "Contents", "Resources", "Harness.icns"), "utf8"), "icns");
-  assert.equal(readFileSync(join(path, "Contents", "Resources", "source"), "utf8"), realpathSync(join(bundle, "Applications", "Harness.app")));
+  assert.equal(readFileSync(join(path, "Contents", "Resources", "source"), "utf8"), realpathSync(bundleApp(bundle)));
   assert.ok(place.ran.some((run) => run[0] === "lsregister" && run[2] === path), "registered");
   assert.ok(!existsSync(join(root, "home", "Applications", ".Harness.app.next")), "nothing left beside it");
 
@@ -221,7 +226,7 @@ test("macOS: the bundle's Harness.app copied to ~/Applications, its links to kit
   const two = desktopBundle(join(root, "next"), "two");
   const updated = harnessAppOf("darwin", two.executable);
   assert.equal((await ensureApps({ ...place, ...(updated !== undefined ? { harness: updated } : {}) })).harness, "refreshed");
-  assert.equal(readFileSync(join(path, "Contents", "Resources", "source"), "utf8"), realpathSync(join(two.bundle, "Applications", "Harness.app")));
+  assert.equal(readFileSync(join(path, "Contents", "Resources", "source"), "utf8"), realpathSync(bundleApp(two.bundle)));
 
   // a server's bundle, or a checkout: no Harness app of its own, what is placed stays
   const bare = join(root, "bare");
