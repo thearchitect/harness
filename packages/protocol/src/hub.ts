@@ -3,6 +3,7 @@
 // an id and get one response; HAP records of attached agents travel in `hap` frames addressed by
 // agent id.
 
+import type { CallbackResponse } from "./callback.ts";
 import type { DocumentProblem } from "./documents/document.ts";
 import type { ProtocolError } from "./errors.ts";
 import type { HapRecord, SnapshotData } from "./hap.ts";
@@ -194,6 +195,12 @@ export type HubOps = {
    * client lends (the hub asks that client: chan_open). Its messages travel as chan frames.
    */
   channel_open: { args: { machine?: string; server: string; caller: string }; result: { channel: string } };
+  /**
+   * A browser's request to a sign-in's loopback listener on the hub's machine, passed on by a window
+   * on another machine (protocol/callback.ts): a GET of `target` (path and query) at `host:port`,
+   * answered as the listener answered.
+   */
+  callback_relay: { args: { host: "127.0.0.1" | "localhost"; port: number; target: string }; result: CallbackResponse };
 };
 
 /**
@@ -312,6 +319,7 @@ export const HUB_OPS: readonly HubOp[] = [
   "mcp_servers_list",
   "mcp_offer",
   "channel_open",
+  "callback_relay",
 ];
 
 export type HubEvent =

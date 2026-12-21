@@ -209,6 +209,14 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     { machine: Opt(Str("A lending machine; none: this hub's own")), server: Str("The MCP server's name there"), caller: Str("Who calls (the server's HARNESS_CALLER)") },
     "A channel to an MCP server, its messages as chan frames: this machine's (the hub starts it), or a lending client's (the hub opens it there with chan_open). → { channel }",
   ),
+  callback_relay: Obj(
+    {
+      host: Type.Union([Type.Literal("127.0.0.1"), Type.Literal("localhost")], { description: "The loopback host of the sign-in link's redirect_uri" }),
+      port: Type.Integer({ minimum: 1, maximum: 65535, description: "Its port" }),
+      target: Str("The browser's request: path and query, starting with /"),
+    },
+    "A browser's request to a sign-in's loopback listener on the hub's machine, passed on by a window on another machine: a GET there, answered as the listener answered (no listener: not_listening). → { status, headers: { content-type?, location? }, body (base64, up to 1 MB) }",
+  ),
 };
 
 const Image = Type.Object({ type: Type.Literal("image"), data: Str("base64"), mimeType: Str() });

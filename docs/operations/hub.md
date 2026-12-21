@@ -186,10 +186,18 @@ browser, or copy it), a choice, a field for a code or the address the browser en
 outside the field goes back one step (the flow starts again and answers the steps before by
 itself), from the first step back to the providers; esc cancels.
 
-A sign-in link usually sends the browser back to `127.0.0.1`/`localhost` on a port. A login on
-this machine's hub needs nothing more: its flow listens there. For a hub elsewhere the TUI listens
-on that port while the step is shown and passes the address on to the hub; when the port is busy
-here, or in the app, paste the address the browser ended on into the field.
+## Signing in on another machine's hub
+
+A sign-in link usually sends the browser back to `127.0.0.1`/`localhost` on a port, where the
+sign-in waits: a provider's `/login`, an MCP server's `/mcp login`, any extension's. A sign-in on
+this machine's hub needs nothing more: its listener is here. For a hub elsewhere the TUI, when it
+opens such a link, listens on that port of this machine and passes each request of the browser on
+to the hub (`callback_relay`), where the sign-in's own listener answers it; the browser gets that
+answer. It ends with the answer on the link's callback path, or when a newer link takes the port.
+When the port is busy here, the TUI says so; there, and in the app (a browser or a phone cannot
+listen), paste the address the browser ended on into the sign-in's field. The hub's log has each
+passed request (`callback_relayed`, `callback_failed`) without its query, which holds the one-time
+code.
 
 ## Logs
 

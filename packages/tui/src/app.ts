@@ -56,7 +56,7 @@ import { KeysDialogView } from "./keys-dialog.ts";
 import { MainScroll, MainSlot } from "./main-area.ts";
 import { TaskHeadingView, TaskViewKeys } from "./task-heading.ts";
 import { TerminalView } from "./terminal-view.ts";
-import { LoginCallback } from "./login-callback.ts";
+import { CallbackListener } from "./callback-listener.ts";
 import { HubAutocompleteProvider } from "./hub-complete.ts";
 import { ChatEditor } from "./chat-editor.ts";
 import { DialogFrame } from "#extension/presentation/tui/dialog-frame.ts";
@@ -93,6 +93,8 @@ export type AppOptions = {
   openUrl?: (url: string) => void;
   /** Copies text to the system clipboard (tests record it); pi's copying by default. */
   copyText?: (text: string) => Promise<void>;
+  /** The port a sign-in's way back listens on for its own (callback-listener.ts): the same by default; any free one in a test. */
+  callbackPort?: (port: number) => number;
 };
 
 /**
@@ -235,7 +237,7 @@ export class App {
   private prefillApplied: string | undefined;
   private urlOpened: string | undefined;
   private readonly openUrl: (url: string) => void;
-  private readonly loginCallback: LoginCallback;
+  private readonly callbackListener: CallbackListener;
   private aheadTimer: NodeJS.Timeout | undefined;
   private readonly copyText: (text: string) => Promise<void>;
   private themeApplied: string;
@@ -307,17 +309,22 @@ export class App {
     this.settingsOf = options.client.ui.values;
     this.client = options.client;
     this.clipboard = options.clipboard ?? systemClipboard;
-    this.openUrl = options.openUrl ?? openBrowser;
+    // every link the window opens goes this way: one of a sign-in on another machine's hub starts its way back
+    const open = options.openUrl ?? openBrowser;
+    this.openUrl = (url) => {
+      this.workbench.openingLink(url);
+      open(url);
+    };
     this.copyText = options.copyText ?? copyToClipboard;
     this.workbench = options.workbench;
     // actions chosen in the panel act as their keys do
     this.workbench.uiAct = (action) => this.act(action);
-    // a login on another machine's hub: the browser's way back comes through this machine
-    this.loginCallback = new LoginCallback(
-      (node) => node === undefined || node === this.client.home,
-      (interactionId, answer) => this.workbench.answer(interactionId, answer),
-      (message) => this.workbench.notify("warning", message),
-    );
+    // a sign-in on another machine's hub: the browser's way back comes through this machine
+    this.callbackListener = new CallbackListener({
+      relay: (key, target) => this.workbench.relay(key, target),
+      busy: (key) => this.workbench.relayBusy(key),
+      ...(options.callbackPort !== undefined ? { port: options.callbackPort } : {}),
+    });
     this.renderers = options.renderers;
     this.cwd = options.cwd;
     this.onQuit = options.onQuit;
@@ -446,6 +453,7 @@ export class App {
     this.turnSpinner(false);
     this.theme.dispose();
     this.setProgramStatus({ state: "clear" });
+    this.callbackListener.stop();
     this.tui.stop();
   }
 
@@ -592,6 +600,7 @@ export class App {
     } else {
       // no new link
     }
+    this.callbackListener.follow(screen.relays);
     if (screen.prefill !== undefined && screen.prefill.key !== this.prefillApplied) {
       this.prefillApplied = screen.prefill.key;
       this.editor.setText(screen.prefill.text);
@@ -892,11 +901,6 @@ export class App {
       this.editorShown = id;
       // what the zone showed ends: a running ask_user prompt stops; a login's callback stops listening
       (this.editorComponent as { dispose?: () => void } | undefined)?.dispose?.();
-      if (zone.kind !== "interaction" || zone.request.kind !== "login") {
-        this.loginCallback.stop();
-      } else {
-        // the login's next step follows it (interactionView)
-      }
       this.editorZone.clear();
       switch (zone.kind) {
         case "editor":
@@ -986,7 +990,6 @@ export class App {
       case "pi-dialog":
         return piDialog(this.tui, request.payload, answer);
       case "login":
-        this.loginCallback.follow(request, this.workbench.activeTab()?.hub);
         return new LoginView(this.tui, getTheme, request.payload, answer, {
           open: (url) => this.openUrl(url),
           copy: (text) => this.copyText(text),
@@ -1216,6 +1219,11 @@ export class App {
         }
       },
     };
+  }
+
+  /** The ways back this window listens for, once each listens: the port it listens on by its way back's (for tests and drivers). */
+  callbackPorts(): Promise<Map<number, number>> {
+    return this.callbackListener.ready();
   }
 
   /** The editor's text (for tests and drivers). */

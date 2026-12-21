@@ -51,7 +51,7 @@ fakes alike). A test waits for a condition or an event:
   a page's locator as `web.see(locator)`. A window's notice, which leaves the status line after a
   while, is waited for as its record: `tui.told(text)`.
 - An event of the code under test: a returned promise, a listener, a state it sets once done
-  (`Workbench.completionsAnswered`, `TerminalModel.written`, `LoginCallback.ready`). Where the code
+  (`Workbench.completionsAnswered`, `TerminalModel.written`, `App.callbackPorts`). Where the code
   has none, it gets one; the test never guesses its timing.
 - Absence ("nothing happened") is proven by the event of the decision: the answer to the action
   that could have caused it, the state the code sets once it decided (a hub's workspace after the

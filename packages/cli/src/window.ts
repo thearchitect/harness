@@ -72,6 +72,8 @@ export type WindowOptions = {
   clipboard?: Clipboard;
   openUrl?: (url: string) => void;
   copyText?: (text: string) => Promise<void>;
+  /** Where a sign-in's way back listens on this machine (the TUI's callbackPort). */
+  callbackPort?: (port: number) => number;
 };
 
 export type HarnessWindow = {
@@ -139,6 +141,8 @@ export async function startWindow(options: WindowOptions): Promise<HarnessWindow
       await client.addEndpoint(() => options.connectRemote(remote), { home: false, name }).first;
     },
     themes: () => clientThemes(options.home),
+    // the TUI listens on this machine for sign-ins of other machines' hubs
+    relays: true,
     ...(options.viewStore !== undefined ? { viewStore: options.viewStore } : {}),
     ...(options.update !== undefined ? { update: options.update } : {}),
   });
@@ -160,6 +164,7 @@ export async function startWindow(options: WindowOptions): Promise<HarnessWindow
     ...(options.terminal !== undefined ? { terminal: options.terminal } : {}),
     ...(options.clipboard !== undefined ? { clipboard: options.clipboard } : {}),
     ...(options.openUrl !== undefined ? { openUrl: options.openUrl } : {}),
+    ...(options.callbackPort !== undefined ? { callbackPort: options.callbackPort } : {}),
     copyText,
   });
   await app.start();

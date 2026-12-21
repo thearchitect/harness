@@ -4,7 +4,7 @@
 
 The records harness adds to pi's RPC between a client and an agent ([behavior](../hap.md)).
 
-Protocol version: 11.
+Protocol version: 12.
 
 ## Requests
 

@@ -68,10 +68,13 @@ export type TelemetryEvent =
   | { event: "browser_caller_gone_failed"; agent: string; error: string }
   | { event: "mcp_offer"; connection: string; machine: string; servers: string[] }
   | { event: "channel_open"; channel: string; server: string; caller: string; pid?: number; machine?: string; lender?: string }
+  /** A browser's way back from a sign-in on this machine, passed on by a window elsewhere (callback-relay.ts); never the query. */
+  | { event: "callback_relayed"; port: number; path: string; status: number }
+  | { event: "callback_failed"; port: number; path: string; code: string }
   | { event: "logs_removed"; count: number };
 
 /** Events that tell of something going wrong. */
-const WARN = new Set(["loop_stall", "hub_stop_late", "hub_stop_failed", "refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale", "browser_profiles_unused", "browser_app_failed"]);
+const WARN = new Set(["loop_stall", "hub_stop_late", "hub_stop_failed", "refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale", "browser_profiles_unused", "browser_app_failed", "callback_failed"]);
 /** Events that tell of something lost or refused: the operator acts. */
 const ERROR = new Set(["document_problem"]);
 

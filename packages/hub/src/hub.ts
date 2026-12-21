@@ -48,6 +48,7 @@ import { Telemetry } from "./telemetry.ts";
 import { Browsers, defaultHostCommand } from "./browsers.ts";
 import { BROWSER_APP_ENV, browserAppPlace, ensureBrowserApp } from "./browser-app.ts";
 import { UpdateWatch } from "./update-check.ts";
+import { relayCallback } from "./callback-relay.ts";
 import { McpChannels, type Offers } from "./mcp-channels.ts";
 
 /**
@@ -754,6 +755,19 @@ export class Hub {
       case "channel_open": {
         const { machine, server, caller } = args as HubOps["channel_open"]["args"];
         return { channel: this.mcp.open(connection, machine, server, caller) } as HubOps[K]["result"];
+      }
+      case "callback_relay": {
+        const { host, port, target } = args as HubOps["callback_relay"]["args"];
+        // the query holds the sign-in's one-time code: the log has the path only
+        const path = target.split("?")[0] ?? target;
+        try {
+          const answer = await relayCallback(host, port, target);
+          this.telemetry.log({ event: "callback_relayed", port, path, status: answer.status });
+          return answer as HubOps[K]["result"];
+        } catch (error) {
+          this.telemetry.log({ event: "callback_failed", port, path, code: error instanceof HarnessError ? error.code : "internal" });
+          throw error;
+        }
       }
       default:
         throw new HarnessError("invalid_record", `unknown operation ${String(op satisfies never)}`);

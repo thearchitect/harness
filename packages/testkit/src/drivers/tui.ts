@@ -42,6 +42,12 @@ export type TuiDriverOptions = {
   transcriptCache?: TranscriptCache;
   /** The terminal shows images by the kitty graphics protocol (none by default, as a terminal pi-tui does not know). */
   graphics?: "kitty";
+  /**
+   * Where a sign-in's way back listens (the TUI's callbackPort): any free port by default — the
+   * stand's "other machine" is this one, its sign-in listens on the port itself; `same`: the port,
+   * as on a machine of its own (busy here, then).
+   */
+  callbackPort?: "any" | "same";
 };
 
 export class TuiDriver {
@@ -122,6 +128,8 @@ export class TuiDriver {
       },
       terminal,
       openUrl: (url) => outside.opened.push(url),
+      // the stand's "other machine" is this one: its sign-in listens on the port, the window on any free one
+      callbackPort: options.callbackPort === "same" ? (port) => port : () => 0,
       copyText: async (text) => {
         outside.copied.push(text);
       },

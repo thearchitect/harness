@@ -59,6 +59,17 @@ allowance opens, and only while the window is there — a closed window makes it
 its servers' calls fail with why, and the bridge opens a channel again at the next call (giving the
 new server the client's `initialize` first) when the window is back.
 
+### Sign-ins through the client
+
+Things happen where the operator is: a sign-in's link opens in the browser of the window's
+machine, and the browser's way back to the sign-in's loopback listener reaches a hub on another
+machine through the window. The window's model (`client/src/workbench/callback-relays.ts`) keeps
+the ways back of the links it opened for a session of another machine's hub; the TUI listens on
+each port (`tui/src/callback-listener.ts`) and passes each request on (`callback_relay`); the hub
+makes it at its machine's loopback (`hub/src/callback-relay.ts`). One mechanism for any sign-in
+— a provider's login, an MCP server's, an extension's — since it works on the browser's request,
+not on the sign-in.
+
 ## pi as the library
 
 What harness takes from pi as it is: an agent's runtime (`AgentSession`, its turns, retries,

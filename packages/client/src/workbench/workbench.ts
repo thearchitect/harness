@@ -29,6 +29,8 @@ import { Prefetch, PREFETCH_RECHECK_MS, prefetchMode, type PrefetchTarget } from
 import { watchStalls } from "#protocol/stall-watch.ts";
 import { NewSession } from "./new-session.ts";
 import { Drafts, type DraftField, type DraftWrite } from "./drafts.ts";
+import { CallbackRelays, type CallbackRelay } from "./callback-relays.ts";
+import type { CallbackResponse } from "#protocol/callback.ts";
 import { taskHeading, type TaskHeading } from "./task-view.ts";
 import { isBackground, taskEnded, taskLabel, type CommandTask, type SubagentTask, type Task } from "#protocol/tasks.ts";
 import { terminalText } from "#protocol/terminal-text.ts";
@@ -313,6 +315,8 @@ export type Screen = {
    * stays in its notice and is never opened later).
    */
   openUrl: { key: string; url: string } | undefined;
+  /** Sign-ins' ways back this window listens for (a UI that listens: the TUI), passed on to their hubs (Workbench.relay). */
+  relays: CallbackRelay[];
   /** The active session's terminal, shown over the main area (Ctrl/Alt+/): the UI opens it at its size. */
   terminal: TerminalModel | undefined;
   /** The search, while it is open: what the transcript marks. */
@@ -574,6 +578,8 @@ export type WorkbenchOptions = {
   viewStore?: ViewStateStore;
   /** Loads sessions ahead in the background (prefetch.ts); on by default, `ui.prefetch` tunes it. */
   prefetch?: boolean;
+  /** Whether this window listens on its machine's ports for sign-ins of other machines' hubs (callback-relays.ts): the TUI. */
+  relays?: boolean;
 };
 
 /** A row of /settings a UI adds: choosing it runs `choose` (which may open its own list). */
@@ -645,9 +651,20 @@ export class Workbench {
   private readonly draftSync: Drafts;
   /** The workspaces the drafts were last held against: another one from a hub, and they follow it. */
   private readonly draftsFollowed = new Map<string, WorkspaceData>();
+  /** Sign-ins' ways back from this machine's browser to other machines' hubs. */
+  private readonly callbacks: CallbackRelays;
 
   constructor(client: ClientModel, options: WorkbenchOptions = {}) {
     this.client = client;
+    this.callbacks = new CallbackRelays({
+      listens: options.relays === true,
+      home: () => this.client.home,
+      connected: (hub) => this.client.connections.has(hub),
+      request: (hub, args) => this.client.connection(hub).request("callback_relay", args),
+      notify: (message) => this.notify("warning", message),
+      changed: () => this.client.changed(),
+      log: (event, data) => this.client.log.info(event, data),
+    });
     this.cwd = options.cwd;
     this.clock = options.clock ?? systemClock;
     this.draftSync = new Drafts({
@@ -1227,11 +1244,31 @@ export class Workbench {
       view: tab !== undefined ? this.view(tab) : undefined,
       prefill: this.prefillOf(agent),
       openUrl: this.takeLinks(agent),
+      relays: this.callbacks.list(),
       terminal: this.shownTerminal(tab),
       search: searching?.view,
       reveal: this.revealing,
       restore: this.restored,
     };
+  }
+
+  /**
+   * A link this window opens in the operator's browser — a session's, a sign-in step's, one clicked
+   * in a transcript or a component — for the active session: a sign-in's way back to its hub on
+   * another machine starts being passed on (callback-relays.ts).
+   */
+  openingLink(url: string): void {
+    this.callbacks.linkOpened(url, this.activeTab()?.hub);
+  }
+
+  /** A browser's request on a way back's port, passed on to the sign-in's hub. */
+  relay(key: string, target: string): Promise<CallbackResponse> {
+    return this.callbacks.relay(key, target);
+  }
+
+  /** A way back's port is busy on this machine: the sign-in takes the pasted address. */
+  relayBusy(key: string): void {
+    this.callbacks.busy(key);
   }
 
   /** The `seq` of each followed session's link the window has taken (AgentModel.openUrl). */

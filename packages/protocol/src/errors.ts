@@ -15,6 +15,8 @@ export const ERROR_CODES = [
   "draft_locked",
   /** A stored session whose folder is gone (moved, removed): it goes on only forked into another (session_fork). */
   "folder_gone",
+  /** Nothing listens on the loopback port a sign-in's way back names (callback_relay). */
+  "not_listening",
   "internal",
 ] as const;
 

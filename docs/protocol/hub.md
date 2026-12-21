@@ -91,8 +91,18 @@ both ways, a line each, passed through; `chan_end { id, error? }` ends it after 
 message, and the other side ends its own. A connection that closes ends its channels; a lender's end
 with "the machine is not reachable". `mcp_servers_list` names this hub's bundled servers.
 
+## Sign-ins' ways back
+
+A sign-in on the hub's machine (a provider's login, an MCP server's) waits for the browser on a
+loopback port its link names (`redirect_uri=http://127.0.0.1:<port>/…`). A window on another
+machine that opens such a link listens on that port itself and passes each request of the browser
+on: `callback_relay { host, port, target }` (`target`: path and query) is a GET there, answered
+`{ status, headers: { content-type?, location? }, body }` (base64, up to 1 MB) as the listener
+answered; nothing listening is `not_listening` (`packages/protocol/src/callback.ts`,
+`docs/operations/hub.md`).
+
 ## Errors
 
 Every failed request names a code (`packages/protocol/src/errors.ts`): `unauthorized`,
 `forbidden`, `not_found`, `version_mismatch`, `session_locked`, `invalid_record`,
-`agent_failed`, `conflict`, `draft_locked`, `folder_gone`, `internal`.
+`agent_failed`, `conflict`, `draft_locked`, `folder_gone`, `not_listening`, `internal`.

@@ -4,7 +4,7 @@
 
 Frames between a client and a hub, one JSON object per line ([behavior](../hub.md)).
 
-Protocol version: 11.
+Protocol version: 12.
 
 ## Client frames
 
@@ -531,6 +531,16 @@ A channel to an MCP server, its messages as chan frames: this machine's (the hub
 | `machine` | string |  | A lending machine; none: this hub's own |
 | `server` | string | yes | The MCP server's name there |
 | `caller` | string | yes | Who calls (the server's HARNESS_CALLER) |
+
+### `callback_relay`
+
+A browser's request to a sign-in's loopback listener on the hub's machine, passed on by a window on another machine: a GET there, answered as the listener answered (no listener: not_listening). → { status, headers: { content-type?, location? }, body (base64, up to 1 MB) }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `host` | `"127.0.0.1"` \| `"localhost"` | yes | The loopback host of the sign-in link's redirect_uri |
+| `port` | integer | yes | Its port |
+| `target` | string | yes | The browser's request: path and query, starting with / |
 
 ## Hub events
 
