@@ -5,8 +5,9 @@
 //
 // - a cutter after a pipe: head, tail, cut, sed -n, awk reading NR — outside `$(…)`/`<(…)`, where
 //   cutting computes a value instead of losing output; reading part of a file is no cut;
-// - output sent into a file or /dev/null (`>`, `>>`, `>|`, `&>`, `&>>`, `>&` to a file), and tee;
-// - `$?`: the status comes with the answer.
+// - output sent into a file or /dev/null (`>`, `>>`, `>|`, `&>`, `&>>`, `>&` to a file), and tee.
+//
+// `$?` is no cut: it loses nothing, and the status of a part of a command is not in the answer.
 //
 // What other programs run (`ssh h '…'`, `bash -c '…'`, a heredoc's text) is theirs: strings here.
 // A command shfmt cannot parse is not refused: the shell itself tells its syntax error.
@@ -15,7 +16,7 @@ import { spawn } from "node:child_process";
 import { basename } from "node:path";
 import type { ShellLaunch } from "./shell.ts";
 
-export type CutKind = "pipe" | "file" | "null" | "tee" | "status";
+export type CutKind = "pipe" | "file" | "null" | "tee";
 
 /** A cut: its text as written, and what it does. */
 export type Cut = { text: string; kind: CutKind };
@@ -37,15 +38,13 @@ const PARSE_TIMEOUT_MS = 5000;
 export function cutWhy(kind: CutKind): { does: string; instead: string } {
   switch (kind) {
     case "pipe":
-      return { does: "cuts the output", instead: "run the command whole, then read the part you need from its logs (rg, read with offset/limit, jq, task_output)" };
+      return { does: "trims the output", instead: "Remove it: the answer already shows the start and the end of a long output, and the rest can be read from combined.log" };
     case "file":
-      return { does: "sends the output into a file", instead: "drop it: the output is kept in the logs already" };
+      return { does: "writes the output into a file", instead: "Remove it: the output is saved already. To feed it to another command use `<(…)`; to create a file use the write tool" };
     case "null":
-      return { does: "throws the output away", instead: "drop it: errors are evidence, and stderr is kept apart in stderr.log" };
+      return { does: "hides the output", instead: "Remove it: errors are what you need to see; stderr is saved separately in stderr.log" };
     case "tee":
-      return { does: "copies the output into a file", instead: "drop it: the output is kept in the logs already" };
-    case "status":
-      return { does: "asks for the exit status", instead: "drop it: the answer brings the status; branch with `if cmd; then … else … fi`" };
+      return { does: "writes the output into a file", instead: "Remove it: the output is saved already. To feed it to another command use `<(…)`; to create a file use the write tool" };
     default:
       throw new Error(`unknown cut: ${String(kind satisfies never)}`);
   }
@@ -160,8 +159,6 @@ export async function findCuts(shfmt: string, command: string): Promise<Cut[] | 
         }
       } else if (node.Type === "CallExpr" && literal(((node.Args as unknown[] | undefined) ?? [])[0]) === "tee") {
         add(node, "tee");
-      } else if (node.Type === "ParamExp" && (node.Param as Node | undefined)?.Value === "?") {
-        add(node, "status");
       } else if (node.Op !== undefined && node.Word !== undefined && node.Type === undefined) {
         // a redirection (syntax.Redirect carries no Type in shfmt's JSON)
         const target = literal(node.Word);
@@ -193,10 +190,10 @@ export async function outputCutRefusal(shfmt: string, shell: ShellLaunch, comman
 /** The refusal the model reads: each part found, what it does, and what to do instead. */
 export function cutRefusal(cuts: Cut[]): string {
   return [
-    "blocked (output cut): nothing ran. Every command keeps its whole output in its logs (stdout.log, stderr.log, combined.log); the answer brings the status and, when it is short, the output.",
+    "Not run: this command would trim or hide its output.",
     ...cuts.map((cut) => {
       const why = cutWhy(cut.kind);
-      return `- \`${cut.text}\` ${why.does}: ${why.instead}.`;
+      return `- \`${cut.text}\` ${why.does}. ${why.instead}.`;
     }),
     "Run the command again without these parts.",
   ].join("\n");

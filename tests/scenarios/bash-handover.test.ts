@@ -1,11 +1,13 @@
-// A bash call still running after its time (or when the operator says /background) is handed over
-// as a command task, as it runs: the call's answer names the task, the command goes on without a
-// break, nothing of its output is lost (its logs hold what came before and after), its end is the
-// task's event, told to the model once; what is left of the call's timeout goes with it. A script's
-// bash call gets the task as its value. /background hands over every bash call running.
+// bash is for quick commands: its timeout is at most 30 seconds. A longer one is refused before
+// anything runs, and the answer says to start the command with task_start; a command that reaches
+// its timeout is stopped, and the answer says the same. The operator's /background moves every bash
+// call running to a command task, as it runs: the call's answer names the task, the command goes on
+// without a break and without a timeout, nothing of its output is lost (its logs hold what came
+// before and after), its end is the task's event, told to the model once. A script's bash call gets
+// the task as its value.
 
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentModel } from "#client/model/agent-model.ts";
 import type { CommandTask } from "#protocol/tasks.ts";
@@ -60,16 +62,61 @@ const says = (model: AgentModel, text: string): boolean => model.items.some((ite
 const taskOf = (model: AgentModel, command: string): CommandTask | undefined =>
   model.state.tasks.find((task): task is CommandTask => task.kind === "command" && task.facts.command === command);
 
-export const scenario = defineScenario({
-  name: "bash handover",
-  stand: { bashHandoverS: 1 },
+/** Waits until this agent's log says its bash call started (a /background before it would find nothing to move). */
+function bashStarted(stand: StandHome, agent: string): Promise<void> {
+  return untilFact(
+    () => readLogs(stand.layout.log, { sources: ["agent"] }).some((record) => record.event === "tool_start" && record.tool === "bash" && record.agent === agent),
+    "its bash call running",
+  );
+}
+
+export const quick = defineScenario({
+  name: "bash: quick commands only",
+  stand: { bashMaxS: 30 },
   clients: { raw: { kind: "raw" } },
   steps: [
     {
-      name: "a bash call running past its time goes on as a task: the answer names it, its output whole, its end told once, in the mode of its run",
+      name: "a timeout over 30 seconds is refused before anything runs; the answer says to start the command with task_start",
       async run({ stand, clients: { raw } }) {
         const main = await session(raw, stand);
-        const go = join(stand.root, "auto-go");
+        const marker = join(stand.root, "ran");
+        stand.script([
+          { toolCalls: [{ name: "bash", args: { command: `touch ${marker}`, timeout: 300 } }] },
+          { text: "refused, as it should" },
+        ]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "run it", mode: "build" });
+        await until(main.model, () => says(main.model, "refused, as it should") && !main.model.running, "the call refused, the turn over");
+        assert.equal(existsSync(marker), false, "nothing ran");
+        assert.equal(said(stand, "Not run: bash is for commands that finish within 30 seconds, and this timeout is 300. Start this command with task_start"), 1);
+        assert.equal(main.model.state.tasks.length, 0, "no task either");
+      },
+    },
+    {
+      name: "a command that reaches its timeout is stopped; the answer says so and names task_start",
+      async run({ stand, clients: { raw } }) {
+        const main = await session(raw, stand);
+        stand.script([
+          { toolCalls: [{ name: "bash", args: { command: "echo started; sleep 600", timeout: 1 } }] },
+          { text: "it was stopped" },
+        ]);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "run it", mode: "build" });
+        await until(main.model, () => says(main.model, "it was stopped") && !main.model.running, "stopped by its timeout");
+        assert.equal(said(stand, "Stopped at its timeout (1 s). If it needs longer, start it with task_start."), 1);
+        assert.equal(main.model.state.tasks.length, 0, "a call stopped by its timeout is no task");
+      },
+    },
+  ],
+});
+
+export const operator = defineScenario({
+  name: "bash moved by the operator",
+  clients: { raw: { kind: "raw" } },
+  steps: [
+    {
+      name: "/background moves a running bash call to a task: the answer names it, it runs on without a timeout, its output whole, its end told once, in the mode of its run",
+      async run({ stand, clients: { raw } }) {
+        const main = await session(raw, stand);
+        const go = join(stand.root, "moved-go");
         const command = gated(go);
         stand.script([
           { toolCalls: [{ name: "bash", args: { command, timeout: 600 } }] },
@@ -77,48 +124,30 @@ export const scenario = defineScenario({
           { text: "its end came", on: "event" },
         ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "run it", mode: "plan" });
-        await until(main.model, () => says(main.model, "it runs on as a task") && !main.model.running, "the call handed over, the turn over");
+        await bashStarted(stand, main.id);
+        await raw.api.call(main.id, { type: "harness_prompt", text: "/background", mode: "plan" });
+        await until(main.model, () => says(main.model, "it runs on as a task") && !main.model.running, "the call moved, the turn over");
         const task = taskOf(main.model, command);
         assert.equal(task?.state, "running", "the command goes on");
+        assert.equal(task?.name, "moved from bash");
+        assert.equal(task?.facts.timeoutS, undefined, "no timeout: the operator moved it to go on");
         assert.equal(task?.resultMode, "plan", "its end handled in the mode of the run that called bash");
-        assert.ok((task?.facts.timeoutS ?? 0) > 0 && (task?.facts.timeoutS ?? 0) <= 600, "what is left of its timeout");
-        assert.equal(said(stand, `handed over as task ${task?.id}, running on`), 1, "the answer names the task");
+        assert.equal(said(stand, `The operator moved this command to task ${task?.id} after`), 1, "the answer names the task");
+        assert.equal(said(stand, "Its end will come as an event: if your next step needs its result, end your turn."), 1, "and says what to do");
 
         writeFileSync(go, "");
         await until(main.model, () => says(main.model, "its end came") && !main.model.running, "its end handled");
         const ended = taskOf(main.model, command);
         assert.equal(ended?.state, "done");
-        assert.equal(readFileSync(String(ended?.facts.log), "utf8"), "before\nafter\n", "its output whole, before and after the handover");
-        assert.equal(said(stand, `${task?.id} `), 1, "its end told once");
+        assert.equal(readFileSync(String(ended?.facts.log), "utf8"), "before\nafter\n", "its output whole, before and after the move");
+        assert.equal(said(stand, `${task?.id} moved from bash: done`), 1, "its end told once");
       },
     },
     {
-      name: "what is left of the call's timeout is the task's: over, the task is stopped and its end says so",
+      name: "/background moves a script's bash call: the script gets the task as its value",
       async run({ stand, clients: { raw } }) {
         const main = await session(raw, stand);
-        const command = "echo started; sleep 600";
-        stand.script([
-          { toolCalls: [{ name: "bash", args: { command, timeout: 3 } }] },
-          { text: "handed over" },
-          { text: "noted the timeout", on: "event" },
-        ]);
-        await raw.api.call(main.id, { type: "harness_prompt", text: "run it", mode: "build" });
-        await until(main.model, () => says(main.model, "noted the timeout") && !main.model.running, "stopped by the rest of its timeout");
-        assert.equal(taskOf(main.model, command)?.stoppedBy, "timeout");
-      },
-    },
-  ],
-});
-
-export const operator = defineScenario({
-  name: "bash handover by the operator",
-  clients: { raw: { kind: "raw" } },
-  steps: [
-    {
-      name: "/background hands over every bash call running; a script's call gets the task as its value",
-      async run({ stand, clients: { raw } }) {
-        const main = await session(raw, stand);
-        const go = join(stand.root, "moved-go");
+        const go = join(stand.root, "script-go");
         const command = gated(go);
         stand.script([
           { toolCalls: [{ name: "codemode", args: { code: `const r = await tools.bash({ command: ${JSON.stringify(command)}, timeout: 600 }); return "task " + r.task.id;` } }] },
@@ -126,10 +155,9 @@ export const operator = defineScenario({
           { text: "its end came", on: "event" },
         ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "run it", mode: "build" });
-        // the script's own bash call started (the agent's log tells it): /background before it would find nothing to move
-        await untilFact(() => readLogs(stand.layout.log, { sources: ["agent"] }).some((record) => record.event === "tool_start" && record.tool === "bash"), "the script's bash call running");
+        await bashStarted(stand, main.id);
         await raw.api.call(main.id, { type: "harness_prompt", text: "/background", mode: "build" });
-        await until(main.model, () => says(main.model, "moved, as the operator said") && !main.model.running, "the script's call handed over");
+        await until(main.model, () => says(main.model, "moved, as the operator said") && !main.model.running, "the script's call moved");
         const task = taskOf(main.model, command);
         assert.equal(task?.state, "running");
         assert.equal(said(stand, `task ${task?.id}`), 1, "the script got the task");
@@ -150,5 +178,5 @@ export const operator = defineScenario({
   ],
 });
 
-runScenario(scenario);
+runScenario(quick);
 runScenario(operator);

@@ -9,7 +9,7 @@ import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
 import { createWriteStream, mkdirSync, type WriteStream } from "node:fs";
 import { delimiter, join } from "node:path";
 import { terminalText } from "#protocol/terminal-text.ts";
-import { outputFits, RESULT_MAX_BYTES } from "./command-result.ts";
+import { outputExcerpt, outputFits, RESULT_MAX_BYTES } from "./command-result.ts";
 import { sessionSecrets } from "./secrets.ts";
 import type { ShellLaunch } from "./shell.ts";
 
@@ -70,9 +70,12 @@ export class CommandOutput {
   readonly logs: CommandLogs;
   private readonly files: Record<LogStream, WriteStream>;
   private readonly counters: Record<LogStream, Counter> = { stdout: new Counter(), stderr: new Counter(), combined: new Counter() };
-  /** The combined output while it may still fit the answer (command-result.ts). */
+  /** The combined output's first RESULT_MAX_BYTES: all of it while it fits the answer, the excerpt's start after. */
   private start: Buffer[] = [];
   private startBytes = 0;
+  /** Its last RESULT_MAX_BYTES at least, for the excerpt's end. */
+  private end: Buffer[] = [];
+  private endBytes = 0;
 
   constructor(dir: string, openLog: OpenLog = openFile) {
     this.logs = commandLogs(dir);
@@ -84,12 +87,17 @@ export class CommandOutput {
   }
 
   write(stream: OutputStream, chunk: Buffer): void {
-    if (this.startBytes + chunk.length <= RESULT_MAX_BYTES) {
-      this.start.push(chunk);
-      this.startBytes += chunk.length;
+    if (this.startBytes < RESULT_MAX_BYTES) {
+      const kept = chunk.subarray(0, RESULT_MAX_BYTES - this.startBytes);
+      this.start.push(kept);
+      this.startBytes += kept.length;
     } else {
-      this.start = []; // it no longer fits: the logs have it
-      this.startBytes = RESULT_MAX_BYTES + 1;
+      // the start is kept: the rest goes to the end and the logs
+    }
+    this.end.push(chunk);
+    this.endBytes += chunk.length;
+    while (this.end.length > 1 && this.endBytes - this.end[0]!.length >= RESULT_MAX_BYTES) {
+      this.endBytes -= this.end.shift()!.length;
     }
     for (const log of [stream, "combined"] as const) {
       this.counters[log].add(chunk);
@@ -111,6 +119,20 @@ export class CommandOutput {
    */
   fitting(): string | undefined {
     return outputFits(this.sizes()) ? terminalText(Buffer.concat(this.start).toString("utf8")) : undefined;
+  }
+
+  /** What the model is shown of it: the whole output when it fits, else its excerpt (command-result.ts `outputExcerpt`). */
+  shown(): string {
+    const whole = this.fitting();
+    if (whole !== undefined) {
+      return whole;
+    } else {
+      const total = this.sizes().combined;
+      const held = total.bytes <= RESULT_MAX_BYTES; // too many lines, all of them held: the end is the whole too
+      const head = terminalText(Buffer.concat(this.start).toString("utf8"));
+      const tail = terminalText(Buffer.concat(this.end).toString("utf8"));
+      return outputExcerpt(head, tail, held, total, this.logs.combined);
+    }
   }
 
   /** Resolves once every log is closed: whole on disk, or failed. */
@@ -182,10 +204,10 @@ export type RunEnd = { how: "exit" | "aborted" | "timeout"; exitCode: number | u
 
 /**
  * A command still running when it was handed over (`RunOptions.handover`): its process and output,
- * whole so far and going on, for whoever runs it on (tasks/command.ts `Commands.adopt`); what is
- * left of its timeout; when it started.
+ * whole so far and going on, for whoever runs it on (tasks/command.ts `Commands.adopt`); when it
+ * started.
  */
-export type Handed = { how: "handed"; child: ChildProcess; output: CommandOutput; leftMs: number | undefined; startedAt: number; ms: number };
+export type Handed = { how: "handed"; child: ChildProcess; output: CommandOutput; startedAt: number; ms: number };
 
 export type RunOptions = {
   command: string;
@@ -199,8 +221,8 @@ export type RunOptions = {
   onData?: (text: string) => void;
   spawner?: Spawner;
   /**
-   * The command is handed over, still running, once this resolves (a call that runs long, the
-   * operator's /background): the run lets it go, its output not closed, and resolves as `handed`.
+   * The command is handed over, still running, once this resolves (the operator's /background):
+   * the run lets it go, its output not closed, and resolves as `handed`.
    * A command that ended (its shell exited) or is being stopped first is not handed over.
    */
   handover?: Promise<void>;
@@ -302,9 +324,7 @@ export function runToEnd(options: RunOptions): Promise<RunEnd | Handed> {
         child.off("error", onError);
         child.off("exit", onExit);
         child.off("close", onClose);
-        const ms = Date.now() - started;
-        const leftMs = options.timeoutMs !== undefined ? Math.max(0, options.timeoutMs - ms) : undefined;
-        resolve({ how: "handed", child, output: options.output, leftMs, startedAt: started, ms });
+        resolve({ how: "handed", child, output: options.output, startedAt: started, ms: Date.now() - started });
       }
     });
     if (options.signal?.aborted === true) {

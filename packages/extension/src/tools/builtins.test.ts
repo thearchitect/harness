@@ -1,10 +1,12 @@
 // bash runs in the session's shell (shell.ts): a pipeline fails when any of its commands fails, so
 // a failure behind a filter never passes for success. Its output goes whole into a directory of
-// its own (stdout.log, stderr.log, combined.log); the answer brings it when it is small, else only
-// the logs; scripts get each stream whole.
+// its own (stdout.log, stderr.log, combined.log); the answer brings it when it is small, else its
+// first and last lines and how much is not shown; scripts get each stream whole. bash is for quick
+// commands: a timeout over 30 seconds is refused; the operator's /background moves a running call
+// to a task without a timeout.
 
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -43,7 +45,7 @@ function bash(parts = { commands: new Commands({ book: new TaskBook(() => undefi
   if (tool === undefined) {
     throw new Error("bash is not registered");
   } else {
-    return (command, timeout = 60) => tool.execute(`call-${++n}`, { command, timeout }, undefined, undefined, ctx);
+    return (command, timeout = 30) => tool.execute(`call-${++n}`, { command, timeout }, undefined, undefined, ctx);
   }
 }
 
@@ -81,18 +83,19 @@ test("bash: each stream into its own log and both into the combined one; a small
   assert.match(result.details.shown, /\n\nexit 3 · \d+\.\d s$/, "the operator's row: the output and a failure's status");
 });
 
-test("bash: an output over 100 lines or 12 KB comes only as its logs; lines are never cut", async () => {
+test("bash: an output over 100 lines or 12 KB comes as its first 20 and last 80 lines, with how much is not shown and where it is whole", async () => {
   const run = bash();
   const lines = await run("seq 1 101");
-  assert.match(text(lines), /\nover 100 lines \/ 12 KB: the output waits whole in the logs/);
-  assert.doesNotMatch(text(lines), /^101$/m);
-  assert.equal(readFileSync(lines.structuredContent.logs.combined, "utf8").split("\n").length, 102);
+  const combined = lines.structuredContent.logs.combined;
+  const numbers = (from: number, to: number): string[] => Array.from({ length: to - from + 1 }, (_, index) => String(from + index));
+  assert.equal(text(lines).split("\n\n")[1], [...numbers(1, 20), `… 1 line (3 B) not shown — the whole output: ${combined} …`, ...numbers(22, 101)].join("\n"));
+  assert.equal(readFileSync(combined, "utf8").split("\n").length, 102);
   // the operator's row: the latest lines, and where the whole waits
   assert.equal(lines.details.shown, Array.from({ length: 20 }, (_, index) => String(82 + index)).join("\n"));
   assert.equal(lines.details.fullOutputPath, lines.structuredContent.logs.combined);
 
   const long = await run("printf '%*s\\n' 13000 x");
-  assert.match(text(long), /over 100 lines/);
+  assert.match(text(long), /\n\n {2556}…\n… [\d.]+ KB of a long line not shown — the whole output: /, "a line longer than its part: its start, cut");
   assert.equal(long.structuredContent.sizes.combined?.lines, 1);
   assert.equal(long.structuredContent.stdout?.length, 13001, "scripts get the stream whole");
 });
@@ -108,22 +111,30 @@ function handing(): { run: (command: string, timeout?: number) => Promise<Result
 test("bash: the timeout is required", async () => {
   const tools = new Map<string, Tool>();
   registerBuiltins({ registerTool: (tool: Tool) => tools.set(tool.name, tool) } as unknown as ExtensionAPI, { interrupts: new Interrupts(), agentDir: dir, commands: handing().commands, mode: () => "build", calls: new BashCalls() });
-  await assert.rejects(tools.get("bash")!.execute("call-x", { command: "true" }, undefined, undefined, {} as ExtensionContext), /timeout is required/);
+  await assert.rejects(tools.get("bash")!.execute("call-x", { command: "true" }, undefined, undefined, {} as ExtensionContext), /^Error: Not run: timeout is required/);
 });
 
-test("bash: a call handed over runs on as a task, nothing of its output lost; its end is the task's event; what is left of its timeout goes with it", async () => {
+test("bash: a timeout over 30 seconds is refused before anything runs; the answer says to start the command with task_start", async () => {
+  const run = bash();
+  const marker = join(dir, "refused-ran");
+  await assert.rejects(run(`touch ${marker}`, 31), /^Error: Not run: bash is for commands that finish within 30 seconds, and this timeout is 31\. Start this command with task_start/);
+  assert.equal(existsSync(marker), false, "nothing ran");
+});
+
+test("bash: a call the operator moves runs on as a task without a timeout, nothing of its output lost; its end is the task's event", async () => {
   const { run, commands, calls, gate, open } = handing();
-  const call = run(`echo before; while [ ! -e ${gate} ]; do sleep 0.05; done; echo after`, 600);
+  const call = run(`echo before; while [ ! -e ${gate} ]; do sleep 0.05; done; echo after`, 30);
   // the call is registered in execute's first turn: handed over before its command even runs, it is handed over once it does
   const moved = await calls.handOverAll();
   const answer = await call;
   assert.equal(moved.length, 1, "the one call");
   const id = moved[0] ?? "";
-  assert.match(text(answer), new RegExp(`handed over as task ${id}, running on`));
+  assert.match(text(answer), new RegExp(`^The operator moved this command to task ${id} after \\d+\\.\\d s\\. It keeps running, now without a timeout\\.`));
   assert.equal(answer.isError, undefined);
-  const handed = answer.structuredContent as unknown as { task: { id: string; facts: { timeoutS?: number } }; logs: { combined: string } };
+  const handed = answer.structuredContent as unknown as { task: { id: string; name?: string; facts: { timeoutS?: number } }; logs: { combined: string } };
   assert.equal(handed.task.id, id);
-  assert.ok((handed.task.facts.timeoutS ?? 0) <= 600 && (handed.task.facts.timeoutS ?? 0) > 0, "the rest of its timeout");
+  assert.equal(handed.task.name, "moved from bash");
+  assert.equal(handed.task.facts.timeoutS, undefined, "no timeout");
   assert.match(answer.details.shown, new RegExp(`→ ${id}`));
 
   open();
@@ -141,20 +152,10 @@ test("bash: a call that ended is not handed over; with no call running, nothing 
   assert.deepEqual(await calls.handOverAll(), []);
 });
 
-test("bash: a task handed over is stopped when the rest of its timeout is over", async () => {
-  const { run, commands, calls } = handing();
-  const call = run("echo started; sleep 600", 2);
-  const [id] = await calls.handOverAll();
-  await call;
-  const end = await watched(commands.ended(id ?? ""), "the task's end");
-  assert.equal(end.task?.state, "stopped");
-  assert.match(end.text, /timed out|timeout/);
-});
-
 test("bash: a command over its timeout is stopped, its group with it; the answer says so and keeps the logs", async () => {
   const run = bash();
   await assert.rejects(run("echo started; sleep 30", 1), (error: Error) => {
-    assert.match(error.message, /^timed out after 1 s · /);
+    assert.match(error.message, /^timed out after 1 s · \d+\.\d s\nStopped at its timeout \(1 s\)\. If it needs longer, start it with task_start\.\n/);
     assert.match(error.message, /\n\nstarted\n?$/);
     return true;
   });

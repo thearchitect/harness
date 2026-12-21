@@ -112,7 +112,7 @@ describe("command tasks", () => {
     assert.equal(published.at(-1)?.[0]?.state, "failed");
   });
 
-  test("its end tells what a bash call's answer tells: the status, the streams' sizes, the logs, and the output when it is small", async () => {
+  test("its end tells what a bash call's answer tells: the status, the streams' sizes, the logs, and the output: whole when small, else its first and last lines", async () => {
     const { start, end, runs } = setup();
     const small = start("seq 1 100", { name: "count" });
     const smallText = (await end(small.id)).event.text;
@@ -125,8 +125,8 @@ describe("command tasks", () => {
 
     const large = start("seq 1 101");
     const largeEnd = await end(large.id);
-    assert.match(largeEnd.event.text, /\nover 100 lines \/ 12 KB: the output waits whole in the logs/);
-    assert.doesNotMatch(largeEnd.event.text, /^1$/m, "not one line of it");
+    assert.match(largeEnd.event.text, new RegExp(`\\n\\n1\\n[^]*\\n20\\n… 1 line \\(3 B\\) not shown — the whole output: ${join(runs, "run-2")}/combined\\.log …\\n22\\n[^]*\\n101$`));
+    assert.doesNotMatch(largeEnd.event.text, /^21$/m, "the line between not shown");
     assert.equal(largeEnd.task.facts.stdoutLines, 101);
   });
 

@@ -1,5 +1,6 @@
 // Commands keep their output: a command that runs answers with its status, its streams' sizes and
-// logs, and its output when it is small — the same for bash and for a task's end. (A command that
+// logs, and its output: whole when it is small, else its first 20 and last 80 lines and how many
+// are not shown — the same for bash and for a task's end. (A command that
 // would lose part of its output is refused: tests/smoke/output-cut.test.ts, on the bundle, whose
 // shell parser the refusal needs.)
 
@@ -74,14 +75,16 @@ describe("commands keep their output", () => {
 
     const sizes3 = "stdout 3 lines, 6 B · stderr 0 lines · combined 3 lines, 6 B";
     assert.match(smallBash?.text ?? "", new RegExp(`^exit 0 · \\d+\\.\\d s\\n${sizes3}\\nlogs: (.+)/\\{stdout,stderr,combined\\}\\.log\\n\\n1\\n2\\n3\\n$`));
-    assert.match(largeBash?.text ?? "", /\nover 100 lines \/ 12 KB: the output waits whole in the logs/);
-    assert.doesNotMatch(largeBash?.text ?? "", /^101$/m);
     const dir = /logs: (.+)\/\{stdout,stderr,combined\}\.log/.exec(largeBash?.text ?? "")?.[1] ?? "";
+    const excerpt = (indent: string): RegExp => new RegExp(`\\n${indent}20\\n${indent}… 1 line \\(3 B\\) not shown — the whole output: .+/combined\\.log …\\n${indent}22\\n`);
+    assert.match(largeBash?.text ?? "", excerpt(""), "its first 20 lines, the gap, its last 80");
+    assert.match(largeBash?.text ?? "", /\n101\n?$/);
+    assert.doesNotMatch(largeBash?.text ?? "", /^21$/m);
     assert.equal(readFileSync(join(dir, "stdout.log"), "utf8").split("\n").length, 102, "the whole output in its log");
 
     assert.match(smallTask?.text ?? "", new RegExp(`t1 seq 1 3: done \\(exit 0\\) · \\d+\\.\\d s\\n\\s*${sizes3}`));
     assert.match(smallTask?.text ?? "", /\n\s+1\n\s+2\n\s+3\n/);
-    assert.match(largeTask?.text ?? "", /over 100 lines \/ 12 KB: the output waits whole in the logs/);
-    assert.doesNotMatch(largeTask?.text ?? "", /^\s*101$/m);
+    assert.match(largeTask?.text ?? "", excerpt("\\s*"), "a task's end alike");
+    assert.doesNotMatch(largeTask?.text ?? "", /^\s*21$/m);
   });
 });

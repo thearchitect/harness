@@ -77,7 +77,7 @@ export type StartOptions = {
   timeoutMs?: number;
 };
 
-/** A command a bash call ran and handed over still running (tools/run.ts `Handed`), to run on as a task. */
+/** A command a bash call ran and the operator moved still running (tools/run.ts `Handed`), to run on as a task. */
 export type AdoptOptions = {
   command: string;
   cwd: string;
@@ -85,8 +85,6 @@ export type AdoptOptions = {
   output: CommandOutput;
   /** When it started (epoch ms): the task's start. */
   startedAt: number;
-  /** What is left of its timeout. */
-  timeoutMs: number | undefined;
   resultMode: RunMode;
   /** Its latest output, as the call kept it: the start of the task's view. */
   tail: string;
@@ -129,15 +127,16 @@ export class Commands {
   }
 
   /**
-   * A command a bash call started, still running, as a task from now on: its output so far is in
-   * its logs (the call's), what comes next too; its end is an event like any task's; what is left of
-   * the call's timeout is its own.
+   * A command a bash call started, still running, as a task from now on (the operator's
+   * /background): its output so far is in its logs (the call's), what comes next too; its end is an
+   * event like any task's. It runs without a timeout: the operator moved it to go on, and stops it
+   * when they want (as the model may).
    */
   adopt(options: AdoptOptions): CommandTask {
-    return this.run({ ...options, watch: [] });
+    return this.run({ ...options, name: "moved from bash", watch: [], timeoutMs: undefined });
   }
 
-  private run(options: Omit<AdoptOptions, "tail"> & { name?: string; watch: RegExp[]; tail: string }): CommandTask {
+  private run(options: Omit<AdoptOptions, "tail"> & { name?: string; watch: RegExp[]; tail: string; timeoutMs: number | undefined }): CommandTask {
     const id = this.book.nextId();
     const { child, output } = options;
     const sizes = output.sizes();
@@ -316,7 +315,7 @@ export class Commands {
       void proc.output.close().then(() => {
         this.book.record(proc.task);
         const head = `${proc.task.id} ${taskLabel(proc.task)}: ${taskResult(proc.task, "you")} · ${commandSeconds((proc.task.endedAt ?? proc.task.startedAt) - proc.task.startedAt)}`;
-        const text = commandResultText(head, proc.output.sizes(), proc.output.logs, proc.output.fitting());
+        const text = commandResultText(head, proc.output.sizes(), proc.output.logs, proc.output.shown());
         // stopped with its subagent's work by the agent that gave it: nobody waits for its end
         proc.endEvent = this.journal.emit({ source: "task", text, task: proc.task, mode: proc.task.resultMode }, proc.task.stoppedBy === "agent" ? { tellNobody: true } : {});
         for (const listener of proc.listeners) {

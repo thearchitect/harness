@@ -85,8 +85,8 @@ export type StandOptions = {
   mcpProbe?: boolean;
   /** The scripted model writes this many tokens a second (a turn watched while it is written); at once by default. */
   tokensPerSecond?: number;
-  /** A bash call still running after this many seconds is handed over as a task (tools/builtins.ts); a day by default. */
-  bashHandoverS?: number;
+  /** The longest timeout a bash call may have (seconds): the product's 30 here; a day by default, so that a scripted command waiting for a step is never stopped by a slow machine's chance. */
+  bashMaxS?: number;
   /** Files of the project, by their path in it (its own skills, extensions, settings), written before any agent starts. */
   projectFiles?: Record<string, string>;
   /** The hub's name behind a router (its credentials start with it). */
@@ -179,7 +179,7 @@ if (tmpdir().length > STAND_ROOT_WIDTH - 10) {
   // short enough
 }
 
-export function createStandHome(options: Pick<StandOptions, "server" | "claudeCommand" | "mcpProbe" | "tokensPerSecond" | "bashHandoverS" | "projectFiles"> = {}): StandHome {
+export function createStandHome(options: Pick<StandOptions, "server" | "claudeCommand" | "mcpProbe" | "tokensPerSecond" | "bashMaxS" | "projectFiles"> = {}): StandHome {
   // short: unix socket paths are limited to about 100 bytes; and of one width wherever the temporary
   // directory is: screens show the project's path, and compare between machines
   const root = mkdtempSync(join(tmpdir(), `hs-${"-".repeat(STAND_ROOT_WIDTH - tmpdir().length - 10)}`));
@@ -266,8 +266,7 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
       HARNESS_TEST_REQUESTS: requestsPath,
       HARNESS_TEST_MODELS: modelsPath,
       ...(options.tokensPerSecond !== undefined ? { HARNESS_TEST_TOKENS_PER_SECOND: String(options.tokensPerSecond) } : {}),
-      // a bash call is handed over as a task when the test asks (/background), or after this: never by a slow machine's chance
-      HARNESS_BASH_HANDOVER_S: String(options.bashHandoverS ?? 24 * 3600),
+      HARNESS_BASH_MAX_S: String(options.bashMaxS ?? 24 * 3600),
       HARNESS_CLAUDE: options.claudeCommand ?? claudeCommand,
       HARNESS_TEST_CLAUDE_DIR: claudeDir,
       HARNESS_TEST_GATES: `${scenarioPath}.gates`,

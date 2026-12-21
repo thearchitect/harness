@@ -3,9 +3,10 @@
 // and rows but runs as command tasks run (run.ts: the session's shell with pipefail, its own
 // process group, the session's environment and secrets) and keeps its output whole in a directory
 // of its own (stdout.log, stderr.log, combined.log); its answer is command-result.ts's — the whole
-// output when it is small, else only the logs. It gets a per-call interrupt for "/-". Its timeout
-// is required; a call still running after HANDOVER_MS (or when the operator says /background) is
-// handed over as a command task, as it runs: the answer names the task, whose end is an event.
+// output when it is small, else its first and last lines and the logs. It gets a per-call interrupt
+// for "/-". bash is for quick commands: its timeout is required and at most BASH_MAX_S (a longer one
+// is refused before it runs: such a command is a task). The operator's /background moves a running
+// call to a command task, as it runs: the answer names the task, whose end is an event.
 
 import {
   createBashToolDefinition,
@@ -20,22 +21,27 @@ import { DETAIL_TYPES, entryValue, writeEntry } from "#protocol/documents/entrie
 import { terminalText } from "#protocol/terminal-text.ts";
 import { scratchWorkspaceRoot } from "../core/authorize.ts";
 import { interruptedError, type Interrupts } from "../core/interrupts.ts";
-import { commandResultText, commandSeconds, STRUCTURED_STREAM_MAX_BYTES } from "./command-result.ts";
+import { commandResultText, commandSeconds, EXCERPT_HEAD_LINES, EXCERPT_TAIL_LINES, STRUCTURED_STREAM_MAX_BYTES } from "./command-result.ts";
 import { commandEnv, commandLogDir, CommandOutput, runToEnd, type RunEnd } from "./run.ts";
 import { shellLaunch } from "./shell.ts";
 import type { Commands } from "../tasks/command.ts";
 import type { RunMode } from "#protocol/state.ts";
 import { taskForModel } from "#protocol/tasks.ts";
 
+/** The longest a bash call may run, as the model is told (seconds): bash is for quick commands, anything longer is a task. */
+export const BASH_MAX_S = 30;
 /**
- * How long a bash call runs before it is handed over as a task (seconds; HARNESS_BASH_HANDOVER_S
- * sets another: a test's stand, which hands over without waiting this long).
+ * The longest one is let run: BASH_MAX_S, or HARNESS_BASH_MAX_S for a test's stand, whose scripted
+ * commands wait for its steps (a gate, an interrupt) and are never stopped by a slow machine's chance.
  */
-export const HANDOVER_S = Number(process.env.HARNESS_BASH_HANDOVER_S ?? "30");
-/** The handover the model is told of: the product's, whatever a test's stand sets. */
-const TOLD_HANDOVER_S = 30;
+const BASH_LIMIT_S = Number(process.env.HARNESS_BASH_MAX_S ?? BASH_MAX_S);
 
-export const BASH_DESCRIPTION = `Run a command in the session's shell and wait for its end. Its output goes into a directory of its own: \`stdout.log\`, \`stderr.log\`, \`combined.log\`. The answer gives the exit status, each stream's size and the directory, plus the output itself when the combined output is at most 100 lines and 12 KB. Write the command as it is and read larger output from the logs. Commands that cut or divert their output are refused (see the guidelines). A timeout in seconds is required: the longest the command may take. A command still running after ${TOLD_HANDOVER_S} s is handed over as a task, as it runs: the answer names the task (task_output reads its output, task_stop stops it), and its end comes as an event.`;
+export const BASH_DESCRIPTION = [
+  "Run a quick command in the session's shell and wait for it.",
+  `- timeout is required, at most ${BASH_MAX_S} seconds; the command is stopped when it reaches it. Anything that may take longer: start it with task_start.`,
+  `- The whole output is saved to stdout.log, stderr.log and combined.log. The answer gives the exit status and the output: all of it when short; otherwise the first ${EXCERPT_HEAD_LINES} and last ${EXCERPT_TAIL_LINES} lines, how many lines are not shown, and the log path.`,
+  "- Write the command as it is: no `| head`, `| tail`, `| sed -n`, `2>/dev/null`, `> file`, `tee`. Such commands are refused without running; read more from the logs instead.",
+].join("\n");
 
 const SIZE = Type.Object({ bytes: Type.Number(), lines: Type.Number() });
 const LOGS = Type.Object({ dir: Type.String(), stdout: Type.String(), stderr: Type.String(), combined: Type.String() });
@@ -51,17 +57,17 @@ const BASH_OUTPUT_SCHEMA = Type.Union([
     stderr: Type.Optional(Type.String({ description: `The whole stderr, when at most ${STRUCTURED_STREAM_MAX_BYTES / 1024 / 1024} MB (else only its log)` })),
   }),
   Type.Object({
-    task: Type.Object({ id: Type.String() }, { additionalProperties: true, description: `Still running after ${TOLD_HANDOVER_S} s (or moved by the operator): the task it runs on as; its end comes as an event` }),
+    task: Type.Object({ id: Type.String() }, { additionalProperties: true, description: "Moved by the operator (/background) while it ran: the task it runs on as, without a timeout; its end comes as an event" }),
     logs: LOGS,
   }),
 ]);
 
 const BASH_PARAMETERS = Type.Object({
   command: Type.String({ description: "Shell command to execute" }),
-  timeout: Type.Number({ description: "Timeout in seconds: the longest the command may take (required)" }),
+  timeout: Type.Number({ description: `Seconds, at most ${BASH_MAX_S}. The command is stopped when it reaches it.` }),
 });
 
-/** The bash calls running in this agent: the operator's /background hands them over at once. */
+/** The bash calls running in this agent: the operator's /background hands them over. */
 export class BashCalls {
   private readonly running = new Map<string, { handOver(): void; task: Promise<string | undefined> }>();
 
@@ -193,18 +199,21 @@ export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
     execute: async (toolCallId, params, signal, onUpdate, ctx) => {
       const interrupt = interrupts.register(toolCallId);
       const live = liveView(onUpdate);
-      // handed over after HANDOVER_S, or at once by the operator's /background
+      // handed over by the operator's /background
       let handOver = (): void => undefined;
       const handover = new Promise<void>((resolve) => (handOver = resolve));
       let told = (_task: string | undefined): void => undefined;
       const task = new Promise<string | undefined>((resolve) => (told = resolve));
       const forget = calls.add(toolCallId, { handOver: () => handOver(), task });
-      const handoverTimer = setTimeout(() => handOver(), HANDOVER_S * 1000);
       // the row runs from the start, before any output: its time counts (as pi's bash does)
       onUpdate?.({ content: [], details: undefined });
       try {
         if (typeof params.timeout !== "number" || !Number.isFinite(params.timeout) || params.timeout <= 0) {
-          throw new Error("timeout is required: a finite number of seconds, the longest the command may take");
+          throw new Error(`Not run: timeout is required, a number of seconds, at most ${BASH_MAX_S}.`);
+        } else if (params.timeout > BASH_LIMIT_S) {
+          throw new Error(
+            `Not run: bash is for commands that finish within ${BASH_MAX_S} seconds, and this timeout is ${params.timeout}. Start this command with task_start (a name, timeout_s): it runs as a task, the operator sees it, and its end wakes you.`,
+          );
         } else {
           const output = new CommandOutput(commandLogDir(await scratchWorkspaceRoot(ctx), "bash", toolCallId));
           const end = await runToEnd({
@@ -227,13 +236,15 @@ export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
               child: end.child,
               output: end.output,
               startedAt: end.startedAt,
-              timeoutMs: end.leftMs,
               resultMode: deps.mode(),
               tail: live.raw(),
             });
             told(adopted.id);
             const seconds = commandSeconds(end.ms);
-            const text = `still running after ${seconds}: handed over as task ${adopted.id}, running on (task_output reads its output, task_stop stops it); its end comes as an event\nlogs: ${output.logs.dir}/{stdout,stderr,combined}.log`;
+            const text = [
+              `The operator moved this command to task ${adopted.id} after ${seconds}. It keeps running, now without a timeout. Its end will come as an event: if your next step needs its result, end your turn. task_output reads its output, task_stop stops it.`,
+              `logs: ${output.logs.dir}/{stdout,stderr,combined}.log`,
+            ].join("\n");
             const details = writeEntry(DETAIL_TYPES.bash, { shown: [live.latest(SHOWN_LINES), `→ ${adopted.id} · ${seconds}`].filter((part) => part !== "").join("\n\n") });
             // a typed object, as the task tools' (tasks/tools.ts): JSON by construction
             const structuredContent = { task: taskForModel(adopted, Date.now()), logs: output.logs } as never;
@@ -244,7 +255,8 @@ export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
           const sizes = output.sizes();
           const status = bashStatus(end, params.timeout);
           const fitting = output.fitting();
-          const text = commandResultText(status, sizes, output.logs, fitting);
+          const stopped = end.how === "timeout" ? `\nStopped at its timeout (${params.timeout} s). If it needs longer, start it with task_start.` : "";
+          const text = commandResultText(`${status}${stopped}`, sizes, output.logs, output.shown());
           const failed = end.how !== "exit" || end.exitCode !== 0;
           const shown: BashShown =
             fitting !== undefined
@@ -274,7 +286,6 @@ export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
           }
         }
       } finally {
-        clearTimeout(handoverTimer);
         told(undefined); // ended, or failed before it ran
         forget();
         live.stop();

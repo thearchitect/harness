@@ -30,7 +30,7 @@ describe("commands that cut their output", { skip }, () => {
         toolCalls: [
           { name: "bash", args: { command: "echo ran > ran.txt | head -1", timeout: 600 } },
           { name: "task_start", args: { command: { command: "echo ran > task.txt", timeout_s: 60 } } },
-          { name: "codemode", args: { code: 'try { await tools.bash({ command: "echo ran > script.txt; echo $?", timeout: 600 }); text("ran"); } catch (error) { text(String(error)); }' } },
+          { name: "codemode", args: { code: 'try { await tools.bash({ command: "echo ran 2>/dev/null > script.txt", timeout: 600 }); text("ran"); } catch (error) { text(String(error)); }' } },
         ],
       },
       { text: "understood" },
@@ -60,17 +60,17 @@ describe("commands that cut their output", { skip }, () => {
     const script = ends.find((end) => end.toolName === "codemode");
     assert.equal(bash?.toolName, "bash", JSON.stringify(ends, null, 2));
     assert.equal(bash?.isError, true);
-    assert.match(bash?.text ?? "", /^blocked \(output cut\): nothing ran\./);
-    assert.match(bash?.text ?? "", /- `> ran\.txt` sends the output into a file: drop it/);
-    assert.match(bash?.text ?? "", /- `\| head -1` cuts the output: run the command whole/);
+    assert.match(bash?.text ?? "", /^Not run: this command would trim or hide its output\./);
+    assert.match(bash?.text ?? "", /- `> ran\.txt` writes the output into a file\. Remove it/);
+    assert.match(bash?.text ?? "", /- `\| head -1` trims the output\. Remove it: the answer already shows the start and the end/);
     assert.equal(task?.toolName, "task_start");
     assert.equal(task?.isError, true);
-    assert.match(task?.text ?? "", /- `> task\.txt` sends the output into a file/);
+    assert.match(task?.text ?? "", /- `> task\.txt` writes the output into a file/);
     assert.equal(scriptBash?.toolName, "bash");
     assert.equal(scriptBash?.isError, true);
     assert.equal(script?.toolName, "codemode");
-    assert.match(script?.text ?? "", /blocked \(output cut\)/);
-    assert.match(script?.text ?? "", /- `\$\?` asks for the exit status: drop it: the answer brings the status/);
+    assert.match(script?.text ?? "", /Not run: this command would trim or hide its output/);
+    assert.match(script?.text ?? "", /- `2>\/dev\/null` hides the output\. Remove it: errors are what you need to see/);
     for (const file of ["ran.txt", "task.txt", "script.txt"]) {
       assert.equal(existsSync(join(stand.project, file)), false, `${file}: refused before it ran`);
     }

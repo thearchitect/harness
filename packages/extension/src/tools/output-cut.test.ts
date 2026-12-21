@@ -1,6 +1,6 @@
 // Commands that would lose part of their output are found by the bundle's shell parser (shfmt):
-// cutters after a pipe, output into files or /dev/null, tee, $? — and nothing else: a file read
-// in part, a value computed in $(…), what other programs run, a comparison in [[ ]].
+// cutters after a pipe, output into files or /dev/null, tee — and nothing else: a file read in
+// part, a value computed in $(…), what other programs run, a comparison in [[ ]], `$?`.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -23,7 +23,7 @@ async function kinds(command: string): Promise<CutKind[] | undefined> {
 const REFUSED: [string, CutKind[]][] = [
   [
     "cd ~/.tools/harness && git add -A && nix/check.sh tests/scenarios/clock-tick.test.ts > /tmp/tick.log 2>&1; echo exit=$?; grep -E '^ℹ (pass|fail)' /tmp/tick.log; grep -E 'Error|actual' /tmp/tick.log | head -8",
-    ["file", "status", "pipe"],
+    ["file", "pipe"],
   ],
   ["ls | head", ["pipe"]],
   ["tsc -p . 2>&1 | head -5", ["pipe"]],
@@ -41,8 +41,6 @@ const REFUSED: [string, CutKind[]][] = [
   ["x >| out.log", ["file"]],
   ["x >& out.log", ["file"]],
   ["make | tee build.log", ["tee"]],
-  ["make; echo $?", ["status"]],
-  ['echo "exit=$?"', ["status"]],
   ['echo "$(make > l)"', ["file"]],
   ["V=$(git rev-parse HEAD 2>/dev/null)", ["null"]],
   ["if true; then ls | head -1; fi", ["pipe"]],
@@ -61,6 +59,8 @@ const ALLOWED: string[] = [
   "[[ $a > $b ]]",
   "(( a > 1 ))",
   "echo '$?'",
+  "make; echo $?",
+  'echo "exit=$?"',
   "echo 'a | head'",
   "ssh w 'make | tail -1'",
   "bash -c 'x > y'",
@@ -98,17 +98,16 @@ test("only bash and sh are checked: another shell's grammar is not shfmt's", asy
   assert.equal(await outputCutRefusal(shfmt(), { shellPath: "/usr/bin/fish", commandPrefix: "" }, "ls | head"), undefined);
 });
 
-test("the refusal says nothing ran, shows each part found with what it does and what to do instead", async () => {
+test("the refusal says nothing ran, names each part found, what it does and what to do instead", async () => {
   const cuts = await findCuts(shfmt(), "make > /tmp/l 2>/dev/null; echo $?; rg x /tmp/l | head -8 | tee out");
   assert.equal(
     cutRefusal(cuts ?? []),
     [
-      "blocked (output cut): nothing ran. Every command keeps its whole output in its logs (stdout.log, stderr.log, combined.log); the answer brings the status and, when it is short, the output.",
-      "- `> /tmp/l` sends the output into a file: drop it: the output is kept in the logs already.",
-      "- `2>/dev/null` throws the output away: drop it: errors are evidence, and stderr is kept apart in stderr.log.",
-      "- `$?` asks for the exit status: drop it: the answer brings the status; branch with `if cmd; then … else … fi`.",
-      "- `| head -8` cuts the output: run the command whole, then read the part you need from its logs (rg, read with offset/limit, jq, task_output).",
-      "- `tee out` copies the output into a file: drop it: the output is kept in the logs already.",
+      "Not run: this command would trim or hide its output.",
+      "- `> /tmp/l` writes the output into a file. Remove it: the output is saved already. To feed it to another command use `<(…)`; to create a file use the write tool.",
+      "- `2>/dev/null` hides the output. Remove it: errors are what you need to see; stderr is saved separately in stderr.log.",
+      "- `| head -8` trims the output. Remove it: the answer already shows the start and the end of a long output, and the rest can be read from combined.log.",
+      "- `tee out` writes the output into a file. Remove it: the output is saved already. To feed it to another command use `<(…)`; to create a file use the write tool.",
       "Run the command again without these parts.",
     ].join("\n"),
   );

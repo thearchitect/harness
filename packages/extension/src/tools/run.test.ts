@@ -55,6 +55,15 @@ test("a last line without its newline counts; an output over the answer's size d
   await large.end;
   assert.equal(large.output.sizes().combined.bytes, 12289);
   assert.equal(large.output.fitting(), undefined);
+  assert.match(large.output.shown(), /^ {2556}…\n… [\d.]+ KB of a long line not shown — the whole output: /, "its excerpt instead");
+
+  // many lines: the excerpt's start and end come from the output itself, the gap counts the rest
+  const many = run("seq 1 5000");
+  await many.end;
+  const shown = many.output.shown().split("\n");
+  assert.deepEqual(shown.slice(0, 20), Array.from({ length: 20 }, (_, index) => String(index + 1)));
+  assert.deepEqual(shown.slice(-80), Array.from({ length: 80 }, (_, index) => String(4921 + index)));
+  assert.match(shown[20] ?? "", /^… 4900 lines \([\d.]+ KB\) not shown — the whole output: .*combined\.log …$/);
 });
 
 test("an abort stops the whole process group, children included", async () => {

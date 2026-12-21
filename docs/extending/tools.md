@@ -77,8 +77,10 @@ group, the session's environment and secrets). Each call's output goes whole int
 its own, `<session workspace>/bash/<time>-<call>/`: `stdout.log`, `stderr.log` and `combined.log`
 (both streams in the order they came). The answer (`tools/command-result.ts`, the same for a
 command task's end) gives the status and time, each stream's size and the directory, plus the
-output itself when the combined output is at most 100 lines and 12 KB; a larger one comes only as
-the logs, never in part, and lines are never cut. The output read — the answer, the row, a task's
+output: whole when the combined output is at most 100 lines and 12 KB, else its first 20 and last
+80 lines (2.5 KB and 9.5 KB at most; a line longer than its part is cut with `…`) and between them a
+line saying how many lines are not shown and where the whole is. Nothing is left out silently: a
+model that sees both ends and the count has no reason to trim the output itself. The output read — the answer, the row, a task's
 view, `task_output` — is what a terminal's lines would show (`packages/protocol/src/terminal-text.ts`:
 a carriage return writes the line over, erase in line erases, tabs become spaces, other escape
 sequences and control characters show nothing): drawn raw, a progress line's carriage return
@@ -91,7 +93,8 @@ and scripts' `stdout`/`stderr` too. Scripts get `exit_code`, `logs`, `sizes` and
 A `bash` call or command task that would lose part of its output is refused before it runs
 (`tools/output-cut.ts`, from the `tool_call` hook, so codemode's `tools.bash` and Claude's calls
 are checked alike): a cutter after a pipe (`head`, `tail`, `cut`, `sed -n`, `awk` reading `NR`)
-outside `$(…)`/`<(…)`, output sent into a file or `/dev/null`, `tee`, `$?`. The command is parsed
+outside `$(…)`/`<(…)`, output sent into a file or `/dev/null`, `tee` (`$?` loses nothing: it is
+allowed). The refusal names each part, what it does and what to do instead. The command is parsed
 by the bundle's `shfmt` (mvdan/sh), so quoting, substitutions and heredocs are the grammar's (its
 syntax tree's format is checked when the bundle builds: a `shfmt` that writes it otherwise fails the
 build);
