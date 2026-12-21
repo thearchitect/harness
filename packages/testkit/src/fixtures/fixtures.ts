@@ -26,8 +26,8 @@ export const INTERACTIONS: Record<string, InteractionRequest> = {
     openedAt: at,
     payload: { kind: "refactor", title: "Allow refactoring?", paths: ["src/a.ts", "src/b.ts", "src/c.ts"], detail: ["rename Order → PurchaseOrder (14 references)"] },
   },
-  secret: { id: "s1", kind: "secret", openedAt: at, payload: { name: "GITHUB_TOKEN", description: "A GitHub token with repo scope (github.com/settings/tokens)", replaces: false } },
-  "secret-replaces": { id: "s2", kind: "secret", openedAt: at, payload: { name: "OPENAI_API_KEY", description: "The OpenAI key", replaces: true } },
+  secret: { id: "s1", kind: "secret", openedAt: at, payload: { name: "GITHUB_TOKEN", what: "A GitHub token with the repo scope", purpose: "To push this branch: git gets it for one command", source: "github.com → Settings → Developer settings → Tokens", kept: "Only in this session's memory", replaces: false } },
+  "secret-replaces": { id: "s2", kind: "secret", openedAt: at, payload: { name: "OPENAI_API_KEY", what: "An OpenAI API key", purpose: "To transcribe the recordings in ./audio", source: "platform.openai.com → API keys", kept: "Only in this session's memory", replaces: true } },
   "questions-one": {
     id: "q1",
     kind: "questions",

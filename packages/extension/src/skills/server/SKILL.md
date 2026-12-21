@@ -37,8 +37,9 @@ Everything goes into `~`, already on `PATH`, and survives deploys:
 - Your user's secrets of the deployment (its cage env) are environment
   variables of this process. `gh` reads `GH_TOKEN`, `glab` `GITLAB_TOKEN` and
   `GITLAB_HOST`; `gh auth setup-git` makes git over https use it.
-- A secret the user gives you in this session: `ask_secret` (only when the user
-  tells you to ask).
+- A secret the user gives you in this session: `ask_secret`, for work the user
+  asked for, the secret named in the plan you agreed (its rules: the tool's).
+  The dialog shows what it is, what for, where to get it and where it is kept.
 - To keep a credential across sessions: `cd ~ && cage set -stdin harness.env NAME < file`
   (or from a pipe). Never print a value, never pass one in argv. This process
   does not see variables stored after it started: run the tool through cage

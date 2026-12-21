@@ -66,18 +66,59 @@ function Gate({ request, answer }: { request: Extract<InteractionRequest, { kind
   );
 }
 
+/**
+ * A secret the model asks for: what it is, what for, where to get it, where it is kept; a masked
+ * value. Answered like a gate (its words, not its code): Save, Save with comment, Decline with comment
+ * (the model goes on as the comment says), Stop (the run ends).
+ */
 function Secret({ request, answer }: { request: Extract<InteractionRequest, { kind: "secret" }>; answer: Answer }) {
   const [value, setValue] = useState("");
+  const [comment, setComment] = useState<"save" | "decline" | undefined>(undefined);
+  const [text, setText] = useState("");
+  const payload = request.payload;
   const problem = value === "" ? undefined : secretValueProblem(value);
+  const savable = value !== "" && problem === undefined;
   return (
-    <Frame title={`Secret ${request.payload.name}${request.payload.replaces ? " (replaces the one held)" : ""}`} tone="accent">
-      <T color="muted">{request.payload.description}</T>
-      <Field label="Secret value" value={value} onChange={setValue} secure onSubmit={() => (problem === undefined && value !== "" ? answer({ value }) : undefined)} />
+    <Frame title={`Secret ${payload.name}${payload.replaces ? " (replaces the one held)" : ""}`} tone="accent">
+      <T selectable>
+        <T color="muted">What: </T>
+        {payload.what}
+      </T>
+      <T selectable>
+        <T color="muted">For: </T>
+        {payload.purpose}
+      </T>
+      <T selectable>
+        <T color="muted">Where to get it: </T>
+        {payload.source}
+      </T>
+      <T selectable>
+        <T color="muted">Kept: </T>
+        {payload.kept}
+      </T>
+      <T color="dim">{`Bash commands get it as $${payload.name}; tool results show it masked; the agent never sees it.`}</T>
+      <Field label="Secret value" value={value} onChange={setValue} secure onSubmit={() => (savable ? answer({ value }) : undefined)} />
       {problem !== undefined ? <T color="warning">{problem}</T> : null}
-      <View style={{ flexDirection: "row", gap: 6 }}>
-        <Button label="Save" tone="success" disabled={value === "" || problem !== undefined} onPress={() => answer({ value })} />
-        <Button label="Cancel" onPress={() => answer({ cancelled: true })} />
-      </View>
+      {comment !== undefined ? (
+        <View style={{ gap: 4 }}>
+          <Field label="Comment" value={text} onChange={setText} multiline />
+          <View style={{ flexDirection: "row", gap: 6 }}>
+            {comment === "save" ? (
+              <Button label="Save with this comment" tone="success" disabled={!savable} onPress={() => answer({ value, ...(text.trim() !== "" ? { comment: text.trim() } : {}) })} />
+            ) : (
+              <Button label="Decline with this comment" tone="error" disabled={text.trim() === ""} onPress={() => answer({ cancelled: true, comment: text.trim() })} />
+            )}
+            <Button label="Back" onPress={() => setComment(undefined)} />
+          </View>
+        </View>
+      ) : (
+        <View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
+          <Button label="Save" tone="success" disabled={!savable} onPress={() => answer({ value })} />
+          <Button label="Save with comment" disabled={!savable} onPress={() => setComment("save")} />
+          <Button label="Decline with comment" tone="error" onPress={() => setComment("decline")} />
+          <Button label="Stop" tone="error" onPress={() => answer({ cancelled: true, stop: true })} />
+        </View>
+      )}
     </Frame>
   );
 }

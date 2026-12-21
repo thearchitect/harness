@@ -189,6 +189,10 @@ otherwise.
   child of its extensions (magic-context's historian, dreamer, recomp), found
   through the library's package, never through PATH. A deviation from the
   library's semantics is written down in the plan's deviations.
+- Every interaction a tool of the model opens (a gate, a question, a secret)
+  lets the operator answer it or decline it, each with a comment of their
+  own, or stop the run; the model gets the answer and the comment. Each kind
+  is its own dialog: the same words and keys, not the same code.
 - Every action works by keyboard; navigation (sessions, tabs, tasks and
   subagents, lists, scrolling, links) also by click and hover; key releases
   never act.

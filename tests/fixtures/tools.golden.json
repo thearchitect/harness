@@ -1,21 +1,36 @@
 [
   {
     "name": "ask_secret",
-    "description": "Ask the operator for a secret (token, password, API key) in a masked dialog. The value never reaches you: it is kept in memory for this session only (lost when the agent exits), every bash command of the session gets it as the environment variable `name`, and tool results show it as ****************. Works in PLAN and BUILD: nothing is written to disk. Call it only on the operator's explicit command.",
+    "description": "Ask the operator for a secret (a token, a password, an API key) in a masked dialog. The dialog shows what you write in `what`, `purpose`, `source` and `kept`: write each fully, so the operator can decide without asking you back. The value never reaches you: it is kept in memory for this session only (lost when the agent exits), every bash command of the session gets it as the environment variable `name`, and tool results show it as ****************. Works in PLAN and BUILD: nothing is written to disk. The operator answers in one of three ways: saves the value (maybe with a comment), declines with a comment (go on with the work as the comment says), or stops the run.",
     "parameters": {
       "type": "object",
       "required": [
         "name",
-        "description"
+        "what",
+        "purpose",
+        "source",
+        "kept"
       ],
       "properties": {
         "name": {
           "type": "string",
           "description": "The environment variable for bash commands: A-Z, 0-9 and _, e.g. GITHUB_TOKEN"
         },
-        "description": {
+        "what": {
           "type": "string",
-          "description": "What the operator should enter and where to get it"
+          "description": "What the secret is, e.g. \"A GitHub token with the repo scope\""
+        },
+        "purpose": {
+          "type": "string",
+          "description": "What you need it for and where it will go, e.g. \"To push this branch: git gets it through GH_TOKEN for one command\""
+        },
+        "source": {
+          "type": "string",
+          "description": "Where the operator gets it, e.g. \"github.com → Settings → Developer settings → Tokens\""
+        },
+        "kept": {
+          "type": "string",
+          "description": "Where it stays afterwards, e.g. \"Only in this session's memory\" or \"In the hub's settings, through harness hub proxy on --stdin\""
         }
       }
     }

@@ -18,10 +18,19 @@ export type GatePayload = {
 
 export type GateAnswer = { action: "allow" | "reject" | "stop"; comment?: string };
 
-/** `replaces`: the session already holds a value under this name. */
-export type SecretPayload = { name: string; description: string; replaces: boolean };
-/** The secret's value travels only in the answer and is never echoed back. */
-export type SecretAnswer = { value: string } | { cancelled: true };
+/**
+ * A secret the model asks for, described so the operator can decide without asking back: `name`
+ * the variable bash commands get it as, `what` it is, its `purpose` (what for, where it goes),
+ * `source` (where to get it), where it is `kept`. `replaces`: the session already holds a value
+ * under this name.
+ */
+export type SecretPayload = { name: string; what: string; purpose: string; source: string; kept: string; replaces: boolean };
+/**
+ * The operator's answer, like a gate's: the value (with a comment of theirs), or no value — declined
+ * with a comment (the work goes on with it), or `stop` (the run ends). The value travels only in
+ * the answer and is never echoed back.
+ */
+export type SecretAnswer = { value: string; comment?: string } | { cancelled: true; comment?: string; stop?: true };
 
 /** Shorter values would mask ordinary text. */
 export const SECRET_MIN_LENGTH = 4;
