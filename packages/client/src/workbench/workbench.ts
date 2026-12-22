@@ -13,14 +13,14 @@ import type { TreeRow } from "#protocol/tree.ts";
 import { modeOfText } from "#protocol/modes.ts";
 import { uiTheme } from "#protocol/ui-theme.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
-import type { AgentInfo, AgentSummary, BundleNews, WorkspaceData, WorkspaceTab } from "#protocol/hub.ts";
+import type { BundleNews, WorkspaceData } from "#protocol/hub.ts";
 import type { TabRef } from "#protocol/workspace-changes.ts";
 import { problemText } from "#protocol/documents/document.ts";
 import { RequestError } from "../connection.ts";
 import type { HarnessState, RunMode } from "#protocol/state.ts";
 import type { ActionId } from "../input/actions.ts";
 import { keymapOf, type Keymap } from "../input/policy.ts";
-import type { AgentModel, TranscriptItem } from "../model/agent-model.ts";
+import type { AgentModel } from "../model/agent-model.ts";
 import { agentKey, hubUnavailable, type ClientModel, type HubAgent, type HubApi } from "../model/client-model.ts";
 import { HubDialog } from "./hub-dialog.ts";
 import { KeysDialog } from "./keys-dialog.ts";
@@ -33,21 +33,41 @@ import { NewSession } from "./new-session.ts";
 import { Drafts, type DraftField, type DraftWrite } from "./drafts.ts";
 import { CallbackRelays, type CallbackRelay } from "./callback-relays.ts";
 import type { CallbackResponse } from "#protocol/callback.ts";
-import { taskHeading, type TaskHeading } from "./task-view.ts";
-import { failedPhase, updateRows, updateStatusLine, type UpdateRowId } from "./update-section.ts";
-import { isBackground, taskEnded, taskLabel, type CommandTask, type SubagentTask, type Task } from "#protocol/tasks.ts";
+import type { TaskHeading } from "./task-view.ts";
+import { failedPhase, updateRows, type UpdateRowId } from "./update-section.ts";
+import { taskLabel, type CommandTask, type SubagentTask } from "#protocol/tasks.ts";
 import { terminalText } from "#protocol/terminal-text.ts";
-import { findMatches, matcherOf, startingMatch, type Matcher, type Matches } from "./search.ts";
-import type { ScrollAnchor } from "./view-state.ts";
+import { startingMatch, type Matcher } from "./search.ts";
+import {
+  activeTabOf,
+  anchorKey,
+  descendantsOf,
+  goesByTime,
+  hubOf,
+  hubRowsOf,
+  itemsOf,
+  matchesOf,
+  modelOf,
+  sameTab,
+  screenOf,
+  searchStart,
+  shownHubOf,
+  shownTask,
+  tabRecords,
+  tabsOf,
+  taskOwner,
+  wantedAgents,
+  type SearchState,
+  type Shown,
+  type TaskTarget,
+  type WantedAgent,
+  type WindowData,
+} from "./screen.ts";
 import { DEFAULT_VIEW, type TabView, type ViewStateStore, type WindowState } from "./view-state.ts";
 
 /** A window's state is kept at most this often. */
 export const VIEW_SAVE_MS = 500;
 
-/** Screen widths (columns; the app converts them to `ch`) below which a strip hides behind an overlay. */
-export const LEFT_STRIP_MIN = 72;
-/** How long a notice stays in the status line. */
-export const NOTICE_MS = 15_000;
 /** How often an open task view refreshes its output. */
 export const TASK_OUTPUT_MS = 700;
 /** The characters of a task's output a client keeps (the log has all of it). */
@@ -111,16 +131,6 @@ type ModelPickOptions = { refs: boolean; current: string | undefined; initial?: 
 export type KeyHint = { key: string; does: string };
 
 /** The hint line of a picker: every key it takes, each with what it does. */
-/** The keys of choosing a new session's folder, in the editor's place. */
-export const NEW_SESSION_HINTS: KeyHint[] = [
-  { key: "↑↓", does: "select" },
-  { key: "→", does: "open" },
-  { key: "←", does: "up" },
-  { key: "type", does: "filter" },
-  { key: "enter", does: "create here" },
-  { key: "esc", does: "cancel" },
-];
-
 export function pickerHints(picker: Picker): KeyHint[] {
   return [
     { key: "↑↓", does: "select" },
@@ -147,18 +157,6 @@ export type StatusLine = { level: "info" | "warning" | "error"; text: string };
 /** Whether opening a tab waits for its agent (`wait`), or starts it in the background (a window's start). */
 export type AgentWait = "wait" | "background";
 
-/** The run going on, by the mode it runs in. */
-export function runningLabel(mode: RunMode): string {
-  switch (mode) {
-    case "plan":
-      return "PLANNING";
-    case "build":
-      return "BUILDING";
-    default:
-      throw new Error(`unknown mode: ${String(mode satisfies never)}`);
-  }
-}
-
 /** The line above a subagent's transcript: its name and task, state, model. */
 export function subagentHeading(main: Extract<MainZone, { kind: "subagent" }>): string {
   const subagent = main.subagent;
@@ -171,18 +169,6 @@ export function subagentHeading(main: Extract<MainZone, { kind: "subagent" }>): 
   ]
     .filter((part) => part !== "")
     .join(" · ");
-}
-
-/** What changed of what the session loaded, in one line: while it reloads by itself, or waits for the run's end to. */
-export function changedLine(state: HarnessState): string | undefined {
-  const names = state.changed.map((resource) => resource.path).join(", ");
-  if (state.changed.length === 0) {
-    return undefined;
-  } else if (state.reloadPending) {
-    return `⚠ changed: ${names} · the instructions went to the model, the rest reloads when the run ends`;
-  } else {
-    return `⚠ changed: ${names} · reloading`;
-  }
 }
 
 /** What the main area shows: the session's transcript, the choice of a new session's folder, a command's output, a subagent's transcript. */
@@ -232,16 +218,6 @@ export type SearchRead = { entries: number; of: number };
 export function searchCountText(zone: SearchZone): string {
   const reading = zone.read !== undefined ? ` · read ${zone.read.entries} of ${zone.read.of}` : "";
   return zone.total === 0 ? `${zone.read !== undefined ? "no match yet" : "no match"}${reading}` : `${zone.position} of ${zone.total}${zone.read !== undefined ? "+" : ""}${reading}`;
-}
-
-/** What of a session is read, while some of it is not (undefined: all of it). */
-function readOf(agent: AgentModel | undefined): SearchRead | undefined {
-  if (agent === undefined || agent.complete) {
-    return undefined;
-  } else {
-    const missing = agent.gaps.reduce((sum, gap) => sum + gap.to - gap.from, 0);
-    return { entries: agent.count - missing, of: agent.count };
-  }
 }
 
 /**
@@ -389,45 +365,6 @@ export type ItemKind = "session" | "task" | "subagent";
 /** `mode`: the color of a task's text — its result mode (the mode its end is handled in). */
 export type Item = { kind: ItemKind; id: string; label: string; detail: string; glyph: Glyph; mode?: RunMode };
 
-export function glyphOf(summary: AgentSummary | undefined, seen: number | undefined, unavailable: string | undefined): Glyph {
-  if (unavailable !== undefined) {
-    return "⊘";
-  } else if (summary === undefined) {
-    return " ";
-  } else if (summary.waiting > 0) {
-    return "◆";
-  } else if (summary.lastOutcome === "error" && (seen ?? 0) < summary.lastActivity) {
-    return "✗";
-  } else if (summary.status === "running") {
-    return "●";
-  } else if (summary.lastOutcome === "ok" && (seen ?? 0) < summary.lastActivity) {
-    return "✓";
-  } else {
-    return " ";
-  }
-}
-
-/**
- * A task's glyph, of either kind: running (a background process: living), waiting for the operator,
- * and an end not seen yet (a stop on purpose has none).
- */
-export function taskGlyph(task: Task, seen: number | undefined): Glyph {
-  switch (task.state) {
-    case "running":
-      return isBackground(task) ? "≈" : "●";
-    case "waiting":
-      return "◆";
-    case "done":
-      return (seen ?? 0) >= (task.endedAt ?? 0) ? " " : "✓";
-    case "failed":
-      return (seen ?? 0) >= (task.endedAt ?? 0) ? " " : "✗";
-    case "stopped":
-      return " ";
-    default:
-      throw new Error(`unknown task state: ${String(task.state satisfies never)}`);
-  }
-}
-
 /** A hub event (telemetry JSONL) as one line: time, event, its fields. */
 function logLine(line: string): string {
   try {
@@ -476,89 +413,19 @@ export const CLIENT_COMMANDS: { name: string; description: string }[] = [
  */
 const NO_KEY_COMMANDS = new Set(["new", "open", "help", "model", "quit", "logout", "bash", "bash-quiet"]);
 
-/**
- * Tasks as the strip lists them: what lives long first — live subagents, then live background
- * processes — then the rest; the newest first within each.
- */
-export function stripOrder(tasks: readonly Task[]): Task[] {
-  const subagents = tasks.filter((task) => task.kind === "subagent" && !taskEnded(task));
-  const background = tasks.filter((task) => isBackground(task) && !taskEnded(task));
-  const rest = tasks.filter((task) => !subagents.includes(task) && !background.includes(task));
-  return [...newestFirst(subagents), ...newestFirst(background), ...newestFirst(rest)];
-}
-
-/** Tasks or subagents, the newest first (of two started in the same millisecond, the one listed later). */
-function newestFirst<T extends { startedAt: number }>(rows: readonly T[]): T[] {
-  return [...rows].reverse().sort((a, b) => b.startedAt - a.startedAt);
-}
-
-function duration(ms: number): string {
-  const seconds = Math.max(0, Math.round(ms / 1000));
-  return seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${Math.floor(seconds / 60)}m` : `${Math.floor(seconds / 3600)}h`;
-}
-
-/** The workspace tabs of every hub the client knows, the home hub's first, as records naming their hub. */
-export function tabRecords(client: ClientModel): TabRecord[] {
-  const hubs = [...client.workspaces.keys()].sort((a, b) => (a === client.home ? -1 : b === client.home ? 1 : 0));
-  return hubs.flatMap((hub) =>
-    (client.workspaces.get(hub)?.tabs ?? []).map((tab): TabRecord => ({ hub, sessionId: tab.sessionId, sessionFile: tab.sessionFile, cwd: tab.cwd, ...(tab.seen !== undefined ? { seen: tab.seen } : {}) })),
-  );
-}
-
 /** A record as a change of its hub's workspace names it (the hub is the workspace's own). */
 function tabRef(record: TabRecord): TabRef {
   return { sessionId: record.sessionId, sessionFile: record.sessionFile ?? "", cwd: record.cwd };
 }
 
-/** What an action without a session says. */
-
 /** What names a tab: its session on its hub. */
 export type TabKey = { hub: string; sessionId: string };
 
-/**
- * What a window shows: a session, or the choice of a new session's folder (with the session it goes
- * back to). One value: the screen and every action follow the same thing, never a session out of sight.
- */
-type Shown = { kind: "session"; key: TabKey } | { kind: "choice"; choice: NewSession; back?: TabKey };
-
-/** Whether a record is a tab's: the same session on the same hub. */
-/** The item a scroll anchor is at; undefined while it follows the end. */
-function anchorKey(anchor: ScrollAnchor): string | undefined {
-  return anchor === "follow" ? undefined : anchor.key;
-}
-
-function sameTab(record: TabKey, tab: TabKey): boolean {
-  return record.hub === tab.hub && record.sessionId === tab.sessionId;
-}
-
-/** A task's output is kept by its session and number: tasks of other sessions have the same numbers. */
 /** What is kept of a cut output: from its first whole line (a cut line could start inside an escape sequence). */
 function keptLines(text: string): string {
   const newline = text.indexOf("\n");
   return newline !== -1 ? text.slice(newline + 1) : text;
 }
-
-/**
- * The agent a task of the session's strip is its own task of, and its id there: the session's
- * (`t3`), or its subagent's (`t7/t1`: the subagent's t1, through its agent); undefined when gone.
- */
-export function taskOwner(id: string, agentId: string, tasks: readonly Task[]): { agentId: string; taskId: string } | undefined {
-  const [own, of] = id.split("/");
-  if (of === undefined) {
-    return { agentId, taskId: id };
-  } else {
-    const parent = tasks.find((task) => task.id === own);
-    const child = parent?.kind === "subagent" ? parent.facts.agentId : undefined;
-    return child !== undefined ? { agentId: child, taskId: of } : undefined;
-  }
-}
-
-function taskKey(tab: TabKey, taskId: string): string {
-  return `${tab.hub}/${tab.sessionId}/${taskId}`;
-}
-
-/** The task whose output the main area shows: where it is kept and the agent it is read from. */
-type TaskTarget = { key: string; hub: string; agentId: string; taskId: string };
 
 /** Whether a session's transcript has a message of its conversation (the user's or the assistant's). */
 function talked(model: AgentModel | undefined): boolean {
@@ -619,14 +486,9 @@ export class Workbench {
   overlays: OverlayKind[] = [];
   /** The picture shown over the window, if any. */
   private shownImage: ShownImage | undefined;
-  /**
-   * The open search: its tab, query, the block of its current match (undefined: none yet), where
-   * the view was when it opened (Esc returns there), whether the last step went round, and a count
-   * of the current match's changes (the UI centers its line on each).
-   */
-  private searchState: { tab: TabKey; query: string; current: string | undefined; origin: ScrollAnchor; wrapped: boolean; center: number } | undefined;
-  /** The last query's matches, kept while the session's items and the query are the same. */
-  private searchCache: { items: readonly TranscriptItem[]; query: string; matches: Matches } | undefined;
+  private searchState: SearchState | undefined;
+  /** The followings under way or failed, each made once on one connection (pursuit.ts). */
+  private readonly followings = new Pursuit();
   /** Counts the views the workbench put back (Screen.restore). */
   private restored = 0;
   /** The client's own directory (the TUI's); undefined: new sessions ask for one (the app). */
@@ -735,14 +597,7 @@ export class Workbench {
     } else {
       this.prefetch = undefined;
     }
-    // a window's own session joins the workspace once its transcript has a message; the drafts
-    // follow their hubs' workspaces
-    client.onChange(() => {
-      this.joinTalked();
-      this.followDrafts();
-      this.followShown();
-      this.seeShown();
-    });
+    client.onChange(() => this.react());
     client.onEditorClosed = (hub, session, text) => this.editorClosed(hub, session, text);
     client.onTerminalFailed = (reason) => this.notify("error", `terminal: ${reason}`);
     client.onWorkspaceRefused = (hub, reason) => this.notify("warning", `hub ${hub} did not take the change of its tabs: ${reason}`);
@@ -825,7 +680,7 @@ export class Workbench {
   windowState(): WindowState {
     const tabs = this.tabs();
     const active = this.activeTab();
-    const hub = this.shownHub();
+    const hub = shownHubOf(this.shown);
     return {
       tabs: Object.fromEntries(tabs.filter((tab) => !tab.draft).flatMap((tab) => (this.views.has(`${tab.hub}/${tab.sessionId}`) ? [[`${tab.hub}/${tab.sessionId}`, this.view(tab)]] : []))),
       ...(active !== undefined && !active.draft ? { active: { hub: active.hub, sessionId: active.sessionId } } : {}),
@@ -882,31 +737,95 @@ export class Workbench {
     }
   }
 
+  /**
+   * Everything the window does because of what it holds, at each change of it, before any UI draws
+   * (the first to hear of a change): the one place, apart from the operator's actions, where the
+   * window writes. Each reaction brings one thing in line and does nothing when it is so already, so
+   * the changes they make themselves end; what may fail is attempted once (pursuit.ts).
+   */
+  private react(): void {
+    this.joinTalked();
+    this.followDrafts();
+    this.followShown();
+    this.seeShown();
+    this.sayKeyProblems();
+    this.takeLinks();
+    this.takeAgentText();
+    this.startSearch();
+    this.followTerminal();
+    const held = this.held();
+    this.followAgents(wantedAgents(held));
+    this.followTask(shownTask(held));
+    this.tickWhile(goesByTime(held));
+  }
+
+  /** What the window holds now, to be read alone (screen.ts). */
+  private held(): WindowData {
+    return {
+      client: this.client,
+      now: this.clock.now(),
+      keymap: this.keymap(),
+      holdsHome: this.holdsHome(),
+      shown: this.shown,
+      restoredHub: this.restoredHub,
+      own: this.drafts,
+      views: this.views,
+      starting: this.starting,
+      tasksSeen: this.tasksSeen,
+      taskOutputs: this.taskOutputs,
+      notice: this.notice,
+      news: this.update?.news?.(),
+      picker: this.picker,
+      hubDialog: this.hubDialog,
+      keysDialog: this.keysDialog,
+      overlays: this.overlays,
+      image: this.shownImage,
+      search: this.searchState,
+      prefill: this.prefill,
+      link: this.link,
+      relays: this.callbacks.list(),
+      terminal: this.terminalShown,
+      reveal: this.revealing,
+      restored: this.restored,
+    };
+  }
+
+  /** Everything a UI draws, for a screen `width` columns wide and the mode the field's text asks for (screen.ts): reading alone. */
+  screen(width: number, editor: { mode: RunMode }): Screen {
+    return screenOf(this.held(), width, editor);
+  }
+
+  /** The agents what is shown needs in full: each followed once on its connection; a failure is told, never repeated by itself. */
+  private followAgents(wanted: readonly WantedAgent[]): void {
+    this.followings.want(
+      wanted.map(({ hub, agentId, told }) => ({
+        key: agentKey(hub, agentId),
+        ground: this.client.connections.get(hub),
+        attempt: async () => {
+          try {
+            await this.client.follow(hub, agentId);
+          } catch (error) {
+            this.client.log.warn("follow_failed", { hub, agent: agentId, error: error instanceof Error ? error.message : String(error) });
+            if (told) {
+              this.notify("error", error instanceof Error ? error.message : String(error));
+            } else {
+              // a subagent's: its own row and glyph stay in the strip
+            }
+          }
+        },
+      })),
+    );
+  }
+
   /** The index of the session shown among all tabs; undefined while the window shows no session. */
   get active(): number | undefined {
     const tab = this.activeTab();
     return tab !== undefined ? tab.index : undefined;
   }
 
-  /** The hub of what the window shows: the session's, or the choice's. */
-  private shownHub(): string | undefined {
-    const shown = this.shown;
-    if (shown === undefined) {
-      return undefined;
-    } else if (shown.kind === "session") {
-      return shown.key.hub;
-    } else {
-      return shown.choice.hub;
-    }
-  }
-
-  /**
-   * The hub the strip shows: that of what the window shows; before it shows anything, the hub it was
-   * left on, else the home hub when it is connected, else the first hub reached.
-   */
+  /** The hub the strip shows (hubOf). */
   hub(): string | undefined {
-    const home = this.client.home;
-    return this.shownHub() ?? this.restoredHub ?? (home !== undefined && this.client.connections.has(home) ? home : [...this.client.connections.keys()][0]);
+    return hubOf(this.client, this.shown, this.restoredHub);
   }
 
   /** Shows a session or a folder's choice: the one way what the window shows changes. */
@@ -1007,22 +926,7 @@ export class Workbench {
 
   /** The hubs block: this client's own hub first, then the others it reaches; one glyph each. */
   hubs(): HubRow[] {
-    const home = this.client.home;
-    const names = [...new Set([...(home !== undefined ? [home] : []), ...this.client.connections.keys(), ...this.client.hubs.keys()])];
-    return names.map((name) => {
-      const agents = [...this.client.agents.values()].filter((agent) => agent.hub === name);
-      const state = this.client.hubs.get(name)?.state;
-      const glyph = state === "connecting"
-        ? "◌"
-        : state === "offline" || !this.client.connections.has(name)
-        ? "⊘"
-        : agents.some((agent) => agent.summary.waiting > 0 || agent.summary.status === "waiting")
-          ? "◆"
-          : agents.some((agent) => agent.summary.status === "running")
-            ? "●"
-            : "";
-      return { name, label: name === home && this.holdsHome() ? "inprocess" : name, glyph };
-    });
+    return hubRowsOf(this.client, this.holdsHome());
   }
 
   /** Chooses a hub in the strip: its last active tab opens again, or choosing a folder for a new session there. */
@@ -1227,7 +1131,6 @@ export class Workbench {
 
   /* ----- the screen ----- */
 
-  /** Everything a UI draws, for a screen `width` columns wide and the editor's current text. */
   /**
    * The mode the editor shows for `text`: the run's while the active session runs, else what the
    * text asks for (a leading `!` asks for BUILD). UIs call it as the text changes.
@@ -1248,118 +1151,8 @@ export class Workbench {
         this.client.changed();
       }, CLOCK_TICK_MS);
     } else {
-      // ticking already (the screen drawn at the tick asks for the next), or nothing goes by time
+      // ticking already (the change it makes asks for the next), or nothing goes by time
     }
-  }
-
-  screen(width: number, editor: { mode: RunMode }): Screen {
-    const tab = this.activeTab();
-    // a tab whose agent is not up yet shows what was read from its file
-    const agent = tab?.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : tab !== undefined ? this.client.storedModel(tab.hub, tab.sessionFile) : undefined;
-    if (tab?.agent !== undefined && agent === undefined && tab.unavailable === undefined) {
-      // the active tab's agent became known (another client opened it, the hub reported it): follow it
-      void this.client.follow(tab.hub, tab.agent.id).catch((error: unknown) => this.notify("error", error instanceof Error ? error.message : String(error)));
-    } else {
-      // followed already, or nothing to follow
-    }
-    const items = tab !== undefined ? this.items(tab, agent?.state) : [];
-    // what goes by time (a run, a tool, a task) moves on by itself: the screen is drawn again a tick later
-    this.tickWhile(agent?.running === true || (agent?.state.tasks ?? []).some((task) => task.endedAt === undefined));
-    const selected = tab !== undefined ? this.selectedItem(tab) : "session";
-    // a folder's choice shown: no session is (tab is undefined), nothing of one is drawn
-    const shown = this.shown;
-    const choice = shown?.kind === "choice" ? shown.choice : undefined;
-    const main: MainZone = choice !== undefined ? { kind: "newSession", choice } : this.mainZone(selected, agent, tab);
-    const footerHub = tab?.hub ?? choice?.hub ?? "";
-    const owner = main.kind === "task" && tab?.agent !== undefined ? taskOwner(main.taskId, tab.agent.id, agent?.state.tasks ?? []) : undefined;
-    this.followTask(main.kind === "task" && tab !== undefined && owner !== undefined ? { key: taskKey(tab, main.taskId), hub: tab.hub, agentId: owner.agentId, taskId: owner.taskId } : undefined);
-    const asking = tab?.agent !== undefined ? this.asking(tab.hub, tab.agent.id, agent) : undefined;
-    const request = asking?.request;
-    const inline = agent?.components.filter((component) => !component.overlay).at(-1);
-    const componentOverlay = agent?.components.filter((component) => component.overlay).at(-1);
-    const dialog = this.hubDialog;
-    const searching = this.searchOf(tab, agent);
-    const keys = this.keysDialog;
-    const editorZone: EditorZone =
-      keys !== undefined
-        ? { kind: "keys", dialog: keys }
-        : dialog !== undefined
-        ? { kind: "hub", dialog }
-        : searching !== undefined
-        ? { kind: "search", search: searching.zone }
-        : this.picker !== undefined
-        ? { kind: "picker", picker: this.picker }
-        : choice !== undefined
-          ? { kind: "hint", hints: NEW_SESSION_HINTS }
-          : request !== undefined
-          ? { kind: "interaction", request, ...(asking?.from !== undefined ? { from: asking.from } : {}) }
-          : inline !== undefined
-            ? { kind: "component", component: inline }
-            : main.kind === "task"
-            ? { kind: "none" }
-            : { kind: "editor", mode: agent?.running === true ? agent.state.mode : editor.mode };
-    // a command's view is its output alone: nothing of the chat under it
-    const bare = editorZone.kind === "none";
-    const queue = bare ? undefined : agent?.session?.queue;
-    const nodeTabs = this.hubTabs();
-    return {
-      strips: { left: width >= LEFT_STRIP_MIN },
-      hubs: this.hubs(),
-      hub: this.hub(),
-      tabs: nodeTabs,
-      active: choice !== undefined ? -1 : nodeTabs.findIndex((candidate) => tab !== undefined && sameTab(candidate, tab)),
-      newSession: choice?.hub,
-      tab,
-      agent,
-      items,
-      selected,
-      zones: {
-        main,
-        aboveEditor: {
-          queue: [...(queue?.steering ?? []).map((text) => ({ kind: "steer" as const, text })), ...(queue?.followUp ?? []).map((text) => ({ kind: "next" as const, text }))],
-          queueHint: `${this.keymap().hint("queue.edit")} edit`,
-          running: !bare && agent?.running === true ? runningLabel(agent.state.mode) : undefined,
-          changed: !bare && agent !== undefined ? changedLine(agent.state) : undefined,
-          status: bare ? [] : this.statusLines(this.tabs(), tab, agent),
-          widgets: bare ? [] : Object.values(agent?.widgets ?? {}).flat(),
-        },
-        editor: editorZone,
-        footer: bare ? undefined : { hub: footerHub, account: footerHub !== "" ? this.client.account(footerHub) : undefined, agent, menuKey: this.keymap().hint("panel.toggle") },
-        extensionStatus: !bare && Object.values(agent?.status ?? {}).length > 0 ? Object.values(agent?.status ?? {}).join(" · ") : undefined,
-        overlays: this.overlays.filter((overlay) => (overlay === "tabs" ? width < LEFT_STRIP_MIN : true)),
-        componentOverlay,
-      },
-      image: this.shownImage,
-      input:
-        this.shownImage !== undefined
-          ? "image"
-          : editorZone.kind === "picker"
-          ? "picker"
-          : editorZone.kind === "hint"
-            ? "newSession"
-            : editorZone.kind === "keys"
-            ? "keys"
-            : componentOverlay !== undefined || editorZone.kind === "component"
-            ? "component"
-            : editorZone.kind === "interaction" || editorZone.kind === "hub"
-            ? "dialog"
-            : this.searchState !== undefined
-              ? "search"
-              : main.kind === "task"
-                ? "task"
-                : main.kind === "subagent"
-                  ? "subagent"
-                  : "editor",
-      toolsExpanded: tab !== undefined ? this.view(tab).expanded : false,
-      view: tab !== undefined ? this.view(tab) : undefined,
-      prefill: this.prefillOf(agent),
-      openUrl: this.takeLinks(agent),
-      relays: this.callbacks.list(),
-      terminal: this.shownTerminal(tab),
-      search: searching?.view,
-      reveal: this.revealing,
-      restore: this.restored,
-    };
   }
 
   /**
@@ -1392,7 +1185,8 @@ export class Workbench {
    * becomes the window's link to open (a new key); one of a session not shown is only marked taken
    * (it stays in that session's notice) — a switch between sessions never opens a link again.
    */
-  private takeLinks(shown: AgentModel | undefined): { key: string; url: string } | undefined {
+  private takeLinks(): void {
+    const shown = this.shownModel();
     for (const model of this.client.full.values()) {
       const link = model.openUrl;
       if (link === undefined || this.linksTaken.get(model) === link.seq) {
@@ -1407,13 +1201,13 @@ export class Workbench {
         }
       }
     }
-    return this.link;
   }
 
   private terminalShown: TerminalModel | undefined;
 
   /** The active tab's terminal when it is shown; the one shown before (another tab's, a hidden one) stops coming here. */
-  private shownTerminal(tab: Tab | undefined): TerminalModel | undefined {
+  private followTerminal(): void {
+    const tab = this.activeTab();
     const editing = tab !== undefined && this.editing.has(`${tab.hub}/${tab.sessionId}`);
     const shown =
       tab === undefined || tab.unavailable !== undefined
@@ -1429,18 +1223,17 @@ export class Workbench {
     } else {
       // the same
     }
-    return shown;
   }
 
-  /** The latest text for the editor: the workbench's own, or a newer one of the agent. */
-  private prefillOf(agent: AgentModel | undefined): Screen["prefill"] {
+  /** A text the shown session's agent asked into the editor goes there, once. */
+  private takeAgentText(): void {
+    const agent = this.shownModel();
     if (agent !== undefined && agent.editorText !== undefined && agent.editorTextSeq !== this.agentPrefillSeen.get(agent)) {
       this.agentPrefillSeen.set(agent, agent.editorTextSeq);
       this.setEditorText(agent.editorText);
     } else {
       // nothing new from the agent
     }
-    return this.prefill;
   }
 
   /**
@@ -1685,113 +1478,6 @@ export class Workbench {
     }
   }
 
-  private mainZone(selected: string, agent: AgentModel | undefined, tab: Tab | undefined): MainZone {
-    if (selected === "session" || agent === undefined || tab === undefined) {
-      return { kind: "transcript" };
-    } else {
-      const [own, of] = selected.split("/");
-      const parent = of !== undefined ? agent.state.tasks.find((candidate) => candidate.id === own) : undefined;
-      // a subagent's own task (`t7/t1`), or the session's
-      const task = of !== undefined ? (parent?.kind === "subagent" ? parent.facts.tasks?.find((candidate) => candidate.id === of) : undefined) : agent.state.tasks.find((candidate) => candidate.id === selected);
-      if (task?.kind === "subagent") {
-        const childId = task.facts.agentId;
-        const child = childId !== undefined ? this.client.agents.get(agentKey(tab.hub, childId)) : undefined;
-        if (child !== undefined && !this.client.full.has(agentKey(tab.hub, child.id))) {
-          void this.client.follow(tab.hub, child.id).catch(() => undefined);
-        } else {
-          // followed already, or its agent is gone
-        }
-        const transcript = child !== undefined ? this.client.full.get(agentKey(tab.hub, child.id)) : undefined;
-        return { kind: "subagent", id: selected, subagent: task, agent: transcript };
-      } else {
-        return { kind: "task", taskId: selected, task, heading: task !== undefined ? taskHeading(task, this.clock.now()) : undefined, output: this.taskOutputs.get(taskKey(tab, selected))?.shown ?? "" };
-      }
-    }
-  }
-
-  /** The agents of a session's subagents on its hub. */
-  private descendants(node: string, agentId: string): HubAgent[] {
-    return [...this.client.agents.values()].filter((candidate) => candidate.hub === node && candidate.parent === agentId);
-  }
-
-  /**
-   * The interaction the session waits on: its own first, then its subagents' (followed in full while
-   * they ask, so their requests are known).
-   */
-  private asking(node: string, agentId: string, agent: AgentModel | undefined): { request: InteractionRequest; from?: string } | undefined {
-    const own = agent?.interactions[0];
-    if (own !== undefined) {
-      return { request: own };
-    } else {
-      for (const child of this.descendants(node, agentId)) {
-        const key = agentKey(node, child.id);
-        if (child.summary.waiting > 0 && !this.client.full.has(key)) {
-          void this.client.follow(node, child.id).catch(() => undefined);
-        } else {
-          // not asking, or followed already
-        }
-        const request = this.client.full.get(key)?.interactions[0];
-        if (request !== undefined) {
-          return { request, from: child.subagent !== undefined ? `@${child.subagent.name}` : "subagent" };
-        } else {
-          // this one does not ask
-        }
-      }
-      return undefined;
-    }
-  }
-
-  private statusLines(tabs: Tab[], tab: Tab | undefined, agent: AgentModel | undefined): StatusLine[] {
-    const now = this.clock.now();
-    const lines: StatusLine[] = [];
-    const notice = [this.notice, ...(agent?.notices.slice(-1) ?? [])].filter((candidate) => candidate !== undefined && now - candidate.at < NOTICE_MS).sort((a, b) => (b?.at ?? 0) - (a?.at ?? 0))[0];
-    if (notice !== undefined) {
-      // whole: a notice of several lines (an extension's list of servers) is each of its lines, in order
-      for (const text of notice.message.split("\n").filter((line) => line.trim() !== "")) {
-        lines.push({ level: notice.level, text });
-      }
-    } else {
-      // no recent notice
-    }
-    if (tab?.unavailable !== undefined) {
-      lines.push({ level: "warning", text: `⊘ ${tab.unavailable}` });
-    } else if (tab !== undefined && tab.agent === undefined && this.starting.has(`${tab.hub}/${tab.sessionId}`)) {
-      lines.push({ level: "info", text: "starting…" }); // shown from its file meanwhile
-    } else {
-      // available, its agent up
-    }
-    const waiting = tabs.filter((candidate) => !this.isShown(candidate) && candidate.glyph === "◆").length;
-    if (waiting > 0) {
-      lines.push({ level: "warning", text: `◆ ${waiting} other session${waiting > 1 ? "s" : ""} waiting for you` });
-    } else {
-      // nobody else waits
-    }
-    return [...lines, ...this.updateLines()];
-  }
-
-  /**
-   * What is new for the window's bundle and for each hub's: told over the field as long as it is so
-   * (no dismissing it: a restart or an update ends it). Another bundle installed first: the running
-   * process is the old one until it starts again.
-   */
-  private updateLines(): StatusLine[] {
-    const told = (news: BundleNews | undefined, whose: string, restart: string): StatusLine[] =>
-      news === undefined
-        ? []
-        : news.installed
-          ? [{ level: "warning", text: `${whose} runs an older harness than the one installed: ${restart}` }]
-          : news.commits > 0
-            ? [{ level: "info", text: `${whose}: ${news.commits} new commit${news.commits === 1 ? "" : "s"} of harness — ${this.keymap().hint("panel.toggle")} → update` }]
-            : [];
-    // a hub not online: what it said last is not its news now; an update underway says how it goes instead
-    const hubs = [...this.client.hubs].flatMap(([hub, { state }]): StatusLine[] => {
-      const status = this.client.hubStatus(hub);
-      const underway = status !== undefined ? updateStatusLine(hub, status, this.keymap().hint("panel.toggle")) : undefined;
-      return state !== "online" || status === undefined ? [] : underway !== undefined ? [underway] : told(status.update, `hub ${hub}`, `${this.keymap().hint("panel.toggle")} → restart hub`);
-    });
-    return [...told(this.update?.news?.(), "this window", "start it again"), ...hubs];
-  }
-
   /** The output of the task shown in the main area, refreshed while it is shown. */
   private followTask(target: TaskTarget | undefined): void {
     const shown = target !== undefined ? `${target.key}/${target.agentId}` : undefined;
@@ -1847,52 +1533,22 @@ export class Workbench {
 
   /** The active session's model, as the screen shows it. */
   private shownModel(): AgentModel | undefined {
-    const tab = this.activeTab();
-    return tab?.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : tab !== undefined ? this.client.storedModel(tab.hub, tab.sessionFile) : undefined;
+    return modelOf(this.client, this.activeTab());
   }
 
-  private matchesOf(items: readonly TranscriptItem[], query: string): Matches {
-    const cached = this.searchCache;
-    if (cached !== undefined && cached.items === items && cached.query === query) {
-      return cached.matches;
-    } else {
-      const matches = findMatches(items, matcherOf(query));
-      this.searchCache = { items, query, matches };
-      return matches;
-    }
-  }
-
-  /** The search's dialog and what the transcript marks; undefined when no search is open on this tab. */
-  private searchOf(tab: Tab | undefined, agent: AgentModel | undefined): { zone: SearchZone; view: SearchView } | undefined {
+  /** The search open on the session shown keeps a current match: the first one that appears, another when its own is gone (searchStart). */
+  private startSearch(): void {
     const state = this.searchState;
+    const tab = this.activeTab();
     if (state === undefined || tab === undefined || !sameTab(state.tab, tab)) {
-      return undefined;
+      return; // no search open on what is shown
     } else {
-      const items = agent?.items ?? [];
-      const matches = this.matchesOf(items, state.query);
-      if (state.current !== undefined && !matches.counts.has(state.current)) {
-        // the session changed under the search (another branch): it starts again where the view was
-        state.current = matches.keys[startingMatch(items, matches.keys, anchorKey(state.origin))];
-        state.center += 1;
-      } else if (state.current === undefined && matches.keys.length > 0) {
-        // the first match appeared (more of the session loaded)
-        state.current = matches.keys[startingMatch(items, matches.keys, anchorKey(state.origin))];
-        state.center += 1;
+      const start = searchStart(state, this.shownModel()?.items ?? []);
+      if (start.moved) {
+        this.searchState = { ...state, current: start.to, center: state.center + 1 };
       } else {
-        // the current match stands
+        // it stands where it is
       }
-      const position = state.current !== undefined ? matches.keys.indexOf(state.current) + 1 : 0;
-      return {
-        zone: { query: state.query, position, total: matches.keys.length, read: readOf(agent), wrapped: state.wrapped },
-        view: {
-          matcher: matcherOf(state.query),
-          current: state.current,
-          matching: new Set(matches.keys),
-          counts: matches.counts,
-          opened: new Set(state.current !== undefined ? [state.current] : []),
-          center: state.center,
-        },
-      };
     }
   }
 
@@ -1925,7 +1581,7 @@ export class Workbench {
       return; // no search open
     } else {
       const items = this.shownModel()?.items ?? [];
-      const matches = this.matchesOf(items, query);
+      const matches = matchesOf(items, query);
       const current = matches.keys[startingMatch(items, matches.keys, anchorKey(state.origin))];
       this.searchState = { ...state, query, current, wrapped: false, center: current !== state.current ? state.center + 1 : state.center };
       this.lastQuery = query;
@@ -1939,7 +1595,7 @@ export class Workbench {
     if (state === undefined) {
       return; // no search open
     } else {
-      const keys = this.matchesOf(this.shownModel()?.items ?? [], state.query).keys;
+      const keys = matchesOf(this.shownModel()?.items ?? [], state.query).keys;
       if (keys.length === 0) {
         return; // nothing to step to
       } else {
@@ -2349,11 +2005,15 @@ export class Workbench {
   }
 
   /**
-   * The client's keys: the global actions' own, with the overrides of its settings (`keys.*`); an
-   * override left out is told once in the status line.
+   * The client's keys: the global actions' own, with the overrides of its settings (`keys.*`).
    */
   keymap(): Keymap {
-    const keymap = keymapOf(this.client.ui.values);
+    return keymapOf(this.client.ui.values);
+  }
+
+  /** An override of the settings left out is told once in the status line. */
+  private sayKeyProblems(): void {
+    const keymap = this.keymap();
     if (keymap !== this.told) {
       const before = this.told?.problems ?? [];
       this.told = keymap;
@@ -2364,7 +2024,6 @@ export class Workbench {
     } else {
       // told already
     }
-    return keymap;
   }
 
   /** How the UI acts on an action chosen in the panel (its own act: quitting, sending, the strip, the rest the workbench's). */
@@ -3255,7 +2914,7 @@ export class Workbench {
     const tab = this.activeTab();
     if (tab?.agent !== undefined) {
       // the session's own interaction, or one of its subagents'
-      const owner = [tab.agent, ...this.descendants(tab.hub, tab.agent.id)].find((candidate) =>
+      const owner = [tab.agent, ...descendantsOf(this.client, tab.hub, tab.agent.id)].find((candidate) =>
         this.client.full.get(agentKey(tab.hub, candidate.id))?.interactions.some((request) => request.id === interactionId),
       );
       try {
@@ -3310,42 +2969,14 @@ export class Workbench {
     }
   }
 
-  /**
-   * A tab's title: its agent's title or name; else the session's name as read from its file, or as its
-   * hub's list has it (known right after connecting, before any session is read); else its folder.
-   */
-  private tabTitle(record: TabRecord, agent: AgentInfo | undefined): string {
-    const file = record.sessionFile;
-    const stored = this.client.storedModel(record.hub, file)?.session?.sessionName;
-    const title = agent?.summary.title !== undefined && agent.summary.title !== "" ? agent.summary.title : undefined;
-    return title ?? agent?.name ?? stored ?? this.client.listedName(record.hub, file) ?? record.cwd.split("/").pop() ?? record.sessionId.slice(0, 8);
-  }
-
+  /** The window's tabs: every hub's, then its own sessions. */
   tabs(): Tab[] {
-    const shared = tabRecords(this.client);
-    const drafts = this.drafts.filter((draft) => !shared.some((record) => sameTab(record, draft)));
-    return [...shared, ...drafts].map((record, index) => {
-      const agent = [...this.client.agents.values()].find((candidate) => candidate.hub === record.hub && candidate.sessionId === record.sessionId);
-      const unavailable = this.client.connections.has(record.hub) ? undefined : hubUnavailable(record.hub, this.client.hubs.get(record.hub));
-      // a subagent that waits for the operator makes its session wait too
-      const childWaits = agent !== undefined && unavailable === undefined && this.descendants(record.hub, agent.id).some((child) => child.summary.waiting > 0);
-      return {
-        ...record,
-        agent,
-        glyph: childWaits ? "◆" : glyphOf(agent?.summary, record.seen, unavailable),
-        title: this.tabTitle(record, agent),
-        mode: agent?.summary.mode ?? "plan",
-        unavailable,
-        index,
-        draft: index >= shared.length,
-      };
-    });
+    return tabsOf(this.client, this.drafts);
   }
 
   /** The tab of the session the window shows; undefined while it shows a folder's choice, or nothing yet. */
   activeTab(): Tab | undefined {
-    const shown = this.shown;
-    return shown?.kind === "session" ? this.tabs().find((tab) => sameTab(tab, shown.key)) : undefined;
+    return activeTabOf(this.shown, this.tabs());
   }
 
   /** Whether the window shows this tab's session. */
@@ -3356,27 +2987,7 @@ export class Workbench {
 
   /** The items of a session: itself first, then its tasks of both kinds in one list (stripOrder). */
   items(tab: Tab, state: HarnessState | undefined): Item[] {
-    // the strip's sessions block above names the session: its row is its own agent, `agent`, in its mode's color
-    const session: Item = { kind: "session", id: "session", label: "agent", detail: tab.mode.toUpperCase(), glyph: tab.glyph === "⊘" ? "⊘" : tab.glyph };
-    const seen = this.tasksSeen.get(tab.sessionId);
-    const now = this.clock.now();
-    // live subagents and background processes right under `agent`, then the rest; while one runs,
-    // how long; after, a command's exit code (its glyph says the rest, a subagent's alone)
-    const row = (task: Task, id: string, indent: string): Item => ({
-      kind: task.kind === "command" ? "task" : "subagent",
-      id,
-      label: `${indent}${taskLabel(task)}`,
-      detail: task.endedAt === undefined ? duration(now - task.startedAt) : task.kind === "command" && task.facts.exitCode !== undefined ? String(task.facts.exitCode) : "",
-      glyph: taskGlyph(task, seen),
-      // its text in the color of the mode its end is handled in (no word for it: the row is short)
-      mode: task.resultMode,
-    });
-    // a subagent's own tasks right under it, indented, in the same order (`t7/t1`: its t1)
-    const tasks: Item[] = stripOrder(state?.tasks ?? []).flatMap((task) => [
-      row(task, task.id, ""),
-      ...(task.kind === "subagent" ? stripOrder(task.facts.tasks ?? []).map((own) => row(own, `${task.id}/${own.id}`, "  ")) : []),
-    ]);
-    return [session, ...tasks];
+    return itemsOf(tab, state, this.tasksSeen.get(tab.sessionId), this.clock.now());
   }
 
   selectedItem(tab: Tab): string {
@@ -3470,6 +3081,12 @@ export class Workbench {
       const followed = this.draftsFollowed.get(hub);
       return followed?.workspace !== workspace || followed.over !== this.client.connections.get(hub);
     });
+    const tab = this.activeTab();
+    if (tab !== undefined) {
+      this.draftSync.hold(tab); // its field shows it: held from here on
+    } else {
+      // no session shown
+    }
     if (changed.length > 0) {
       for (const [hub, workspace] of changed) {
         this.draftsFollowed.set(hub, { workspace, over: this.client.connections.get(hub) });

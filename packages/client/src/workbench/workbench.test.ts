@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { AgentSummary } from "#protocol/hub.ts";
 import type { CommandTask, SubagentTask, Task, TaskState } from "#protocol/tasks.ts";
-import { glyphOf, runningLabel, stripOrder, taskGlyph, taskOwner } from "./workbench.ts";
+import { glyphOf, runningLabel, stripOrder, taskGlyph, taskOwner } from "./screen.ts";
 
 describe("the run going on, over the field", () => {
   test("named by the mode it runs in, without a hint", () => {

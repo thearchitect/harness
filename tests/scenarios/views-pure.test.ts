@@ -4,6 +4,8 @@
  * it — and however often they draw afterwards, the hub's workspace is written no more: no write in
  * flight, its revision as it was. The storm of 2026-12-21 (a redraw marking a session seen, each
  * write breaking the others' and their retries redrawing) cannot start again.
+ * Nor does a failure feed itself: an agent that cannot be followed is asked for once on a
+ * connection, whatever its notice redraws.
  *   nix/check.sh tests/scenarios/views-pure.test.ts
  */
 
@@ -31,6 +33,41 @@ async function window(stand: Stand): Promise<{ client: ClientModel; workbench: W
   await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   return { client, workbench: new Workbench(client, { cwd: stand.project, prefetch: false }) };
 }
+
+test("the agent of the session shown that cannot be followed: asked for once, told once; again only on another connection", async () => {
+  const stand = await createStand();
+  stands.push(stand);
+  const first = await window(stand);
+  const tab = await first.workbench.newTab("local", stand.project);
+  const agent = tab?.agent?.id ?? assert.fail("the session's agent");
+  await until(() => first.client.followed("local", agent), "the first window follows it");
+
+  // the same window's agent gone from what it follows, and every following refused from here on
+  let asked = 0;
+  const follow = first.client.follow.bind(first.client);
+  first.client.follow = () => {
+    asked += 1;
+    return Promise.reject(new Error("no snapshot today"));
+  };
+  first.client.full.delete(`local/${agent}`);
+  first.client.changed();
+  await until(() => first.workbench.screen(120, { mode: "plan" }).zones.aboveEditor.status.some((line) => line.text === "no snapshot today"), "its failure is told");
+  for (let frame = 0; frame < 50; frame += 1) {
+    first.workbench.screen(120, { mode: "plan" });
+    first.client.changed();
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.equal(asked, 1, "its notice and the redraws ask for nothing");
+
+  // the hub back over a new connection: asked for again
+  first.client.follow = (hub, id) => {
+    asked += 1;
+    return follow(hub, id);
+  };
+  await first.client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
+  await until(() => first.client.followed("local", agent), "followed on the new connection");
+  assert.equal(asked, 2);
+});
 
 test("a finished session shown in two windows is seen once; their drawing writes nothing", async () => {
   const stand = await createStand();

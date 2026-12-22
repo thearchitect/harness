@@ -75,6 +75,7 @@ test("typed text stays while its write is on its way: the hub's older copy never
 
 test("the hub's text comes into a field with nothing of its own, as a new version; a field with its own text keeps it", async () => {
   const { hub, drafts, writes, release } = stand("begun on the phone");
+  drafts.hold(TAB); // the tab is shown
   assert.deepEqual(drafts.field(TAB), { text: "begun on the phone", version: 0 });
   hub.text = "begun on the phone, and more";
   drafts.hubChanged();
@@ -113,7 +114,7 @@ test("the same text from both: no conflict, nothing told", async () => {
 
 test("a draft in a prompt editor takes no typing (the field shows its text again); a write refused for it gives way; the editor's text comes as the hub's", async () => {
   const { hub, drafts, told, release } = stand("before the editor");
-  drafts.field(TAB);
+  drafts.hold(TAB);
   hub.editing = true;
   assert.equal(drafts.locked(TAB), true);
   drafts.typed(TAB, "typed meanwhile");

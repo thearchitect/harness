@@ -259,11 +259,15 @@ that no copy depends on when an answer is handled:
   the hub is back; a draft's write ends in one of its named outcomes, never in an error. An attempt
   to connect has one end — up, or failed and closed — and each end makes one next attempt. An agent's
   id is one life of it: once it exited, no answer made before brings it back.
-- **A view writes nothing.** What the TUI and the app draw is a projection of the model: drawing
-  never changes the model or writes to a hub. A write comes from the operator's action or from the
-  model's own reaction to its state (a shown session seen, `Workbench.seeShown`), and only through
-  its document's synchronisation; a window draws its model's changes once per turn of its event
-  loop (the app once a frame). So no redraw can feed a write that feeds a redraw.
+- **A view writes nothing.** What the TUI and the app draw is a projection of the model, a pure
+  function of what the window holds (`packages/client/src/workbench/screen.ts`): it is given data to
+  read alone, with no request, notice or change in its types. A write comes from the operator's
+  action or from the model's reaction to its own change (`Workbench.react`, the one place: a shown
+  session seen, an agent followed, a link taken), and only through its document's synchronisation;
+  what may fail is attempted once on one connection (`Pursuit`,
+  `packages/client/src/model/pursuit.ts`), so a failure's notice never brings the next attempt. A
+  window draws its model's changes once per turn of its event loop (the app once a frame). So no
+  redraw can feed a write that feeds a redraw.
 - **An end is a record, told after the last one.** The hub tells an agent's exit after its stream
   ended. A run's outcome is its last answer's `stopReason` and its `harness-finished` entry; a
   run without `harness-finished` after its messages was cut short (its agent died).

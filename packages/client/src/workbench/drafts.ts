@@ -56,10 +56,14 @@ export class Drafts {
     return this.entries.get(keyOf(key))?.local ?? this.deps.hubText(key) ?? "";
   }
 
+  /** The tab is shown: its field's text is held against its hub's from now on. */
+  hold(key: DraftKey): void {
+    this.entry(key);
+  }
+
   /** What the tab's field shows, and the version of it. */
   field(key: DraftKey): DraftField {
-    const entry = this.entry(key);
-    return { text: entry.local, version: entry.version };
+    return { text: this.text(key), version: this.entries.get(keyOf(key))?.version ?? 0 };
   }
 
   /** Whether the tab's draft is open in a prompt editor: its field takes no typing then. */

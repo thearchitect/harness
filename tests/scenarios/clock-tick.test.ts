@@ -22,6 +22,11 @@ after(async () => {
   }
 });
 
+/** Whether a tick is set: it comes within its interval, counted from the change that set it. */
+function ticking(clock: ManualClock): boolean {
+  return Array.from({ length: CLOCK_TICK_MS }, (_, index) => clock.now() + index + 1).some((due) => clock.scheduled(due));
+}
+
 test("a running task's time goes on by the workbench's tick, not by the hub's records", async () => {
   const stand = await createStand();
   stands.push(stand);
@@ -57,7 +62,7 @@ test("a running task's time goes on by the workbench's tick, not by the hub's re
     drawn += 1;
     workbench.screen(120, { mode: "build" });
   });
-  assert.ok(clock.scheduled(clock.now() + CLOCK_TICK_MS), "a tick is set while the task runs");
+  assert.ok(ticking(clock), "a tick is set while the task runs");
   clock.advance(5_000);
   off();
   assert.ok(drawn >= Math.floor(5_000 / CLOCK_TICK_MS) - 1, `drawn again at each tick (${drawn})`);
@@ -76,6 +81,5 @@ test("a running task's time goes on by the workbench's tick, not by the hub's re
     return agent?.running === false && agent.items.some((item) => item.kind === "message" && JSON.stringify(item.message.content).includes("noted the stop"));
   }, "its end handled");
   clock.advance(CLOCK_TICK_MS);
-  workbench.screen(120, { mode: "build" });
-  assert.equal(clock.scheduled(clock.now() + CLOCK_TICK_MS), false, "no tick once nothing goes by time");
+  assert.equal(ticking(clock), false, "no tick once nothing goes by time");
 });

@@ -697,10 +697,16 @@ export class ClientModel {
     }
   }
 
-  /** Stops following an agent in full: it drops to its summary; following it again takes a fresh snapshot. */
+  /** Whether an agent is followed in full, its snapshot here (one asked for is on its way still). */
+  followed(node: string, agentId: string): boolean {
+    const key = agentKey(node, agentId);
+    return this.full.has(key) && !this.loading.has(key);
+  }
+
   /** Follows under way, by agent key. */
   private readonly loading = new Map<string, Promise<AgentModel>>();
 
+  /** Stops following an agent in full: it drops to its summary; following it again takes a fresh snapshot. */
   async unfollow(node: string, agentId: string): Promise<void> {
     const key = agentKey(node, agentId);
     this.full.delete(key);

@@ -4,7 +4,7 @@
 
 import { createContext, useContext } from "react";
 import { Platform } from "react-native";
-import { LEFT_STRIP_MIN } from "#client/workbench/workbench.ts";
+import { LEFT_STRIP_MIN } from "#client/workbench/screen.ts";
 import { FALLBACK_COLORS } from "./fallback.generated.ts";
 
 export type Token = keyof typeof FALLBACK_COLORS;

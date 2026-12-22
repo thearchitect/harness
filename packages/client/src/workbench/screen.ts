@@ -1,0 +1,666 @@
+// The screen as a pure function of what a window holds: every reading of the workbench — its tabs,
+// what is shown, the rows of the strip, the zones — and the whole Screen a UI draws. What it is given
+// (WindowData) is data to read alone: no request, no notice, no way to tell a change, so drawing can
+// write nothing by construction. What the model does because of what it holds — an agent followed, a
+// link taken, a task's output read — is the workbench's reaction to its changes (Workbench.react),
+// which asks here what it is due (wantedAgents, shownTask, goesByTime, searchStart).
+
+import type { AgentInfo, AgentSummary, BundleNews, HubStatus, WorkspaceData } from "#protocol/hub.ts";
+import type { InteractionRequest } from "#protocol/interactions.ts";
+import type { HarnessState, RunMode } from "#protocol/state.ts";
+import { isBackground, taskEnded, taskLabel, type Task } from "#protocol/tasks.ts";
+import type { Keymap } from "../input/policy.ts";
+import type { AgentModel, TranscriptItem } from "../model/agent-model.ts";
+import { agentKey, hubUnavailable, type HubAgent, type HubState } from "../model/client-model.ts";
+import type { TerminalModel } from "../model/terminal-model.ts";
+import type { CallbackRelay } from "./callback-relays.ts";
+import type { HubDialog } from "./hub-dialog.ts";
+import type { KeysDialog } from "./keys-dialog.ts";
+import type { NewSession } from "./new-session.ts";
+import { findMatches, matcherOf, startingMatch, type Matches } from "./search.ts";
+import { taskHeading } from "./task-view.ts";
+import { updateStatusLine } from "./update-section.ts";
+import { DEFAULT_VIEW, type ScrollAnchor, type TabView } from "./view-state.ts";
+import type { EditorZone, Glyph, HubRow, Item, KeyHint, MainZone, OverlayKind, Picker, Screen, SearchRead, SearchView, SearchZone, ShownImage, StatusLine, Tab, TabKey, TabRecord } from "./workbench.ts";
+
+/** Screen widths (columns; the app converts them to `ch`) below which a strip hides behind an overlay. */
+export const LEFT_STRIP_MIN = 72;
+/** How long a notice stays in the status line. */
+export const NOTICE_MS = 15_000;
+
+/** The keys of choosing a new session's folder, in the editor's place. */
+export const NEW_SESSION_HINTS: KeyHint[] = [
+  { key: "↑↓", does: "select" },
+  { key: "→", does: "open" },
+  { key: "←", does: "up" },
+  { key: "type", does: "filter" },
+  { key: "enter", does: "create here" },
+  { key: "esc", does: "cancel" },
+];
+
+/**
+ * What a window shows: a session, or the choice of a new session's folder (with the session it goes
+ * back to). One value: the screen and every action follow the same thing, never a session out of sight.
+ */
+export type Shown = { kind: "session"; key: TabKey } | { kind: "choice"; choice: NewSession; back?: TabKey };
+
+/**
+ * The open search: its tab, query, the block of its current match (undefined: none yet), where the
+ * view was when it opened (Esc returns there), whether the last step went round, and a count of the
+ * current match's changes (the UI centers its line on each).
+ */
+export type SearchState = { readonly tab: TabKey; readonly query: string; readonly current: string | undefined; readonly origin: ScrollAnchor; readonly wrapped: boolean; readonly center: number };
+
+/** The client as the screen reads it: what it holds, without its connections (their names alone). */
+export interface ClientData {
+  readonly home: string | undefined;
+  readonly connections: ReadonlyMap<string, unknown>;
+  readonly hubs: ReadonlyMap<string, HubState>;
+  readonly agents: ReadonlyMap<string, HubAgent>;
+  readonly full: ReadonlyMap<string, AgentModel>;
+  readonly workspaces: ReadonlyMap<string, WorkspaceData>;
+  /** Whether an agent is followed in full, its snapshot here. */
+  followed(hub: string, agentId: string): boolean;
+  hubStatus(hub: string): Readonly<HubStatus> | undefined;
+  storedModel(hub: string, file: string | undefined): AgentModel | undefined;
+  listedName(hub: string, file: string | undefined): string | undefined;
+  account(hub: string): string | undefined;
+}
+
+/** Everything a window holds, at one moment, to be read. */
+export type WindowData = {
+  readonly client: ClientData;
+  readonly now: number;
+  readonly keymap: Keymap;
+  /** Whether the window holds its home hub in its process. */
+  readonly holdsHome: boolean;
+  readonly shown: Shown | undefined;
+  /** The hub the window was left on, until it shows something. */
+  readonly restoredHub: string | undefined;
+  /** The window's own sessions, not among their hubs' tabs yet. */
+  readonly own: readonly TabRecord[];
+  /** What each tab left, by `hub/sessionId`. */
+  readonly views: ReadonlyMap<string, TabView>;
+  /** The tabs whose agent is starting, by `hub/sessionId`. */
+  readonly starting: ReadonlyMap<string, unknown>;
+  /** The last task end the operator has looked at, by session. */
+  readonly tasksSeen: ReadonlyMap<string, number>;
+  /** The output read of the tasks shown, by taskKey. */
+  readonly taskOutputs: ReadonlyMap<string, { readonly shown: string }>;
+  readonly notice: { readonly level: "info" | "warning" | "error"; readonly message: string; readonly at: number } | undefined;
+  /** What is new for the window's own bundle. */
+  readonly news: BundleNews | undefined;
+  readonly picker: Picker | undefined;
+  readonly hubDialog: HubDialog | undefined;
+  readonly keysDialog: KeysDialog | undefined;
+  readonly overlays: readonly OverlayKind[];
+  readonly image: ShownImage | undefined;
+  readonly search: SearchState | undefined;
+  readonly prefill: Screen["prefill"];
+  readonly link: Screen["openUrl"];
+  readonly relays: readonly CallbackRelay[];
+  readonly terminal: TerminalModel | undefined;
+  readonly reveal: Screen["reveal"];
+  readonly restored: number;
+};
+
+/* ----- names ----- */
+
+/** Whether a record is a tab's: the same session on the same hub. */
+export function sameTab(record: TabKey, tab: TabKey): boolean {
+  return record.hub === tab.hub && record.sessionId === tab.sessionId;
+}
+
+/** A task's output is kept by its session and number: tasks of other sessions have the same numbers. */
+export function taskKey(tab: TabKey, taskId: string): string {
+  return `${tab.hub}/${tab.sessionId}/${taskId}`;
+}
+
+/** The item a scroll anchor is at; undefined while it follows the end. */
+export function anchorKey(anchor: ScrollAnchor): string | undefined {
+  return anchor === "follow" ? undefined : anchor.key;
+}
+
+function viewOf(w: WindowData, tab: TabKey): TabView {
+  return w.views.get(`${tab.hub}/${tab.sessionId}`) ?? DEFAULT_VIEW;
+}
+
+/* ----- tabs ----- */
+
+/** The workspace tabs of every hub the client knows, the home hub's first, as records naming their hub. */
+export function tabRecords(client: Pick<ClientData, "workspaces" | "home">): TabRecord[] {
+  const hubs = [...client.workspaces.keys()].sort((a, b) => (a === client.home ? -1 : b === client.home ? 1 : 0));
+  return hubs.flatMap((hub) =>
+    (client.workspaces.get(hub)?.tabs ?? []).map((tab): TabRecord => ({ hub, sessionId: tab.sessionId, sessionFile: tab.sessionFile, cwd: tab.cwd, ...(tab.seen !== undefined ? { seen: tab.seen } : {}) })),
+  );
+}
+
+export function glyphOf(summary: AgentSummary | undefined, seen: number | undefined, unavailable: string | undefined): Glyph {
+  if (unavailable !== undefined) {
+    return "⊘";
+  } else if (summary === undefined) {
+    return " ";
+  } else if (summary.waiting > 0) {
+    return "◆";
+  } else if (summary.lastOutcome === "error" && (seen ?? 0) < summary.lastActivity) {
+    return "✗";
+  } else if (summary.status === "running") {
+    return "●";
+  } else if (summary.lastOutcome === "ok" && (seen ?? 0) < summary.lastActivity) {
+    return "✓";
+  } else {
+    return " ";
+  }
+}
+
+/** The agents of a session's subagents on its hub. */
+export function descendantsOf(client: Pick<ClientData, "agents">, hub: string, agentId: string): HubAgent[] {
+  return [...client.agents.values()].filter((candidate) => candidate.hub === hub && candidate.parent === agentId);
+}
+
+/**
+ * A tab's title: its agent's title or name; else the session's name as read from its file, or as its
+ * hub's list has it (known right after connecting, before any session is read); else its folder.
+ */
+function tabTitle(client: ClientData, record: TabRecord, agent: AgentInfo | undefined): string {
+  const file = record.sessionFile;
+  const stored = client.storedModel(record.hub, file)?.session?.sessionName;
+  const title = agent?.summary.title !== undefined && agent.summary.title !== "" ? agent.summary.title : undefined;
+  return title ?? agent?.name ?? stored ?? client.listedName(record.hub, file) ?? record.cwd.split("/").pop() ?? record.sessionId.slice(0, 8);
+}
+
+/** The window's tabs: every hub's, then its own sessions. */
+export function tabsOf(client: ClientData, own: readonly TabRecord[]): Tab[] {
+  const shared = tabRecords(client);
+  const drafts = own.filter((draft) => !shared.some((record) => sameTab(record, draft)));
+  return [...shared, ...drafts].map((record, index) => {
+    const agent = [...client.agents.values()].find((candidate) => candidate.hub === record.hub && candidate.sessionId === record.sessionId);
+    const unavailable = client.connections.has(record.hub) ? undefined : hubUnavailable(record.hub, client.hubs.get(record.hub));
+    // a subagent that waits for the operator makes its session wait too
+    const childWaits = agent !== undefined && unavailable === undefined && descendantsOf(client, record.hub, agent.id).some((child) => child.summary.waiting > 0);
+    return {
+      ...record,
+      agent,
+      glyph: childWaits ? "◆" : glyphOf(agent?.summary, record.seen, unavailable),
+      title: tabTitle(client, record, agent),
+      mode: agent?.summary.mode ?? "plan",
+      unavailable,
+      index,
+      draft: index >= shared.length,
+    };
+  });
+}
+
+/** The tab of the session shown; undefined while a folder's choice is, or nothing yet. */
+export function activeTabOf(shown: Shown | undefined, tabs: readonly Tab[]): Tab | undefined {
+  return shown?.kind === "session" ? tabs.find((tab) => sameTab(tab, shown.key)) : undefined;
+}
+
+/** The hub of what the window shows: the session's, or the choice's. */
+export function shownHubOf(shown: Shown | undefined): string | undefined {
+  if (shown === undefined) {
+    return undefined;
+  } else if (shown.kind === "session") {
+    return shown.key.hub;
+  } else {
+    return shown.choice.hub;
+  }
+}
+
+/**
+ * The hub the strip shows: that of what the window shows; before it shows anything, the hub it was
+ * left on, else the home hub when it is connected, else the first hub reached.
+ */
+export function hubOf(client: ClientData, shown: Shown | undefined, restoredHub: string | undefined): string | undefined {
+  const home = client.home;
+  return shownHubOf(shown) ?? restoredHub ?? (home !== undefined && client.connections.has(home) ? home : [...client.connections.keys()][0]);
+}
+
+/** The hubs block: this client's own hub first, then the others it reaches; one glyph each. */
+export function hubRowsOf(client: ClientData, holdsHome: boolean): HubRow[] {
+  const home = client.home;
+  const names = [...new Set([...(home !== undefined ? [home] : []), ...client.connections.keys(), ...client.hubs.keys()])];
+  return names.map((name) => {
+    const agents = [...client.agents.values()].filter((agent) => agent.hub === name);
+    const state = client.hubs.get(name)?.state;
+    const glyph =
+      state === "connecting"
+        ? "◌"
+        : state === "offline" || !client.connections.has(name)
+          ? "⊘"
+          : agents.some((agent) => agent.summary.waiting > 0 || agent.summary.status === "waiting")
+            ? "◆"
+            : agents.some((agent) => agent.summary.status === "running")
+              ? "●"
+              : "";
+    return { name, label: name === home && holdsHome ? "inprocess" : name, glyph };
+  });
+}
+
+/** A tab's session as the window has it: its agent's, or (its agent not up yet) as read from its file. */
+export function modelOf(client: ClientData, tab: Tab | undefined): AgentModel | undefined {
+  if (tab === undefined) {
+    return undefined;
+  } else if (tab.agent !== undefined) {
+    return client.full.get(agentKey(tab.hub, tab.agent.id));
+  } else {
+    return client.storedModel(tab.hub, tab.sessionFile);
+  }
+}
+
+/* ----- the session's items ----- */
+
+/**
+ * A task's glyph, of either kind: running (a background process: living), waiting for the operator,
+ * and an end not seen yet (a stop on purpose has none).
+ */
+export function taskGlyph(task: Task, seen: number | undefined): Glyph {
+  switch (task.state) {
+    case "running":
+      return isBackground(task) ? "≈" : "●";
+    case "waiting":
+      return "◆";
+    case "done":
+      return (seen ?? 0) >= (task.endedAt ?? 0) ? " " : "✓";
+    case "failed":
+      return (seen ?? 0) >= (task.endedAt ?? 0) ? " " : "✗";
+    case "stopped":
+      return " ";
+    default:
+      throw new Error(`unknown task state: ${String(task.state satisfies never)}`);
+  }
+}
+
+/**
+ * Tasks as the strip lists them: what lives long first — live subagents, then live background
+ * processes — then the rest; the newest first within each.
+ */
+export function stripOrder(tasks: readonly Task[]): Task[] {
+  const subagents = tasks.filter((task) => task.kind === "subagent" && !taskEnded(task));
+  const background = tasks.filter((task) => isBackground(task) && !taskEnded(task));
+  const rest = tasks.filter((task) => !subagents.includes(task) && !background.includes(task));
+  return [...newestFirst(subagents), ...newestFirst(background), ...newestFirst(rest)];
+}
+
+/** Tasks or subagents, the newest first (of two started in the same millisecond, the one listed later). */
+function newestFirst<T extends { startedAt: number }>(rows: readonly T[]): T[] {
+  return [...rows].reverse().sort((a, b) => b.startedAt - a.startedAt);
+}
+
+function duration(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  return seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${Math.floor(seconds / 60)}m` : `${Math.floor(seconds / 3600)}h`;
+}
+
+/** The items of a session: itself first, then its tasks of both kinds in one list (stripOrder). */
+export function itemsOf(tab: Tab, state: HarnessState | undefined, seen: number | undefined, now: number): Item[] {
+  // the strip's sessions block above names the session: its row is its own agent, `agent`, in its mode's color
+  const session: Item = { kind: "session", id: "session", label: "agent", detail: tab.mode.toUpperCase(), glyph: tab.glyph };
+  // live subagents and background processes right under `agent`, then the rest; while one runs,
+  // how long; after, a command's exit code (its glyph says the rest, a subagent's alone)
+  const row = (task: Task, id: string, indent: string): Item => ({
+    kind: task.kind === "command" ? "task" : "subagent",
+    id,
+    label: `${indent}${taskLabel(task)}`,
+    detail: task.endedAt === undefined ? duration(now - task.startedAt) : task.kind === "command" && task.facts.exitCode !== undefined ? String(task.facts.exitCode) : "",
+    glyph: taskGlyph(task, seen),
+    // its text in the color of the mode its end is handled in (no word for it: the row is short)
+    mode: task.resultMode,
+  });
+  // a subagent's own tasks right under it, indented, in the same order (`t7/t1`: its t1)
+  const tasks: Item[] = stripOrder(state?.tasks ?? []).flatMap((task) => [
+    row(task, task.id, ""),
+    ...(task.kind === "subagent" ? stripOrder(task.facts.tasks ?? []).map((own) => row(own, `${task.id}/${own.id}`, "  ")) : []),
+  ]);
+  return [session, ...tasks];
+}
+
+/**
+ * The agent a task of the session's strip is its own task of, and its id there: the session's
+ * (`t3`), or its subagent's (`t7/t1`: the subagent's t1, through its agent); undefined when gone.
+ */
+export function taskOwner(id: string, agentId: string, tasks: readonly Task[]): { agentId: string; taskId: string } | undefined {
+  const [own, of] = id.split("/");
+  if (of === undefined) {
+    return { agentId, taskId: id };
+  } else {
+    const parent = tasks.find((task) => task.id === own);
+    const child = parent?.kind === "subagent" ? parent.facts.agentId : undefined;
+    return child !== undefined ? { agentId: child, taskId: of } : undefined;
+  }
+}
+
+/** The task an item of the strip names: the session's (`t3`), or a subagent's own (`t7/t1`). */
+function taskOf(selected: string, tasks: readonly Task[]): Task | undefined {
+  const [own, of] = selected.split("/");
+  const task = tasks.find((candidate) => candidate.id === own);
+  if (of === undefined) {
+    return task;
+  } else {
+    return task?.kind === "subagent" ? task.facts.tasks?.find((candidate) => candidate.id === of) : undefined;
+  }
+}
+
+/* ----- the main area ----- */
+
+function mainZoneOf(w: WindowData, tab: Tab | undefined, agent: AgentModel | undefined): MainZone {
+  const selected = tab !== undefined ? viewOf(w, tab).selected : "session";
+  if (w.shown?.kind === "choice") {
+    return { kind: "newSession", choice: w.shown.choice };
+  } else if (selected === "session" || agent === undefined || tab === undefined) {
+    return { kind: "transcript" };
+  } else {
+    const task = taskOf(selected, agent.state.tasks);
+    if (task?.kind === "subagent") {
+      const child = task.facts.agentId;
+      return { kind: "subagent", id: selected, subagent: task, agent: child !== undefined ? w.client.full.get(agentKey(tab.hub, child)) : undefined };
+    } else {
+      return { kind: "task", taskId: selected, task, heading: task !== undefined ? taskHeading(task, w.now) : undefined, output: w.taskOutputs.get(taskKey(tab, selected))?.shown ?? "" };
+    }
+  }
+}
+
+/** The interaction the session waits on: its own first, then its subagents'. */
+function askingOf(w: WindowData, tab: Tab | undefined, agent: AgentModel | undefined): { request: InteractionRequest; from?: string } | undefined {
+  const own = agent?.interactions[0];
+  if (tab?.agent === undefined) {
+    return undefined;
+  } else if (own !== undefined) {
+    return { request: own };
+  } else {
+    for (const child of descendantsOf(w.client, tab.hub, tab.agent.id)) {
+      const request = w.client.full.get(agentKey(tab.hub, child.id))?.interactions[0];
+      if (request !== undefined) {
+        return { request, from: child.subagent !== undefined ? `@${child.subagent.name}` : "subagent" };
+      } else {
+        // this one does not ask
+      }
+    }
+    return undefined;
+  }
+}
+
+/* ----- the lines over the field ----- */
+
+function statusLinesOf(w: WindowData, tabs: readonly Tab[], tab: Tab | undefined, agent: AgentModel | undefined): StatusLine[] {
+  const lines: StatusLine[] = [];
+  const notice = [w.notice, ...(agent?.notices.slice(-1) ?? [])].filter((candidate) => candidate !== undefined && w.now - candidate.at < NOTICE_MS).sort((a, b) => (b?.at ?? 0) - (a?.at ?? 0))[0];
+  if (notice !== undefined) {
+    // whole: a notice of several lines (an extension's list of servers) is each of its lines, in order
+    for (const text of notice.message.split("\n").filter((line) => line.trim() !== "")) {
+      lines.push({ level: notice.level, text });
+    }
+  } else {
+    // no recent notice
+  }
+  if (tab?.unavailable !== undefined) {
+    lines.push({ level: "warning", text: `⊘ ${tab.unavailable}` });
+  } else if (tab !== undefined && tab.agent === undefined && w.starting.has(`${tab.hub}/${tab.sessionId}`)) {
+    lines.push({ level: "info", text: "starting…" }); // shown from its file meanwhile
+  } else {
+    // available, its agent up
+  }
+  const waiting = tabs.filter((candidate) => candidate !== tab && candidate.glyph === "◆").length;
+  if (waiting > 0) {
+    lines.push({ level: "warning", text: `◆ ${waiting} other session${waiting > 1 ? "s" : ""} waiting for you` });
+  } else {
+    // nobody else waits
+  }
+  return [...lines, ...updateLinesOf(w)];
+}
+
+/**
+ * What is new for the window's bundle and for each hub's: told over the field as long as it is so
+ * (no dismissing it: a restart or an update ends it). Another bundle installed first: the running
+ * process is the old one until it starts again.
+ */
+function updateLinesOf(w: WindowData): StatusLine[] {
+  const panel = w.keymap.hint("panel.toggle");
+  const told = (news: BundleNews | undefined, whose: string, restart: string): StatusLine[] =>
+    news === undefined
+      ? []
+      : news.installed
+        ? [{ level: "warning", text: `${whose} runs an older harness than the one installed: ${restart}` }]
+        : news.commits > 0
+          ? [{ level: "info", text: `${whose}: ${news.commits} new commit${news.commits === 1 ? "" : "s"} of harness — ${panel} → update` }]
+          : [];
+  // a hub not online: what it said last is not its news now; an update underway says how it goes instead
+  const hubs = [...w.client.hubs].flatMap(([hub, { state }]): StatusLine[] => {
+    const status = w.client.hubStatus(hub);
+    const underway = status !== undefined ? updateStatusLine(hub, status, panel) : undefined;
+    return state !== "online" || status === undefined ? [] : underway !== undefined ? [underway] : told(status.update, `hub ${hub}`, `${panel} → restart hub`);
+  });
+  return [...told(w.news, "this window", "start it again"), ...hubs];
+}
+
+/** The run going on, by the mode it runs in. */
+export function runningLabel(mode: RunMode): string {
+  switch (mode) {
+    case "plan":
+      return "PLANNING";
+    case "build":
+      return "BUILDING";
+    default:
+      throw new Error(`unknown mode: ${String(mode satisfies never)}`);
+  }
+}
+
+/** What changed of what the session loaded, in one line: while it reloads by itself, or waits for the run's end to. */
+export function changedLine(state: HarnessState): string | undefined {
+  const names = state.changed.map((resource) => resource.path).join(", ");
+  if (state.changed.length === 0) {
+    return undefined;
+  } else if (state.reloadPending) {
+    return `⚠ changed: ${names} · the instructions went to the model, the rest reloads when the run ends`;
+  } else {
+    return `⚠ changed: ${names} · reloading`;
+  }
+}
+
+/* ----- the session's search (search.ts) ----- */
+
+/** The last query's matches of a session's items: the same as long as the two are. */
+const matchesKept = new WeakMap<readonly TranscriptItem[], { query: string; matches: Matches }>();
+
+export function matchesOf(items: readonly TranscriptItem[], query: string): Matches {
+  const kept = matchesKept.get(items);
+  if (kept?.query === query) {
+    return kept.matches;
+  } else {
+    const matches = findMatches(items, matcherOf(query));
+    matchesKept.set(items, { query, matches });
+    return matches;
+  }
+}
+
+/** What of a session is read, while some of it is not (undefined: all of it). */
+function readOf(agent: AgentModel | undefined): SearchRead | undefined {
+  if (agent === undefined || agent.complete) {
+    return undefined;
+  } else {
+    const missing = agent.gaps.reduce((sum, gap) => sum + gap.to - gap.from, 0);
+    return { entries: agent.count - missing, of: agent.count };
+  }
+}
+
+/**
+ * Whether a search moves by itself, and where to: its first match appeared (more of the session
+ * loaded), or the current one is gone (another branch; `to` undefined: no match is left) — it starts
+ * from where the view was.
+ */
+export function searchStart(state: SearchState, items: readonly TranscriptItem[]): { moved: false } | { moved: true; to: string | undefined } {
+  const matches = matchesOf(items, state.query);
+  const stands = state.current !== undefined ? matches.counts.has(state.current) : matches.keys.length === 0;
+  return stands ? { moved: false } : { moved: true, to: matches.keys[startingMatch(items, matches.keys, anchorKey(state.origin))] };
+}
+
+/** The search's dialog and what the transcript marks; undefined when no search is open on this tab. */
+function searchOf(state: SearchState | undefined, tab: Tab | undefined, agent: AgentModel | undefined): { zone: SearchZone; view: SearchView } | undefined {
+  if (state === undefined || tab === undefined || !sameTab(state.tab, tab)) {
+    return undefined;
+  } else {
+    const matches = matchesOf(agent?.items ?? [], state.query);
+    const position = state.current !== undefined ? matches.keys.indexOf(state.current) + 1 : 0;
+    return {
+      zone: { query: state.query, position, total: matches.keys.length, read: readOf(agent), wrapped: state.wrapped },
+      view: {
+        matcher: matcherOf(state.query),
+        current: state.current,
+        matching: new Set(matches.keys),
+        counts: matches.counts,
+        opened: new Set(state.current !== undefined ? [state.current] : []),
+        center: state.center,
+      },
+    };
+  }
+}
+
+/* ----- what the window's reactions are due ----- */
+
+/** An agent the window needs in full; `told`: its failure is the session shown's, said to the operator. */
+export type WantedAgent = { hub: string; agentId: string; told: boolean };
+
+/**
+ * The agents what is shown needs followed in full and that are not: the session's shown (another
+ * client opened it, its hub reported it), its subagent's whose view is open, its subagents' that ask.
+ */
+export function wantedAgents(w: WindowData): WantedAgent[] {
+  const tab = activeTabOf(w.shown, tabsOf(w.client, w.own));
+  if (tab?.agent === undefined || tab.unavailable !== undefined) {
+    return []; // no session shown, or no agent of it here
+  } else {
+    const task = taskOf(viewOf(w, tab).selected, modelOf(w.client, tab)?.state.tasks ?? []);
+    const opened = task?.kind === "subagent" ? task.facts.agentId : undefined;
+    const children = descendantsOf(w.client, tab.hub, tab.agent.id).filter((child) => child.summary.waiting > 0);
+    const wanted = new Set([...(opened !== undefined && w.client.agents.has(agentKey(tab.hub, opened)) ? [opened] : []), ...children.map((child) => child.id)]);
+    return [{ hub: tab.hub, agentId: tab.agent.id, told: true }, ...[...wanted].map((agentId) => ({ hub: tab.hub, agentId, told: false }))].filter((agent) => !w.client.followed(agent.hub, agent.agentId));
+  }
+}
+
+/** The task whose output the main area shows: where it is kept and the agent it is read from. */
+export type TaskTarget = { key: string; hub: string; agentId: string; taskId: string };
+
+export function shownTask(w: WindowData): TaskTarget | undefined {
+  const tab = activeTabOf(w.shown, tabsOf(w.client, w.own));
+  const agent = modelOf(w.client, tab);
+  const main = mainZoneOf(w, tab, agent);
+  const owner = main.kind === "task" && tab?.agent !== undefined ? taskOwner(main.taskId, tab.agent.id, agent?.state.tasks ?? []) : undefined;
+  return main.kind === "task" && tab !== undefined && owner !== undefined ? { key: taskKey(tab, main.taskId), hub: tab.hub, agentId: owner.agentId, taskId: owner.taskId } : undefined;
+}
+
+/** Whether something of the session shown goes by time (a run, a tool, a task): its screen moves on by itself. */
+export function goesByTime(w: WindowData): boolean {
+  const agent = modelOf(w.client, activeTabOf(w.shown, tabsOf(w.client, w.own)));
+  return agent !== undefined && (agent.running || agent.state.tasks.some((task) => task.endedAt === undefined));
+}
+
+/* ----- the screen ----- */
+
+function editorZoneOf(w: WindowData, main: MainZone, agent: AgentModel | undefined, asking: ReturnType<typeof askingOf>, search: SearchZone | undefined, mode: RunMode): EditorZone {
+  const inline = agent?.components.filter((component) => !component.overlay).at(-1);
+  if (w.keysDialog !== undefined) {
+    return { kind: "keys", dialog: w.keysDialog };
+  } else if (w.hubDialog !== undefined) {
+    return { kind: "hub", dialog: w.hubDialog };
+  } else if (search !== undefined) {
+    return { kind: "search", search };
+  } else if (w.picker !== undefined) {
+    return { kind: "picker", picker: w.picker };
+  } else if (main.kind === "newSession") {
+    return { kind: "hint", hints: NEW_SESSION_HINTS };
+  } else if (asking !== undefined) {
+    return { kind: "interaction", ...asking };
+  } else if (inline !== undefined) {
+    return { kind: "component", component: inline };
+  } else if (main.kind === "task") {
+    return { kind: "none" };
+  } else {
+    return { kind: "editor", mode: agent?.running === true ? agent.state.mode : mode };
+  }
+}
+
+/** Where typed text goes: the topmost of what is shown takes it. */
+function inputOf(w: WindowData, main: MainZone, editor: EditorZone, componentOverlay: boolean): Screen["input"] {
+  if (w.image !== undefined) {
+    return "image";
+  } else if (editor.kind === "picker") {
+    return "picker";
+  } else if (editor.kind === "hint") {
+    return "newSession";
+  } else if (editor.kind === "keys") {
+    return "keys";
+  } else if (componentOverlay || editor.kind === "component") {
+    return "component";
+  } else if (editor.kind === "interaction" || editor.kind === "hub") {
+    return "dialog";
+  } else if (w.search !== undefined) {
+    return "search";
+  } else if (main.kind === "task" || main.kind === "subagent") {
+    return main.kind;
+  } else {
+    return "editor";
+  }
+}
+
+/** Everything a UI draws, for a screen `width` columns wide and the mode the field's text asks for. */
+export function screenOf(w: WindowData, width: number, editor: { mode: RunMode }): Screen {
+  const { client, shown } = w;
+  const tabs = tabsOf(client, w.own);
+  const tab = activeTabOf(shown, tabs);
+  const agent = modelOf(client, tab);
+  const view = tab !== undefined ? viewOf(w, tab) : undefined;
+  const hub = hubOf(client, shown, w.restoredHub);
+  const hubTabs = tabs.filter((candidate) => candidate.hub === hub);
+
+  // a folder's choice shown: no session is (tab is undefined), nothing of one is drawn
+  const main = mainZoneOf(w, tab, agent);
+  const choice = main.kind === "newSession" ? main.choice : undefined;
+  const searching = searchOf(w.search, tab, agent);
+  const editorZone = editorZoneOf(w, main, agent, askingOf(w, tab, agent), searching?.zone, editor.mode);
+  const componentOverlay = agent?.components.filter((component) => component.overlay).at(-1);
+
+  // a command's view is its output alone: nothing of the chat under it
+  const bare = editorZone.kind === "none";
+  const queue = bare ? undefined : agent?.session?.queue;
+  const statuses = Object.values(agent?.status ?? {});
+  const footerHub = tab?.hub ?? choice?.hub ?? "";
+  return {
+    strips: { left: width >= LEFT_STRIP_MIN },
+    hubs: hubRowsOf(client, w.holdsHome),
+    hub,
+    tabs: hubTabs,
+    active: tab !== undefined ? hubTabs.indexOf(tab) : -1,
+    newSession: choice?.hub,
+    tab,
+    agent,
+    items: tab !== undefined ? itemsOf(tab, agent?.state, w.tasksSeen.get(tab.sessionId), w.now) : [],
+    selected: view?.selected ?? "session",
+    zones: {
+      main,
+      aboveEditor: {
+        queue: [...(queue?.steering ?? []).map((text) => ({ kind: "steer" as const, text })), ...(queue?.followUp ?? []).map((text) => ({ kind: "next" as const, text }))],
+        queueHint: `${w.keymap.hint("queue.edit")} edit`,
+        running: !bare && agent?.running === true ? runningLabel(agent.state.mode) : undefined,
+        changed: !bare && agent !== undefined ? changedLine(agent.state) : undefined,
+        status: bare ? [] : statusLinesOf(w, tabs, tab, agent),
+        widgets: bare ? [] : Object.values(agent?.widgets ?? {}).flat(),
+      },
+      editor: editorZone,
+      footer: bare ? undefined : { hub: footerHub, account: footerHub !== "" ? client.account(footerHub) : undefined, agent, menuKey: w.keymap.hint("panel.toggle") },
+      extensionStatus: !bare && statuses.length > 0 ? statuses.join(" · ") : undefined,
+      overlays: w.overlays.filter((overlay) => (overlay === "tabs" ? width < LEFT_STRIP_MIN : true)),
+      componentOverlay,
+    },
+    image: w.image,
+    input: inputOf(w, main, editorZone, componentOverlay !== undefined),
+    toolsExpanded: view?.expanded ?? false,
+    view,
+    prefill: w.prefill,
+    openUrl: w.link,
+    relays: [...w.relays],
+    terminal: w.terminal,
+    search: searching?.view,
+    reveal: w.reveal,
+    restore: w.restored,
+  };
+}
