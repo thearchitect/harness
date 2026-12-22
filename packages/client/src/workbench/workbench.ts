@@ -25,7 +25,7 @@ import { agentKey, hubUnavailable, type ClientModel, type HubAgent, type HubApi 
 import { HubDialog, type HubDialogScreen } from "./hub-dialog.ts";
 import { deviceRows, networkRows, PROXY_WITH_CREDENTIALS, proxyRows } from "./hub-section.ts";
 import { hasCredentials } from "#protocol/provider-gate.ts";
-import { PANEL_ROWS, PANEL_TABS, panelRowNamed, PanelState, sectionOf, type PanelCursor, type PanelId, type PanelItem, type PanelSection, type PanelTab, type PanelView } from "./panel.ts";
+import { PANEL_ROWS, PANEL_TABS, panelRowNamed, PanelState, sectionOf, type PanelCursor, type PanelId, type PanelItem, type PanelNote, type PanelSection, type PanelTab, type PanelView } from "./panel.ts";
 import { KeysDialog } from "./keys-dialog.ts";
 import { thinkingTitlesOn } from "#protocol/hub.ts";
 import { lentTo, OFFER_SETTING, offerSetting } from "../model/mcp-lending.ts";
@@ -367,14 +367,19 @@ function logLine(line: string): string {
   }
 }
 
-/** A model of magic-context's as the panel shows it: the reference it follows with what it names now, or the model. */
-function modelValue(model: MagicContextModel | undefined): string {
-  if (model?.model === undefined) {
-    return "";
+/**
+ * A model of magic-context's as the panel shows it, under its row (it is wider than one): the
+ * reference it follows and what it names now, or the model.
+ */
+function modelValue(model: MagicContextModel | undefined): { value: string; under?: PanelNote[] } {
+  if (model === undefined) {
+    return { value: "" };
+  } else if (model.model === undefined) {
+    return { value: "none" };
   } else if (model.ref !== undefined) {
-    return `${joinThinking(model.ref, model.thinking)} → ${model.model.slice(model.model.indexOf("/") + 1)}`;
+    return { value: "", under: [{ text: joinThinking(model.ref, model.thinking) }, { text: `→ ${model.model.slice(model.model.indexOf("/") + 1)}` }] };
   } else {
-    return joinThinking(model.model, model.thinking);
+    return { value: "", under: [{ text: joinThinking(model.model, model.thinking) }] };
   }
 }
 
@@ -2056,9 +2061,9 @@ export class Workbench {
       tab: "hub",
       title: "magic context",
       items: [
-        { kind: "value", id: "mc.historian", label: "historian", value: modelValue(known?.historian), disabled: known === undefined || known.historian.source === "project", ...project(known?.historian.source) },
+        { kind: "value", id: "mc.historian", label: "historian", ...modelValue(known?.historian), disabled: known === undefined || known.historian.source === "project", ...project(known?.historian.source) },
         { kind: "toggle", id: "mc.memory", label: "memory", tone: "success", on: known?.memory.on ?? false, disabled: known === undefined || known.memory.source === "project", ...project(known?.memory.source) },
-        { kind: "value", id: "mc.dreamer", label: "dreamer", value: modelValue(known?.dreamer), disabled: known === undefined || !known.memory.on || known.dreamer.source === "project", ...project(known?.dreamer.source) },
+        { kind: "value", id: "mc.dreamer", label: "dreamer", ...modelValue(known?.dreamer), disabled: known === undefined || !known.memory.on || known.dreamer.source === "project", ...project(known?.dreamer.source) },
       ],
     };
   }

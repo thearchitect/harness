@@ -123,10 +123,9 @@ export function lspToolchain(manifest: Manifest): { toolchain: Toolchain } | { p
 
 /**
  * Exposure policy. A declared tool costs every request, and a change to the declared set
- * mid-session misses the prompt cache. So: direct only for the frequent tools of the main flow,
- * on a local server that is always enabled and connects at once (lightpanda `search`,
- * `markdown`); everything else codemode. Tools we cannot use are hidden, so scripts never find
- * them. The servers that attach to the user's own browser are registered disabled by the
+ * mid-session misses the prompt cache; and a script reads several pages at once and gives the
+ * model what it needs of them. So no tool of the bundle's servers is declared: codemode. Tools we
+ * cannot use are hidden, so scripts never find them. The servers that attach to the user's own browser are registered disabled by the
  * extension (enabled in /mcp where the agent runs on the user's machine).
  */
 export function bundledMcpServers(bin: Manifest["bin"]): Record<string, McpServerConfig> {
@@ -141,9 +140,8 @@ function lightpandaServer(bin: Manifest["bin"]): McpServerConfig {
     // its pages go the agents' way (core/provider-gate.ts, mcp-launch.ts)
     env: { LIGHTPANDA_DISABLE_TELEMETRY: "true", [THROUGH_GATE_ENV]: "1" },
     timeout: 60,
+    exposure: "codemode",
     toolExposure: {
-      search: "direct",
-      markdown: "direct",
       // record-and-replay scripts: not part of our workflow
       save: "hidden",
       run: "hidden",

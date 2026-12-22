@@ -218,6 +218,33 @@ export function mcRefresh(paths: McPaths, resolve: ResolveRef): string[] {
   return notices;
 }
 
+/** Nobody chose the historian's model, the user's file or the project's, nor turned the historian off. */
+export function mcHistorianMissing(paths: McPaths): boolean {
+  const off = [paths.user, paths.project].some((path) => at(read(path), ["historian", "disable"]) === true);
+  return !off && mcView(paths).historian.model === undefined;
+}
+
+/**
+ * The model harness chose for a historian without one (historian-choice.ts), kept as a choice made
+ * in the panel is. One step under the references' lock: of agents starting together one writes it,
+ * and a choice made meanwhile stands. Returns the model written; undefined: it was there.
+ */
+export function mcGiveHistorian(paths: McPaths, choice: ModelChoice, resolve: ResolveRef): string | undefined {
+  let given: string | undefined;
+  updateRefs(paths.refs, (records) => {
+    if (mcHistorianMissing(paths)) {
+      const user = read(paths.user);
+      const record = chooseModel(user, "historian", choice, resolve);
+      write(paths.user, user);
+      record(records);
+      given = mcView(paths).historian.model;
+    } else {
+      // chosen meanwhile
+    }
+  });
+  return given;
+}
+
 /**
  * Before magic-context reads its configuration (an agent's start): memory off in the user's file
  * where nothing says otherwise; a project's file with memory on and its dreamer off gets its

@@ -29,7 +29,9 @@ import { claudeCommand, preflight } from "./claude/launch.ts";
 import { registerClaudeCode } from "./providers/claude-code/provider.ts";
 import { joinThinking, resolveModelRef, splitThinking, type ThinkingSuffix } from "#protocol/model-ref.ts";
 import type { MagicContextSetting, MagicContextView, ModelChoice } from "#protocol/hap.ts";
-import { mcCompactionOff, mcPaths, mcRefresh, mcSet, mcView, type McPaths, type ResolveRef } from "./magic-context/config.ts";
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
+import { historianChoice } from "./magic-context/historian-choice.ts";
+import { mcCompactionOff, mcGiveHistorian, mcHistorianMissing, mcPaths, mcRefresh, mcSet, mcView, type McPaths, type ResolveRef } from "./magic-context/config.ts";
 import { entryRenderers, type FinishedEntryData, type ModeEntryData, type SystemPromptEntryData } from "./presentation/modes.ts";
 import { lastModelRef, ModelRefs } from "./models/refs.ts";
 import { StateStore } from "./state/store.ts";
@@ -43,6 +45,7 @@ import { codexEventLimits, responseLimits, SubscriptionLimits } from "./core/sub
 /** The status line of the subscription's limits, and how often its countdown is drawn again. */
 const LIMITS_STATUS = "limits";
 const LIMITS_TICK_MS = 60_000;
+import { thinkingTitlesOn } from "#protocol/hub.ts";
 import { sessionCost, storedState } from "#protocol/stored-view.ts";
 import { Commands } from "./tasks/command.ts";
 import { receiveExtensionEvents } from "./tasks/extensions.ts";
@@ -90,6 +93,8 @@ export type HarnessController = {
   /** magic-context's settings of the panel (its models with the references behind them). */
   mcGet(): MagicContextView;
   mcSet(setting: MagicContextSetting): MagicContextView;
+  /** A historian without a model gets one of the providers connected now, in the order of their logins, and the operator is told (not a subagent's). */
+  giveHistorian(connected: readonly string[]): void;
   /** "/-": steers the reason, then stops the long calls in flight; resolves to how many calls stopped. */
   interrupt(reason: string): Promise<number>;
   /** The MCP servers other machines lend now (the hub's harness_offers): registered as `<server>@<machine>`. */
@@ -314,6 +319,42 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     mcSet(setting) {
       const { paths, resolve } = mc();
       return mcSet(paths, setting, resolve);
+    },
+
+    giveHistorian(connected) {
+      const ctx = live?.ctx;
+      if (ctx === undefined || launch !== undefined || connected.length === 0) {
+        return; // no session, a subagent, or no provider to choose of: a login comes first
+      } else {
+        try {
+          const { paths, resolve } = mc();
+          if (mcHistorianMissing(paths)) {
+            const models = ctx.modelRegistry.getAll();
+            const choice = historianChoice(connected, {
+              resolve: (ref) => {
+                const resolved = resolve(ref);
+                return resolved.ok ? resolved.model : undefined;
+              },
+              levels: (name) => {
+                const model = models.find((candidate) => `${candidate.provider}/${candidate.id}` === name);
+                return model !== undefined ? getSupportedThinkingLevels(model) : undefined;
+              },
+            });
+            const given = choice !== undefined ? mcGiveHistorian(paths, choice, resolve) : undefined;
+            if (given !== undefined) {
+              ctx.ui.notify(`magic-context: ${given} compresses old history (its historian); another model: /panel mc.historian`, "info");
+            } else if (choice === undefined) {
+              ctx.ui.notify("magic-context: its historian has no model, so old history is not compressed: choose one in /panel mc.historian", "warning");
+            } else {
+              // another agent gave it one meanwhile
+            }
+          } else {
+            // chosen, or turned off
+          }
+        } catch (error) {
+          ctx.ui.notify(`magic-context's historian got no model: ${error instanceof Error ? error.message : String(error)}`, "warning");
+        }
+      }
     },
 
     async interrupt(reason) {
@@ -598,7 +639,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
         // the prefix as it was, or nothing to compare with
       }
       // the hub's setting, read at each request: a change of it counts from the next one
-      const titles = ctx.model?.provider === "anthropic" && hubSettings.read()["agents.thinkingTitles"] === true;
+      const titles = ctx.model?.provider === "anthropic" && thinkingTitlesOn(hubSettings.read());
       return titles ? withThinkingTitles(event.payload) : undefined;
     });
 

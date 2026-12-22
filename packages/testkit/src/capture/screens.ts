@@ -45,8 +45,10 @@ const VOLATILE: [RegExp, (match: string) => string, ((match: string) => string)?
   [/\ba\d+-[0-9a-f]{4}\b/g, (id) => id.replace(/-[0-9a-f]{4}$/, "-xxxx")],
   // dates, alone or an ISO time's (`2026-12-13T15:00:00.463Z`)
   [/\b\d{4}-\d{2}-\d{2}(?=\b|T\d)/g, () => "2000-01-01"],
-  // times, whole or cut short by a narrow screen, with their milliseconds
-  [/(?:\b|(?<=\dT))\d{1,2}:\d{1,2}(:\d{0,2}(\.\d{1,3})?)?/g, (time) => time.replace(/\d/g, "0")],
+  // a port the system gave (five digits everywhere)
+  [/\b127\.0\.0\.1:\d{5}\b/g, () => "127.0.0.1:00000"],
+  // times, whole or cut short by a narrow screen, with their milliseconds (never an address's end and its port)
+  [/(?:(?<!\.)\b|(?<=\dT))\d{1,2}:\d{1,2}(:\d{0,2}(\.\d{1,3})?)?/g, (time) => time.replace(/\d/g, "0")],
   // spans of time: a loaded machine makes `0.4s` a `12.3s`, so compared as one form (never the end of
   // an id cut short: `…-29d`)
   [/(?<![\w-])\d+(\.\d+)?(ms|s|m|h|d)\b/g, (span) => span.replace(/\d/g, "0"), (span) => span.replace(/\d+/g, "0")],

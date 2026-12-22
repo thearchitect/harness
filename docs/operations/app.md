@@ -134,7 +134,9 @@ The same in the TUI and the app:
   on it says more.
 - MAGIC CONTEXT sets magic-context in `~/.config/cortexkit/magic-context.jsonc` on the session's
   hub (its own file, shared with pi and OpenCode on that machine; its comments are kept):
-  `historian` — the model that summarizes old history (from the models' list, at once); `memory` —
+  `historian` — the model that summarizes old history (from the models' list, at once); while
+  nobody chose one, harness takes the junior model of the first provider you signed in to (Claude
+  Haiku, GPT Luna, Gemini Flash-Lite, …), at the level `low`, and says so; `memory` —
   the project memory together with the dreamer that keeps it, off unless turned on, for sessions
   started or restarted after; `dreamer` — its model (the historian's when memory is turned on
   without one), only with memory on. A setting the project's `.cortexkit/magic-context.jsonc` has

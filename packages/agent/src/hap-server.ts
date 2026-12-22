@@ -13,7 +13,9 @@ import { isHapRequest } from "#protocol/hap.ts";
 import { checkHapRequest } from "#protocol/schemas.ts";
 import { PROTOCOL_VERSION } from "#protocol/version.ts";
 import { HarnessError, toProtocolError } from "#protocol/errors.ts";
+import { getBuiltinProviders } from "@earendil-works/pi-ai/providers/all";
 import { applyGatePolicy } from "#extension/core/provider-gate.ts";
+import { JUNIOR_MODELS } from "#extension/magic-context/historian-choice.ts";
 import type { HarnessController } from "#extension/index.ts";
 import type { InteractionHub } from "./interactions.ts";
 import { login, loginProviders } from "./login.ts";
@@ -187,6 +189,17 @@ export class HapServer {
     // what this session loaded: its changes are told from here, and the session records the set
     this.resources.reset(session, this.agentDir);
     this.recordInventory();
+    await this.giveHistorian();
+  }
+
+  /** magic-context's historian without a model gets one: of pi's providers signed in to, in that order, then of those with a key in the environment. */
+  private async giveHistorian(): Promise<void> {
+    const runtime = this.session.modelRuntime;
+    const signedIn = (await runtime.listCredentials()).map((credential) => credential.providerId);
+    const own: string[] = getBuiltinProviders();
+    const others = own.filter((id) => Object.hasOwn(JUNIOR_MODELS, id));
+    const connected = [...new Set([...signedIn, ...others])].filter((id) => own.includes(id) && runtime.hasConfiguredAuth(id));
+    this.controller.giveHistorian(connected);
   }
 
   /** An extension's command, at once; its end is logged (`command_end`), its failure told. */
@@ -467,8 +480,11 @@ export class HapServer {
       }
       case "harness_login_providers":
         return { providers: loginProviders(this.session) };
-      case "harness_login":
-        return await login(this.session, this.hub, request.provider, request.authType);
+      case "harness_login": {
+        const outcome = await login(this.session, this.hub, request.provider, request.authType);
+        await this.giveHistorian();
+        return outcome;
+      }
       case "harness_logout":
         await this.session.modelRuntime.logout(request.provider);
         return {};

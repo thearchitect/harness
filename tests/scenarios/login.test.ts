@@ -3,10 +3,10 @@
 // auth.json; cancelling fails the login with its reason; back from the first step ends it with back.
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentModel } from "#client/model/agent-model.ts";
-import type { LoginProvider } from "#protocol/hap.ts";
+import type { LoginProvider, MagicContextView } from "#protocol/hap.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
 
 function until(model: AgentModel, condition: () => boolean): Promise<void> {
@@ -39,6 +39,15 @@ export const scenario = defineScenario({
         assert.ok(openai !== undefined, providers.map((provider) => `${provider.id}:${provider.authType}`).join(" "));
         assert.equal(openai.configured, false);
 
+        // magic-context's historian had no model: with nobody signed in, it has the junior one of the key in the
+        // environment (the stand's ANTHROPIC_API_KEY); taken away here, the login gives one again
+        const historian = async (): Promise<unknown[]> => {
+          const { historian: shown } = await raw.api.call<MagicContextView>(agent.id, { type: "harness_mc_get" });
+          return [shown.ref, shown.thinking, shown.source];
+        };
+        assert.deepEqual(await historian(), ["anthropic/haiku", "low", "user"]);
+        writeFileSync(join(stand.env.XDG_CONFIG_HOME ?? "", "cortexkit", "magic-context.jsonc"), "{}");
+
         const done = raw.api.call(agent.id, { type: "harness_login", provider: "openai", authType: "api_key" });
         await until(model, () => model.interactions.some((request) => request.kind === "login" && request.payload.prompt?.type === "secret"));
         const prompt = model.interactions.find((request) => request.kind === "login");
@@ -48,6 +57,8 @@ export const scenario = defineScenario({
 
         const auth = JSON.parse(readFileSync(join(stand.layout.agent, "auth.json"), "utf8")) as Record<string, { key?: string }>;
         assert.equal(auth.openai?.key, "sk-test-login-key");
+        // a provider signed in to comes before a key of the environment
+        assert.deepEqual(await historian(), ["openai/luna", "low", "user"]);
         const after = await raw.api.call<{ providers: LoginProvider[] }>(agent.id, { type: "harness_login_providers" });
         assert.equal(after.providers.find((provider) => provider.id === "openai" && provider.authType === "api_key")?.configured, true);
       },

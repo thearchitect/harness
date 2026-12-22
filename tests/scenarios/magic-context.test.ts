@@ -34,6 +34,9 @@ function row(workbench: Workbench, id: string): PanelItem {
   return found;
 }
 
+/** The model a row tells of, on the first line under it. */
+const modelOf = (item: PanelItem): string | undefined => item.under?.[0]?.text;
+
 const disabled = (item: PanelItem): boolean => (item.kind === "toggle" || item.kind === "value") && item.disabled === true;
 
 test("MAGIC CONTEXT: memory off by default, then on with its dreamer for new sessions; rows disabled, never hidden", async () => {
@@ -57,7 +60,7 @@ test("MAGIC CONTEXT: memory off by default, then on with its dreamer for new ses
     rows(workbench).map((item) => item.label),
     ["historian", "memory", "dreamer"],
   );
-  assert.deepEqual([row(workbench, "mc.historian"), row(workbench, "mc.memory")].map((item) => (item.kind === "value" ? item.value : item.kind === "toggle" ? item.on : undefined)), ["scenario/scripted", false]);
+  assert.deepEqual([row(workbench, "mc.historian"), row(workbench, "mc.memory")].map((item) => (item.kind === "toggle" ? item.on : modelOf(item))), ["scenario/scripted", false]);
   assert.ok(disabled(row(workbench, "mc.dreamer")), "the dreamer waits for memory");
   assert.equal(await workbench.applyPanel("mc.dreamer"), true);
   assert.notEqual(workbench.screen(120, { mode: "plan" }).zones.editor.kind, "picker", "Enter on a disabled row does nothing");
@@ -69,7 +72,7 @@ test("MAGIC CONTEXT: memory off by default, then on with its dreamer for new ses
   }, "memory turns on");
   const dreamer = row(workbench, "mc.dreamer");
   assert.ok(!disabled(dreamer), "the dreamer can change now");
-  assert.equal(dreamer.kind === "value" ? dreamer.value : undefined, "scenario/scripted", "the dreamer took the historian's model");
+  assert.equal(modelOf(dreamer), "scenario/scripted", "the dreamer took the historian's model");
 
   // the dreamer's model from the models' list
   await workbench.applyPanel("mc.dreamer");
@@ -79,7 +82,7 @@ test("MAGIC CONTEXT: memory off by default, then on with its dreamer for new ses
   await until(() => {
     const changed = row(workbench, "mc.dreamer");
     // with the level the list shows (the model's own where nothing was chosen)
-    return changed.kind === "value" && changed.value.startsWith("scenario/summaries");
+    return modelOf(changed)?.startsWith("scenario/summaries") === true;
   }, "the dreamer's model is chosen");
   assert.match(readFileSync(userFile, "utf8"), /\/\/ kept as it is/, "the user's comments stay");
 });

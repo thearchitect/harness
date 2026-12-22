@@ -19,6 +19,11 @@ test("a session id cut short compares the same whatever its end: `-29d` is no sp
   assert.deepEqual(await snapshotOf("session 01a29cdb-29d…"), plain);
 });
 
+test("a port the system gave reads the same whatever it is", async () => {
+  assert.equal((await snapshotOf("listen 127.0.0.1:64822")).rows[0], "listen 127.0.0.1:00000");
+  assert.deepEqual(await snapshotOf("http://127.0.0.1:35741"), await snapshotOf("http://127.0.0.1:64822"));
+});
+
 test("a span of time reads the same whatever its digits", async () => {
   assert.deepEqual((await snapshotOf("Took 12.3s")).rows, (await snapshotOf("Took 0.4s")).rows);
 });

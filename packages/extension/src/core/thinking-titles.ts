@@ -1,5 +1,5 @@
 /**
- * harness - Anthropic's thinking titles (the hub's setting `agents.thinkingTitles`, off by default):
+ * harness - Anthropic's thinking titles (the hub's setting `agents.thinkingTitles`, on by default):
  * short lines on what Claude works on, sent while it thinks, in place of the summary of its
  * thinking. Claude 5.6 sends a summary only once the thinking is over, and the two exclude each
  * other. What the model itself reads back in later turns is the block's signature, the same either way.
