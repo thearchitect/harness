@@ -35,6 +35,9 @@ import { lastModelRef, ModelRefs } from "./models/refs.ts";
 import { StateStore } from "./state/store.ts";
 import { ENTRY, type PrefixChangeEntry, type TaskEntryData } from "#protocol/entry-types.ts";
 import { PrefixWatch } from "./core/prefix-change.ts";
+import { withThinkingTitles } from "./core/thinking-titles.ts";
+import { HUB_SETTINGS } from "#protocol/documents/kinds.ts";
+import { DocumentFile } from "#store/document-file.ts";
 import { codexEventLimits, responseLimits, SubscriptionLimits } from "./core/subscription-limits.ts";
 
 /** The status line of the subscription's limits, and how often its countdown is drawn again. */
@@ -175,6 +178,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   let live: Live | undefined;
   // the defaults of new sessions: a problem of their file in this session's notifications
   const defaultsPath = defaultsFile(layout.defaults, (problem) => live?.ctx?.ui.notify(`harness: ${problemText(problem)}`, problem.problem === "newer" ? "warning" : "error"));
+  // the hub's settings, only read here: their hub writes them, sets a broken file aside and tells its problems
+  const hubSettings = new DocumentFile(HUB_SETTINGS, layout.hubSettings, { shared: true, report: () => undefined });
   let nextMode: RunMode | undefined;
   /** The mode the operator's message asks for its run, until that run starts. */
   let requestedMode: RunMode | undefined;
@@ -585,14 +590,16 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     const prefixes = new PrefixWatch();
     pi.on("session_start", () => prefixes.reset());
     pi.on("session_compact", () => prefixes.reset());
-    pi.on("before_provider_request", (event) => {
+    pi.on("before_provider_request", (event, ctx) => {
       const change = prefixes.request(event.payload);
       if (change !== undefined) {
         pi.appendEntry<PrefixChangeEntry>(ENTRY.prefixChange, writeEntry(ENTRY_TYPES.prefixChange, change));
       } else {
         // the prefix as it was, or nothing to compare with
       }
-      return undefined; // the payload as it is
+      // the hub's setting, read at each request: a change of it counts from the next one
+      const titles = ctx.model?.provider === "anthropic" && hubSettings.read()["agents.thinkingTitles"] === true;
+      return titles ? withThinkingTitles(event.payload) : undefined;
     });
 
     // the subscription's limits under the field: told by the provider's own answers (core/subscription-limits.ts)

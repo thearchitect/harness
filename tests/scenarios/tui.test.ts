@@ -147,6 +147,14 @@ export const scenario = defineScenario({
         await pick("steering messages: one-at-a-time");
         await tui.workbench.settingsPicker();
         await pick("steering messages: all");
+        // Claude's thinking titles: the hub's, off until chosen
+        const titles = async (): Promise<unknown> => (await tui.client.connection(tui.workbench.hub() ?? "").request("settings_get", {})).settings["agents.thinkingTitles"];
+        await tui.workbench.settingsPicker();
+        await pick("thinking titles: off");
+        assert.equal(await titles(), true);
+        await tui.workbench.settingsPicker();
+        await pick("thinking titles: on");
+        assert.equal(await titles(), false);
         await tui.workbench.settingsPicker();
         await pick("theme");
         await pick("dark");

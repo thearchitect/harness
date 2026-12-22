@@ -1396,7 +1396,7 @@ export class Workbench {
 
   /**
    * Settings as a list in the editor's place: the theme (the user's UI settings, shared by their
-   * clients) and the session's queue behavior (pi's, on the session's hub). Context is
+   * clients), the session's queue behavior (pi's, on the session's hub) and its hub's thinking titles. Context is
    * magic-context's: no compaction to switch.
    */
   async settingsPicker(): Promise<void> {
@@ -1407,6 +1407,7 @@ export class Workbench {
       api !== undefined && agentId !== undefined
         ? await api.call<{ steeringMode: string; followUpMode: string }>(agentId, { type: "get_state" })
         : undefined;
+    const titles = api !== undefined ? (await api.request("settings_get", {})).settings["agents.thinkingTitles"] === true : undefined;
     const theme = uiTheme(this.client.ui.values);
     const toggle = (mode: string): string => (mode === "all" ? "one-at-a-time" : "all");
     const own = this.uiSettings();
@@ -1420,6 +1421,7 @@ export class Workbench {
             { value: "followUp", label: `follow-up messages: ${state.followUpMode}`, description: "delivered when the run ends" },
           ]
         : []),
+      ...(titles !== undefined ? [{ value: "thinkingTitles", label: `thinking titles: ${titles ? "on" : "off"}`, description: "Claude's: short titles live, in place of the summary; this hub's sessions" }] : []),
     ];
     this.openPicker({
       id: "settings",
@@ -1437,6 +1439,9 @@ export class Workbench {
           });
         } else if (value.startsWith("ui:")) {
           await own.find((setting) => `ui:${setting.value}` === value)?.choose();
+        } else if (value === "thinkingTitles") {
+          await api?.request("settings_set", { key: "agents.thinkingTitles", value: titles !== true });
+          this.notify("info", `thinking titles: ${titles === true ? "off" : "on"}, from the next request`);
         } else if (api === undefined || agentId === undefined || state === undefined) {
           this.notify("warning", "no session");
         } else if (value === "steering") {

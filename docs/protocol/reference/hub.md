@@ -434,7 +434,7 @@ Stops the hub's agents, then the update is applied: harness, its hub and windows
 
 ### `settings_get`
 
-The hub's own settings (log.level, log.retentionDays, attachments.retentionDays). → { settings }
+The hub's own settings (HUB_SETTING_KEYS: log.level, log.retentionDays, attachments.retentionDays, hub.keepAwake, agents.thinkingTitles). → { settings }
 
 No fields.
 

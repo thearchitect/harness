@@ -20,7 +20,7 @@ export type ClientStateFile = "settings" | "window" | "remotes";
 export const CLIENT_STATE_FILES: readonly ClientStateFile[] = ["settings", "window", "remotes"];
 
 /** The settings that are the hub's own (`hub.network` has its own operation); a client's are its own store's. */
-export const HUB_SETTING_KEYS = ["log.level", "log.retentionDays", "attachments.retentionDays", "hub.keepAwake"] as const;
+export const HUB_SETTING_KEYS = ["log.level", "log.retentionDays", "attachments.retentionDays", "hub.keepAwake", "agents.thinkingTitles"] as const;
 
 /** What the hub computes from an agent's stream for every client that follows it. */
 export type AgentSummary = {
