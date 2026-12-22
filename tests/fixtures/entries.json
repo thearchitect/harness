@@ -1,5 +1,6 @@
 {
   "harness-madness": { "0": { "enabled": true }, "1": { "v": 1, "enabled": false } },
+  "harness-instructions": { "0": { "name": "current" }, "1": { "v": 1, "name": "2026-12-21-before-translation" } },
   "harness-mode": { "0": { "mode": "build" }, "1": { "v": 1, "mode": "plan" }, "2": { "v": 2, "mode": "simple", "cause": { "task": "t5" } }, "3": { "v": 3, "mode": "build" } },
   "harness-finished": { "0": { "mode": "build", "model": "anthropic/claude-opus-5-5", "effort": "medium", "finishedAt": 1796391756335, "durationMs": 1200, "costUsd": 0.5 }, "1": { "v": 1, "mode": "simple", "interrupted": true }, "2": { "v": 2, "mode": "plan" } },
   "harness-system-prompt": { "0": { "text": "You are…", "model": "anthropic/claude-opus-5-5" }, "1": { "v": 1, "text": "x", "model": "m" } },

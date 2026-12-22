@@ -39,12 +39,19 @@ export type RuntimeOptions = {
   skillPaths: string[];
   /** A link for the operator's browser (an MCP server's sign-in): the clients open it where they run, not the hub. */
   openUrl: (url: string) => void;
+  /**
+   * Before a session's extensions load (its start, a switch to another): the instruction set its
+   * entries name becomes the active one; what went wrong is a warning of the runtime.
+   */
+  takeSessionInstructions: (entries: readonly { type: string }[]) => string | undefined;
 };
 
 export async function createHarnessRuntime(options: RuntimeOptions): Promise<AgentSessionRuntime> {
   const extensionFactories: ExtensionFactory[] = [createCodemodeExtension(), createMcpExtension({ openUrl: options.openUrl }), ...options.extensionFactories];
 
   const createRuntime: CreateAgentSessionRuntimeFactory = async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
+    // the tools' texts, the prompt and the skills are the session's set's: chosen before they load
+    const instructionsProblem = options.takeSessionInstructions(sessionManager.getBranch());
     const settingsManager = piSettings(cwd, agentDir);
     const services = await createAgentSessionServices({
       cwd,
@@ -63,6 +70,7 @@ export async function createHarnessRuntime(options: RuntimeOptions): Promise<Age
     });
     const diagnostics = [
       ...services.diagnostics,
+      ...(instructionsProblem !== undefined ? [{ type: "warning" as const, message: instructionsProblem }] : []),
       ...services.resourceLoader.getExtensions().errors.map(({ path, error }) => ({
         type: "error" as const,
         message: `Failed to load extension "${path}": ${error}`,

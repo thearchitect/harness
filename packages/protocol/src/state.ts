@@ -9,6 +9,9 @@ export type RunMode = "plan" | "build";
 
 export type ModelRef = { ref: string; resolved: string };
 
+/** The instruction set every session took before sets could be chosen, and the one new sessions take unless chosen otherwise. */
+export const CURRENT_INSTRUCTIONS = "current";
+
 /** The variable a subagent's agent takes its launch from (JSON); the agent removes it from its environment at once. */
 export const SUBAGENT_ENV = "HARNESS_SUBAGENT";
 
@@ -20,6 +23,8 @@ export type SubagentLaunch = {
   /** Its name in the agent's session (`@name`). */
   name: string;
   madness: boolean;
+  /** The agent's instruction set: the subagent's from its start (absent from an earlier harness: the current one). */
+  instructions?: string;
 };
 
 /** A subagent whose transcript is drawn in the agent's (foreground): whose it is. */
@@ -27,6 +32,8 @@ export type Lane = { session: string; name: string };
 
 export type HarnessState = {
   madness: boolean;
+  /** The session's instruction set (packages/extension/src/instructions/): `current`, or an archive's name. */
+  instructions: string;
   /** The mode of the current or last run. */
   mode: RunMode;
   model?: ModelRef;
@@ -49,5 +56,5 @@ export type ResourceKind = "instructions" | "skill" | "prompt" | "extension" | "
 export type ChangedResource = { path: string; absolute: string; kind: ResourceKind };
 
 export function initialHarnessState(): HarnessState {
-  return { madness: false, mode: "build", tasks: [], changed: [], reloadPending: false, settled: true };
+  return { madness: false, instructions: CURRENT_INSTRUCTIONS, mode: "build", tasks: [], changed: [], reloadPending: false, settled: true };
 }

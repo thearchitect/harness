@@ -18,7 +18,7 @@ import { registerLspTools } from "../tools/lsp/tool_lsp.ts";
 import { registerProjectTree } from "../tools/project_tree.ts";
 import { registerSendFile } from "../tools/send_file.ts";
 import { bundledMcpServers } from "../deps.ts";
-import { CURRENT, fillValues, instructions, instructionSetFile, Instructions, readInstructionSet } from "./instruction-sets.ts";
+import { CURRENT, fillValues, instructions, instructionSetFile, Instructions, readInstructionSet, sessionInstructionsName } from "./instruction-sets.ts";
 import { named, optional, schemaTexts, withSchemaTexts } from "./schema-texts.ts";
 
 /** Every tool harness's code registers, as pi would get it. */
@@ -83,6 +83,15 @@ test("a schema's texts go back where they came from: properties, items, members,
   const laid = withSchemaTexts(bare, { own: { ...texts.own, probe: "a probe", "probe.id": "an id" }, shared: () => ({}) }, "probe");
   assert.equal(JSON.stringify(laid), JSON.stringify(declared));
   assert.throws(() => withSchemaTexts(bare, { own: { nowhere: "text" }, shared: () => ({}) }, "tools.probe.parameters"), /tools\.probe\.parameters: no schema at nowhere/);
+});
+
+test("a session's set: its last record; with messages and none, the current one; new, the fallback (its agent's, or new sessions')", () => {
+  const record = (name: string) => ({ type: "custom", customType: "harness-instructions", data: { v: 1, name } });
+  const message = { type: "message" };
+  assert.equal(sessionInstructionsName([record("a"), message, record("b")], () => "x"), "b");
+  assert.equal(sessionInstructionsName([message], () => "x"), CURRENT, "a session from before sets: the current one");
+  const madness = { type: "custom", customType: "harness-madness", data: { v: 1, enabled: false } };
+  assert.equal(sessionInstructionsName([madness], () => "x"), "x");
 });
 
 test("a value a text names and the code does not give fails, saying where", () => {

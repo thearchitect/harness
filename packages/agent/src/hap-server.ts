@@ -167,20 +167,7 @@ export class HapServer {
         }),
         switchSession: async (sessionPath, options) => this.runtime.switchSession(sessionPath, options),
         // `/reload`, `/packages`: what the session loaded, loaded again; the clients show what changed
-        reload: async () => {
-          try {
-            await session.reload();
-            this.resources.reset(session, this.agentDir);
-            this.log.info("resources_reloaded", {});
-            this.recordInventory();
-            this.emit({ type: "harness_session", session: this.view() });
-            this.emit({ type: "harness_ui", method: "notify", message: "reloaded", level: "info" });
-          } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
-            this.log.warn("resources_reload_failed", { error: message });
-            this.emit({ type: "harness_ui", method: "notify", message: `not reloaded: ${message}`, level: "error" });
-          }
-        },
+        reload: async () => this.reloadResources(),
       },
       onError: (error) => {
         this.output({ type: "extension_error", extensionPath: error.extensionPath, event: error.event, error: error.error });
@@ -209,6 +196,23 @@ export class HapServer {
       .prompt(text, { source: "rpc" })
       .then(() => this.log.info("command_end", { command: name }))
       .catch((error: unknown) => this.emit({ type: "harness_ui", method: "notify", level: "error", message: `/${name}: ${error instanceof Error ? error.message : String(error)}` }));
+  }
+
+  /** `/reload` and a change of the session's instruction set: what the session loaded, loaded again; the clients show what changed. */
+  private async reloadResources(): Promise<void> {
+    const session = this.session;
+    try {
+      await session.reload();
+      this.resources.reset(session, this.agentDir);
+      this.log.info("resources_reloaded", {});
+      this.recordInventory();
+      this.emit({ type: "harness_session", session: this.view() });
+      this.emit({ type: "harness_ui", method: "notify", message: "reloaded", level: "info" });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.log.warn("resources_reload_failed", { error: message });
+      this.emit({ type: "harness_ui", method: "notify", message: `not reloaded: ${message}`, level: "error" });
+    }
   }
 
   /**
@@ -490,6 +494,18 @@ export class HapServer {
         return {};
       case "harness_report":
         return { text: await this.controller.report() };
+      case "harness_instructions":
+        return this.controller.instructionsView();
+      case "harness_instructions_set": {
+        const { view, reload } = this.controller.setInstructions(request.name, request.of);
+        if (reload) {
+          // the session takes the set as its extensions load again: when idle (a run goes on with what it began with)
+          void this.session.waitForIdle().then(() => this.reloadResources());
+        } else {
+          // new sessions' set, or the session's as it is
+        }
+        return view;
+      }
       case "harness_mc_get":
         return this.controller.mcGet();
       case "harness_mc_set":

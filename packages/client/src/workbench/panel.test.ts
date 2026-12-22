@@ -44,15 +44,15 @@ test("↑/↓: the tabs and the open tab's rows in one circle, the tabs one step
   const all = sections();
   const state = new PanelState();
   state.open("madness", all);
-  const walked = Array.from({ length: 3 }, () => {
+  const walked = Array.from({ length: 4 }, () => {
     state.move(1, all);
     return state.cursor(all);
   });
-  assert.deepEqual(walked, ["name", "tabs", "madness"]);
+  assert.deepEqual(walked, ["name", "instructions", "tabs", "madness"]);
   state.move(-1, all);
   assert.equal(state.cursor(all), "tabs");
   state.move(-1, all);
-  assert.equal(state.cursor(all), "name");
+  assert.equal(state.cursor(all), "instructions");
 });
 
 test("←/→: the tabs in a circle, the cursor on them", () => {

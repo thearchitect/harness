@@ -64,7 +64,7 @@ describe("defaults of new sessions", () => {
     saveDefault(defaults, "madness", true);
     saveDefault(defaults, "model", "anthropic/opus:medium");
     saveDefault(defaults, "madness", false);
-    assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { version: 2, madness: false, model: "anthropic/opus:medium" });
+    assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { version: 3, madness: false, model: "anthropic/opus:medium" });
     assert.deepEqual(readdirSync(dir).sort(), [DEFAULTS_FILE, `${DEFAULTS_FILE}.bak`]);
   });
 

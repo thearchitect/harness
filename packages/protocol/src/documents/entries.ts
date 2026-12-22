@@ -63,6 +63,8 @@ const NO_SIMPLE_TASK: Migration = (previous) => {
 export const ENTRY_TYPES = {
   // (`harness-variant`, the advanced or simple variant of earlier harnesses, is written no more and read by none)
   madness: defineEntry({ type: "harness-madness", version: 1, schema: Obj({ enabled: Bool() }), migrations: { 1: ADOPT } }),
+  // the session's instruction set from here on: `current` or an archive's name (none: `current`)
+  instructions: defineEntry({ type: "harness-instructions", version: 1, schema: Obj({ name: Str() }), migrations: { 1: ADOPT } }),
   // v2: `cause`, what started a run no message of the operator's did ({ task } or { event }); v3: no SIMPLE
   mode: defineEntry({ type: "harness-mode", version: 3, schema: Obj({ mode: Str(), cause: Opt(Type.Unknown()) }), migrations: { 1: ADOPT, 2: ADOPT, 3: NO_SIMPLE_MODE } }),
   // v2: no SIMPLE

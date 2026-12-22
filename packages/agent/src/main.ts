@@ -125,6 +125,7 @@ async function main(): Promise<void> {
     extensionPaths: bundle.extensionPaths,
     skillPaths: bundle.skillPaths,
     openUrl: (url) => emit({ type: "harness_ui", method: "open_url", url }),
+    takeSessionInstructions: (entries) => controller.takeSessionInstructions(entries),
   });
   for (const diagnostic of runtime.takeUnreportedDiagnostics()) {
     process.stderr.write(`[harness-agent] ${diagnostic.type}: ${diagnostic.message}\n`);

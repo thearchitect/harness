@@ -43,7 +43,7 @@ export function sessionCost(entries: readonly StoredEntry[]): number {
 }
 
 /** The data of the last custom entry of a type, read through its format (documents/entries.ts). */
-function lastData<T>(entries: readonly StoredEntry[], def: EntryDef): T | undefined {
+export function lastData<T>(entries: readonly StoredEntry[], def: EntryDef): T | undefined {
   return customData<T>(def, entries.findLast((candidate) => isCustom(def, candidate)));
 }
 
@@ -71,6 +71,7 @@ export function storedState(entries: readonly StoredEntry[]): HarnessState {
   return {
     ...initial,
     madness: lastData<{ enabled?: unknown }>(entries, ENTRY_TYPES.madness)?.enabled === true,
+    instructions: lastData<{ name: string }>(entries, ENTRY_TYPES.instructions)?.name ?? initial.instructions,
     mode: readRunMode(mode) ?? "plan",
     ...(ref?.ref !== undefined && ref.resolved !== undefined ? { model: { ref: ref.ref, resolved: ref.resolved } } : {}),
     tasks: [...tasks.values()].sort((a, b) => b.startedAt - a.startedAt || Number(b.id.slice(1)) - Number(a.id.slice(1))),

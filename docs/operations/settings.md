@@ -10,7 +10,7 @@
     themes/             #   themes (pi's format)
   hub/                  # the hub's
     settings.json       #   the hub's own settings (below)
-    defaults.json       #   defaults of new sessions: madness, model, modelLevels
+    defaults.json       #   defaults of new sessions: madness, model, modelLevels, instructions
     model-refs.json     #   the references behind magic-context's historian and dreamer (models.md)
     workspace.json      #   the open tabs of this hub's sessions and their drafts (below)
     devices.json, pairings.json  # paired devices and pairing codes (hashes)
@@ -121,6 +121,17 @@ records its own values in its entries. It also keeps the thinking level each
 model was last set to in a model list (`modelLevels`, by `provider/family` or `provider/id`): ←/→
 on a row keep it at once, a favorite's pinned level with it, and the lists open each model at it;
 the session's own level (shift+tab) stays the session's.
+
+## Instruction sets
+
+Everything harness tells the model — its system prompt, its tools' descriptions, its bundled
+skills — is one instruction set ([prompt-style.md](../extending/prompt-style.md#archives)): the
+current one, or an archive of an earlier one kept beside it. A session runs on one set, as on one
+model: `/instructions <name>` or the panel's SESSION → instructions chooses it, the session records
+it and reloads to take it (after the run, if one goes on); a session opened again keeps it, its
+subagents work by it, and the status line names an archive. New sessions take the set
+`defaults.json` names (`instructions`, `current` when none): `/settings` → new sessions'
+instructions changes it. A session from before sets could be chosen runs on the current one.
 
 The favorites of the model list (space there) are pi's `enabledModels` in
 `~/.harness/agent/settings.json`, or the project's `.harness/settings.json`, which wins and is not

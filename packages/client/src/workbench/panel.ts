@@ -22,6 +22,7 @@ export type PanelSectionId = "mode" | "session" | "hub" | "proxy" | "network" | 
 export const PANEL_ROWS = {
   madness: { section: "mode", description: "Madness: no gate asks" },
   name: { section: "session", description: "The session's name" },
+  instructions: { section: "session", description: "The session's instruction set" },
   "lend.browser": { section: "hub", description: "Lend this machine's browser to the hub" },
   "keep.awake": { section: "hub", description: "Keep the hub's machine awake while an agent works" },
   logs: { section: "hub", description: "The hub's log" },

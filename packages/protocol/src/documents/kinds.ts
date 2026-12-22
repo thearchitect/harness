@@ -83,13 +83,15 @@ export const PAIRINGS = defineDocument({
 
 /**
  * hub/defaults.json: what new sessions start with, and the level each model list set a model to.
- * Format 2: no variant (SIMPLE is gone; every session is PLAN/BUILD per message).
+ * Format 2: no variant (SIMPLE is gone; every session is PLAN/BUILD per message). Format 3: the
+ * instruction set new sessions take (none: the current one).
  */
 export const DEFAULTS = defineDocument({
   kind: "defaults",
-  version: 2,
+  version: 3,
   schema: Obj({
     madness: Bool(),
+    instructions: Opt(Type.String({ minLength: 1 })),
     model: Opt(Type.String({ pattern: "/" })),
     modelLevels: Opt(Type.Record(Type.String({ pattern: "/" }), Type.String({ minLength: 1 }), { additionalProperties: false })),
   }),
@@ -98,6 +100,7 @@ export const DEFAULTS = defineDocument({
   migrations: {
     1: ({ variant = "advanced", madness = false, model, modelLevels }) => ({ variant, madness, ...(model !== undefined ? { model } : {}), ...(modelLevels !== undefined ? { modelLevels } : {}) }),
     2: ({ variant: _variant, ...rest }) => rest,
+    3: ADOPT,
   },
   initial: () => ({ madness: false }),
 });

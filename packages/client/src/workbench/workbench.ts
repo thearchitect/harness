@@ -5,7 +5,7 @@
 
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import { CLOCK_TICK_MS } from "../spinner.ts";
-import type { BridgedComponent, ComponentMouse, Favorite, LoginProvider, MagicContextModel, MagicContextSetting, MagicContextSource, MagicContextView, ModelChoice, ModelListing } from "#protocol/hap.ts";
+import type { BridgedComponent, ComponentMouse, Favorite, InstructionsView, LoginProvider, MagicContextModel, MagicContextSetting, MagicContextSource, MagicContextView, ModelChoice, ModelListing } from "#protocol/hap.ts";
 import { helpItems } from "./help.ts";
 import type { CompletionSource } from "../input/completion.ts";
 import { clampLevel, familyRefs, joinThinking, splitThinking } from "#protocol/model-ref.ts";
@@ -17,7 +17,7 @@ import type { BundleNews, WorkspaceData } from "#protocol/hub.ts";
 import type { TabRef } from "#protocol/workspace-changes.ts";
 import { problemText } from "#protocol/documents/document.ts";
 import { RequestError } from "../connection.ts";
-import type { HarnessState, RunMode } from "#protocol/state.ts";
+import { CURRENT_INSTRUCTIONS, type HarnessState, type RunMode } from "#protocol/state.ts";
 import type { ActionId } from "../input/actions.ts";
 import { keymapOf, type Keymap } from "../input/policy.ts";
 import type { AgentModel } from "../model/agent-model.ts";
@@ -311,6 +311,20 @@ export type Screen = {
 
 /** A row of the session's while none is open. */
 const NO_SESSION = { disabled: true, note: "no session", why: "no session is open" } as const;
+
+/**
+ * The session's instruction set: `current`, or `archive` with its name under it (an archive's name is
+ * longer than a row); without a session, none.
+ */
+function instructionsRow(name: string | undefined, session: Partial<typeof NO_SESSION>): PanelItem {
+  if (name === undefined) {
+    return { kind: "value", id: "instructions", label: "instructions", value: "", ...session };
+  } else if (name === CURRENT_INSTRUCTIONS) {
+    return { kind: "value", id: "instructions", label: "instructions", value: name, ...session };
+  } else {
+    return { kind: "value", id: "instructions", label: "instructions", value: "archive", under: [{ text: name }], ...session };
+  }
+}
 
 /** A typed session name goes to the session this long after the last key (pi writes an entry per change). */
 export const NAME_APPLY_MS = 400;
@@ -1409,6 +1423,7 @@ export class Workbench {
         ? await api.call<{ steeringMode: string; followUpMode: string }>(agentId, { type: "get_state" })
         : undefined;
     const titles = api !== undefined ? thinkingTitlesOn((await api.request("settings_get", {})).settings) : undefined;
+    const instructions = api !== undefined && agentId !== undefined ? (await api.call<InstructionsView>(agentId, { type: "harness_instructions" })).new : undefined;
     const theme = uiTheme(this.client.ui.values);
     const toggle = (mode: string): string => (mode === "all" ? "one-at-a-time" : "all");
     const own = this.uiSettings();
@@ -1423,6 +1438,7 @@ export class Workbench {
           ]
         : []),
       ...(titles !== undefined ? [{ value: "thinkingTitles", label: `thinking titles: ${titles ? "on" : "off"}`, description: "Claude's: short titles live, in place of the summary; this hub's sessions" }] : []),
+      ...(instructions !== undefined ? [{ value: "instructions", label: `new sessions' instructions: ${instructions}`, description: "the instruction set new sessions of this hub take" }] : []),
     ];
     this.openPicker({
       id: "settings",
@@ -1440,6 +1456,8 @@ export class Workbench {
           });
         } else if (value.startsWith("ui:")) {
           await own.find((setting) => `ui:${setting.value}` === value)?.choose();
+        } else if (value === "instructions" && tab !== undefined && agentId !== undefined) {
+          await this.pickInstructions(tab.hub, agentId, "new");
         } else if (value === "thinkingTitles") {
           await api?.request("settings_set", { key: "agents.thinkingTitles", value: titles !== true });
           this.notify("info", `thinking titles: ${titles === true ? "off" : "on"}, from the next request`);
@@ -1450,6 +1468,25 @@ export class Workbench {
         } else {
           await api.call(agentId, { type: "set_follow_up_mode", mode: toggle(state.followUpMode) });
         }
+      },
+    });
+  }
+
+  /**
+   * An instruction set to choose, the session's (it reloads to take it, after the run) or new
+   * sessions': the sets the session's agent has, the chosen one marked.
+   */
+  private async pickInstructions(hub: string, agentId: string, of: "session" | "new"): Promise<void> {
+    const api = this.client.connection(hub);
+    const view = await api.call<InstructionsView>(agentId, { type: "harness_instructions" });
+    const chosen = of === "session" ? view.session : view.new;
+    this.openPicker({
+      id: "instructions",
+      title: of === "session" ? "The session's instructions" : "New sessions' instructions",
+      items: view.sets.map((name) => ({ value: name, label: `${name === chosen ? "• " : "  "}${name}`, description: name === CURRENT_INSTRUCTIONS ? "this harness's" : "an archive" })),
+      choose: async (name) => {
+        await api.call(agentId, { type: "harness_instructions_set", name, of });
+        this.notify("info", of === "session" ? `instructions: ${name}${name !== chosen ? ", the session reloads (after the run)" : ""}` : `new sessions' instructions: ${name}`);
       },
     });
   }
@@ -1930,7 +1967,10 @@ export class Workbench {
         id: "session",
         tab: "harness",
         title: "session",
-        items: [{ kind: "text", id: "name", label: "name", value: this.nameDraft?.text ?? model?.session?.sessionName ?? "", placeholder: tab?.title ?? "", ...session }],
+        items: [
+          { kind: "text", id: "name", label: "name", value: this.nameDraft?.text ?? model?.session?.sessionName ?? "", placeholder: tab?.title ?? "", ...session },
+          instructionsRow(state?.instructions, session),
+        ],
       },
       {
         id: "hub",
@@ -2206,8 +2246,8 @@ export class Workbench {
         // its look is all
       }
       return true;
-    } else if (item.kind === "action" || id === "mc.historian" || id === "mc.dreamer") {
-      // an action, or a model's list: what opens is not under the panel
+    } else if (item.kind === "action" || id === "mc.historian" || id === "mc.dreamer" || id === "instructions") {
+      // an action, or a list to choose from: what opens is not under the panel
       await this.commitSessionName();
       this.closeOverlay("panel");
       await this.choosePanel(id);
@@ -2498,6 +2538,9 @@ export class Workbench {
           break;
         case "name":
           break; // a field: typing applies it (editSessionName)
+        case "instructions":
+          await this.pickInstructions(tab.hub, tab.agent.id, "session");
+          break;
         default:
           throw new Error(`panel row ${value} has no change`);
       }

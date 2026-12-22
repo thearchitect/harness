@@ -14,6 +14,7 @@
 import type { HarnessState, RunMode } from "#protocol/state.ts";
 import type { Task } from "#protocol/tasks.ts";
 import type { ChildAgent, ChildAgents, ChildFollower, ChildRecord, ChildSnapshot } from "../host.ts";
+import { activeInstructions } from "../core/instruction-sets.ts";
 
 export type SubagentEvent =
   /** The model its run is on, once known. */
@@ -149,7 +150,8 @@ export class SubagentSession implements ChildFollower {
       {
         ...(start.sessionFile !== undefined ? { sessionFile: start.sessionFile } : { cwd: start.cwd }),
         background: start.background,
-        subagent: { name: start.name, madness: start.madness },
+        // the agent's instruction set: its subagents work by the same texts
+        subagent: { name: start.name, madness: start.madness, instructions: activeInstructions().name },
       },
       session,
     );

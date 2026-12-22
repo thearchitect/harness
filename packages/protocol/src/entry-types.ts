@@ -7,6 +7,7 @@ import type { Task } from "./tasks.ts";
 
 export const ENTRY = {
   madness: ENTRY_TYPES.madness.type,
+  instructions: ENTRY_TYPES.instructions.type,
   mode: ENTRY_TYPES.mode.type,
   finished: ENTRY_TYPES.finished.type,
   systemPrompt: ENTRY_TYPES.systemPrompt.type,

@@ -16,6 +16,9 @@ import YAML from "yaml";
 import { appPath } from "#protocol/app-root.ts";
 import { decode, type DocumentValue } from "#protocol/documents/document.ts";
 import { INSTRUCTIONS } from "#protocol/documents/kinds.ts";
+import { ENTRY_TYPES } from "#protocol/documents/entries.ts";
+import { CURRENT_INSTRUCTIONS } from "#protocol/state.ts";
+import { lastData, type StoredEntry } from "#protocol/stored-view.ts";
 import { writeAtomic } from "#store/atomic.ts";
 import type { SchemaTextSource } from "./schema-texts.ts";
 
@@ -23,7 +26,7 @@ export type InstructionsValue = DocumentValue<typeof INSTRUCTIONS>;
 export type ToolTexts = InstructionsValue["tools"][string];
 
 /** The name of the current set; an archive's is its file's without `instructions-` and `.yaml`. */
-export const CURRENT = "current";
+export const CURRENT = CURRENT_INSTRUCTIONS;
 
 /** How long a laid-out skills directory no agent started from stays (ms). */
 const SKILLS_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
@@ -257,6 +260,22 @@ function forgetOldSkills(root: string, keep: string): void {
     } else {
       // used lately
     }
+  }
+}
+
+/**
+ * The set a session runs on: its last record; a session with messages and none ran on the current set
+ * (it began before sets could be chosen); a new session takes `fallback` (its agent's, or new
+ * sessions').
+ */
+export function sessionInstructionsName(entries: readonly StoredEntry[], fallback: () => string): string {
+  const recorded = lastData<{ name: string }>(entries, ENTRY_TYPES.instructions)?.name;
+  if (recorded !== undefined) {
+    return recorded;
+  } else if (entries.some((entry) => entry.type === "message")) {
+    return CURRENT;
+  } else {
+    return fallback();
   }
 }
 
