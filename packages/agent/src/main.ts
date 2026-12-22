@@ -141,6 +141,7 @@ async function main(): Promise<void> {
     sessionId: session.sessionId,
     model: session.model !== undefined ? `${session.model.provider}/${session.model.id}` : undefined,
     extensions: bundle.extensionPaths.length,
+    ...(bundle.skipped.length > 0 ? { skippedPackages: bundle.skipped } : {}),
   });
 
   server = new HapServer({ runtime, controller, hub, harnessVersion: bundle.version, output: write, streamSeq: () => output.seq, onNodeFrame: (frame) => children.receive(frame), log, agentDir: layout.agent });
