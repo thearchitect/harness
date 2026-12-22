@@ -31,6 +31,7 @@ const MARKDOWN_EXTENSIONS = [".md", ".markdown"];
 
 import { displayFileRenderers, type DisplayDetails } from "../presentation/display_file.ts";
 import { DETAIL_TYPES, writeEntry } from "#protocol/documents/entries.ts";
+import { registerOwnTool } from "../core/tool-texts.ts";
 
 export type { DisplayDetails };
 
@@ -150,23 +151,13 @@ function sliceText(text: string, path: string, language: string | undefined, mar
 }
 
 export function registerDisplayFile(pi: ExtensionAPI): void {
-  pi.registerTool({
+  registerOwnTool(pi, {
     name: "display_file",
     label: "Display file",
-    description: [
-      "Show a text file or an image (PNG, JPEG, GIF, WebP) to the operator in the chat.",
-      "You get only a one-line confirmation, never the content.",
-      `Text: lines offset..offset+limit-1 (1-based; default the whole file), at most ${DISPLAY_MAX_LINES} lines or ${DISPLAY_MAX_BYTES / 1024} KB per call; Markdown is rendered, code highlighted.`,
-    ].join(" "),
-    promptSnippet: "Show a text file or an image to the operator without reading it into context",
-    promptGuidelines: [
-      "When the operator asks to see a file or an image, or a file you produced is itself the answer, show it with display_file instead of reading it and retyping it.",
-      "display_file shows the content to the operator only: you have not seen it, so do not describe it as if you had read it.",
-    ],
     parameters: Type.Object({
-      path: Type.String({ description: "The file, relative to the cwd or absolute" }),
-      offset: Type.Optional(Type.Number({ description: "Text files: the first line to show, 1-based" })),
-      limit: Type.Optional(Type.Number({ description: "Text files: how many lines to show" })),
+      path: Type.String(),
+      offset: Type.Optional(Type.Number()),
+      limit: Type.Optional(Type.Number()),
     }),
     executionMode: "parallel",
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -176,5 +167,5 @@ export function registerDisplayFile(pi: ExtensionAPI): void {
     },
     renderCall: displayFileRenderers.renderCall,
     renderResult: displayFileRenderers.renderResult,
-  });
+  }, { MAX_LINES: DISPLAY_MAX_LINES, MAX_KB: DISPLAY_MAX_BYTES / 1024 });
 }

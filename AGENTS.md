@@ -225,7 +225,11 @@ otherwise.
 - Every user-facing behavior has a scenario on the built bundle; prompts and
   tools have golden files.
 - Every text for the model (the system prompt, a tool's description, answer
-  or refusal, a skill) follows `docs/extending/prompt-style.md`.
+  or refusal, a skill) follows `docs/extending/prompt-style.md`. All of them
+  but answers and refusals live in the instruction set
+  (`packages/extension/src/instructions/instructions.yaml`), never in code:
+  a tool and its schemas are declared without them and registered through
+  `registerOwnTool`.
 
 ## Testing the product
 

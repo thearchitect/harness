@@ -19,6 +19,7 @@ import type { ExtensionHost } from "./host.ts";
 import { createAuthorizer, isScratchPath, scratchWorkspaceRoot, type Authorize } from "./core/authorize.ts";
 import { Interrupts } from "./core/interrupts.ts";
 import { modeOfText, modeSelector } from "#protocol/modes.ts";
+import { activeInstructions, fillValues } from "./core/instruction-sets.ts";
 import { assembleSystemPrompt, systemPromptProblem } from "./core/prompt.ts";
 import { defaultsFile, saveDefault, saveModelLevel, type Defaults } from "./core/settings.ts";
 import { problemText } from "#protocol/documents/document.ts";
@@ -464,7 +465,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
         servers.map((server): [string, McpServerConfig] => [
           lentServerName(server.name, machine),
           {
-            description: `On the operator's machine ${machine}, where the operator works: prefer it. ${server.description}`,
+            description: fillValues(activeInstructions().prompt.lent_server, { MACHINE: machine, DESCRIPTION: server.description }, "prompt.lent_server"),
             command: process.execPath,
             args: [entry("mcp-bridge"), machine, server.name],
             env: { HARNESS_HOME: "${HARNESS_HOME}", HARNESS_CALLER: "${HARNESS_CALLER}" },
@@ -730,7 +731,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       cycleStart = Date.now();
       baselineCost = sessionCost(ctx.sessionManager.getEntries());
       const workspaceRoot = await scratchWorkspaceRoot(ctx);
-      const { foreignCustomPrompt } = assembleSystemPrompt(event.systemPromptOptions, { activeTools: pi.getActiveTools(), workspaceRoot, addedTools: agentPackagesOf(readManifest()), skills: skillsOf(readManifest()).map((skill) => skill.name) });
+      const { foreignCustomPrompt } = assembleSystemPrompt(event.systemPromptOptions, { activeTools: pi.getActiveTools(), workspaceRoot, addedTools: agentPackagesOf(readManifest()), skills: skillsOn(readManifest()) });
       if (foreignCustomPrompt) {
         ctx.ui.notify("[harness] SYSTEM.md (or another extension's customPrompt) appended after the harness preamble.", "info");
       } else {
@@ -944,22 +945,44 @@ function shellParser(): string | undefined {
   return "manifest" in bundle ? bundle.manifest.bin.shfmt : undefined;
 }
 
-/** The tools, servers, skills and commands of the bundle. */
 /**
- * The skills harness brings: `server` only on a hub its configuration declares a shared server
- * (HARNESS_SERVER from the hub); a bundled tool's skill only when the tool is installed
- * (`documents`), and those generated from bundled tools (the manifest's); none the package turned
- * off (nix `skills`: the manifest's disabledSkills).
+ * The skills harness brings: the instruction set's `web-research`, `testing` and `system-config`;
+ * `server` only on a hub its configuration declares a shared server (HARNESS_SERVER from the hub); a
+ * bundled tool's skill only when the tool is installed (`documents`), and those generated from bundled
+ * tools (the manifest's, files of the bundle); none the package turned off (nix `skills`: the
+ * manifest's disabledSkills).
  */
-function skillsOf(bundle: ReturnType<typeof readManifest>): { name: string; path: string }[] {
+function skillNamesOf(bundle: ReturnType<typeof readManifest>): { own: string[]; generated: Record<string, string> } {
   const disabled = new Set("manifest" in bundle ? (bundle.manifest.disabledSkills ?? []) : []);
+  const own = ["web-research", "testing", "system-config", ...(process.env.HARNESS_SERVER === "1" ? ["server"] : []), ...bundledSkills(bundle)];
+  const generated = "manifest" in bundle ? bundle.manifest.skills : {};
+  return {
+    own: own.filter((name) => !disabled.has(name)),
+    generated: Object.fromEntries(Object.entries(generated).filter(([name]) => !disabled.has(name))),
+  };
+}
+
+/** The names of the skills on: the prompt's rules of the bundled skills follow them. */
+function skillsOn(bundle: ReturnType<typeof readManifest>): string[] {
+  const { own, generated } = skillNamesOf(bundle);
+  return [...own, ...Object.keys(generated)];
+}
+
+/** The SKILL.md files pi loads: the instruction set's laid out under `runDir`, then the generated ones. */
+function skillPathsOf(bundle: ReturnType<typeof readManifest>, runDir: string): string[] {
+  const { own, generated } = skillNamesOf(bundle);
+  const laidOut = activeInstructions().skillPaths(runDir);
   return [
-    ...["web-research", "testing", "system-config", ...(process.env.HARNESS_SERVER === "1" ? ["server"] : []), ...bundledSkills(bundle)].map((name) => ({
-      name,
-      path: appPath("packages", "extension", "src", "skills", name, "SKILL.md"),
-    })),
-    ...("manifest" in bundle ? Object.entries(bundle.manifest.skills).map(([name, path]) => ({ name, path })) : []),
-  ].filter((skill) => !disabled.has(skill.name));
+    ...own.map((name) => {
+      const path = laidOut[name];
+      if (path === undefined) {
+        throw new Error(`harness: the instruction set ${activeInstructions().name} has no skill ${name}`);
+      } else {
+        return path;
+      }
+    }),
+    ...Object.values(generated),
+  ];
 }
 
 function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, builtins: BuiltinsDeps, authorize: Authorize): void {
@@ -973,8 +996,6 @@ function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, builtins:
     // outside the bundle (tests, a checkout without the manifest): no bundled servers
   }
 
-  const enabledSkills = skillsOf(bundle);
-
   registerLsp(pi, "manifest" in bundle ? lspToolchain(bundle.manifest) : { problem: bundle.problem }, authorize, (ctx, path) => isScratchPath(ctx, path));
   registerBuiltins(pi, builtins);
   registerPackages(pi, layoutOf(host.dataDir).agent);
@@ -984,9 +1005,9 @@ function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, builtins:
   registerAskUser(pi, host.interactions);
   registerDisplayFile(pi);
 
-  pi.on("resources_discover", () => ({
-    skillPaths: enabledSkills.map((skill) => skill.path),
-  }));
+  // laid out when the agent's library asks for them: a client that loads the extension for its
+  // renderers alone (tui/presentation.ts) has no home to lay them out in
+  pi.on("resources_discover", () => ({ skillPaths: skillPathsOf(bundle, layoutOf(host.dataDir).run) }));
 }
 
 /** A subagent's state: its agent's madness; it never reads or writes the user's defaults. */

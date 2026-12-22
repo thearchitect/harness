@@ -1,0 +1,127 @@
+// The instruction sets: the current one describes exactly the tools and schemas the code registers,
+// with nothing left over; an archive takes what it lacks from the current set and says so; the skills
+// are laid out once by their content; a schema's texts go back where they came from.
+
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import YAML from "yaml";
+import { registerTaskTools } from "../tasks/tools.ts";
+import { BashCalls, registerBuiltins } from "../tools/builtins.ts";
+import { registerAskSecret } from "../tools/ask_secret.ts";
+import { registerDisplayFile } from "../tools/display_file.ts";
+import { registerLspTools } from "../tools/lsp/tool_lsp.ts";
+import { registerProjectTree } from "../tools/project_tree.ts";
+import { registerSendFile } from "../tools/send_file.ts";
+import { bundledMcpServers } from "../deps.ts";
+import { CURRENT, fillValues, instructions, instructionSetFile, Instructions, readInstructionSet } from "./instruction-sets.ts";
+import { named, optional, schemaTexts, withSchemaTexts } from "./schema-texts.ts";
+
+/** Every tool harness's code registers, as pi would get it. */
+function registered(): ToolDefinition[] {
+  const tools: ToolDefinition[] = [];
+  const pi = new Proxy({ registerTool: (tool: ToolDefinition) => tools.push(tool), events: { on: () => () => undefined, emit: () => undefined } }, {
+    get: (target, property) => (property in target ? target[property as keyof typeof target] : () => undefined),
+  }) as unknown as ExtensionAPI;
+  registerBuiltins(pi, { interrupts: {} as never, agentDir: "/nonexistent", commands: {} as never, mode: () => "plan", calls: new BashCalls() });
+  registerTaskTools(pi, { book: {} as never, journal: {} as never, commands: {} as never, bashCalls: new BashCalls(), subagents: {} as never, interrupts: {} as never, agentDir: "/nonexistent", mode: () => "plan", model: () => undefined, subagent: false });
+  registerLspTools(pi, async () => ({}) as never, async () => ({ kind: "allowed" }), async () => false);
+  registerProjectTree(pi);
+  registerSendFile(pi);
+  registerAskSecret(pi, {} as never);
+  registerDisplayFile(pi);
+  return tools;
+}
+
+/** pi's tools harness registers as pi words them. */
+const PI_TOOLS = ["write", "edit"];
+
+test("the current set describes every own tool the code registers, and nothing else", () => {
+  const set = instructions(CURRENT);
+  const tools = registered();
+  const own = tools.map((tool) => tool.name).filter((name) => !PI_TOOLS.includes(name));
+  assert.deepEqual(set.toolNames().own.sort(), own.sort(), "the set's own tools are the ones the code registers");
+  // others' tools: only the rules that replace theirs, for tools harness declares (pi's read, pi-ask-user's ask_user)
+  assert.deepEqual(set.toolNames().others.sort(), ["ask_user", "read"]);
+  for (const tool of tools.filter((tool) => !PI_TOOLS.includes(tool.name))) {
+    assert.ok(tool.description.trim() !== "", `${tool.name}: a description`);
+    assert.doesNotMatch(JSON.stringify(tool), /\{\{[A-Z0-9_]+\}\}/, `${tool.name}: every value filled`);
+  }
+  // every shared schema is one a tool holds
+  const shared = new Set(tools.flatMap((tool) => [tool.parameters, ...(tool.outputSchema !== undefined ? [tool.outputSchema] : [])].flatMap((schema) => Object.keys(schemaTexts(schema).shared))));
+  assert.deepEqual([...shared].sort(), set.schemaNames().sort());
+});
+
+test("the bundled MCP servers and the namespaces say what the set says", () => {
+  const set = instructions(CURRENT);
+  const servers = bundledMcpServers(new Proxy({}, { get: (_target, property) => `/bin/${String(property)}` }) as never);
+  for (const [name, server] of Object.entries(servers)) {
+    assert.equal(server.description, set.mcpServer(name));
+  }
+  const lsp = registered().find((tool) => tool.name === "lsp_hover");
+  assert.deepEqual(lsp?.namespace, { name: "lsp", ...set.namespace("lsp") });
+});
+
+test("a schema's texts go back where they came from: properties, items, members, records, named and optional ones", () => {
+  const shared = named("probe", Type.Object({ id: Type.String({ description: "an id" }) }, { description: "a probe" }));
+  const declared = Type.Object({
+    one: Type.String({ description: "the one" }),
+    many: Type.Array(Type.Object({ x: Type.Number({ description: "x" }) }), { description: "many" }),
+    either: Type.Union([Type.Object({ a: Type.String({ description: "a" }) }), Type.Null()]),
+    map: Type.Record(Type.String(), Type.Number(), { description: "a map" }),
+    probe: optional(shared),
+  });
+  const texts = schemaTexts(declared);
+  assert.deepEqual(texts.own, { one: "the one", many: "many", "many[].x": "x", "either|0.a": "a", map: "a map" });
+  assert.deepEqual(texts.shared, { probe: { "": "a probe", id: "an id" } });
+  const bare = JSON.parse(JSON.stringify(declared, (key, value: unknown) => (key === "description" ? undefined : value))) as typeof declared;
+  // the shared schema keeps its name only as the object it is: the bare copy is laid with its texts as its own
+  const laid = withSchemaTexts(bare, { own: { ...texts.own, probe: "a probe", "probe.id": "an id" }, shared: () => ({}) }, "probe");
+  assert.equal(JSON.stringify(laid), JSON.stringify(declared));
+  assert.throws(() => withSchemaTexts(bare, { own: { nowhere: "text" }, shared: () => ({}) }, "tools.probe.parameters"), /tools\.probe\.parameters: no schema at nowhere/);
+});
+
+test("a value a text names and the code does not give fails, saying where", () => {
+  assert.equal(fillValues("at most {{N}} s", { N: 30 }, "tools.bash.description"), "at most 30 s");
+  assert.throws(() => fillValues("at most {{N}} s", {}, "tools.bash.description"), /tools\.bash\.description: no value for \{\{N\}\}/);
+});
+
+test("an archive takes what it lacks from the current set and says so; its skills are laid out once", () => {
+  const dir = mkdtempSync(join(tmpdir(), "instructions-"));
+  const run = join(dir, "run");
+  try {
+    const current = readFileSync(instructionSetFile(CURRENT), "utf8");
+    writeFileSync(join(dir, "instructions.yaml"), current);
+    const archive = YAML.parse(current) as { tools: Record<string, unknown>; skills: Record<string, unknown>; prompt: { preamble: string } };
+    delete archive.tools["event_list"];
+    delete archive.skills["documents"];
+    archive.prompt.preamble = "An older preamble.";
+    writeFileSync(join(dir, "instructions-2026-01-01.yaml"), YAML.stringify(archive));
+
+    const set = Instructions.load("2026-01-01", dir);
+    assert.equal(set.prompt.preamble, "An older preamble.");
+    assert.deepEqual(set.tool("event_list"), readInstructionSet(CURRENT).tools["event_list"]);
+    const paths = set.skillPaths(run);
+    assert.deepEqual([...set.filled].sort(), ["skills.documents", "tools.event_list"]);
+    assert.equal(readFileSync(paths["testing"] ?? "", "utf8"), readInstructionSet(CURRENT).skills["testing"]?.["SKILL.md"]);
+    assert.ok(existsSync(paths["documents"] ?? ""), "a skill the archive lacks is the current set's");
+    assert.ok(existsSync(join(paths["system-config"] ?? "", "..", "macos.md")), "a skill's other files beside its SKILL.md");
+
+    // laid out by their content: again, nothing is written; another content, another directory
+    const written = statSync(paths["testing"] ?? "").mtimeMs;
+    assert.deepEqual(set.skillPaths(run), paths);
+    assert.equal(statSync(paths["testing"] ?? "").mtimeMs, written);
+    assert.notEqual(Instructions.load(CURRENT, dir).skillPaths(run)["testing"], undefined);
+
+    // a set that does not decode fails, naming its file
+    mkdirSync(join(dir, "bad"));
+    writeFileSync(join(dir, "bad", "instructions.yaml"), "prompt: {}\n");
+    assert.throws(() => Instructions.load(CURRENT, join(dir, "bad")), /bad\/instructions\.yaml: instructions/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

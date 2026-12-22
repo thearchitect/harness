@@ -1,8 +1,8 @@
 // The model's tools for the session's tasks and journal, and the operator's commands that show
 // them. One tool starts a task of either kind (`task_start`: a command or a subagent); the others
 // act on a task by its id or read the journal. Every result is a typed object (structuredContent:
-// what codemode scripts get) and the same object as YAML text (what the model reads). The rules of
-// their use are prompt.yaml's (`tool_guidelines.task_start`).
+// what codemode scripts get) and the same object as YAML text (what the model reads). Their texts,
+// the rules of their use among them, are the instruction set's (instructions.yaml `tools.task_*`).
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { resolve } from "node:path";
@@ -12,6 +12,8 @@ import type { RunMode } from "#protocol/state.ts";
 import { eventForModel, STATUS_ENTRY, taskForModel, type HarnessEvent, type Task } from "#protocol/tasks.ts";
 import { scratchWorkspaceRoot } from "../core/authorize.ts";
 import { interruptedError, type Interrupts } from "../core/interrupts.ts";
+import { named, optional } from "../core/schema-texts.ts";
+import { registerOwnTool } from "../core/tool-texts.ts";
 import { toYaml } from "../core/yaml.ts";
 import { commandEnv, commandLogDir } from "../tools/run.ts";
 import { shellLaunch } from "../tools/shell.ts";
@@ -25,41 +27,39 @@ import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 
 const MODE = Type.Union([Type.Literal("plan"), Type.Literal("build")]);
 
-const TASK_SCHEMA = Type.Object(
-  {
-    id: Type.String({ description: "t1, t2, …" }),
+// shared by the tools' results: their texts are the instruction set's `schemas.task` and `schemas.event`
+const TASK_SCHEMA = named(
+  "task",
+  Type.Object({
+    id: Type.String(),
     kind: Type.Union([Type.Literal("command"), Type.Literal("subagent")]),
     name: Type.Optional(Type.String()),
     title: Type.String(),
     state: Type.Union([Type.Literal("running"), Type.Literal("waiting"), Type.Literal("done"), Type.Literal("failed"), Type.Literal("stopped")]),
-    result: Type.String({ description: "The state in words: done (exit 0), failed (exit 1), stopped by you, …" }),
-    started: Type.String({ description: "ISO 8601" }),
-    seconds: Type.Number({ description: "How long it runs or ran" }),
+    result: Type.String(),
+    started: Type.String(),
+    seconds: Type.Number(),
     resultMode: Type.Optional(MODE),
-    facts: Type.Record(Type.String(), Type.Unknown(), {
-      description:
-        "command: command, cwd, log (combined.log), outputBytes, outputLines, stdoutLog, stdoutBytes, stdoutLines, stderrLog, stderrBytes, stderrLines, exitCode?, signal?; subagent: session, model?, mode, costUsd, files, report? (its last answer)",
-    }),
-  },
-  { description: "A task" },
+    facts: Type.Record(Type.String(), Type.Unknown()),
+  }),
 );
 
-const EVENT_SCHEMA = Type.Object(
-  {
-    id: Type.String({ description: "e1, e2, …" }),
-    at: Type.String({ description: "ISO 8601" }),
-    source: Type.String({ description: "task, or the extension that sent it" }),
+const EVENT_SCHEMA = named(
+  "event",
+  Type.Object({
+    id: Type.String(),
+    at: Type.String(),
+    source: Type.String(),
     text: Type.String(),
     facts: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
-    task: Type.Optional(TASK_SCHEMA),
-  },
-  { description: "An event of the session's journal" },
+    task: optional(TASK_SCHEMA),
+  }),
 );
 
 const TASK_RESULT_SCHEMA = Type.Object({
   task: TASK_SCHEMA,
-  ended: Type.Optional(Type.String({ description: "A subagent in the foreground: how its run there ended (its end, or moved to the background by the operator)" })),
-  event: Type.Optional(EVENT_SCHEMA),
+  ended: Type.Optional(Type.String()),
+  event: optional(EVENT_SCHEMA),
 });
 
 export type TaskToolsDeps = {
@@ -130,36 +130,28 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     }
   };
 
-  pi.registerTool({
+  registerOwnTool(pi, {
     name: "task_start",
     label: "Start task",
-    description:
-      "Start a task: `command` (a shell command in its own process group with the session's environment and secrets; its output goes into a directory of its own, like bash's: `stdout.log`, `stderr.log`, `combined.log`; its end event gives the exit status, each stream's size, the logs and the output: all of it when short, otherwise its first 20 and last 80 lines and how many are not shown) or `subagent` (a task for a named subagent: a session like yours, on the same hub, that sees nothing of this conversation). Exactly one of the two. Returns the task at once (a subagent in the `foreground`: after its end); its end comes as an event.",
-    promptSnippet: "Start a task: a command (builds, test suites, installs, deploys, servers, watchers) or a subagent",
     parameters: Type.Object({
       command: Type.Optional(
         Type.Object({
-          command: Type.String({ description: "The shell command" }),
-          cwd: Type.Optional(Type.String({ description: "Working directory, relative to the session cwd" })),
-          name: Type.Optional(Type.String({ description: "A short name shown to the operator" })),
-          watch: Type.Optional(Type.Array(Type.String(), { description: "Regular expressions: a matching output line is an event, once each" })),
-          timeout_s: Type.Union([Type.Number({ minimum: 1 }), Type.Null()], {
-            description:
-              "A number for a task with a result (a build, tests, a deploy, an install): it runs no longer than this, then it is stopped and its end comes as an event. null for a background process (a server, a watcher) that runs until it is stopped.",
-          }),
+          command: Type.String(),
+          cwd: Type.Optional(Type.String()),
+          name: Type.Optional(Type.String()),
+          watch: Type.Optional(Type.Array(Type.String())),
+          timeout_s: Type.Union([Type.Number({ minimum: 1 }), Type.Null()]),
         }),
       ),
       subagent: Type.Optional(
         Type.Object({
-          name: Type.String({ description: "The subagent's short name (lowercase letters, digits, dashes; at most 20): the operator sees @name; its next work under the same name continues its task and session" }),
-          prompt: Type.String({ description: "The whole task: the subagent sees nothing of this conversation" }),
-          cwd: Type.String({ description: "Its working directory: absolute, or relative to the session cwd (`.` is it); a later task of the same name names the same one" }),
-          fork: Type.Optional(Type.String({ description: "The name of an earlier subagent of this session whose history the new one starts with, in its own cwd; that one goes on unchanged" })),
-          model: Type.Optional(Type.String({ description: "A model reference (provider/family[:thinking]); yours when absent" })),
-          mode: Type.Union([Type.Literal("plan"), Type.Literal("build")], {
-            description: "The mode its own work runs in, whatever yours: build when it is to make changes (they still ask the operator), plan for investigation, review or a plan",
-          }),
-          foreground: Type.Optional(Type.Boolean({ description: "Only when the operator asks for it: its transcript is drawn in this session's, and the call waits for its end" })),
+          name: Type.String(),
+          prompt: Type.String(),
+          cwd: Type.String(),
+          fork: Type.Optional(Type.String()),
+          model: Type.Optional(Type.String()),
+          mode: Type.Union([Type.Literal("plan"), Type.Literal("build")]),
+          foreground: Type.Optional(Type.Boolean()),
         }),
       ),
     }),
@@ -240,13 +232,11 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     },
   });
 
-  pi.registerTool({
+  registerOwnTool(pi, {
     name: "task_status",
     label: "Task status",
-    description: "The session's tasks, the newest first; with `id`, that task and its events.",
-    promptSnippet: "List the session's tasks, or show one with its events",
-    parameters: Type.Object({ id: Type.Optional(Type.String({ description: "A task's id (t3)" })) }),
-    outputSchema: Type.Object({ tasks: Type.Optional(Type.Array(TASK_SCHEMA)), task: Type.Optional(TASK_SCHEMA), events: Type.Optional(Type.Array(EVENT_SCHEMA)) }) as TSchema,
+    parameters: Type.Object({ id: Type.Optional(Type.String()) }),
+    outputSchema: Type.Object({ tasks: Type.Optional(Type.Array(TASK_SCHEMA)), task: optional(TASK_SCHEMA), events: Type.Optional(Type.Array(EVENT_SCHEMA)) }) as TSchema,
     executionMode: "parallel",
     async execute(_toolCallId, params) {
       if (params.id !== undefined) {
@@ -257,11 +247,9 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     },
   });
 
-  pi.registerTool({
+  registerOwnTool(pi, {
     name: "task_send",
     label: "Write to task",
-    description: "Text for a running task: a command's stdin as given (add \\n for a line), a subagent's next message.",
-    promptSnippet: "Write to a running task",
     parameters: Type.Object({ id: Type.String(), text: Type.String() }),
     outputSchema: Type.Object({ task: TASK_SCHEMA }) as TSchema,
     executionMode: "sequential",
@@ -281,11 +269,9 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     },
   });
 
-  pi.registerTool({
+  registerOwnTool(pi, {
     name: "task_stop",
     label: "Stop task",
-    description: "Stop a running task: a command's process group (SIGTERM, SIGKILL after 5 s), a subagent's work (its run and all its tasks). Its end comes as its event.",
-    promptSnippet: "Stop a running task",
     parameters: Type.Object({ id: Type.String() }),
     outputSchema: Type.Object({ task: TASK_SCHEMA }) as TSchema,
     executionMode: "sequential",
@@ -302,12 +288,9 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     },
   });
 
-  pi.registerTool({
+  registerOwnTool(pi, {
     name: "task_handle_result_in_plan",
     label: "Handle result in PLAN",
-    description:
-      "The operator asked you not to act on a running task's result: its end is handled in PLAN — reported, not acted on — whatever mode it was started in.",
-    promptSnippet: "Handle a running task's result in PLAN",
     parameters: Type.Object({ id: Type.String() }),
     outputSchema: Type.Object({ task: TASK_SCHEMA }) as TSchema,
     executionMode: "sequential",
@@ -330,18 +313,15 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     },
   });
 
-  pi.registerTool({
+  registerOwnTool(pi, {
     name: "task_output",
     label: "Task output",
-    description:
-      "Read a command task's output, running or ended: `stream` combined (default), stdout or stderr; from a byte offset (`next` continues; a page of whole lines), the last lines (50 when nothing else is asked), or the lines matching a pattern. Its lines come as a terminal shows them (a progress line as it ended, no escape sequences); the logs keep them as written. A subagent's result is its report (task_status).",
-    promptSnippet: "Read a command task's output",
     parameters: Type.Object({
       id: Type.String(),
       stream: Type.Optional(Type.Union([Type.Literal("combined"), Type.Literal("stdout"), Type.Literal("stderr")])),
-      offset: Type.Optional(Type.Number({ description: "A byte offset: the `next` of the previous read continues" })),
+      offset: Type.Optional(Type.Number()),
       tail_lines: Type.Optional(Type.Number()),
-      grep: Type.Optional(Type.String({ description: "A regular expression: only the lines that match" })),
+      grep: Type.Optional(Type.String()),
     }),
     executionMode: "parallel",
     async execute(_toolCallId, params) {
@@ -365,11 +345,9 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     },
   });
 
-  pi.registerTool({
+  registerOwnTool(pi, {
     name: "event_list",
     label: "Events",
-    description: "The session's journal in order: tasks' events and extensions'. `since`: from an event on (its id, e12, or an ISO time); `source`: task or an extension's name; `task`: a task's id.",
-    promptSnippet: "Read the session's journal of events",
     parameters: Type.Object({
       since: Type.Optional(Type.String()),
       source: Type.Optional(Type.String()),

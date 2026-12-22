@@ -1,8 +1,10 @@
 # Texts for models
 
-Everything harness says to a model follows this guide: the system prompt
-(`packages/extension/src/core/prompt.yaml`), tool descriptions and parameters, tool answers and
-refusals, the bundle's skills. A model follows short, plain instructions best. Dense prose it reads
+Everything harness says to a model follows this guide: the system prompt, tool descriptions and
+parameters, tool answers and refusals, the bundle's skills. All of it but the answers and refusals
+lives in one file, the instruction set (`packages/extension/src/instructions/instructions.yaml`):
+the code declares tools and schemas without their texts and lays the set's onto them
+(`core/tool-texts.ts`, `core/schema-texts.ts`); the set's header says what each part is. A model follows short, plain instructions best. Dense prose it reads
 for the general sense, and it loses the conditions.
 
 ## Two kinds of rules

@@ -20,6 +20,7 @@ import { Type } from "typebox";
 import { DETAIL_TYPES, entryValue, writeEntry } from "#protocol/documents/entries.ts";
 import { terminalText } from "#protocol/terminal-text.ts";
 import { scratchWorkspaceRoot } from "../core/authorize.ts";
+import { registerOwnTool } from "../core/tool-texts.ts";
 import { interruptedError, type Interrupts } from "../core/interrupts.ts";
 import { commandResultText, commandSeconds, EXCERPT_HEAD_LINES, EXCERPT_TAIL_LINES, STRUCTURED_STREAM_MAX_BYTES } from "./command-result.ts";
 import { commandEnv, commandLogDir, CommandOutput, runToEnd, type RunEnd } from "./run.ts";
@@ -36,13 +37,13 @@ export const BASH_MAX_S = 30;
  */
 const BASH_LIMIT_S = Number(process.env.HARNESS_BASH_MAX_S ?? BASH_MAX_S);
 
-export const BASH_DESCRIPTION = [
-  "Run a quick command in the session's shell and wait for it.",
-  `- timeout is required, at most ${BASH_MAX_S} seconds; the command is stopped when it reaches it. Anything that may take longer: start it with task_start.`,
-  `- The whole output is saved to stdout.log, stderr.log and combined.log, in a directory of the call's own. The answer gives the exit status, the size of each stream, that directory, and the output: all of it when short; otherwise the first ${EXCERPT_HEAD_LINES} and last ${EXCERPT_TAIL_LINES} lines and how many lines are not shown.`,
-  "- Write the command as it is: no `| head`, `| tail`, `| sed -n`, `| cut`, `| awk 'NR…'`, no output sent to a file or /dev/null (`>`, `>>`, `2>`, `&>`), no `tee`. Such commands are refused without running; read more from the logs instead.",
-  "- Allowed: reading part of a file (`head -50 file`, `sed -n 10,20p file`), trimming inside `$(…)`, `<(…)`, `$?`, `2>&1`, a pipe into a command that keeps every line (`| rg`, `| jq`, `| sort`, `| wc -l`).",
-].join("\n");
+/** The values bash's texts name (instructions.yaml `tools.bash`). */
+const BASH_TEXT_VALUES = {
+  BASH_MAX_S,
+  EXCERPT_HEAD_LINES,
+  EXCERPT_TAIL_LINES,
+  STREAM_MAX_MB: STRUCTURED_STREAM_MAX_BYTES / 1024 / 1024,
+};
 
 const SIZE = Type.Object({ bytes: Type.Number(), lines: Type.Number() });
 const LOGS = Type.Object({ dir: Type.String(), stdout: Type.String(), stderr: Type.String(), combined: Type.String() });
@@ -54,18 +55,18 @@ const BASH_OUTPUT_SCHEMA = Type.Union([
     wall_time_seconds: Type.Number(),
     logs: LOGS,
     sizes: Type.Object({ stdout: SIZE, stderr: SIZE, combined: SIZE }),
-    stdout: Type.Optional(Type.String({ description: `The whole stdout, when at most ${STRUCTURED_STREAM_MAX_BYTES / 1024 / 1024} MB (else only its log)` })),
-    stderr: Type.Optional(Type.String({ description: `The whole stderr, when at most ${STRUCTURED_STREAM_MAX_BYTES / 1024 / 1024} MB (else only its log)` })),
+    stdout: Type.Optional(Type.String()),
+    stderr: Type.Optional(Type.String()),
   }),
   Type.Object({
-    task: Type.Object({ id: Type.String() }, { additionalProperties: true, description: "Moved by the operator (/background) while it ran: the task it runs on as, without a timeout; its end comes as an event" }),
+    task: Type.Object({ id: Type.String() }, { additionalProperties: true }),
     logs: LOGS,
   }),
 ]);
 
 const BASH_PARAMETERS = Type.Object({
-  command: Type.String({ description: "Shell command to execute" }),
-  timeout: Type.Number({ description: `Seconds, at most ${BASH_MAX_S}. The command is stopped when it reaches it.` }),
+  command: Type.String(),
+  timeout: Type.Number(),
 });
 
 /** The bash calls running in this agent: the operator's /background hands them over. */
@@ -181,9 +182,8 @@ export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
   pi.registerTool({ ...createEditToolDefinition(process.cwd()), executionMode: "sequential" });
 
   const bashTool = createBashToolDefinition(process.cwd());
-  pi.registerTool({
+  registerOwnTool(pi, {
     ...bashTool,
-    description: BASH_DESCRIPTION,
     parameters: BASH_PARAMETERS,
     prepareArguments: undefined, // pi's bash has none: its type is of pi's optional timeout
     outputSchema: BASH_OUTPUT_SCHEMA,
@@ -293,5 +293,5 @@ export function registerBuiltins(pi: ExtensionAPI, deps: BuiltinsDeps): void {
         interrupts.release(toolCallId);
       }
     },
-  });
+  }, BASH_TEXT_VALUES);
 }

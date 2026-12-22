@@ -2,7 +2,7 @@
 // its status and time, each stream's size, its logs, and its output: whole when it is small, else
 // its first and last lines with a line saying how much is not shown and where it is whole (run.ts
 // `excerpt`). Nothing is left out silently: a model that sees both ends and the count has no reason
-// to cut the output itself (prompt.yaml `output_capture`). The output comes as a terminal's lines
+// to cut the output itself (instructions.yaml `output_capture`). The output comes as a terminal's lines
 // would show it (terminal-text.ts); the logs keep it as written.
 
 import { taskSize } from "#protocol/tasks.ts";

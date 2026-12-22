@@ -251,4 +251,53 @@ export const UPDATE_RUN = defineDocument({
   initial: () => ({ phases: {} }),
 });
 
-export const DOCUMENTS: readonly DocumentDef[] = [HOME, HUB_SETTINGS, WORKSPACE, DEVICES, PAIRINGS, DEFAULTS, MODEL_REFS, HUB_CONFIG, ROUTER_CONFIG, CLIENT_SETTINGS, WINDOW, REMOTES, TRANSCRIPT_CACHE, UPDATE_RUN];
+const Texts = Type.Record(Str(), Str());
+
+/** One tool's texts: what the model is told of it, its schemas' descriptions by path (core/schema-texts.ts). */
+const ToolTexts = Obj(
+  {
+    description: Opt(Str()),
+    snippet: Opt(Str()),
+    guidelines: Opt(Type.Array(Str())),
+    parameters: Opt(Texts),
+    output: Opt(Texts),
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * packages/extension/src/instructions/instructions.yaml and its archives (instructions-<date>.yaml):
+ * every text harness gives the model — the system prompt, its own tools' descriptions, their codemode
+ * namespaces', the MCP servers' descriptions, the bundled skills' files. Shipped with the bundle, read only
+ * (core/instructions.ts). An archive carries `meta`: where it was taken from, why, and the hash of the
+ * rest; texts it lacks are the current set's.
+ */
+export const INSTRUCTIONS = defineDocument({
+  kind: "instructions",
+  version: 1,
+  schema: Obj(
+    {
+      meta: Opt(Obj({ from: Str(), date: Str(), why: Str(), sha256: Str(), filled: Opt(Type.Array(Str())) }, { additionalProperties: false })),
+      prompt: Obj(
+        {
+          preamble: Str(),
+          sections: Texts,
+          guidelines: Texts,
+          skill_guidelines: Texts,
+          lent_server: Str(),
+        },
+        { additionalProperties: false },
+      ),
+      tools: Type.Record(Str(), ToolTexts),
+      schemas: Type.Record(Str(), Texts),
+      namespaces: Type.Record(Str(), Obj({ description: Str(), instructions: Str() }, { additionalProperties: false })),
+      mcp_servers: Texts,
+      skills: Type.Record(Str(), Texts),
+    },
+    { additionalProperties: false },
+  ),
+  migrations: { 1: ADOPT },
+  initial: () => ({ prompt: { preamble: "", sections: {}, guidelines: {}, skill_guidelines: {}, lent_server: "" }, tools: {}, schemas: {}, namespaces: {}, mcp_servers: {}, skills: {} }),
+});
+
+export const DOCUMENTS: readonly DocumentDef[] = [HOME, HUB_SETTINGS, WORKSPACE, DEVICES, PAIRINGS, DEFAULTS, MODEL_REFS, HUB_CONFIG, ROUTER_CONFIG, CLIENT_SETTINGS, WINDOW, REMOTES, TRANSCRIPT_CACHE, UPDATE_RUN, INSTRUCTIONS];

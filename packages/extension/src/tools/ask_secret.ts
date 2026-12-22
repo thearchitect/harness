@@ -12,38 +12,18 @@ import { Type } from "typebox";
 import { secretValueProblem } from "#protocol/interactions.ts";
 import type { Interactions } from "../host.ts";
 import { SECRET_MASK, secretNameProblem, sessionSecrets } from "./secrets.ts";
+import { registerOwnTool } from "../core/tool-texts.ts";
 
 export function registerAskSecret(pi: ExtensionAPI, interactions: Interactions): void {
-  pi.registerTool({
+  registerOwnTool(pi, {
     name: "ask_secret",
     label: "Ask secret",
-    description: [
-      "Ask the operator for a secret (a token, a password, an API key) in a masked dialog.",
-      "The dialog shows what you write in `what`, `purpose`, `source` and `kept`: write each fully, so the operator can decide without asking you back.",
-      "The value never reaches you: it is kept in memory for this session only (lost when the agent exits),",
-      "every bash command of the session gets it as the environment variable `name`,",
-      `and tool results show it as ${SECRET_MASK}. Works in PLAN and BUILD: nothing is written to disk.`,
-      "The operator answers in one of three ways: saves the value (maybe with a comment), declines with a comment (go on with the work as the comment says), or stops the run.",
-    ].join(" "),
-    promptSnippet: "Get a secret from the operator into a bash environment variable without seeing it",
-    // one rule of the prompt: its points nested under its heading, as the prompt's own rules are
-    promptGuidelines: [
-      [
-        "Secrets:",
-        "When you plan work that needs a secret only the operator has (a proxy's address with its token, a password, an API key), list it in the plan: its variable name, what it is, what it is for, where to get it, where it will be kept. The operator agrees to it with the plan.",
-        'When the work needs it, call ask_secret at once: the agreed plan is the operator\'s consent, and no second "yes" is needed.',
-        "If the work needs a secret the agreed plan did not list, first say in chat which secret and why, then call ask_secret.",
-        "Never ask for a secret for work the operator did not ask for. Never ask for a secret's value in chat.",
-        "Use a secret only as `$NAME` inside bash commands; never print it.",
-        "When it must outlive the session, store it without reading it: give it to the program that keeps it (`printf '%s' \"$NAME\" | harness hub proxy on --stdin`), or to cage (`printf '%s' \"$NAME\" | cage set -stdin <ref> NAME`, the cage skill).",
-      ].join("\n  - "),
-    ],
     parameters: Type.Object({
-      name: Type.String({ description: "The environment variable for bash commands: A-Z, 0-9 and _, e.g. GITHUB_TOKEN" }),
-      what: Type.String({ description: "What the secret is, e.g. \"A GitHub token with the repo scope\"" }),
-      purpose: Type.String({ description: "What you need it for and where it will go, e.g. \"To push this branch: git gets it through GH_TOKEN for one command\"" }),
-      source: Type.String({ description: "Where the operator gets it, e.g. \"github.com → Settings → Developer settings → Tokens\"" }),
-      kept: Type.String({ description: "Where it stays afterwards, e.g. \"Only in this session's memory\" or \"In the hub's settings, through harness hub proxy on --stdin\"" }),
+      name: Type.String(),
+      what: Type.String(),
+      purpose: Type.String(),
+      source: Type.String(),
+      kept: Type.String(),
     }),
     executionMode: "sequential",
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -93,7 +73,7 @@ export function registerAskSecret(pi: ExtensionAPI, interactions: Interactions):
         }
       }
     },
-  });
+  }, { SECRET_MASK });
 
   // Every tool result, nested ones included, reaches the model and the session with the session's secrets masked.
   pi.on("tool_result", (event, ctx): ToolResultEventResult | undefined => {

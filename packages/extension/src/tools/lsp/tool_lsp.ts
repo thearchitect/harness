@@ -26,6 +26,8 @@ import {
 } from "./refactor.ts";
 
 import type { Authorize } from "../../core/authorize.ts";
+import { named } from "../../core/schema-texts.ts";
+import { registerOwnTool } from "../../core/tool-texts.ts";
 
 export type { Authorize, ChangeAuthorization, ChangeRequest } from "../../core/authorize.ts";
 /** Whether a path is scratch space: the session workspace or the temp directory (core/authorize.ts). */
@@ -35,43 +37,32 @@ const MAX_PLACES = 500;
 const MAX_DIFF_LINES = 600;
 const LANGUAGES = ["ts", "go", "rust"] as const;
 
-const NAMESPACE = {
-  name: "lsp",
-  description:
-    "Language servers for TypeScript/JavaScript (TypeScript 7), Go (gopls) and Rust (rust-analyzer) over the whole repository: definitions, references, implementations, hierarchies, symbols, hover, diagnostics, code actions",
-  instructions: [
-    "A symbol is addressed by { file, line, name }: the 1-based line and the identifier on it; pass occurrence (1-based) when the name occurs more than once on the line.",
-    "Every workspace-wide answer covers the whole repository: all tsconfig projects and files outside them, every Go module (go.work plus every go.mod) with all build tags, every Cargo workspace with all features. lsp_workspace reports exactly what is covered and what is excluded.",
-    "Each call first synchronizes the servers with the files on disk, so results reflect edits made just before. A failure is reported as an error, never as a partial result.",
-    "Paths are relative to the cwd (absolute paths work too), in arguments and in results. lsp_refactor, which changes files, is called directly by the model, never from scripts.",
-  ].join("\n"),
-};
+/** The codemode namespace of the read-only tools: its texts are the instruction set's (`namespaces.lsp`). */
+const NAMESPACE = { name: "lsp" };
 
+/** A symbol's address, in every tool that takes one: its texts are the set's `schemas.symbol_*`. */
 const symbolRefShape = {
-  file: Type.String({ description: "File path, relative to the cwd or absolute" }),
-  line: Type.Integer({ minimum: 1, description: "1-based line of the identifier" }),
-  name: Type.String({ description: "The identifier on that line" }),
-  occurrence: Type.Optional(Type.Integer({ minimum: 1, description: "Which occurrence of the identifier on the line (1-based), when it occurs more than once" })),
+  file: named("symbol_file", Type.String()),
+  line: named("symbol_line", Type.Integer({ minimum: 1 })),
+  name: named("symbol_name", Type.String()),
+  occurrence: named("symbol_occurrence", Type.Optional(Type.Integer({ minimum: 1 }))),
 };
 
 const operationSchema = Type.Union([
-  Type.Object({ rename: Type.Object({ ...symbolRefShape, newName: Type.String({ description: "The new identifier" }) }) }, { additionalProperties: false }),
+  Type.Object({ rename: Type.Object({ ...symbolRefShape, newName: Type.String() }) }, { additionalProperties: false }),
   Type.Object({ move: Type.Object({ from: Type.String(), to: Type.String() }) }, { additionalProperties: false }),
   Type.Object(
     {
       codeAction: Type.Object({
         file: Type.String(),
-        title: Type.String({ description: "Exact title from lsp_code_actions" }),
-        startLine: Type.Optional(Type.Integer({ minimum: 1, description: "Default: the whole file" })),
-        endLine: Type.Optional(Type.Integer({ minimum: 1, description: "Default: startLine" })),
+        title: Type.String(),
+        startLine: Type.Optional(Type.Integer({ minimum: 1 })),
+        endLine: Type.Optional(Type.Integer({ minimum: 1 })),
       }),
     },
     { additionalProperties: false },
   ),
-  Type.Object(
-    { edit: Type.Object({ file: Type.String(), oldText: Type.String({ description: "Exact text, occurring once in the file" }), newText: Type.String() }) },
-    { additionalProperties: false },
-  ),
+  Type.Object({ edit: Type.Object({ file: Type.String(), oldText: Type.String(), newText: Type.String() }) }, { additionalProperties: false }),
 ]);
 
 const placeSchema = Type.Object({ path: Type.String(), line: Type.Integer(), column: Type.Integer(), text: Type.String() });
@@ -118,18 +109,13 @@ export function registerLspTools(
   const readTool = <P extends TSchema, O extends TSchema>(definition: {
     name: string;
     label: string;
-    description: string;
-    /** The tool's line in the system prompt's <tools>. */
-    snippet: string;
     parameters: P;
     outputSchema: O;
     run: (facade: Facade, params: Static<P>) => Promise<{ text: string; data: Static<O> }>;
   }): void => {
-    pi.registerTool({
+    registerOwnTool(pi, {
       name: definition.name,
       label: definition.label,
-      description: definition.description,
-      promptSnippet: definition.snippet,
       parameters: definition.parameters,
       outputSchema: definition.outputSchema,
       // declared to the model, so it weighs them next to read and rg; callable from scripts too
@@ -144,57 +130,25 @@ export function registerLspTools(
     });
   };
 
-  const placesTool = (
-    name: string,
-    label: string,
-    description: string,
-    snippet: string,
-    method: "textDocument/definition" | "textDocument/typeDefinition" | "textDocument/implementation",
-    noun: string,
-  ): void =>
+  const placesTool = (name: string, label: string, method: "textDocument/definition" | "textDocument/typeDefinition" | "textDocument/implementation", noun: string): void =>
     readTool({
       name,
       label,
-      description,
-      snippet,
       parameters: Type.Object(symbolRefShape),
       outputSchema: placesOutput,
       run: async (facade, params) => placesResult(await facade.locations(params, method), noun),
     });
 
-  placesTool(
-    "lsp_definition",
-    "Definition",
-    "Where the symbol at { file, line, name } is defined.",
-    "Where a symbol is really defined (TypeScript/JavaScript, Go, Rust)",
-    "textDocument/definition",
-    "definitions",
-  );
-  placesTool(
-    "lsp_type_definition",
-    "Type definition",
-    "Where the type of the symbol at { file, line, name } is defined.",
-    "Where the type of a symbol is defined",
-    "textDocument/typeDefinition",
-    "type definitions",
-  );
-  placesTool(
-    "lsp_implementations",
-    "Implementations",
-    "Every implementation of the interface, abstract member or method at { file, line, name }, across the whole repository.",
-    "Every implementation of an interface, abstract member or method across the repository",
-    "textDocument/implementation",
-    "implementations",
-  );
+  placesTool("lsp_definition", "Definition", "textDocument/definition", "definitions");
+  placesTool("lsp_type_definition", "Type definition", "textDocument/typeDefinition", "type definitions");
+  placesTool("lsp_implementations", "Implementations", "textDocument/implementation", "implementations");
 
   readTool({
     name: "lsp_references",
     label: "References",
-    description: "Every reference to the symbol at { file, line, name } across the whole repository (all packages, modules and crates).",
-    snippet: "Every reference to a symbol across the repository, including other modules: who reads, writes or calls it",
     parameters: Type.Object({
       ...symbolRefShape,
-      includeDeclaration: Type.Optional(Type.Boolean({ description: "Include the declaration itself (default true)" })),
+      includeDeclaration: Type.Optional(Type.Boolean()),
     }),
     outputSchema: placesOutput,
     run: async (facade, params) => placesResult(await facade.references(params, params.includeDeclaration ?? true), "references"),
@@ -203,8 +157,6 @@ export function registerLspTools(
   readTool({
     name: "lsp_hover",
     label: "Hover",
-    description: "Type, signature and documentation of the symbol at { file, line, name }.",
-    snippet: "Type, signature and documentation of a symbol",
     parameters: Type.Object(symbolRefShape),
     outputSchema: Type.Object({ text: Type.Union([Type.String(), Type.Null()]) }),
     run: async (facade, params) => {
@@ -216,12 +168,10 @@ export function registerLspTools(
   readTool({
     name: "lsp_symbols",
     label: "Symbols",
-    description: "Symbols of one file (pass file), or symbols matching a query across the whole repository (pass query, optionally language).",
-    snippet: "Symbols of a file as a tree, or symbols matching a name across the repository",
     parameters: Type.Object({
-      file: Type.Optional(Type.String({ description: "List this file's symbols as a tree (relative to the cwd or absolute)" })),
-      query: Type.Optional(Type.String({ description: "Search symbols by name across the repository" })),
-      language: Type.Optional(Type.Union(LANGUAGES.map((id) => Type.Literal(id)), { description: "Limit a query to one language" })),
+      file: Type.Optional(Type.String()),
+      query: Type.Optional(Type.String()),
+      language: Type.Optional(Type.Union(LANGUAGES.map((id) => Type.Literal(id)))),
     }),
     outputSchema: symbolsOutput,
     run: async (facade, params) => {
@@ -240,8 +190,6 @@ export function registerLspTools(
   readTool({
     name: "lsp_call_hierarchy",
     label: "Call hierarchy",
-    description: "Callers (incoming, across the whole repository) or callees (outgoing) of the function or method at { file, line, name }, with the call sites.",
-    snippet: "Callers or callees of a function or method, with the call sites",
     parameters: Type.Object({ ...symbolRefShape, direction: Type.Union([Type.Literal("incoming"), Type.Literal("outgoing")]) }),
     outputSchema: hierarchyOutput,
     run: async (facade, params) => {
@@ -253,8 +201,6 @@ export function registerLspTools(
   readTool({
     name: "lsp_type_hierarchy",
     label: "Type hierarchy",
-    description: "Supertypes or subtypes (across the whole repository) of the type at { file, line, name }.",
-    snippet: "Supertypes or subtypes of a type",
     parameters: Type.Object({ ...symbolRefShape, direction: Type.Union([Type.Literal("supertypes"), Type.Literal("subtypes")]) }),
     outputSchema: hierarchyOutput,
     run: async (facade, params) => {
@@ -266,10 +212,7 @@ export function registerLspTools(
   readTool({
     name: "lsp_diagnostics",
     label: "Diagnostics",
-    description:
-      "Errors and warnings the language server reports for the given files. The project's own build and type check stay authoritative (TypeScript is analyzed with TypeScript 7 whatever the project compiles with).",
-    snippet: "Errors and warnings of files from the language server: a fast type check after an edit",
-    parameters: Type.Object({ files: Type.Array(Type.String(), { minItems: 1, description: "File paths, relative to the cwd or absolute" }) }),
+    parameters: Type.Object({ files: Type.Array(Type.String(), { minItems: 1 }) }),
     outputSchema: diagnosticsOutput,
     run: async (facade, params) => {
       const files = await facade.diagnostics(params.files);
@@ -283,13 +226,11 @@ export function registerLspTools(
   readTool({
     name: "lsp_code_actions",
     label: "Code actions",
-    description: "Code actions (quick fixes, organize imports, source actions) the server offers for a line range; apply one as a codeAction operation of lsp_refactor.",
-    snippet: "Quick fixes and source actions for a line range, applied through lsp_refactor",
     parameters: Type.Object({
-      file: Type.String({ description: "File path, relative to the cwd or absolute" }),
+      file: Type.String(),
       startLine: Type.Integer({ minimum: 1 }),
-      endLine: Type.Optional(Type.Integer({ minimum: 1, description: "Default: startLine" })),
-      kinds: Type.Optional(Type.Array(Type.String(), { description: 'Only these kinds, e.g. "quickfix", "source.organizeImports"' })),
+      endLine: Type.Optional(Type.Integer({ minimum: 1 })),
+      kinds: Type.Optional(Type.Array(Type.String())),
     }),
     outputSchema: actionsOutput,
     run: async (facade, params) => {
@@ -307,8 +248,6 @@ export function registerLspTools(
   readTool({
     name: "lsp_workspace",
     label: "Workspace coverage",
-    description: "What the language servers cover: the repository root and, per language present, its projects/modules/crates, exclusions with reasons, build tags and features.",
-    snippet: "What the language servers cover: projects, modules, crates and what stays out",
     parameters: Type.Object({}),
     outputSchema: workspaceOutput,
     run: async (facade) => {
@@ -324,18 +263,12 @@ export function registerLspTools(
    * The changing tool
    * --------------------------------------------------------------------- */
 
-  pi.registerTool({
+  registerOwnTool(pi, {
     name: "lsp_refactor",
     label: "Refactor",
-    description: [
-      "Apply refactoring operations in order, each on the state the previous ones left: rename a symbol everywhere in the repository (all packages, modules, crates), move a source file updating imports and module paths (Go files move only within their directory; other files move with `mv`), apply a code action listed by lsp_code_actions (organize imports, quick fix; without lines: the whole file), or replace exact text (edit semantics: oldText must occur exactly once).",
-      "Paths are relative to the cwd or absolute. Pass the operations inline, or `plan`: the path of a JSON file with the same array in the session workspace. The whole list is approved once; each operation is then computed by the language servers and written atomically.",
-      "A failing operation stops the run: the operations before it stay applied, and a plan file is cut down to the failed operation and the rest, so fix its first entry and run the same plan again. The result shows the diff of what was applied.",
-    ].join(" "),
-    promptSnippet: "Rename symbols, move source files, apply code actions and exact text edits across the repository (TypeScript/JavaScript, Go, Rust), one operation or a plan file of hundreds",
     parameters: Type.Object({
-      operations: Type.Optional(Type.Array(operationSchema, { minItems: 1, description: "Operations, applied in order" })),
-      plan: Type.Optional(Type.String({ description: "Path of a JSON file holding the operations array (session workspace)" })),
+      operations: Type.Optional(Type.Array(operationSchema, { minItems: 1 })),
+      plan: Type.Optional(Type.String()),
     }),
     // declared to the model, never callable from scripts: every change and its diff stay visible
     exposure: "model-only",

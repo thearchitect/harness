@@ -18,6 +18,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { entry } from "#protocol/app-root.ts";
 import { THROUGH_GATE_ENV } from "#protocol/provider-gate.ts";
+import { activeInstructions } from "./core/instruction-sets.ts";
 
 type BinId = "lightpanda" | "tsgo" | "gopls" | "rust-analyzer" | "shfmt" | "playwright-mcp" | "chrome-devtools-mcp" | "node" | "browser" | "cage";
 
@@ -134,7 +135,7 @@ export function bundledMcpServers(bin: Manifest["bin"]): Record<string, McpServe
 
 function lightpandaServer(bin: Manifest["bin"]): McpServerConfig {
   return {
-    description: "Headless JS-capable browser: web search, open pages, render to markdown, links, clicks, forms",
+    description: activeInstructions().mcpServer("lightpanda"),
     command: bin.lightpanda,
     args: ["mcp"],
     // its pages go the agents' way (core/provider-gate.ts, mcp-launch.ts)
@@ -164,8 +165,7 @@ function lightpandaServer(bin: Manifest["bin"]): McpServerConfig {
  */
 function browserServer(bin: Manifest["bin"]): McpServerConfig {
   return {
-    description:
-      "Real Chrome of this machine: the browser the operator works in, or a session's own profile; Playwright code on a tab, shown to the operator. Only when the operator asks you to work in a browser, never on your own initiative (the browser skill)",
+    description: activeInstructions().mcpServer("browser"),
     command: bin.node,
     args: [entry("browser-mcp")],
     env: { HARNESS_HOME: "${HARNESS_HOME}", HARNESS_CALLER: "${HARNESS_CALLER}" },
@@ -182,8 +182,7 @@ function userBrowserServers(bin: Manifest["bin"]): Record<string, McpServerConfi
   const userDataDir = process.env.HARNESS_BROWSER_USER_DATA_DIR;
   return {
     playwright: {
-      description:
-        "Control selected tabs in the user's running browser through the Playwright extension: snapshots, clicks, forms, screenshots, console and network",
+      description: activeInstructions().mcpServer("playwright"),
       command: bin["playwright-mcp"],
       args: ["--extension"],
       env: browser ? { PLAYWRIGHT_MCP_EXECUTABLE_PATH: browser } : {},
@@ -191,7 +190,7 @@ function userBrowserServers(bin: Manifest["bin"]): Record<string, McpServerConfi
       exposure: "codemode",
     },
     "chromium-devtools": {
-      description: "Control and inspect the user's running browser via DevTools: pages, DOM, console, network, screenshots",
+      description: activeInstructions().mcpServer("chromium-devtools"),
       command: bin["chrome-devtools-mcp"],
       args: [
         "--autoConnect",

@@ -23,27 +23,27 @@ Resolve relative paths against the skill's directory (parent of SKILL.md). Use a
   <skill>
     <name>web-research</name>
     <description>Web search and page reading. Load before any web search, documentation lookup, or reading a page by URL.</description>
-    <location>/nix/store/<hash>-harness-app/packages/extension/src/skills/web-research/SKILL.md</location>
+    <location><stand>/h/run/skills/<hash>/web-research/SKILL.md</location>
   </skill>
   <skill>
     <name>testing</name>
     <description>Read when you design how a change will be verified — before a plan names its tests or checks, and before any test is written, changed or run: which kind of test proves what, and what is not tested.</description>
-    <location>/nix/store/<hash>-harness-app/packages/extension/src/skills/testing/SKILL.md</location>
+    <location><stand>/h/run/skills/<hash>/testing/SKILL.md</location>
   </skill>
   <skill>
     <name>system-config</name>
     <description>Read before installing software or changing settings of the OS, the shell, applications or anything outside a project. The user&apos;s machines are configured declaratively, from one repository.</description>
-    <location>/nix/store/<hash>-harness-app/packages/extension/src/skills/system-config/SKILL.md</location>
+    <location><stand>/h/run/skills/<hash>/system-config/SKILL.md</location>
   </skill>
   <skill>
     <name>browser</name>
     <description>Work in a real browser — the operator&apos;s browser or a session&apos;s own profile. Read when the operator asks you to work in a browser; never use one on your own initiative.</description>
-    <location>/nix/store/<hash>-harness-app/packages/extension/src/skills/browser/SKILL.md</location>
+    <location><stand>/h/run/skills/<hash>/browser/SKILL.md</location>
   </skill>
   <skill>
     <name>documents</name>
     <description>Read when a task reads, converts or creates documents: Word, Excel, PowerPoint, PDF, OpenDocument, RTF, EPUB, HTML reports.</description>
-    <location>/nix/store/<hash>-harness-app/packages/extension/src/skills/documents/SKILL.md</location>
+    <location><stand>/h/run/skills/<hash>/documents/SKILL.md</location>
   </skill>
   <skill>
     <name>cage</name>

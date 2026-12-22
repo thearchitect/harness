@@ -10,6 +10,7 @@ import { realpath, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { Type } from "typebox";
 import { DETAIL_TYPES, writeEntry } from "#protocol/documents/entries.ts";
+import { registerOwnTool } from "../core/tool-texts.ts";
 
 /** Files travel to clients inside one protocol frame (files_get, base64, frames up to 64 MiB). */
 export const SEND_LIMIT = 40 * 1024 * 1024;
@@ -38,22 +39,12 @@ export async function checkFile(cwd: string, path: string, comment: string): Pro
 }
 
 export function registerSendFile(pi: ExtensionAPI): void {
-  pi.registerTool({
+  registerOwnTool(pi, {
     name: "send_file",
     label: "Send file",
-    description: [
-      "Send one file to the operator's devices (download or share), with a comment that says what it is.",
-      "For several files or a directory, pack them first: zip -r /tmp/<name>.zip <paths>, then send the zip.",
-      `At most ${SEND_LIMIT / 1048576} MB.`,
-    ].join(" "),
-    promptSnippet: "Send a file to the operator's devices with a comment",
-    promptGuidelines: [
-      "When the user asks you to produce something for them or to send them a file or folder, deliver it with send_file.",
-      "Several files or a folder: zip them into /tmp first, then send_file the zip.",
-    ],
     parameters: Type.Object({
-      path: Type.String({ description: "The file, relative to the cwd or absolute" }),
-      comment: Type.String({ description: "What the file is, shown with it" }),
+      path: Type.String(),
+      comment: Type.String(),
     }),
     executionMode: "parallel",
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -64,5 +55,5 @@ export function registerSendFile(pi: ExtensionAPI): void {
         details: writeEntry(DETAIL_TYPES.sendFile, file),
       };
     },
-  });
+  }, { SEND_LIMIT_MB: SEND_LIMIT / 1048576 });
 }

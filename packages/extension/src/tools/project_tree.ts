@@ -28,6 +28,7 @@ import { lstat, readdir, readFile, stat } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { Type } from "typebox";
 import { AGENT_WORKSPACE_DIR } from "../core/paths.ts";
+import { registerOwnTool } from "../core/tool-texts.ts";
 
 const DIRINFO = ".dirinfo.md";
 const NEVER_LISTED = new Set([".git", AGENT_WORKSPACE_DIR]);
@@ -54,19 +55,12 @@ export type TreeOptions = {
 type Listed = { lines: string[]; file: boolean };
 
 export function registerProjectTree(pi: ExtensionAPI): void {
-  pi.registerTool({
+  registerOwnTool(pi, {
     name: "project_tree",
     label: "Project tree",
-    description: [
-      "The whole directory tree of a project in one call, as sorted paths, one per line: every directory, ending with /, with the number of files directly in it and the first line of its .dirinfo.md after \" - \", plus the files of the listed directory itself (manifests, entry points). The first line is the listed directory.",
-      "Use it in two steps: first without arguments, the full tree of the project, to see its modules and decide where to look; then, only where you need the files, path with files: true for each such directory, which lists every file of that subtree.",
-      "Paths start with path as given (relative to the cwd when path is omitted), so they go straight to read.",
-      "Leaves out what .ignore, .gitignore and the repository's info/exclude ignore (global git excludes are not read), plus .git and session workspaces; hidden entries are listed, symlinks are not. Unreadable directories and rule files are marked in place, never skipped silently.",
-    ].join(" "),
-    promptSnippet: "The whole directory tree of a project in one call, with file counts and .dirinfo.md descriptions; files of chosen subtrees on request",
     parameters: Type.Object({
-      path: Type.Optional(Type.String({ description: "Directory to list, relative to the cwd or absolute (default: the cwd, the whole project)" })),
-      files: Type.Optional(Type.Boolean({ description: "List every file of the tree (default: directories with file counts, plus the files of the listed directory itself)" })),
+      path: Type.Optional(Type.String()),
+      files: Type.Optional(Type.Boolean()),
     }),
     executionMode: "parallel",
     annotations: { readOnlyHint: true, openWorldHint: false },

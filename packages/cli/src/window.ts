@@ -151,6 +151,10 @@ export async function startWindow(options: WindowOptions): Promise<HarnessWindow
     tell(problem);
   }
   const renderers = await loadRenderers(options.cwd, options.extensions);
+  // an extension that did not load for its renderers: its rows drawn as pi's own, and told
+  for (const problem of renderers.problems) {
+    options.onProblem(`renderers not loaded: ${problem}`);
+  }
   // the window as it was left: each tab's scroll and expanded output, the active tab, the hub
   await workbench.restoreViews();
   await openStart(client, workbench, options);
