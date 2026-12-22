@@ -45,6 +45,9 @@ for the general sense, and it loses the conditions.
 - What to do comes first; what not to do follows. A rule that forbids also says what is allowed.
 - A reason, when it helps the model decide new cases, is one plain sentence: `Why: …`.
 - Conditions are separate points: "If you are idle, …", "If a run in the same mode is going, …".
+- A point that limits ("only …", "never …") is whole by itself: everything it allows is in the same
+  point, never in the next one. A model reads points one by one.
+- A word has one reading: "at once" can mean "right away" and "all together"; write the one meant.
 - A rule lives where the model acts. The rule of a tool is in the tool's description and in its
   refusal, with the same words as in the system prompt.
 - A refusal or error says three things: that nothing ran (or what happened), what was wrong, what to
@@ -87,10 +90,14 @@ what the model does not need instead.
 
 ## Changing a text
 
-Each change keeps the meaning. Next to the change goes a table: every rule of the old text, one per
+Each change keeps the meaning. Meaning is more than the topic of a rule: "explicitly", "only to",
+"unless", a general ban before its list of cases, what a statement rests on (the code, not what is
+said of it) are meaning, and a new form keeps each of them. Next to the change goes a table: every rule of the old text, one per
 row, and the point of the new text that carries it. Nothing is lost; what is added is named. The
 goldens (`tests/fixtures/system-prompt.golden.md`, `tests/fixtures/tools.golden.json`) show the
-whole new text.
+whole new text. A large change is compared by meaning with the text before it
+(`harness-bench instructions compare <archive> <archive>`, docs/extending/bench.md) before it is
+committed.
 
 ## Archives
 
