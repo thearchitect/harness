@@ -9,11 +9,12 @@
 //   built on its own (no chunks, no import.meta: pi starts it from a data: URL).
 // - pi's image resize worker: pi starts `./image-resize-worker.js` beside its own chunk, so it is
 //   built on its own into `dist/` too, as pi's own bundle does.
+// - A CommonJS package loaded with `import()` gives its names, as Node gives them (nameCommonJs).
 // - HARNESS_BUNDLED: app-root.ts finds the root one level above `dist/`.
 // - Native addons, and packages that find their own files at run time, stay in node_modules.
 
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -43,6 +44,35 @@ function esbuild(binary: string, root: string, args: string[]): void {
   }
 }
 
+/** What esbuild writes for a CommonJS package loaded with `import()`: a chunk whose only export is `default`. */
+const DEFAULT_ALONE = /^export default (require_\w+\(\));$/m;
+
+/**
+ * Gives each CommonJS package loaded with `import()` its named exports beside `default`: Node's own
+ * import() gives both, esbuild `default` alone, so `(await import("undici")).ProxyAgent` is there in
+ * the sources and undefined in the bundle. The names are the package's own, read by loading it.
+ */
+async function nameCommonJs(dist: string): Promise<void> {
+  for (const file of readdirSync(dist).filter((name) => name.endsWith(".js"))) {
+    const path = join(dist, file);
+    const source = readFileSync(path, "utf8");
+    const loaded = DEFAULT_ALONE.exec(source)?.[1];
+    if (loaded !== undefined) {
+      const { default: exported } = (await import(pathToFileURL(path).href)) as { default: object };
+      const names = Object.keys(exported).filter((name) => name !== "default" && /^[A-Za-z_$][\w$]*$/.test(name));
+      const lines = [
+        `const __exported = ${loaded};`,
+        "export default __exported;",
+        ...names.map((name, index) => `const __export${index} = __exported.${name};`),
+        `export { ${names.map((name, index) => `__export${index} as ${name}`).join(", ")} };`,
+      ];
+      writeFileSync(path, source.replace(DEFAULT_ALONE, () => lines.join("\n")));
+    } else {
+      // an ES module, or a chunk several modules share
+    }
+  }
+}
+
 async function main(binary: string | undefined, root: string | undefined): Promise<void> {
   if (binary === undefined || root === undefined) {
     throw new Error("usage: node nix/dist.ts <esbuild> <app root>");
@@ -60,6 +90,7 @@ async function main(binary: string | undefined, root: string | undefined): Promi
       `--banner:js=${BANNER}`,
       ...EXTERNAL.map((name) => `--external:${name}`),
     ]);
+    await nameCommonJs(resolve(root, "dist"));
     esbuild(binary, root, ["codemode-worker=@earendil-works/pi-codemode/worker", "--outdir=dist"]);
     esbuild(binary, root, [`image-resize-worker=${IMAGE_RESIZE_WORKER}`, "--outdir=dist", `--banner:js=${BANNER}`, ...EXTERNAL.map((name) => `--external:${name}`)]);
     for (const name of Object.keys(ENTRIES)) {
