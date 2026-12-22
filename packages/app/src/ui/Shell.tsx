@@ -7,8 +7,10 @@ import * as Clipboard from "expo-clipboard";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { PanResponder, Platform, Pressable, TextInput, View } from "react-native";
 import type { AgentModel } from "#client/model/agent-model.ts";
+import type { PanelId, PanelItem, PanelNote, PanelView } from "#client/workbench/panel.ts";
 import { PANEL_MIN_COLUMNS } from "#client/workbench/panel-size.ts";
-import { subagentHeading, type Item, type HubRow, type PanelId, type PanelItem, type Screen, type StatusLine, type Tab, type Workbench } from "#client/workbench/workbench.ts";
+import { tabGrid } from "#client/workbench/panel-tabs.ts";
+import { subagentHeading, type Item, type HubRow, type Screen, type StatusLine, type Tab, type Workbench } from "#client/workbench/workbench.ts";
 import { MODE_COLOR_HEX } from "#protocol/modes.ts";
 import { charWidth, fontOf, lineHeight, useTheme, type FontZone, type Token } from "../theme/theme.tsx";
 import { EditorZoneView } from "./EditorZone.tsx";
@@ -21,7 +23,7 @@ import { Button, EndCell, FixedCell, FlexCell, GlyphMark, ListRow, T } from "./p
 import { TaskView } from "./TaskView.tsx";
 import { Transcript } from "./Transcript.tsx";
 import { documentLinks, ImageOverlay } from "./DisplayView.tsx";
-import { focusList, focusMessage, useFocusWithin, useListKeys } from "./web-events";
+import { focusMessage, focusPanel, useFocusWithin, useListKeys, usePanelKeys } from "./web-events";
 
 /** The strip: the hubs block as tall as its rows, then the sessions (two thirds) and the items (a third), divided by rules; each of the two scrolls by itself. */
 function Strip({ screen, workbench, onMenu }: { screen: Screen; workbench: Workbench; onMenu: (menu: Menu) => void }) {
@@ -250,7 +252,9 @@ function PanelValue({ item }: { item: PanelItem }) {
       );
     }
     case "text":
-      return <T color="muted">{item.value !== "" ? item.value : item.placeholder}</T>;
+      return <T color="dim">{item.note ?? item.placeholder}</T>;
+    case "field":
+      return <T color="dim">{[...(item.below === true ? [] : [item.value]), ...(item.note !== undefined ? [item.note] : [])].join(" ")}</T>;
     case "action":
       // a row that asks for attention (an update's switch, its news) in its tone
       return <T color={item.tone !== undefined && item.disabled !== true ? item.tone : "dim"}>{item.hint}</T>;
@@ -260,14 +264,13 @@ function PanelValue({ item }: { item: PanelItem }) {
 }
 
 /**
- * The panel's text field (the session's name): typing applies as it goes (Workbench.editSessionName),
- * leaving it applies at once; ↑/↓ move on to the next rows as on every row.
+ * A field of the panel. The session's name applies as it is typed (Workbench.editSessionName) and at
+ * once when left; a field of the hub's settings applies with Enter alone, and left without it shows
+ * the hub's value again. ↑/↓ move on to the next rows as on every row.
  */
-function PanelField({ item, workbench }: { item: Extract<PanelItem, { kind: "text" }>; workbench: Workbench }) {
-  const theme = useTheme();
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 8, paddingVertical: 2 }}>
-      <T style={{ marginRight: 8 }}>{item.label}</T>
+function PanelField({ item, workbench }: { item: Extract<PanelItem, { kind: "text" | "field" }>; workbench: Workbench }) {
+  const field =
+    item.kind === "text" ? (
       <LineField
         label={`session ${item.label}`}
         value={item.value}
@@ -275,61 +278,138 @@ function PanelField({ item, workbench }: { item: Extract<PanelItem, { kind: "tex
         onChange={(text) => workbench.editSessionName(text)}
         onSubmit={() => void workbench.commitSessionName()}
         onBlur={() => void workbench.commitSessionName()}
-        onEscape={() => workbench.closeOverlay("panel")}
       />
+    ) : (
+      <LineField label={item.label} value={item.value} placeholder={item.placeholder} appliesOnEnter onChange={() => undefined} onSubmit={(text) => void workbench.submitPanelField(item.id, text)} />
+    );
+  const below = item.kind === "field" && item.below === true;
+  return (
+    <View style={{ flexDirection: below ? "column" : "row", alignItems: below ? "stretch" : "center", paddingHorizontal: 6, paddingVertical: 2 }}>
+      <T style={{ marginRight: 8 }}>{item.label}</T>
+      {below ? <View style={{ flexDirection: "row", paddingLeft: 12 }}>{field}</View> : field}
+    </View>
+  );
+}
+
+/** A row, and what it adds to its value: a long one of a field nobody can change here, its notes. */
+function PanelRow({ item, workbench, apply }: { item: PanelItem; workbench: Workbench; apply: (id: PanelId) => void }) {
+  const typed = (item.kind === "text" || item.kind === "field") && item.disabled !== true;
+  const kept: PanelNote[] = item.kind === "field" && item.below === true && item.disabled === true && item.value !== "" ? [{ text: item.value }] : [];
+  return (
+    <View {...({ dataSet: { panelRow: item.id } } as object)}>
+      {typed ? (
+        <PanelField item={item} workbench={workbench} />
+      ) : (
+        <ListRow label={item.label} onPress={() => apply(item.id)}>
+          <FlexCell color={item.disabled === true ? "dim" : item.kind === "action" && item.tone === "error" ? "error" : undefined}>{item.label}</FlexCell>
+          <View style={{ flexShrink: 0, paddingLeft: 8 }}>
+            <PanelValue item={item} />
+          </View>
+        </ListRow>
+      )}
+      {[...kept, ...(item.under ?? [])].map((note, index) => (
+        <T key={index} color={note.tone ?? "dim"} style={{ paddingLeft: 18, paddingRight: 6 }}>
+          {note.text}
+        </T>
+      ))}
     </View>
   );
 }
 
 /**
- * The harness panel (Ctrl+\), as the TUI draws it: the same sections and rows (Workbench.panel), the
- * accent border on the left. The keyboard comes in on its first row: ↑/↓, Space or Enter apply, Esc
- * closes; a click applies a row, the pointer lights it. A toggle keeps it open, an action closes it.
+ * The panel's tabs, in the rows of the grid the TUI draws (panel-tabs.ts), each row's cells sharing its
+ * width: the letters are the page's color on the theme's; the mark on the left while the keyboard is
+ * on them.
+ */
+function PanelTabs({ view, workbench, columns }: { view: PanelView; workbench: Workbench; columns: number }) {
+  const theme = useTheme();
+  const cell = charWidth(theme.chrome);
+  const grid = tabGrid(view.tabs.map((tab) => ({ text: tab.label, mark: tab.mark })), columns);
+  return (
+    <View
+      accessibilityRole="tablist"
+      style={{ marginBottom: 12, paddingHorizontal: 6, borderLeftWidth: 2, borderColor: view.cursor === "tabs" ? theme.colors.accent : "transparent" }}
+      {...({ dataSet: { panelRow: "tabs" } } as object)}
+    >
+      {grid.map((row, index) => (
+        <View key={index} style={{ flexDirection: "row", gap: cell, marginTop: index === 0 ? 0 : cell * 2 }}>
+          {row.map(({ index: at }) => {
+            const tab = view.tabs[at];
+            const open = tab?.id === view.tab;
+            return tab === undefined ? null : (
+              <Pressable
+                key={tab.id}
+                accessibilityRole="tab"
+                accessibilityLabel={tab.label}
+                aria-selected={open}
+                onPress={() => workbench.showPanelTab(tab.id)}
+                style={{ flex: 1, overflow: "hidden", backgroundColor: open ? theme.colors.accent : theme.colors.muted, outlineStyle: "none" as never }}
+              >
+                <T bold={open} lines={1} style={{ color: theme.colors.pageBg, textAlign: "center" }}>
+                  {tab.label}
+                </T>
+                {tab.mark ? (
+                  <T lines={1} style={{ color: theme.colors.pageBg, position: "absolute", right: 2 }}>
+                    ●
+                  </T>
+                ) : null}
+              </Pressable>
+            );
+          })}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/**
+ * The harness panel (Ctrl+\), as the TUI draws it: the tabs, the open one's sections and rows, the
+ * cursor (Workbench.panelView); the accent border on the left. The keyboard is where the cursor is:
+ * ↑/↓ move it, ←/→ show the tab beside, Space or Enter apply, Esc closes; a click applies a row or
+ * shows a tab, the pointer lights a row. A toggle keeps it open, an action closes it.
  */
 function Panel({ workbench }: { workbench: Workbench }) {
   const theme = useTheme();
   const ref = useRef<ComponentRef<typeof View>>(null);
-  const close = useMemo(() => () => workbench.closeOverlay("panel"), [workbench]);
-  useListKeys(ref, close);
+  const cell = charWidth(theme.chrome);
+  const [width, setWidth] = useState(PANEL_MIN_COLUMNS * cell);
+  const view = workbench.panelView();
+  usePanelKeys(ref, {
+    move: (delta) => workbench.movePanel(delta),
+    turn: (delta) => workbench.turnPanel(delta),
+    select: (cursor) => workbench.selectPanel(cursor as PanelView["cursor"]),
+    close: () => workbench.closeOverlay("panel"),
+  });
   // in the commit that draws it: the panel never shows without the keyboard (a key pressed at once is its)
   useLayoutEffect(() => {
-    focusList("harness panel");
-    return () => focusMessage();
-  }, []);
+    focusPanel(ref.current, view.cursor);
+  }, [view.cursor, view.tab]);
+  useLayoutEffect(() => () => focusMessage(), []);
   const apply = (id: PanelId): void => void workbench.applyPanel(id).catch((error: unknown) => workbench.notify("error", error instanceof Error ? error.message : String(error)));
   return (
     <View
       ref={ref}
       accessibilityRole="menu"
       accessibilityLabel="harness panel"
+      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: "25%" as never, minWidth: Math.ceil(PANEL_MIN_COLUMNS * charWidth(theme.chrome)), backgroundColor: theme.colors.pageBg, borderLeftWidth: 1, borderColor: theme.colors.borderAccent, paddingVertical: 6 }}
     >
-      <T color="accent" bold style={{ paddingHorizontal: 8, paddingBottom: 6 }}>
-        harness
-      </T>
-      <View style={{ flex: 1 }}>
-        {workbench.panel().map((section) => (
-          <View key={section.title} style={{ paddingBottom: 8 }}>
+      {/* what the TUI's border, marker and indent take of the panel's columns */}
+      <PanelTabs view={view} workbench={workbench} columns={Math.floor(width / cell) - 3} />
+      <Scrollable style={{ flex: 1 }}>
+        {view.sections.map((section) => (
+          <View key={section.id} style={{ paddingBottom: 8 }}>
             <T color="muted" style={{ paddingHorizontal: 8 }}>
               {section.title.toUpperCase()}
             </T>
-            {section.items.map((item) =>
-              item.kind === "text" ? (
-                <PanelField key={item.id} item={item} workbench={workbench} />
-              ) : (
-                <ListRow key={item.id} label={item.label} onPress={() => apply(item.id)}>
-                  <FlexCell color={item.disabled === true ? "dim" : item.kind === "action" && item.tone === "error" ? "error" : undefined}>{item.label}</FlexCell>
-                  <View style={{ flexShrink: 0, paddingLeft: 8 }}>
-                    <PanelValue item={item} />
-                  </View>
-                </ListRow>
-              ),
-            )}
+            {section.items.map((item) => (
+              <PanelRow key={item.id} item={item} workbench={workbench} apply={apply} />
+            ))}
           </View>
         ))}
-      </View>
-      <T color="dim" style={{ paddingHorizontal: 8 }}>
-        ↑↓ select · space apply
+      </Scrollable>
+      <T color="dim" lines={1} style={{ paddingHorizontal: 8 }}>
+        ←→ tab · ↑↓ row · space apply
       </T>
       <T color="dim" style={{ paddingHorizontal: 8 }}>
         esc close
@@ -672,6 +752,7 @@ export function Shell(props: {
             onClosePicker={() => workbench.closePicker()}
             onEditQueue={() => void workbench.act("queue.edit")}
             onReload={() => void workbench.act("resources.reload")}
+            onPanel={(row) => workbench.openPanel(row.id, { hub: row.hub })}
             currentPicker={() => workbench.picker}
             onPickerScope={() => workbench.nextPickerScope()}
             onPickerThinking={(value, delta) => workbench.pickerThinking(value, delta)}

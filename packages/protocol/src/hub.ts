@@ -182,7 +182,7 @@ export type HubOps = {
    * editor_closed with the file's text.
    */
   editor_open: { args: { session: string; cwd: string; text: string; cols: number; rows: number }; result: { screen: string; seq: number } };
-  /** The hub's network access and paired devices (the /hub dialog). */
+  /** The hub's network access and paired devices (the panel's HUB tab). */
   hub_status: { args: Record<string, never>; result: HubStatus };
   /** Changes the network access (kept in the user's settings, `hub.network`); refused when the service's configuration sets it. */
   hub_network_set: { args: Partial<NetworkSettings>; result: HubStatus };
@@ -270,7 +270,7 @@ export type HubStatus = {
    */
   seq?: number;
   network: NetworkSettings & {
-    /** Where the settings come from: the user's (the /hub dialog) or the service's configuration (read-only). */
+    /** Where the settings come from: the user's (the panel) or the service's configuration (read-only). */
     source: "settings" | "service";
     running: boolean;
     /** Why it does not run while enabled. */

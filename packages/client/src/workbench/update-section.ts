@@ -1,5 +1,5 @@
 // The update of a hub's harness as every client shows it (hub/updates.ts, protocol/update-run.ts):
-// the panel's last section, UPDATE · <hub>, and the line over the field while an update is underway.
+// the panel's UPDATE tab and the line over the field while an update is underway.
 // Pure: what the hub's status says, drawn as rows; Workbench acts on them.
 //
 // Every row fits the panel's row (panel-size.ts) with its hint: a hint grows only by the counts it
@@ -91,6 +91,12 @@ function switchRow(run: UpdateRun, working: number): UpdateRow {
   }
 }
 
+/** Whether the update asks for the operator: ready for its switch, or failed (the panel's tab is marked). */
+export function updateAsks(status: HubStatus | undefined): boolean {
+  const update = status?.updateRun;
+  return update !== undefined && update.recipe && updateUnderway(update.run) && (updateReady(update.run) || Object.values(update.run.phases).some((phase) => phase?.state === "failed"));
+}
+
 /** The phase whose failure a row shows (its reason is what Enter shows). */
 export function failedPhase(run: UpdateRun, id: UpdateRowId): UpdatePhase | undefined {
   const phase = id === "update.bump" ? "bump" : id === "update.build" ? "build" : id === "update.switch" ? "switch" : undefined;
@@ -99,9 +105,9 @@ export function failedPhase(run: UpdateRun, id: UpdateRowId): UpdatePhase | unde
 
 /**
  * The line over the field while a hub's update is underway (no dismissing it: it goes with the
- * update): building, ready for its switch, failed. `panel`: the key of the panel.
+ * update): building, ready for its switch, failed; how to its row in the panel.
  */
-export function updateStatusLine(hub: string, status: HubStatus | undefined, panel: string): { level: "info" | "warning" | "error"; text: string } | undefined {
+export function updateStatusLine(hub: string, status: HubStatus | undefined): { level: "info" | "warning" | "error"; text: string } | undefined {
   const update = status?.updateRun;
   if (update === undefined || !update.recipe || !updateUnderway(update.run)) {
     return undefined;
@@ -109,13 +115,13 @@ export function updateStatusLine(hub: string, status: HubStatus | undefined, pan
     const run = update.run;
     const failed = (["bump", "build", "switch"] as const).find((phase) => run.phases[phase]?.state === "failed");
     if (failed !== undefined) {
-      return { level: "error", text: `✗ hub ${hub}: update failed at ${failed} · ${panel} details` };
+      return { level: "error", text: `✗ hub ${hub}: update failed at ${failed} · /panel update` };
     } else if (updateReady(run)) {
-      return { level: "warning", text: `● hub ${hub}: update ready, harness ${run.to ?? "?"} · ${panel} → switch` };
+      return { level: "warning", text: `● hub ${hub}: update ready, harness ${run.to ?? "?"} · /panel update` };
     } else {
       const progress = run.phases.build?.progress;
       const doing = run.phases.build !== undefined ? `building${progress !== undefined ? ` ${progress.done}/${progress.total}` : ""}` : run.phases.switch !== undefined ? "switching" : "bumping";
-      return { level: "info", text: `◐ hub ${hub}: update ${doing} · ${panel} panel` };
+      return { level: "info", text: `◐ hub ${hub}: update ${doing} · /panel update` };
     }
   }
 }

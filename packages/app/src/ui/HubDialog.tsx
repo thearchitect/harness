@@ -1,5 +1,5 @@
-// The /hub dialog in the editor's place, the TUI's twin (client/workbench/hub-dialog.ts): the hub's
-// network access and devices, adding a device — its QR code (drawn in views), its link whole and
+// A hub's devices in the editor's place, the TUI's twin (client/workbench/hub-dialog.ts): a device's
+// name, revoking it, adding one — its QR code (drawn in views), its link whole and
 // selectable without padding, copy and a new code. Keys on web: ↑/↓ move, Enter applies, typing
 // goes into a field, ← on a row goes back, Esc closes; phones: the Back and Close buttons.
 
@@ -53,8 +53,6 @@ export function HubDialogBlock({ dialog }: { dialog: HubDialog }) {
 
   const screen = dialog.screen;
   const state = dialog.pairingState();
-  const rows = dialog.rows();
-  const firstDevice = rows.findIndex((row) => row.kind === "device");
   return (
     <View ref={ref} accessibilityLabel={label} style={{ gap: 2 }}>
       {/* the title is on the dialogs' frame (EditorZone) */}
@@ -67,7 +65,7 @@ export function HubDialogBlock({ dialog }: { dialog: HubDialog }) {
                 {screen.pairing.link}
               </T>
             ) : (
-              <T color="warning">no link: the hub has no address for links yet (main screen, address for links)</T>
+              <T color="warning">no link: the hub has no address for links yet (/panel network.url)</T>
             )}
             <T selectable>{`code ${screen.pairing.code}`}</T>
             <T color="muted">{`valid until ${state.until}, once`}</T>
@@ -77,11 +75,8 @@ export function HubDialogBlock({ dialog }: { dialog: HubDialog }) {
         ) : (
           <T color="warning">expired: make a new code</T>
         )
-      ) : dialog.status === undefined && dialog.error === undefined ? (
-        <T color="muted">reading the hub…</T>
       ) : null}
-      {rows.map((row, index) => {
-        const heading = index === firstDevice ? <T key={`h${index}`} color="muted">devices</T> : null;
+      {dialog.rows().map((row, index) => {
         const select = (): void => {
           dialog.selected = index;
           void dialog.enter();
@@ -89,51 +84,21 @@ export function HubDialogBlock({ dialog }: { dialog: HubDialog }) {
         switch (row.kind) {
           case "field":
             return (
-              <View key={`${screen.kind}:${row.id}`}>
-                {heading}
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                  <T color="muted">{`${row.label}:`}</T>
-                  {row.locked ? (
-                    <T>{row.value !== "" ? row.value : "—"}</T>
-                  ) : (
-                    <LineField
-                      label={row.label}
-                      value={row.value}
-                      onChange={(text) => {
-                        dialog.selected = index;
-                        dialog.type(text);
-                      }}
-                      onSubmit={() => {
-                        dialog.selected = index;
-                        void dialog.enter();
-                      }}
-                      onEscape={() => dialog.close()}
-                    />
-                  )}
-                </View>
-              </View>
-            );
-          case "network":
-            return (
-              <ListRow key="network" label={row.label} selected={index === dialog.selected} onPress={select}>
-                <T color={row.on ? "success" : "text"}>{row.label}</T>
-              </ListRow>
-            );
-          case "toggle":
-            return (
-              <ListRow key={row.id} label={row.label} selected={index === dialog.selected} onPress={select}>
-                <T>{`${row.label}: `}</T>
-                <T color={row.on ? "success" : "muted"}>{row.on ? "on" : "off"}</T>
-              </ListRow>
-            );
-          case "device":
-            return (
-              <View key={`device ${row.name}`}>
-                {heading}
-                <ListRow label={`device ${row.name}`} selected={index === dialog.selected} onPress={select}>
-                  <T color={row.connected ? "success" : "text"}>{`${row.connected ? "● " : ""}${row.name}`}</T>
-                  <T color="muted">{` ${row.detail}`}</T>
-                </ListRow>
+              <View key={`${screen.kind}:${row.id}`} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                <T color="muted">{`${row.label}:`}</T>
+                <LineField
+                  label={row.label}
+                  value={row.value}
+                  onChange={(text) => {
+                    dialog.selected = index;
+                    dialog.type(text);
+                  }}
+                  onSubmit={() => {
+                    dialog.selected = index;
+                    void dialog.enter();
+                  }}
+                  onEscape={() => dialog.close()}
+                />
               </View>
             );
           case "action":
@@ -148,7 +113,7 @@ export function HubDialogBlock({ dialog }: { dialog: HubDialog }) {
       })}
       {dialog.error !== undefined ? <T color="error">{dialog.error}</T> : null}
       <View style={{ flexDirection: "row", gap: 6 }}>
-        {screen.kind !== "main" ? <Button label="Back" onPress={() => dialog.back()} /> : null}
+        <Button label="Back" onPress={() => dialog.back()} />
         <Button label="Close" onPress={() => dialog.close()} />
       </View>
       <T color="dim">{dialog.hint()}</T>

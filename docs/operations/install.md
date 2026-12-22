@@ -86,7 +86,7 @@ harness.packages.${system}.default.override {
 
 A recipe of your own is any three commands (`ops bump harness`, `ops build`, `ops switch`).
 
-The panel's last section, UPDATE · <hub>, is the hub's update (the hub of the shown session):
+The panel's UPDATE tab (`/panel update`) is the hub's update (the hub of the shown session):
 `update` starts bump and build in the background, the agents working meanwhile; the phases show as
 they go (`✓`, `◐` with the build's derivations, `✗` — `enter` shows why); `● switch`, red when the
 build is ready, asks first (the working agents it stops), stops the hub's agents and applies it —

@@ -22,9 +22,12 @@ import type { ActionId } from "../input/actions.ts";
 import { keymapOf, type Keymap } from "../input/policy.ts";
 import type { AgentModel } from "../model/agent-model.ts";
 import { agentKey, hubUnavailable, type ClientModel, type HubAgent, type HubApi } from "../model/client-model.ts";
-import { HubDialog } from "./hub-dialog.ts";
+import { HubDialog, type HubDialogScreen } from "./hub-dialog.ts";
+import { deviceRows, networkRows, PROXY_WITH_CREDENTIALS, proxyRows } from "./hub-section.ts";
+import { hasCredentials } from "#protocol/provider-gate.ts";
+import { PANEL_ROWS, PANEL_TABS, panelRowNamed, PanelState, sectionOf, type PanelCursor, type PanelId, type PanelItem, type PanelSection, type PanelTab, type PanelView } from "./panel.ts";
 import { KeysDialog } from "./keys-dialog.ts";
-import { OFFER_SETTING } from "../model/mcp-lending.ts";
+import { lentTo, OFFER_SETTING, offerSetting } from "../model/mcp-lending.ts";
 import type { TerminalModel } from "../model/terminal-model.ts";
 import { Pursuit } from "../model/pursuit.ts";
 import { Prefetch, PREFETCH_RECHECK_MS, prefetchMode, type PrefetchTarget } from "../model/prefetch.ts";
@@ -34,7 +37,7 @@ import { Drafts, type DraftField, type DraftWrite } from "./drafts.ts";
 import { CallbackRelays, type CallbackRelay } from "./callback-relays.ts";
 import type { CallbackResponse } from "#protocol/callback.ts";
 import type { TaskHeading } from "./task-view.ts";
-import { failedPhase, updateRows, type UpdateRowId } from "./update-section.ts";
+import { failedPhase, updateAsks, updateRows, type UpdateRowId } from "./update-section.ts";
 import { taskLabel, type CommandTask, type SubagentTask } from "#protocol/tasks.ts";
 import { terminalText } from "#protocol/terminal-text.ts";
 import { startingMatch, type Matcher } from "./search.ts";
@@ -152,7 +155,8 @@ export type OverlayKind = "panel" | "tabs";
  */
 export type HubRow = { name: string; label: string; glyph: "◌" | "⊘" | "◆" | "●" | "" };
 
-export type StatusLine = { level: "info" | "warning" | "error"; text: string };
+/** A line over the field; `panel`: the panel's row a click on it opens, and whose hub's. */
+export type StatusLine = { level: "info" | "warning" | "error"; text: string; panel?: { id: PanelId; hub: string } };
 
 /** Whether opening a tab waits for its agent (`wait`), or starts it in the background (a window's start). */
 export type AgentWait = "wait" | "background";
@@ -191,7 +195,7 @@ export type EditorZone =
   /** `from`: the subagent that asks (an interaction of a subagent of this session). */
   | { kind: "interaction"; request: InteractionRequest; from?: string }
   | { kind: "picker"; picker: Picker }
-  /** The /hub dialog: a hub's network access and devices, adding a device. */
+  /** A hub's paired device, or adding one (the panel's DEVICES). */
   | { kind: "hub"; dialog: HubDialog }
   /** /cfg:keys: the operator's own keys of the actions. */
   | { kind: "keys"; dialog: KeysDialog }
@@ -304,25 +308,11 @@ export type Screen = {
   reveal: { key: string; seq: number } | undefined;
 };
 
-export type PanelId = "madness" | "name" | "dependencies" | "hub" | "logs" | "restart" | UpdateRowId | "lend.browser" | "keep.awake" | "mc.historian" | "mc.memory" | "mc.dreamer";
-
-/**
- * A row of the harness panel (Ctrl+\): a toggle (on/off, its tone when on) keeps the panel open; an
- * action (with a hint on the right) closes it, so what it shows is not under the panel; a text field
- * takes typing as soon as it is selected and applies it as it is typed (editSessionName). A row is
- * never hidden: one that cannot change now is `disabled` (drawn dim, its keys do nothing), its
- * `note` saying whose it is where that is why (`project`).
- */
-export type PanelItem =
-  | { kind: "toggle"; id: PanelId; label: string; tone: "success" | "error"; on: boolean; disabled?: boolean; note?: string }
-  | { kind: "value"; id: PanelId; label: string; value: string; disabled?: boolean; note?: string }
-  | { kind: "text"; id: PanelId; label: string; value: string; placeholder: string }
-  | { kind: "action"; id: PanelId; label: string; hint: string; tone?: "error" | "accent"; disabled?: boolean };
+/** A row of the session's while none is open. */
+const NO_SESSION = { disabled: true, note: "no session", why: "no session is open" } as const;
 
 /** A typed session name goes to the session this long after the last key (pi writes an entry per change). */
 export const NAME_APPLY_MS = 400;
-
-export type PanelSection = { title: string; items: PanelItem[] };
 
 /** The window's own bundle, as the client's process knows it (the TUI's: cli/src/update.ts). */
 export type UpdateHook = {
@@ -395,7 +385,8 @@ export const CLIENT_COMMANDS: { name: string; description: string }[] = [
   { name: "model", description: "Choose the model" },
   { name: "login", description: "Log in to a provider on this session's hub" },
   { name: "logout", description: "Remove a provider's login on this session's hub" },
-  { name: "hub", description: "The hub's network access and devices; add a device (a link and its QR code)" },
+  { name: "hub", description: "The hub's settings in the panel: proxy, network access, devices (add one by a link or its QR code)" },
+  { name: "panel", description: "The panel, on a row of it (/panel proxy)" },
   { name: "tree", description: "Move to another point of the session's tree" },
   { name: "fork", description: "Copy this session into a folder you choose (its own first): its whole history in a new tab beside it" },
   { name: "settings", description: "Theme, message queues, keys" },
@@ -479,7 +470,7 @@ export class Workbench {
   private readonly addHub: WorkbenchOptions["addHub"];
   private readonly copyText: (text: string) => void;
   picker: Picker | undefined;
-  /** The /hub dialog, in the editor's place. */
+  /** A hub's device, or adding one, in the editor's place. */
   hubDialog: HubDialog | undefined;
   /** /cfg:keys, in the editor's place. */
   keysDialog: KeysDialog | undefined;
@@ -1284,7 +1275,10 @@ export class Workbench {
         }
         return true;
       case "/hub":
-        this.openHubDialog(rest !== "" ? rest : undefined);
+        this.openHubTab(rest !== "" ? rest : undefined);
+        return true;
+      case "/panel":
+        this.openPanelNamed(rest);
         return true;
       case "/tree":
         await this.treePicker();
@@ -1365,6 +1359,7 @@ export class Workbench {
     };
     return {
       commands: () => counted(this.commands()),
+      arguments: (command) => (command === "panel" ? Object.entries(PANEL_ROWS).map(([value, row]) => ({ value, label: value, description: row.description })) : []),
       files: (prefix) =>
         counted(
           (async () => {
@@ -1760,6 +1755,97 @@ export class Workbench {
     }
   }
 
+  /** What the panel shows and where its cursor is, and the hub it was opened on. */
+  private readonly panelState = new PanelState();
+
+  /**
+   * Opens the panel on a row: its tab, the cursor on it, on `hub` when one is named (the active
+   * session's otherwise). A row not there now leaves the first of its section, and is told.
+   */
+  openPanel(target: PanelId, options: { hub?: string } = {}): void {
+    this.panelState.hub = options.hub;
+    const sections = this.panel();
+    // an update underway has its phases in the place of its start: the switch is what it comes to
+    const underway = target === "update" && !sections.some((section) => section.items.some((item) => item.id === "update"));
+    if (!this.panelState.open(underway ? "update.switch" : target, sections)) {
+      this.notify("info", `${target}: not there now`);
+    } else {
+      // on its row
+    }
+    this.overlays = [...this.overlays.filter((overlay) => overlay !== "panel"), "panel"];
+    const hub = this.panelHub();
+    if (hub !== undefined && this.client.connections.has(hub)) {
+      // what the hub does not tell by itself (when a device was last seen)
+      this.client.askStatus(hub, "hub_status", {}).catch((error: unknown) => this.client.log.warn("hub_status_failed", { hub, error: error instanceof Error ? error.message : String(error) }));
+    } else {
+      // no hub to ask: its rows wait
+    }
+    this.client.changed();
+  }
+
+  /** /panel <item>: on the item; without one, as the panel's key. */
+  private openPanelNamed(name: string): void {
+    const row = name === "" ? "madness" : panelRowNamed(name);
+    if (row !== undefined) {
+      this.openPanel(row);
+    } else {
+      this.notify("warning", `/panel ${name}: no such row (${Object.keys(PANEL_ROWS).join(", ")})`);
+    }
+  }
+
+  /** /hub [name]: the panel's HUB tab, of the hub named. */
+  private openHubTab(name: string | undefined): void {
+    if (name !== undefined && !this.client.connections.has(name)) {
+      this.notify("warning", `hub ${name} is not connected`);
+    } else {
+      this.openPanel("lend.browser", name !== undefined ? { hub: name } : {});
+    }
+  }
+
+  /** The panel as a client draws it. */
+  panelView(): PanelView {
+    const sections = this.panel();
+    const hub = this.panelHub();
+    const asks = hub !== undefined && updateAsks(this.client.hubStatus(hub));
+    return {
+      tabs: PANEL_TABS.map((tab) => ({ ...tab, mark: tab.id === "update" && asks })),
+      tab: this.panelState.tab,
+      cursor: this.panelState.cursor(sections),
+      sections: sections.filter((section) => section.tab === this.panelState.tab),
+    };
+  }
+
+  /** ↑/↓ in the panel: the row beside, the tabs one step among them. */
+  movePanel(delta: 1 | -1): void {
+    this.leaveRow(() => this.panelState.move(delta, this.panel()));
+  }
+
+  /** ←/→ in the panel: the tab beside. */
+  turnPanel(delta: 1 | -1): void {
+    this.leaveRow(() => this.panelState.turn(delta));
+  }
+
+  /** A tab chosen by the pointer. */
+  showPanelTab(tab: PanelTab): void {
+    this.leaveRow(() => this.panelState.show(tab));
+  }
+
+  /** The cursor onto a row, or the tabs (the pointer over it, a client's focus). */
+  selectPanel(cursor: PanelCursor): void {
+    if (cursor !== this.panelState.cursor(this.panel())) {
+      this.leaveRow(() => this.panelState.select(cursor));
+    } else {
+      // there already
+    }
+  }
+
+  /** The cursor leaves its row: a session's name being typed there applies now. */
+  private leaveRow(go: () => void): void {
+    void this.commitSessionName();
+    go();
+    this.client.changed();
+  }
+
   /** The panel closes with a name being typed: it applies now. */
   private overlayClosed(kind: OverlayKind): void {
     if (kind === "panel") {
@@ -1771,12 +1857,13 @@ export class Workbench {
 
   toggleOverlay(kind: OverlayKind): void {
     if (this.overlays.includes(kind)) {
-      this.overlayClosed(kind);
+      this.closeOverlay(kind);
+    } else if (kind === "panel") {
+      this.openPanel("madness");
     } else {
-      // opening
+      this.overlays = [...this.overlays, kind];
+      this.client.changed();
     }
-    this.overlays = this.overlays.includes(kind) ? this.overlays.filter((overlay) => overlay !== kind) : [...this.overlays, kind];
-    this.client.changed();
   }
 
   /** Shows a picture over the window: a dialog, Esc closes it (what runs goes on). */
@@ -1803,8 +1890,7 @@ export class Workbench {
       this.endSearch("back");
       return true;
     } else if (this.overlays.length > 0) {
-      this.overlays = this.overlays.slice(0, -1);
-      this.client.changed();
+      this.closeOverlay(this.overlays.at(-1) as OverlayKind);
       return true;
     } else if (this.picker !== undefined) {
       this.closePicker();
@@ -1821,43 +1907,46 @@ export class Workbench {
   }
 
   /**
-   * The harness panel: MODE (the active session's switches, kept for new sessions too), SESSION (its
-   * name) and HARNESS (the bundle, the hub). The same sections, rows and order in
-   * every UI. Without a session only HARNESS.
+   * Every section of the harness panel, by its tab (panel.ts): the session's switches and name, its
+   * hub's settings, the hub's update. The same rows and order in every UI; a row that cannot change
+   * now, the session's ones without a session among them, is there, dim.
    */
   panel(): PanelSection[] {
     const tab = this.activeTab();
     const model = tab?.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : undefined;
     const state = model?.state;
-    const name = this.nameDraft?.text ?? model?.session?.sessionName ?? "";
-    const mode: PanelSection[] =
-      state !== undefined
-        ? [
-            {
-              title: "mode",
-              items: [
-                { kind: "toggle", id: "madness", label: "madness", tone: "error", on: state.madness },
-              ],
-            },
-            {
-              title: "session",
-              items: [
-                { kind: "text", id: "name", label: "name", value: name, placeholder: tab?.title ?? "" },
-              ],
-            },
-          ]
-        : [];
-    const harness: PanelSection = {
-      title: "harness",
-      items: [
-        { kind: "action", id: "hub", label: "hub…", hint: "network, devices" },
-        { kind: "action", id: "logs", label: "logs", hint: "hub events" },
-        { kind: "action", id: "restart", label: "restart hub", hint: this.panelHub() ?? "" },
-        this.keepAwakeRow(),
-        this.lendBrowserRow(),
-      ],
-    };
-    return [...mode, ...(state !== undefined && tab !== undefined ? [this.magicContextSection(tab)] : []), harness, this.updateSection(state !== undefined)];
+    const session = state !== undefined ? {} : NO_SESSION;
+    const hub = this.panelHub();
+    const status = hub !== undefined ? this.client.hubStatus(hub) : undefined;
+    const sections: PanelSection[] = [
+      { id: "mode", tab: "harness", title: "mode", items: [{ kind: "toggle", id: "madness", label: "madness", tone: "error", on: state?.madness ?? false, ...session }] },
+      {
+        id: "session",
+        tab: "harness",
+        title: "session",
+        items: [{ kind: "text", id: "name", label: "name", value: this.nameDraft?.text ?? model?.session?.sessionName ?? "", placeholder: tab?.title ?? "", ...session }],
+      },
+      {
+        id: "hub",
+        tab: "hub",
+        title: `hub · ${hub ?? "no hub"}`,
+        items: [
+          this.lendBrowserRow(),
+          this.keepAwakeRow(),
+          { kind: "action", id: "logs", label: "logs", hint: "hub events" },
+          { kind: "action", id: "restart", label: "restart hub", hint: "stops agents" },
+        ],
+      },
+      { id: "proxy", tab: "hub", title: "providers proxy", items: proxyRows(status) },
+      { id: "network", tab: "hub", title: "network", items: networkRows(status) },
+      { id: "devices", tab: "hub", title: "devices", items: deviceRows(status, this.clock.now()) },
+      this.magicContextSection(state !== undefined ? tab : undefined),
+      this.updateSection(state !== undefined),
+    ];
+    const problem = this.panelState.problem;
+    return problem === undefined
+      ? sections
+      : sections.map((section) => ({ ...section, items: section.items.map((item) => (item.id === problem.id ? { ...item, under: [...(item.under ?? []), { text: problem.text, tone: "error" as const }] } : item)) }));
   }
 
   /**
@@ -1869,9 +1958,11 @@ export class Workbench {
     const status = hub !== undefined ? this.client.hubStatus(hub) : undefined;
     const working = [...this.client.agents.values()].filter((agent) => agent.hub === hub && agent.summary.status !== "idle").length;
     return {
+      id: "update",
+      tab: "update",
       title: `update · ${hub ?? "no hub"}`,
       items: [
-        ...(withSession ? [{ kind: "action" as const, id: "dependencies" as const, label: "dependencies", hint: "versions" }] : []),
+        { kind: "action", id: "dependencies", label: "dependencies", hint: withSession ? "versions" : "no session", ...(withSession ? {} : { disabled: true, why: NO_SESSION.why }) },
         ...updateRows({ status, working }).map((row): PanelItem => ({ kind: "action", ...row })),
       ],
     };
@@ -1944,20 +2035,24 @@ export class Workbench {
   /**
    * MAGIC CONTEXT: the historian's model (live), memory with its dreamer (new and restarted sessions),
    * the dreamer's model (live; disabled while memory is off). A setting the project's file has is
-   * the project's: disabled, noted `project`. Until the agent tells them, the rows wait disabled.
+   * the project's: disabled, noted `project`. Until the agent tells them, the rows wait disabled; so
+   * they are without a session.
    */
-  private magicContextSection(tab: Tab): PanelSection {
-    const key = `${tab.hub}/${tab.sessionId}`;
+  private magicContextSection(tab: Tab | undefined): PanelSection {
+    const key = tab !== undefined ? `${tab.hub}/${tab.sessionId}` : "";
     const view = this.magicContext.get(key);
-    if (view === undefined) {
+    if (tab !== undefined && view === undefined) {
       this.magicContext.set(key, "loading");
       void this.loadMagicContext(tab);
     } else {
       // told, or being asked
     }
     const known = view !== undefined && view !== "loading" ? view : undefined;
-    const project = (source: MagicContextSource | undefined): { note?: string } => (source === "project" ? { note: "project" } : {});
+    const project = (source: MagicContextSource | undefined): { note?: string; why?: string } =>
+      tab === undefined ? { note: NO_SESSION.note, why: NO_SESSION.why } : source === "project" ? { note: "project", why: "the project sets it (.cortexkit/magic-context.jsonc)" } : {};
     return {
+      id: "mc",
+      tab: "hub",
       title: "magic context",
       items: [
         { kind: "value", id: "mc.historian", label: "historian", value: modelValue(known?.historian), disabled: known === undefined || known.historian.source === "project", ...project(known?.historian.source) },
@@ -2034,9 +2129,9 @@ export class Workbench {
   /** How the UI acts on an action chosen in the panel (its own act: quitting, sending, the strip, the rest the workbench's). */
   uiAct: ((action: ActionId) => Promise<void> | void) | undefined;
 
-  /** The hub the HARNESS rows act on: the active session's, else the home one. */
+  /** The hub the panel's HUB and UPDATE act on: the one it was opened on, else the active session's, else the home one. */
   private panelHub(): string | undefined {
-    return this.activeTab()?.hub ?? this.client.home;
+    return this.panelState.hub ?? this.activeTab()?.hub ?? this.client.home;
   }
 
   /** The session name being typed in the panel, and where it goes. */
@@ -2093,24 +2188,25 @@ export class Workbench {
     const item = this.panel()
       .flatMap((section) => section.items)
       .find((candidate) => candidate.id === id);
+    this.panelState.problem = undefined;
     if (item === undefined) {
       this.notify("warning", `${id}: not here now`);
       return true;
-    } else if (id === "keep.awake" && item.kind === "toggle" && item.disabled === true) {
-      // why not, as its hub says
-      const hub = this.panelHub();
-      const reason = hub !== undefined ? this.client.hubStatus(hub)?.keepAwake?.reason : undefined;
-      this.notify("info", `keep awake: ${reason ?? "its hub does not tell it"}`);
+    } else if (item.disabled === true) {
+      // it cannot change now: its look says so, and Enter says why where there is more to say
+      if (item.why !== undefined) {
+        this.notify("info", `${item.label}: ${item.why}`);
+      } else {
+        // its look is all
+      }
       return true;
-    } else if ((item.kind === "toggle" || item.kind === "value") && item.disabled === true) {
-      return true; // it cannot change now: its look says so
     } else if (item.kind === "action" || id === "mc.historian" || id === "mc.dreamer") {
       // an action, or a model's list: what opens is not under the panel
       await this.commitSessionName();
       this.closeOverlay("panel");
       await this.choosePanel(id);
       return false;
-    } else if (item.kind === "text") {
+    } else if (item.kind === "text" || item.kind === "field") {
       return true; // a field takes typing, not applying
     } else {
       await this.choosePanel(id);
@@ -2118,18 +2214,60 @@ export class Workbench {
     }
   }
 
-  /** The /hub dialog of a hub (default: the active session's, else the home one), in the editor's place. */
-  openHubDialog(name: string | undefined): void {
-    const hub = name ?? this.panelHub();
+  /** Enter in a field of the panel: what it holds goes to the hub; refused, why shows under it. */
+  async submitPanelField(id: PanelId, typed: string): Promise<void> {
+    const value = typed.trim();
+    await this.changeHub(id, async (hub) => {
+      switch (id) {
+        case "network.listen":
+          await this.client.askStatus(hub, "hub_network_set", { listen: value });
+          break;
+        case "network.url":
+          await this.client.askStatus(hub, "hub_network_set", { url: value });
+          break;
+        case "proxy.address":
+          // credentials are never typed on a screen: an address with them goes through stdin
+          if (hasCredentials(value) || this.client.hubStatus(hub)?.providerProxy.credentials === true) {
+            throw new Error(`an address with a password or token is changed by ${PROXY_WITH_CREDENTIALS}`);
+          } else {
+            await this.client.askStatus(hub, "hub_provider_proxy_set", { url: value });
+          }
+          break;
+        default:
+          throw new Error(`panel row ${id} is no field of the hub`);
+      }
+    });
+  }
+
+  /** A change of the panel hub's settings: refused, why shows under its row. */
+  private async changeHub(id: PanelId, change: (hub: string) => Promise<void>): Promise<void> {
+    const hub = this.panelHub();
+    this.panelState.problem = undefined;
+    if (hub === undefined || !this.client.connections.has(hub)) {
+      this.panelState.problem = { id, text: hub === undefined ? "no hub" : `hub ${hub} is not connected` };
+    } else {
+      try {
+        await change(hub);
+      } catch (error) {
+        this.panelState.problem = { id, text: error instanceof Error ? error.message : String(error) };
+      }
+    }
+    this.client.changed();
+  }
+
+  /** A device of the panel's hub, or adding one, in the editor's place. */
+  private openHubDialog(screen: HubDialogScreen): void {
+    const hub = this.panelHub();
     if (hub === undefined || !this.client.connections.has(hub)) {
       this.notify("warning", hub === undefined ? "no hub" : `hub ${hub} is not connected`);
     } else {
       const api = (): HubApi => this.client.connection(hub);
-      this.hubDialog = new HubDialog(hub, {
+      const close = (): void => {
+        this.hubDialog = undefined;
+        this.client.changed();
+      };
+      this.hubDialog = new HubDialog(hub, screen, {
         status: () => this.client.hubStatus(hub),
-        load: () => this.client.askStatus(hub, "hub_status", {}),
-        network: (change) => this.client.askStatus(hub, "hub_network_set", change),
-        providerProxy: (change) => this.client.askStatus(hub, "hub_provider_proxy_set", change),
         pair: (device) => api().request("device_pair", device !== undefined ? { name: device } : {}),
         rename: (device, to) => this.client.askStatus(hub, "device_rename", { name: device, to }),
         revoke: (device) => this.client.askStatus(hub, "device_revoke", { name: device }),
@@ -2137,9 +2275,10 @@ export class Workbench {
         now: () => this.clock.now(),
         changed: () => this.client.changed(),
         notify: (message) => this.notify("info", message),
-        close: () => {
-          this.hubDialog = undefined;
-          this.client.changed();
+        close,
+        panel: (device) => {
+          close();
+          this.openPanel(device !== undefined ? `device:${device}` : "devices.add", { hub });
         },
       });
       this.client.changed();
@@ -2164,39 +2303,33 @@ export class Workbench {
     }
   }
 
-  /** The servers this client lends each other hub (`mcp.offerTo`). */
-  private offerTo(): Record<string, string[]> {
-    const value = this.client.ui.get(OFFER_SETTING);
-    return typeof value === "object" && value !== null ? (value as Record<string, string[]>) : {};
-  }
-
-  /** The hub the active session runs on when it is another machine's than the window's: the one this machine's browser may be lent to. */
+  /** The panel's hub when it is another machine's than the window's: the one this machine's browser may be lent to. */
   private browserBorrower(): string | undefined {
     const home = this.client.home !== undefined && this.client.connections.has(this.client.home) ? this.client.home : undefined;
-    const active = this.activeTab()?.hub;
-    return home !== undefined && active !== undefined && active !== home ? active : undefined;
+    const hub = this.panelHub();
+    return home !== undefined && hub !== undefined && hub !== home ? hub : undefined;
   }
 
-  /** The panel's switch that lends this machine's browser to the active session's hub (`browser-on-<machine>` there). */
   /** The panel hub's keep-awake (hub/keep-awake.ts): on or off; held now; unavailable on its machine. */
   private keepAwakeRow(): PanelItem {
     const hub = this.panelHub();
     const status = hub !== undefined ? this.client.hubStatus(hub)?.keepAwake : undefined;
     if (status === undefined) {
-      return { kind: "toggle", id: "keep.awake", label: "keep awake", tone: "success", on: false, disabled: true, note: "unknown" };
+      return { kind: "toggle", id: "keep.awake", label: "keep awake", tone: "success", on: false, disabled: true, note: "unknown", why: "its hub does not tell it" };
     } else if (!status.available) {
-      return { kind: "toggle", id: "keep.awake", label: "keep awake", tone: "success", on: false, disabled: true, note: "unavailable" };
+      return { kind: "toggle", id: "keep.awake", label: "keep awake", tone: "success", on: false, disabled: true, note: "unavailable", ...(status.reason !== undefined ? { why: status.reason } : {}) };
     } else {
       return { kind: "toggle", id: "keep.awake", label: "keep awake", tone: "success", on: status.enabled, ...(status.held ? { note: "held" } : {}) };
     }
   }
 
+  /** The panel's switch that lends this machine's browser to its hub (`browser-on-<machine>` there); on until switched off. */
   private lendBrowserRow(): PanelItem {
     const borrower = this.browserBorrower();
     return borrower !== undefined
-      ? { kind: "toggle", id: "lend.browser", label: "lend browser", tone: "success", on: (this.offerTo()[borrower] ?? []).includes("browser"), note: borrower }
-      : // the session runs here: its browser is this machine's own
-        { kind: "toggle", id: "lend.browser", label: "lend browser", tone: "success", on: false, disabled: true, note: "local" };
+      ? { kind: "toggle", id: "lend.browser", label: "lend browser", tone: "success", on: lentTo(offerSetting(this.client.ui), borrower).includes("browser") }
+      : // the hub is this machine's: its browser is its own
+        { kind: "toggle", id: "lend.browser", label: "lend browser", tone: "success", on: false, disabled: true, note: "local", why: "this hub is this machine's: the browser is its own" };
   }
 
   /** /cfg:keys in the editor's place: the actions' keys, the client's own set by a press. */
@@ -2208,9 +2341,10 @@ export class Workbench {
         const all = (await this.commands()) as { name: string; source?: string }[];
         const own = new Set(CLIENT_COMMANDS.map((command) => command.name));
         const order = ["harness", "extension", "prompt", "skill"];
-        return all
+        const rows = Object.keys(PANEL_ROWS).map((row) => ({ name: `panel ${row}`, source: "harness" }));
+        return [...all
           .filter((command) => !NO_KEY_COMMANDS.has(command.name))
-          .map((command) => ({ name: command.name, source: own.has(command.name) ? "harness" : (command.source ?? "") }))
+          .map((command) => ({ name: command.name, source: own.has(command.name) ? "harness" : (command.source ?? "") })), ...rows]
           .sort((a, b) => (a.source === "harness" && b.source === "harness" ? 0 : order.indexOf(a.source) - order.indexOf(b.source) || a.name.localeCompare(b.name)));
       },
       save: (entries) => this.client.ui.setMany(entries),
@@ -2229,7 +2363,7 @@ export class Workbench {
    * says it has it (an unknown `/name` would reach the model as text).
    */
   async runCommand(name: string, quit: () => void): Promise<void> {
-    if (CLIENT_COMMANDS.some((command) => command.name === name)) {
+    if (CLIENT_COMMANDS.some((command) => command.name === name.split(" ")[0])) {
       await this.clientCommand(`/${name}`, quit);
     } else {
       const tab = await this.servedTab();
@@ -2262,8 +2396,16 @@ export class Workbench {
     const agent = tab?.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : undefined;
     if (value === "update" || value.startsWith("update.")) {
       await this.applyUpdateRow(value as UpdateRowId);
-    } else if (value === "hub") {
-      this.openHubDialog(undefined);
+    } else if (value === "devices.add") {
+      this.openHubDialog({ kind: "add" });
+    } else if (value.startsWith("device:")) {
+      this.openHubDialog({ kind: "device", name: value.slice("device:".length) });
+    } else if (value === "proxy") {
+      await this.changeHub(value, (hub) => this.client.askStatus(hub, "hub_provider_proxy_set", { enabled: this.client.hubStatus(hub)?.providerProxy.enabled !== true }));
+    } else if (value === "network") {
+      await this.changeHub(value, (hub) => this.client.askStatus(hub, "hub_network_set", { enabled: this.client.hubStatus(hub)?.network.enabled !== true }));
+    } else if (value === "network.tls") {
+      await this.changeHub(value, (hub) => this.client.askStatus(hub, "hub_network_set", { proxy: this.client.hubStatus(hub)?.network.proxy !== true }));
     } else if (value === "keep.awake") {
       const hub = this.panelHub();
       const status = hub !== undefined ? this.client.hubStatus(hub)?.keepAwake : undefined;
@@ -2275,10 +2417,9 @@ export class Workbench {
     } else if (value === "lend.browser") {
       const borrower = this.browserBorrower();
       if (borrower !== undefined) {
-        const current = this.offerTo();
-        const servers = (current[borrower] ?? []).filter((server) => server !== "browser");
-        const on = !(current[borrower] ?? []).includes("browser");
-        await this.client.ui.set(OFFER_SETTING, { ...current, [borrower]: on ? [...servers, "browser"] : servers });
+        const current = offerSetting(this.client.ui);
+        const lent = lentTo(current, borrower);
+        await this.client.ui.set(OFFER_SETTING, { ...current, [borrower]: lent.includes("browser") ? lent.filter((server) => server !== "browser") : [...lent, "browser"] });
       } else {
         this.notify("info", "the session runs on this machine: its browser is the session's own");
       }

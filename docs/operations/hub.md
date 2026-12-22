@@ -19,8 +19,9 @@ one hub per machine. To work on another machine, connect to that machine's hub.
 | `harness logs [--since 1h] [--follow] [--source …] [--agent <id>] [--session <id>] [--json]` | This machine's log, every source merged by time ([Logs](#logs)). |
 
 The hub's commands act on the running hub, so a revoked device is disconnected at once. In any
-client, `/hub` (or `hub…` in the panel, `ctrl+\`) opens the same in a dialog: the network access,
-the devices (when each paired, last connected, from where; rename, revoke) and adding a device —
+client, `/hub [name]` opens the panel's HUB tab with the same: the network access, the providers'
+proxy, the devices (connected, or last seen when; `enter` on one renames or revokes it) and
+`+ add device`, which opens in the editor's place —
 a name, then the code's QR code, its link whole (selectable, `copy link`), `new code`, and whether
 it was used or expired.
 
@@ -84,11 +85,11 @@ them.
 
 **The network.** The hub has no TLS of its own: it listens for HTTP on `listen` (default
 `127.0.0.1:8790`), and an address off loopback is allowed only with `proxy` on — when only a TLS
-proxy reaches the port; otherwise the network does not start and `/hub` says why. On that address
+proxy reaches the port; otherwise the network does not start and the panel says why under `access`. On that address
 the hub serves the app's web build (`/`, always its own version), the protocol (`/ws`) and pairing
 (`/pair`). `url` is the address devices use, which pairing links carry. The user's setting
-`hub.network` keeps it (the `/hub` dialog, `harness hub network`); a service's configuration
-(`network` in `--config`, the NixOS module, the Fly image) sets it instead, read-only in `/hub`.
+`hub.network` keeps it (the panel's NETWORK, `harness hub network`); a service's configuration
+(`network` in `--config`, the NixOS module, the Fly image) sets it instead, read-only in the panel (`system`).
 A hub inside a window opens it too, while the window is open.
 
 Recipes:

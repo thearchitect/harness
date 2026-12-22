@@ -179,13 +179,23 @@ export const scenario = defineScenario({
         const field = web.page.getByRole("textbox", { name: "Message" });
         await field.fill("/hub");
         await web.submit();
-        await web.page.getByText("network on").waitFor();
+        const panel = web.page.getByRole("menu", { name: "harness panel" });
+        await panel.getByRole("button", { name: "access", exact: true }).getByText("●━━  on").waitFor();
         // the providers' proxy switched: each press shows at once what is so now
-        const proxied = web.page.getByRole("button", { name: /^providers through a proxy/ });
+        const proxied = panel.getByRole("button", { name: "proxy", exact: true });
         await proxied.click();
-        await proxied.getByText("on", { exact: true }).waitFor();
+        await proxied.getByText("●━━  on").waitFor();
         await proxied.click();
-        await proxied.getByText("off", { exact: true }).waitFor();
+        await proxied.getByText("━━○ off").waitFor();
+        // its address: refused with credentials, why under it; left without Enter it has the hub's again
+        const address = panel.getByRole("textbox", { name: "address", exact: true });
+        await address.fill("http://user:secret@proxy.example:3128");
+        await address.press("Enter");
+        await panel.getByText(/an address with a password or token is changed by/).waitFor();
+        await address.press("ArrowUp");
+        await panel.getByText(/an address with a password or token is changed by/).waitFor({ state: "detached" });
+        assert.equal(await address.inputValue(), "");
+        assert.equal(await proxied.evaluate((node) => node === document.activeElement), true);
         await web.page.getByRole("button", { name: "+ add device" }).click();
         await web.page.getByRole("textbox", { name: "name (empty: the device's own)" }).fill("tablet");
         await web.page.getByRole("textbox", { name: "name (empty: the device's own)" }).press("Enter");
@@ -193,6 +203,14 @@ export const scenario = defineScenario({
         await web.page.getByText(new RegExp(`^http://127\\.0\\.0\\.1:${port ?? 0}/#pair=`)).waitFor();
         await web.page.keyboard.press("Escape");
         await web.waitForScreen((screen) => screen.editor === "editor");
+        // /panel <row>: on the row
+        await field.fill("/panel network.listen");
+        await web.submit();
+        const listen = panel.getByRole("textbox", { name: "listen" });
+        await listen.waitFor();
+        assert.equal(await listen.evaluate((node) => node === document.activeElement), true);
+        await web.page.keyboard.press("Escape");
+        await panel.waitFor({ state: "detached" });
         await local.request("hub_network_set", { enabled: false });
       },
     },
@@ -409,8 +427,15 @@ export const scenario = defineScenario({
         await web.page.keyboard.press("Control+Backslash");
         const panel = web.page.getByRole("menu", { name: "harness panel" });
         await panel.getByText("MODE", { exact: true }).waitFor();
-        await panel.getByText("HARNESS", { exact: true }).waitFor();
         await panel.getByText("━━○ off").first().waitFor();
+        // → shows the tab beside, the keyboard on it; a click shows a tab too
+        await web.page.keyboard.press("ArrowRight");
+        const tab = (name: string) => panel.getByRole("tab", { name, exact: true });
+        await panel.getByText("NETWORK", { exact: true }).waitFor();
+        assert.equal(await tab("HUB").evaluate((node) => node === document.activeElement), true);
+        await tab("UPDATE").click();
+        await panel.getByRole("button", { name: "dependencies" }).waitFor();
+        await tab("HUB").click();
         // MAGIC CONTEXT: every row there; a click on the dreamer's (it waits for memory) does nothing
         await panel.getByText("MAGIC CONTEXT", { exact: true }).waitFor();
         await panel.getByRole("button", { name: "historian" }).waitFor();
@@ -438,7 +463,7 @@ export const scenario = defineScenario({
         }
         await web.page.keyboard.type("a");
         await web.page.getByText("web-named").first().waitFor();
-        // ↑ leaves the field for the row above (simple)
+        // ↑ leaves the field for the row above
         await web.page.keyboard.press("ArrowUp");
         assert.equal(await panel.getByLabel("session name").evaluate((node) => node === document.activeElement), false);
         await web.page.keyboard.press("Escape");

@@ -1,4 +1,4 @@
-// What the hub tells its clients of itself (HubStatus: the /hub dialog, the panel), in one place. Its
+// What the hub tells its clients of itself (HubStatus: the panel), in one place. Its
 // parts belong to who makes them (the network, the devices, the providers' proxy, keep awake, the
 // update); each reaches the clients one way only: `set`. It compares the part with the one told
 // before, numbers the new status and publishes it — so a part cannot change without every client

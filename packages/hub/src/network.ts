@@ -1,5 +1,5 @@
 // The hub's network access for the user's devices: its HTTP endpoint (endpoints/ws.ts) run as the
-// settings say — the user's `hub.network` (the /hub dialog), or the service's configuration, which
+// settings say — the user's `hub.network` (the panel), or the service's configuration, which
 // then wins and cannot be changed from a client. The hub never terminates TLS: an address off
 // loopback is allowed only with `proxy` (only a TLS proxy reaches the port); otherwise the endpoint
 // does not start and the status says why.

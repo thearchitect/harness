@@ -19,7 +19,7 @@ import { PAIRING_TTL_MS } from "#hub/auth.ts";
 import { socketAlive, socketPath } from "#hub/endpoints/unix.ts";
 import { sshTransport, unixTransport } from "#hub/endpoints/transports.ts";
 import type { AgentInfo, HubStatus } from "#protocol/hub.ts";
-import { providerProxyState } from "#client/workbench/hub-dialog.ts";
+import { providerProxyState } from "#client/workbench/hub-section.ts";
 import { problemText, type DocumentProblem } from "#protocol/documents/document.ts";
 import { browserAppPlace, ensureApps, makeDefaultBrowser } from "#hub/apps.ts";
 import { importBrowser, importPlace } from "#hub/browser-import.ts";

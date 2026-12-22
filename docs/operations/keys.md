@@ -33,7 +33,7 @@ way out.
 | ctrl+f | Search the session |
 | ctrl+g | Write the message in an editor |
 | ctrl+/ | The session's terminal |
-| ctrl+\ | The panel |
+| ctrl+\ | [The panel](#the-panel), on `madness`; again: closed |
 | ctrl+b | This machine's browser (`/browser`): opened, or brought to the front |
 | ctrl+v | Paste: text, or a picture from the clipboard |
 | ctrl+h | Help: the keys, the commands, what the session loaded; harness's documents |
@@ -62,6 +62,18 @@ no field, nothing of the chat under it (the model writes to its input with `task
 | pgup / pgdn | A page up / down |
 | ctrl+home / ctrl+end | Its beginning / its end, followed again |
 | esc | Back to the session |
+
+## The panel
+
+| Key | What it does |
+|---|---|
+| ← / → | The tab beside, round; the cursor goes to the tabs (in a field they move its cursor) |
+| ↑ / ↓ | The row above / below, round; the tabs are one step, however many lines they take |
+| space / enter | Apply the row; in a field `enter` applies what is typed |
+| esc, ctrl+\ | Close |
+
+`/panel <row>` opens it on a row (`/panel proxy`, `/panel mc.historian`; the names complete), on
+its tab wherever that is; `/hub [name]` on the HUB tab.
 
 ## Editing
 
@@ -129,7 +141,7 @@ keys (its windows, the shell's tabs and splits) take ctrl+shift+t, w, o, e, ← 
 its keys as chips: its default first, then the client's own keys for it, then an empty slot. Under
 them the commands: the client's (but those that are actions already, and those that need an
 argument) and the active session's — its extensions', prompts' and skills', each with whose it is;
-a command has no default. A command's key runs it without arguments in the active session (never
+a command has no default. A command's key runs it without arguments (each row of the panel is there too, as `/panel <row>`: its key opens the panel on it) in the active session (never
 in a task chosen in the list; the message being written stays), as if typed; one the session does
 not have is said, not sent. A command with keys that this session does not have stays listed,
 marked `not in this session`, until its last key goes.

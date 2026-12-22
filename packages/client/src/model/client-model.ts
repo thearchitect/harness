@@ -14,7 +14,7 @@ import { AgentModel } from "./agent-model.ts";
 import { TranscriptSource, type SessionCache, type TranscriptCache } from "./transcript-source.ts";
 import { storedSession, storedState, type StoredEntry } from "#protocol/stored-view.ts";
 import { TerminalModel } from "./terminal-model.ts";
-import { McpLending, OFFER_SETTING } from "./mcp-lending.ts";
+import { McpLending, offerSetting } from "./mcp-lending.ts";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import { ClientSettings } from "../settings/client-settings.ts";
 import { Copy } from "./copy.ts";
@@ -99,10 +99,7 @@ export class ClientModel {
     this.lending = new McpLending({
       home: () => this.home,
       connections: this.connections,
-      offerTo: () => {
-        const value = this.ui.get(OFFER_SETTING);
-        return typeof value === "object" && value !== null ? (value as Record<string, string[]>) : {};
-      },
+      offerTo: () => offerSetting(this.ui),
       warn: (event, fields) => this.log.warn(event, fields),
     });
     // the connections and the client's settings change here: what this machine lends follows

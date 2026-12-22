@@ -14,7 +14,8 @@ system's proxy (below) when there is one for the target, straight otherwise. So:
 - a change takes effect at once, for running agents too: what is open the old way is closed, and
   the next request goes the new way;
 - with the proxy on there is no way around it: a proxy that fails fails the request (the session
-  shows the error, `/hub` and `harness hub proxy` say why), never a direct connection;
+  shows the error, a line over the field, the panel and `harness hub proxy` say why), never a
+  direct connection;
 - the gateway never terminates TLS nor reads what passes; it logs each connection's host, port and
   way (`provider_connect`, in the hub's log) and each failure's code and error
   (`provider_proxy_failed`), never a token or password. `tunnel_unavailable` is the proxy's silence;
@@ -51,8 +52,8 @@ The way of every connection of harness:
 | the agents' commands, tasks, stdio MCP servers, browser | theirs: they get the hub's environment, the variables included |
 | loopback | straight |
 
-A system proxy that fails fails the connection (502 and its code to the agent; `/hub` and
-`harness hub proxy` tell it), never a straight one. `harness hub proxy` and `/hub` say the way
+A system proxy that fails fails the connection (502 and its code to the agent; the panel and
+`harness hub proxy` tell it), never a straight one. `harness hub proxy` and the panel say the way
 while the providers' proxy is off: `through the system proxy http://…` or `straight`.
 
 The hub reads the variables of its own environment when it starts. Where they are set for it:
@@ -71,8 +72,8 @@ printf '%s' "$PROXY" | harness hub proxy on --stdin     # an address with creden
 harness hub proxy off
 ```
 
-or in `/hub`: "providers through a proxy" toggles it, "proxy" takes an address without
-credentials. A proxy is one address, its credentials inside it: the user and password of SOCKS5
+or in the panel, HUB → PROVIDERS PROXY (`/panel proxy`): `proxy` switches it, `address` takes an
+address without credentials (`enter` applies it). A proxy is one address, its credentials inside it: the user and password of SOCKS5
 and HTTP, a themakers proxy's token as its user. An address with credentials is given only by
 `--stdin` (never an argument, which the process list shows; never typed on a screen); the hub keeps
 it in its settings (`~/.harness/hub/settings.json`, `agents.proxy`, mode 0600) and tells clients
@@ -108,8 +109,8 @@ The operator may ask an agent to set the proxy up (the `system-config` skill doe
 ## Set by the system
 
 A hub service's configuration (`harness hub --config <file>`) declares its address instead of the
-user's, and `/hub` shows the address read-only ("set by the system"). Declared, it is off unless
-`enabled`; switching it on and off stays the user's (`/hub`, `harness hub proxy on|off`), and the
+user's, and the panel shows the address read-only (`system`). Declared, it is off unless
+`enabled`; switching it on and off stays the user's (the panel, `harness hub proxy on|off`), and the
 user's switch wins over `enabled` — a proxy that refuses is one switch from off, never a dead end:
 
 ```json
@@ -131,7 +132,7 @@ format 2 had its proxy always in use: it reads as `enabled`. One of an earlier h
   Worker's egress container: a few seconds (the agents wait up to 30 s for a connection).
 - Its connections drop after 100 s of silence and when Cloudflare updates its environment: a
   request then fails like on any dropped connection, and pi and Claude Code retry it.
-- Its failures, as `/hub` tells them: `client_not_allowed` (the token is refused),
+- Its failures, as the hub's log names them (the panel says them in words): `client_not_allowed` (the token is refused),
   `egress_unavailable` (its way out is down), `connect_failed` (the target did not answer),
   `tunnel_unavailable` (the deployment does not answer).
 - The version harness carries is pinned in `nix/npm/package.json` by its git tag and bumped by hand

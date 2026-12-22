@@ -126,11 +126,14 @@ dialog open (alert, confirm) does not answer until you answer it: the model is t
 ## A session on another machine
 
 A session on another hub (a workstation, a server) can work in this machine's browser, through your
-window: when the active session runs on another hub, the panel (ctrl+\\) has a switch **lend
-browser** to that hub. Switched on, that hub's sessions get a server `browser-on-<machine>` — this
-machine's browser — and their scripts run here, in this machine's browser host. It works while the window is connected
-to both hubs; with the window closed, its calls say the machine is not reachable.
+window: that hub's sessions get a server `browser-on-<machine>` — this machine's browser — and
+their scripts run here, in this machine's browser host. It works while the window is connected to
+both hubs; with the window closed, its calls say the machine is not reachable.
+
+It is on for every hub you connect to until you switch it off: the panel's HUB tab of that hub,
+**lend browser** (`/panel lend.browser`). While it is on, the agents of that hub can work in the
+browser you are logged in with, so switch it off for a hub that is not yours.
 
 The switch is this client's setting `mcp.offerTo` ([settings.md](settings.md)): the MCP servers of
-this machine each hub may use (`{ "<hub>": ["browser"] }`); the other bundled servers (`lightpanda`,
+this machine each hub may use (`{ "<hub>": ["browser"] }`, `[]` for none); the other bundled servers (`lightpanda`,
 `playwright`, `chromium-devtools`) can be lent the same way.

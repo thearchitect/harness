@@ -15,6 +15,7 @@ function source(paths: string[] = ["src/", "src.md"]): CompletionSource & { aske
       { name: "model", description: "choose" },
       { name: "skill:testing", description: "tests" },
     ],
+    arguments: (command) => (command === "panel" ? ["proxy", "proxy.address", "logs"].map((value) => ({ value, label: value })) : []),
     files: async (prefix) => {
       asked.push(prefix);
       return paths;
@@ -31,6 +32,17 @@ test("a mention completes from the hub's paths; a directory stays open, a file e
   assert.deepEqual(found?.items.map((item) => item.label), ["src/", "src.md"]);
   assert.deepEqual(apply({ lines: ["look at @sr"], line: 0, col: 11 }, { value: "@src/", label: "src/" }, "@sr"), { lines: ["look at @src/"], line: 0, col: 13 });
   assert.deepEqual(apply({ lines: ["look at @sr now"], line: 0, col: 11 }, { value: "@src.md", label: "src.md" }, "@sr"), { lines: ["look at @src.md  now"], line: 0, col: 16 });
+});
+
+test("a command's argument: what it takes, while it is typed; none for a command that takes none", async () => {
+  const from = source();
+  const field = { lines: ["/panel pro"], line: 0, col: 10 };
+  assert.ok(opens(field));
+  const found = await suggest(field, from, false);
+  assert.deepEqual({ prefix: found?.prefix, kind: found?.kind, items: found?.items.map((item) => item.value) }, { prefix: "pro", kind: "arguments", items: ["proxy", "proxy.address"] });
+  assert.deepEqual(apply(field, { value: "proxy", label: "proxy" }, "pro").lines, ["/panel proxy "]);
+  assert.ok(!submitsOnEnter(field, "pro"), "Enter puts it in");
+  assert.equal(await suggest({ lines: ["/tree pro"], line: 0, col: 9 }, from, false), undefined);
 });
 
 test("commands: fuzzy, a skill by its bare name; the name and a space go in; Enter sends it", async () => {

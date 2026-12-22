@@ -19,6 +19,7 @@ import type { KeysDialog } from "./keys-dialog.ts";
 import type { NewSession } from "./new-session.ts";
 import { findMatches, matcherOf, startingMatch, type Matches } from "./search.ts";
 import { taskHeading } from "./task-view.ts";
+import { proxyProblem } from "./hub-section.ts";
 import { updateStatusLine } from "./update-section.ts";
 import { DEFAULT_VIEW, type ScrollAnchor, type TabView } from "./view-state.ts";
 import type { EditorZone, Glyph, HubRow, Item, KeyHint, MainZone, OverlayKind, Picker, Screen, SearchRead, SearchView, SearchZone, ShownImage, StatusLine, Tab, TabKey, TabRecord } from "./workbench.ts";
@@ -406,7 +407,14 @@ function statusLinesOf(w: WindowData, tabs: readonly Tab[], tab: Tab | undefined
   } else {
     // nobody else waits
   }
-  return [...lines, ...updateLinesOf(w)];
+  return [...lines, ...proxyLinesOf(w, tab?.hub ?? hubOf(w.client, w.shown, w.restoredHub)), ...updateLinesOf(w)];
+}
+
+/** The providers' proxy of the hub shown failing: told until a connection goes through again. */
+function proxyLinesOf(w: WindowData, hub: string | undefined): StatusLine[] {
+  const status = hub !== undefined && w.client.hubs.get(hub)?.state === "online" ? w.client.hubStatus(hub) : undefined;
+  const problem = status !== undefined ? proxyProblem(status.providerProxy) : undefined;
+  return hub !== undefined && problem !== undefined ? [{ level: "error", text: `✗ hub ${hub}: providers proxy: ${problem} · /panel proxy`, panel: { id: "proxy", hub } }] : [];
 }
 
 /**
@@ -415,20 +423,21 @@ function statusLinesOf(w: WindowData, tabs: readonly Tab[], tab: Tab | undefined
  * process is the old one until it starts again.
  */
 function updateLinesOf(w: WindowData): StatusLine[] {
-  const panel = w.keymap.hint("panel.toggle");
   const told = (news: BundleNews | undefined, whose: string, restart: string): StatusLine[] =>
     news === undefined
       ? []
       : news.installed
         ? [{ level: "warning", text: `${whose} runs an older harness than the one installed: ${restart}` }]
         : news.commits > 0
-          ? [{ level: "info", text: `${whose}: ${news.commits} new commit${news.commits === 1 ? "" : "s"} of harness — ${panel} → update` }]
+          ? [{ level: "info", text: `${whose}: ${news.commits} new commit${news.commits === 1 ? "" : "s"} of harness — /panel update` }]
           : [];
   // a hub not online: what it said last is not its news now; an update underway says how it goes instead
   const hubs = [...w.client.hubs].flatMap(([hub, { state }]): StatusLine[] => {
     const status = w.client.hubStatus(hub);
-    const underway = status !== undefined ? updateStatusLine(hub, status, panel) : undefined;
-    return state !== "online" || status === undefined ? [] : underway !== undefined ? [underway] : told(status.update, `hub ${hub}`, `${panel} → restart hub`);
+    const underway = status !== undefined ? updateStatusLine(hub, status) : undefined;
+    const lines = state !== "online" || status === undefined ? [] : underway !== undefined ? [underway] : told(status.update, `hub ${hub}`, "/panel restart");
+    // a click goes where the line says
+    return lines.map((line) => ({ ...line, panel: { id: status?.update?.installed === true && underway === undefined ? "restart" : "update", hub } }));
   });
   return [...told(w.news, "this window", "start it again"), ...hubs];
 }

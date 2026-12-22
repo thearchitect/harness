@@ -8,7 +8,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
-import { Workbench, type PanelItem } from "#client/workbench/workbench.ts";
+import type { PanelItem } from "#client/workbench/panel.ts";
+import { Workbench } from "#client/workbench/workbench.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
 import { until } from "#testkit/wait.ts";
 

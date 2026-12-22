@@ -80,6 +80,78 @@ export function useListKeys(ref: RefObject<unknown>, onEscape: () => void = focu
   }, [ref]);
 }
 
+/** What the panel's keys do: its cursor is the workbench's, the focus follows it (focusPanel). */
+export type PanelKeys = { move: (delta: 1 | -1) => void; turn: (delta: 1 | -1) => void; select: (cursor: string) => void; close: () => void };
+
+/**
+ * The panel's keyboard: ↑/↓ move its cursor, ←/→ show the tab beside (in a field they are the
+ * field's), Space and Enter press the focused row, Esc closes it. A focus that comes by itself (a
+ * click into a field, Tab) takes the cursor along.
+ */
+export function usePanelKeys(ref: RefObject<unknown>, keys: PanelKeys): void {
+  // the newest handlers, read when the key comes: the listeners stay the same across renders
+  const now = useRef(keys);
+  now.current = keys;
+  // in the commit that draws the panel: a key pressed as it appears is the panel's
+  useLayoutEffect(() => {
+    const node = ref.current as HTMLElement | null;
+    if (node === null || typeof node.addEventListener !== "function") {
+      return undefined;
+    } else {
+      const acts = (event: KeyboardEvent, target: HTMLElement): (() => void) | undefined => {
+        const field = target.hasAttribute("data-list-row");
+        switch (event.key) {
+          case "Escape":
+            return () => now.current.close();
+          case "ArrowDown":
+            return () => now.current.move(1);
+          case "ArrowUp":
+            return () => now.current.move(-1);
+          case "ArrowRight":
+            return field ? undefined : () => now.current.turn(1);
+          case "ArrowLeft":
+            return field ? undefined : () => now.current.turn(-1);
+          case " ":
+          case "Enter":
+            return field ? undefined : () => target.click();
+          default:
+            return undefined; // a key of the page, or typing in a field
+        }
+      };
+      const keydown = (event: KeyboardEvent): void => {
+        const act = event.target instanceof HTMLElement ? acts(event, event.target) : undefined;
+        if (act !== undefined) {
+          event.preventDefault();
+          event.stopPropagation();
+          act();
+        } else {
+          // not the panel's
+        }
+      };
+      const focusin = (event: FocusEvent): void => {
+        const row = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("[data-panel-row]")?.dataset.panelRow : undefined;
+        if (row !== undefined) {
+          now.current.select(row);
+        } else {
+          // the panel's own space
+        }
+      };
+      node.addEventListener("keydown", keydown);
+      node.addEventListener("focusin", focusin);
+      return () => {
+        node.removeEventListener("keydown", keydown);
+        node.removeEventListener("focusin", focusin);
+      };
+    }
+  }, [ref]);
+}
+
+/** The keyboard onto the panel's cursor: a row (its field, when it is one), or the open tab. */
+export function focusPanel(panel: unknown, cursor: string): void {
+  const row = panel instanceof HTMLElement ? [...panel.querySelectorAll<HTMLElement>("[data-panel-row]")].find((each) => each.dataset.panelRow === cursor) : undefined;
+  row?.querySelector<HTMLElement>(cursor === "tabs" ? "[role=tab][aria-selected=true]" : "[data-list-row], [role=button]")?.focus();
+}
+
 /**
  * A step's keys besides the list's (a login step): ← on a row goes back, typing on a row goes to the
  * step's field at once (the character lands in it).

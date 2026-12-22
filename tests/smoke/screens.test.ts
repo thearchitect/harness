@@ -71,8 +71,10 @@ const STATES: State[] = [
   { name: "new-session", action: "tabs.new", shows: "folder", leave: "escape" },
   // the list in the editor's place, its title drawn (`scripted` alone is in the footer already)
   { name: "models", action: "model.select", shows: "scripted", ready: { tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("── Model ──")), web: (page) => page.getByText("Model", { exact: true }).waitFor() }, leave: "escape" },
-  // its magic context rows wait disabled until the agent tells them: drawn as the always enabled `dependencies` then
-  { name: "panel", action: "panel.toggle", shows: "HARNESS", ready: { tui: tuiRowsAlike, web: webRowsAlike }, leave: "panel.toggle" },
+  // the panel's tabs; HUB's magic context rows wait disabled until the agent tells them: drawn as the always enabled `logs` then
+  { name: "panel", action: "panel.toggle", shows: "SESSION", leave: "panel.toggle" },
+  { name: "panel-hub", command: "/hub", shows: "PROVIDERS PROXY", ready: { tui: tuiRowsAlike, web: webRowsAlike }, leave: "escape" },
+  { name: "panel-update", command: "/panel update", shows: "dependencies", leave: "escape" },
   { name: "terminal", action: "terminal.toggle", shows: "terminal", then: { type: "echo screens-$((40+2))\r", shows: "screens-42", web: undefined }, leave: "terminal.toggle" },
   { name: "search", action: "transcript.search", shows: "search", then: { type: "line", shows: "2 of 2", web: "Search the session" }, leave: "escape" },
   // the help: the keys first, then harness's documents
@@ -178,10 +180,10 @@ function labelCell(cells: Cell[][], label: string): Cell | undefined {
   return undefined;
 }
 
-/** The panel's magic context answered: its `historian` drawn as the always enabled `logs` (a row never selected here). */
+/** The panel's magic context answered: its `historian` drawn as the always enabled `logs` (a row never selected here), or below the screen's end. */
 function tuiRowsAlike(cells: Cell[][]): boolean {
   const [told, enabled] = [labelCell(cells, "historian"), labelCell(cells, "logs")];
-  return told !== undefined && enabled !== undefined && told.fg === enabled.fg && told.dim === enabled.dim;
+  return told === undefined || (enabled !== undefined && told.fg === enabled.fg && told.dim === enabled.dim);
 }
 
 /** The same in the web: the two labels' colors. */

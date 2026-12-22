@@ -11,12 +11,25 @@ import type { McpServerOffer } from "#protocol/hub.ts";
 /** The client's setting: which of this machine's MCP servers each hub may use. */
 export const OFFER_SETTING = "mcp.offerTo";
 
+/** What the setting says of each hub: hub → server names; a hub it does not name has the default (lentTo). */
+export type OfferSetting = Record<string, string[]>;
+
+export function offerSetting(ui: { get(key: string): unknown }): OfferSetting {
+  const value = ui.get(OFFER_SETTING);
+  return typeof value === "object" && value !== null ? (value as OfferSetting) : {};
+}
+
+/** The servers lent to a hub: as the setting names them, the browser alone where it does not name the hub. */
+export function lentTo(setting: OfferSetting, hub: string): string[] {
+  return setting[hub] ?? ["browser"];
+}
+
 /** What lending needs of the client model. */
 export type LendingClient = {
   /** The client's home hub: this machine's. */
   home(): string | undefined;
   connections: ReadonlyMap<string, { connection: HubConnection }>;
-  offerTo(): Record<string, string[]>;
+  offerTo(): OfferSetting;
   warn(event: string, fields: Record<string, unknown>): void;
 };
 
@@ -46,7 +59,7 @@ export class McpLending {
         continue; // the lender itself, or gone
       } else {
         this.listen(connection);
-        const allowed = this.client.offerTo()[name] ?? [];
+        const allowed = lentTo(this.client.offerTo(), name);
         if (home === undefined) {
           this.offer(connection, "", []);
         } else {

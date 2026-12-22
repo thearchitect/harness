@@ -9,7 +9,7 @@ import { test } from "node:test";
 import type { HubStatus } from "#protocol/hub.ts";
 import type { UpdateRun } from "#protocol/update-run.ts";
 import { PANEL_ROW_COLUMNS } from "./panel-size.ts";
-import { updateRows, updateStatusLine, type UpdateRow } from "./update-section.ts";
+import { updateAsks, updateRows, updateStatusLine, type UpdateRow } from "./update-section.ts";
 
 const status = (run: UpdateRun | undefined, commits = 0, recipe = true): HubStatus =>
   ({
@@ -88,9 +88,15 @@ test("switched: a new update can start, and the rollback goes back to what it wa
 });
 
 test("the line over the field: building, ready, failed; none when nothing is underway", () => {
-  assert.deepEqual(updateStatusLine("local", status(STATES.building!), "ctrl+\\"), { level: "info", text: "◐ hub local: update building 9999/9999 · ctrl+\\ panel" });
-  assert.deepEqual(updateStatusLine("local", status(STATES.ready!), "ctrl+\\"), { level: "warning", text: "● hub local: update ready, harness f7e85a2 · ctrl+\\ → switch" });
-  assert.deepEqual(updateStatusLine("local", status(STATES.buildFailed!), "ctrl+\\"), { level: "error", text: "✗ hub local: update failed at build · ctrl+\\ details" });
-  assert.equal(updateStatusLine("local", status(STATES.switched!), "ctrl+\\"), undefined);
-  assert.equal(updateStatusLine("local", status(undefined), "ctrl+\\"), undefined);
+  assert.deepEqual(updateStatusLine("local", status(STATES.building!)), { level: "info", text: "◐ hub local: update building 9999/9999 · /panel update" });
+  assert.deepEqual(updateStatusLine("local", status(STATES.ready!)), { level: "warning", text: "● hub local: update ready, harness f7e85a2 · /panel update" });
+  assert.deepEqual(updateStatusLine("local", status(STATES.buildFailed!)), { level: "error", text: "✗ hub local: update failed at build · /panel update" });
+  assert.equal(updateStatusLine("local", status(STATES.switched!)), undefined);
+  assert.equal(updateStatusLine("local", status(undefined)), undefined);
+});
+
+test("the panel's tab is marked while the update asks: ready, or failed", () => {
+  const asking = Object.keys(STATES).filter((name) => updateAsks(status(STATES[name]!)));
+  assert.deepEqual(asking, ["ready", "bumpFailed", "buildFailed", "switchFailed"]);
+  assert.equal(updateAsks(undefined), false);
 });

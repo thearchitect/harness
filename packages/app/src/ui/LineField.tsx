@@ -15,6 +15,8 @@ export function LineField(props: {
   /** Drawn as bullets (secrets). */
   secure?: boolean;
   autoFocus?: boolean;
+  /** What is typed applies with Enter alone: left without it, the field shows its value again. */
+  appliesOnEnter?: boolean;
   onChange: (value: string) => void;
   onSubmit?: (value: string) => void;
   onBlur?: () => void;
@@ -55,6 +57,11 @@ export function LineField(props: {
       }}
       onBlur={() => {
         focused.current = false;
+        if (props.appliesOnEnter === true) {
+          setDraft(props.value);
+        } else {
+          // what is typed stands
+        }
         props.onBlur?.();
       }}
       onChangeText={(text) => {

@@ -1,0 +1,81 @@
+// The hub's settings as the panel shows them: the providers' proxy with the way it goes and why it
+// fails, the network access, the devices; read-only where the system sets them; every row in the
+// panel's narrowest row.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { HubStatus } from "#protocol/hub.ts";
+import { deviceRows, networkRows, providerProxyState, proxyRows } from "./hub-section.ts";
+import type { PanelItem } from "./panel.ts";
+import { PANEL_ROW_COLUMNS } from "./panel-size.ts";
+
+const NOW = Date.UTC(2026, 10, 27, 12, 0);
+
+function status(given: { proxy?: Partial<HubStatus["providerProxy"]>; network?: Partial<HubStatus["network"]>; devices?: HubStatus["devices"] } = {}): HubStatus {
+  return {
+    network: { enabled: false, listen: "127.0.0.1:8790", proxy: false, source: "settings", running: false, ...given.network },
+    devices: given.devices ?? [],
+    pairings: [],
+    providerProxy: { enabled: false, credentials: false, source: "settings", ...given.proxy },
+  };
+}
+
+/** A row in words: its label and what stands on its right, its notes. */
+function shown(item: PanelItem | undefined): string {
+  const right = item === undefined ? "" : item.kind === "toggle" ? (item.on ? "on" : "off") : item.kind === "action" ? item.hint : item.value;
+  return [`${item?.label}: ${right}${item?.note !== undefined ? ` (${item.note})` : ""}`, ...(item?.under ?? []).map((note) => `${note.tone === "error" ? "✗" : "·"} ${note.text}`)].join(" ");
+}
+
+const proxy = (given: Partial<HubStatus["providerProxy"]>): string[] => proxyRows(status({ proxy: given })).map(shown);
+
+test("the providers' proxy: the way it goes while off, none given, working, failing", () => {
+  assert.deepEqual(proxy({}), ["proxy: off · straight", "address: "]);
+  assert.deepEqual(proxy({ system: "http://proxy.corp:3128", problem: { code: "proxy_unreachable", at: 1 } }), ["proxy: off · through the system proxy http://proxy.corp:3128 ✗ failing: the proxy does not answer", "address: "]);
+  assert.deepEqual(proxy({ enabled: true }), ["proxy: on · no proxy given: straight", "address: "]);
+  assert.deepEqual(proxy({ enabled: true, url: "socks5://127.0.0.1:1080" }), ["proxy: on", "address: socks5://127.0.0.1:1080"]);
+  assert.deepEqual(proxy({ enabled: true, url: "themakers-proxy+https://proxy.example", credentials: true, problem: { code: "client_not_allowed", at: 1 } }), [
+    "proxy: on ✗ failing: the proxy refused the token",
+    "address: themakers-proxy+https://proxy.example · credentials set",
+  ]);
+});
+
+test("`harness hub proxy` says the same in one line", () => {
+  assert.equal(providerProxyState(status({ proxy: { credentials: true, url: "socks5://h:1" } }).providerProxy), "straight · credentials set");
+  assert.equal(providerProxyState(status({ proxy: { enabled: true, url: "socks5://h:1", problem: { code: "proxy_client_failed", at: 1 } } }).providerProxy), "failing: harness's own proxy client failed (the hub's log says why)");
+});
+
+test("set by the system: the proxy's address and the whole network are read-only and say where to change them; the proxy's switch stays", () => {
+  const [toggle, address] = proxyRows(status({ proxy: { url: "socks5://h:1", source: "service" } }));
+  assert.equal(toggle?.disabled, undefined);
+  assert.deepEqual([address?.disabled, address?.note], [true, "system"]);
+  assert.match(address?.why ?? "", /change it there/);
+  const network = networkRows(status({ network: { source: "service" } }));
+  assert.ok(network.every((row) => row.disabled === true && row.note === "system" && /change it there/.test(row.why ?? "")));
+});
+
+test("the network on but not running: starting, or why it is off", () => {
+  assert.equal(shown(networkRows(status({ network: { enabled: true } }))[0]), "access: on · starting");
+  assert.equal(shown(networkRows(status({ network: { enabled: true, problem: "address in use" } }))[0]), "access: on ✗ off: address in use");
+  assert.equal(shown(networkRows(status({ network: { enabled: true, running: true } }))[0]), "access: on");
+});
+
+test("devices: connected, seen when, never; adding one is last", () => {
+  const device = { created: NOW, connected: false };
+  const rows = deviceRows(status({ devices: [{ ...device, name: "phone", connected: true }, { ...device, name: "tablet", lastSeen: NOW - 120_000 }, { ...device, name: "old" }] }), NOW);
+  assert.deepEqual(rows.map(shown), ["phone: connected", "tablet: 2 min ago", "old: never came", "+ add device: link, QR code"]);
+  assert.deepEqual(rows.map((row) => row.id), ["device:phone", "device:tablet", "device:old", "devices.add"]);
+});
+
+test("every row fits the panel's narrowest row, a hub that told nothing yet and long names included", () => {
+  const long = { name: "the living room's second tablet", created: NOW, connected: false, lastSeen: NOW - 300 * 86_400_000 };
+  for (const given of [undefined, status({ devices: [long] }), status({ network: { source: "service" }, proxy: { source: "service", url: "socks5://a-long-host.example.com:1080" } })]) {
+    for (const row of [...proxyRows(given), ...networkRows(given), ...deviceRows(given, NOW)]) {
+      const right = [
+        row.kind === "toggle" ? "━━○ off" : row.kind === "action" ? row.hint : row.kind === "field" && row.below !== true ? row.value : "",
+        row.note ?? "",
+      ].filter((part) => part !== "").join(" ");
+      const width = [...`${row.label} ${right}`].length;
+      assert.ok(width <= PANEL_ROW_COLUMNS, `"${row.label} ${right}" takes ${width} columns`);
+    }
+  }
+});

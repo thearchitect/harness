@@ -14,7 +14,8 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
 import { PANEL_ROW_COLUMNS } from "#client/workbench/panel-size.ts";
-import { Workbench, type PanelItem } from "#client/workbench/workbench.ts";
+import type { PanelItem } from "#client/workbench/panel.ts";
+import { Workbench } from "#client/workbench/workbench.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
 import { until } from "#testkit/wait.ts";
 
@@ -70,7 +71,8 @@ const shown = (items: PanelItem[]): string[] => items.map((item) => `${item.labe
 function fits(workbench: Workbench, state: string): void {
   for (const each of workbench.panel()) {
     for (const item of each.items) {
-      const right = item.kind === "action" ? item.hint : item.kind === "value" ? item.value : item.kind === "toggle" ? `●━━  on${item.note !== undefined ? ` ${item.note}` : ""}` : "";
+      const own = item.kind === "action" ? item.hint : item.kind === "value" || (item.kind === "field" && item.below !== true) ? item.value : item.kind === "toggle" ? "●━━  on" : "";
+      const right = [own, item.note ?? ""].filter((part) => part !== "").join(" ");
       const width = [...`${item.label} ${right}`].length;
       assert.ok(width <= PANEL_ROW_COLUMNS, `${state}: ${each.title} "${item.label} ${right}" takes ${width} columns, the row has ${PANEL_ROW_COLUMNS}`);
     }
@@ -100,13 +102,17 @@ test("UPDATE: bump and build in the background, the switch confirmed with its ag
   await workbench.applyPanel("update");
   await until(() => shown(section(workbench)).includes("◐ build | 1/2"), "the build runs, its first derivation built");
   assert.deepEqual(shown(section(workbench)).slice(1), ["✓ bump | aaaaaaa → bbbbbbb", "◐ build | 1/2", "○ switch | after build", "cancel | back to aaaaaaa"]);
-  assert.ok(status(workbench).includes("info: ◐ hub local: update building 1/2 · ctrl+\\ panel"), status(workbench).join("\n"));
+  assert.ok(status(workbench).includes("info: ◐ hub local: update building 1/2 · /panel update"), status(workbench).join("\n"));
   assert.ok(workbench.activeTab()?.agent !== undefined, "the agents work on while it builds");
   fits(workbench, "building");
 
   writeFileSync(join(dir, "release"), "");
   await until(() => shown(section(workbench)).includes("● switch | no agents working"), "the update is ready");
-  assert.ok(status(workbench).includes("warning: ● hub local: update ready, harness bbbbbbb · ctrl+\\ → switch"), status(workbench).join("\n"));
+  assert.ok(status(workbench).includes("warning: ● hub local: update ready, harness bbbbbbb · /panel update"), status(workbench).join("\n"));
+  // ready, the tab is marked, and /panel update comes to the switch
+  workbench.openPanel("update");
+  assert.deepEqual([workbench.panelView().cursor, workbench.panelView().tabs.find((tab) => tab.id === "update")?.mark], ["update.switch", true]);
+  workbench.closeOverlay("panel");
   assert.ok(!existsSync(join(dir, "switched")), "nothing applied before the switch");
   fits(workbench, "ready");
 
@@ -120,7 +126,7 @@ test("UPDATE: bump and build in the background, the switch confirmed with its ag
   await until(() => workbench.activeTab()?.agent === undefined, "the session's agent stopped");
   await until(() => shown(section(workbench)).includes("rollback | to aaaaaaa"), "switched: the rollback offered");
   // the session's agent stopped: no versions report until it starts again
-  assert.deepEqual(shown(section(workbench)), ["update | up to date", "rollback | to aaaaaaa"]);
+  assert.deepEqual(shown(section(workbench)), ["dependencies | no session", "update | up to date", "rollback | to aaaaaaa"]);
   assert.deepEqual(status(workbench).filter((line) => line.includes("update")), [], "nothing underway over the field");
   fits(workbench, "switched");
 
@@ -146,7 +152,7 @@ test("a hub whose configuration declares no update: the row says so, Enter tells
   await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
   await until(() => client.hubStatus("local") !== undefined, "the hub tells its status");
-  assert.deepEqual(shown(section(workbench)), ["update | by your config"]);
+  assert.deepEqual(shown(section(workbench)), ["dependencies | no session", "update | by your config"]);
   await workbench.applyPanel("update");
   assert.match(status(workbench).join("\n"), /updates harness its own way/);
   fits(workbench, "no recipe");

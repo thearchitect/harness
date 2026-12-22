@@ -338,6 +338,8 @@ export function EditorZoneView(props: {
   onEditQueue: () => void;
   /** The changed line pressed: the session reloads what it loaded. */
   onReload: () => void;
+  /** A line about a row of the panel pressed: the panel opens on it. */
+  onPanel: (row: NonNullable<StatusLine["panel"]>) => void;
   /** The picker as the workbench has it now (the zone's is the frame's). */
   currentPicker: () => Picker | undefined;
   onPickerScope: () => void;
@@ -383,11 +385,21 @@ export function EditorZoneView(props: {
           </T>
         </ListRow>
       ) : null}
-      {props.aboveEditor.status.map((line, index) => (
-        <T key={`s${index}`} color={STATUS_TONE[line.level]} lines={1}>
-          {line.text}
-        </T>
-      ))}
+      {props.aboveEditor.status.map((line, index) => {
+        const { panel } = line;
+        const text = (
+          <T key={`s${index}`} color={STATUS_TONE[line.level]} lines={1}>
+            {line.text}
+          </T>
+        );
+        return panel === undefined ? (
+          text
+        ) : (
+          <ListRow key={`s${index}`} label={line.text} onPress={() => props.onPanel(panel)}>
+            {text}
+          </ListRow>
+        );
+      })}
       {props.aboveEditor.widgets.map((line, index) => (
         <T key={`w${index}`} color="muted" lines={1}>
           {line}

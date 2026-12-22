@@ -16,7 +16,7 @@ wants one without a window open:
 Each hub becomes `harness-<user>.service` (`harness hub`) running as that user, with its
 configuration in the Nix store. `listen` gives the user's devices network access behind a TLS
 proxy (`tailscale serve`, Caddy; `proxy = true` for an address off loopback); `url` is the address
-pairing links carry. Set here, the network access is read-only in the user's `/hub` dialog. Agents and their
+pairing links carry. Set here, the network access is read-only in the user's panel (`/hub`). Agents and their
 background tasks are the service's children and stop with it; they get what a login of the user
 gets from the system — its PATH (the wrappers, the user's and the system's profiles) and
 `environment.sessionVariables` — but not what a shell's own configuration adds. A user has one hub on a machine:

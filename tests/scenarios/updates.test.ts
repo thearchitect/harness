@@ -50,17 +50,25 @@ async function tuiOn(stand: Stand): Promise<TuiDriver> {
   return tui;
 }
 
-test("master's new commits of the hub's harness: told over the field with the panel's key, in the TUI and the web", async () => {
+test("master's new commits of the hub's harness: told over the field with the way to update, in the TUI and the web; a click opens the panel there", async () => {
   const stand = await createStand({ updates: updates(3, "old") });
   stands.push(stand);
   const tui = await tuiOn(stand);
-  const line = "hub local: 3 new commits of harness — ctrl+\\ → update";
+  const line = "hub local: 3 new commits of harness — /panel update";
   await tui.waitForText((text) => text.includes(line));
+  const row = tui.text().split("\n").findIndex((candidate) => candidate.includes(line));
+  const column = (tui.text().split("\n")[row] ?? "").indexOf(line);
+  await tui.press(`\x1b[<0;${column + 2};${row + 1}M`);
+  await tui.press(`\x1b[<0;${column + 2};${row + 1}m`);
+  assert.deepEqual([tui.screen().zones.overlays, tui.workbench.panelView().tab, tui.workbench.panelView().cursor], [["panel"], "update", "update"]);
+  await tui.press("\x1b");
   if (unavailable === undefined) {
     const web = await WebDriver.start(async () => inProcessTransport(stand.hub), { width: 1280, height: 800 });
     drivers.push(web);
     // the page names the hub by its own name (the TUI's home hub is its `local`)
-    await web.waitForText((text) => text.includes("hub test: 3 new commits of harness — ctrl+\\ → update"));
+    await web.waitForText((text) => text.includes("hub test: 3 new commits of harness — /panel update"));
+    await web.page.getByRole("button", { name: /3 new commits of harness/ }).click();
+    await web.page.getByRole("tab", { name: "UPDATE", selected: true }).waitFor();
   } else {
     // no browser outside the bundle
   }
@@ -70,7 +78,7 @@ test("another bundle installed than the hub runs: told over the field, with the 
   const stand = await createStand({ updates: updates(2, "new") });
   stands.push(stand);
   const tui = await tuiOn(stand);
-  const line = "hub local runs an older harness than the one installed: ctrl+\\ → restart hub";
+  const line = "hub local runs an older harness than the one installed: /panel restart";
   await tui.waitForText((text) => text.includes(line));
   assert.ok(!tui.text().includes("new commits"), "the restart first: master's news follow it");
   // no key and no time takes it away: a notice comes and goes, the line stays

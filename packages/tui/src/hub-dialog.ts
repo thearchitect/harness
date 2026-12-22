@@ -1,5 +1,5 @@
-// The /hub dialog in the editor's place (client/workbench/hub-dialog.ts draws the same everywhere):
-// no padding, so the pairing link selects without spaces around it (it is a terminal hyperlink as
+// A hub's devices in the editor's place (client/workbench/hub-dialog.ts, the same everywhere): no
+// padding, so the pairing link selects without spaces around it (it is a terminal hyperlink as
 // well); the QR code in half blocks, quiet zone included. Keys: ↑/↓ move, Enter applies, typing goes
 // into a field row (LineField), ← outside a field (or in an empty one) goes back a screen, Esc closes. The mouse: a click
 // applies a row, the pointer lights it.
@@ -74,13 +74,12 @@ export class HubDialogView implements Component, Focusable {
     } else {
       // the same field: what is typed stays
     }
-    this.field.focused = this.focusedState && row?.kind === "field" && !row.locked;
+    this.field.focused = this.focusedState && row?.kind === "field";
   }
 
   handleInput(data: string): void {
     const keys = getKeybindings();
-    const row = this.selectedRow();
-    const inField = row?.kind === "field" && !row.locked;
+    const inField = this.selectedRow()?.kind === "field";
     if (keys.matches(data, "tui.select.cancel")) {
       this.dialog.close();
     } else if (keys.matches(data, "tui.select.up")) {
@@ -148,7 +147,7 @@ export class HubDialogView implements Component, Focusable {
             add(hyperlink(theme.fg("accent", chars.slice(start, start + width).join("")), pairing.link));
           }
         } else {
-          add(theme.fg("warning", "no link: the hub has no address for links yet (main screen, address for links)"));
+          add(theme.fg("warning", "no link: the hub has no address for links yet (/panel network.url)"));
         }
         add(theme.fg("text", `code ${pairing.code}`));
         add(theme.fg("muted", `valid until ${state.until}, once`));
@@ -157,36 +156,18 @@ export class HubDialogView implements Component, Focusable {
       } else {
         add(theme.fg("warning", "expired: make a new code"));
       }
-    } else if (dialog.status === undefined) {
-      add(theme.fg("muted", dialog.error !== undefined ? "" : "reading the hub…"));
     } else {
       // the rows say it all
     }
 
-    const rows = dialog.rows();
-    const firstDevice = rows.findIndex((row) => row.kind === "device");
-    rows.forEach((row, index) => {
+    dialog.rows().forEach((row, index) => {
       const selected = index === dialog.selected;
-      if (index === firstDevice) {
-        add(theme.fg("muted", "devices"));
-      } else {
-        // not the first device row
-      }
-      if (row.kind === "field" && selected && !row.locked) {
+      if (row.kind === "field" && selected) {
         const label = `${row.label}: `;
         add(`${theme.fg("accent", "▌")}${theme.fg("muted", label)}${this.field.render(Math.max(1, width - 1 - visibleWidth(label)))[0] ?? ""}`, index);
       } else {
         const marker = selected ? theme.fg("accent", "▌") : " ";
-        const text =
-          row.kind === "field"
-            ? `${theme.fg("muted", `${row.label}: `)}${row.value !== "" ? row.value : theme.fg("dim", "—")}`
-            : row.kind === "toggle"
-              ? `${row.label}: ${row.on ? theme.fg("success", "on") : "off"}`
-              : row.kind === "network"
-                ? row.label
-                : row.kind === "device"
-                  ? `${row.connected ? theme.fg("success", "● ") : "  "}${row.name} ${theme.fg("muted", row.detail)}`
-                  : row.label;
+        const text = row.kind === "field" ? `${theme.fg("muted", `${row.label}: `)}${row.value !== "" ? row.value : theme.fg("dim", "—")}` : row.label;
         const line = cut(`${marker}${text}`, width);
         add(selected ? theme.bg("selectedBg", line + " ".repeat(Math.max(0, width - visibleWidth(line)))) : line, index);
       }

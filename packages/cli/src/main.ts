@@ -150,9 +150,9 @@ async function runHub(args: string[]): Promise<void> {
     harnessVersion: harnessVersion(),
     ...hubAccount(),
     ...(config.server === true ? { agentEnv: { HARNESS_SERVER: "1" } } : {}),
-    // the configuration's network access wins over the user's setting (the /hub dialog shows it read-only)
+    // the configuration's network access wins over the user's setting (the panel shows it read-only)
     ...(config.network !== undefined ? { network: networkOf({ enabled: true, ...config.network }) } : {}),
-    // the configuration's proxy for the agents' providers wins over the user's setting (the /hub dialog shows it read-only)
+    // the configuration's proxy for the agents' providers wins over the user's setting (the panel shows it read-only)
     ...(providerProxy !== undefined ? { providerProxy } : {}),
     // behind the machine's router (several users' hubs): its name, and whether it may sleep
     ...(config.route !== undefined ? { route: config.route } : {}),

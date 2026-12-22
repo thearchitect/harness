@@ -69,7 +69,7 @@ A document that does not parse or does not match its format is:
 
 1. set aside as `<name>.corrupt-<time>` (nothing is deleted);
 2. replaced by its last good copy (`<name>.bak`) when that one is whole, else by its initial state;
-3. told: the hub's problems go to every client's window (and the `/hub` dialog's status), a client's
+3. told: the hub's problems go to every client's window (and the hub's status), a client's
    own to its window, an agent's to its session; each also in the logs (`document_problem`).
 
 Look at the set-aside file to see what was lost; `harness doctor` lists them.

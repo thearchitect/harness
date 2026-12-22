@@ -248,21 +248,40 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "/hub: the network on a free port, a device added: its QR code and link whole without padding, copied; a pairing shows it used",
+      name: "/hub and /panel <row>: the hub's settings in the panel; the network on a free port, a device added: its QR code and link whole without padding, copied; a pairing shows it used",
       async run({ stand, clients: { tui } }) {
+        const cursor = (): string => tui.workbench.panelView().cursor;
+        const open = async (row: string): Promise<void> => {
+          await tui.type(`/panel ${row}`);
+          await tui.submit();
+          assert.deepEqual([tui.screen().zones.overlays, cursor()], [["panel"], row]);
+        };
         await tui.type("/hub");
         await tui.submit();
-        await tui.waitForText((screen) => screen.includes(`hub ${tui.client.home ?? ""}`) && screen.includes("network off") && screen.includes("+ add device"));
-        // behind a TLS proxy (third row), the network off: each Enter shows at once what is so now
-        await tui.press("\x1b[B");
-        await tui.press("\x1b[B");
+        await tui.waitForText((screen) => screen.includes(`HUB · ${(tui.client.home ?? "").toUpperCase()}`) && screen.includes("PROVIDERS PROXY") && screen.includes("←→ tab"));
+        assert.equal(cursor(), "lend.browser");
+        await tui.press("\x1b");
+        // an address with credentials is refused, why under its field; nothing reaches the hub
+        await open("proxy.address");
+        await tui.type("http://user:secret@proxy.example:3128");
         await tui.press("\r");
-        await tui.waitForText((screen) => screen.includes("behind a TLS proxy: on"));
+        await tui.waitForText((screen) => screen.includes("an address with a password"));
+        assert.equal(stand.hub.status().providerProxy.url, undefined);
+        await tui.press("\x1b");
+        // behind a TLS proxy: each Enter shows at once what is so now
+        await open("network.tls");
         await tui.press("\r");
-        await tui.waitForText((screen) => screen.includes("behind a TLS proxy: off"));
+        await tui.waitForText((screen) => /tls proxy +●━━  on/.test(screen));
+        await tui.press("\r");
+        await tui.waitForText((screen) => /tls proxy +━━○ off/.test(screen));
+        // the listen field, the row above: left without Enter it has the hub's value again
         await tui.press("\x1b[A");
+        await tui.type("99");
+        await tui.waitForText((screen) => screen.includes("127.0.0.1:879099"));
         await tui.press("\x1b[A");
-        // the listen field (second row): typed, Enter applies; then the network on (first row)
+        await tui.waitForText((screen) => /listen +127\.0\.0\.1:8790 /.test(screen));
+        assert.equal(stand.hub.status().network.listen, "127.0.0.1:8790");
+        // typed, Enter applies; then the access, the row above it
         await tui.press("\x1b[B");
         for (const _ of "127.0.0.1:8790") {
           await tui.press("\x7f");
@@ -271,19 +290,20 @@ export const scenario = defineScenario({
         await tui.press("\r");
         await tui.press("\x1b[A");
         await tui.press("\r");
-        await tui.waitForText((screen) => screen.includes("network on"));
+        await tui.waitForText((screen) => /access +●━━  on/.test(screen));
+        await until(() => stand.hub.network.address() !== undefined, "the hub listens");
         const port = stand.hub.network.address()?.port;
         assert.ok(port !== undefined);
-        // the address for links (fourth row)
+        // the address for links
         await tui.press("\x1b[B");
         await tui.press("\x1b[B");
         await tui.press("\x1b[B");
         await tui.type(`http://127.0.0.1:${port}`);
         await tui.press("\r");
-        // past the providers' proxy (its toggle, its address) to + add device, Enter on the empty name: the device names itself
+        await until(() => stand.hub.status().network.url !== undefined, "the hub took the address");
+        // + add device, Enter on the empty name: the device names itself
         await tui.press("\x1b[B");
-        await tui.press("\x1b[B");
-        await tui.press("\x1b[B");
+        assert.equal(cursor(), "devices.add");
         await tui.press("\r");
         await tui.waitForText((screen) => screen.includes("add device") && screen.includes("name (empty"));
         await tui.press("\r");
@@ -298,8 +318,9 @@ export const scenario = defineScenario({
         await redeemPairing(`http://127.0.0.1:${port}`, code, "Pixel 9");
         await tui.waitForText((screen) => screen.includes("used: Pixel 9"));
         await tui.press("\x1b[D"); // ← back to the name
-        await tui.press("\x1b[D"); // ← the main screen
-        await tui.waitForText((screen) => screen.includes("devices") && screen.includes("Pixel 9"));
+        await tui.press("\x1b[D"); // ← the panel, where it was opened
+        await tui.waitForText((screen) => screen.includes("DEVICES") && screen.includes("Pixel 9"));
+        assert.equal(cursor(), "devices.add");
         await tui.press("\x1b");
         assert.equal(tui.screen().zones.editor.kind, "editor");
         await stand.hub.network.close();
@@ -325,7 +346,7 @@ export const scenario = defineScenario({
         await tui.press("\x1b[92;5u");
         await tui.press("\x1b[92;5:3u");
         assert.deepEqual(tui.screen().zones.overlays, ["panel"]);
-        await tui.waitForText((screen) => screen.includes("MODE") && screen.includes("HARNESS") && screen.includes("━━○ off"));
+        await tui.waitForText((screen) => screen.includes("MODE") && screen.includes("HARNESS") && screen.includes("UPDATE") && screen.includes("━━○ off"));
         // madness is the first row: Space turns it on, the panel stays
         await tui.press(" ");
         await tui.waitForText((screen) => screen.includes("●━━  on"));
@@ -333,7 +354,13 @@ export const scenario = defineScenario({
         assert.equal(tui.screen().agent?.state.madness, true);
         await tui.press(" ");
         await tui.waitForText(() => tui.screen().agent?.state.madness === false);
-        // MAGIC CONTEXT: every row there; the dreamer's waits for memory, dim, and Enter on it does nothing
+        // → shows the tab beside, ↑ goes from the tabs round to its last section: MAGIC CONTEXT, every
+        // row there; the dreamer's waits for memory, dim, and Enter on it does nothing
+        await tui.press("\x1b[C");
+        await tui.waitForText((screen) => screen.includes("HUB · ") && !screen.includes("SESSION"));
+        assert.equal(tui.workbench.panelView().cursor, "tabs");
+        await tui.press("\x1b[A");
+        assert.equal(tui.workbench.panelView().cursor, "mc.dreamer");
         await tui.waitForText((screen) => screen.includes("MAGIC CONTEXT") && screen.includes("historian") && screen.includes("memory") && screen.includes("dreamer"));
         const dreamer = tui.workbench.panel().flatMap((section) => section.items).find((item) => item.id === "mc.dreamer");
         assert.ok(dreamer?.kind === "value" && dreamer.disabled === true);
@@ -341,13 +368,23 @@ export const scenario = defineScenario({
         assert.deepEqual(tui.screen().zones.overlays, ["panel"]);
         await tui.press("\x1b");
         assert.deepEqual(tui.screen().zones.overlays, []);
+        // its key opens it on madness, whatever was open before
+        await tui.act("panel.toggle");
+        assert.deepEqual([tui.workbench.panelView().tab, tui.workbench.panelView().cursor], ["harness", "madness"]);
+        // a click on a tab shows it; one between the tabs nothing
+        const row = tui.text().split("\n").findIndex((line) => line.includes("HARNESS") && line.includes("UPDATE"));
+        const column = (tui.text().split("\n")[row] ?? "").indexOf("UPDATE");
+        await tui.press(`\x1b[<0;${column + 1};${row + 1}M`);
+        await tui.press(`\x1b[<0;${column + 1};${row + 1}m`);
+        await tui.waitForText((screen) => screen.includes("dependencies"));
+        await tui.press("\x1b");
       },
     },
     {
       name: "the panel's SESSION: the name field takes typing at once, its cursor moves with the arrows and names the tab without Enter",
       async run({ clients: { tui } }) {
         await tui.act("panel.toggle");
-        await tui.waitForText((screen) => screen.includes("SESSION") && screen.includes("name") && screen.includes("restart hub"));
+        await tui.waitForText((screen) => screen.includes("SESSION") && screen.includes("name") && screen.includes("←→ tab"));
         await tui.press("\x1b[B"); // name
         for (const key of "rnamed") {
           await tui.press(key);

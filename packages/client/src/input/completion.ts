@@ -9,10 +9,12 @@ import { fuzzyFilter } from "../fuzzy.ts";
 export type CompletionItem = { value: string; label: string; description?: string };
 
 /** What a field offers now: its items, the text before the cursor they complete, their block's name. */
-export type Suggestions = { prefix: string; kind: "commands" | "files"; items: CompletionItem[] };
+export type Suggestions = { prefix: string; kind: "commands" | "arguments" | "files"; items: CompletionItem[] };
 
 export type CompletionSource = {
   commands(): Promise<{ name: string; description?: string }[]>;
+  /** What a command of the client's own takes (`/panel <row>`); none for the others. */
+  arguments(command: string): CompletionItem[];
   /** Paths on the session's machine starting with `prefix` (a directory ends with `/`). */
   files(prefix: string): Promise<string[]>;
 };
@@ -21,11 +23,13 @@ export type CompletionSource = {
 export type FieldState = { lines: string[]; line: number; col: number };
 
 const MENTION = /(?:^|\s)@(\S*)$/;
+/** A command's first argument being typed, on the first line. */
+const ARGUMENT = /^\s*\/(\S+) (\S*)$/;
 
-/** Typing opens completion here: `/` starting the first line, an `@` starting a word. */
+/** Typing opens completion here: `/` starting the first line, a command's first argument, an `@` starting a word. */
 export function opens(field: FieldState): boolean {
   const before = (field.lines[field.line] ?? "").slice(0, field.col);
-  return MENTION.test(before) || (field.line === 0 && /^\s*\/\S*$/.test(before));
+  return MENTION.test(before) || (field.line === 0 && (/^\s*\/\S*$/.test(before) || ARGUMENT.test(before)));
 }
 
 /** The command name being typed: `/` starting the first line, no space yet. */
@@ -37,6 +41,8 @@ export function inCommandName(field: FieldState): boolean {
 export async function suggest(field: FieldState, source: CompletionSource, force: boolean): Promise<Suggestions | undefined> {
   const before = (field.lines[field.line] ?? "").slice(0, field.col);
   const mention = MENTION.exec(before);
+  const argument = field.line === 0 ? ARGUMENT.exec(before) : null;
+  const taken = argument !== null ? source.arguments(argument[1] ?? "") : [];
   if (mention !== null) {
     const typed = mention[1] ?? "";
     const found = await source.files(typed);
@@ -53,6 +59,10 @@ export async function suggest(field: FieldState, source: CompletionSource, force
     );
     const items = [...bare, ...full].map((command) => ({ value: command.name, label: command.name, ...(command.description !== undefined && command.description !== "" ? { description: command.description } : {}) }));
     return items.length > 0 ? { prefix: text, kind: "commands", items } : undefined;
+  } else if (argument !== null && taken.length > 0) {
+    const typed = argument[2] ?? "";
+    const items = fuzzyFilter(taken, typed, (item) => item.value);
+    return items.length > 0 ? { prefix: typed, kind: "arguments", items } : undefined;
   } else if (force) {
     const word = /(\S*)$/.exec(before)?.[1] ?? "";
     const found = await source.files(word);

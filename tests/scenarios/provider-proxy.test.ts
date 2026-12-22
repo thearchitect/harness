@@ -1,7 +1,7 @@
 // The agents reach their model providers through the proxy the hub is set to (docs/operations/
 // proxy.md). A provider stands in under a name only the proxy resolves (`provider.test`), an
 // OpenAI-compatible one: an answer that comes is an answer through the proxy. The proxy set in the
-// /hub dialog's way (hub_provider_proxy_set) takes effect for the running agent at once; without
+// panel's way (hub_provider_proxy_set) takes effect for the running agent at once; without
 // it the same request finds no provider — no way around the hub's gateway; a proxy that fails is
 // an error in the session, never a direct connection; the commands of the agent see nothing of the
 // gateway or a proxy's token.
@@ -118,16 +118,13 @@ test("a proxy the system declares, switched by the operator in /hub: the running
   writeFileSync(join(stand.layout.agent, "settings.json"), JSON.stringify({ defaultProvider: "proxied", defaultModel: "m" }));
   const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui"), { cwd: stand.project });
   closing.push(() => tui.stop());
-  // the dialog's switch: Enter, and the row says what is so now, with nothing else happening on the hub
+  // the panel's switch: Enter, and the row says what is so now, with nothing else happening on the hub
   const switchTo = async (on: boolean): Promise<void> => {
-    await tui.type("/hub");
+    await tui.type("/panel proxy");
     await tui.submit();
-    await tui.waitForText((screen) => screen.includes("providers through a proxy"));
-    for (const _ of ["listen", "behind a TLS proxy", "address for links", "providers through a proxy"]) {
-      await tui.press("\x1b[B");
-    }
+    await tui.waitForText((screen) => screen.includes("PROVIDERS PROXY"));
     await tui.press("\r");
-    await tui.waitForText((screen) => new RegExp(`providers through a proxy[^\\n]*: ${on ? "on" : "off"}`).test(screen));
+    await tui.waitForText((screen) => (on ? /proxy +●━━  on/ : /proxy +━━○ off/).test(screen));
     await tui.press("\x1b");
   };
 

@@ -256,7 +256,7 @@ export class App {
   /** The blank line after the transcript, the queue, the run going on. */
   private readonly aboveLines = new ActionLines((line) => getTheme().bg("userMessageBg", line));
   /** The window's own lines, the extensions' widgets next to the field. */
-  private readonly nearEditor = new Lines();
+  private readonly nearEditor = new ActionLines((line) => getTheme().bg("userMessageBg", line));
   private readonly editorZone = new Container();
   private readonly footer: Footer;
   /** The extensions' statuses, last under the footer. */
@@ -422,7 +422,7 @@ export class App {
           { component: main, basis: 0, grow: 1 },
         ],
         // the pointer over anything else: no strip row lit
-        () => this.strip.clearHover() || this.aboveLines.clearHover(),
+        () => this.strip.clearHover() || this.aboveLines.clearHover() || this.nearEditor.clearHover(),
       ),
     );
     this.tui.addInputListener((data) => this.onKey(data));
@@ -884,7 +884,9 @@ export class App {
     this.aboveLines.lines = [...blank, ...queue, ...running, ...changed];
     this.aboveLines.actions = [...blank.map(() => undefined), ...queue.map(() => edit), ...running.map(() => undefined), ...changed.map(() => reload)];
     this.turnSpinner(above.running !== undefined);
+    // a line about a row of the panel opens it by a click
     this.nearEditor.lines = [...above.status.map((line) => statusColor(theme, line)), ...above.widgets];
+    this.nearEditor.actions = above.status.map(({ panel }) => (panel !== undefined ? () => this.workbench.openPanel(panel.id, { hub: panel.hub }) : undefined));
   }
 
   /** The editor, or the interaction or picker in its place. */
@@ -1119,10 +1121,14 @@ export class App {
         const panel = new HarnessPanel({
           tui: this.tui,
           theme: getTheme,
-          sections: () => this.workbench.panel(),
+          view: () => this.workbench.panelView(),
+          move: (delta) => this.workbench.movePanel(delta),
+          turn: (delta) => this.workbench.turnPanel(delta),
+          showTab: (tab) => this.workbench.showPanelTab(tab),
+          select: (cursor) => this.workbench.selectPanel(cursor),
           apply: (id) => void this.workbench.applyPanel(id).catch((error: unknown) => this.workbench.notify("error", error instanceof Error ? error.message : String(error))),
           edit: (id, text) => (id === "name" ? this.workbench.editSessionName(text) : undefined),
-          leave: (id) => (id === "name" ? void this.workbench.commitSessionName() : undefined),
+          submit: (id, text) => void this.workbench.submitPanelField(id, text),
           close: () => this.workbench.closeOverlay("panel"),
           closes: (data) => this.workbench.keymap().globalActionOf(keyNameOf(data, this.workbench.keymap(), { kind: "panel" }) ?? "") === "panel.toggle",
         });
