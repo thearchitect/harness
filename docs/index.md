@@ -20,6 +20,7 @@ commands), harness's documents say what holds here.
 | Add or change a theme | [extending/themes.md](extending/themes.md) |
 | Name a model without its version | [extending/models.md](extending/models.md) |
 | Test a change, look at the screens, drive a stand | [extending/testkit.md](extending/testkit.md) |
+| Measure how models plan with harness: instruction sets × models on frozen cases | [extending/bench.md](extending/bench.md) |
 | Add a document harness keeps, change a format, move files between layouts | [extending/data.md](extending/data.md) |
 | Talk to an agent (records, snapshot and stream) | [protocol/hap.md](protocol/hap.md), [reference](protocol/reference/hap.md) |
 | Talk to a hub | [protocol/hub.md](protocol/hub.md), [reference](protocol/reference/hub.md) |
