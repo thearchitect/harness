@@ -1,9 +1,9 @@
 Package: @earendil-works/pi-agent-core
-Version: 1.10.0
+Version: 1.11.0
 Until: a pi-agent-core release that stops one tool call without the run
 Test: tests/scenarios/interrupt.test.ts
 
-pi-agent-core 1.10.0: every tool call of a run gets the run's signal; nothing stops one call alone.
+pi-agent-core 1.11.0: every tool call of a run gets the run's signal; nothing stops one call alone.
 The operator's `/-` stops the calls running and steers the message, the run going on: bash and a
 subagent in the foreground stop themselves (harness's own interrupts), every other call — an MCP
 server's, a large read, a script — through abortToolCalls: its own signal aborted, and its call

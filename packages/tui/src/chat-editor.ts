@@ -23,8 +23,12 @@ type EditorInternals = {
   renderedAutocompleteHeight: number;
   autocompleteState: unknown;
   autocompletePrefix: string;
-  layoutText(width: number): { hasCursor: boolean }[];
+  /** pi-tui ≥ 1.11: the wrapped rows of a width (kept until the text or the width changes). */
+  getVisualLayout(width: number): EditorLayout;
+  findCurrentVisualLine(layout: EditorLayout): number;
 };
+
+type EditorLayout = { rows: unknown[] };
 
 export type ChatEditorOptions = {
   border: (text: string) => string;
@@ -138,10 +142,13 @@ export class ChatEditor extends Editor {
   /** The scroll offset that keeps `scrollOff` lines around the cursor where the text has them. */
   private keepScrollOff(width: number): void {
     const internals = this.internals;
-    const content = Math.max(1, width - internals.paddingX * 2);
-    const lines = internals.layoutText(Math.max(1, content - (internals.paddingX > 0 ? 0 : 1)));
+    // the editor's own layout of this width (its render's: padding no wider than half the field)
+    const paddingX = Math.min(internals.paddingX, Math.max(0, Math.floor((width - 1) / 2)));
+    const content = Math.max(1, width - paddingX * 2);
+    const layout = internals.getVisualLayout(Math.max(1, content - (paddingX > 0 ? 0 : 1)));
+    const lines = layout.rows;
     const visible = Math.max(5, Math.floor(this.host.terminal.rows * 0.3));
-    const cursor = Math.max(0, lines.findIndex((line) => line.hasCursor));
+    const cursor = Math.max(0, internals.findCurrentVisualLine(layout));
     const margin = Math.min(this.chat.scrollOff(), Math.floor((visible - 1) / 2));
     const offset = internals.scrollOffset;
     const wanted = cursor < offset + margin ? cursor - margin : cursor > offset + visible - 1 - margin ? cursor - visible + 1 + margin : offset;

@@ -1,5 +1,10 @@
 # harness: rules for agents
 
+Before any work: `git pull` master, then `nix/ci-status.sh` (master's CI, the
+last scheduled dependency update, its branch `auto-update`). A red update or a
+waiting `auto-update` is the first work, before the work it precedes: no change
+lands on dependencies that stopped updating.
+
 Before every commit, with the changes staged (`git add`: the flake builds only
 git-tracked files), run the step's minimum and commit only when it passes:
 

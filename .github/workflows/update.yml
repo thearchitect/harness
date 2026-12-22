@@ -1,5 +1,5 @@
 # Scheduled dependency update: bumps every pin (nix/update.sh), runs the full check on the bumped
-# commit, and fast-forwards master on success. The bump is pushed to `auto/update` first; pushes
+# commit, and fast-forwards master on success. The bump is pushed to `auto-update` first; pushes
 # made with GITHUB_TOKEN do not trigger other workflows, so this one runs the check itself.
 # The app's packages (packages/app) follow its Expo SDK and are moved by hand.
 name: update
@@ -47,7 +47,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -am "Update bundle pins" -m "$(cat changes.txt)"
-          git push --force origin HEAD:refs/heads/auto/update
+          git push --force origin HEAD:refs/heads/auto-update
           echo "changed=true" >>"$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
 
@@ -90,4 +90,4 @@ jobs:
           set -euo pipefail
           # Fails (and leaves master alone) if master moved since the bump.
           git push origin "${{ needs.bump.outputs.sha }}:refs/heads/master"
-          git push origin --delete auto/update
+          git push origin --delete auto-update

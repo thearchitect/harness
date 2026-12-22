@@ -25,6 +25,12 @@ UPDATE_FLAKE=1
 [[ "${1-}" == "--no-flake" ]] && UPDATE_FLAKE=0
 
 log() { printf '%s\n' "$*" >&2; }
+
+# Packages held at their version, each with why and until when: the update says each, with the
+# latest release, on every run (its commit's body), so a hold is looked at again, never forgotten.
+declare -A HELD=(
+  [typescript]="7.1.2's language server panics (nil SyncMapEntry in acquireConfigForFile) once a file changes under an API session (packages/extension/src/tools/lsp/test/servers.test.ts); until a release whose servers.test.ts passes"
+)
 changed() { printf '%s %s -> %s\n' "$1" "$2" "$3"; }
 
 gh_api() {
@@ -55,6 +61,11 @@ update_npm() {
     fi
     new="$(npm view "$pkg" version)"
     [[ -n "$new" ]] || { log "npm: cannot resolve $pkg"; return 1; }
+    if [[ -n "${HELD[$pkg]-}" ]]; then
+      # held: said with the latest release, never bumped
+      printf 'held %s %s (latest %s): %s\n' "$pkg" "$old" "$new" "${HELD[$pkg]}"
+      continue
+    fi
     if [[ "$old" != "$new" ]]; then
       tmp="$(mktemp)"
       jq --arg p "$pkg" --arg v "$new" '.dependencies[$p] = $v' "$NPM_DIR/package.json" >"$tmp"
