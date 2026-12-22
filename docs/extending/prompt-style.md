@@ -91,3 +91,21 @@ Each change keeps the meaning. Next to the change goes a table: every rule of th
 row, and the point of the new text that carries it. Nothing is lost; what is added is named. The
 goldens (`tests/fixtures/system-prompt.golden.md`, `tests/fixtures/tools.golden.json`) show the
 whole new text.
+
+## Archives
+
+A large change of the texts is kept beside them as an archive of the set before it, so a session can
+still run on it and models can be compared on both: `instructions-<yyyy-mm-dd>[-<label>].yaml` in
+`packages/extension/src/instructions/`. An archive is taken only when the operator decides so, and
+never changed afterwards (its `meta.sha256` is the hash of its texts; `harness-bench instructions
+check` and the tests check it). What an archive lacks, a tool added after it, is the current set's
+when it is used, and named (`meta.filled`); a section of the prompt it lacks is not added.
+
+In the development shell:
+
+- `harness-bench instructions archive --why <text> [--label <label>]`: the current set, under
+  today's date.
+- `harness-bench instructions import <commit> --why <text> [--label <label>]`: what a commit gave
+  the model, from that commit's own code (a commit before the instruction set too). It is proved
+  the commit's: laid onto today's code, every tool gets exactly the description, rules and schemas
+  that commit registered, and the MCP servers say what they said; otherwise nothing is written.

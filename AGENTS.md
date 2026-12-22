@@ -229,7 +229,9 @@ otherwise.
   but answers and refusals live in the instruction set
   (`packages/extension/src/instructions/instructions.yaml`), never in code:
   a tool and its schemas are declared without them and registered through
-  `registerOwnTool`.
+  `registerOwnTool`. Archives of the set (`instructions-<date>[-<label>].yaml`)
+  are taken only at the operator's decision (`harness-bench instructions`)
+  and never changed.
 
 ## Testing the product
 

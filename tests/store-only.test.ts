@@ -38,7 +38,7 @@ test("files harness keeps are written through the store alone", () => {
   const writes = /\b(writeFileSync|renameSync)\(|\bawait (writeFile|rename)\(|\bfs\.(writeFile|rename)\(/;
   const outside = sources(join(ROOT, "packages"))
     .map((path) => relative(ROOT, path))
-    .filter((path) => !path.startsWith("packages/store/") && !path.startsWith("packages/testkit/") && !path.startsWith("packages/extension/src/tools/") && !path.startsWith("packages/app/"))
+    .filter((path) => !path.startsWith("packages/store/") && !path.startsWith("packages/testkit/") && !path.startsWith("packages/bench/") && !path.startsWith("packages/extension/src/tools/") && !path.startsWith("packages/app/"))
     .filter((path) => writes.test(readFileSync(join(ROOT, path), "utf8")));
   assert.deepEqual(
     outside.filter((path) => ALLOWED[path] === undefined),

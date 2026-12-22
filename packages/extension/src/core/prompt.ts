@@ -30,7 +30,7 @@ import type { RunMode } from "#protocol/state.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { APP_ROOT } from "#protocol/app-root.ts";
-import { activeInstructions, type Instructions } from "./instruction-sets.ts";
+import { activeInstructions, CURRENT, type Instructions } from "./instruction-sets.ts";
 
 /** The set's `prompt.sections`, rendered as <name> blocks in this order after <tools> and <rules>. */
 const SECTION_NAMES = ["ground_rules", "mode_policies", "engineering_principles", "code_exploration", "harness_docs"] as const;
@@ -47,7 +47,8 @@ type SectionName = (typeof SECTION_NAMES)[number];
 
 type PromptTexts = {
   preamble: string;
-  sections: Record<SectionName, string>;
+  /** In SECTION_NAMES' order: every one of the current set; an archive's own (one taken before a section was written has not it). */
+  sections: Partial<Record<SectionName, string>>;
   guidelines: string[];
   /** Per bundled skill: a rule shown only while the skill is on (nix `skills`). */
   skillGuidelines: Record<string, string>;
@@ -65,8 +66,9 @@ const PI_PROMPT_MARKERS = [
 const promptTexts = new WeakMap<Instructions, PromptTexts>();
 
 /**
- * The set's prompt, checked: every section present and no other, every text non-empty (trimmed). A
- * set of another shape fails the agent's start rather than give a prompt with parts missing.
+ * The set's prompt, checked: no section but the known ones, every text non-empty (trimmed); the current
+ * set has every section. A set of another shape fails the agent's start rather than give a prompt with
+ * parts missing. An archive's sections are its own only: a section written after it is not its text.
  */
 function promptOf(set: Instructions): PromptTexts {
   const known = promptTexts.get(set);
@@ -85,7 +87,9 @@ function promptOf(set: Instructions): PromptTexts {
     } else {
       const made: PromptTexts = {
         preamble: text(prompt.preamble, "preamble"),
-        sections: Object.fromEntries(SECTION_NAMES.map((name) => [name, text(prompt.sections[name], `sections.${name}`)])) as Record<SectionName, string>,
+        sections: Object.fromEntries(
+          SECTION_NAMES.flatMap((name) => (set.name !== CURRENT && prompt.sections[name] === undefined ? [] : [[name, text(prompt.sections[name], `sections.${name}`)]])),
+        ) as Partial<Record<SectionName, string>>,
         guidelines: Object.values(texts(prompt.guidelines, "guidelines")),
         skillGuidelines: texts(prompt.skill_guidelines, "skill_guidelines"),
       };
@@ -183,7 +187,7 @@ export function assembleSystemPrompt(
       ...Object.entries(prompt.skillGuidelines).flatMap(([skill, rule]) => (run.skills.includes(skill) ? [rule] : [])),
       ...options.promptGuidelines,
     ]),
-    ...Object.fromEntries(SECTION_NAMES.map((name) => [name, fillPlaceholders(prompt.sections[name], placeholders)])),
+    ...Object.fromEntries(Object.entries(prompt.sections).map(([name, text]) => [name, fillPlaceholders(text, placeholders)])),
     // the operator's packages for harness (nix `agentPackages`): named only when there are any
     ...((run.addedTools ?? []).length > 0 ? { operator_tools: `Tools the operator added to your PATH: ${(run.addedTools ?? []).join(", ")}.` } : {}),
   };

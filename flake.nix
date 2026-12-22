@@ -99,6 +99,7 @@
             packages = [
               bundle.passthru.harnessDev
               bundle.passthru.harnessTest
+              bundle.passthru.harnessBench
               pkgs.nodejs
               pkgs.jq
               pkgs.curl

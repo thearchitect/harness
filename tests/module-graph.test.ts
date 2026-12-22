@@ -32,10 +32,10 @@ const BYPASSES: [string, RegExp][] = [
   ["computed import", /\bimport\(\s*(?!["'])/],
 ];
 
-/** The product's sources: the packages but the app (its own bundler) and testkit (it runs only from the sources). */
+/** The product's sources: the packages but the app (its own bundler), testkit and bench (they run only from the sources, in the development shell). */
 function productSources(): string[] {
   return readdirSync(join(root, "packages"), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && entry.name !== "app" && entry.name !== "testkit")
+    .filter((entry) => entry.isDirectory() && entry.name !== "app" && entry.name !== "testkit" && entry.name !== "bench")
     .flatMap((entry) =>
       readdirSync(join(root, "packages", entry.name, "src"), { withFileTypes: true, recursive: true })
         .filter((file) => file.isFile() && /\.tsx?$/.test(file.name) && !file.name.endsWith(".test.ts"))

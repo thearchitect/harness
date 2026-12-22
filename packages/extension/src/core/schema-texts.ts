@@ -112,6 +112,23 @@ function copyOf(schema: Schema): Schema {
   return copy;
 }
 
+/** Where a schema holds named ones: their paths and names (the first level of naming only). */
+export function namedPaths(schema: TSchema): { path: string; name: string; schema: TSchema }[] {
+  const found: { path: string; name: string; schema: TSchema }[] = [];
+  const walk = (node: Schema, path: string): void => {
+    const name = NAMES.get(node);
+    if (name !== undefined && path !== "") {
+      found.push({ path, name, schema: node as TSchema });
+    } else {
+      for (const { step, child } of children(node)) {
+        walk(child, joined(path, step));
+      }
+    }
+  };
+  walk(schema as Schema, "");
+  return found;
+}
+
 /** The texts of a schema as it is declared now: its own by path, and those of the named schemas it holds. */
 export type SchemaTexts = { own: Record<string, string>; shared: Record<string, Record<string, string>> };
 
