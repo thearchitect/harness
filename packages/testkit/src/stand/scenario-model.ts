@@ -42,6 +42,8 @@ export type ScriptedTurn = {
   pause?: string;
   /** Writes the first half of its first call's arguments, then holds the rest until the test opens this gate: the call stays being written. */
   writing?: string;
+  /** Begins to think, then holds the first words of its `thinking` until the test opens this gate. */
+  mulling?: string;
   /** The runs it is played in: "operator" (started by the operator's message), "event" (started by an event); any when absent. */
   on?: "operator" | "event";
   /** The HTTP response's headers its answer comes with, as a provider's (pi's `after_provider_response`). */
@@ -153,6 +155,7 @@ export default function scenarioModel(pi: ExtensionAPI): void {
         told = { headers: turn.headers, events: turn.events };
         // its message's end held until its gate opens (the stream below)
         pausing = turn.pause !== undefined && scenarioPath !== undefined ? gatePath(scenarioPath, turn.pause) : undefined;
+        mulling = turn.mulling !== undefined && scenarioPath !== undefined ? gatePath(scenarioPath, turn.mulling) : undefined;
         const firstCall = turn.toolCalls?.[0];
         writing =
           turn.writing !== undefined && scenarioPath !== undefined && firstCall !== undefined
@@ -193,6 +196,10 @@ export default function scenarioModel(pi: ExtensionAPI): void {
           const gate = pausing;
           pausing = undefined;
           await opened(gate);
+        } else if (event.type === "thinking_delta" && mulling !== undefined) {
+          const gate = mulling;
+          mulling = undefined;
+          await opened(gate);
         } else if (event.type === "toolcall_delta" && writing !== undefined) {
           if (writing.written >= writing.half) {
             // the first half written: the rest once the gate opens
@@ -222,6 +229,8 @@ export default function scenarioModel(pi: ExtensionAPI): void {
 
 /** The gate of the turn being written whose end is held (ScriptedTurn.pause). */
 let pausing: string | undefined;
+/** The gate of the turn whose thinking's first words are held (ScriptedTurn.mulling). */
+let mulling: string | undefined;
 /** What the turn being played tells around its message (ScriptedTurn.headers, .events). */
 let told: { headers: Record<string, string> | undefined; events: unknown[] | undefined } | undefined;
 /** The gate of the call whose arguments are being written (ScriptedTurn.writing): its half, and the characters written. */

@@ -29,6 +29,7 @@ import { TranscriptViewport, type ViewportJump } from "#client/model/transcript-
 import type { ScrollAnchor } from "#client/workbench/view-state.ts";
 import type { Lane } from "#protocol/state.ts";
 import { occurrences } from "#client/workbench/search.ts";
+import { drawnLive } from "#client/workbench/thinking.ts";
 import type { SearchView } from "#client/workbench/workbench.ts";
 import { paintLine, searchColors, visibleText, withLabel } from "./search-paint.ts";
 import { customEntryComponent } from "./pi-internals.ts";
@@ -530,7 +531,8 @@ export class TranscriptView implements Component {
    */
   private syncLive(store: BlockStore): void {
     const lane = store.model.streaming === undefined ? store.model.laneStreaming : undefined;
-    const message = store.model.streaming ?? lane?.message;
+    const written = store.model.streaming ?? lane?.message;
+    const message = written !== undefined ? drawnLive(written) : undefined;
     if (message === undefined) {
       store.live = undefined;
     } else {

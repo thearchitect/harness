@@ -10,6 +10,7 @@ import { Platform, Pressable, ScrollView, useWindowDimensions, View, type Native
 import { gapText, type AgentModel, type Message, type ToolRun, type TranscriptItem } from "#client/model/agent-model.ts";
 import { TranscriptViewport } from "#client/model/transcript-viewport.ts";
 import type { ScrollAnchor } from "#client/workbench/view-state.ts";
+import { drawnLive } from "#client/workbench/thinking.ts";
 import type { SearchView } from "#client/workbench/workbench.ts";
 import { columnWidths, TABLE_NARROW, TABLE_SHARE } from "#client/model/tables.ts";
 import { matchOffset, paintSearch } from "./search-marks";
@@ -216,7 +217,7 @@ const RowView = memo(function RowView({ row, expanded, onDownload }: { row: Row;
     case "tool":
       return <ToolRow call={row.call} result={row.result} live={row.live} expanded={expanded} onDownload={onDownload} />;
     case "streaming":
-      return <Assistant message={row.message} />;
+      return <Assistant message={drawnLive(row.message)} />;
     case "item":
       return <ItemView item={row.item} />;
     default:

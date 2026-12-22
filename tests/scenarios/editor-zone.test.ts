@@ -57,6 +57,26 @@ export const scenario = defineScenario({
       },
     },
     {
+      name: "a thinking begun says so in both clients until its first words, which take its place",
+      async run({ stand, clients: { tui, web } }) {
+        stand.script([{ thinking: "weighing the two ways", text: "thought it over", mulling: "words" }]);
+        await tui.type("think about it");
+        await tui.submit();
+        await tui.waitForText((screen) => screen.includes("thinking…"));
+        // the browser may show a folder's choice still: the session came to the hub with its first message
+        await web.waitForScreen((screen) => screen.tabs.length > 0);
+        if ((await web.screen()).editor !== "editor") {
+          await web.page.keyboard.press("Escape");
+        } else {
+          // on the session already
+        }
+        await web.waitForText((text) => text.includes("thinking…"));
+        stand.open("words");
+        await tui.waitForText((screen) => screen.includes("weighing the two ways") && screen.includes("thought it over") && !screen.includes("thinking…"));
+        await web.waitForText((text) => text.includes("weighing the two ways") && text.includes("thought it over") && !text.includes("thinking…"));
+      },
+    },
+    {
       name: "the TUI: a blank line after the transcript; a fresh notice over the widgets; under the field the gate, the place, the statuses",
       async run({ clients: { tui } }) {
         await tui.type("/probe-widget one");
