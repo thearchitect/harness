@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
@@ -29,6 +29,7 @@ type Host = { process: ChildProcess; log: LogRecord[]; request: (request: HostRe
 
 /** A host in a group of its own, as a hub's service has one; its hub's end of the channel here. */
 function startHost(home: string): Host {
+  mkdirSync(layoutOf(home).run, { recursive: true }); // the hub's, there before its host
   const child = spawn(process.execPath, [entry("browser-host")], { env: { ...process.env, HARNESS_HOME: home, HARNESS_BROWSER_HEADLESS: "1" }, stdio: ["ignore", "ignore", "inherit", "pipe"], detached: true });
   const channel = child.stdio[3] as Duplex;
   channel.on("error", () => undefined); // a killed host's
@@ -57,7 +58,10 @@ function startHost(home: string): Host {
       const id = counter;
       channel.write(encodeRecord({ id, request }));
       return watched(
-        new Promise((resolve, reject) => answers.set(id, (record) => ("ok" in record && record.ok ? resolve(record.data) : reject(new Error(JSON.stringify(record)))))),
+        new Promise((resolve, reject) => {
+          answers.set(id, (record) => ("ok" in record && record.ok ? resolve(record.data) : reject(new Error(JSON.stringify(record)))));
+          child.once("close", (code) => reject(new Error(`the host ended (${String(code)}) before its answer`)));
+        }),
         `the host's answer to ${request.op}`,
       );
     },
@@ -136,6 +140,30 @@ describe("the browser host", { skip }, () => {
       );
     });
   }
+});
+
+test("a model that opens the browser works in the operator's window, the restored tabs in it: no window more", { skip }, async () => {
+  const home = mkdtempSync(join(tmpdir(), "hb-"));
+  homes.push(home);
+  const first = startHost(home);
+  await first.request({ op: "open", url: page("operator") });
+  await until(async () => /operator/.test(await operatorTabs(first)), "the operator's tab is open");
+  const sessions = join(layoutOf(home).browserProfile, "Default", "Sessions");
+  await until(() => readdirSync(sessions).some((file) => file.startsWith("Session_") && readFileSync(join(sessions, file)).includes(page("operator"))), "the session is written");
+  first.end();
+  await watched(first.ended, "the host ends");
+
+  // its session restored after its start: a tab made at once would come before the operator's window
+  const again = startHost(home);
+  const windowOf = 'const session = await context.newCDPSession(page); const { windowId } = await session.send("Browser.getWindowForTarget"); await session.detach(); return String(windowId);';
+  const run = (tab?: string): Promise<unknown> => again.request({ op: "call", args: { caller: "test/a1", op: "run", script: windowOf, ...(tab !== undefined ? { tab } : {}) } });
+  const own = await run();
+  const theirs = JSON.stringify(await again.request({ op: "call", args: { caller: "test/a1", op: "tabs" } }));
+  const operator = /(t\d+) {2}operator {2}operator/.exec(theirs)?.[1];
+  assert.ok(operator !== undefined, theirs);
+  assert.deepEqual(await run(operator), own, "one window");
+  again.end();
+  await watched(again.ended, "the host opened again ends");
 });
 
 test("a close tells Chrome first: an attachment that never lets go does not keep it open", async () => {

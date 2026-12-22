@@ -30,6 +30,8 @@ import { PatchrightLink, UnresponsiveTab } from "./attach.ts";
 import { PROFILE_POLICY } from "./profile-policy.ts";
 
 const OPERATOR = "operator";
+/** How long Chrome's own first window is waited for before a tab is made without it (it comes in a moment, on a loaded machine in seconds). */
+const START_LIMIT_MS = 30_000;
 /** How long a tab shown to Patchright may take to become a page (a page that loaded: a moment). */
 const SHOW_LIMIT_MS = 10_000;
 /** How long a tab may take to tell its visibility (a tab that answers: a moment). */
@@ -43,6 +45,8 @@ export class SharedBrowser {
   private readonly runtime: Runtime;
   private chrome: Chrome | undefined;
   private opening: Promise<Chrome> | undefined;
+  /** Launched, its first window not there yet (launch). */
+  private starting: Chrome | undefined;
   private link: PatchrightLink | undefined;
   private linking: Promise<PatchrightLink> | undefined;
   /** The browser's tabs (its pages, not DevTools'), by target. */
@@ -68,7 +72,11 @@ export class SharedBrowser {
   /** Told as the browser opens, and (undefined) as it ends. */
   private readonly running: (browser: BrowserRunning | undefined) => void;
 
-  constructor(dir: string, runtime: Runtime, running: (browser: BrowserRunning | undefined) => void) {
+  private readonly launcher: typeof launchProfile;
+
+  /** `launcher`: how Chrome is started (a test's own in place of a process). */
+  constructor(dir: string, runtime: Runtime, running: (browser: BrowserRunning | undefined) => void, launcher: typeof launchProfile = launchProfile) {
+    this.launcher = launcher;
     this.dir = dir;
     this.runtime = runtime;
     this.running = running;
@@ -83,8 +91,7 @@ export class SharedBrowser {
     const chrome = await this.ensure(url);
     const first = [...this.tabsFound.keys()].find((targetId) => this.ownerOf(targetId) === OPERATOR);
     if (!running) {
-      // opened now: Chrome shows its own window (the tabs it restores and the link, else its start),
-      // which comes after its start: a tab made here would be a window more
+      // opened now: Chrome shows its own window (the tabs it restores and the link, else its start)
       this.runtime.log("info", "browser_front", { browser: this.dir, opened: true, link: url !== undefined });
     } else if (url !== undefined) {
       // a tab of the operator's: in their front window (Chrome's last active), in front
@@ -184,7 +191,7 @@ export class SharedBrowser {
   }
 
   async close(): Promise<void> {
-    await closeBrowser(this.dir, this.chrome, this.link, this.runtime);
+    await closeBrowser(this.dir, this.chrome ?? this.starting, this.link, this.runtime);
   }
 
   /**
@@ -480,10 +487,21 @@ export class SharedBrowser {
   private async launch(url?: string): Promise<Chrome> {
     // the operator's browser: in a window whenever a screen is there
     const proxied = this.runtime.proxy() !== undefined;
-    const chrome = await launchProfile("persistent", this.dir, { window: true, ...(url !== undefined ? { url } : {}) }, this.runtime);
-    chrome.onEvent((event) => this.found(event));
+    const chrome = await this.launcher("persistent", this.dir, { window: true, ...(url !== undefined ? { url } : {}) }, this.runtime);
+    this.starting = chrome;
+    // its own first tab, or its end before one
+    const { promise: shown, resolve: started } = Promise.withResolvers<"shown" | "exited">();
+    chrome.onEvent((event) => {
+      this.found(event);
+      if (this.tabsFound.size > 0) {
+        started("shown");
+      } else {
+        // no tab yet
+      }
+    });
     chrome.onExit(() => {
-      if (this.chrome === chrome) {
+      started("exited");
+      if (this.chrome === chrome || this.chrome === undefined) {
         // the operator quit it, or it crashed: the next use opens it again (its tabs restored)
         this.chrome = undefined;
         this.link = undefined;
@@ -499,8 +517,23 @@ export class SharedBrowser {
       }
     });
     await chrome.send("Target.setDiscoverTargets", { discover: true });
-    this.chrome = chrome;
-    this.running({ proxied });
-    return chrome;
+    // open once Chrome shows a window of its own: a caller's tab made before it would be a window more
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), START_LIMIT_MS)));
+    const start = await Promise.race([shown, late]);
+    clearTimeout(timer);
+    this.starting = undefined;
+    if (start === "exited" || !chrome.alive) {
+      throw new Error("the browser ended as it started: closed, or it crashed");
+    } else {
+      if (start === "late") {
+        this.runtime.log("warn", "browser_start_late", { browser: this.dir });
+      } else {
+        // its first tab is there
+      }
+      this.chrome = chrome;
+      this.running({ proxied });
+      return chrome;
+    }
   }
 }
