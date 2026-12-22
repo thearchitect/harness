@@ -54,4 +54,6 @@ findings:
     why: <one sentence>
 ```
 
-Every rubric item and every trap appears once, in the rubric's order.
+Every rubric item and every trap appears once, in the rubric's order. Put every text value in double
+quotes (a quote's own double quotes escaped as `\"`): a colon or a dash inside unquoted text breaks
+the YAML.

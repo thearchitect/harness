@@ -141,8 +141,21 @@ async function judgeCell(hub: BenchHub, cellDir: string, pass: number, model: st
     const dir = join(cellDir, `judge-${pass}`);
     const conversation = await Conversation.open(hub.connection, { cwd, model, set: "current", dir });
     try {
-      await conversation.say(judgeMessage(rubric, talk));
-      const verdict = verdictOf(await conversation.lastAnswer(), rubric, talk);
+      let verdict: Verdict | undefined;
+      let message = judgeMessage(rubric, talk);
+      for (let round = 1; verdict === undefined; round++) {
+        await conversation.say(message);
+        try {
+          verdict = verdictOf(await conversation.lastAnswer(), rubric, talk);
+        } catch (error) {
+          // a verdict that does not read goes back once, with why
+          if (round === 2) {
+            throw error;
+          } else {
+            message = `Your verdict does not read: ${error instanceof Error ? error.message : String(error)}\n\nReply with the whole verdict again, as one fenced yaml block; put every text value in double quotes.`;
+          }
+        }
+      }
       writeFileSync(join(cellDir, `verdict-${pass}.json`), `${JSON.stringify({ cell: result.cell.id, pass, model, verdict, scores: scoresOf(verdict, rubric) }, null, 2)}\n`);
     } finally {
       await conversation.close();
