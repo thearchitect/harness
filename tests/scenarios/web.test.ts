@@ -450,9 +450,12 @@ export const scenario = defineScenario({
         const madness = panel.getByRole("button", { name: "madness" });
         await web.page.keyboard.press("Space");
         await madness.getByText("●━━  on").waitFor();
-        await web.page.keyboard.press("ArrowDown");
-        await web.page.keyboard.press("ArrowUp");
-        await web.page.keyboard.press("Enter");
+        // three keys before the page draws again: Enter presses the row the arrows came to
+        await web.page.evaluate(() => {
+          for (const key of ["ArrowDown", "ArrowUp", "Enter"]) {
+            document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+          }
+        });
         await madness.getByText("●━━  on").waitFor({ state: "detached" });
         // SESSION: the name field names the tab as it is typed
         await panel.getByText("SESSION", { exact: true }).waitFor();

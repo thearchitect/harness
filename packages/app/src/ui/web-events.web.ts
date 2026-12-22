@@ -80,13 +80,14 @@ export function useListKeys(ref: RefObject<unknown>, onEscape: () => void = focu
   }, [ref]);
 }
 
-/** What the panel's keys do: its cursor is the workbench's, the focus follows it (focusPanel). */
-export type PanelKeys = { move: (delta: 1 | -1) => void; turn: (delta: 1 | -1) => void; select: (cursor: string) => void; close: () => void };
+/** What the panel's keys do: its cursor is the workbench's (`cursor`, now), the focus follows it (focusPanel). */
+export type PanelKeys = { move: (delta: 1 | -1) => void; turn: (delta: 1 | -1) => void; select: (cursor: string) => void; close: () => void; cursor: () => string };
 
 /**
  * The panel's keyboard: ↑/↓ move its cursor, ←/→ show the tab beside (in a field they are the
  * field's), Space and Enter press the focused row, Esc closes it. A focus that comes by itself (a
- * click into a field, Tab) takes the cursor along.
+ * click into a field, Tab) takes the cursor along. The focus moves with the key, not with the next
+ * drawing: Enter pressed right after an arrow would else press the row left.
  */
 export function usePanelKeys(ref: RefObject<unknown>, keys: PanelKeys): void {
   // the newest handlers, read when the key comes: the listeners stay the same across renders
@@ -98,15 +99,19 @@ export function usePanelKeys(ref: RefObject<unknown>, keys: PanelKeys): void {
     if (node === null || typeof node.addEventListener !== "function") {
       return undefined;
     } else {
+      const step = (delta: 1 | -1): void => {
+        now.current.move(delta);
+        focusPanel(node, now.current.cursor());
+      };
       const acts = (event: KeyboardEvent, target: HTMLElement): (() => void) | undefined => {
         const field = target.hasAttribute("data-list-row");
         switch (event.key) {
           case "Escape":
             return () => now.current.close();
           case "ArrowDown":
-            return () => now.current.move(1);
+            return () => step(1);
           case "ArrowUp":
-            return () => now.current.move(-1);
+            return () => step(-1);
           case "ArrowRight":
             return field ? undefined : () => now.current.turn(1);
           case "ArrowLeft":

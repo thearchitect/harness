@@ -23,8 +23,9 @@
  */
 
 import type { Dialog, Page } from "patchright";
+import type { BrowserRunning } from "#protocol/browsers.ts";
 import { BLANK, describe, runScript, withinCallLimit, type Content, type Runtime } from "./browser.ts";
-import { launchProfile, type Chrome, type Message } from "./chrome.ts";
+import { closeBrowser, launchProfile, type Chrome, type Message } from "./chrome.ts";
 import { PatchrightLink, UnresponsiveTab } from "./attach.ts";
 import { PROFILE_POLICY } from "./profile-policy.ts";
 
@@ -64,9 +65,13 @@ export class SharedBrowser {
   /** The caller of the call going on: a tab Patchright makes is its. */
   private calling: string | undefined;
 
-  constructor(dir: string, runtime: Runtime) {
+  /** Told as the browser opens, and (undefined) as it ends. */
+  private readonly running: (browser: BrowserRunning | undefined) => void;
+
+  constructor(dir: string, runtime: Runtime, running: (browser: BrowserRunning | undefined) => void) {
     this.dir = dir;
     this.runtime = runtime;
+    this.running = running;
   }
 
   /**
@@ -179,8 +184,7 @@ export class SharedBrowser {
   }
 
   async close(): Promise<void> {
-    await this.link?.close();
-    await this.chrome?.close();
+    await closeBrowser(this.dir, this.chrome, this.link, this.runtime);
   }
 
   /**
@@ -475,6 +479,7 @@ export class SharedBrowser {
 
   private async launch(url?: string): Promise<Chrome> {
     // the operator's browser: in a window whenever a screen is there
+    const proxied = this.runtime.proxy() !== undefined;
     const chrome = await launchProfile("persistent", this.dir, { window: true, ...(url !== undefined ? { url } : {}) }, this.runtime);
     chrome.onEvent((event) => this.found(event));
     chrome.onExit(() => {
@@ -482,6 +487,7 @@ export class SharedBrowser {
         // the operator quit it, or it crashed: the next use opens it again (its tabs restored)
         this.chrome = undefined;
         this.link = undefined;
+        this.running(undefined);
         this.tabsFound.clear();
         this.owners.clear();
         this.own.clear();
@@ -494,6 +500,7 @@ export class SharedBrowser {
     });
     await chrome.send("Target.setDiscoverTargets", { discover: true });
     this.chrome = chrome;
+    this.running({ proxied });
     return chrome;
   }
 }

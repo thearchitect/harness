@@ -142,8 +142,9 @@ in
           ExecStart = "${lib.getExe' cfg.package "harness"} hub --config ${configFile user hub}";
           Restart = "on-failure";
           RestartSec = 5;
-          # agents and background tasks are the hub's children: stopping the hub stops them
-          KillMode = "control-group";
+          # the hub alone is told to stop: it stops its agents and tasks and closes its browser (which
+          # keeps its tabs so); what is left of them after its end is killed
+          KillMode = "mixed";
           TimeoutStopSec = 30;
         };
       }

@@ -2,9 +2,10 @@
 //   harness hub device add|list|rename|revoke   the devices paired with this machine's hub
 //   harness hub agents                          its agents, and whether they work (a restart stops them)
 //   harness hub network [on|off] [--listen h:p] [--proxy|--no-proxy] [--url U]   its network access
-//   harness hub proxy direct [list|add|remove] <host>   what goes past it
 //   harness hub proxy [on|off] [--url U | --stdin]   its agents' way to their providers (an address
 //                                                     with credentials only from stdin)
+//   harness hub proxy browser [on|off]          the machine's browser the same way
+//   harness hub proxy direct [list|add|remove] <host>   what goes past it
 //   harness connect <ssh://[user@]host[:port] | https://hub/#pair=<code> | https://hub>   another hub
 //   harness remote list|remove <name>           the hubs this client connects to
 //   harness browser run [URL]                   this machine's browser (its hub's browser host)
@@ -220,7 +221,7 @@ export function agentRows(agents: AgentInfo[], home: string): string[] {
 /** `stdin`: the whole of what comes on stdin (a test gives its own). */
 export async function hubAdmin(home: string, args: string[], stdin: () => Promise<string> = readStdin): Promise<void> {
   const [subject, verb, ...rest] = args;
-  const lists = subject === "proxy" && verb === "direct";
+  const lists = subject === "proxy" && (verb === "direct" || verb === "browser");
   const { values, positionals } = parseArgs({
     args: rest,
     allowPositionals: lists,
@@ -296,6 +297,18 @@ export async function hubAdmin(home: string, args: string[], stdin: () => Promis
         printProviderProxy(Object.keys(change).length > 0 ? await hub.request("hub_provider_proxy_set", change) : await hub.request("hub_status", {}));
         break;
       }
+      case "proxy browser": {
+        const [state] = positionals;
+        if (positionals.length > 1 || (state !== undefined && state !== "on" && state !== "off")) {
+          usage("harness hub proxy browser [on | off]");
+        } else {
+          const { providerProxy } = state === undefined ? await hub.request("hub_status", {}) : await hub.request("hub_provider_proxy_set", { browser: state === "on" });
+          const on = providerProxy.browser === true;
+          const later = providerProxy.browserRuns !== undefined && (providerProxy.browserRuns === "through") !== on;
+          print(`the browser through the proxy: ${on ? "on" : "off"}${later ? " · from its next start" : ""}`);
+        }
+        break;
+      }
       case "proxy direct": {
         const [action = "list", host] = positionals;
         if ((action === "add" || action === "remove") && host !== undefined && positionals.length === 2) {
@@ -309,7 +322,7 @@ export async function hubAdmin(home: string, args: string[], stdin: () => Promis
       }
       default:
         usage(
-          "harness hub device add|list|rename|revoke, harness hub agents, harness hub network [on|off] [--listen h:p] [--proxy|--no-proxy] [--url U], harness hub proxy [on|off] [--url U | --stdin], harness hub proxy direct [list | add <host> | remove <host>]",
+          "harness hub device add|list|rename|revoke, harness hub agents, harness hub network [on|off] [--listen h:p] [--proxy|--no-proxy] [--url U], harness hub proxy [on|off] [--url U | --stdin], harness hub proxy browser [on|off], harness hub proxy direct [list | add <host> | remove <host>]",
         );
     }
   } finally {

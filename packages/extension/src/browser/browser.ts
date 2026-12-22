@@ -233,5 +233,7 @@ export type Runtime = {
   screen: () => Promise<Screen | undefined>;
   /** Whether Chrome can have its sandbox here (host.ts SANDBOX_ENV). */
   sandbox: boolean;
+  /** The hub's gateway, for a browser opened now; undefined: its own way out. */
+  proxy: () => string | undefined;
   log: (level: "info" | "warn" | "error", event: string, fields: Record<string, unknown>) => void;
 };

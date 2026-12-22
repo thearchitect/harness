@@ -22,6 +22,11 @@ export const CLIENT_STATE_FILES: readonly ClientStateFile[] = ["settings", "wind
 /** The settings that are the hub's own (`hub.network` has its own operation); a client's are its own store's. */
 export const HUB_SETTING_KEYS = ["log.level", "log.retentionDays", "attachments.retentionDays", "hub.keepAwake", "agents.thinkingTitles"] as const;
 
+/** Claude's thinking titles: on until turned off. */
+export function thinkingTitlesOn(settings: Record<string, unknown>): boolean {
+  return settings["agents.thinkingTitles"] !== false;
+}
+
 /** What the hub computes from an agent's stream for every client that follows it. */
 export type AgentSummary = {
   status: "idle" | "running" | "waiting" | "error";
@@ -192,9 +197,10 @@ export type HubOps = {
    * user ("" removes the address). It takes effect at once: the connections open through the old
    * way are closed, and it is answered once every agent has taken it. An address is refused when the
    * system's configuration sets it. `direct`: a host added to, or removed from, the operator's list of
-   * what goes past the proxy (direct-hosts.ts).
+   * what goes past the proxy (direct-hosts.ts). `browser`: whether the machine's browser goes the same
+   * way, from its next start.
    */
-  hub_provider_proxy_set: { args: { enabled?: boolean; url?: string; direct?: { add?: string; remove?: string } }; result: HubStatus };
+  hub_provider_proxy_set: { args: { enabled?: boolean; url?: string; direct?: { add?: string; remove?: string }; browser?: boolean }; result: HubStatus };
   /**
    * A one-time code for a new device (`name`: its name, else the one it gives); `link` when the hub
    * knows its address, and its QR code: `size`×`size` modules, row by row, "1" dark.
@@ -314,6 +320,9 @@ export type ProviderProxyStatus = {
   /** What goes past it, besides loopback and private networks: the operator's list, and the system's. */
   direct?: string[];
   directBySystem?: string[];
+  /** The machine's browser goes the providers' way from its next start (absent: its own way); `browserRuns`: how the one running does. */
+  browser?: boolean;
+  browserRuns?: "through" | "past";
   problem?: { code: string; at: number };
 };
 

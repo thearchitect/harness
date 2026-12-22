@@ -27,6 +27,7 @@ import { deviceRows, networkRows, PROXY_WITH_CREDENTIALS, proxyRows } from "./hu
 import { hasCredentials } from "#protocol/provider-gate.ts";
 import { PANEL_ROWS, PANEL_TABS, panelRowNamed, PanelState, sectionOf, type PanelCursor, type PanelId, type PanelItem, type PanelSection, type PanelTab, type PanelView } from "./panel.ts";
 import { KeysDialog } from "./keys-dialog.ts";
+import { thinkingTitlesOn } from "#protocol/hub.ts";
 import { lentTo, OFFER_SETTING, offerSetting } from "../model/mcp-lending.ts";
 import type { TerminalModel } from "../model/terminal-model.ts";
 import { Pursuit } from "../model/pursuit.ts";
@@ -1402,7 +1403,7 @@ export class Workbench {
       api !== undefined && agentId !== undefined
         ? await api.call<{ steeringMode: string; followUpMode: string }>(agentId, { type: "get_state" })
         : undefined;
-    const titles = api !== undefined ? (await api.request("settings_get", {})).settings["agents.thinkingTitles"] === true : undefined;
+    const titles = api !== undefined ? thinkingTitlesOn((await api.request("settings_get", {})).settings) : undefined;
     const theme = uiTheme(this.client.ui.values);
     const toggle = (mode: string): string => (mode === "all" ? "one-at-a-time" : "all");
     const own = this.uiSettings();
@@ -2422,6 +2423,8 @@ export class Workbench {
       this.openHubDialog({ kind: "device", name: value.slice("device:".length) });
     } else if (value === "proxy") {
       await this.changeHub(value, (hub) => this.client.askStatus(hub, "hub_provider_proxy_set", { enabled: this.client.hubStatus(hub)?.providerProxy.enabled !== true }));
+    } else if (value === "proxy.browser") {
+      await this.changeHub(value, (hub) => this.client.askStatus(hub, "hub_provider_proxy_set", { browser: this.client.hubStatus(hub)?.providerProxy.browser !== true }));
     } else if (value === "network") {
       await this.changeHub(value, (hub) => this.client.askStatus(hub, "hub_network_set", { enabled: this.client.hubStatus(hub)?.network.enabled !== true }));
     } else if (value === "network.tls") {

@@ -9,6 +9,10 @@
  * Patchright speaks through the relay (relay.ts). The host's own commands carry ids of their own
  * range: their answers stay here; every other message goes to the host's listeners and the relay.
  *
+ * It runs in a session of processes of its own (`detached`): a signal to the hub's group — its service
+ * stopped, a terminal's ctrl+c — never reaches it. The host alone ends it, by Chrome's own close;
+ * the host gone without a word, its pipe breaks and Chrome ends by itself.
+ *
  * Its end is the process's exit (not its pipe's: a helper of Chrome may keep the pipe open): a launch
  * that dies says so at once, with the end of what Chrome wrote; one that ends later is told (`onExit`).
  */
@@ -89,7 +93,7 @@ export class Chrome {
   /** Starts Chrome and waits until it answers on the pipe; one that exits before is an error at once, with why. */
   static async launch(launch: Launch): Promise<Chrome> {
     const [command, args] = launch.spawner !== undefined ? [launch.spawner, [launch.executable, ...launch.args]] : [launch.executable, launch.args];
-    const child = spawn(command, args, { env: launch.env, stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
+    const child = spawn(command, args, { env: launch.env, stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"], detached: true });
     const chrome = new Chrome(child);
     const started = new Promise<void>((resolve, reject) => {
       child.once("error", (error) => reject(new Error(`${command} did not start: ${error.message}`)));
@@ -224,12 +228,31 @@ export async function launchProfile(kind: ProfileKind, dir: string, options: { w
   const seeded = seed(kind, dir);
   const screen = options.window ? await runtime.screen() : undefined;
   const window = screen !== undefined;
-  const args = launchArgs(kind, { dir, window, platform: process.platform, sandbox: runtime.sandbox, ...(options.userAgent !== undefined ? { userAgent: options.userAgent } : {}) });
+  const proxy = runtime.proxy();
+  const args = launchArgs(kind, { dir, window, platform: process.platform, sandbox: runtime.sandbox, ...(proxy !== undefined ? { proxy } : {}), ...(options.userAgent !== undefined ? { userAgent: options.userAgent } : {}) });
   const chrome = await Chrome.launch({ executable: runtime.executable, spawner: runtime.spawner, env: { ...runtime.env, ...screen?.env }, args: [...args, ...(options.url !== undefined ? [options.url] : [])] });
-  runtime.log("info", "browser_launch", { kind, dir, pid: chrome.pid, window, ...(options.window && !window ? { headless: "no screen now" } : {}), ...(seeded !== undefined ? { seeded } : {}), spawner: runtime.spawner !== undefined });
+  runtime.log("info", "browser_launch", { kind, dir, pid: chrome.pid, window, ...(options.window && !window ? { headless: "no screen now" } : {}), ...(seeded !== undefined ? { seeded } : {}), proxied: proxy !== undefined, spawner: runtime.spawner !== undefined });
   // an end that is no close: what Chrome wrote last says why
   chrome.onExit((exit) => runtime.log(exit.code === 0 ? "info" : "warn", "browser_exit", { kind, dir, ...exit, ...(exit.code !== 0 ? { stderr: chrome.stderrTail().trim() } : {}) }));
   return chrome;
+}
+
+/**
+ * Closes a browser and what is attached to it: Chrome is told first, so an attachment that does not
+ * let go never keeps it open; each step in the log, for a close that hangs.
+ */
+export async function closeBrowser(dir: string, chrome: Pick<Chrome, "close"> | undefined, link: { close(): Promise<unknown> } | undefined, runtime: Pick<Runtime, "log">): Promise<void> {
+  const step = (name: string): void => runtime.log("info", "browser_close", { browser: dir, step: name });
+  if (chrome === undefined) {
+    return; // not open
+  } else {
+    const closed = chrome.close();
+    step("asked");
+    await closed;
+    step("ended");
+    await link?.close();
+    step("detached");
+  }
 }
 
 export function describeExit(exit: Exit): string {

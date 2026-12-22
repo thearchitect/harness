@@ -8,7 +8,7 @@ import { createWriteStream, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Duplex } from "node:stream";
 import { entry } from "#protocol/app-root.ts";
-import type { HostRecord, HostRequest } from "#protocol/browsers.ts";
+import type { BrowserRunning, HostRecord, HostRequest } from "#protocol/browsers.ts";
 import { HarnessError } from "#protocol/errors.ts";
 import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
 import type { LogRecord } from "#protocol/log.ts";
@@ -29,7 +29,13 @@ export class Browsers {
     log: (event: TelemetryEvent) => void;
     /** The host's own log records (source `browser`). */
     put: (record: LogRecord) => void;
+    /** The gateway a browser opened now goes through; undefined: it goes its own way. */
+    proxy: () => Promise<string | undefined>;
+    /** The machine's browser opened, or ended (`current`). */
+    changed: () => void;
   };
+  /** The machine's browser as it runs now; undefined: it does not. */
+  current: BrowserRunning | undefined;
   private running: Running | undefined;
   private counter = 0;
 
@@ -38,13 +44,14 @@ export class Browsers {
   }
 
   /** One request to the host, started when it is not running. */
-  request(request: HostRequest): Promise<unknown> {
+  async request(request: HostRequest): Promise<unknown> {
+    const proxy = await this.options.proxy();
     const running = this.running ?? this.start();
     this.counter += 1;
     const id = this.counter;
     return new Promise((resolve, reject) => {
       running.pending.set(id, { resolve, reject });
-      running.stream.write(encodeRecord({ id, request }));
+      running.stream.write(encodeRecord({ id, request, ...(proxy !== undefined ? { proxy } : {}) }));
     });
   }
 
@@ -96,6 +103,9 @@ export class Browsers {
             log.write(`[hub] malformed record from the browser host\n`);
           } else if ("log" in record) {
             this.options.put(record.log);
+          } else if ("browser" in record) {
+            this.current = record.browser ?? undefined;
+            this.options.changed();
           } else {
             const waiting = running.pending.get(record.id);
             running.pending.delete(record.id);
@@ -114,6 +124,8 @@ export class Browsers {
         this.options.log({ event: "browser_host_exit", code });
         if (this.running === running) {
           this.running = undefined;
+          this.current = undefined; // its browsers end with it
+          this.options.changed();
         } else {
           // replaced meanwhile
         }

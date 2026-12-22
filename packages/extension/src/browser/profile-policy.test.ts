@@ -16,7 +16,7 @@ test("the operator's browser in a window: the sandbox, the keychain, the tabs re
   const args = launchArgs("persistent", { dir: "/p", window: true, platform: "darwin", sandbox: true });
   assert.ok(args.includes("--remote-debugging-pipe") && args.includes("--user-data-dir=/p"));
   assert.ok(args.includes("--disable-blink-features=AutomationControlled"));
-  assert.ok(args.includes("--restore-last-session"));
+  assert.ok(args.includes("--restore-last-session") && args.includes("--hide-crash-restore-bubble"));
   assert.ok(args.includes("--disable-renderer-backgrounding"));
   for (const absent of ["--no-sandbox", "--use-mock-keychain", "--password-store=basic", "--enable-automation", "--headless=new", "--disable-background-timer-throttling"]) {
     assert.ok(!args.includes(absent), absent);
@@ -32,6 +32,9 @@ test("a session's own profile, headless: the regular user agent, kept working be
   assert.ok(launchArgs("session", { dir: "/s", window: false, platform: "linux", sandbox: true }).includes("--no-sandbox"));
   assert.ok(!launchArgs("session", { dir: "/s", window: true, platform: "linux", sandbox: true }).includes("--no-sandbox"));
   assert.ok(launchArgs("persistent", { dir: "/p", window: true, platform: "darwin", sandbox: false }).includes("--no-sandbox"), "inside a sandbox Chrome's cannot nest in");
+  const proxied = launchArgs("persistent", { dir: "/p", window: true, platform: "darwin", sandbox: true, proxy: "http://127.0.0.1:9" });
+  assert.ok(proxied.includes("--proxy-server=http://127.0.0.1:9") && proxied.includes("--force-webrtc-ip-handling-policy=disable_non_proxied_udp"));
+  assert.ok(!mac.some((arg) => /proxy|webrtc/.test(arg)));
   assert.equal(PROFILE_POLICY.persistent.attachment, "chosen");
   assert.equal(PROFILE_POLICY.session.attachment, "all");
 });

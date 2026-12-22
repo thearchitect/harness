@@ -56,6 +56,7 @@ export function proxyRows(status: Readonly<HubStatus> | undefined): PanelItem[] 
     return [
       { kind: "toggle", id: "proxy", label: "proxy", tone: "success", on: false, ...UNKNOWN },
       { kind: "field", id: "proxy.address", label: "address", value: "", placeholder: "none", below: true, ...UNKNOWN },
+      { kind: "toggle", id: "proxy.browser", label: "browser", tone: "success", on: false, ...UNKNOWN },
     ];
   } else {
     const proxy = status.providerProxy;
@@ -64,6 +65,14 @@ export function proxyRows(status: Readonly<HubStatus> | undefined): PanelItem[] 
     return [
       { kind: "toggle", id: "proxy", label: "proxy", tone: "success", on: proxy.enabled, ...(under.length > 0 ? { under } : {}) },
       { kind: "field", id: "proxy.address", label: "address", value: proxy.url ?? "", placeholder: "none", below: true, ...system, ...(proxy.credentials ? { under: [{ text: "credentials set" }] } : {}) },
+      {
+        kind: "toggle",
+        id: "proxy.browser",
+        label: "browser",
+        tone: "success",
+        on: proxy.browser === true,
+        ...(proxy.browserRuns !== undefined && (proxy.browserRuns === "through") !== (proxy.browser === true) ? { under: [{ text: "from its next start" }] } : {}),
+      },
       // what goes past it: each host a field (emptied, it is removed), and one for the next
       ...(proxy.directBySystem ?? []).map((host): PanelItem => ({ kind: "field", id: `direct:system:${host}`, label: "direct", value: host, placeholder: "", below: true, disabled: true, note: "system", why: "the system's configuration sets it: change it there" })),
       ...(proxy.direct ?? []).map((host): PanelItem => ({ kind: "field", id: `direct:${host}`, label: "direct", value: host, placeholder: "empty: removed", below: true })),

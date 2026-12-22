@@ -4,13 +4,13 @@
 
 import assert from "node:assert/strict";
 import { createServer as createSite, request, type IncomingHttpHeaders } from "node:http";
-import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
+import { connect, createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { after, test } from "node:test";
 import { startHttpProxy, startSocks5Proxy, startThemakersProxy, type FakeProxy } from "#testkit/fakes/proxies.ts";
 import { until } from "#testkit/wait.ts";
 import { watched } from "#testkit/watchdog.ts";
 import { systemProxy } from "#protocol/system-proxy.ts";
-import { ProviderGate, proxyKind, shownProxyUrl, themakersAddress, withToken, type ProviderGateEvent } from "./provider-proxy.ts";
+import { ProviderGate, proxyKind, shownProxyUrl, socketOwner, themakersAddress, withToken, type ProviderGateEvent } from "./provider-proxy.ts";
 
 /** A provider standing in: echoes what it gets, counts who connected. */
 async function provider(): Promise<{ port: number; connections: () => number; server: Server }> {
@@ -244,6 +244,53 @@ test("a plain http:// request goes the same way, whole, without the gateway's cr
   assert.equal((await ask(false)).status, 407);
   await proxy.close();
   assert.deepEqual([(await ask(true)).code, seen.length], ["proxy_unreachable", 1]);
+});
+
+test("the browser's door: no password, for this user's processes; its sites are neither logged nor the providers' problem", async () => {
+  const target = await provider();
+  closing.push(() => new Promise((resolve) => target.server.close(() => resolve())));
+  const proxy = await fake(startSocks5Proxy({ resolve: { "site.test": target.port } }));
+  const { gate: made, events } = await gate();
+  made.configure({ enabled: true, url: proxy.url });
+  const door = await made.browserAddress();
+  assert.equal(await made.browserAddress(), door, "one door");
+  const opened = await tunnel(door, "site.test:443", false);
+  assert.equal(await echo(opened.socket as Socket, "a page\n"), "a page\n");
+  opened.socket?.destroy();
+  assert.deepEqual(proxy.asked, ["site.test:443"]);
+  assert.ok(!events.some((event) => event.event === "provider_connect"));
+  await proxy.close();
+  assert.deepEqual([(await tunnel(door, "site.test:443", false)).status, made.problem()], [502, undefined]);
+  assert.equal((await tunnel(made.address(), "site.test:443", false)).status, 407, "the agents' door still asks");
+});
+
+test("its end waits for no client: one refused and holding on, one that asked nothing yet", async () => {
+  const { gate: made } = await gate();
+  const proxy = await fake(startSocks5Proxy({ resolve: {} }));
+  made.configure({ enabled: true, url: proxy.url });
+  const port = Number(new URL(await made.browserAddress()).port);
+  const refused = connect({ port, host: "127.0.0.1", allowHalfOpen: true });
+  refused.on("error", () => undefined);
+  refused.write("CONNECT nowhere.test:443 HTTP/1.1\r\nHost: nowhere.test\r\n\r\n");
+  await watched(new Promise((resolve) => refused.once("data", resolve)), "the refusal");
+  const silent = connect({ port, host: "127.0.0.1" });
+  silent.on("error", () => undefined);
+  await watched(new Promise((resolve) => silent.once("connect", resolve)), "a connection that asks nothing");
+  await watched(made.close(), "the gateway's end");
+  refused.destroy();
+  silent.destroy();
+});
+
+test("whose a loopback connection is, by Linux's table", () => {
+  const table = [
+    "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode",
+    "   0: 0100007F:2257 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1001        0 8791 1",
+    "   1: 0100007F:2257 0100007F:9C40 01 00000000:00000000 00:00000000 00000000  1001        0 8792 1",
+    "   2: 0100007F:9C40 0100007F:2257 01 00000000:00000000 00:00000000 00000000  1002        0 8793 1",
+  ].join("\n");
+  assert.equal(socketOwner(table, 0x9c40, 0x2257), 1002);
+  assert.equal(socketOwner(table, 0x2257, 0x9c40), 1001);
+  assert.equal(socketOwner(table, 1, 2), undefined);
 });
 
 test("off, with the system's proxy: through it (HTTPS_PROXY, ALL_PROXY SOCKS5); NO_PROXY and loopback straight; its failure is the request's", async () => {

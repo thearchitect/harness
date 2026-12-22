@@ -379,6 +379,7 @@ function Panel({ workbench }: { workbench: Workbench }) {
     turn: (delta) => workbench.turnPanel(delta),
     select: (cursor) => workbench.selectPanel(cursor as PanelView["cursor"]),
     close: () => workbench.closeOverlay("panel"),
+    cursor: () => workbench.panelView().cursor,
   });
   // in the commit that draws it: the panel never shows without the keyboard (a key pressed at once is its)
   useLayoutEffect(() => {

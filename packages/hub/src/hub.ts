@@ -248,6 +248,8 @@ export class Hub {
       logPath: join(config.dataDir, "log", "browser-host.stderr"),
       log: (event) => this.telemetry.log(event),
       put: (record) => this.telemetry.put([record], {}),
+      proxy: async () => (this.providerProxySetting().browser ? await this.providerGate.browserAddress() : undefined),
+      changed: () => this.state.set("providerProxy", this.providerProxyStatus()),
     });
     const unused = join(config.dataDir, UNUSED_BROWSER_PROFILES);
     if (existsSync(unused)) {
@@ -439,7 +441,7 @@ export class Hub {
    * kept by an earlier harness, a themakers proxy's token beside its address, reads as the one
    * address (the token its user); it is written so at the next change.
    */
-  private providerProxySetting(): { enabled?: boolean; url?: string; direct: string[] } {
+  private providerProxySetting(): { enabled?: boolean; url?: string; direct: string[]; browser: boolean } {
     const kept = this.settings.read()["agents.proxy"];
     const value = typeof kept === "object" && kept !== null ? (kept as Record<string, unknown>) : {};
     const url = typeof value.url === "string" && value.url !== "" ? value.url : undefined;
@@ -448,6 +450,7 @@ export class Hub {
       ...(typeof value.enabled === "boolean" ? { enabled: value.enabled } : {}),
       ...(url !== undefined ? { url: token !== undefined ? withToken(url, token) : url } : {}),
       direct: Array.isArray(value.direct) ? value.direct.filter((entry) => typeof entry === "string") : [],
+      browser: value.browser === true,
     };
   }
 
@@ -507,7 +510,8 @@ export class Hub {
     const system = this.config.providerProxy;
     const shown = this.providerProxyChosen();
     const problem = this.providerGate.problem();
-    const { direct } = this.providerProxySetting();
+    const { direct, browser } = this.providerProxySetting();
+    const running = this.browsers.current;
     return {
       enabled: shown.enabled,
       ...(shown.url !== undefined ? { url: shownProxyUrl(shown.url) } : {}),
@@ -516,6 +520,8 @@ export class Hub {
       source: system !== undefined ? "service" : "settings",
       ...(direct.length > 0 ? { direct } : {}),
       ...(system?.direct !== undefined && system.direct.length > 0 ? { directBySystem: system.direct } : {}),
+      ...(browser ? { browser } : {}),
+      ...(running !== undefined ? { browserRuns: running.proxied ? ("through" as const) : ("past" as const) } : {}),
       ...(problem !== undefined ? { problem } : {}),
     };
   }
@@ -963,6 +969,7 @@ export class Hub {
           const next = {
             ...(enabled !== undefined ? { enabled } : {}),
             ...(direct.length > 0 ? { direct } : {}),
+            ...((change.browser ?? current.browser) ? { browser: true } : {}),
             ...(change.url !== undefined ? (change.url !== "" ? { url: change.url } : {}) : current.url !== undefined ? { url: current.url } : {}),
           };
           // the gateway takes it at once (applySettings); the answer comes once every agent has too
@@ -1561,8 +1568,9 @@ export class Hub {
     await this.stopStep("network", this.network.close(), () => undefined);
     await this.stopStep("agents", agentsStopped, () => agents.forEach((link) => link.kill()));
     this.mcp.close();
-    await this.providerGate.close();
     await this.stopStep("browsers", this.browsers.stop(), () => this.browsers.kill());
+    // after everyone who goes through it
+    await this.stopStep("gateway", this.providerGate.close(), () => undefined);
     this.locks.releaseAll();
     for (const { connection } of this.connections.values()) {
       connection.close();
@@ -1573,7 +1581,7 @@ export class Hub {
    * A step of the hub's end, bounded: one that does not end within STOP_STEP_MS is told, `late` ends
    * what it holds (its processes killed), and the end goes on; one that fails is told and left.
    */
-  private async stopStep(step: "network" | "agents" | "browsers", work: Promise<unknown>, late: () => void): Promise<void> {
+  private async stopStep(step: "network" | "agents" | "browsers" | "gateway", work: Promise<unknown>, late: () => void): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
     const over = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), this.config.stopStepMs ?? STOP_STEP_MS)));
     const outcome = await Promise.race([

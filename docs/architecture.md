@@ -104,7 +104,8 @@ A deviation from pi's semantics: the agents' network. pi's `httpProxy` setting a
 `configureHttpDispatcher` are not used: every connection of an agent but loopback's goes through
 its hub's gateway (`hub/src/provider-proxy.ts`, `extension/src/core/provider-gate.ts`), which
 dials straight or through the proxy the hub is set to ([proxy](operations/proxy.md)) — a mode of
-the hub, the same for every agent and changed without restarting one.
+the hub, the same for every agent and changed without restarting one. The environment of the agent
+names the gateway as the proxy, so the stdio MCP servers pi starts are given the system's own instead.
 
 A deviation from pi's semantics: the context is magic-context's alone. pi's compaction (automatic
 or `/compact`) and its summary of a branch left behind (`/tree`) never run — harness cancels them

@@ -16,7 +16,7 @@
 import { resolve } from "node:path";
 import type { BrowserContext, Page } from "patchright";
 import { BLANK, describe, reopenedNote, runScript, targetOf, userAgentOf, withinCallLimit, type Content, type Runtime } from "./browser.ts";
-import { launchProfile, type Chrome } from "./chrome.ts";
+import { closeBrowser, launchProfile, type Chrome } from "./chrome.ts";
 import { PatchrightLink } from "./attach.ts";
 import { PROFILE_POLICY } from "./profile-policy.ts";
 
@@ -99,8 +99,7 @@ export class SessionBrowser {
     const current = this.current;
     this.current = undefined;
     if (current !== undefined) {
-      await current.link.close();
-      await current.chrome.close();
+      await closeBrowser(current.profile, current.chrome, current.link, this.runtime);
     } else {
       // none open
     }

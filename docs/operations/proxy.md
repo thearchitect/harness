@@ -66,6 +66,20 @@ name up to decide, which would tell the network's DNS the providers you use. The
 connection would take decides nothing either: a VPN that takes all traffic would carry the
 providers' past the proxy unseen.
 
+### The browser
+
+The machine's browser and the sessions' own profiles go their own way until you switch it on: the
+panel, HUB → PROVIDERS PROXY, `browser`, or `harness hub proxy browser on`. It counts from the
+browser's next start (the panel says so while the one running goes the other way). It then goes
+through the gateway: the proxy's own switch, its address and the direct list take effect in it at
+once. WebRTC's direct connections, which would go past the proxy, are off in it. The sites are not in
+the hub's log.
+
+Chrome takes no password for a proxy in its settings, so the gateway has a door of its own for it, on
+loopback, without one: open to processes of the hub's user (on Linux checked by the kernel's table;
+macOS tells it to no ordinary process, so there any process of the Mac may use it while the hub
+runs).
+
 ## The system's proxy
 
 The system's proxy is the one the standard variables of the environment name, as curl, git and
@@ -85,7 +99,8 @@ The way of every connection of harness:
 |---|---|
 | the providers' (the agents', Claude Code's, Bedrock's, remote HTTP MCP servers', the transcription) | the hub's gateway: the providers' proxy when it is on; else the system's proxy, when it names one for the target; else straight |
 | the hub's and the window's own requests (update checks, pairing with another machine's hub) | the system's proxy, else straight |
-| the agents' commands, tasks, stdio MCP servers, browser | theirs: they get the hub's environment, the variables included |
+| the agents' commands, tasks, stdio MCP servers | theirs: they get the hub's environment, the variables included |
+| the browser | its own: the system's settings; the providers' way when its switch is on (below) |
 | loopback | straight |
 
 A system proxy that fails fails the connection (502 and its code to the agent; the panel and

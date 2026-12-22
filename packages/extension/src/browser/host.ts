@@ -16,7 +16,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { Socket } from "node:net";
-import type { HostRecord, HostRequest } from "#protocol/browsers.ts";
+import type { BrowserRunning, HostRecord, HostRequest } from "#protocol/browsers.ts";
 import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
 import type { BrowserCallArgs } from "#protocol/hub.ts";
 import { layoutOf } from "#protocol/layout.ts";
@@ -46,11 +46,15 @@ export type HostOptions = {
   sandbox: boolean;
   env: NodeJS.ProcessEnv;
   log: Runtime["log"];
+  /** The machine's browser opened, or (undefined) ended. */
+  running: (browser: BrowserRunning | undefined) => void;
 };
 
 export class BrowserHost {
   private readonly home: string;
   private readonly options: HostOptions;
+  /** The gateway a browser opened now goes through (the hub's last word: protocol/browsers.ts HostRequest). */
+  proxy: string | undefined;
   /** The machine's browser, made at its first use (not opened). */
   private shared: SharedBrowser | undefined;
   private readonly sessions = new Map<string, SessionBrowser>();
@@ -117,7 +121,7 @@ export class BrowserHost {
       const profile = layoutOf(this.home).browserProfile;
       mkdirSync(dirname(profile), { recursive: true, mode: 0o700 });
       // the profile's own directory is made, seeded, when the browser first opens (profile-policy.ts)
-      this.shared = new SharedBrowser(profile, this.runtime());
+      this.shared = new SharedBrowser(profile, this.runtime(), this.options.running);
     } else {
       // made already
     }
@@ -185,6 +189,7 @@ export class BrowserHost {
         runDir: layoutOf(this.home).run,
         screen: this.options.screen,
         sandbox: this.options.sandbox,
+        proxy: () => this.proxy,
         log: this.options.log,
       };
     } else {
@@ -245,6 +250,7 @@ export function runBrowserHost(): void {
         ...browserFonts(process.env, process.env.HARNESS_BROWSER_FONTS ?? ("manifest" in bundle ? bundle.manifest.bin.browserFonts : undefined)),
       },
       log: (level, event, fields) => logger.log(level, event, fields),
+      running: (browser) => write({ browser: browser ?? null }),
     });
     const decoder = new LineDecoder();
     let stopping = false;
@@ -266,7 +272,8 @@ export function runBrowserHost(): void {
         if (!decoded.ok) {
           process.stderr.write(`[browser-host] malformed request: ${decoded.error}\n`);
         } else {
-          const { id, request } = decoded.record as { id: number; request: HostRequest };
+          const { id, request, proxy } = decoded.record as { id: number; request: HostRequest; proxy?: string };
+          host.proxy = proxy;
           host.handle(request).then(
             (data) => write({ id, ok: true, data }),
             (error: unknown) => write({ id, ok: false, error: error instanceof Error ? error.message : String(error) }),

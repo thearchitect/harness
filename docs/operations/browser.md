@@ -69,8 +69,11 @@ It is refused, and the default left as it is: while the browser it comes from ru
 first), when harness's browser already has data (two browsers' data are not merged), or when the
 source is of a later browser than harness's (Chrome opens no profile of a later version).
 
-A link opens through the running hub: the browser lives as long as the hub (a hub restart closes
-it; its tabs come back at the next open), and Chrome comes with harness's updates.
+A link opens through the running hub: the browser lives as long as the hub, and Chrome comes with
+harness's updates. A hub that stops or restarts closes it as you would; open it again (`ctrl+b`) and
+its tabs are back. They come back after a crash too, the page that crashed it among them.
+
+It can go out through the providers' proxy: [proxy.md](proxy.md#the-browser).
 
 ### An earlier harness
 

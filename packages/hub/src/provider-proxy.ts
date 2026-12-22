@@ -15,6 +15,7 @@
 // direct list (protocol/direct-hosts.ts) goes past the providers' proxy, as with the mode off.
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { connect as netConnect, type AddressInfo, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
@@ -58,6 +59,8 @@ export class DialError extends Error {
   }
 }
 
+/** Who comes to the gateway: an agent (what it runs for itself, the hub's own requests), or the machine's browser. */
+type Client = "agent" | "browser";
 type Dial = (host: string, port: number) => Promise<Duplex>;
 type Via = "direct" | "system-http" | "system-socks5" | "socks5" | "http" | "themakers-proxy";
 /** The way to one target: how it is named in the log, and the dial. */
@@ -81,6 +84,10 @@ export class ProviderGate {
   private readonly deps: ProviderGateDeps;
   private readonly secret = randomBytes(24).toString("hex");
   private readonly server: Server;
+  /** Every connection to the gateway, whatever became of it: a refused CONNECT stays half open until its client lets go. */
+  private readonly clients = new Set<Socket>();
+  /** The browser's door (browserAddress): opened at the first browser that goes through the gateway. */
+  private door: Promise<{ server: Server; port: number }> | undefined;
   /** The connections open to targets, and the client's sockets waiting on them. */
   private readonly tunnels = new Set<{ host: string; client: Socket; target: Duplex }>();
   private port = 0;
@@ -95,19 +102,35 @@ export class ProviderGate {
   constructor(deps: ProviderGateDeps) {
     this.deps = deps;
     this.route = (host, port) => systemRoute(deps.system, host, port);
-    this.server = createServer((request, response) => void this.forward(request, response));
-    this.server.on("connect", (request: IncomingMessage, client: Socket, head: Buffer) => void this.tunnel(request, client, head));
+    this.server = this.serve("agent");
+  }
+
+  /** A server of the gateway for one kind of client. */
+  private serve(by: Client): Server {
+    const server = createServer((request, response) => void this.forward(request, response, by));
+    server.on("connect", (request: IncomingMessage, client: Socket, head: Buffer) => void this.tunnel(request, client, head, by));
+    server.on("connection", (client: Socket) => {
+      this.clients.add(client);
+      client.once("close", () => this.clients.delete(client));
+    });
+    return server;
   }
 
   async start(): Promise<void> {
-    await new Promise<void>((resolve, reject) => {
-      this.server.once("error", reject);
-      this.server.listen(0, "127.0.0.1", () => {
-        this.server.off("error", reject);
-        resolve();
-      });
-    });
-    this.port = (this.server.address() as AddressInfo).port;
+    this.port = await listenOnLoopback(this.server);
+  }
+
+  /**
+   * The gateway as the browser reaches it. Without a password: Chrome takes none in its settings and
+   * asks the operator for it — for the tabs it restores before anyone could answer in their place, for
+   * each incognito window. So a door of its own, open to processes of the hub's user alone.
+   */
+  async browserAddress(): Promise<string> {
+    this.door ??= (async () => {
+      const server = this.serve("browser");
+      return { server, port: await listenOnLoopback(server) };
+    })();
+    return `http://127.0.0.1:${(await this.door).port}`;
   }
 
   /** The gateway as an agent reaches it: its address with the hub's own credentials (never the proxy's). */
@@ -210,13 +233,18 @@ export class ProviderGate {
   async close(): Promise<void> {
     this.closeTunnels(() => true);
     await this.themakers?.then((client) => client.close()).catch(() => undefined);
-    await new Promise<void>((resolve) => {
-      this.server.close(() => resolve());
-      this.server.closeAllConnections(); // the kept-alive ones of plain requests
-    });
+    const door = await this.door?.catch(() => undefined);
+    const closed = [this.server, ...(door !== undefined ? [door.server] : [])].map((server) => new Promise<void>((resolve) => server.close(() => resolve())));
+    this.clients.forEach((client) => client.destroy());
+    await Promise.all(closed);
   }
 
-  private authorized(request: IncomingMessage): boolean {
+  /** An agent has the hub's credentials; a browser is a process of the hub's user. */
+  private async authorized(request: IncomingMessage, by: Client): Promise<boolean> {
+    return by === "browser" ? ownProcess(request.socket) : this.hasCredentials(request);
+  }
+
+  private hasCredentials(request: IncomingMessage): boolean {
     const given = /^Basic\s+(.+)$/i.exec(request.headers["proxy-authorization"] ?? "")?.[1];
     const expected = Buffer.from(`harness:${this.secret}`).toString("base64");
     return given !== undefined && given.length === expected.length && timingSafeEqual(Buffer.from(given), Buffer.from(expected));
@@ -229,18 +257,18 @@ export class ProviderGate {
     return parts.flatMap((part) => [part, decodeURIComponent(part)]).reduce((shown, secret) => shown.replaceAll(secret, "***"), text);
   }
 
-  private async tunnel(request: IncomingMessage, client: Socket, head: Buffer): Promise<void> {
+  private async tunnel(request: IncomingMessage, client: Socket, head: Buffer, by: Client): Promise<void> {
     client.on("error", () => undefined); // the agent went: its side ends
     const target = /^\[?([^\]]+?)\]?:(\d+)$/.exec(request.url ?? "");
-    if (!this.authorized(request)) {
-      client.end('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="harness"\r\nContent-Length: 0\r\n\r\n');
+    if (!(await this.authorized(request, by))) {
+      client.end(by === "browser" ? "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n" : 'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="harness"\r\nContent-Length: 0\r\n\r\n');
     } else if (target === null) {
       client.end("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n");
     } else {
       const host = target[1] ?? "";
       const port = Number(target[2]);
       try {
-        const upstream = await this.reach(host, port, client);
+        const upstream = await this.reach(host, port, client, by);
         if (upstream !== undefined) {
           upstream.on("error", () => client.destroy());
           upstream.on("close", () => client.destroySoon()); // what the target sent last still goes out
@@ -261,8 +289,12 @@ export class ProviderGate {
     }
   }
 
-  /** A connection to a target for a client's socket, closed as the client goes; undefined: the client went while it was dialled. */
-  private async reach(host: string, port: number, client: Socket): Promise<Duplex | undefined> {
+  /**
+   * A connection to a target for a client's socket, closed as the client goes; undefined: the client
+   * went while it was dialled. The sites a browser opens are not logged, and say nothing of the
+   * providers' way (a site may be down); its failures are the page's, and in the log.
+   */
+  private async reach(host: string, port: number, client: Socket, by: Client): Promise<Duplex | undefined> {
     const { via, dial } = this.routeTo(host, port);
     try {
       const upstream = await dial(host, port);
@@ -274,8 +306,12 @@ export class ProviderGate {
         this.tunnels.add(tunnel);
         upstream.on("close", () => this.tunnels.delete(tunnel));
         client.on("close", () => upstream.destroy());
-        this.deps.log({ event: "provider_connect", host, port, via });
-        if (this.failure !== undefined && via !== "direct") {
+        if (by === "agent") {
+          this.deps.log({ event: "provider_connect", host, port, via });
+        } else {
+          // the operator's browsing
+        }
+        if (by === "agent" && this.failure !== undefined && via !== "direct") {
           this.failure = undefined;
           this.deps.changed();
         } else {
@@ -286,11 +322,11 @@ export class ProviderGate {
     } catch (error) {
       const code = codeOf(error);
       this.deps.log({ event: "provider_proxy_failed", host, port, code, error: this.withoutCredentials(error instanceof Error ? error.message : String(error)) });
-      if (via !== "direct") {
+      if (by === "agent" && via !== "direct") {
         this.failure = { code, at: this.deps.now() };
         this.deps.changed();
       } else {
-        // the target's own failure: nothing about a proxy
+        // the target's own failure, or a site's: nothing about the providers' proxy
       }
       throw error;
     }
@@ -300,16 +336,16 @@ export class ProviderGate {
    * A plain http:// request, its whole address in its first line: sent on over a connection of its
    * own, its answer sent back. The gateway's credentials stop here.
    */
-  private async forward(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  private async forward(request: IncomingMessage, response: ServerResponse, by: Client): Promise<void> {
     const target = URL.parse(request.url ?? "");
-    if (!this.authorized(request)) {
-      response.writeHead(407, { "proxy-authenticate": 'Basic realm="harness"' }).end();
+    if (!(await this.authorized(request, by))) {
+      response.writeHead(by === "browser" ? 403 : 407, by === "browser" ? {} : { "proxy-authenticate": 'Basic realm="harness"' }).end();
     } else if (target === null || target.protocol !== "http:") {
       response.writeHead(400, { "content-type": "text/plain" }).end("the gateway takes CONNECT, or a request for an http:// address\n");
     } else {
       const host = target.hostname.replace(/^\[(.*)\]$/, "$1");
       try {
-        const upstream = await this.reach(host, target.port !== "" ? Number(target.port) : 80, request.socket);
+        const upstream = await this.reach(host, target.port !== "" ? Number(target.port) : 80, request.socket, by);
         if (upstream !== undefined) {
           const headers = Object.fromEntries(Object.entries(request.headers).filter(([name]) => name !== "proxy-authorization" && name !== "proxy-connection" && name !== "connection"));
           const passed = httpRequest({ method: request.method, path: `${target.pathname}${target.search}`, headers: { ...headers, connection: "close" }, createConnection: () => upstream });
@@ -330,6 +366,40 @@ export class ProviderGate {
       }
     }
   }
+}
+
+async function listenOnLoopback(server: Server): Promise<number> {
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+  return (server.address() as AddressInfo).port;
+}
+
+/**
+ * Whether the other end of a loopback connection is a process of this one's user. Linux tells whose a
+ * socket is; macOS does not to an ordinary process, and a Mac has one user at work: taken as theirs.
+ */
+async function ownProcess(socket: Socket): Promise<boolean> {
+  if (process.platform !== "linux") {
+    return true;
+  } else {
+    const uid = socketOwner(await readFile("/proc/net/tcp", "utf8"), socket.remotePort ?? 0, socket.localPort ?? 0);
+    return uid !== undefined && uid === process.getuid?.();
+  }
+}
+
+/** The user of the loopback socket from port `from` to port `to`, by the kernel's table (/proc/net/tcp). */
+export function socketOwner(table: string, from: number, to: number): number | undefined {
+  const end = (port: number): string => `0100007F:${port.toString(16).toUpperCase().padStart(4, "0")}`;
+  const row = table
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/))
+    .find((fields) => fields[1] === end(from) && fields[2] === end(to));
+  return row !== undefined ? Number(row[7]) : undefined;
 }
 
 function codeOf(error: unknown): string {

@@ -17,9 +17,9 @@ export type TelemetryEvent =
   | { event: "hub_start"; network: boolean }
   | { event: "hub_stop" }
   /** A step of the hub's end that did not end in its time: told, what it holds ended, the end goes on. */
-  | { event: "hub_stop_late"; step: "network" | "agents" | "browsers" }
+  | { event: "hub_stop_late"; step: "network" | "agents" | "browsers" | "gateway" }
   /** A step of the hub's end that failed: told, the end goes on. */
-  | { event: "hub_stop_failed"; step: "network" | "agents" | "browsers"; error: string }
+  | { event: "hub_stop_failed"; step: "network" | "agents" | "browsers" | "gateway"; error: string }
   | { event: "hub_restart"; connection: string }
   /** An update applied: its agents stopped first; `terminal`, the asking window runs it. */
   | { event: "update_apply"; what: "switch" | "rollback"; terminal: boolean; agents: number }

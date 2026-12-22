@@ -28,6 +28,7 @@ export const PANEL_ROWS = {
   restart: { section: "hub", description: "Restart the hub" },
   proxy: { section: "proxy", description: "The providers' proxy" },
   "proxy.address": { section: "proxy", description: "The providers' proxy's address" },
+  "proxy.browser": { section: "proxy", description: "The browser through the providers' proxy" },
   "proxy.direct": { section: "proxy", description: "What goes past the providers' proxy" },
   network: { section: "network", description: "The hub's network access" },
   "network.listen": { section: "network", description: "Where the hub listens" },

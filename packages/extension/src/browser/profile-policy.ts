@@ -98,6 +98,8 @@ export type LaunchPlace = {
   sandbox: boolean;
   /** The regular browser's user agent, for a headless one (sites treat HeadlessChrome as a bot). */
   userAgent?: string;
+  /** The proxy it goes out through (the hub's gateway: hub/provider-proxy.ts). */
+  proxy?: string;
 };
 
 /** The flags Chrome is launched with: the protocol's pipe and the profile, then the kind's policy. */
@@ -112,9 +114,13 @@ export function launchArgs(kind: ProfileKind, place: LaunchPlace): string[] {
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-search-engine-choice-screen",
-    ...(policy.restoreLastSession ? ["--restore-last-session"] : []),
+    // after an end that was no close (a crash, a kill) Chrome would offer the tabs in a bubble and
+    // open none: without the bubble it restores them as after any other
+    ...(policy.restoreLastSession ? ["--restore-last-session", "--hide-crash-restore-bubble"] : []),
     ...(policy.background === "everything" ? ["--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows"] : []),
     "--disable-renderer-backgrounding",
+    // through the proxy, everything: WebRTC's own UDP would go past it and tell the machine's address
+    ...(place.proxy !== undefined ? [`--proxy-server=${place.proxy}`, "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] : []),
     // Linux without a display (a server, a container) has no sandbox Chrome can run in
     // ...nor a process inside a sandbox Chrome's cannot nest in (a Nix build, a container)
     ...(!place.sandbox || (headless && place.platform === "linux") ? ["--no-sandbox"] : []),
