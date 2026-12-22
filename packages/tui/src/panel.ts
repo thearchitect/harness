@@ -13,11 +13,12 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 import { cut } from "#extension/presentation/tui/cut.ts";
 import { getKeybindings, matchesKey, truncateToWidth, visibleWidth, type Component, type Focusable, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import type { PanelId, PanelItem, PanelSection } from "#client/workbench/workbench.ts";
+import { PANEL_MIN_COLUMNS } from "#client/workbench/panel-size.ts";
 import { LineField } from "#extension/presentation/tui/line-field.ts";
 
-/** The overlay's size: a quarter of the screen, never narrower than its rows need. */
+/** The overlay's size: a quarter of the screen, never narrower than its rows need (the same in every client). */
 export const PANEL_WIDTH = "25%";
-export const PANEL_MIN_WIDTH = 32;
+export const PANEL_MIN_WIDTH = PANEL_MIN_COLUMNS;
 
 /** Columns before a row's content: the border and the selection marker, then a space. */
 const ROW_INDENT = 3;
@@ -207,7 +208,7 @@ export class HarnessPanel implements Component, Focusable {
     const theme = this.options.theme();
     const contentWidth = Math.max(0, width - ROW_INDENT - 1);
     // a row that cannot change now is dim, all of it, and says whose it is where that is why
-    const disabled = (item.kind === "toggle" || item.kind === "value") && item.disabled === true;
+    const disabled = (item.kind === "toggle" || item.kind === "value" || item.kind === "action") && item.disabled === true;
     const note = (item.kind === "toggle" || item.kind === "value") && item.note !== undefined ? ` ${item.note}` : "";
     let value: string;
     switch (item.kind) {
@@ -233,12 +234,14 @@ export class HarnessPanel implements Component, Focusable {
         break;
       }
       case "action":
-        value = theme.fg("dim", item.hint);
+        // a row that asks for attention (an update's switch, its news) in its tone, all of it
+        value = item.tone !== undefined && !disabled ? theme.fg(item.tone, item.hint) : theme.fg("dim", item.hint);
         break;
       default:
         throw new Error(`unknown panel item: ${JSON.stringify(item satisfies never)}`);
     }
-    const label = selected ? theme.fg(disabled ? "muted" : "accent", item.label) : disabled ? theme.fg("dim", item.label) : item.label;
+    const tone = item.kind === "action" && item.tone === "error" ? "error" : undefined;
+    const label = selected ? theme.fg(disabled ? "muted" : (tone ?? "accent"), item.label) : disabled ? theme.fg("dim", item.label) : tone !== undefined ? theme.fg(tone, item.label) : item.label;
     // a value wider than the row's room is cut at its end (a model's reference with its level)
     const room = contentWidth - visibleWidth(item.label) - 1;
     const shown = visibleWidth(value) <= room ? value : room >= 2 ? truncateToWidth(value, room, "…") : "";

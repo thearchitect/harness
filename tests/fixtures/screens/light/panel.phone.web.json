@@ -18,11 +18,14 @@
   "  - button \"memory\": memory ━━○ off",
   "  - button \"dreamer\"",
   "  - text: HARNESS",
-  "  - button \"dependencies\": dependencies versions",
   "  - button \"hub…\": hub… network, devices",
   "  - button \"logs\": logs hub events",
   "  - button \"restart hub\": restart hub default",
+  "  - button \"keep awake\": keep awake ●━━ on",
   "  - button \"lend browser\": lend browser ━━○ off local",
+  "  - text: UPDATE · DEFAULT",
+  "  - button \"dependencies\": dependencies versions",
+  "  - button \"update\": update by your config",
   "  - text: ↑↓ select · space apply esc close"
  ],
  "styles": [
@@ -185,21 +188,26 @@
   "━━○ off │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "dreamer │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "HARNESS │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "dependencies │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "versions │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "hub… │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "network, devices │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "logs │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "hub events │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "restart hub │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "default │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "keep awake │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "●━━ on │ rgb(51, 126, 88) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "lend browser │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "━━○ off local │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "UPDATE · DEFAULT │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "dependencies │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "versions │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "update │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "by your config │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "↑↓ select · space apply │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "esc close │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1"
  ],
  "regions": [
   "transcript │ 0,32 390×684",
-  "harness panel │ 150,0 240×844"
+  "harness panel │ 82,0 308×844"
  ]
 }

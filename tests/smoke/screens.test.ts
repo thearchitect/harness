@@ -178,9 +178,9 @@ function labelCell(cells: Cell[][], label: string): Cell | undefined {
   return undefined;
 }
 
-/** The panel's magic context answered: its `historian` drawn as the always enabled `dependencies` (a row never selected here). */
+/** The panel's magic context answered: its `historian` drawn as the always enabled `logs` (a row never selected here). */
 function tuiRowsAlike(cells: Cell[][]): boolean {
-  const [told, enabled] = [labelCell(cells, "historian"), labelCell(cells, "dependencies")];
+  const [told, enabled] = [labelCell(cells, "historian"), labelCell(cells, "logs")];
   return told !== undefined && enabled !== undefined && told.fg === enabled.fg && told.dim === enabled.dim;
 }
 
@@ -192,7 +192,7 @@ function webRowsAlike(page: Page): Promise<unknown> {
       return node !== undefined ? getComputedStyle(node).color : undefined;
     };
     const told = color("historian");
-    return told !== undefined && told === color("dependencies");
+    return told !== undefined && told === color("logs");
   });
 }
 

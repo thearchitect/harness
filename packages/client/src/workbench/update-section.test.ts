@@ -1,0 +1,96 @@
+/**
+ * The UPDATE section's rows and the line over the field (update-section.ts), in every state of an
+ * update — and each row fits the panel's narrowest row, on the longest values it can carry.
+ *   node --test update-section.test.ts
+ */
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { HubStatus } from "#protocol/hub.ts";
+import type { UpdateRun } from "#protocol/update-run.ts";
+import { PANEL_ROW_COLUMNS } from "./panel-size.ts";
+import { updateRows, updateStatusLine, type UpdateRow } from "./update-section.ts";
+
+const status = (run: UpdateRun | undefined, commits = 0, recipe = true): HubStatus =>
+  ({
+    network: {},
+    devices: [],
+    pairings: [],
+    providerProxy: { enabled: false, credentials: false, source: "settings" },
+    ...(commits > 0 ? { update: { installed: false, commits } } : {}),
+    ...(run !== undefined ? { updateRun: { recipe, run } } : {}),
+  }) as unknown as HubStatus;
+
+const shown = (rows: UpdateRow[]): string[] => rows.map((row) => `${row.label} | ${row.hint}${row.tone !== undefined ? ` (${row.tone})` : ""}${row.disabled === true ? " (disabled)" : ""}`);
+
+const at = 1;
+const long = { from: "3bcab11", to: "f7e85a2" };
+
+/** Every state of an update the section draws, on its longest values. */
+const STATES: Record<string, UpdateRun> = {
+  idle: { phases: {} },
+  bumping: { running: { pid: 1, what: "bump" }, phases: { bump: { state: "running", at } } },
+  building: { running: { pid: 1, what: "build" }, ...long, phases: { bump: { state: "done", at }, build: { state: "running", at, progress: { done: 9999, total: 9999 } } } },
+  ready: { ...long, built: "/nix/store/x", phases: { bump: { state: "done", at }, build: { state: "done", at } } },
+  bumpFailed: { phases: { bump: { state: "failed", at, reason: "no network" } } },
+  buildFailed: { ...long, phases: { bump: { state: "done", at }, build: { state: "failed", at, reason: "error: …" } } },
+  switching: { running: { pid: 1, what: "switch" }, ...long, phases: { bump: { state: "done", at }, build: { state: "done", at }, switch: { state: "running", at } } },
+  switchFailed: { ...long, phases: { bump: { state: "done", at }, build: { state: "done", at }, switch: { state: "failed", at, reason: "sudo: a terminal is required" } } },
+  switched: { ...long, rollbackTo: "3bcab11", phases: { bump: { state: "done", at }, build: { state: "done", at }, switch: { state: "done", at } } },
+};
+
+test("every row of every state fits the panel's narrowest row, with 9999 news and 99 agents", () => {
+  for (const [name, run] of Object.entries(STATES)) {
+    for (const row of [...updateRows({ status: status(run, 9999), working: 99 }), ...updateRows({ status: status(undefined), working: 0 })]) {
+      const width = [...`${row.label} ${row.hint}`].length;
+      assert.ok(width <= PANEL_ROW_COLUMNS, `${name}: "${row.label} ${row.hint}" takes ${width} columns, the row has ${PANEL_ROW_COLUMNS}`);
+    }
+  }
+});
+
+test("no recipe, or a hub that tells none: the configuration updates harness its own way", () => {
+  assert.deepEqual(shown(updateRows({ status: status(undefined), working: 0 })), ["update | by your config"]);
+  assert.deepEqual(shown(updateRows({ status: status({ phases: {} }, 3, false), working: 0 })), ["update | by your config"]);
+});
+
+test("nothing underway: news in accent, or up to date", () => {
+  assert.deepEqual(shown(updateRows({ status: status(STATES.idle!, 12), working: 0 })), ["update | 12 new (accent)"]);
+  assert.deepEqual(shown(updateRows({ status: status(STATES.idle!), working: 0 })), ["update | up to date"]);
+});
+
+test("underway: the phases, the switch waiting for the build, cancel back to where it was", () => {
+  assert.deepEqual(shown(updateRows({ status: status(STATES.building!), working: 2 })), [
+    "✓ bump | 3bcab11 → f7e85a2",
+    "◐ build | 9999/9999",
+    "○ switch | after build (disabled)",
+    "cancel | back to 3bcab11",
+  ]);
+});
+
+test("ready: the switch in red, with the agents it stops", () => {
+  assert.deepEqual(shown(updateRows({ status: status(STATES.ready!), working: 3 })).slice(2), ["● switch | stops 3 agents (error)", "cancel | back to 3bcab11"]);
+  assert.deepEqual(shown(updateRows({ status: status(STATES.ready!), working: 0 }))[2], "● switch | no agents working (error)");
+});
+
+test("failed: the phase in red, retry from it, cancel", () => {
+  assert.deepEqual(shown(updateRows({ status: status(STATES.buildFailed!), working: 0 })), [
+    "✓ bump | 3bcab11 → f7e85a2",
+    "✗ build | failed · log (error)",
+    "○ switch | after build (disabled)",
+    "retry | from build",
+    "cancel | back to 3bcab11",
+  ]);
+  assert.deepEqual(shown(updateRows({ status: status(STATES.switchFailed!), working: 0 })).slice(2), ["✗ switch | failed · log (error)", "retry | from switch", "cancel | back to 3bcab11"]);
+});
+
+test("switched: a new update can start, and the rollback goes back to what it was", () => {
+  assert.deepEqual(shown(updateRows({ status: status(STATES.switched!, 1), working: 0 })), ["update | 1 new (accent)", "rollback | to 3bcab11"]);
+});
+
+test("the line over the field: building, ready, failed; none when nothing is underway", () => {
+  assert.deepEqual(updateStatusLine("local", status(STATES.building!), "ctrl+\\"), { level: "info", text: "◐ hub local: update building 9999/9999 · ctrl+\\ panel" });
+  assert.deepEqual(updateStatusLine("local", status(STATES.ready!), "ctrl+\\"), { level: "warning", text: "● hub local: update ready, harness f7e85a2 · ctrl+\\ → switch" });
+  assert.deepEqual(updateStatusLine("local", status(STATES.buildFailed!), "ctrl+\\"), { level: "error", text: "✗ hub local: update failed at build · ctrl+\\ details" });
+  assert.equal(updateStatusLine("local", status(STATES.switched!), "ctrl+\\"), undefined);
+  assert.equal(updateStatusLine("local", status(undefined), "ctrl+\\"), undefined);
+});

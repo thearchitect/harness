@@ -115,11 +115,14 @@ The same in the TUI and the app:
 - `ctrl+\` opens the harness panel on the right: MODE (madness — a switch that keeps the
   panel open; new sessions start with the last choice), SESSION (its name — a field that takes
   typing as soon as it is selected and names the session as you type, no enter), MAGIC CONTEXT and
-  HARNESS (update, dependencies, logs, restart hub — actions that close it; keep awake — a switch:
+  HARNESS (hub…, logs, restart hub — actions that close it; keep awake — a switch:
   the hub's machine kept from idle sleep while one of its agents works, `held` while it does, dim
   `unavailable` where its machine cannot (`enter` says why); lend browser — this
   machine's browser for the active session's hub when that is another machine's, a switch named by
-  that hub; `local`, dim, when the session runs here). `↑`/`↓`, `space`/`enter`
+  that hub; `local`, dim, when the session runs here) and, last, UPDATE · <hub> (dependencies, the
+  hub's update in its configuration: its phases, the switch red when ready, cancel, rollback —
+  [install.md](install.md#updating-harness)). The panel is never narrower than 32 columns of its
+  font, in every client, and no row is wider. `↑`/`↓`, `space`/`enter`
   apply, `esc` or `ctrl+\` close (a name being typed applies); a click applies a row. A row that
   cannot change now is never hidden: it is dim and its keys and clicks do nothing.
 - MAGIC CONTEXT sets magic-context in `~/.config/cortexkit/magic-context.jsonc` on the session's

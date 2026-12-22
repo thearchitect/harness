@@ -50,7 +50,12 @@ next one) and shows its changes over the hub's copy until the answer confirms th
 
 The hub's status (`hub_status`, the `hub` event) tells, besides its network and devices, whether
 it keeps its machine awake while an agent works (`keepAwake`: on, held now, available on its
-machine, why not; the setting `hub.keepAwake`).
+machine, why not; the setting `hub.keepAwake`), and its update in its configuration (`updateRun`:
+whether its bundle's manifest has a recipe, and the update's state as `harness update` keeps it,
+whoever started it). `update_start` runs bump and build in the background (`from: "build"`: a
+failed build again), `update_cancel` stops it and puts the lock back, `update_apply` stops the
+hub's agents and switches or rolls back — by the asking window in its terminal (`terminal`), else
+by the hub apart from itself ([install.md](../operations/install.md#updating-harness)).
 
 ## Following agents
 

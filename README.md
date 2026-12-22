@@ -75,8 +75,10 @@ own or a project's version wins), `"path"` also on yours at a low priority.
 ```
 
 Hubs as services: [docs/operations/nixos.md](docs/operations/nixos.md); a hub on Fly.io:
-[docs/operations/fly.md](docs/operations/fly.md). Upgrade: installed by the script, rerun it (or
-the panel's update); in a configuration of your own, `nix flake update harness` and a rebuild. A window and every
+[docs/operations/fly.md](docs/operations/fly.md). Upgrade: the panel's update or `harness update`
+(bump, build, then a switch you confirm; a rollback after it) wherever the configuration declares
+how — the installer's does; in a configuration of your own, declare it or update its harness input
+and rebuild ([install.md](docs/operations/install.md#updating-harness)). A window and every
 hub it is connected to tell over the field what is new for their own harness, checked at start and
 every hour, until it is no longer so: another bundle installed than the one running (start it
 again: the window, or `restart hub` in the panel), or master's new commits. Host settings: `HARNESS_BROWSER` (your own Chrome/Chromium for `browser` and

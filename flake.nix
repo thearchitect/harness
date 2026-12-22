@@ -242,6 +242,9 @@
       # The OCI image of a machine of users' hubs behind a router (under s6): nix/remote-image.nix.
       lib.mkRemoteImage = import ./nix/remote-image.nix { inherit self nix2container; };
 
+      # Ready recipes of an update of harness in its configuration, for the package's `update`: nix/update-recipes.nix.
+      lib.update = import ./nix/update-recipes.nix;
+
       # Your machine's configuration with harness in it: home-manager, one repository (docs/operations/install.md).
       templates.config = {
         path = ./templates/config;

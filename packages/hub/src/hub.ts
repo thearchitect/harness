@@ -53,6 +53,7 @@ import { Telemetry } from "./telemetry.ts";
 import { Browsers, defaultHostCommand } from "./browsers.ts";
 import { BROWSER_APP_ENV, browserAppPlace, ensureApps } from "./apps.ts";
 import { UpdateWatch } from "./update-check.ts";
+import { HubUpdates, type UpdateCommand } from "./updates.ts";
 import { relayCallback } from "./callback-relay.ts";
 import { McpChannels, type Offers } from "./mcp-channels.ts";
 
@@ -112,7 +113,7 @@ export type HubConfig = {
   /** The file the hub keeps while it may sleep (`asleepAllowed`), made when it became so (HubFileConfig.idleMarker). */
   idleMarker?: string;
   /** How the hub asks what is new for its bundle (default: this process's environment and manifest, GitHub). */
-  updates?: { env?: NodeJS.ProcessEnv; manifest?: string; fetch?: typeof fetch; revision?: string };
+  updates?: { env?: NodeJS.ProcessEnv; manifest?: string; fetch?: typeof fetch; revision?: string; command?: (args: string[]) => [string, ...string[]] };
   /** How the hub keeps the machine awake while it works (default: the platform's: keep-awake.ts). */
   keepAwake?: Pick<KeepAwakeOptions, "hold" | "available">;
 };
@@ -285,6 +286,15 @@ export class Hub {
       changed: () => this.devicesChanged(),
       log: (event) => this.telemetry.log(event),
     });
+    // its update in its configuration, by `harness update` (whoever runs it)
+    this.updateRuns = new HubUpdates({
+      home: config.dataDir,
+      manifest: manifest !== undefined && manifest !== "" ? manifest : undefined,
+      env: { ...updateEnv, HARNESS_HOME: config.dataDir },
+      ...(config.updates?.command !== undefined ? { command: config.updates.command } : {}),
+      log: (event) => this.telemetry.log(event),
+      changed: () => this.devicesChanged(),
+    });
     // the machine awake while the hub works (on unless the operator turned it off)
     this.keepAwake = new KeepAwake({
       hold: config.keepAwake?.hold ?? ((why) => platformHold(why)),
@@ -365,7 +375,25 @@ export class Hub {
       ...(this.updates.news() !== undefined ? { update: this.updates.news() } : {}),
       providerProxy: this.providerProxyStatus(),
       keepAwake: this.keepAwake.status(),
+      updateRun: this.updateRuns.status(),
     };
+  }
+
+  private readonly updateRuns: HubUpdates;
+
+  /**
+   * The update applied (or rolled back): the agents stopped first (each its grace, then killed), then
+   * `harness update` apart from the hub — or, `terminal`, by the asking window in its own.
+   */
+  private async applyUpdate(what: "switch" | "rollback", terminal: boolean): Promise<void> {
+    const agents = [...[...this.agents.values()].map((entry) => entry.link), ...this.launching];
+    this.telemetry.log({ event: "update_apply", what, terminal, agents: agents.length });
+    await this.stopStep("agents", Promise.all(agents.map((link) => link.stop())), () => agents.forEach((link) => link.kill()));
+    if (terminal) {
+      // the window runs it
+    } else {
+      await this.updateRuns.start(what);
+    }
   }
 
   /** Keeps the machine awake while an agent works (keep-awake.ts). */
@@ -786,6 +814,27 @@ export class Hub {
       case "client_state_set": {
         const { file, value, ifRevision } = args as HubOps["client_state_set"]["args"];
         return this.clientStates.write(connection.device ?? LOCAL_CLIENT, file, value, ifRevision) as HubOps[K]["result"];
+      }
+      case "update_start": {
+        const { from } = args as HubOps["update_start"]["args"];
+        const what: UpdateCommand = from === "build" ? "build" : "prepare";
+        await this.updateRuns.start(what).catch((error: unknown) => {
+          throw new HarnessError("invalid_record", error instanceof Error ? error.message : String(error));
+        });
+        return {} as HubOps[K]["result"];
+      }
+      case "update_cancel": {
+        await this.updateRuns.start("cancel").catch((error: unknown) => {
+          throw new HarnessError("invalid_record", error instanceof Error ? error.message : String(error));
+        });
+        return {} as HubOps[K]["result"];
+      }
+      case "update_apply": {
+        const { what, terminal } = args as HubOps["update_apply"]["args"];
+        await this.applyUpdate(what, terminal).catch((error: unknown) => {
+          throw new HarnessError("invalid_record", error instanceof Error ? error.message : String(error));
+        });
+        return {} as HubOps[K]["result"];
       }
       case "hub_restart": {
         const restart = this.config.restart;
@@ -1424,6 +1473,7 @@ export class Hub {
     this.clock.clearTimeout(this.sweepTimer);
     this.clock.clearTimeout(this.idleTimer);
     this.updates.stop();
+    this.updateRuns.stop();
     if (this.config.idleMarker !== undefined) {
       rmSync(this.config.idleMarker, { force: true });
     } else {

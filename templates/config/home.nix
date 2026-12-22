@@ -1,6 +1,7 @@
 # What this user's account has: programs, their settings. One topic a file as it grows (apps.nix,
 # shell.nix, git.nix…), each decision with a comment saying why.
 {
+  config,
   pkgs,
   harness,
   ...
@@ -18,6 +19,11 @@
       agentPackages = [
         # pkgs.libreoffice
       ];
+      # the panel's update (and `harness update`) updates harness here: bump, build, switch
+      update = harness.lib.update.homeManager {
+        flake = "${config.xdg.configHome}/home-manager";
+        user = config.home.username;
+      };
     })
   ];
 

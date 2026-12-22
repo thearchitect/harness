@@ -20,6 +20,7 @@ format, what happens to a broken file, and how to check a home (`harness doctor`
 | A web client's settings, window, hubs | `~/.harness/hub/clients/<device>/*.json` | harness (`client-settings`, `window`, `remotes`) |
 | The TUI's settings, window, hubs | `~/.harness/client/*.json` | harness (`client-settings`, `window`, `remotes`) |
 | The clients' copies of transcripts (a cache: one not current is dropped, its hub has the session) | the TUI's `~/.harness/client/cache/<hub>/<session>.json`; a browser's IndexedDB; a phone app's caches | harness (`transcript-cache`) |
+| An update of harness in its configuration: its phases, versions, the lock it kept (`harness update`) | `~/.harness/update/state.json` (and each phase's log beside it) | harness (`update-run`) |
 | Sessions | `~/.harness/hub/sessions/**/*.jsonl` | pi's (its header's `version`); harness's own entries in them versioned |
 | The agents' settings, credentials, models | `~/.harness/agent/settings.json`, `auth.json`, `models*.json` | pi's |
 | A project's settings | `.harness/settings.json`, `.harness/mcp.json` | pi's |

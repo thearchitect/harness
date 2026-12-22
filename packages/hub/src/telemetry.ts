@@ -10,6 +10,7 @@ import { LOG_RETENTION_DAYS, type LogLevel, type LogRecord } from "#protocol/log
 import { formatLogRecord, LogFiles, readLogs, sweepLogs } from "./log-files.ts";
 import type { UpdateCheckEvent } from "./update-check.ts";
 import type { KeepAwakeEvent } from "./keep-awake.ts";
+import type { HubUpdateEvent } from "./updates.ts";
 import type { ProviderGateEvent } from "./provider-proxy.ts";
 
 export type TelemetryEvent =
@@ -20,6 +21,9 @@ export type TelemetryEvent =
   /** A step of the hub's end that failed: told, the end goes on. */
   | { event: "hub_stop_failed"; step: "network" | "agents" | "browsers"; error: string }
   | { event: "hub_restart"; connection: string }
+  /** An update applied: its agents stopped first; `terminal`, the asking window runs it. */
+  | { event: "update_apply"; what: "switch" | "rollback"; terminal: boolean; agents: number }
+  | HubUpdateEvent
   /** The lock of a window that lived on but never listened, taken over by this one (local.ts): its age then and when first found, and at which look at the node (1: at once). */
   | { event: "hub_lock_stale"; pid: number; ageMs: number; firstAgeMs: number; looks: number }
   /** A session's lock of an earlier hub of this home, taken over (sessions.ts). */

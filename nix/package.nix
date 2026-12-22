@@ -77,6 +77,10 @@
   desktop ? true,
   # Bundled skills turned off: { system-config = false; } (docs/extending/skills.md).
   skills ? { },
+  # How the configuration that installs this package updates harness in it, for the panel's update
+  # and `harness update` (docs/operations/install.md): { dir; bump; build; switch; lock?; stage?; },
+  # harness.lib.update's ready ones (nix/update-recipes.nix). None: it updates harness its own way.
+  update ? null,
 }:
 let
   system = stdenv.hostPlatform.system;
@@ -662,8 +666,14 @@ let
         version = p.version or "";
       }) agentPackages;
       agentPath = lib.makeBinPath agentPackages;
-      # install.sh: the panel's update of a configuration it made runs the bundle's own (cli/update.ts)
-      installer = "${../install.sh}";
+      # the configuration's update (hub/updates.ts, cli/src/update/)
+      update =
+        if update == null then
+          null
+        else if !(builtins.all (key: builtins.isString (update.${key} or null)) [ "dir" "bump" "build" "switch" ]) then
+          throw "harness: update needs dir, bump, build and switch, each a string (harness.lib.update has ready ones)"
+        else
+          update;
       # Bundled skills the package turned off (index.ts leaves them out); a name it has not is an error.
       disabledSkills =
         let

@@ -7,6 +7,7 @@ import * as Clipboard from "expo-clipboard";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { PanResponder, Platform, Pressable, TextInput, View } from "react-native";
 import type { AgentModel } from "#client/model/agent-model.ts";
+import { PANEL_MIN_COLUMNS } from "#client/workbench/panel-size.ts";
 import { subagentHeading, type Item, type HubRow, type PanelId, type PanelItem, type Screen, type StatusLine, type Tab, type Workbench } from "#client/workbench/workbench.ts";
 import { MODE_COLOR_HEX } from "#protocol/modes.ts";
 import { charWidth, fontOf, lineHeight, useTheme, type FontZone, type Token } from "../theme/theme.tsx";
@@ -251,7 +252,8 @@ function PanelValue({ item }: { item: PanelItem }) {
     case "text":
       return <T color="muted">{item.value !== "" ? item.value : item.placeholder}</T>;
     case "action":
-      return <T color="dim">{item.hint}</T>;
+      // a row that asks for attention (an update's switch, its news) in its tone
+      return <T color={item.tone !== undefined && item.disabled !== true ? item.tone : "dim"}>{item.hint}</T>;
     default:
       throw new Error(`unknown panel item: ${JSON.stringify(item satisfies never)}`);
   }
@@ -300,7 +302,7 @@ function Panel({ workbench }: { workbench: Workbench }) {
       ref={ref}
       accessibilityRole="menu"
       accessibilityLabel="harness panel"
-      style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: "25%" as never, minWidth: 240, backgroundColor: theme.colors.pageBg, borderLeftWidth: 1, borderColor: theme.colors.borderAccent, paddingVertical: 6 }}
+      style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: "25%" as never, minWidth: Math.ceil(PANEL_MIN_COLUMNS * charWidth(theme.chrome)), backgroundColor: theme.colors.pageBg, borderLeftWidth: 1, borderColor: theme.colors.borderAccent, paddingVertical: 6 }}
     >
       <T color="accent" bold style={{ paddingHorizontal: 8, paddingBottom: 6 }}>
         harness
@@ -316,7 +318,7 @@ function Panel({ workbench }: { workbench: Workbench }) {
                 <PanelField key={item.id} item={item} workbench={workbench} />
               ) : (
                 <ListRow key={item.id} label={item.label} onPress={() => apply(item.id)}>
-                  <FlexCell color={(item.kind === "toggle" || item.kind === "value") && item.disabled === true ? "dim" : undefined}>{item.label}</FlexCell>
+                  <FlexCell color={item.disabled === true ? "dim" : item.kind === "action" && item.tone === "error" ? "error" : undefined}>{item.label}</FlexCell>
                   <View style={{ flexShrink: 0, paddingLeft: 8 }}>
                     <PanelValue item={item} />
                   </View>

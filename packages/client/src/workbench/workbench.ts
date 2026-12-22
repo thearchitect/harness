@@ -33,6 +33,7 @@ import { Drafts, type DraftField, type DraftWrite } from "./drafts.ts";
 import { CallbackRelays, type CallbackRelay } from "./callback-relays.ts";
 import type { CallbackResponse } from "#protocol/callback.ts";
 import { taskHeading, type TaskHeading } from "./task-view.ts";
+import { failedPhase, updateRows, updateStatusLine, type UpdateRowId } from "./update-section.ts";
 import { isBackground, taskEnded, taskLabel, type CommandTask, type SubagentTask, type Task } from "#protocol/tasks.ts";
 import { terminalText } from "#protocol/terminal-text.ts";
 import { findMatches, matcherOf, startingMatch, type Matcher, type Matches } from "./search.ts";
@@ -326,7 +327,7 @@ export type Screen = {
   reveal: { key: string; seq: number } | undefined;
 };
 
-export type PanelId = "madness" | "name" | "dependencies" | "hub" | "logs" | "restart" | "update" | "lend.browser" | "keep.awake" | "mc.historian" | "mc.memory" | "mc.dreamer";
+export type PanelId = "madness" | "name" | "dependencies" | "hub" | "logs" | "restart" | UpdateRowId | "lend.browser" | "keep.awake" | "mc.historian" | "mc.memory" | "mc.dreamer";
 
 /**
  * A row of the harness panel (Ctrl+\): a toggle (on/off, its tone when on) keeps the panel open; an
@@ -339,24 +340,25 @@ export type PanelItem =
   | { kind: "toggle"; id: PanelId; label: string; tone: "success" | "error"; on: boolean; disabled?: boolean; note?: string }
   | { kind: "value"; id: PanelId; label: string; value: string; disabled?: boolean; note?: string }
   | { kind: "text"; id: PanelId; label: string; value: string; placeholder: string }
-  | { kind: "action"; id: PanelId; label: string; hint: string };
+  | { kind: "action"; id: PanelId; label: string; hint: string; tone?: "error" | "accent"; disabled?: boolean };
 
 /** A typed session name goes to the session this long after the last key (pi writes an entry per change). */
 export const NAME_APPLY_MS = 400;
 
 export type PanelSection = { title: string; items: PanelItem[] };
 
-/** The bundle's update, as the client's process knows it (the TUI's: cli/src/update.ts). */
+/** The window's own bundle, as the client's process knows it (the TUI's: cli/src/update.ts). */
 export type UpdateHook = {
-  /** The panel row's hint: "up to date", "3 new · 2h ago", … */
-  hint(): string;
   /** The update section of the dependencies report. */
   lines(): string[];
   /** What is new for the window's own bundle (none: nothing): told over the field until it starts anew. */
   news?(): BundleNews | undefined;
-  /** Whether the row upgrades (the bundle is in the user's Nix profile and has news). */
-  canRun(): boolean;
-  run(): Promise<void>;
+  /**
+   * Applies an update of `hub` (the window's own machine's) in the window's terminal: the window ends,
+   * `harness update <what>` asks there what it needs (a password), harness starts again. None: the
+   * hub applies it apart from itself.
+   */
+  apply?: { hub: string; run(what: "switch" | "rollback"): Promise<void> };
 };
 
 /**
@@ -1785,8 +1787,11 @@ export class Workbench {
           : news.commits > 0
             ? [{ level: "info", text: `${whose}: ${news.commits} new commit${news.commits === 1 ? "" : "s"} of harness — ${this.keymap().hint("panel.toggle")} → update` }]
             : [];
-    // a hub not online: what it said last is not its news now
-    const hubs = [...this.client.hubStatus].flatMap(([hub, status]) => (this.client.hubs.get(hub)?.state === "online" ? told(status.update, `hub ${hub}`, `${this.keymap().hint("panel.toggle")} → restart hub`) : []));
+    // a hub not online: what it said last is not its news now; an update underway says how it goes instead
+    const hubs = [...this.client.hubStatus].flatMap(([hub, status]): StatusLine[] => {
+      const underway = updateStatusLine(hub, status, this.keymap().hint("panel.toggle"));
+      return this.client.hubs.get(hub)?.state !== "online" ? [] : underway !== undefined ? [underway] : told(status.update, `hub ${hub}`, `${this.keymap().hint("panel.toggle")} → restart hub`);
+    });
     return [...told(this.update?.news?.(), "this window", "start it again"), ...hubs];
   }
 
@@ -2187,9 +2192,6 @@ export class Workbench {
     const harness: PanelSection = {
       title: "harness",
       items: [
-        ...(this.update !== undefined ? [{ kind: "action" as const, id: "update" as const, label: "update", hint: this.update.hint() }] : []),
-        // the report is the session's agent's
-        ...(state !== undefined ? [{ kind: "action" as const, id: "dependencies" as const, label: "dependencies", hint: "versions" }] : []),
         { kind: "action", id: "hub", label: "hub…", hint: "network, devices" },
         { kind: "action", id: "logs", label: "logs", hint: "hub events" },
         { kind: "action", id: "restart", label: "restart hub", hint: this.panelHub() ?? "" },
@@ -2197,7 +2199,85 @@ export class Workbench {
         this.lendBrowserRow(),
       ],
     };
-    return [...mode, ...(state !== undefined && tab !== undefined ? [this.magicContextSection(tab)] : []), harness];
+    return [...mode, ...(state !== undefined && tab !== undefined ? [this.magicContextSection(tab)] : []), harness, this.updateSection(state !== undefined)];
+  }
+
+  /**
+   * UPDATE · <hub>: the hub's harness in its configuration (update-section.ts) — the same hub as
+   * `restart hub`'s; the versions report first (the session's agent's).
+   */
+  private updateSection(withSession: boolean): PanelSection {
+    const hub = this.panelHub();
+    const status = hub !== undefined ? this.client.hubStatus.get(hub) : undefined;
+    const working = [...this.client.agents.values()].filter((agent) => agent.hub === hub && agent.summary.status !== "idle").length;
+    return {
+      title: `update · ${hub ?? "no hub"}`,
+      items: [
+        ...(withSession ? [{ kind: "action" as const, id: "dependencies" as const, label: "dependencies", hint: "versions" }] : []),
+        ...updateRows({ status, working }).map((row): PanelItem => ({ kind: "action", ...row })),
+      ],
+    };
+  }
+
+  /** A row of UPDATE applied: started, retried, cancelled, switched or rolled back (asked first), a failure's reason shown. */
+  private async applyUpdateRow(id: UpdateRowId): Promise<void> {
+    const hub = this.panelHub();
+    const update = hub !== undefined ? this.client.hubStatus.get(hub)?.updateRun : undefined;
+    if (hub === undefined || update === undefined || !update.recipe) {
+      this.notify("info", "this hub's configuration updates harness its own way: update its harness input and rebuild it (or declare `update` in its harness package: docs/operations/install.md)");
+      return;
+    } else {
+      const run = update.run;
+      const failed = failedPhase(run, id);
+      if (failed !== undefined) {
+        const reason = run.phases[failed]?.reason ?? "no reason told";
+        this.showList("update", `Update of hub ${hub}: ${failed} failed`, reason.split("\n").map((label) => ({ label })));
+      } else {
+        switch (id) {
+          case "update":
+            await this.client.connection(hub).request("update_start", {});
+            break;
+          case "update.retry":
+            await this.client.connection(hub).request("update_start", run.phases.bump?.state === "done" ? { from: "build" } : {});
+            break;
+          case "update.cancel":
+            await this.client.connection(hub).request("update_cancel", {});
+            break;
+          case "update.switch":
+          case "update.rollback": {
+            const what = id === "update.switch" ? "switch" : "rollback";
+            const ready = what === "switch" ? run.phases.build?.state === "done" && run.phases.switch === undefined && run.running === undefined : run.rollbackTo !== undefined;
+            if (ready) {
+              this.confirmApply(hub, what, what === "switch" ? (run.to ?? "?") : (run.rollbackTo ?? "?"));
+            } else {
+              this.notify("info", what === "switch" ? "the update is not built yet" : "nothing to roll back");
+            }
+            break;
+          }
+          case "update.bump":
+          case "update.build":
+            break; // a phase that did not fail: its row only tells
+          default:
+            throw new Error(`unknown update row: ${JSON.stringify(id satisfies never)}`);
+        }
+      }
+    }
+  }
+
+  /** Asked first: the agents that stop, the windows that restart; then applied in this terminal where it can, else by the hub. */
+  private confirmApply(hub: string, what: "switch" | "rollback", revision: string): void {
+    const working = [...this.client.agents.values()].filter((agent) => agent.hub === hub && agent.summary.status !== "idle").length;
+    const agents = working > 0 ? `${working} working agent${working === 1 ? "" : "s"} stop; ` : "";
+    const title = `${what === "switch" ? "Switch to" : "Roll back to"} harness ${revision}? ${agents}every harness window on this machine restarts`;
+    const here = this.update?.apply !== undefined && this.update.apply.hub === hub ? this.update.apply : undefined;
+    this.confirm(title, working > 0 ? `Stop agents and ${what}` : what === "switch" ? "Switch" : "Roll back", async () => {
+      await this.client.connection(hub).request("update_apply", { what, terminal: here !== undefined });
+      if (here !== undefined) {
+        await here.run(what);
+      } else {
+        this.notify("info", `${what === "switch" ? "switching to" : "rolling back to"} harness ${revision}: hub ${hub} restarts`);
+      }
+    });
   }
 
   /** magic-context's settings, as the session's agent last told them (`harness_mc_get`), by tab. */
@@ -2518,12 +2598,8 @@ export class Workbench {
   async choosePanel(value: PanelId): Promise<void> {
     const tab = this.activeTab();
     const agent = tab?.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : undefined;
-    if (value === "update") {
-      if (this.update?.canRun() === true) {
-        await this.update.run();
-      } else {
-        this.notify("info", `update: ${this.update?.hint() ?? "not available here"}`);
-      }
+    if (value === "update" || value.startsWith("update.")) {
+      await this.applyUpdateRow(value as UpdateRowId);
     } else if (value === "hub") {
       this.openHubDialog(undefined);
     } else if (value === "keep.awake") {

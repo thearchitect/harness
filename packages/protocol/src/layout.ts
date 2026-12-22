@@ -52,6 +52,9 @@ export type Layout = {
   log: string;
   /** The machine's browser: its profile (Chrome's user data directory). */
   browserProfile: string;
+  /** An update of harness in its configuration (`harness update`): its state, its phases' logs, the lock it kept. */
+  update: string;
+  updateRun: string;
 };
 
 /**
@@ -87,5 +90,7 @@ export function layoutOf(home: string): Layout {
     hubLock: at("run", "hub.lock"),
     locks: at("run", "locks"),
     log: at("log"),
+    update: at("update"),
+    updateRun: at("update", "state.json"),
   };
 }

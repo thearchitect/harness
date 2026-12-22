@@ -75,7 +75,9 @@ their system must stay working, understandable and reversible.
     unless the user decided otherwise.
 24. Updates are a change of their own (when asked, or when harness tells of a new version):
     `nix flake update`, build, difference, switch, check, commit; if something broke, the previous
-    `flake.lock` back.
+    `flake.lock` back. harness itself is updated by the panel's update or `harness update` when its
+    package declares how (`update = harness.lib.update.homeManager { … }`, `.nixos`, `.darwin`, or
+    three commands of the user's): keep that declaration when the configuration changes shape.
 25. Several machines: one flake, one entry per machine (`homeConfigurations."user@host"`), shared
     modules apart.
 26. Before a commit: `nix flake check` and `nixfmt`.

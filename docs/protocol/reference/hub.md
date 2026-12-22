@@ -4,7 +4,7 @@
 
 Frames between a client and a hub, one JSON object per line ([behavior](../hub.md)).
 
-Protocol version: 13.
+Protocol version: 14.
 
 ## Client frames
 
@@ -309,14 +309,13 @@ The user's workspace on this hub: its tabs (session, file, directory, seen, draf
 
 No fields.
 
-### `workspace_tabs_set`
+### `workspace_change`
 
-Arranges the tabs: order, seen, closed ones gone. → { revision, tabs, editing }
+Changes the tabs as meant: defined on any state, never a conflict; a change of nothing writes nothing. → { revision, tabs, editing }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `tabs` | any | yes | WorkspaceTab[]: the tabs as arranged; their drafts are kept from the hub's |
-| `ifRevision` | integer | yes | The revision they were read at: another one is refused (conflict) |
+| `changes` | { kind, tab, after } \| { kind, sessionId } \| { kind, sessionId, tab } \| { kind, sessionId, after } \| { kind, sessionId, seen }[] | yes | The changes in order (workspace-changes.ts): open (after a session id, null first, absent last), close, replace, move (after), seen (the larger wins) |
 
 ### `workspace_draft_set`
 
@@ -409,6 +408,29 @@ Hides the terminal from this client; the shell runs on. → {}
 Stops every agent and its processes and starts the hub again (its own user only): a client holding it restarts it in its process, a service exits for its supervisor to start it. Clients reconnect. → {}
 
 No fields.
+
+### `update_start`
+
+Updates harness in the hub's configuration, by the recipe its package declares: bump and build in the background, while the agents work; hub_status `updateRun` follows it. → {}
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `from` | `"bump"` \| `"build"` |  | build: a failed build again (default bump) |
+
+### `update_cancel`
+
+Before the switch: stops what runs and puts the configuration's lock back as it was. → {}
+
+No fields.
+
+### `update_apply`
+
+Stops the hub's agents, then the update is applied: harness, its hub and windows restart. → {}
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `what` | `"switch"` \| `"rollback"` | yes | switch: to the prepared update; rollback: to the configuration as it was before the last one |
+| `terminal` | boolean | yes | The asking window runs it in its terminal and starts again; false: the hub starts it apart from itself (a password cannot be asked) |
 
 ### `settings_get`
 

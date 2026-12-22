@@ -48,7 +48,8 @@ import { mcpBridge } from "./mcp-bridge.ts";
 import { claudeBridge } from "./claude-bridge.ts";
 import { keysCommand } from "./keys.ts";
 import { installSystemProxy } from "./system-proxy.ts";
-import { canExecUpdate, detectInstall, execUpdate, updateHint, updateLines, type Install } from "./update.ts";
+import { canExecUpdate, execUpdate, updateLines } from "./update.ts";
+import { updateCommand } from "./update/command.ts";
 import { UpdateWatch } from "#hub/update-check.ts";
 import { systemClock } from "#protocol/clock.ts";
 import { readRemotes, type Remote } from "./remotes.ts";
@@ -357,9 +358,8 @@ async function runTui(args: string[]): Promise<void> {
   };
 
   // the window's own bundle: what is new for it, asked at start and every hour (its hub asks of its
-  // own), upgraded from the panel when the user's profile holds it
-  let install: Install = { kind: "system" };
-  let upgrade: (() => void) | undefined;
+  // own); an update of the configuration is the hub's (hub/updates.ts), applied in this terminal
+  let applyUpdate: ((what: "switch" | "rollback") => Promise<void>) | undefined;
   const manifestPath = process.env.HARNESS_MANIFEST;
   const bundled = manifestPath !== undefined && manifestPath !== "" ? manifestPath : undefined;
   const updates = new UpdateWatch({
@@ -371,14 +371,6 @@ async function runTui(args: string[]): Promise<void> {
     changed: () => window?.client.changed(),
     log: (event) => window?.client.log.info(event.event, { state: event.state, installed: event.installed, ...(event.commits !== undefined ? { commits: event.commits } : {}), ...(event.reason !== undefined ? { reason: event.reason } : {}) }),
   });
-  if (bundled !== undefined && process.env.HARNESS_UPDATE_CHECK !== "off") {
-    void detectInstall(bundled).then((found) => {
-      install = found;
-      window?.client.changed();
-    });
-  } else {
-    // not upgraded from here: a dev checkout, or not asked
-  }
   const lost = async (reason: string): Promise<void> => {
     window?.app.stop();
     window?.client.log.error("hub_worker_exit", { reason });
@@ -405,15 +397,18 @@ async function runTui(args: string[]): Promise<void> {
       process.exit(0);
     }
   };
-  upgrade = () => {
-    const current = install;
-    if ((current.kind === "profile" || current.kind === "config") && window !== undefined) {
-      void window.app.keepWindow();
+  // the terminal goes to `harness update <what>`, then to harness again (the new one when it switched)
+  applyUpdate = async (what) => {
+    if (window !== undefined) {
+      await window.app.keepWindow();
       window.app.stop();
+      window.client.log.info("update_exec", { what });
+      await window.log.flush();
       window.client.dispose();
-      void local.close().then(() => execUpdate(current));
+      await local.close();
+      execUpdate(what);
     } else {
-      // a system configuration updates the bundle
+      // no window yet: nothing asked it
     }
   };
 
@@ -436,11 +431,9 @@ async function runTui(args: string[]): Promise<void> {
     extensions: piExtensions(),
     holdsHome: () => local.holds,
     update: {
-      hint: () => updateHint(updates.state, Date.now()),
-      lines: () => updateLines(updates.state, updates.installed, install, Date.now()),
+      lines: () => updateLines(updates.state, updates.installed, Date.now()),
       news: () => updates.news(),
-      canRun: () => updates.state.kind === "available" && (install.kind === "profile" || install.kind === "config") && canExecUpdate(),
-      run: async () => upgrade?.(),
+      ...(canExecUpdate() ? { apply: { hub: LOCAL_HUB, run: (what: "switch" | "rollback") => applyUpdate?.(what) ?? Promise.resolve() } } : {}),
     },
     viewStore: viewStoreOf(store),
     transcriptCache: tuiTranscriptCache(home),
@@ -518,6 +511,9 @@ async function main(): Promise<void> {
       break;
     case "doctor":
       doctorCommand(harnessHome(), rest);
+      break;
+    case "update":
+      await updateCommand(harnessHome(), rest);
       break;
     case "--version":
     case "-v":

@@ -227,4 +227,28 @@ export const TRANSCRIPT_CACHE = defineDocument({
 });
 
 /** Every document, by kind: the tests check each against its fixtures, `harness doctor` checks the files. */
-export const DOCUMENTS: readonly DocumentDef[] = [HOME, HUB_SETTINGS, WORKSPACE, DEVICES, PAIRINGS, DEFAULTS, MODEL_REFS, HUB_CONFIG, ROUTER_CONFIG, CLIENT_SETTINGS, WINDOW, REMOTES, TRANSCRIPT_CACHE];
+const PhaseState = Obj({
+  state: Type.Union([Type.Literal("running"), Type.Literal("done"), Type.Literal("failed")]),
+  at: Num(),
+  reason: Opt(Str()),
+  progress: Opt(Obj({ done: Num(), total: Num() })),
+});
+
+/** update/state.json: an update of harness in its configuration, as `harness update` runs it (protocol/update-run.ts). */
+export const UPDATE_RUN = defineDocument({
+  kind: "update-run",
+  version: 1,
+  schema: Obj({
+    running: Opt(Obj({ pid: Num(), what: Str() })),
+    phases: Obj({ bump: Opt(PhaseState), build: Opt(PhaseState), switch: Opt(PhaseState) }),
+    from: Opt(Str()),
+    to: Opt(Str()),
+    built: Opt(Str()),
+    savedLock: Opt(Str()),
+    rollbackTo: Opt(Str()),
+  }),
+  migrations: { 1: () => ({ phases: {} }) },
+  initial: () => ({ phases: {} }),
+});
+
+export const DOCUMENTS: readonly DocumentDef[] = [HOME, HUB_SETTINGS, WORKSPACE, DEVICES, PAIRINGS, DEFAULTS, MODEL_REFS, HUB_CONFIG, ROUTER_CONFIG, CLIENT_SETTINGS, WINDOW, REMOTES, TRANSCRIPT_CACHE, UPDATE_RUN];

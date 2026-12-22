@@ -163,6 +163,18 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     "→ { screen, seq } as terminal_open. Writes a session's draft in an editor ($HARNESS_EDITOR on the hub, else the bundle's micro) in a terminal `prompt:<session>` (terminal_input, terminal_resize, terminal_detach and terminal_output as a session's terminal); open already, it shows as it is. When the editor exits the file's text comes as editor_closed. → { screen }",
   ),
   hub_restart: Obj({}, "Stops every agent and its processes and starts the hub again (its own user only): a client holding it restarts it in its process, a service exits for its supervisor to start it. Clients reconnect. → {}"),
+  update_start: Obj(
+    { from: Opt(Type.Union([Type.Literal("bump"), Type.Literal("build")], { description: "build: a failed build again (default bump)" })) },
+    "Updates harness in the hub's configuration, by the recipe its package declares: bump and build in the background, while the agents work; hub_status `updateRun` follows it. → {}",
+  ),
+  update_cancel: Obj({}, "Before the switch: stops what runs and puts the configuration's lock back as it was. → {}"),
+  update_apply: Obj(
+    {
+      what: Type.Union([Type.Literal("switch"), Type.Literal("rollback")], { description: "switch: to the prepared update; rollback: to the configuration as it was before the last one" }),
+      terminal: Type.Boolean({ description: "The asking window runs it in its terminal and starts again; false: the hub starts it apart from itself (a password cannot be asked)" }),
+    },
+    "Stops the hub's agents, then the update is applied: harness, its hub and windows restart. → {}",
+  ),
   settings_get: Obj({}, "The hub's own settings (log.level, log.retentionDays, attachments.retentionDays). → { settings }"),
   client_state_get: Obj(
     { file: Type.Union([Type.Literal("settings"), Type.Literal("window"), Type.Literal("remotes")], { description: "A file of the client's store" }) },

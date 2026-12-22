@@ -9,6 +9,7 @@ import type { ProtocolError } from "./errors.ts";
 import type { HapRecord, SnapshotData } from "./hap.ts";
 import type { LogRecord } from "./log.ts";
 import type { RunMode, SubagentLaunch } from "./state.ts";
+import type { UpdateRun } from "./update-run.ts";
 import type { TabChange } from "./workspace-changes.ts";
 
 /** How much of an agent a client follows: the whole stream, or its summary only. */
@@ -151,6 +152,19 @@ export type HubOps = {
   /** Stops every agent and its processes and starts the hub again: in the same process when a client holds it, by its supervisor when it is a service. */
   hub_restart: { args: Record<string, never>; result: Record<string, never> };
   /**
+   * An update of harness in the hub's configuration (protocol/update-run.ts): bump and build in the
+   * background (`from: "build"`: a failed build again), the hub's status following it.
+   */
+  update_start: { args: { from?: "bump" | "build" }; result: Record<string, never> };
+  /** Before the switch: what runs stopped, the configuration's lock as it was. */
+  update_cancel: { args: Record<string, never>; result: Record<string, never> };
+  /**
+   * The prepared update switched to (or, `rollback`, the configuration as it was before it): the
+   * hub's agents stopped first. `terminal`: the asking window runs it in its own terminal (it asks
+   * for a password there) and starts again; otherwise the hub starts it apart from itself.
+   */
+  update_apply: { args: { what: "switch" | "rollback"; terminal: boolean }; result: Record<string, never> };
+  /**
    * Shows a session's terminal to this client: a shell in its directory, started at the first show
    * (and again after it exited); `screen` is its screen with history as ANSI, the stream follows as
    * terminal_output events.
@@ -267,6 +281,11 @@ export type HubStatus = {
   providerProxy: ProviderProxyStatus;
   /** The machine kept awake while the hub works (hub/keep-awake.ts): on, held now, available here (why not). */
   keepAwake?: { enabled: boolean; held: boolean; available: boolean; reason?: string };
+  /**
+   * Its update in its configuration: whether the configuration declares how (`recipe`), and the
+   * update's run as `harness update` keeps it (whoever started it). A hub of an earlier version tells none.
+   */
+  updateRun?: { recipe: boolean; run: UpdateRun };
 };
 
 /**
@@ -333,6 +352,9 @@ export const HUB_OPS: readonly HubOp[] = [
   "client_state_set",
   "theme_get",
   "hub_restart",
+  "update_start",
+  "update_cancel",
+  "update_apply",
   "terminal_open",
   "terminal_input",
   "terminal_resize",

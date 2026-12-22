@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { checkUpdates, installedAnew, pinChanges } from "#hub/update-check.ts";
-import { CONFIG_MARK, detectInstall, profileElement } from "./update.ts";
+import { updateLines } from "./update.ts";
 
 const API = "https://api.github.com/repos/thearchitect/harness";
 
@@ -144,45 +144,16 @@ describe("installedAnew", () => {
   });
 });
 
-describe("detectInstall", () => {
-  test("the configuration install.sh made (its mark): updated by the bundle's own installer; another configuration: the system's", async () => {
-    const root = mkdtempSync(join(tmpdir(), "harness-install-kind-"));
-    try {
-      // a bundle outside any Nix profile, its manifest naming its installer
-      const manifest = join(root, "manifest.json");
-      writeFileSync(manifest, JSON.stringify({ installer: "/store/install.sh" }));
-      const config = join(root, "home", ".config", "home-manager");
-      mkdirSync(config, { recursive: true });
-      writeFileSync(join(config, "flake.nix"), `${CONFIG_MARK}\n{ }\n`);
-      assert.deepEqual(await detectInstall(manifest, join(root, "home")), { kind: "config", installer: "/store/install.sh" });
-      writeFileSync(join(config, "flake.nix"), "{ }\n");
-      assert.deepEqual(await detectInstall(manifest, join(root, "home")), { kind: "system" });
-      assert.deepEqual(await detectInstall(manifest, join(root, "elsewhere")), { kind: "system" });
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("profileElement", () => {
-  test("the element whose bundle holds the running manifest; none for a system install", async () => {
-    const root = mkdtempSync(join(tmpdir(), "update-test-"));
-    const manifest = join(root, "manifest.json");
-    writeFileSync(manifest, "{}");
-    for (const [bundle, target] of [["ours", manifest], ["other", join(root, "other.json")]] as const) {
-      mkdirSync(join(root, bundle, "share", "harness"), { recursive: true });
-      writeFileSync(join(root, "other.json"), "{}");
-      symlinkSync(target, join(root, bundle, "share", "harness", "manifest.json"));
-    }
-    const list = (paths: Record<string, string[]>): string =>
-      JSON.stringify({ version: 3, elements: Object.fromEntries(Object.entries(paths).map(([name, storePaths]) => [name, { storePaths }])) });
-
-    assert.equal(
-      await profileElement(list({ ripgrep: [join(root, "missing")], harness: [join(root, "ours")] }), manifest),
-      "harness",
-    );
-    assert.equal(await profileElement(list({ harness: [join(root, "other")] }), manifest), undefined);
-    assert.equal(await profileElement(JSON.stringify({ version: 3, elements: {} }), manifest), undefined);
-    rmSync(root, { recursive: true, force: true });
+describe("updateLines", () => {
+  test("the dependencies report's update: another bundle installed first, then master's news and where to update", () => {
+    const now = Date.parse("2026-11-20T14:00:00Z");
+    const available = { kind: "available" as const, count: 2, latest: new Date("2026-11-20T12:00:00Z"), changes: [{ component: "zod", from: "4.6.7", to: "4.6.8" }] };
+    assert.deepEqual(updateLines(available, true, now), [
+      "Installed: another harness than this window runs: restart it to run that one",
+      "Update: 2 new commits on master, latest 2h ago",
+      "  zod  4.6.7 → 4.6.8",
+      "  how: ctrl+\\ → update (when the configuration declares how), or harness update",
+    ]);
+    assert.deepEqual(updateLines({ kind: "current" }, false, now), ["Update: up to date"]);
   });
 });

@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { decode, type DocumentDef } from "#protocol/documents/document.ts";
 import { ENTRY_TYPES, readEntry, type EntryDef } from "#protocol/documents/entries.ts";
-import { DEFAULTS, DEVICES, HOME, HUB_CONFIG, HUB_SETTINGS, MODEL_REFS, PAIRINGS, REMOTES, CLIENT_SETTINGS, WINDOW, WORKSPACE } from "#protocol/documents/kinds.ts";
+import { DEFAULTS, DEVICES, HOME, HUB_CONFIG, HUB_SETTINGS, MODEL_REFS, PAIRINGS, REMOTES, CLIENT_SETTINGS, UPDATE_RUN, WINDOW, WORKSPACE } from "#protocol/documents/kinds.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { copyAtomic } from "#store/atomic.ts";
 import { PI_FILES } from "#store/pi-files.ts";
@@ -158,7 +158,7 @@ function alive(pid: number): boolean {
 /** Locks of processes that are gone. */
 function checkLocks(home: string, fix: boolean): Finding[] {
   const layout = layoutOf(home);
-  const locks = [layout.hubLock, ...(existsSync(layout.locks) ? readdirSync(layout.locks).map((name) => join(layout.locks, name)) : [])].filter((path) => existsSync(path) && statSync(path).isFile());
+  const locks = [layout.hubLock, join(layout.update, "run.lock"), ...(existsSync(layout.locks) ? readdirSync(layout.locks).map((name) => join(layout.locks, name)) : [])].filter((path) => existsSync(path) && statSync(path).isFile());
   return locks.flatMap((path): Finding[] => {
     // the hub's lock holds its pid; a session's, `{ pid, since }`
     const text = readFileSync(path, "utf8").trim();
@@ -188,6 +188,7 @@ export function doctor(home: string, project: string | undefined, fix: boolean):
     [CLIENT_SETTINGS, join(layout.client, "settings.json")],
     [WINDOW, join(layout.client, "window.json")],
     [REMOTES, layout.remotes],
+    [UPDATE_RUN, layout.updateRun],
   ];
   return [
     ...documents.flatMap(([def, path]) => checkDocument(def, path, fix && def !== HUB_CONFIG)),

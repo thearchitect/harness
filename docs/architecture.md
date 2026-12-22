@@ -43,6 +43,12 @@
 - **Clients**: the TUI (`harness`, `packages/tui`), the app, test drivers. A client reaches its
   machine's hub (the running one, or one it runs inside itself) and any number of other
   machines' hubs at once.
+- **Update** (`harness update`, `packages/cli/src/update/`): harness updated in the configuration
+  that installs it, by the recipe its package declares (bump, build, switch; a rollback), with no
+  hub or window — one at a time, its state a document of its own (`~/.harness/update/state.json`)
+  that only it writes. The hub starts it as its children apart from itself and follows that
+  document for its clients (`packages/hub/src/updates.ts`); a switch stops the hub's agents first
+  and runs in the asking window's terminal where it can ([operations/install.md](operations/install.md#updating-harness)).
 
 ### MCP servers across machines
 

@@ -105,6 +105,12 @@ export const COMMANDS: readonly Command[] = [
       { name: "json", help: "as JSON" },
     ],
   },
+  {
+    path: ["update"],
+    usage: "[status|run|prepare|bump|build|switch|cancel|rollback]",
+    help: "harness updated in the configuration that installs it, by its recipe, without a hub: bump, build, switch (run: all three)",
+    args: [{ kind: "words", words: ["status", "run", "prepare", "bump", "build", "switch", "cancel", "rollback"] }],
+  },
   { path: ["completions"], usage: "bash|zsh|fish", help: "the shell's completions of harness, to install by hand", args: [{ kind: "words", words: ["bash", "zsh", "fish"] }] },
   { path: ["claude-bridge"], usage: "mcp", help: "run by Claude Code for harness (claude-code models)", hidden: true },
   { path: ["mcp", "bridge"], usage: "<machine> <server>", help: "an MCP server another machine lends, over stdio (run by a session)", hidden: true },

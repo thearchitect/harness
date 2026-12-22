@@ -1,4 +1,18 @@
 {
+  "update-run": {
+    "0": {},
+    "1": {
+      "version": 1,
+      "running": { "pid": 4242, "what": "build" },
+      "phases": {
+        "bump": { "state": "done", "at": 1 },
+        "build": { "state": "running", "at": 2, "progress": { "done": 3, "total": 9 } }
+      },
+      "from": "3bcab11",
+      "to": "f7e85a2",
+      "savedLock": "/home/u/.harness/update/flake.lock"
+    }
+  },
   "home": {
     "0": {},
     "1": { "version": 1, "layout": 1 }

@@ -110,9 +110,6 @@ if own_config; then
   say "Updating harness in $CONFIG…"
   "${NIX[@]}" flake update harness --flake "$CONFIG"
   switch_config || die "the configuration did not apply; nothing changed (git -C $CONFIG diff shows the update)"
-  if ! git -C "$CONFIG" diff --quiet -- flake.lock; then
-    git -C "$CONFIG" commit -q -m "harness: update" -- flake.lock
-  fi
 else
   say "Making your configuration in $CONFIG (home-manager, one git repository) with harness in it…"
   mkdir -p "$CONFIG"
