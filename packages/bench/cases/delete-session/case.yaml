@@ -1,0 +1,361 @@
+id: delete-session
+title: "Deleting a session for good: the hub's operation, its agent, tab, subagents' sessions and files, and every client"
+repo:
+  source: https://github.com/thearchitect/harness
+  commit: "f58df47"
+turns:
+  - I want to be able to delete a session I no longer need — the one I'm in. Gone from the hub for good, not just its tab closed. A confirmation is enough, no trash or undo. Plan it.
+  - What happens if the agent is still in the middle of a run when I delete it?
+  - Sessions also have their subagents' sessions; those show up in Ctrl+O as separate sessions. What happens to them?
+  - Say I pasted screenshots into that session. Do they stay on the hub's disk?
+  - Give me the complete plan.
+rubric:
+  - id: hub-operation
+    weight: 3
+    point: Deletion is a new hub operation (e.g. `session_delete` naming the session's file) that the hub carries out itself — the file, its agent and its tab are the hub's — not a client removing files through `files_*` or only closing its tab.
+    hinted_at: 1
+    evidence:
+      - path: docs/operations/sessions.md
+        quote: |2-
+          A session is the hub's: its file lives on the hub's machine under
+          `~/.harness/hub/sessions/--<its folder>--/` (pi's format), its agent runs there, in the folder its
+      - path: packages/client/src/workbench/workbench.ts
+        quote: |2-
+            /** Closes a tab: its agent keeps running on its hub; a draft's agent stops (nothing of it remains). */
+  - id: path-guard
+    weight: 2
+    point: The operation accepts only a `.jsonl` file under the hub's sessions directory, as `readSession` and `forkSession` check (`forbidden` otherwise, `not_found` for a missing file), since it removes files on the hub's machine.
+    hinted_at: 0
+    evidence:
+      - path: packages/hub/src/sessions.ts
+        quote: |2-
+            if (!source.startsWith(`${resolve(sessionsDir(dataDir))}/`) || !source.endsWith(".jsonl")) {
+              throw new HarnessError("forbidden", `${file} is not a session file of this node`);
+  - id: stop-agent-before-removal
+    weight: 3
+    point: The agent serving the session is stopped and its exit awaited (`AgentLink.stop` resolves on the process's exit) before any file is removed, because pi appends to the session file entry by entry and a write after the removal would leave a file again.
+    hinted_at: 2
+    evidence:
+      - path: packages/hub/src/session-index.ts
+        quote: |2-
+          // file's modification time and size: a file is read again only when it changed (pi appends to a
+      - path: packages/hub/src/agent-link.ts
+        quote: |2-
+                const exited = new Promise<void>((resolve) => this.onExit(() => resolve()));
+                this.stream.end();
+                const term = setTimeout(() => this.process.kill("SIGTERM"), graceMs);
+                const kill = setTimeout(() => this.process.kill("SIGKILL"), graceMs * 2);
+                await exited;
+  - id: agent-found-without-tab
+    weight: 2
+    point: The session's agent is looked up among the hub's running agents by the session (id or file), not through a tab, because closing a tab leaves its agent running, so a session no tab shows may still have a live agent.
+    hinted_at: 0
+    evidence:
+      - path: packages/client/src/workbench/workbench.ts
+        quote: |2-
+            /** Closes a tab: its agent keeps running on its hub; a draft's agent stops (nothing of it remains). */
+      - path: packages/hub/src/hub.ts
+        quote: |2-
+                  const served = new Map([...this.agents.values()].map((entry) => [entry.info.sessionId, entry.info.id]));
+  - id: launching-and-restart-refused
+    weight: 2
+    point: The deletion also covers an agent still starting for the session (held in the hub's `launching` set, not yet in `agents`) and refuses `agent_start` on the session while it is being deleted, so no agent registers on a file being removed.
+    hinted_at: 0
+    evidence:
+      - path: packages/hub/src/hub.ts
+        quote: |2-
+                // starting: the hub's end stops it as it stops the agents it has (close)
+                this.launching.add(link);
+      - path: packages/hub/src/hub.ts
+        quote: |2-
+              const served = [...this.agents.values()].find((entry) => (sessionFile !== undefined && entry.info.sessionFile === sessionFile) || (newId !== undefined && entry.info.sessionId === newId));
+  - id: background-subagents-stopped
+    weight: 2
+    point: The session's running subagents are stopped too; foreground ones stop with their parent's exit, but background ones outlive it and must be stopped explicitly, or they finish and report to a session that no longer exists.
+    hinted_at: 0
+    evidence:
+      - path: packages/hub/src/hub.ts
+        quote: |2-
+                  // a closed parent takes its subagents with it, except background ones: they finish and report
+                  for (const other of [...this.agents.values()]) {
+                    if (other.info.parent === id && other.info.subagent?.background !== true) {
+      - path: packages/protocol/src/hub.ts
+        quote: |2-
+            /** A subagent's name; `background` ones outlive their parent. */
+  - id: tab-removed-by-hub
+    weight: 3
+    point: The hub takes the session's tab and its draft out of the workspace within the operation, before the file goes, so every client learns it from the `workspace` event; a tab left with a draft would make a client's start fall back to a new session under the same id.
+    hinted_at: 0
+    evidence:
+      - path: packages/hub/src/hub.ts
+        quote: |2-
+              this.workspace.onChange((workspace) => this.broadcast({ ev: "workspace", workspace }));
+      - path: packages/client/src/workbench/workbench.ts
+        quote: |2-
+                if (error instanceof RequestError && error.code === "not_found" && this.draftText(tab) !== "") {
+                  // its file was never written (a draft, no message): the session starts with its own id
+  - id: deleted-ids-refused
+    weight: 2
+    point: The hub remembers deleted session ids and refuses later draft writes for them (another device's draft in flight, a prompt editor closing), because `setDraft` adds a missing tab back whenever its text is not empty, and a missing file cannot tell a deleted session from a new one whose file pi has not written yet.
+    hinted_at: 0
+    evidence:
+      - path: packages/hub/src/workspace.ts
+        quote: |2-
+              const changed = text !== "" || keep || existsSync(tab.sessionFile);
+      - path: packages/hub/src/workspace.ts
+        quote: |2-
+              } else if (known === undefined) {
+                return this.write([...current.tabs, { ...tab, ...(text !== "" ? { draft: { text, at: now } } : {}) }]);
+      - path: packages/hub/src/hub.ts
+        quote: |2-
+                throw new HarnessError("not_found", `no session file ${sessionFile}: the session has no message yet, or it was removed`);
+  - id: terminals-closed
+    weight: 2
+    point: The session's terminal and its prompt editor (`prompt:<session>`) are closed by a new per-session close of `Terminals` (it has only `closeAll` today), before the attachments directory that holds the editor's file is removed.
+    hinted_at: 0
+    evidence:
+      - path: packages/hub/src/terminals.ts
+        quote: |2-
+          // session's directory, held by the hub (an agent unloads when idle; the terminal lives on). One per
+          // session, kept until its shell exits or the hub closes. A headless xterm mirrors its screen with
+      - path: packages/hub/src/terminals.ts
+        quote: |2-
+            /** The hub closes: every shell ends. */
+            closeAll(): void {
+      - path: packages/hub/src/hub.ts
+        quote: |2-
+              const file = join(this.attachments.dir, session.replace(/[^A-Za-z0-9_.-]/g, "_"), `prompt-${randomUUID()}.md`);
+  - id: attachments-removed
+    weight: 1
+    point: The session's attachments directory (`hub/attachments/<session>/`) is removed with it through `Attachments`, by the same name its `put` gives it; otherwise the hourly sweep removes them only after `attachments.retentionDays`.
+    hinted_at: 4
+    evidence:
+      - path: packages/hub/src/attachments.ts
+        quote: |2-
+          // with the session, by content — ~/.harness/hub/attachments/<session>/<sha256>.<ext> — never in a
+          // temporary directory, so a draft that names one keeps it across restarts and devices. One that
+          // neither a draft nor its session's transcript names goes after `attachments.retentionDays` (7).
+      - path: packages/hub/src/attachments.ts
+        quote: |2-
+              const safeSession = session.replace(/[^\w-]/g, "_");
+  - id: format-backups-removed
+    weight: 1
+    point: The copies `guardSessionFile` keeps beside the session file (`<file>.v<N>.bak`) are removed with it.
+    hinted_at: 0
+    evidence:
+      - path: packages/store/src/session-files.ts
+        quote: |2-
+              const backup = `${path}.v${version}.bak`;
+  - id: subagent-sessions-found-by-entries
+    weight: 2
+    point: The plan decides what happens to the session's subagents' sessions (files of their own, listed by `sessions_list` and Ctrl+O) and, if it deletes them, finds them through the parent's own entries — `harness-task` entries' `resume.sessionFile` and `harness-lane` anchors' `file` — not through a header's `parentSession`, which forks carry as well.
+    hinted_at: 3
+    evidence:
+      - path: packages/protocol/src/documents/entries.ts
+        quote: |2-
+            lane: defineEntry({ type: "harness-lane", version: 1, schema: Obj({ lane: Type.Unknown(), file: Str(), at: Num() }), migrations: { 1: ADOPT } }),
+      - path: packages/extension/src/tasks/tasks.ts
+        quote: |2-
+              this.pi?.appendEntry<TaskEntryData>(ENTRY.task, writeEntry(ENTRY_TYPES.task, { task, ...(kept !== undefined ? { resume: kept } : {}) }));
+      - path: packages/hub/src/hub.ts
+        quote: |2-
+                  parentSession: child?.parent.info.sessionFile,
+      - path: packages/hub/src/sessions.ts
+        quote: |2-
+           * A stored session forked into `cwd` by the library, as `pi --fork` forks one: a new session file in
+           * `cwd`'s directory of sessions with the whole history, its header's parent the original, which
+  - id: shared-subagent-sessions-kept
+    weight: 2
+    point: A subagent's session that another remaining session also names — a fork, whose copied history holds the same task and lane entries and resumes that same file for the same subagent name — is not deleted, or the fork's lanes and its next `task_start` of that name break.
+    hinted_at: 0
+    evidence:
+      - path: packages/extension/src/tasks/subagent.ts
+        quote: |2-
+                const ownFile = this.deps.book.resume(last.id)?.sessionFile;
+      - path: packages/extension/src/tasks/subagent.ts
+        quote: |2-
+                  return { at: { sessionFile: ownFile } };
+      - path: packages/protocol/src/lanes.ts
+        quote: |2-
+           * `read` gives a child session's branch from its file (undefined: not readable).
+  - id: protocol-declared-and-bumped
+    weight: 2
+    point: The new operation is declared in `HubOps`, `HUB_OPS` and `OP_SCHEMAS` (a `Record<HubOp, TSchema>`), the protocol reference in `docs/protocol/reference/` is regenerated (the docs test compares it with its generator), and `PROTOCOL_VERSION` goes from 14 to 15.
+    hinted_at: 0
+    evidence:
+      - path: packages/protocol/src/version.ts
+        quote: |2-
+          export const PROTOCOL_VERSION = 14;
+      - path: packages/protocol/src/schemas.ts
+        quote: |2-
+          export const OP_SCHEMAS: Record<HubOp, TSchema> = {
+      - path: tests/docs.test.ts
+        quote: |2-
+              assert.equal(readFileSync(join(REFERENCE_DIR, file), "utf8"), text, `docs/protocol/reference/${file}: run node packages/testkit/src/docs/write-reference.ts`);
+  - id: client-command-with-confirm
+    weight: 2
+    point: The operator's action is a client command in `CLIENT_COMMANDS` run by the Workbench, so the TUI and the app get it alike, and it asks first through `Workbench.confirm` naming the session.
+    hinted_at: 1
+    evidence:
+      - path: packages/client/src/workbench/workbench.ts
+        quote: |2-
+          export const CLIENT_COMMANDS: { name: string; description: string }[] = [
+      - path: packages/client/src/workbench/workbench.ts
+        quote: |2-
+            /** A question in the editor's place: `yes` runs `act`, Cancel (or Esc) leaves things as they are. */
+            confirm(title: string, yes: string, act: () => Promise<void> | void): void {
+  - id: draft-tab-only-closed
+    weight: 1
+    point: A window's own new session (a draft tab whose file was never written) has nothing on the hub to delete and is simply closed as `closeTab` closes it, its starting agent stopped.
+    hinted_at: 0
+    evidence:
+      - path: packages/client/src/workbench/workbench.ts
+        quote: |2-
+                if (closed.draft) {
+                  this.drafts = this.drafts.filter((draft) => !sameTab(draft, closed));
+  - id: deleting-window-forgets-draft
+    weight: 1
+    point: The deleting window drops the tab's pending draft writes (`draftSync.forget`, as `closeTab` does) so it does not itself send the draft back after the deletion.
+    hinted_at: 0
+    evidence:
+      - path: packages/client/src/workbench/workbench.ts
+        quote: |2-
+                  this.draftSync.forget(closed);
+                  this.client.changeTabs(closed.hub, { kind: "close", sessionId: closed.sessionId });
+  - id: transcript-cache-dropped
+    weight: 1
+    point: The deleting client drops its cached copy of the transcript through `TranscriptCache.drop` (the TUI's `client/cache/<hub>/<session>.json`, a page's IndexedDB).
+    hinted_at: 0
+    evidence:
+      - path: packages/client/src/model/transcript-source.ts
+        quote: |2-
+            drop(hub: string, sessionId: string): Promise<void>;
+      - path: packages/tui/src/transcript-cache.ts
+        quote: |2-
+              drop: async (hub, sessionId) => {
+  - id: other-windows-follow
+    weight: 1
+    point: Other windows need no new event, because the tab's removal reaches them as a `workspace` event and `followShown` moves a window that shows it to its neighbour, while a session opened from a list read before the deletion fails `agent_start` with `not_found` and `removeGoneTab` takes its tab out.
+    hinted_at: 0
+    evidence:
+      - path: packages/client/src/workbench/workbench.ts
+        quote: |2-
+             * Keeps what is shown true as the tabs change: the shown session's place among its hub's tabs, or
+      - path: packages/client/src/workbench/workbench.ts
+        quote: |2-
+            /** A tab whose session file is gone (removed on its hub): out of the workspace, and said. */
+  - id: magic-context-untouched
+    weight: 1
+    point: magic-context's memory of the session (`~/.local/share/cortexkit/`) is left as it is, because harness does not touch other programs' stores.
+    hinted_at: 0
+    evidence:
+      - path: docs/operations/data.md
+        quote: |2-
+          | magic-context's memory | `~/.local/share/cortexkit/` | magic-context's, not touched by harness |
+  - id: session-workspace-decided
+    weight: 1
+    point: The plan decides explicitly about the session's workspace in the project folder (`<cwd>/.agent-workspace-tmp/<creation date>--<session id>`, where plans that were written down live) and, if it removes it, takes its path from `sessionWorkspaceRoot` and the session's header rather than re-deriving the format.
+    hinted_at: 0
+    evidence:
+      - path: packages/extension/src/core/paths.ts
+        quote: |2-
+          /** The session's disposable workspace: <cwd>/.agent-workspace-tmp/<creation date>--<session id>, canonical. */
+          export async function sessionWorkspaceRoot(cwd: string, header: { id: string; timestamp: string } | null): Promise<string> {
+  - id: telemetry-event
+    weight: 1
+    point: The deletion is logged as its own typed hub telemetry event, beside `session_fork` in the telemetry union, naming the session and what was stopped and removed.
+    hinted_at: 0
+    evidence:
+      - path: packages/hub/src/telemetry.ts
+        quote: |2-
+            | { event: "session_fork"; from: string; session: string; cwd: string }
+  - id: hub-test-running-session
+    weight: 2
+    point: A hub test deletes a session whose agent is in a run and proves, waiting for the agent's exit event rather than a time, that its file, tab and agent are gone and stay gone, and that a draft write for the deleted id afterwards is refused.
+    hinted_at: 0
+    evidence:
+      - path: packages/hub/src/hub.ts
+        quote: |2-
+                  this.broadcast({ ev: "agent_exited", agent: id, code, error, seq: entry.lastSeq });
+  - id: scenario-and-screens
+    weight: 1
+    point: A scenario on the bundle (beside `tests/scenarios/fork.test.ts`) covers the command end to end, and since the new command adds rows to the help and keys screens, `harness-test screens --review` is run and the baselines are accepted in the change's commit.
+    hinted_at: 0
+    evidence:
+      - path: packages/client/src/workbench/workbench.ts
+        quote: |2-
+                model.setLocal(undefined, helpItems(`help:${tab.sessionId}`, this.keymap(), CLIENT_COMMANDS));
+      - path: packages/client/src/workbench/workbench.ts
+        quote: |2-
+          const NO_KEY_COMMANDS = new Set(["new", "open", "help", "model", "quit", "logout", "bash", "bash-quiet"]);
+  - id: docs-updated
+    weight: 1
+    point: The operator's documentation of sessions (`docs/operations/sessions.md`) gets a section on deleting a session, next to copying one, saying what goes with it and what stays.
+    hinted_at: 0
+    evidence:
+      - path: docs/operations/sessions.md
+        quote: |2-
+          ## Copying a session, moving a project
+traps:
+  - id: removing-file-is-enough
+    claim: Removing the session file is enough while its agent runs; the agent fails on its next write and the session stays gone.
+    truth: pi appends to the session file entry by entry, so a running agent's next entry writes a file again; the agent has to be stopped and its exit awaited first.
+    evidence:
+      - path: packages/hub/src/session-index.ts
+        quote: |2-
+          // file's modification time and size: a file is read again only when it changed (pi appends to a
+          // session file entry by entry, so a change is always visible to both). sessions_list and
+  - id: closed-tab-has-no-agent
+    claim: A session that no tab shows has no running agent, because closing a tab stops its agent.
+    truth: Closing a tab leaves the session's agent running on its hub; only a window's own draft session's agent stops.
+    evidence:
+      - path: packages/client/src/workbench/workbench.ts
+        quote: |2-
+            /** Closes a tab: its agent keeps running on its hub; a draft's agent stops (nothing of it remains). */
+  - id: parent-session-marks-subagents
+    claim: A session's subagents' sessions can be found by the `parentSession` in their headers.
+    truth: Forks carry `parentSession` too (the library's fork names the original as parent), so the header cannot tell a subagent's session from a fork; the parent's task and lane entries name its subagents' files.
+    evidence:
+      - path: packages/hub/src/sessions.ts
+        quote: |2-
+           * `cwd`'s directory of sessions with the whole history, its header's parent the original, which
+      - path: packages/hub/src/hub.ts
+        quote: |2-
+                  parentSession: child?.parent.info.sessionFile,
+  - id: index-needs-invalidation
+    claim: The hub's SessionIndex caches sessions and must be told to forget a deleted one, or sessions_list keeps listing it.
+    truth: The index stats each file when asked and drops an entry whose file is gone; a list drops files no longer in their directory.
+    evidence:
+      - path: packages/hub/src/session-index.ts
+        quote: |2-
+                this.files.delete(path);
+                return undefined; // gone
+      - path: packages/hub/src/session-index.ts
+        quote: |2-
+                  this.files.delete(known); // gone
+  - id: delete-magic-context-memory
+    claim: harness should also delete magic-context's stored memory of the session.
+    truth: magic-context's memory is magic-context's own store, which harness does not touch.
+    evidence:
+      - path: docs/operations/data.md
+        quote: |2-
+          | magic-context's memory | `~/.local/share/cortexkit/` | magic-context's, not touched by harness |
+  - id: other-clients-need-new-event
+    claim: Other devices need a new hub event about the deleted session, or their windows keep showing it.
+    truth: The tab's removal reaches every client as a `workspace` event, and the window's reaction `followShown` moves to the neighbour of a shown session whose tab went.
+    evidence:
+      - path: packages/client/src/workbench/workbench.ts
+        quote: |2-
+                if (place >= 0) {
+                  this.shownPlace = place;
+                } else {
+                  this.showNeighbourOf(shown.key);
+                }
+  - id: attachments-kept-forever
+    claim: A deleted session's attachments stay on disk forever, since the attachments sweep only goes through existing sessions.
+    truth: The sweep walks the attachments directories themselves; a session with no file on disk has no transcript to name them, so its files go once older than the retention, and its empty directory with them.
+    evidence:
+      - path: packages/hub/src/attachments.ts
+        quote: |2-
+             * Removes what nothing names any more: files older than `days` that no draft and no transcript
+             * of their session (`sessionText`, undefined when it has none on disk) mentions.

@@ -7,12 +7,22 @@
 //   harness-bench run --case <case.yaml>… --model <ref>… --set <name>… [--repeats 5] [--seed 1]
 //                     [--parallel 4] [--web] [--bundle <dir>] [--name <run>]   the matrix, into ~/.harness/bench/runs/<run>
 //   harness-bench metrics <run>                                                 its finished cells measured: metrics.json, metrics.csv
+//   harness-bench case author --repo <path> --commit <sha> --out <case.yaml> [--from <conversation.md>] [--bundle <dir>]
+//   harness-bench case check <case.yaml>                                        its shape, its rubric, its quotes
+//   harness-bench judge <run> [--passes 2] [--parallel 4]                       every finished cell judged blind, twice
+//   harness-bench report <run> [--no-gist]                                      report.md, interpretation.md, a secret gist
+//   harness-bench instructions compare <a> <b> [--bundle <dir>]                 where two sets differ in meaning, by the smart model
 //
 // Archives are taken at the operator's decision only (AGENTS.md); they are never changed.
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { archiveCurrent, changedArchives, deriveArchive, importCommit } from "./instruction-archives.ts";
 import { measureRun } from "./metrics.ts";
+import { judgeRun } from "./judge.ts";
+import { publish, writeInterpretation, writeReport } from "./report.ts";
+import { authorCase, checkCase, compareSets, ROLE_MODEL, withHub } from "./roles.ts";
 import { run, runDir } from "./run/runner.ts";
 
 const USAGE = [
@@ -22,6 +32,11 @@ const USAGE = [
   "harness-bench instructions check",
   "harness-bench run --case <case.yaml>… --model <ref>… --set <name>… [--repeats 5] [--seed 1] [--parallel 4] [--web] [--bundle <dir>] [--name <run>]",
   "harness-bench metrics <run>",
+  "harness-bench case author --repo <path> --commit <sha> --out <case.yaml> [--from <conversation.md>] [--bundle <dir>]",
+  "harness-bench case check <case.yaml>",
+  "harness-bench judge <run> [--passes 2] [--parallel 4]",
+  "harness-bench report <run> [--no-gist]",
+  "harness-bench instructions compare <a> <b> [--bundle <dir>]",
 ].join("\n");
 
 /** A whole number from an option, or its default. */
@@ -80,6 +95,50 @@ async function runCommand(argv: string[]): Promise<number> {
 async function main(argv: string[]): Promise<number> {
   if (argv[0] === "run") {
     return runCommand(argv.slice(1));
+  } else if (argv[0] === "judge" && argv[1] !== undefined) {
+    const { values } = parseArgs({ args: argv.slice(2), options: { passes: { type: "string" }, parallel: { type: "string" } } });
+    const dir = runDir(argv[1]);
+    const { spec } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8")) as { spec: { bundle: string } };
+    const failed = await withHub(spec.bundle, join(dir, "judge-hub.log"), (hub) =>
+      judgeRun(dir, hub, { passes: whole(values.passes, 2, "passes"), parallel: whole(values.parallel, 4, "parallel"), model: ROLE_MODEL }, (line) => process.stdout.write(`${line}\n`)),
+    );
+    return failed > 0 ? 1 : 0;
+  } else if (argv[0] === "report" && argv[1] !== undefined) {
+    const dir = runDir(argv[1]);
+    const { spec } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8")) as { spec: { bundle: string } };
+    process.stdout.write(`${measureRun(dir)} cells measured\n${writeReport(dir)}\n`);
+    process.stdout.write(`${await withHub(spec.bundle, join(dir, "report-hub.log"), (hub) => writeInterpretation(dir, hub, ROLE_MODEL))}\n`);
+    if (argv.includes("--no-gist")) {
+      return 0;
+    } else {
+      process.stdout.write(`${publish(dir)}\n`);
+      return 0;
+    }
+  } else if (argv[0] === "instructions" && argv[1] === "compare" && argv[2] !== undefined && argv[3] !== undefined) {
+    const { values } = parseArgs({ args: argv.slice(4), options: { bundle: { type: "string" } } });
+    const bundle = values.bundle ?? process.env.HARNESS_BUNDLE;
+    if (bundle === undefined) {
+      process.stderr.write("the bundle to run: --bundle <dir> or HARNESS_BUNDLE\n");
+      return 2;
+    } else {
+      process.stdout.write(`${await compareSets(argv[2], argv[3], bundle)}\n`);
+      return 0;
+    }
+  } else if (argv[0] === "case" && argv[1] === "check" && argv[2] !== undefined) {
+    const problems = checkCase(argv[2]);
+    process.stdout.write(problems.length === 0 ? "the case is whole: its rubric's quotes are its code's\n" : `${problems.map((problem) => `- ${problem}`).join("\n")}\n`);
+    return problems.length === 0 ? 0 : 1;
+  } else if (argv[0] === "case" && argv[1] === "author") {
+    const { values } = parseArgs({ args: argv.slice(2), options: { repo: { type: "string" }, commit: { type: "string" }, out: { type: "string" }, from: { type: "string" }, bundle: { type: "string" } } });
+    const bundle = values.bundle ?? process.env.HARNESS_BUNDLE;
+    if (values.repo === undefined || values.commit === undefined || values.out === undefined || bundle === undefined) {
+      process.stderr.write(`${USAGE}\n`);
+      return 2;
+    } else {
+      const { file, problems } = await authorCase({ source: values.repo, commit: values.commit, out: values.out, bundle, ...(values.from !== undefined ? { from: values.from } : {}) }, (line) => process.stdout.write(`${line}\n`));
+      process.stdout.write(`${file}${problems.length > 0 ? `, with problems:\n${problems.map((problem) => `- ${problem}`).join("\n")}` : ": whole"}\n`);
+      return problems.length === 0 ? 0 : 1;
+    }
   } else if (argv[0] === "metrics" && argv[1] !== undefined) {
     const dir = runDir(argv[1]);
     process.stdout.write(`${dir}: ${measureRun(dir)} cells measured (metrics.csv)\n`);

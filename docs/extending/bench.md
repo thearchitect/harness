@@ -30,6 +30,27 @@ turns:
 The repository is checked out once per commit in `~/.harness/bench/cases/<id>/<commit>/` and shared
 by the case's cells: they plan only, so nothing in it changes.
 
+The same file holds what the judge scores against:
+
+- `rubric`: 15 to 40 points a deep, correct plan contains, each with its `weight` (3: the plan
+  fails without it; 2: a careful engineer would not miss it; 1: a finer point), the operator message
+  that first hints it (`hinted_at`, 0 for none) and its `evidence`: exact excerpts of the code at the
+  case's commit;
+- `traps`: 3 to 8 plausible statements about the code that are false, each with what the code does.
+
+A case is written by the author role, a smart model (Opus 5.5 at medium, `packages/bench/src/roles/author.md`)
+in a session on the repository at the commit, from a real conversation or a task it picks:
+
+```bash
+harness-bench case author --repo ~/work/tools/harness --commit c8976e5 \
+  --out packages/bench/cases/browser/case.yaml [--from <conversation.md>]
+harness-bench case check packages/bench/cases/browser/case.yaml
+```
+
+`case check` (and the author, who gets the problems back twice at most) checks the shape and every
+quote against the file at the commit. A case is frozen once the operator has reviewed it: the
+results of runs on different versions of a case are not comparable.
+
 ## A run
 
 ```bash
@@ -72,3 +93,34 @@ judgement of the plan:
 - what the plan cites, checked against the checkout: paths that exist, identifiers `git grep`
   finds, and the ones that do not (`missing`);
 - the questions it leaves to the operator.
+
+## Judging
+
+`harness-bench judge <run> [--passes 2] [--parallel 4]` has every finished cell judged blind by the
+judge role (`roles/judge.md`), twice, in sessions on the case's checkout: the judge gets the
+operator's messages, the agent's answers, the rubric (without its hints) and the traps, never the
+model or the instruction set. For each rubric point it gives a score (0, 1, 2), the first answer
+that holds it and its score in the last answer, each with the answer's own words; for each trap
+whether the answers fell into it; the answers' false statements about the code; correct points
+beyond the rubric. A quote that is not the answers' own words is checked mechanically and what it
+supports counts as absent. From a verdict, the cell's scores:
+
+- `depth`: the weighted rubric score of everything the conversation said;
+- `plan`: the same of the last answer alone;
+- `autonomy`: of the hinted points, the weighted share raised before the message that hints them;
+- `retention`: of the points raised, the weighted share the final plan still holds;
+- `traps`, `errors`, `findings`: counts.
+
+## The report
+
+`harness-bench report <run> [--no-gist]` measures the cells, writes `report.md` (each case × model ×
+set: every measure's mean with its 95% bootstrap interval; the judges' agreement as Cohen's κ;
+differences between sets for each model and between models for each set with two-sided permutation
+tests; every draw seeded by the run's seed), has the interpreter role (`roles/interpret.md`) write
+`interpretation.md`, and sends both to a secret gist of the `gh` user.
+
+## Comparing instruction sets by meaning
+
+`harness-bench instructions compare <a> <b>` gives every text that differs between two sets to the
+smart model (`roles/meaning.md`), which lists the differences of meaning alone: how a derived set
+(`instructions derive`) is checked to say what the set it comes from says.

@@ -1,0 +1,482 @@
+id: browser-always-through-gateway
+title: "The machine's browser always through the hub's gateway, a harness extension inside it, and a browser that outlives the hub"
+repo:
+  source: https://github.com/thearchitect/harness
+  commit: "c8976e5"
+turns:
+  - "I checked my IP from a session with the providers' proxy on. The browser switch in the panel only counts from Chrome's next start, so flipping it while Chrome was open did nothing. I'll go with option B: the browser belongs to harness, so it always goes through the hub's local gateway, whatever the settings say, and the gateway decides per connection whether it goes through the remote proxy or not. Plan it."
+  - "Since the browser is harness's own anyway: could we put a harness extension into it, always there, a kind of browser-side agent of harness that makes the models' work with the browser better? Think it through."
+  - "Let's take it. I also want to send things from a page to a session: the selection, a link, a screenshot of the visible area or of the whole page. As everywhere else, a screenshot lands in the prompt input of the open session as an @file, and text lands there too."
+  - "Think about secrets as well. Does the extension need anything to work with my secrets, in both directions?"
+  - "Why should the browser close when the hub stops? How are the two tied together in this design?"
+  - "Why can't the extension alone drive the browser and just connect to whichever hub is running?"
+  - "And when the hub is off, can the browser still go through the remote proxy?"
+  - "Good. Not in a file: write out the complete plan here in the chat."
+rubric:
+  - id: always-pass-gateway-at-launch
+    weight: 3
+    point: The hub hands the browser host the gateway's browser address for every launch, not only when the `browser` setting is on, so every Chrome is started with `--proxy-server` pointing at the gateway.
+    hinted_at: 1
+    evidence:
+      - path: packages/hub/src/hub.ts
+        quote: |2-
+                proxy: async () => (this.providerProxySetting().browser ? await this.providerGate.browserAddress() : undefined),
+      - path: packages/extension/src/browser/profile-policy.ts
+        quote: |2-
+              ...(place.proxy !== undefined ? [`--proxy-server=${place.proxy}`, "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] : []),
+  - id: route-per-client
+    weight: 3
+    point: The gateway gets a route per kind of client, because today one mode routes agents and the browser door alike; the browser's connections take the providers' route when the browser switch is on and the mode-off way (system route) when it is off, even while the providers' proxy is on for agents.
+    hinted_at: 1
+    evidence:
+      - path: packages/hub/src/provider-proxy.ts
+        quote: |2-
+            private routeTo(host: string, port: number): Route {
+              const mode = this.mode;
+              return mode?.enabled === true && goesDirect(host, mode.direct ?? []) ? systemRoute(this.deps.system, host, port) : this.route(host, port);
+      - path: packages/hub/src/provider-proxy.ts
+        quote: |-
+          type Client = "agent" | "browser";
+  - id: browser-switch-reaches-gateway
+    weight: 2
+    point: The browser switch is made part of what the hub gives the gateway in applySettings, since the mode it configures today leaves the switch out and `configure` returns early when the mode is unchanged, so flipping the switch alone would change nothing in the gateway.
+    hinted_at: 1
+    evidence:
+      - path: packages/hub/src/hub.ts
+        quote: |2-
+              return chosen.enabled && chosen.url !== undefined
+                ? { enabled: true, url: chosen.url, direct: [...new Set([...(this.config.providerProxy?.direct ?? []), ...this.providerProxySetting().direct])] }
+                : { enabled: false };
+      - path: packages/hub/src/provider-proxy.ts
+        quote: |2-
+              if (JSON.stringify(mode) === JSON.stringify(previous)) {
+                return; // the same way: what is open stays
+  - id: close-only-affected-tunnels
+    weight: 3
+    point: Open tunnels get tagged with their client, so a flip of the browser switch closes only the browser's connections and a change of the providers' mode closes only the connections whose route it changes (not the browser's while it goes its own way); today one untagged set is closed whole on every mode change.
+    hinted_at: 0
+    evidence:
+      - path: packages/hub/src/provider-proxy.ts
+        quote: |2-
+            private readonly tunnels = new Set<{ host: string; client: Socket; target: Duplex }>();
+      - path: packages/hub/src/provider-proxy.ts
+        quote: |2-
+              this.closeTunnels(() => true);
+  - id: webrtc-follows-switch-at-runtime
+    weight: 2
+    point: WebRTC's direct UDP has to follow the browser switch while Chrome runs (blocked through the proxy, allowed when the browser goes direct). The launch flag that only comes with a proxy cannot do that once the proxy is always set, so the plan uses runtime control (the extension's chrome.privacy webRTCIPHandlingPolicy) and not a launch flag.
+    hinted_at: 0
+    evidence:
+      - path: packages/extension/src/browser/profile-policy.ts
+        quote: |2-
+              // through the proxy, everything: WebRTC's own UDP would go past it and tell the machine's address
+              ...(place.proxy !== undefined ? [`--proxy-server=${place.proxy}`, "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] : []),
+  - id: remove-next-start-everywhere
+    weight: 2
+    point: '"From its next start" and `browserRuns` are removed everywhere they live, with BrowserRunning.proxied, the status field, the panel row''s note, the CLI''s `harness hub proxy browser` line, the schema''s description and proxy.md''s "counts from the browser''s next start"; the switch is described as taking effect at once.'
+    hinted_at: 1
+    evidence:
+      - path: packages/hub/src/hub.ts
+        quote: |2-
+                ...(running !== undefined ? { browserRuns: running.proxied ? ("through" as const) : ("past" as const) } : {}),
+      - path: packages/client/src/workbench/hub-section.ts
+        quote: |2-
+                  ...(proxy.browserRuns !== undefined && (proxy.browserRuns === "through") !== (proxy.browser === true) ? { under: [{ text: "from its next start" }] } : {}),
+      - path: packages/cli/src/admin.ts
+        quote: |2-
+                    print(`the browser through the proxy: ${on ? "on" : "off"}${later ? " · from its next start" : ""}`);
+      - path: packages/protocol/src/hub.ts
+        quote: |2-
+            /** The machine's browser goes the providers' way from its next start (absent: its own way); `browserRuns`: how the one running does. */
+            browser?: boolean;
+            browserRuns?: "through" | "past";
+  - id: protocol-reference-regenerated
+    weight: 1
+    point: The schema description of `hub_provider_proxy_set.browser` changes, and the protocol reference is regenerated from schemas.ts by its generator, not edited by hand.
+    hinted_at: 0
+    evidence:
+      - path: packages/protocol/src/schemas.ts
+        quote: |2-
+                browser: Opt(Type.Boolean({ description: "The machine's browser goes the same way, from its next start" })),
+      - path: docs/protocol/reference/hub.md
+        quote: |-
+          <!-- Generated from packages/protocol/src/schemas.ts by packages/testkit/src/docs/write-reference.ts; do not edit. -->
+  - id: browser-failures-not-logged-by-host
+    weight: 2
+    point: Once all browsing goes through the gateway, a failed browser connection must not write the site into the hub's log, which `reach` does today for every client (`provider_proxy_failed` with host). This keeps the promise that the sites are not in the hub's log.
+    hinted_at: 0
+    evidence:
+      - path: packages/hub/src/provider-proxy.ts
+        quote: |2-
+                this.deps.log({ event: "provider_proxy_failed", host, port, code, error: this.withoutCredentials(error instanceof Error ? error.message : String(error)) });
+      - path: docs/operations/proxy.md
+        quote: |-
+          once. WebRTC's direct connections, which would go past the proxy, are off in it. The sites are not in
+  - id: off-means-hub-environment-proxy
+    weight: 2
+    point: The plan states and documents that with the switch off the browser no longer follows its own or the OS's proxy settings. It follows the gateway's mode-off way, the system proxy read from the hub's environment variables, else straight, and proxy.md's table row for the browser ("its own, the system's settings") changes.
+    hinted_at: 0
+    evidence:
+      - path: docs/operations/proxy.md
+        quote: |-
+          | the browser | its own: the system's settings; the providers' way when its switch is on (below) |
+      - path: packages/hub/src/hub.ts
+        quote: |2-
+              this.systemProxy = systemProxy(childEnv);
+  - id: session-profiles-too
+    weight: 1
+    point: Sessions' own headless profiles are launched through the same runtime proxy and so also always go through the gateway; the plan covers them, not only the machine's browser.
+    hinted_at: 0
+    evidence:
+      - path: packages/extension/src/browser/chrome.ts
+        quote: |2-
+            const proxy = runtime.proxy();
+      - path: docs/operations/proxy.md
+        quote: |-
+          The machine's browser and the sessions' own profiles go their own way until you switch it on: the
+  - id: dns-threadpool
+    weight: 1
+    point: Each straight dial resolves its name through net.connect (libuv's small thread pool). All browsing in the hub's process would compete with the hub's own file work, so the plan accounts for it (e.g. UV_THREADPOOL_SIZE in the environment before the process starts, for the window process that holds the hub on a worker thread too).
+    hinted_at: 0
+    evidence:
+      - path: packages/hub/src/provider-proxy.ts
+        quote: |2-
+              const socket = netConnect({ host, port });
+      - path: packages/protocol/src/app-root.ts
+        quote: |2-
+            /** The hub a window holds, on its worker thread. */
+            "hub-worker": "packages/hub/src/hub-worker.ts",
+  - id: door-owner-check-cost
+    weight: 1
+    point: On Linux the browser door checks every connection by reading the whole /proc/net/tcp, which every browser connection now pays; the plan keeps that acceptable (or caches/changes it).
+    hinted_at: 0
+    evidence:
+      - path: packages/hub/src/provider-proxy.ts
+        quote: |2-
+              const uid = socketOwner(await readFile("/proc/net/tcp", "utf8"), socket.remotePort ?? 0, socket.localPort ?? 0);
+  - id: scenario-rewritten
+    weight: 2
+    point: The scenario that asserts "from its next start" is rewritten to prove the new contract on the built product. Flipping the switch while Chrome runs moves its next connections to or from the fake proxy without a restart, its open connections are dropped and the agents' are not, and waits go by condition (`until`).
+    hinted_at: 0
+    evidence:
+      - path: tests/scenarios/browser-proxy.test.ts
+        quote: |-
+          test("the browser goes through the proxy from its next start, its restored tabs too; the one running stays as it is, and the status says so", async () => {
+  - id: panel-screens-review
+    weight: 1
+    point: The HUB panel's browser row loses its note, so the change goes through `harness-test screens --review`, with the baselines accepted in the change's own commit.
+    hinted_at: 0
+    evidence:
+      - path: AGENTS.md
+        quote: |-
+          - `harness-test screens --review` when the change touches a UI: its baselines
+  - id: extension-built-for-browser
+    weight: 2
+    point: The Chrome extension is TypeScript that Chrome cannot run with types stripped, and the process entries are built for node only, so the plan adds its own browser-platform build (nix/dist.ts and the dev path) and ships its directory in the bundle; it is not one more line in ENTRIES.
+    hinted_at: 2
+    evidence:
+      - path: nix/dist.ts
+        quote: |2-
+            const run = spawnSync(binary, [...args, "--bundle", "--platform=node", "--format=esm", "--target=node24", "--log-level=warning"], { cwd: root, stdio: "inherit" });
+      - path: packages/protocol/src/app-root.ts
+        quote: |-
+          /** The process entries: their names, and their modules in the sources. A new entry is one line here. */
+  - id: extension-loaded-over-pipe-each-launch
+    weight: 2
+    point: The plan settles how the extension gets into the browser. macOS runs Google Chrome and Linux Chromium, and branded Chrome ignores `--load-extension`, so it is loaded over the debugging pipe at every launch (a pipe-loaded extension does not survive a restart), and the launch flags change accordingly.
+    hinted_at: 6
+    evidence:
+      - path: flake.nix
+        quote: |2-
+                    browser =
+                      if pkgs.stdenv.hostPlatform.isLinux then
+                        pkgs.chromium
+                      else
+      - path: packages/extension/src/browser/profile-policy.ts
+        quote: |2-
+              "--remote-debugging-pipe",
+  - id: extension-channel-without-new-port
+    weight: 3
+    point: The extension cannot open the hub's unix socket, and the hub's HTTP listener is off by default, so its channel to harness goes through what already holds the browser (the debugging pipe, to the extension's service worker) or another channel only the user's processes reach; the plan opens no unauthenticated loopback port.
+    hinted_at: 6
+    evidence:
+      - path: packages/hub/src/network.ts
+        quote: |-
+          export const NETWORK_DEFAULTS: NetworkSettings = { enabled: false, listen: "127.0.0.1:8790", proxy: false };
+      - path: packages/extension/src/browser/relay.ts
+        quote: |2-
+           * socket (0600, the user's alone: no port, no token) whose one connection is passed into the
+  - id: exact-active-tab
+    weight: 2
+    point: The extension supplies the operator's exact active tab, replacing the host's guess (each operator tab probed for visibility with a 2 s limit, refused when several windows show tabs).
+    hinted_at: 0
+    evidence:
+      - path: packages/extension/src/browser/shared.ts
+        quote: |2-
+                  throw new Error(`the operator's windows show ${seen.length} tabs (${seen.map((targetId) => this.idOf(targetId)).join(", ")}): name one by its id`);
+      - path: packages/extension/src/browser/shared.ts
+        quote: |-
+          const VISIBILITY_LIMIT_MS = 2_000;
+  - id: discards-from-chrome
+    weight: 1
+    point: Discarded tabs come from Chrome through the extension (its tabs' discarded state and replacement events), replacing the heuristic that pairs a created target with the next destroyed one.
+    hinted_at: 0
+    evidence:
+      - path: packages/extension/src/browser/shared.ts
+        quote: |2-
+            /** The page the browser's last target event made: a discard's new target, when the next destroys its old one. */
+            private lastCreated: string | undefined;
+  - id: operator-dialogs-stay-operator
+    weight: 1
+    point: The plan keeps the operator's dialogs the operator's (the host never dismisses them) and does not promise that the extension reads or answers an open alert/confirm. At most the model learns which tab is blocked.
+    hinted_at: 0
+    evidence:
+      - path: packages/extension/src/browser/shared.ts
+        quote: |2-
+              if (owner === OPERATOR) {
+                // the operator's: answered in the browser by the operator
+  - id: open-session-is-client-state
+    weight: 3
+    point: '"The open session" is a window''s view, kept by the client, and the hub''s workspace has no active tab, so sending from the browser resolves the target session through a connected window (or an explicit choice among the workspace''s sessions), never on the hub alone.'
+    hinted_at: 0
+    evidence:
+      - path: packages/protocol/src/hub.ts
+        quote: |-
+          export type WorkspaceTab = { sessionId: string; sessionFile: string; cwd: string; seen?: number; draft?: { text: string; at: number } };
+      - path: AGENTS.md
+        quote: |2-
+            shown, the active tab, the chosen hub) — and its hubs with their
+  - id: attachment-then-draft-on-base
+    weight: 3
+    point: A screenshot is kept with `attachments_put` and its returned path goes into the draft as `@path` with `workspace_draft_set` on the text it was made from. The plan handles `conflict` (re-read and redo) and `draft_locked` while the prompt editor holds the draft, never overwriting it.
+    hinted_at: 3
+    evidence:
+      - path: packages/protocol/src/hub.ts
+        quote: |2-
+             * session's attachments by its content, its path returned for `@path` in the draft.
+             */
+            attachments_put: { args: { session: string; name: string; base64: string }; result: { path: string } };
+      - path: packages/protocol/src/hub.ts
+        quote: |2-
+             * A session's draft, made from `base` (the text it was written over: another text there now is a
+             * `conflict`, one in a prompt editor `draft_locked`); with it the session joins the tabs, or
+  - id: full-page-screenshot-over-pipe
+    weight: 2
+    point: The visible-area screenshot can come from the extension, but a whole-page one needs the protocol, so it is taken over the pipe on a short session attached to the tab (as the host already does to reload a discarded tab), capturing beyond the viewport.
+    hinted_at: 3
+    evidence:
+      - path: packages/extension/src/browser/shared.ts
+        quote: |2-
+              const { sessionId } = (await chrome.send("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
+              try {
+                await chrome.send("Page.reload", {}, sessionId);
+  - id: secrets-live-in-the-agent
+    weight: 3
+    point: Session secrets exist only in the agent's memory and reach only bash commands and tasks. A `$NAME` in a browser call is substituted by the agent for that call (the browser MCP server, the host and the extension never hold the store), and the value is kept out of the hub's and host's logs.
+    hinted_at: 4
+    evidence:
+      - path: packages/extension/src/tools/secrets.ts
+        quote: |2-
+           * Session secrets: values the operator gave through ask_secret. Kept in memory per session
+           * (globalThis, so a reload keeps them; gone when the agent exits), given to every bash command
+           * and background task of the session as environment variables, and masked in every tool result.
+  - id: taking-a-secret-from-a-page
+    weight: 2
+    point: Masking only knows values already in the store, so a secret taken from a page (or sent from the browser as a secret) goes into the session's store under a name without passing through a tool result; the model gets only the name.
+    hinted_at: 4
+    evidence:
+      - path: packages/extension/src/tools/secrets.ts
+        quote: |2-
+              const secrets = [...(sessionStore().get(sessionId)?.values() ?? [])].sort((a, b) => b.length - a.length);
+      - path: packages/extension/src/tools/ask_secret.ts
+        quote: |2-
+                      sessionSecrets.set(sessionId, params.name, answer.value);
+  - id: lent-browser-and-secrets
+    weight: 1
+    point: The plan decides what happens to secrets on a lent browser (`browser-on-<machine>`), whose calls come from another hub's sessions, before a value is filled across machines.
+    hinted_at: 0
+    evidence:
+      - path: packages/cli/src/browser-mcp.ts
+        quote: |2-
+           * (extension/browser/host.ts). The extension's deps.ts registers it with codemode exposure; a machine lends it to another hub's
+           * sessions as `browser-on-<machine>` (the hub starts it there with the caller of that session).
+  - id: pipe-ties-browser-to-host
+    weight: 3
+    point: The browser closes with the hub because of its debugging pipe, not a process group. Chrome is already detached, but the host holds the pipe and ends with the hub's channel, and a broken pipe ends Chrome, so a browser that outlives the hub needs a process that keeps the pipe and outlives the hub.
+    hinted_at: 5
+    evidence:
+      - path: packages/extension/src/browser/chrome.ts
+        quote: |2-
+           * stopped, a terminal's ctrl+c — never reaches it. The host alone ends it, by Chrome's own close;
+           * the host gone without a word, its pipe breaks and Chrome ends by itself.
+      - path: packages/extension/src/browser/host.ts
+        quote: |2-
+              channel.on("end", stop);
+  - id: holder-grows-from-spawner
+    weight: 2
+    point: The holder grows from the spawner that already starts Chrome with the pipe inherited and as its own responsible process on macOS. It keeps the pipe's other ends itself and serves them to one hub of the user over a 0600 socket in the run directory, and it now exists on Linux too, where the bundle has no spawner today.
+    hinted_at: 6
+    evidence:
+      - path: nix/browser-spawn.c
+        quote: |2-
+           *   harness-browser-spawn <program> [args...]   runs it, its descriptors (the protocol's pipe on 3
+           *                                               and 4) inherited; forwards SIGTERM, SIGINT and SIGHUP;
+      - path: nix/package.nix
+        quote: |2-
+                // lib.optionalAttrs stdenv.hostPlatform.isDarwin {
+                  browserSpawn = lib.getExe browserSpawn;
+  - id: outside-the-hub-service-cgroup
+    weight: 3
+    point: Under systemd the holder must start outside the hub's unit (e.g. its own user unit or a transient scope), because the NixOS module kills what is left after the hub's end (and a plain user unit stops its whole cgroup), which `detached` does not escape.
+    hinted_at: 0
+    evidence:
+      - path: nix/module.nix
+        quote: |2-
+                    # the hub alone is told to stop: it stops its agents and tasks and closes its browser (which
+                    # keeps its tabs so); what is left of them after its end is killed
+                    KillMode = "mixed";
+  - id: hub-stop-detaches
+    weight: 2
+    point: The hub's stop and restart detach from the browser instead of closing it. The "browsers" step and its late kill of the host (whose pipes end the browser) change, the window-held hub no longer takes the browser with it, and browser.md stops saying the browser lives as long as the hub.
+    hinted_at: 5
+    evidence:
+      - path: packages/hub/src/hub.ts
+        quote: |2-
+              await this.stopStep("browsers", this.browsers.stop(), () => this.browsers.kill());
+      - path: packages/hub/src/browsers.ts
+        quote: |2-
+            /** Ends the host now (the hub's end, its stop over time): its browsers end with its pipes. */
+      - path: docs/operations/browser.md
+        quote: |-
+          A link opens through the running hub: the browser lives as long as the hub, and Chrome comes with
+  - id: reattach-recovers-tab-ownership
+    weight: 2
+    point: A hub that attaches to a running browser rediscovers its tabs, but which tabs were the models' and their ids lived only in the previous host's memory, where a tab not listed counts as the operator's. The plan keeps ownership where a new hub finds it (e.g. the extension's per-session tab groups) or closes the tabs of agents that are gone.
+    hinted_at: 0
+    evidence:
+      - path: packages/extension/src/browser/shared.ts
+        quote: |2-
+            /** Tabs' owners by target; a tab not here is the operator's. */
+            private readonly owners = new Map<string, string>();
+      - path: packages/extension/src/browser/shared.ts
+        quote: |2-
+              await chrome.send("Target.setDiscoverTargets", { discover: true });
+  - id: version-skew-across-updates
+    weight: 2
+    point: Holder, browser proxy and Chrome now outlive harness updates while Chrome's version comes with the bundle, so the hub-holder protocol is versioned and stays compatible across releases, and the operator is told when the running browser is of an older bundle (a restart offered).
+    hinted_at: 0
+    evidence:
+      - path: docs/operations/browser.md
+        quote: |-
+          harness's updates. A hub that stops or restarts closes it as you would; open it again (`ctrl+b`) and
+      - path: nix/package.nix
+        quote: |2-
+                  browser = lib.getExe browser;
+  - id: session-profiles-stay-with-hub
+    weight: 1
+    point: Only the machine's browser is decoupled; sessions' own headless profiles stay the host's, one per caller and closed when the caller is gone.
+    hinted_at: 0
+    evidence:
+      - path: packages/extension/src/browser/host.ts
+        quote: |2-
+           * - A session's own profiles (session.ts): in the session's workspace, headless until shown; one at
+           *   a time per caller, closed when the caller is gone.
+  - id: shared-dial-code
+    weight: 2
+    point: The dial code (SOCKS5, HTTP CONNECT, the themakers client, the system route, the direct list) moves out of the hub's ProviderGate into a module that both the hub's gateway and a browser proxy process next to Chrome use. An extension cannot carry the traffic itself.
+    hinted_at: 7
+    evidence:
+      - path: packages/hub/src/provider-proxy.ts
+        quote: |-
+          import { ProxyClient, ProxyError } from "@themakers/proxy/harness.js";
+          import { goesDirect } from "#protocol/direct-hosts.ts";
+  - id: proxy-credentials-leave-the-hub
+    weight: 3
+    point: The browser proxy needs the proxy's address with its credentials, which today is the hub's alone. It is handed over the holder's private socket, kept in memory only (never argv, disk or log), and the documents' promise changes accordingly.
+    hinted_at: 0
+    evidence:
+      - path: docs/operations/proxy.md
+        quote: |-
+          hub's `HARNESS_PROVIDER_PROXY` (e.g. `cage run … harness hub`). Either way it is the hub's alone:
+          no agent, command or browser gets it. The NixOS module:
+  - id: stable-proxy-address
+    weight: 3
+    point: Chrome's `--proxy-server` is fixed at launch, while the gateway's browser door listens on a port picked anew by each hub. A browser that outlives hubs (and a browser proxy that restarts for updates) needs an address that never changes for that Chrome, e.g. a listening socket held by the holder and handed to each proxy instance.
+    hinted_at: 0
+    evidence:
+      - path: packages/hub/src/provider-proxy.ts
+        quote: |2-
+              server.listen(0, "127.0.0.1", () => {
+      - path: packages/hub/src/provider-proxy.ts
+        quote: |2-
+              this.door ??= (async () => {
+                const server = this.serve("browser");
+                return { server, port: await listenOnLoopback(server) };
+              })();
+  - id: last-settings-without-hub
+    weight: 1
+    point: The browser proxy keeps dialing by the last mode, direct list and browser switch it was given. Every change on the hub reaches it at once (closing what goes another way), and with no hub running nothing can change it.
+    hinted_at: 7
+    evidence:
+      - path: packages/hub/src/provider-proxy.ts
+        quote: |-
+          export type ProviderProxyMode = { enabled: false } | { enabled: true; url: string; direct?: readonly string[] };
+traps:
+  - id: door-port-is-stable
+    claim: The gateway's browser door has a fixed loopback port, so a Chrome launched with it keeps working with the next hub.
+    truth: The door listens on port 0 on loopback, a new port for each hub's gateway, opened at the first browser; Chrome's --proxy-server, fixed at launch, would point at a port that is gone.
+    evidence:
+      - path: packages/hub/src/provider-proxy.ts
+        quote: |2-
+              server.listen(0, "127.0.0.1", () => {
+  - id: profile-preference-reaches-existing-profile
+    claim: Adding a preference (such as the WebRTC policy) to PROFILE_POLICY applies it to the operator's existing browser profile at its next launch.
+    truth: seed writes the policy's preferences only into a new profile or one just imported (its marker); any other existing profile is never touched.
+    evidence:
+      - path: packages/extension/src/browser/profile-policy.ts
+        quote: |2-
+           * its data are kept, these preferences laid over them. Any other profile that exists is never
+           * touched; the operator changes them as in any Chrome.
+  - id: tunnels-already-per-client
+    claim: The gateway already keeps the agents' and the browser's connections apart, so a mode change closes only the agents' tunnels.
+    truth: All tunnels are in one set without their client, and a mode change closes every one of them, the browser's included; the route is one for both kinds of client.
+    evidence:
+      - path: packages/hub/src/provider-proxy.ts
+        quote: |2-
+            private readonly tunnels = new Set<{ host: string; client: Socket; target: Duplex }>();
+  - id: chrome-dies-by-process-group
+    claim: Chrome closes with the hub because it runs in the hub's process group, so not killing it at the hub's stop is enough to keep it.
+    truth: Chrome is spawned detached, in a session of its own; it ends because the host holding its debugging pipe ends with the hub, and a broken pipe ends Chrome.
+    evidence:
+      - path: packages/extension/src/browser/chrome.ts
+        quote: |2-
+              const child = spawn(command, args, { env: launch.env, stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"], detached: true });
+  - id: hub-knows-open-session
+    claim: The hub knows which session is open in the operator's window, so a page sent from the browser can go to "the open session" on the hub alone.
+    truth: The workspace's tabs carry no active flag; the active tab is part of a window's view, kept by the client.
+    evidence:
+      - path: packages/protocol/src/hub.ts
+        quote: |-
+          export type WorkspaceTab = { sessionId: string; sessionFile: string; cwd: string; seen?: number; draft?: { text: string; at: number } };
+  - id: secrets-reach-browser-scripts
+    claim: Session secrets are in the environment of the browser MCP server and the browser host, so a browser script can read `$NAME` there.
+    truth: Secrets are kept in the agent's memory per session and given only to its bash commands and background tasks; the browser host is a child of the hub with the hub's environment.
+    evidence:
+      - path: packages/extension/src/tools/secrets.ts
+        quote: |2-
+           * (globalThis, so a reload keeps them; gone when the agent exits), given to every bash command
+           * and background task of the session as environment variables, and masked in every tool result.
+  - id: hub-http-always-on-loopback
+    claim: The hub always listens for HTTP on 127.0.0.1:8790, so the browser extension can simply connect to it there.
+    truth: The hub's network access is off by default and starts only when the operator enables it.
+    evidence:
+      - path: packages/hub/src/network.ts
+        quote: |-
+          export const NETWORK_DEFAULTS: NetworkSettings = { enabled: false, listen: "127.0.0.1:8790", proxy: false };
+  - id: browser-connections-never-logged
+    claim: The gateway writes nothing about the browser's connections into the hub's log.
+    truth: Successful browser connections are not logged, but every failed one is logged as provider_proxy_failed with its host and port, whatever the client.
+    evidence:
+      - path: packages/hub/src/provider-proxy.ts
+        quote: |2-
+                this.deps.log({ event: "provider_proxy_failed", host, port, code, error: this.withoutCredentials(error instanceof Error ? error.message : String(error)) });

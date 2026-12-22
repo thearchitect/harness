@@ -4,9 +4,10 @@
 // agent streamed, each interaction and how it was answered, and the cell's result (result.json, written
 // last: a cell without it did not finish, and a resumed run runs it again).
 
-import { appendFileSync, copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HubConnection } from "#client/connection.ts";
+import type { SnapshotData } from "#protocol/hap.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import { parseModelRef } from "#protocol/model-ref.ts";
 import type { HarnessState } from "#protocol/state.ts";
@@ -126,90 +127,146 @@ export async function runCell(connection: HubConnection, cell: Cell, benchCase: 
   writeFileSync(join(dir, "cell.json"), `${JSON.stringify({ ...cell, case: benchCase.file, cwd }, null, 2)}\n`);
   const startedAt = new Date().toISOString();
   const turns: TurnResult[] = [];
-  let agentId: string | undefined;
-  let session: { id: string; file?: string } | undefined;
-  let follower: Follower | undefined;
-  const offs: (() => void)[] = [];
+  let conversation: Conversation | undefined;
   try {
-    const { sessionId } = await connection.request("session_new", { cwd });
-    const { agent } = await connection.request("agent_start", { cwd, sessionId });
-    agentId = agent.id;
-    session = { id: agent.sessionId, ...(agent.sessionFile !== undefined ? { file: agent.sessionFile } : {}) };
-    const id = agent.id;
-    const answers = join(dir, "interactions.jsonl");
-    const following = new Follower(join(dir, "records.jsonl"), (request) => {
-      const answer = declined(request);
-      appendFileSync(answers, `${JSON.stringify({ request, answer })}\n`);
-      void connection.call(id, { type: "harness_interaction_response", interactionId: request.id, answer }).catch(() => undefined);
-    });
-    follower = following;
-    offs.push(connection.onHap((from, record) => (from === id ? following.receive(record as Record<string, unknown>) : undefined)));
-    offs.push(connection.onEvent((event) => (event.ev === "agent_exited" && event.agent === id ? following.exit(event.error ?? `exit ${String(event.code)}`) : undefined)));
-    await connection.request("agent_attach", { agent: id, level: "full" });
-
-    {
-      const parsed = parseModelRef(cell.model);
-      if (parsed === undefined) {
-        throw new Error(`${cell.model}: not a model reference (provider/model[:thinking])`);
-      } else {
-        const ref = `${parsed.provider}/${parsed.name}`;
-        await connection.call(id, { type: "harness_model_select", choice: { ref, ...(parsed.thinking !== undefined ? { thinking: parsed.thinking } : {}) } });
-      }
+    conversation = await Conversation.open(connection, { cwd, model: cell.model, set: cell.set, dir });
+    for (const text of benchCase.turns) {
+      turns.push(await conversation.say(text));
     }
-
-    if (cell.set !== "current") {
-      const before = following.reloaded;
-      await connection.call(id, { type: "harness_instructions_set", name: cell.set, of: "session" });
-      await following.wait((state) => state.reloaded > before);
-    } else {
-      // a new session runs on the current set
-    }
-
-    for (const [index, text] of benchCase.turns.entries()) {
-      const turnStarted = Date.now();
-      let working = false;
-      const settledAgain = following.wait((state) => {
-        working ||= !state.isSettled();
-        return working && state.isSettled();
-      });
-      const answer = (await connection.call(id, { type: "harness_prompt", text, mode: "plan" })) as { disposition?: unknown };
-      await settledAgain;
-      const turnEnded = Date.now();
-      turns.push({ turn: index + 1, startedAt: new Date(turnStarted).toISOString(), endedAt: new Date(turnEnded).toISOString(), ms: turnEnded - turnStarted, disposition: answer.disposition });
-    }
-
-    {
-      // a new session's file is written with its first message: its path is the session's view now
-      const snapshot = (await connection.call(id, { type: "harness_snapshot", limit: 1 })) as { session?: { file?: string } };
-      if (snapshot.session?.file !== undefined) {
-        session = { ...session, file: snapshot.session.file };
-      } else {
-        // no file: finish() says so
-      }
-    }
-
-    return finish(dir, { cell, status: "done", ...sessionFields(session), startedAt, endedAt: new Date().toISOString(), turns, interactions: follower.interactions });
+    const sessionFile = await conversation.sessionFile();
+    return finish(dir, { cell, status: "done", sessionId: conversation.sessionId, ...(sessionFile !== undefined ? { sessionFile } : {}), startedAt, endedAt: new Date().toISOString(), turns, interactions: conversation.interactions() });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return finish(dir, { cell, status: "failed", error: message, ...sessionFields(session), startedAt, endedAt: new Date().toISOString(), turns, interactions: follower?.interactions ?? 0 });
+    const sessionFile = await conversation?.sessionFile().catch(() => undefined);
+    return finish(dir, {
+      cell,
+      status: "failed",
+      error: message,
+      ...(conversation !== undefined ? { sessionId: conversation.sessionId } : {}),
+      ...(sessionFile !== undefined ? { sessionFile } : {}),
+      startedAt,
+      endedAt: new Date().toISOString(),
+      turns,
+      interactions: conversation?.interactions() ?? 0,
+    });
   } finally {
-    for (const off of offs) {
-      off();
-    }
-    if (agentId !== undefined) {
-      await connection.request("agent_close", { agent: agentId }).catch(() => undefined);
-    } else {
-      // no agent started
-    }
+    await conversation?.close();
   }
 }
 
-function sessionFields(session: { id: string; file?: string } | undefined): Pick<CellResult, "sessionId" | "sessionFile"> {
-  if (session === undefined) {
-    return {};
-  } else {
-    return { sessionId: session.id, ...(session.file !== undefined ? { sessionFile: session.file } : {}) };
+/**
+ * A session of the bench's hub as a conversation: opened on a directory with a model and an
+ * instruction set, its messages said one by one in Plan Mode (each resolves when the agent settled),
+ * interactions declined, every record kept in `dir`. The cells and the bench's own roles (roles.ts)
+ * talk through it.
+ */
+export class Conversation {
+  readonly sessionId: string;
+  private readonly connection: HubConnection;
+  private readonly agentId: string;
+  private readonly follower: Follower;
+  private readonly offs: (() => void)[];
+  private said = 0;
+
+  private constructor(connection: HubConnection, agentId: string, sessionId: string, follower: Follower, offs: (() => void)[]) {
+    this.connection = connection;
+    this.agentId = agentId;
+    this.sessionId = sessionId;
+    this.follower = follower;
+    this.offs = offs;
   }
+
+  static async open(connection: HubConnection, options: { cwd: string; model: string; set: string; dir: string }): Promise<Conversation> {
+    mkdirSync(options.dir, { recursive: true });
+    const parsed = parseModelRef(options.model);
+    if (parsed === undefined) {
+      throw new Error(`${options.model}: not a model reference (provider/model[:thinking])`);
+    } else {
+      const { sessionId } = await connection.request("session_new", { cwd: options.cwd });
+      const { agent } = await connection.request("agent_start", { cwd: options.cwd, sessionId });
+      const id = agent.id;
+      const answers = join(options.dir, "interactions.jsonl");
+      const follower = new Follower(join(options.dir, "records.jsonl"), (request) => {
+        const answer = declined(request);
+        appendFileSync(answers, `${JSON.stringify({ request, answer })}\n`);
+        void connection.call(id, { type: "harness_interaction_response", interactionId: request.id, answer }).catch(() => undefined);
+      });
+      const offs = [
+        connection.onHap((from, record) => (from === id ? follower.receive(record as Record<string, unknown>) : undefined)),
+        connection.onEvent((event) => (event.ev === "agent_exited" && event.agent === id ? follower.exit(event.error ?? `exit ${String(event.code)}`) : undefined)),
+      ];
+      const conversation = new Conversation(connection, id, agent.sessionId, follower, offs);
+      try {
+        await connection.request("agent_attach", { agent: id, level: "full" });
+        await connection.call(id, { type: "harness_model_select", choice: { ref: `${parsed.provider}/${parsed.name}`, ...(parsed.thinking !== undefined ? { thinking: parsed.thinking } : {}) } });
+        if (options.set !== "current") {
+          const before = follower.reloaded;
+          await connection.call(id, { type: "harness_instructions_set", name: options.set, of: "session" });
+          await follower.wait((state) => state.reloaded > before);
+        } else {
+          // a new session runs on the current set
+        }
+        return conversation;
+      } catch (error) {
+        await conversation.close();
+        throw error;
+      }
+    }
+  }
+
+  /** Sends a message in Plan Mode; resolves when the agent settled on it. */
+  async say(text: string): Promise<TurnResult> {
+    const started = Date.now();
+    let working = false;
+    const settledAgain = this.follower.wait((state) => {
+      working ||= !state.isSettled();
+      return working && state.isSettled();
+    });
+    const answer = (await this.connection.call(this.agentId, { type: "harness_prompt", text, mode: "plan" })) as { disposition?: unknown };
+    await settledAgain;
+    const ended = Date.now();
+    this.said++;
+    return { turn: this.said, startedAt: new Date(started).toISOString(), endedAt: new Date(ended).toISOString(), ms: ended - started, disposition: answer.disposition };
+  }
+
+  /** The session's file, as its view names it. */
+  async sessionFile(): Promise<string | undefined> {
+    const snapshot = (await this.connection.call(this.agentId, { type: "harness_snapshot", limit: 1 })) as SnapshotData;
+    return snapshot.session.sessionFile;
+  }
+
+  /** The text of the agent's last answer, as the session stores it. */
+  async lastAnswer(): Promise<string> {
+    const file = await this.sessionFile();
+    if (file === undefined) {
+      throw new Error("the session has no file yet: nothing was said");
+    } else {
+      return lastAnswerOf(file);
+    }
+  }
+
+  interactions(): number {
+    return this.follower.interactions;
+  }
+
+  async close(): Promise<void> {
+    for (const off of this.offs) {
+      off();
+    }
+    await this.connection.request("agent_close", { agent: this.agentId }).catch(() => undefined);
+  }
+}
+
+/** The text of the last assistant message with words, in a stored session. */
+export function lastAnswerOf(sessionFile: string): string {
+  const texts = readFileSync(sessionFile, "utf8")
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => JSON.parse(line) as { type: string; message?: { role: string; content: string | { type: string; text?: string }[] } })
+    .flatMap((entry) => (entry.type === "message" && entry.message?.role === "assistant" ? [entry.message.content] : []))
+    .map((content) => (typeof content === "string" ? content : content.flatMap((part) => (part.type === "text" ? [part.text ?? ""] : [])).join("\n")))
+    .filter((text) => text.trim() !== "");
+  return texts.at(-1) ?? "";
 }
 
 /** The cell's result written last, the session's file copied beside it. */
