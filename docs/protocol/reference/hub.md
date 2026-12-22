@@ -485,12 +485,13 @@ Changes the network access (the user's hub.network setting); refused when the se
 
 ### `hub_provider_proxy_set`
 
-Changes the proxy the agents reach their model providers through (the user's agents.proxy setting), at once: on or off always, the address refused when the system's configuration sets it. → HubStatus
+Changes the proxy the agents reach their model providers through (the user's agents.proxy setting), at once: on or off always, the address refused when the system's configuration sets it. Answered once every agent has taken it. → HubStatus
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean |  |  |
 | `url` | string |  | The proxy, its credentials inside: socks5://[user:pass@]host:port, http://[user:pass@]host:port or themakers-proxy+https://<token>@<deployment>; empty removes it |
+| `direct` | { add, remove } |  | A host that goes past the proxy, added to the user's list or removed from it: a name, *.name (its subdomains), an address or a network |
 
 ### `device_pair`
 

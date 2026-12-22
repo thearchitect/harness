@@ -8,6 +8,7 @@ import type { InteractionCloseReason, InteractionRequest } from "./interactions.
 import type { HarnessState, Lane, RunMode } from "./state.ts";
 import type { ProtocolError } from "./errors.ts";
 import type { LogRecord } from "./log.ts";
+import type { ProviderGatePolicy } from "./provider-gate.ts";
 
 /** A pi RPC command, response, session event or extension_ui record. */
 export type PiRecord = { type: string; id?: string; [field: string]: unknown };
@@ -213,7 +214,7 @@ export type SnapshotData = {
  * 1, 2, 3… within the agent's process (a new process, a new agent id, starts again).
  */
 export function isStreamRecord(record: { type?: unknown }): boolean {
-  return record.type !== "harness_response" && record.type !== "response" && record.type !== "harness_log" && record.type !== "harness_hub";
+  return record.type !== "harness_response" && record.type !== "response" && record.type !== "harness_log" && record.type !== "harness_hub" && record.type !== "harness_provider_gate";
 }
 
 /** Records the agent emits besides pi's own. */
@@ -250,6 +251,11 @@ export type HubToAgentRecord =
   /** `componentBridge`: the connections attached in full that can draw bridged components. */
   | { type: "harness_clients"; componentBridge: string[] }
   | { type: "harness_hub"; frame: unknown }
+  /**
+   * What the agent's own connections past the hub's gateway may do from now on (provider-gate.ts):
+   * applied — what it no longer lets is closed — the agent answers with the same `change`.
+   */
+  | ({ type: "harness_provider_gate"; change: number } & ProviderGatePolicy)
   /** The MCP servers other machines lend the hub's sessions now (whole, at the agent's start and at every change). */
   | { type: "harness_offers"; machines: { machine: string; servers: { name: string; description: string }[] }[] };
 
@@ -257,6 +263,6 @@ export type HubToAgentRecord =
  * Agent → hub: a frame of the agent's own client connection to its hub (hub.ts ClientFrame); the
  * agent's log records (protocol/log.ts), which the hub keeps under `agent` (never sent on).
  */
-export type AgentToHubRecord = { type: "harness_hub"; frame: unknown } | { type: "harness_log"; records: LogRecord[] };
+export type AgentToHubRecord = { type: "harness_hub"; frame: unknown } | { type: "harness_log"; records: LogRecord[] } | { type: "harness_provider_gate"; change: number };
 
 export type HapRecord = HapRequest | HapEvent | AgentToHubRecord | HubToAgentRecord | PiRecord;

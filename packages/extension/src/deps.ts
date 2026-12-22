@@ -17,6 +17,7 @@ import type { Toolchain } from "./tools/lsp/index.ts";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { entry } from "#protocol/app-root.ts";
+import { THROUGH_GATE_ENV } from "#protocol/provider-gate.ts";
 
 type BinId = "lightpanda" | "tsgo" | "gopls" | "rust-analyzer" | "shfmt" | "playwright-mcp" | "chrome-devtools-mcp" | "node" | "browser" | "cage";
 
@@ -137,7 +138,8 @@ function lightpandaServer(bin: Manifest["bin"]): McpServerConfig {
     description: "Headless JS-capable browser: web search, open pages, render to markdown, links, clicks, forms",
     command: bin.lightpanda,
     args: ["mcp"],
-    env: { LIGHTPANDA_DISABLE_TELEMETRY: "true" },
+    // its pages go the agents' way (core/provider-gate.ts, mcp-launch.ts)
+    env: { LIGHTPANDA_DISABLE_TELEMETRY: "true", [THROUGH_GATE_ENV]: "1" },
     timeout: 60,
     toolExposure: {
       search: "direct",

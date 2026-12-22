@@ -94,7 +94,8 @@ When the user's network needs a VPN or a proxy (a provider refuses the country, 
   again with `curl` and `harness hub proxy` (it names the way the providers' traffic takes).
 - A proxy for the providers alone, or a themakers/proxy deployment: harness's documentation,
   `docs/operations/proxy.md`, "Set up by an agent". Its credentials are a secret: name it in your
-  plan, get it by `ask_secret`, give it to `harness hub proxy on --stdin`.
+  plan, get it by `ask_secret`, give it to `harness hub proxy on --stdin`. Ask which internal names
+  must not go through it, and add each with `harness hub proxy direct add <host>`.
 
 ## Your machine's reference
 

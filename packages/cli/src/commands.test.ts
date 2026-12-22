@@ -29,7 +29,7 @@ test("a command line's command: its longest words; the window when none", () => 
   assert.deepEqual(commandOf(["."]).command.path, []);
 });
 
-const lists: Lists = async (list) => ({ remotes: ["workstation", "remote"], devices: ["phone"] })[list];
+const lists: Lists = async (list) => ({ remotes: ["workstation", "remote"], devices: ["phone"], direct: ["db.example.com"] })[list];
 const words = (line: string): string[] => ["harness", ...line.split(" ")];
 const at = async (line: string): Promise<string[]> => {
   const all = words(line);

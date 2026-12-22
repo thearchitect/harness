@@ -2,6 +2,7 @@
 //   harness hub device add|list|rename|revoke   the devices paired with this machine's hub
 //   harness hub agents                          its agents, and whether they work (a restart stops them)
 //   harness hub network [on|off] [--listen h:p] [--proxy|--no-proxy] [--url U]   its network access
+//   harness hub proxy direct [list|add|remove] <host>   what goes past it
 //   harness hub proxy [on|off] [--url U | --stdin]   its agents' way to their providers (an address
 //                                                     with credentials only from stdin)
 //   harness connect <ssh://[user@]host[:port] | https://hub/#pair=<code> | https://hub>   another hub
@@ -180,6 +181,17 @@ function printProviderProxy(status: HubStatus): void {
   print(`providers through a proxy: ${proxy.enabled ? "on" : "off"}${state !== "" ? ` · ${state}` : ""}${proxy.url !== undefined ? ` — ${proxy.url}` : ""}${proxy.source === "service" ? " (set by the system)" : ""}`);
 }
 
+/** What goes past the providers' proxy: the lists, and what does without one. */
+function printDirect({ providerProxy }: HubStatus): void {
+  for (const host of providerProxy.directBySystem ?? []) {
+    print(`${host}\tset by the system`);
+  }
+  for (const host of providerProxy.direct ?? []) {
+    print(host);
+  }
+  print("loopback and private networks always go past the providers' proxy");
+}
+
 async function readStdin(): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const chunk of process.stdin) {
@@ -208,9 +220,10 @@ export function agentRows(agents: AgentInfo[], home: string): string[] {
 /** `stdin`: the whole of what comes on stdin (a test gives its own). */
 export async function hubAdmin(home: string, args: string[], stdin: () => Promise<string> = readStdin): Promise<void> {
   const [subject, verb, ...rest] = args;
-  const { values } = parseArgs({
+  const lists = subject === "proxy" && verb === "direct";
+  const { values, positionals } = parseArgs({
     args: rest,
-    allowPositionals: false,
+    allowPositionals: lists,
     options: {
       name: { type: "string" },
       to: { type: "string" },
@@ -283,9 +296,20 @@ export async function hubAdmin(home: string, args: string[], stdin: () => Promis
         printProviderProxy(Object.keys(change).length > 0 ? await hub.request("hub_provider_proxy_set", change) : await hub.request("hub_status", {}));
         break;
       }
+      case "proxy direct": {
+        const [action = "list", host] = positionals;
+        if ((action === "add" || action === "remove") && host !== undefined && positionals.length === 2) {
+          printDirect(await hub.request("hub_provider_proxy_set", { direct: action === "add" ? { add: host } : { remove: host } }));
+        } else if (action === "list" && positionals.length <= 1) {
+          printDirect(await hub.request("hub_status", {}));
+        } else {
+          usage("harness hub proxy direct [list | add <host> | remove <host>]: a name, *.name (its subdomains), an address or a network");
+        }
+        break;
+      }
       default:
         usage(
-          "harness hub device add|list|rename|revoke, harness hub agents, harness hub network [on|off] [--listen h:p] [--proxy|--no-proxy] [--url U], harness hub proxy [on|off] [--url U | --stdin]",
+          "harness hub device add|list|rename|revoke, harness hub agents, harness hub network [on|off] [--listen h:p] [--proxy|--no-proxy] [--url U], harness hub proxy [on|off] [--url U | --stdin], harness hub proxy direct [list | add <host> | remove <host>]",
         );
     }
   } finally {

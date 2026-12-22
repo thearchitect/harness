@@ -5,8 +5,8 @@
 /** What a value completes to: files, directories, fixed words, or a list read at the moment of completing. */
 export type ValueKind = { kind: "file" } | { kind: "dir" } | { kind: "words"; words: string[] } | { kind: "dynamic"; list: DynamicList } | { kind: "none" };
 
-/** The lists read while completing (complete.ts): this client's remote hubs, this machine's devices. */
-export type DynamicList = "remotes" | "devices";
+/** The lists read while completing (complete.ts): this client's remote hubs, this machine's devices, its hub's direct list. */
+export type DynamicList = "remotes" | "devices" | "direct";
 
 export type Flag = { name: string; short?: string; value?: ValueKind; help: string };
 
@@ -63,6 +63,9 @@ export const COMMANDS: readonly Command[] = [
     ],
     args: [{ kind: "words", words: ["on", "off"] }],
   },
+  { path: ["hub", "proxy", "direct"], usage: "[list]", help: "what goes past that proxy, besides loopback and private networks" },
+  { path: ["hub", "proxy", "direct", "add"], usage: "<host>", help: "a name, *.name (its subdomains), an address or a network goes past it", args: [{ kind: "none" }] },
+  { path: ["hub", "proxy", "direct", "remove"], usage: "<host>", help: "it goes through the proxy again", args: [{ kind: "dynamic", list: "direct" }] },
   { path: ["hub", "router"], usage: "--config F", help: "a machine's one address in front of its users' hubs", flags: [{ name: "config", value: { kind: "file" }, help: "its configuration" }] },
   { path: ["connect"], usage: "<ssh://user@host | link>", help: "another machine's hub, over SSH or by a pairing link", args: [{ kind: "none" }] },
   { path: ["remote", "list"], usage: "", help: "other machines' hubs this client connects to" },

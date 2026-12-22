@@ -2233,10 +2233,30 @@ export class Workbench {
             await this.client.askStatus(hub, "hub_provider_proxy_set", { url: value });
           }
           break;
+        case "proxy.direct":
+          if (value !== "") {
+            await this.changeDirect(hub, { add: value });
+          } else {
+            // nothing typed
+          }
+          break;
         default:
-          throw new Error(`panel row ${id} is no field of the hub`);
+          if (id.startsWith("direct:")) {
+            const host = id.slice("direct:".length);
+            await this.changeDirect(hub, { remove: host, ...(value !== "" ? { add: value } : {}) });
+          } else {
+            throw new Error(`panel row ${id} is no field of the hub`);
+          }
       }
     });
+  }
+
+  /** A host into the proxy's direct list, or out of it: the cursor goes to it, or to the field for the next. */
+  private async changeDirect(hub: string, change: { add?: string; remove?: string }): Promise<void> {
+    const before = this.client.hubStatus(hub)?.providerProxy.direct ?? [];
+    await this.client.askStatus(hub, "hub_provider_proxy_set", { direct: change });
+    const added = this.client.hubStatus(hub)?.providerProxy.direct?.find((host) => !before.includes(host));
+    this.panelState.select(added !== undefined ? `direct:${added}` : "proxy.direct");
   }
 
   /** A change of the panel hub's settings: refused, why shows under its row. */

@@ -7,28 +7,64 @@ that tunnels to any address, those behind Cloudflare too).
 ## What goes through it
 
 Every agent connects to anything but loopback through its hub's gateway
-(`packages/hub/src/provider-proxy.ts`): an HTTP CONNECT proxy on the hub's loopback, which dials
+(`packages/hub/src/provider-proxy.ts`): an HTTP proxy on the hub's loopback, which dials
 the target through the proxy when it is on, and as the system says when it is off: through the
 system's proxy (below) when there is one for the target, straight otherwise. So:
 
 - a change takes effect at once, for running agents too: what is open the old way is closed, and
-  the next request goes the new way;
+  the next request goes the new way; `harness hub proxy` and the panel answer once every agent has
+  taken it;
 - with the proxy on there is no way around it: a proxy that fails fails the request (the session
   shows the error, a line over the field, the panel and `harness hub proxy` say why), never a
   direct connection;
-- the gateway never terminates TLS nor reads what passes; it logs each connection's host, port and
+- the gateway never terminates TLS: it joins a tunnel (CONNECT) to its target, and passes a plain
+  `http://` request on as it is; it logs each connection's host, port and
   way (`provider_connect`, in the hub's log) and each failure's code and error
   (`provider_proxy_failed`), never a token or password. `tunnel_unavailable` is the proxy's silence;
   `proxy_client_failed` is a failure of harness's own client of it.
 
-Through it: the agent's own connections — every provider pi reaches by `fetch` or `WebSocket`
-(Anthropic, OpenAI, Codex, Google, OpenAI-compatible ones), Bedrock (its SDK is given the gateway
-as its proxy), remote HTTP MCP servers — and Claude Code's (the `claude-code` provider: the gateway
-in its `HTTPS_PROXY`, with `NO_PROXY` for loopback; it sends every request through it, OAuth's
-refresh included: [its documentation](https://code.claude.com/docs/en/network-config)) — and the
-hub's own transcription of voice messages (OpenAI's). Not
-through it: loopback (a local model, the hub itself), and what the agent's commands, tasks,
-stdio MCP servers and browser do — their environment is not touched.
+The agent's process has this one way out, whoever connects in it: a provider, a login, a remote MCP
+server, an extension (`packages/extension/src/core/provider-gate.ts`):
+
+- its environment names the gateway as the proxy (`HTTPS_PROXY`, `HTTP_PROXY`), so the programs it
+  starts for itself inherit it: magic-context's background agents, Claude Code (the `claude-code`
+  provider sends every request so, OAuth's refresh included:
+  [its documentation](https://code.claude.com/docs/en/network-config)), Lightpanda;
+- its `fetch`, `WebSocket`, `node:http` and `node:https` go to the gateway;
+- while the proxy is on, any other connection of the process that is not direct (below) is refused:
+  the error names the host and how to let it go direct, the agent's log has
+  `provider_direct_refused`. Turning the proxy on closes such connections that are open.
+
+The hub's own transcription of voice messages (OpenAI's) goes through the gateway too.
+
+Not through it: loopback (a local model, the hub itself), and what is yours — the agent's commands
+and tasks, language servers, the stdio MCP servers you configured, the terminal: they get the
+environment as the system gave it.
+
+The limit: a program the agent starts for itself is asked to use the gateway, by its environment; one
+that ignores these variables connects as it likes. None of the bundle's does.
+
+### What goes direct
+
+With the proxy on, these go past it, as with the proxy off:
+
+- loopback, private and link-local networks (10/8, 172.16/12, 192.168/16, 100.64/10, 169.254/16,
+  fc00::/7, fe80::/10) and `metadata.google.internal`. 198.18/15 is not among them: some VPN clients
+  give its addresses for real sites;
+- your list: a name (`db.example.com`), a name's subdomains (`*.infra.example.com`, not
+  `infra.example.com` itself), an address or a network (`203.0.113.0/24`).
+
+```bash
+harness hub proxy direct                              # the lists
+harness hub proxy direct add '*.infra.example.com'
+harness hub proxy direct remove '*.infra.example.com'
+```
+
+or in the panel, HUB → PROVIDERS PROXY: `+ direct` adds one, an emptied `direct` field removes it. A
+machine of a private network that you reach by its name is listed by that name: harness never looks a
+name up to decide, which would tell the network's DNS the providers you use. The network interface a
+connection would take decides nothing either: a VPN that takes all traffic would carry the
+providers' past the proxy unseen.
 
 ## The system's proxy
 
@@ -103,7 +139,9 @@ The operator may ask an agent to set the proxy up (the `system-config` skill doe
    `printf 'themakers-proxy+https://%s@%s' "$HARNESS_PROXY_CREDENTIALS" proxy.example.workers.dev | harness hub proxy on --stdin`.
 5. It checks: `harness hub proxy` says `on · credentials set`, and the hub's log has
    `provider_connect` through the proxy after the next request of a session (`harness logs`).
-6. It writes the address without credentials and the decision into the `AGENTS.md` of the user's
+6. It asks what the agents reach on the user's own network by name — databases, internal services
+   — and lists it: `harness hub proxy direct add <host>`.
+7. It writes the address without credentials and the decision into the `AGENTS.md` of the user's
    configuration repository.
 
 ## Set by the system
@@ -114,7 +152,7 @@ user's, and the panel shows the address read-only (`system`). Declared, it is of
 user's switch wins over `enabled` — a proxy that refuses is one switch from off, never a dead end:
 
 ```json
-{ "version": 3, "providerProxy": { "file": "/run/credentials/harness-alice.service/provider-proxy", "enabled": false } }
+{ "version": 3, "providerProxy": { "file": "/run/credentials/harness-alice.service/provider-proxy", "enabled": false, "direct": ["*.infra.example.com"] } }
 ```
 
 The address is a secret (its credentials inside). `file` is a dotenv file —
@@ -122,7 +160,8 @@ The address is a secret (its credentials inside). `file` is a dotenv file —
 format — read by the hub itself; without `file` (`"providerProxy": {}`) the address comes from the
 hub's `HARNESS_PROVIDER_PROXY` (e.g. `cage run … harness hub`). Either way it is the hub's alone:
 no agent, command or browser gets it. The NixOS module:
-`services.harness.hubs.<name>.providerProxy.file` and `.enable` (default off). A configuration of
+`services.harness.hubs.<name>.providerProxy.file`, `.enable` (default off) and `.direct`. `direct` is
+a list of what goes past the proxy (above), beside the user's own. A configuration of
 format 2 had its proxy always in use: it reads as `enabled`. One of an earlier harness
 (`providerProxy { url, tokenFile }`) is refused at the hub's start, saying what to write instead.
 

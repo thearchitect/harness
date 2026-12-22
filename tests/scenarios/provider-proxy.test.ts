@@ -135,10 +135,43 @@ test("a proxy the system declares, switched by the operator in /hub: the running
   const asked = proxy.asked.length;
   assert.ok(asked > 0);
 
+  // a host that goes direct, by the panel: refused in words when it is none; the cursor on it once in
+  await tui.type("/panel proxy.direct");
+  await tui.submit();
+  await tui.type("https://db.example.com");
+  await tui.press("\r");
+  // the note is wrapped to the panel's width: its beginning alone is on one line
+  await tui.waitForText((screen) => screen.includes('"https://db.example.com"'));
+  for (const _ of "https://db.example.com") {
+    await tui.press("\x7f");
+  }
+  await tui.type("Provider.test");
+  await tui.press("\r");
+  await until(() => tui.workbench.panelView().cursor === "direct:provider.test", "the host is in the list");
+  assert.deepEqual(stand.hub.status().providerProxy.direct, ["provider.test"]);
+  await tui.press("\x1b");
+  await tui.type("straight");
+  await tui.submit();
+  const failed = (): number => readLogs(stand.layout.log, { sources: ["hub"] }).filter((record) => record.event === "provider_proxy_failed").length;
+  await until(() => failed() > 0, "the name goes to this machine's own network, which does not know it");
+  await tui.act("run.abort"); // no retries
+  const failedDirect = failed();
+  assert.equal(proxy.asked.length, asked, "a listed host is not the proxy's");
+  // emptied, it is gone
+  await tui.type("/panel proxy.direct");
+  await tui.submit();
+  await tui.press("\x1b[A");
+  for (const _ of "provider.test") {
+    await tui.press("\x7f");
+  }
+  await tui.press("\r");
+  await until(() => stand.hub.status().providerProxy.direct === undefined, "the host is out of the list");
+  await tui.press("\x1b");
+
   await switchTo(false);
   await tui.type("second");
   await tui.submit();
-  await tui.waitForText((screen) => /provider_proxy|ENOTFOUND|getaddrinfo|Connection error|502/i.test(screen));
+  await until(() => failed() > failedDirect, "with the proxy off the name goes to this machine's own network");
   assert.equal(proxy.asked.length, asked, "nothing goes through the proxy switched off");
 });
 

@@ -11,7 +11,6 @@ import { execFile } from "node:child_process";
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
-import { providerGateEnv } from "../core/provider-gate.ts";
 
 const run = promisify(execFile);
 
@@ -188,9 +187,6 @@ export function claudeEnv(base: Record<string, string | undefined>, options: { s
     ...(options.thinking ? {} : { MAX_THINKING_TOKENS: "0" }),
     HARNESS_BRIDGE_SOCKET: options.socket,
     HARNESS_BRIDGE_TOKEN: options.token,
-    // a provider of the agent's: its requests (OAuth's refresh too) through the hub's gateway, as the
-    // agent's own (https://code.claude.com/docs/en/network-config: every request but loopback's)
-    ...providerGateEnv(),
   };
 }
 

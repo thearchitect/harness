@@ -23,6 +23,7 @@ import { existsSync } from "node:fs";
 import { mkdir, open, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
+import { operatorEnv } from "../../../core/provider-gate.ts";
 import type { DriverEnv, LanguageDriver, LanguageProfile, ServerLink, SyncOutcome, WorkspaceSummary } from "../profile.ts";
 import type { SnapshotDiff } from "../snapshot.ts";
 
@@ -87,7 +88,7 @@ class GoDriver implements LanguageDriver {
 
   async prepare(files: readonly string[]): Promise<void> {
     try {
-      await execFileAsync("go", ["env", "GOVERSION"]);
+      await execFileAsync("go", ["env", "GOVERSION"], { env: operatorEnv() }); // it may fetch a toolchain
     } catch (error) {
       throw new Error(`the Go toolchain (go) is not available in PATH; gopls needs the project's toolchain (${error instanceof Error ? error.message : String(error)})`);
     }
@@ -96,7 +97,7 @@ class GoDriver implements LanguageDriver {
   }
 
   launch() {
-    return { command: this.env.toolchain.gopls, args: ["serve"], env: process.env, cwd: this.env.root };
+    return { command: this.env.toolchain.gopls, args: ["serve"], env: operatorEnv(), cwd: this.env.root };
   }
 
   initializationOptions(): unknown {

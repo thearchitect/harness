@@ -30,6 +30,7 @@ import { HubConnection } from "#client/connection.ts";
 import { wsTransport } from "#client/ws-transport.ts";
 import { readHubConfig } from "#hub/config.ts";
 import { AGENT_DIR_ENV, layoutOf } from "#protocol/layout.ts";
+import { directEntry } from "#protocol/direct-hosts.ts";
 import { PROVIDER_PROXY_ENV } from "#protocol/provider-gate.ts";
 import { errorFields } from "#protocol/log.ts";
 import { harnessHome, ensureHome } from "#hub/home.ts";
@@ -142,7 +143,7 @@ async function runHub(args: string[]): Promise<void> {
   const name = DEFAULT_HUB;
   const config = readHubConfig(home, values.config);
   // the proxy's address and its credentials: the hub's own, never its children's (agents, shells, browsers)
-  const providerProxy = config.providerProxy !== undefined ? { url: providerProxyUrl(config.providerProxy.file), enabled: config.providerProxy.enabled === true } : undefined;
+  const providerProxy = config.providerProxy !== undefined ? { url: providerProxyUrl(config.providerProxy.file), enabled: config.providerProxy.enabled === true, direct: (config.providerProxy.direct ?? []).map(directEntry) } : undefined;
   delete process.env[PROVIDER_PROXY_ENV];
   const hub = new Hub({
     name,

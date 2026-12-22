@@ -33,7 +33,10 @@ pkgs.testers.runNixOSTest {
       };
       services.harness.hubs = {
         alice = {
-          providerProxy.file = "/run/credentials/harness-alice.service/provider-proxy";
+          providerProxy = {
+            file = "/run/credentials/harness-alice.service/provider-proxy";
+            direct = [ "*.infra.test" ];
+          };
         };
         bob = {
           listen = "127.0.0.1:8790";

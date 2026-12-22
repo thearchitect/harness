@@ -20,6 +20,7 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { operatorEnv } from "../../../core/provider-gate.ts";
 import { parseJsonc } from "../jsonc.ts";
 import type { DriverEnv, LanguageDriver, LanguageProfile, ServerLink, SyncOutcome, WorkspaceSummary } from "../profile.ts";
 import type { SnapshotDiff } from "../snapshot.ts";
@@ -99,7 +100,7 @@ class TypeScriptDriver implements LanguageDriver {
   }
 
   launch() {
-    return { command: this.env.toolchain.tsgo, args: ["--lsp", "--stdio"], env: process.env, cwd: this.env.root };
+    return { command: this.env.toolchain.tsgo, args: ["--lsp", "--stdio"], env: operatorEnv(), cwd: this.env.root };
   }
 
   initializationOptions(): unknown {

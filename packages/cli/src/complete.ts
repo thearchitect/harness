@@ -191,7 +191,8 @@ export function machineLists(home: string): Lists {
         const { readRemotes } = await import("./remotes.ts");
         return readRemotes(home, () => undefined).map((remote) => remote.name);
       }
-      case "devices": {
+      case "devices":
+      case "direct": {
         const { HubConnection } = await import("#client/connection.ts");
         const { socketAlive, socketPath } = await import("#hub/endpoints/unix.ts");
         const { unixTransport } = await import("#hub/endpoints/transports.ts");
@@ -201,7 +202,8 @@ export function machineLists(home: string): Lists {
         } else {
           const hub = await HubConnection.open(await unixTransport(path), "completions");
           try {
-            return (await hub.request("hub_status", {})).devices.map((device) => device.name);
+            const status = await hub.request("hub_status", {});
+            return list === "devices" ? status.devices.map((device) => device.name) : (status.providerProxy.direct ?? []);
           } finally {
             hub.close();
           }

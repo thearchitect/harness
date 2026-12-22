@@ -28,13 +28,13 @@ import { InteractionHub } from "./interactions.ts";
 import { bundleLayout, dataDir } from "./paths.ts";
 import { createHarnessRuntime } from "./runtime.ts";
 import { mcDefaults, mcPaths } from "#extension/magic-context/config.ts";
-import { installProviderGate } from "#extension/core/provider-gate.ts";
+import { installProviderGate, onGateRefusal } from "#extension/core/provider-gate.ts";
 
 async function main(): Promise<void> {
   // pi-ai's Bedrock and login flows load on first use by literal imports: in the bundle, chunks of its own
   registerLazyBedrockProvider();
   registerLazyOAuthFlows();
-  // every connection to a provider through the hub's gateway (Bedrock's loader wrapped, so after the above)
+  // every connection of the process through the hub's gateway, before anything connects
   installProviderGate();
 
   const { values } = parseArgs({
@@ -63,6 +63,7 @@ async function main(): Promise<void> {
   const write = (record: object): void => output.write(record);
 
   const log = agentLogger(write);
+  onGateRefusal((host) => log.warn("provider_direct_refused", { host }));
   // an error nothing caught ends the agent; its stack goes to stderr at once (the hub's log of the
   // agent has it even though the process exits next), then to the stream's log if it still can
   const fatal = (event: string, error: unknown): void => {

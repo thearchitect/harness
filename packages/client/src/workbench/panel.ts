@@ -28,6 +28,7 @@ export const PANEL_ROWS = {
   restart: { section: "hub", description: "Restart the hub" },
   proxy: { section: "proxy", description: "The providers' proxy" },
   "proxy.address": { section: "proxy", description: "The providers' proxy's address" },
+  "proxy.direct": { section: "proxy", description: "What goes past the providers' proxy" },
   network: { section: "network", description: "The hub's network access" },
   "network.listen": { section: "network", description: "Where the hub listens" },
   "network.tls": { section: "network", description: "The hub is behind a TLS proxy" },
@@ -42,8 +43,8 @@ export const PANEL_ROWS = {
 
 export type PanelRowId = keyof typeof PANEL_ROWS;
 
-/** A row of a list the hub keeps: a paired device, by its name. */
-export type PanelId = PanelRowId | UpdateRowId | `device:${string}`;
+/** A row of a list the hub keeps: a paired device, by its name; a host of the proxy's direct list. */
+export type PanelId = PanelRowId | UpdateRowId | `device:${string}` | `direct:${string}`;
 
 /** A line under a row: what its value does not say (which way, why it fails), wrapped whole. */
 export type PanelNote = { text: string; tone?: "error" };
@@ -86,6 +87,8 @@ export type PanelView = { tabs: { id: PanelTab; label: string; mark: boolean }[]
 export function sectionOf(id: PanelId): PanelSectionId {
   if (id.startsWith("device:")) {
     return "devices";
+  } else if (id.startsWith("direct:")) {
+    return "proxy";
   } else if (id.startsWith("update.")) {
     return "update";
   } else {

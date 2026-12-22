@@ -13,6 +13,7 @@ import { isHapRequest } from "#protocol/hap.ts";
 import { checkHapRequest } from "#protocol/schemas.ts";
 import { PROTOCOL_VERSION } from "#protocol/version.ts";
 import { HarnessError, toProtocolError } from "#protocol/errors.ts";
+import { applyGatePolicy } from "#extension/core/provider-gate.ts";
 import type { HarnessController } from "#extension/index.ts";
 import type { InteractionHub } from "./interactions.ts";
 import { login, loginProviders } from "./login.ts";
@@ -348,6 +349,9 @@ export class HapServer {
       this.onNodeFrame(record.frame);
     } else if (record.type === "harness_clients") {
       this.bridge.setClients(Array.isArray(record.componentBridge) ? record.componentBridge.map(String) : []);
+    } else if (record.type === "harness_provider_gate") {
+      applyGatePolicy({ proxy: record.proxy === true, direct: Array.isArray(record.direct) ? record.direct.map(String) : [] });
+      this.output({ type: "harness_provider_gate", change: record.change });
     } else if (record.type === "harness_offers") {
       // the MCP servers other machines lend this session now
       this.controller.mcpOffers((record.machines ?? []) as { machine: string; servers: { name: string; description: string }[] }[]);

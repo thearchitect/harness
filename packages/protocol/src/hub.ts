@@ -190,9 +190,11 @@ export type HubOps = {
    * Changes the providers' proxy (the user's settings, `agents.proxy`): on or off, its address —
    * credentials inside it: `user:password@` of SOCKS5 and HTTP, a themakers proxy's token as its
    * user ("" removes the address). It takes effect at once: the connections open through the old
-   * way are closed. Refused when the system's configuration sets it.
+   * way are closed, and it is answered once every agent has taken it. An address is refused when the
+   * system's configuration sets it. `direct`: a host added to, or removed from, the operator's list of
+   * what goes past the proxy (direct-hosts.ts).
    */
-  hub_provider_proxy_set: { args: { enabled?: boolean; url?: string }; result: HubStatus };
+  hub_provider_proxy_set: { args: { enabled?: boolean; url?: string; direct?: { add?: string; remove?: string } }; result: HubStatus };
   /**
    * A one-time code for a new device (`name`: its name, else the one it gives); `link` when the hub
    * knows its address, and its QR code: `size`×`size` modules, row by row, "1" dark.
@@ -309,6 +311,9 @@ export type ProviderProxyStatus = {
   credentials: boolean;
   system?: string;
   source: "settings" | "service";
+  /** What goes past it, besides loopback and private networks: the operator's list, and the system's. */
+  direct?: string[];
+  directBySystem?: string[];
   problem?: { code: string; at: number };
 };
 

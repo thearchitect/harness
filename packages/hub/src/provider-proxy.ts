@@ -1,8 +1,7 @@
-// The gateway of the agents' traffic to their model providers (docs/operations/proxy.md): an HTTP
-// CONNECT proxy on the hub's loopback that every agent goes through for everything but loopback
-// (extension/core/provider-gate.ts), whatever the mode — so a change of mode takes effect at once,
-// for every agent, and no connection of theirs ever goes past it. It never terminates TLS nor reads
-// what passes: it dials the target and joins the two streams.
+// The gateway of the agents' traffic (docs/operations/proxy.md): an HTTP proxy on the hub's loopback
+// that every agent goes through for everything but loopback (extension/core/provider-gate.ts),
+// whatever the mode — so a change of mode takes effect at once, for every agent. A tunnel (CONNECT) is
+// joined to its target, its bytes never read; a plain http:// request is passed on as it is.
 //
 // The dial is one per mode, the proxy's scheme naming it:
 //   off                                 as the system says (protocol/system-proxy.ts): through the
@@ -12,19 +11,21 @@
 //   themakers-proxy+https://[<token>@]<address>   a tunnel of github.com/themakers/proxy (its client's
 //                                       connect), the token its address's user
 // With a proxy — the providers' or the system's — there is no way around it: its failure is the
-// request's (502, X-Harness-Proxy-Error), never a straight connection.
+// request's (502, X-Harness-Proxy-Error), never a straight connection. What is private or in the
+// direct list (protocol/direct-hosts.ts) goes past the providers' proxy, as with the mode off.
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { createServer, request as httpRequest, type IncomingMessage, type Server } from "node:http";
+import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { connect as netConnect, type AddressInfo, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { ProxyClient, ProxyError } from "@themakers/proxy/harness.js";
+import { goesDirect } from "#protocol/direct-hosts.ts";
 import { proxyFor, shownProxyUrl, systemProxyKind, type SystemProxy } from "#protocol/system-proxy.ts";
 
 export { shownProxyUrl } from "#protocol/system-proxy.ts";
 
-/** The mode the gateway dials in: off, or a proxy, its credentials in its address. */
-export type ProviderProxyMode = { enabled: false } | { enabled: true; url: string };
+/** The mode the gateway dials in: off, or a proxy, its credentials in its address, and what goes past it. */
+export type ProviderProxyMode = { enabled: false } | { enabled: true; url: string; direct?: readonly string[] };
 
 /** An address with a token as its user (a themakers proxy's), unless it has credentials already. */
 export function withToken(url: string, token: string): string {
@@ -80,7 +81,8 @@ export class ProviderGate {
   private readonly deps: ProviderGateDeps;
   private readonly secret = randomBytes(24).toString("hex");
   private readonly server: Server;
-  private readonly tunnels = new Set<{ client: Socket; target: Duplex }>();
+  /** The connections open to targets, and the client's sockets waiting on them. */
+  private readonly tunnels = new Set<{ host: string; client: Socket; target: Duplex }>();
   private port = 0;
   private via: Via = "direct";
   private route: (host: string, port: number) => Route;
@@ -93,10 +95,7 @@ export class ProviderGate {
   constructor(deps: ProviderGateDeps) {
     this.deps = deps;
     this.route = (host, port) => systemRoute(deps.system, host, port);
-    this.server = createServer((_request, response) => {
-      // the agents tunnel everything (CONNECT): a plain request is none of theirs
-      response.writeHead(405, { "content-type": "text/plain" }).end("the gateway takes CONNECT only\n");
-    });
+    this.server = createServer((request, response) => void this.forward(request, response));
     this.server.on("connect", (request: IncomingMessage, client: Socket, head: Buffer) => void this.tunnel(request, client, head));
   }
 
@@ -127,8 +126,13 @@ export class ProviderGate {
    * clients connect again).
    */
   configure(mode: ProviderProxyMode): void {
-    if (JSON.stringify(mode) === JSON.stringify(this.mode)) {
+    const previous = this.mode;
+    if (JSON.stringify(mode) === JSON.stringify(previous)) {
       return; // the same way: what is open stays
+    } else if (mode.enabled && previous?.enabled === true && mode.url === previous.url) {
+      // the direct list alone: what goes the other way now is closed
+      this.mode = mode;
+      this.closeTunnels((host) => goesDirect(host, mode.direct ?? []) !== goesDirect(host, previous.direct ?? []));
     } else {
       this.mode = mode;
       this.dialBy(mode);
@@ -182,25 +186,34 @@ export class ProviderGate {
           throw new Error(`unknown proxy kind: ${JSON.stringify(kind satisfies never)}`);
       }
     }
-    for (const tunnel of this.tunnels) {
-      tunnel.client.destroy();
-      tunnel.target.destroy();
-    }
-    this.tunnels.clear();
+    this.closeTunnels(() => true);
     void previous?.then((client) => client.close()).catch(() => undefined); // its tunnels are closed above
     this.failure = undefined;
     this.deps.log({ event: "provider_proxy_mode", via: this.via, ...(mode.enabled ? { url: shownProxyUrl(mode.url) } : {}) });
     this.deps.changed();
   }
 
-  async close(): Promise<void> {
-    for (const tunnel of this.tunnels) {
+  private closeTunnels(which: (host: string) => boolean): void {
+    for (const tunnel of [...this.tunnels].filter(({ host }) => which(host))) {
+      this.tunnels.delete(tunnel);
       tunnel.client.destroy();
       tunnel.target.destroy();
     }
-    this.tunnels.clear();
+  }
+
+  /** The way to a target now: past the providers' proxy what is private or in its direct list. */
+  private routeTo(host: string, port: number): Route {
+    const mode = this.mode;
+    return mode?.enabled === true && goesDirect(host, mode.direct ?? []) ? systemRoute(this.deps.system, host, port) : this.route(host, port);
+  }
+
+  async close(): Promise<void> {
+    this.closeTunnels(() => true);
     await this.themakers?.then((client) => client.close()).catch(() => undefined);
-    await new Promise<void>((resolve) => this.server.close(() => resolve()));
+    await new Promise<void>((resolve) => {
+      this.server.close(() => resolve());
+      this.server.closeAllConnections(); // the kept-alive ones of plain requests
+    });
   }
 
   private authorized(request: IncomingMessage): boolean {
@@ -226,29 +239,11 @@ export class ProviderGate {
     } else {
       const host = target[1] ?? "";
       const port = Number(target[2]);
-      const { via, dial } = this.route(host, port);
       try {
-        const upstream = await dial(host, port);
-        if (client.destroyed) {
-          upstream.destroy();
-        } else {
-          const tunnel = { client, target: upstream };
-          this.tunnels.add(tunnel);
-          const done = (): void => {
-            this.tunnels.delete(tunnel);
-            client.destroy();
-            upstream.destroy();
-          };
-          upstream.on("error", done);
-          upstream.on("close", done);
-          client.on("close", done);
-          this.deps.log({ event: "provider_connect", host, port, via });
-          if (this.failure !== undefined) {
-            this.failure = undefined;
-            this.deps.changed();
-          } else {
-            // no problem to clear
-          }
+        const upstream = await this.reach(host, port, client);
+        if (upstream !== undefined) {
+          upstream.on("error", () => client.destroy());
+          upstream.on("close", () => client.destroySoon()); // what the target sent last still goes out
           client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
           if (head.length > 0) {
             upstream.write(head);
@@ -257,20 +252,88 @@ export class ProviderGate {
           }
           client.pipe(upstream);
           upstream.pipe(client);
+        } else {
+          // the client went meanwhile
         }
       } catch (error) {
-        const code = error instanceof DialError ? error.code : "connect_failed";
-        this.deps.log({ event: "provider_proxy_failed", host, port, code, error: this.withoutCredentials(error instanceof Error ? error.message : String(error)) });
-        if (via !== "direct") {
-          this.failure = { code, at: this.deps.now() };
-          this.deps.changed();
-        } else {
-          // the target's own failure: nothing about a proxy
-        }
-        client.end(`HTTP/1.1 502 Bad Gateway\r\nX-Harness-Proxy-Error: ${code}\r\nContent-Length: 0\r\n\r\n`);
+        client.end(`HTTP/1.1 502 Bad Gateway\r\nX-Harness-Proxy-Error: ${codeOf(error)}\r\nContent-Length: 0\r\n\r\n`);
       }
     }
   }
+
+  /** A connection to a target for a client's socket, closed as the client goes; undefined: the client went while it was dialled. */
+  private async reach(host: string, port: number, client: Socket): Promise<Duplex | undefined> {
+    const { via, dial } = this.routeTo(host, port);
+    try {
+      const upstream = await dial(host, port);
+      if (client.destroyed) {
+        upstream.destroy();
+        return undefined;
+      } else {
+        const tunnel = { host, client, target: upstream };
+        this.tunnels.add(tunnel);
+        upstream.on("close", () => this.tunnels.delete(tunnel));
+        client.on("close", () => upstream.destroy());
+        this.deps.log({ event: "provider_connect", host, port, via });
+        if (this.failure !== undefined && via !== "direct") {
+          this.failure = undefined;
+          this.deps.changed();
+        } else {
+          // no problem to clear, or a connection that says nothing of the proxy
+        }
+        return upstream;
+      }
+    } catch (error) {
+      const code = codeOf(error);
+      this.deps.log({ event: "provider_proxy_failed", host, port, code, error: this.withoutCredentials(error instanceof Error ? error.message : String(error)) });
+      if (via !== "direct") {
+        this.failure = { code, at: this.deps.now() };
+        this.deps.changed();
+      } else {
+        // the target's own failure: nothing about a proxy
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * A plain http:// request, its whole address in its first line: sent on over a connection of its
+   * own, its answer sent back. The gateway's credentials stop here.
+   */
+  private async forward(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const target = URL.parse(request.url ?? "");
+    if (!this.authorized(request)) {
+      response.writeHead(407, { "proxy-authenticate": 'Basic realm="harness"' }).end();
+    } else if (target === null || target.protocol !== "http:") {
+      response.writeHead(400, { "content-type": "text/plain" }).end("the gateway takes CONNECT, or a request for an http:// address\n");
+    } else {
+      const host = target.hostname.replace(/^\[(.*)\]$/, "$1");
+      try {
+        const upstream = await this.reach(host, target.port !== "" ? Number(target.port) : 80, request.socket);
+        if (upstream !== undefined) {
+          const headers = Object.fromEntries(Object.entries(request.headers).filter(([name]) => name !== "proxy-authorization" && name !== "proxy-connection" && name !== "connection"));
+          const passed = httpRequest({ method: request.method, path: `${target.pathname}${target.search}`, headers: { ...headers, connection: "close" }, createConnection: () => upstream });
+          passed.once("response", (answer) => {
+            // the connection to the target ends with this answer; the client's own with it
+            const { connection: _connection, "keep-alive": _keepAlive, ...kept } = answer.headers;
+            response.writeHead(answer.statusCode ?? 502, answer.statusMessage, { ...kept, connection: "close" });
+            answer.once("error", () => request.socket.destroy()); // cut short: never a whole answer to the client
+            answer.pipe(response);
+          });
+          passed.once("error", () => request.socket.destroy());
+          request.pipe(passed);
+        } else {
+          // the client went meanwhile
+        }
+      } catch (error) {
+        response.writeHead(502, { "x-harness-proxy-error": codeOf(error) }).end();
+      }
+    }
+  }
+}
+
+function codeOf(error: unknown): string {
+  return error instanceof DialError ? error.code : "connect_failed";
 }
 
 /**

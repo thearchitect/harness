@@ -15,7 +15,8 @@ import { uuidv7 } from "@earendil-works/pi-ai";
 /** The library's rule for a session id (assertValidSessionId). */
 const SESSION_ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 import type { AgentInfo, AttachLevel, ClientFrame, HubEvent, HubFrame, HubHost, HubOp, HubOps, HubStatus, NetworkSettings, ProviderProxyStatus } from "#protocol/hub.ts";
-import { hasCredentials, PROVIDER_GATE_ENV } from "#protocol/provider-gate.ts";
+import { directEntry } from "#protocol/direct-hosts.ts";
+import { hasCredentials, PROVIDER_GATE_ENV, PROVIDER_GATE_POLICY_ENV, type ProviderGatePolicy } from "#protocol/provider-gate.ts";
 import { shownSystemProxy, systemProxy, type SystemProxy } from "#protocol/system-proxy.ts";
 import { ProviderGate, proxyKind, shownProxyUrl, withToken, type ProviderProxyMode } from "./provider-proxy.ts";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
@@ -108,7 +109,7 @@ export type HubConfig = {
    * The providers' proxy the system's configuration sets: its whole address, credentials inside (the
    * user's `agents.proxy` address otherwise), and whether it is on until the operator switches it.
    */
-  providerProxy?: { url: string; enabled: boolean };
+  providerProxy?: { url: string; enabled: boolean; direct?: string[] };
   /** The hub's name behind a router: the first part of its tokens and pairing codes. */
   route?: string;
   /** The file the hub keeps while it may sleep (`asleepAllowed`), made when it became so (HubFileConfig.idleMarker). */
@@ -160,6 +161,15 @@ const STOP_STEP_MS = 15_000;
 export const MAX_AGENTS = 32;
 /** How often the idle marker is brought in line with the hub. */
 export const IDLE_MARK_EVERY_MS = 15_000;
+
+/** A host for the direct list as it is kept (direct-hosts.ts); one that is none is the client's mistake. */
+function directHost(typed: string): string {
+  try {
+    return directEntry(typed);
+  } catch (error) {
+    throw new HarnessError("invalid_record", error instanceof Error ? error.message : String(error));
+  }
+}
 
 /** The agent of this checkout or bundle: node running its entry. */
 export function defaultAgentCommand(): string[] {
@@ -268,7 +278,7 @@ export class Hub {
     this.systemProxy = systemProxy(childEnv);
     this.providerGate = new ProviderGate({ log: (event) => this.telemetry.log(event), system: this.systemProxy, changed: () => this.tellProviderProxy(), now: () => this.clock.now() });
     this.gateReady = this.providerGate.start();
-    this.mcp = new McpChannels({ env: childEnv, offered: (offers) => this.tellOffers(offers), log: (event) => this.telemetry.log(event) });
+    this.mcp = new McpChannels({ env: childEnv, gate: () => this.providerGate.address(), offered: (offers) => this.tellOffers(offers), log: (event) => this.telemetry.log(event) });
     // what is new for this hub's own bundle: its clients tell the operator (hub_status `update`)
     const updateEnv = config.updates?.env ?? process.env;
     const manifest = config.updates?.manifest ?? updateEnv.HARNESS_MANIFEST;
@@ -318,7 +328,10 @@ export class Hub {
    */
   private applySettings(): void {
     void this.network.apply();
-    this.providerGate.configure(this.providerProxyMode());
+    // the gateway first, then the agents' own sockets: what is closed there finds the new way
+    const mode = this.providerProxyMode();
+    this.providerGate.configure(mode);
+    this.setGatePolicy({ proxy: mode.enabled, direct: mode.enabled ? [...(mode.direct ?? [])] : [] });
     this.tellProviderProxy();
     this.keepAwake.setEnabled(this.settings.read()["hub.keepAwake"] !== false);
   }
@@ -426,12 +439,49 @@ export class Hub {
    * kept by an earlier harness, a themakers proxy's token beside its address, reads as the one
    * address (the token its user); it is written so at the next change.
    */
-  private providerProxySetting(): { enabled?: boolean; url?: string } {
+  private providerProxySetting(): { enabled?: boolean; url?: string; direct: string[] } {
     const kept = this.settings.read()["agents.proxy"];
     const value = typeof kept === "object" && kept !== null ? (kept as Record<string, unknown>) : {};
     const url = typeof value.url === "string" && value.url !== "" ? value.url : undefined;
     const token = typeof value.token === "string" && value.token !== "" ? value.token : undefined;
-    return { ...(typeof value.enabled === "boolean" ? { enabled: value.enabled } : {}), ...(url !== undefined ? { url: token !== undefined ? withToken(url, token) : url } : {}) };
+    return {
+      ...(typeof value.enabled === "boolean" ? { enabled: value.enabled } : {}),
+      ...(url !== undefined ? { url: token !== undefined ? withToken(url, token) : url } : {}),
+      direct: Array.isArray(value.direct) ? value.direct.filter((entry) => typeof entry === "string") : [],
+    };
+  }
+
+  /** What the agents' own connections may do now, and whether every agent has applied it. */
+  private gatePolicy: ProviderGatePolicy = { proxy: false, direct: [] };
+  private gateApplied: Promise<unknown> = Promise.resolve();
+  private gateChange = 0;
+  /** The agents' answers awaited, by change. */
+  private readonly gateAnswers = new Map<number, { agent: string; applied: () => void }>();
+
+  private setGatePolicy(policy: ProviderGatePolicy): void {
+    if (JSON.stringify(policy) !== JSON.stringify(this.gatePolicy)) {
+      this.gatePolicy = policy;
+      this.gateApplied = Promise.all([...this.agents.values()].map((entry) => this.tellGatePolicy(entry)));
+    } else {
+      // as it was
+    }
+  }
+
+  /** Settles once the agent has applied the policy, or has gone. */
+  private tellGatePolicy(entry: AgentEntry): Promise<void> {
+    this.gateChange += 1;
+    const change = this.gateChange;
+    return new Promise((applied) => {
+      this.gateAnswers.set(change, { agent: entry.info.id, applied });
+      entry.link.send({ type: "harness_provider_gate", change, ...this.gatePolicy });
+    });
+  }
+
+  private gateAnswered(which: (change: number, agent: string) => boolean): void {
+    for (const [change, { agent, applied }] of [...this.gateAnswers].filter(([number, answer]) => which(number, answer.agent))) {
+      this.gateAnswers.delete(change);
+      applied();
+    }
   }
 
   /**
@@ -448,19 +498,24 @@ export class Hub {
   /** The mode the gateway dials in: the proxy chosen, when it is on and has an address. */
   private providerProxyMode(): ProviderProxyMode {
     const chosen = this.providerProxyChosen();
-    return chosen.enabled && chosen.url !== undefined ? { enabled: true, url: chosen.url } : { enabled: false };
+    return chosen.enabled && chosen.url !== undefined
+      ? { enabled: true, url: chosen.url, direct: [...new Set([...(this.config.providerProxy?.direct ?? []), ...this.providerProxySetting().direct])] }
+      : { enabled: false };
   }
 
   private providerProxyStatus(): ProviderProxyStatus {
     const system = this.config.providerProxy;
     const shown = this.providerProxyChosen();
     const problem = this.providerGate.problem();
+    const { direct } = this.providerProxySetting();
     return {
       enabled: shown.enabled,
       ...(shown.url !== undefined ? { url: shownProxyUrl(shown.url) } : {}),
       credentials: shown.url !== undefined && hasCredentials(shown.url),
       ...(shownSystemProxy(this.systemProxy) !== undefined ? { system: shownSystemProxy(this.systemProxy) } : {}),
       source: system !== undefined ? "service" : "settings",
+      ...(direct.length > 0 ? { direct } : {}),
+      ...(system?.direct !== undefined && system.direct.length > 0 ? { directBySystem: system.direct } : {}),
       ...(problem !== undefined ? { problem } : {}),
     };
   }
@@ -901,12 +956,18 @@ export class Hub {
           // on or off is the operator's, over the system's declaration too; the address only without one
           const current = this.providerProxySetting();
           const enabled = change.enabled ?? current.enabled;
+          const removed = change.direct?.remove !== undefined ? directHost(change.direct.remove) : undefined;
+          const added = change.direct?.add !== undefined ? directHost(change.direct.add) : undefined;
+          const kept = current.direct.filter((entry) => entry !== removed && entry !== added);
+          const direct = added === undefined ? kept : [...kept, added].sort();
           const next = {
             ...(enabled !== undefined ? { enabled } : {}),
+            ...(direct.length > 0 ? { direct } : {}),
             ...(change.url !== undefined ? (change.url !== "" ? { url: change.url } : {}) : current.url !== undefined ? { url: current.url } : {}),
           };
-          // the gateway takes it at once (applySettings); the answer tells the mode taken
+          // the gateway takes it at once (applySettings); the answer comes once every agent has too
           this.settings.set("agents.proxy", next);
+          await this.gateApplied;
           return this.status() as HubOps[K]["result"];
         }
       }
@@ -1143,13 +1204,14 @@ export class Hub {
         parentSession: child?.parent.info.sessionFile,
         subagent: child?.launch,
         // HARNESS_CALLER: who the agent's browser and lent MCP servers are working for
-        // HARNESS_PROVIDER_GATE: the gateway every provider connection goes through (the agent takes it out of its environment)
+        // HARNESS_PROVIDER_GATE, …_POLICY: the gateway its connections go through, and which may go past it (the agent takes both out of its environment)
         env: {
           ...process.env,
           HARNESS_HOME: this.config.dataDir,
           HARNESS_LOG_LEVEL: this.telemetry.level(),
           HARNESS_CALLER: `${this.config.name}/${id}`,
           [PROVIDER_GATE_ENV]: this.providerGate.address(),
+          [PROVIDER_GATE_POLICY_ENV]: JSON.stringify(this.gatePolicy),
           ...this.config.agentEnv,
         },
         logPath: join(this.config.dataDir, "log", "agents", `${id}.stderr`),
@@ -1254,8 +1316,11 @@ export class Hub {
       }
       // the MCP servers other machines lend now
       link.send({ type: "harness_offers", machines: this.mcp.offers() });
+      // the policy it started with may have changed since
+      void this.tellGatePolicy(entry);
       link.onExit((code, error) => {
         this.agents.delete(id);
+        this.gateAnswered((_, agent) => agent === id);
         this.locks.release(entry.info.sessionId);
         // its session's own browser closes (when the host runs: nothing to close otherwise)
         void this.browsers.ifRunning({ op: "caller_gone", caller: `${this.config.name}/${id}` }).catch((failure: unknown) => this.telemetry.log({ event: "browser_caller_gone_failed", agent: id, error: String(failure) }));
@@ -1365,6 +1430,9 @@ export class Hub {
     } else if (record.type === "harness_log") {
       // the agent's log: kept here, never sent on
       this.telemetry.put(record.records as LogRecord[], { agent: entry.info.id, session: entry.info.sessionId });
+      return;
+    } else if (record.type === "harness_provider_gate") {
+      this.gateAnswered((change) => change === record.change);
       return;
     } else {
       // a record of the agent's own stream

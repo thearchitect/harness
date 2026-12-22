@@ -18,6 +18,7 @@ import { HarnessError } from "#protocol/errors.ts";
 import { LineDecoder } from "#protocol/framing.ts";
 import type { McpServerOffer } from "#protocol/hub.ts";
 import { entry } from "#protocol/app-root.ts";
+import { PROVIDER_GATE_ENV } from "#protocol/provider-gate.ts";
 
 /** What machines lend now, by machine (the agents' harness_offers). */
 export type Offers = { machine: string; servers: McpServerOffer[] }[];
@@ -42,8 +43,12 @@ export class McpChannels {
   /** This machine's servers, asked of the launcher once. */
   private known: McpServerOffer[] | undefined;
 
-  constructor(options: { env: Record<string, string | undefined>; offered: (offers: Offers) => void; log: (event: TelemetryEvent) => void }) {
+  /** The gateway's address, for a server that goes out for the model (the launcher gives it to those alone). */
+  private readonly gate: () => string;
+
+  constructor(options: { env: Record<string, string | undefined>; gate: () => string; offered: (offers: Offers) => void; log: (event: TelemetryEvent) => void }) {
     this.env = options.env;
+    this.gate = options.gate;
     this.offered = options.offered;
     this.log = options.log;
   }
@@ -75,7 +80,7 @@ export class McpChannels {
       if (!this.servers().some((candidate) => candidate.name === server)) {
         throw new HarnessError("not_found", `no MCP server ${server} on this machine (${this.servers().map((candidate) => candidate.name).join(", ")})`);
       } else {
-        const child = spawn(process.execPath, [LAUNCHER, server], { env: { ...this.env, HARNESS_CALLER: caller }, stdio: ["pipe", "pipe", "inherit"] });
+        const child = spawn(process.execPath, [LAUNCHER, server], { env: { ...this.env, HARNESS_CALLER: caller, [PROVIDER_GATE_ENV]: this.gate() }, stdio: ["pipe", "pipe", "inherit"] });
         const channel: Channel = { asker, kind: "local", process: child };
         this.channels.set(id, channel);
         const decoder = new LineDecoder();

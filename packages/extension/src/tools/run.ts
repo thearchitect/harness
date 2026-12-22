@@ -10,6 +10,7 @@ import { createWriteStream, mkdirSync, type WriteStream } from "node:fs";
 import { delimiter, join } from "node:path";
 import { terminalText } from "#protocol/terminal-text.ts";
 import { outputExcerpt, outputFits, RESULT_MAX_BYTES } from "./command-result.ts";
+import { operatorEnv } from "../core/provider-gate.ts";
 import { sessionSecrets } from "./secrets.ts";
 import type { ShellLaunch } from "./shell.ts";
 
@@ -336,7 +337,7 @@ export function runToEnd(options: RunOptions): Promise<RunEnd | Handed> {
 }
 
 /**
- * The environment of the session's commands: the agent's, pi's managed binaries first on PATH,
+ * The environment of the session's commands: the agent's with the system's own proxy, pi's managed binaries first on PATH,
  * the session and model in PI_* variables, the session's secrets.
  */
 export function commandEnv(ctx: ExtensionContext, agentDir: string): Record<string, string | undefined> {
@@ -345,7 +346,7 @@ export function commandEnv(ctx: ExtensionContext, agentDir: string): Record<stri
   const path = process.env[pathKey] ?? "";
   const sessionFile = ctx.sessionManager.getSessionFile();
   return {
-    ...process.env,
+    ...operatorEnv(),
     [pathKey]: path.split(delimiter).includes(binDir) ? path : [binDir, path].filter((entry) => entry !== "").join(delimiter),
     PI_SESSION_ID: ctx.sessionManager.getSessionId(),
     PI_SESSION_FILE: sessionFile,

@@ -70,6 +70,15 @@ let
                   default = false;
                   description = "Whether the proxy is on until the user switches it (/hub, `harness hub proxy on|off`): off, it is declared and one switch away.";
                 };
+                direct = lib.mkOption {
+                  type = lib.types.listOf lib.types.str;
+                  default = [ ];
+                  example = [
+                    "*.infra.example.com"
+                    "203.0.113.0/24"
+                  ];
+                  description = "What goes past the proxy besides loopback and private networks: a name, `*.name` (its subdomains), an address or a network. The user's own list adds to it (`harness hub proxy direct`).";
+                };
               };
             }
           );
@@ -94,6 +103,7 @@ let
           providerProxy = {
             inherit (hub.providerProxy) file;
             enabled = hub.providerProxy.enable;
+            inherit (hub.providerProxy) direct;
           };
         }
       )

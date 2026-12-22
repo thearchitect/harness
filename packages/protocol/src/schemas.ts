@@ -210,8 +210,11 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     {
       enabled: Opt(Type.Boolean()),
       url: Opt(Str("The proxy, its credentials inside: socks5://[user:pass@]host:port, http://[user:pass@]host:port or themakers-proxy+https://<token>@<deployment>; empty removes it")),
+      direct: Opt(
+        Obj({ add: Opt(Str()), remove: Opt(Str()) }, "A host that goes past the proxy, added to the user's list or removed from it: a name, *.name (its subdomains), an address or a network"),
+      ),
     },
-    "Changes the proxy the agents reach their model providers through (the user's agents.proxy setting), at once: on or off always, the address refused when the system's configuration sets it. → HubStatus",
+    "Changes the proxy the agents reach their model providers through (the user's agents.proxy setting), at once: on or off always, the address refused when the system's configuration sets it. Answered once every agent has taken it. → HubStatus",
   ),
   device_pair: Obj({ name: Opt(Str("The device's name; else the one it gives when it pairs")) }, "A one-time code for a new device, for ten minutes. → { id, code, expires, link? }"),
   device_rename: Obj({ name: Str(), to: Str() }, "Renames a paired device. → HubStatus"),

@@ -88,6 +88,13 @@ client that told its size last takes over. The other clients show the same lines
 hub now ([hub.md](hub.md#mcp-channels)); the agent registers each as `<server>-on-<machine>` and
 removes what is no longer lent.
 
+## The way out
+
+An agent starts with the hub's gateway and what may go past it in its environment
+([proxy.md](../operations/proxy.md)). A change comes as `harness_provider_gate { change, proxy, direct
+}`: the agent closes what it no longer lets and answers `harness_provider_gate { change }`; the hub
+answers the client that made the change once every agent has.
+
 ## Versions
 
 `harness_hello` carries the agent's protocol version and harness version. A hub refuses agents

@@ -3,7 +3,7 @@
 // a way around it), a change of mode closes what is open, and only the hub's own agents get in.
 
 import assert from "node:assert/strict";
-import { request } from "node:http";
+import { createServer as createSite, request, type IncomingHttpHeaders } from "node:http";
 import { createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { after, test } from "node:test";
 import { startHttpProxy, startSocks5Proxy, startThemakersProxy, type FakeProxy } from "#testkit/fakes/proxies.ts";
@@ -171,6 +171,79 @@ test("the themakers client's own failure is not the proxy's silence: its code, i
   const logged = events.find((event) => event.event === "provider_proxy_failed");
   assert.ok(logged !== undefined && logged.error.length > "proxy_client_failed: ".length, JSON.stringify(logged));
   assert.ok(!logged.error.includes("the-to"), logged.error);
+});
+
+test("what is private or in the direct list goes past the proxy; a change of the list closes what goes the other way now, and nothing else", async () => {
+  const target = await provider();
+  closing.push(() => new Promise((resolve) => target.server.close(() => resolve())));
+  const proxy = await fake(startHttpProxy({ resolve: { "provider.test": target.port, "db.localtest": target.port } }));
+  const { gate: made, events } = await gate();
+  const via = (host: string): string | undefined => events.flatMap((event) => (event.event === "provider_connect" && event.host === host ? [event.via] : [])).at(-1);
+
+  made.configure({ enabled: true, url: proxy.url, direct: ["*.example.com"] });
+  const local = await tunnel(made.address(), `127.0.0.1:${target.port}`);
+  assert.deepEqual([local.status, via("127.0.0.1")], [200, "direct"]);
+  const kept = await tunnel(made.address(), "provider.test:443");
+  const listed = await tunnel(made.address(), "db.localtest:443");
+  assert.deepEqual([kept.status, listed.status, via("db.localtest")], [200, 200, "http"]);
+
+  const closed = watched(new Promise((resolve) => listed.socket?.once("close", resolve)), "the listed host's old connection closes");
+  made.configure({ enabled: true, url: proxy.url, direct: ["*.example.com", "db.localtest"] });
+  await closed;
+  assert.equal(kept.socket?.destroyed, false, "a connection that goes as before stays");
+  // listed: the proxy is not asked again, whatever the name's own fate
+  const before = proxy.asked.length;
+  await tunnel(made.address(), "db.localtest:443");
+  assert.equal(proxy.asked.length, before);
+  assert.equal(made.problem(), undefined, "a direct target's failure is none of the proxy's");
+  local.socket?.destroy();
+  kept.socket?.destroy();
+});
+
+test("a plain http:// request goes the same way, whole, without the gateway's credentials; a proxy that fails is a 502", async () => {
+  const seen: { url: string | undefined; headers: IncomingHttpHeaders; body: string }[] = [];
+  const site = createSite((incoming, response) => {
+    let body = "";
+    incoming.on("data", (data) => (body += String(data)));
+    incoming.on("end", () => {
+      seen.push({ url: incoming.url, headers: incoming.headers, body });
+      response.writeHead(201, { "x-site": "yes" }).end("x".repeat(300_000));
+    });
+  });
+  await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve));
+  closing.push(() => new Promise((resolve) => site.close(() => resolve())));
+  const proxy = await fake(startSocks5Proxy({ resolve: { "site.test": (site.address() as AddressInfo).port } }));
+  const { gate: made } = await gate();
+  made.configure({ enabled: true, url: proxy.url });
+  const ask = (credentials: boolean): Promise<{ status: number | undefined; code: unknown; site: unknown; length: number }> => {
+    const url = new URL(made.address());
+    return watched(
+      new Promise((resolve, reject) => {
+        const asked = request(
+          {
+            host: url.hostname,
+            port: Number(url.port),
+            method: "POST",
+            path: "http://site.test/a?b=1",
+            headers: { host: "site.test", ...(credentials ? { "proxy-authorization": `Basic ${Buffer.from(`${url.username}:${url.password}`).toString("base64")}` } : {}) },
+          },
+          (response) => {
+            let length = 0;
+            response.on("data", (data: Buffer) => (length += data.length));
+            response.on("end", () => resolve({ status: response.statusCode, code: response.headers["x-harness-proxy-error"], site: response.headers["x-site"], length }));
+          },
+        );
+        asked.once("error", reject);
+        asked.end("the body");
+      }),
+      "a plain request through the gateway",
+    );
+  };
+  assert.deepEqual(await ask(true), { status: 201, code: undefined, site: "yes", length: 300_000 });
+  assert.deepEqual(seen.map(({ url, headers, body }) => ({ url, host: headers.host, proxy: headers["proxy-authorization"], body })), [{ url: "/a?b=1", host: "site.test", proxy: undefined, body: "the body" }]);
+  assert.equal((await ask(false)).status, 407);
+  await proxy.close();
+  assert.deepEqual([(await ask(true)).code, seen.length], ["proxy_unreachable", 1]);
 });
 
 test("off, with the system's proxy: through it (HTTPS_PROXY, ALL_PROXY SOCKS5); NO_PROXY and loopback straight; its failure is the request's", async () => {

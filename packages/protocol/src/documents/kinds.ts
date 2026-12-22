@@ -131,7 +131,7 @@ export const HUB_CONFIG = defineDocument({
     route: Opt(Str()),
     idleMarker: Opt(Str()),
     server: Opt(Bool()),
-    providerProxy: Opt(Obj({ file: Opt(Str()), enabled: Opt(Bool()) })),
+    providerProxy: Opt(Obj({ file: Opt(Str()), enabled: Opt(Bool()), direct: Opt(Type.Array(Str())) })),
   }),
   migrations: {
     1: ADOPT,

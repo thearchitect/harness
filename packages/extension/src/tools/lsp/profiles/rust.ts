@@ -18,6 +18,7 @@ import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { basename, relative } from "node:path";
 import { promisify } from "node:util";
+import { operatorEnv } from "../../../core/provider-gate.ts";
 import type { DriverEnv, LanguageDriver, LanguageProfile, ServerLink, SyncOutcome, WorkspaceSummary } from "../profile.ts";
 import type { SnapshotDiff } from "../snapshot.ts";
 
@@ -67,7 +68,7 @@ class RustDriver implements LanguageDriver {
 
   async prepare(files: readonly string[]): Promise<void> {
     try {
-      await execFileAsync("cargo", ["--version"]);
+      await execFileAsync("cargo", ["--version"], { env: operatorEnv() }); // rustup may fetch a toolchain
     } catch (error) {
       throw new Error(`cargo is not available in PATH; rust-analyzer needs the project's Rust toolchain (${error instanceof Error ? error.message : String(error)})`);
     }
@@ -75,7 +76,7 @@ class RustDriver implements LanguageDriver {
   }
 
   launch() {
-    return { command: this.env.toolchain.rustAnalyzer, args: [], env: process.env, cwd: this.env.root };
+    return { command: this.env.toolchain.rustAnalyzer, args: [], env: operatorEnv(), cwd: this.env.root };
   }
 
   initializationOptions(): unknown {
