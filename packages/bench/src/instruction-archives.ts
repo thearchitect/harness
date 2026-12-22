@@ -5,7 +5,9 @@
 // - import: the texts a commit gave the model, from that commit's own code — its prompt, its own tools'
 //   registrations, its MCP servers, its skills — and proved the same: laid onto today's code, the
 //   archive gives every tool exactly what that commit registered, and the prompt and skills are that
-//   commit's to the byte. A commit before the instruction set (prompt.yaml) is read the same way.
+//   commit's to the byte. A commit before the instruction set (prompt.yaml) is read the same way;
+// - derive: an archive changed by a changes file's list, each change named with its meaning, and
+//   proved to differ from its base by them alone (derive.ts).
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -20,6 +22,7 @@ import { decode } from "#protocol/documents/document.ts";
 import { INSTRUCTIONS } from "#protocol/documents/kinds.ts";
 import { CURRENT, instructionSetFile, instructionsDir, instructionsHash, Instructions, readInstructionSet, useInstructions, type InstructionsValue } from "#extension/core/instruction-sets.ts";
 import { namedPaths, schemaTexts } from "#extension/core/schema-texts.ts";
+import { derive, derivedMeta, readChanges } from "./derive.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
 
@@ -314,6 +317,28 @@ export async function importCommit(commit: string, why: string, label: string | 
       execFileSync("git", ["-C", ROOT, "worktree", "remove", "--force", checkout]);
       rmSync(checkout, { recursive: true, force: true });
     }
+  }
+}
+
+/**
+ * Derives an archive from another by the changes a changes file lists (derive.ts), under its base's
+ * date and the given label; what it lacks of the current set is filled from it, as an imported one's.
+ */
+export function deriveArchive(changesFile: string, why: string, label: string): string {
+  const changes = readChanges(changesFile);
+  const base = readInstructionSet(changes.base);
+  const name = archiveName(base.meta?.date ?? "", label);
+  const file = instructionSetFile(name);
+  if (base.meta === undefined) {
+    throw new Error(`${changes.base}: an archive has its meta`);
+  } else if (existsSync(file)) {
+    throw new Error(`${file} exists: an archive is never changed (give another --label)`);
+  } else {
+    const value = derive(changes);
+    const filled = lacking(value, readInstructionSet(CURRENT));
+    const meta = derivedMeta(value, changes, relative(ROOT, changesFile), base.meta.date, why);
+    writeFileSync(file, archiveText(value, { ...meta, ...(filled.length > 0 ? { filled } : {}) }));
+    return file;
   }
 }
 

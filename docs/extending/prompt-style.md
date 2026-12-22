@@ -109,3 +109,10 @@ In the development shell:
   the model, from that commit's own code (a commit before the instruction set too). It is proved
   the commit's: laid onto today's code, every tool gets exactly the description, rules and schemas
   that commit registered, and the MCP servers say what they said; otherwise nothing is written.
+- `harness-bench instructions derive <changes.yaml> --why <text> --label <label>`: an archive
+  changed by a list, for an experiment that parts one change from another. The list names its
+  base and, for each text it changes, the path, the commit the change comes from, what it means
+  and the whole new text; the archive differs from its base by those texts alone, or nothing is
+  written. `packages/bench/src/sets/translation-changes.yaml` holds the changes of meaning the
+  prompt's rewrite into plain points made: its archive, `2026-12-21-before-translation-new-meaning`,
+  stands between the sets before and after the rewrite.

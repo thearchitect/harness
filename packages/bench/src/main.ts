@@ -2,16 +2,18 @@
 //
 //   harness-bench instructions archive --why <text> [--label <label>]           the current set as an archive, today's
 //   harness-bench instructions import <commit> --why <text> [--label <label>]   what a commit gave the model, proved its
+//   harness-bench instructions derive <changes.yaml> --why <text> --label <label>   an archive changed by a list, proved
 //   harness-bench instructions check                                            every archive as it was taken
 //
 // Archives are taken at the operator's decision only (AGENTS.md); they are never changed.
 
 import { parseArgs } from "node:util";
-import { archiveCurrent, changedArchives, importCommit } from "./instruction-archives.ts";
+import { archiveCurrent, changedArchives, deriveArchive, importCommit } from "./instruction-archives.ts";
 
 const USAGE = [
   "harness-bench instructions archive --why <text> [--label <label>]",
   "harness-bench instructions import <commit> --why <text> [--label <label>]",
+  "harness-bench instructions derive <changes.yaml> --why <text> --label <label>",
   "harness-bench instructions check",
 ].join("\n");
 
@@ -35,6 +37,9 @@ async function main(argv: string[]): Promise<number> {
     return 2;
   } else if (command === "archive") {
     process.stdout.write(`${archiveCurrent(values.why, values.label)}\n`);
+    return 0;
+  } else if (command === "derive" && commit !== undefined && values.label !== undefined) {
+    process.stdout.write(`${deriveArchive(commit, values.why, values.label)}\n`);
     return 0;
   } else if (command === "import" && commit !== undefined) {
     const { file, filled } = await importCommit(commit, values.why, values.label);
