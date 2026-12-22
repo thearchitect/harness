@@ -254,6 +254,11 @@ that no copy depends on when an answer is handled:
   outbox of its own changes (`packages/client/src/model/workspace-sync.ts`, `outbox.ts`): one
   write in flight, what came meanwhile as the next one write, and a change that changes nothing
   shown never sent; it shows the copy with its changes applied until the answer confirms them.
+- **A lost connection loses no change and brings back nothing.** The outbox is idle, sending, or
+  waiting for the hub: whatever way a write fails without the hub's refusal, it waits and goes when
+  the hub is back; a draft's write ends in one of its named outcomes, never in an error. An attempt
+  to connect has one end — up, or failed and closed — and each end makes one next attempt. An agent's
+  id is one life of it: once it exited, no answer made before brings it back.
 - **A view writes nothing.** What the TUI and the app draw is a projection of the model: drawing
   never changes the model or writes to a hub. A write comes from the operator's action or from the
   model's own reaction to its state (a shown session seen, `Workbench.seeShown`), and only through

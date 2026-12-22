@@ -8,8 +8,9 @@ import type { HapRecord, SnapshotData } from "#protocol/hap.ts";
 import type { HubFrame, Transport } from "#protocol/hub.ts";
 import { initialHarnessState } from "#protocol/state.ts";
 import { PROTOCOL_VERSION } from "#protocol/version.ts";
-import { HubConnection } from "../connection.ts";
-import { ClientModel } from "./client-model.ts";
+import { ManualClock } from "#protocol/clock.ts";
+import { HubConnection, RequestError } from "../connection.ts";
+import { ClientModel, RECONNECT_MS } from "./client-model.ts";
 
 type Sent = { k: string; id?: string; op?: string; args?: unknown; agent?: string; rec?: { type: string; id?: string } };
 
@@ -66,6 +67,112 @@ function fakeHub() {
   };
   return { transport, sent, chunk, pending };
 }
+
+/**
+ * A hub whose answers the test decides, a new connection of it at each `open`: `respond` gives an
+ * answer's data, a RequestError, or a function that sends the answer itself (its frames in one chunk).
+ */
+function listingHub(respond: (op: string, args: unknown, tell: (...frames: HubFrame[]) => void, close: () => void) => unknown) {
+  let opened = 0;
+  let closed = 0;
+  const open = async (): Promise<HubConnection> => {
+    opened += 1;
+    let deliver: ((frame: HubFrame) => void) | undefined;
+    let ended: ((reason: string) => void) | undefined;
+    let over = false;
+    const close = (): void => {
+      if (!over) {
+        over = true;
+        closed += 1;
+        ended?.("gone");
+      } else {
+        // closed already
+      }
+    };
+    const tell = (...frames: HubFrame[]): void => frames.forEach((frame) => deliver?.(frame));
+    const transport: Transport = {
+      send: (frame) => {
+        const sent = frame as Sent;
+        if (sent.k === "hello") {
+          queueMicrotask(() => tell({ k: "welcome", protocol: PROTOCOL_VERSION, harness: "test", hub: "h", host: {} as never, pid: 1, user: "u", hostname: "host" }));
+        } else {
+          queueMicrotask(() => {
+            const answer = respond(sent.op ?? "", sent.args, tell, close);
+            if (over) {
+              // closed instead of an answer
+            } else if (answer instanceof RequestError) {
+              tell({ k: "res", id: sent.id ?? "", ok: false, error: { code: answer.code, message: answer.message } as never });
+            } else if (typeof answer === "function") {
+              (answer as (id: string) => void)(sent.id ?? "");
+            } else {
+              tell({ k: "res", id: sent.id ?? "", ok: true, data: answer });
+            }
+          });
+        }
+      },
+      onFrame: (listener) => (deliver = listener),
+      onClose: (listener) => (ended = listener),
+      close,
+    };
+    return HubConnection.open(transport, "test");
+  };
+  return { open, opened: () => opened, closed: () => closed };
+}
+
+const startUp = (op: string): unknown => (op === "workspace_get" ? { revision: 1, tabs: [], editing: [] } : op === "hub_status" ? { network: { enabled: false }, devices: [], pairings: [], seq: 1 } : {});
+const listed = (id: string) => ({ id, sessionId: `s-${id}`, cwd: "/p", startedAt: 0, summary: { status: "idle", mode: "plan", waiting: 0, tasks: { running: 0 }, lastActivity: 0, seq: 1 } });
+
+describe("a connection being set up while its hub's agents come and go", () => {
+  test("an agent whose exit came right after the list of them does not come back with the list", async () => {
+    const hub = listingHub((op, _args, tell) => {
+      if (op === "agents_list") {
+        // the answer and the exit in one chunk: the exit is handled before the answer's continuation
+        return (id: string) => tell({ k: "res", id, ok: true, data: { agents: [listed("a1"), listed("a2")] } }, { k: "evt", event: { ev: "agent_exited", agent: "a1", code: 0, seq: 1 } as never });
+      } else {
+        return startUp(op);
+      }
+    });
+    const client = new ClientModel();
+    await client.addEndpoint(hub.open, { home: true, name: "h", clock: new ManualClock() }).first;
+    assert.deepEqual([...client.agents.keys()], ["h/a2"], "no ghost of the one that exited");
+    client.dispose();
+  });
+
+  test("an agent gone before it is attached leaves the connection up, with the others", async () => {
+    const hub = listingHub((op, args) =>
+      op === "agents_list" ? { agents: [listed("a1"), listed("a2")] } : op === "agent_attach" && (args as { agent: string }).agent === "a1" ? new RequestError({ code: "not_found", message: "no agent a1" }) : startUp(op),
+    );
+    const client = new ClientModel();
+    await client.addEndpoint(hub.open, { home: true, name: "h", clock: new ManualClock() }).first;
+    assert.equal(client.hubs.get("h")?.state, "online");
+    assert.deepEqual([hub.opened(), hub.closed()], [1, 0]);
+    client.dispose();
+  });
+
+  test("a connection that fails as it is set up is closed, and one next attempt follows", async () => {
+    let broken = true;
+    const hub = listingHub((op, _args, _tell, close) => {
+      if (op === "agents_list" && broken) {
+        broken = false;
+        close();
+        return undefined;
+      } else {
+        return op === "agents_list" ? { agents: [] } : startUp(op);
+      }
+    });
+    const clock = new ManualClock();
+    const client = new ClientModel();
+    await assert.rejects(client.addEndpoint(hub.open, { home: true, name: "h", clock }).first, /closed/);
+    assert.equal(client.hubs.get("h")?.state, "offline");
+    clock.advance(RECONNECT_MS[0] ?? 0);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(client.hubs.get("h")?.state, "online");
+    clock.advance(60_000);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(hub.opened(), 2, "the failure made one attempt, not one for the loss and one for the failure");
+    client.dispose();
+  });
+});
 
 const runningSession = { sessionId: "s", cwd: "/p", thinkingLevel: "off", activity: "running" as const, queue: { steering: [], followUp: [] }, usage: { costUsd: 0 } };
 

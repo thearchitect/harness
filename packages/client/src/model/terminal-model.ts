@@ -5,6 +5,7 @@
 
 import * as headless from "@xterm/headless";
 import { Replica } from "#protocol/replica.ts";
+import type { HubOps } from "#protocol/hub.ts";
 import type { HubApi } from "./client-model.ts";
 import type { KeyModes } from "../terminal-keys.ts";
 
@@ -43,6 +44,10 @@ function sgr(cell: Cell): string {
   return `\x1b[${codes.join(";")}m`;
 }
 
+/**
+ * `closed`: not followed (never shown yet, hidden, its hub gone): whoever shows it opens it. `exited`:
+ * its program ended, or could not be opened: opened again only as the operator asks (Enter).
+ */
 export type TerminalState = "closed" | "opening" | "open" | "exited";
 
 /**
@@ -63,6 +68,8 @@ export class TerminalModel {
   private readonly api: () => HubApi;
   private readonly term: InstanceType<typeof xterm.Terminal>;
   private readonly changed: () => void;
+  /** Hears why it could not be opened. */
+  private readonly failed: (error: unknown) => void;
   state: TerminalState = "closed";
   exitCode: number | undefined;
   /** Lines scrolled up from the bottom (this client's own). */
@@ -72,13 +79,14 @@ export class TerminalModel {
   /** The hub's terminal as this client keeps it: its screen, then exactly the output and exit after it (protocol/replica.ts). */
   private readonly replica: Replica<TerminalEvent, string>;
 
-  constructor(node: string, session: string, cwd: string, api: () => HubApi, changed: () => void, program: TerminalProgram = { kind: "shell" }) {
+  constructor(node: string, session: string, cwd: string, api: () => HubApi, changed: () => void, failed: (error: unknown) => void, program: TerminalProgram = { kind: "shell" }) {
     this.hub = node;
     this.session = program.kind === "prompt" ? `prompt:${session}` : session;
     this.cwd = cwd;
     this.program = program;
     this.api = api;
     this.changed = changed;
+    this.failed = failed;
     this.term = new xterm.Terminal({ cols: 80, rows: 24, scrollback: SCROLLBACK, allowProposedApi: true });
     this.replica = new Replica<TerminalEvent, string>(
       {
@@ -145,7 +153,7 @@ export class TerminalModel {
     return this.term.rows;
   }
 
-  /** Shows it at a size: the hub starts the shell (again after it exited) and sends its screen. */
+  /** Shows it at a size: the hub starts the shell (again after it exited) and sends its screen. A failure is told, once. */
   async open(cols: number, rows: number): Promise<void> {
     if (this.state === "opening" || this.state === "open") {
       return;
@@ -157,10 +165,23 @@ export class TerminalModel {
       this.term.resize(Math.max(2, cols), Math.max(1, rows));
       const size = { cwd: this.cwd, cols: this.term.cols, rows: this.term.rows };
       const program = this.program;
-      const { screen, seq } =
-        program.kind === "prompt"
-          ? await this.api().request("editor_open", { session: this.session.slice("prompt:".length), text: program.draft(), ...size })
-          : await this.api().request("terminal_open", { session: this.session, ...size });
+      let answer: { screen: string; seq: number };
+      try {
+        answer =
+          program.kind === "prompt"
+            ? await this.api().request("editor_open", { session: this.session.slice("prompt:".length), text: program.draft(), ...size })
+            : await this.api().request("terminal_open", { session: this.session, ...size });
+      } catch (error) {
+        if (this.state === "opening") {
+          this.state = "exited"; // not opened by being shown again: the failure would repeat with each drawing
+          this.failed(error);
+          this.changed();
+        } else {
+          // hidden, or its hub gone, meanwhile
+        }
+        return;
+      }
+      const { screen, seq } = answer;
       // open from here on: what was typed meanwhile goes first, in order, then typing goes straight
       this.state = this.state === "opening" ? "open" : this.state;
       const held = this.held;
@@ -181,12 +202,25 @@ export class TerminalModel {
     if (this.state === "open" || this.state === "opening") {
       this.state = "closed";
       this.held = [];
-      void this.api()
-        .request("terminal_detach", { session: this.session })
-        .catch(() => undefined);
+      this.tell("terminal_detach", { session: this.session });
     } else {
       // not shown
     }
+  }
+
+  /** Its hub's connection is gone, and with it the stream: shown again once the hub is back, it opens anew. */
+  lost(): void {
+    if (this.state === "open" || this.state === "opening") {
+      this.state = "closed";
+    } else {
+      // not followed
+    }
+  }
+
+  /** Tells the hub's terminal something nobody waits an answer of: with the hub gone there is nothing to tell. */
+  private tell<K extends "terminal_detach" | "terminal_input" | "terminal_resize">(op: K, args: HubOps[K]["args"]): void {
+    const told = async (): Promise<unknown> => this.api().request(op, args);
+    void told().catch(() => undefined);
   }
 
   /** Output of the hub's terminal, as it came (drawn in its order, after the screen). */
@@ -214,9 +248,7 @@ export class TerminalModel {
   }
 
   private send(data: string): void {
-    void this.api()
-      .request("terminal_input", { session: this.session, data })
-      .catch(() => undefined);
+    this.tell("terminal_input", { session: this.session, data });
   }
 
   resize(cols: number, rows: number): void {
@@ -224,9 +256,7 @@ export class TerminalModel {
     const height = Math.max(1, Math.floor(rows));
     if (width !== this.term.cols || height !== this.term.rows) {
       this.term.resize(width, height);
-      void this.api()
-        .request("terminal_resize", { session: this.session, cols: width, rows: height })
-        .catch(() => undefined);
+      this.tell("terminal_resize", { session: this.session, cols: width, rows: height });
     } else {
       // that size already
     }

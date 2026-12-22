@@ -7,6 +7,42 @@ import { test } from "node:test";
 import type { HubApi } from "./client-model.ts";
 import { TerminalModel } from "./terminal-model.ts";
 
+const unfailing = (error: unknown): never => assert.fail(String(error));
+
+test("a terminal that cannot be opened says so once and waits for the operator; one whose hub went opens again when it is shown", async () => {
+  const failures: string[] = [];
+  let answer: () => Promise<{ screen: string; seq: number }> = () => Promise.reject(new Error("no shell"));
+  const api = { request: (op: string) => (op === "terminal_open" ? answer() : Promise.resolve({})) } as unknown as HubApi;
+  let online = true;
+  const model = new TerminalModel(
+    "n",
+    "s",
+    "/w",
+    () => {
+      if (online) {
+        return api;
+      } else {
+        throw new Error("hub n is offline");
+      }
+    },
+    () => undefined,
+    (error) => failures.push(String(error)),
+  );
+  await model.open(20, 4);
+  assert.deepEqual(failures, ["Error: no shell"]);
+  assert.equal(model.state, "exited", "a drawing opens a closed one only: the failure does not repeat");
+
+  answer = () => Promise.resolve({ screen: "$ ", seq: 0 });
+  await model.open(20, 4); // Enter
+  assert.equal(model.state, "open");
+  online = false;
+  model.lost();
+  assert.equal(model.state, "closed");
+  model.resize(30, 5); // nobody to tell: nothing thrown
+  model.input("typed meanwhile");
+  model.dispose();
+});
+
 test("the screen and the stream, the cursor, the client's own history", async () => {
   const requests: { op: string; args: unknown }[] = [];
   const api = {
@@ -15,7 +51,7 @@ test("the screen and the stream, the cursor, the client's own history", async ()
       return op === "terminal_open" ? { screen: "\x1b[31mred\x1b[0m line\r\n$ ", seq: 0 } : {};
     },
   } as unknown as HubApi;
-  const model = new TerminalModel("n", "s", "/w", () => api, () => undefined);
+  const model = new TerminalModel("n", "s", "/w", () => api, () => undefined, unfailing);
   await model.open(20, 4);
   await model.written();
   assert.equal(model.state, "open");
@@ -51,7 +87,7 @@ test("its screen and the output after it make one screen, whatever turn the answ
   const api = {
     request: (op: string) => (op === "terminal_open" ? new Promise((resolve) => (answer = resolve)) : Promise.resolve({})),
   } as unknown as HubApi;
-  const model = new TerminalModel("n", "s", "/w", () => api, () => undefined);
+  const model = new TerminalModel("n", "s", "/w", () => api, () => undefined, unfailing);
   const opened = model.open(20, 4);
   // the hub sent output 1 and 2 before its answer was handled here (1 is in the screen), 3 after it
   model.output("one\r\n", 1);
@@ -80,7 +116,7 @@ test("what is typed while the shell starts reaches it, in order, once it runs", 
       }
     },
   } as unknown as HubApi;
-  const model = new TerminalModel("n", "s", "/w", () => api, () => undefined);
+  const model = new TerminalModel("n", "s", "/w", () => api, () => undefined, unfailing);
   model.input("ec"); // shown, not measured yet
   const opening = model.open(20, 4);
   model.input("ho");

@@ -1052,8 +1052,7 @@ export class App {
       // shown as it should be, or nothing shown
     }
     if (model !== undefined && this.terminalOverlay === undefined) {
-      const failed = (error: unknown): void => this.workbench.notify("error", `terminal: ${error instanceof Error ? error.message : String(error)}`);
-      const view = new TerminalView(model, getTheme, () => geometry.height, () => this.workbench.keymap().hint("terminal.toggle"), failed);
+      const view = new TerminalView(model, getTheme, () => geometry.height, () => this.workbench.keymap().hint("terminal.toggle"));
       const handle = this.tui.showOverlay(view, {
         width: geometry.width,
         col: geometry.col,

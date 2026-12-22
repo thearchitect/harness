@@ -170,6 +170,12 @@ export class HubConnection {
     const where = agent !== undefined ? { agent } : {};
     this.trace?.({ event: "req", req: id, op, ...where });
     return new Promise((resolve, reject) => {
+      if (this.closed) {
+        reject(new Error("connection closed")); // nobody would answer it
+        return;
+      } else {
+        // sent below
+      }
       send(
         (data) => {
           this.trace?.({ event: "res", req: id, op, ...where, ms: Date.now() - started });

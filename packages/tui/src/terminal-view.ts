@@ -41,15 +41,13 @@ export class TerminalView implements Component, Focusable {
   private readonly theme: () => Theme;
   private readonly height: () => number;
   private readonly hideKey: () => string;
-  private readonly failed: (error: unknown) => void;
   focused = false;
 
-  constructor(model: TerminalModel, theme: () => Theme, height: () => number, hideKey: () => string, failed: (error: unknown) => void) {
+  constructor(model: TerminalModel, theme: () => Theme, height: () => number, hideKey: () => string) {
     this.model = model;
     this.theme = theme;
     this.height = height;
     this.hideKey = hideKey;
-    this.failed = failed;
   }
 
   get terminal(): TerminalModel {
@@ -61,7 +59,7 @@ export class TerminalView implements Component, Focusable {
   handleInput(data: string): void {
     const model = this.model;
     if (model.state === "exited" && matchesKey(data, "enter")) {
-      void model.open(model.cols, model.rows).catch(this.failed);
+      void model.open(model.cols, model.rows);
     } else if (matchesKey(data, "shift+pageUp") || matchesKey(data, "shift+pageDown")) {
       model.scroll(matchesKey(data, "shift+pageUp") ? model.rows - 1 : -(model.rows - 1));
     } else if (model.state !== "exited") {
@@ -98,7 +96,7 @@ export class TerminalView implements Component, Focusable {
     const inner = Math.max(2, width - 2);
     const rows = height - 2;
     if (model.state === "closed") {
-      void model.open(inner, rows).catch(this.failed);
+      void model.open(inner, rows);
     } else {
       model.resize(inner, rows);
     }

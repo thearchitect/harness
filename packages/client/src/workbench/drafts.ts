@@ -16,15 +16,15 @@ import type { Clock } from "#protocol/clock.ts";
 /** A tab by its hub and session. */
 export type DraftKey = { hub: string; sessionId: string };
 
-/** How a write ended: on the hub; refused (`conflict`, `locked`: the hub's text is current again); not yet possible (`later`: the session's file is not known yet); failed (told, tried again). */
-export type DraftWrite = "written" | "conflict" | "locked" | "later" | "failed";
+/** How a write ended: on the hub; refused (`conflict`, `locked`: the hub's text is current again); not yet possible (`later`: the session's file is not known yet; `offline`: no hub to write it, or it went before it answered); failed (told, tried again). */
+export type DraftWrite = "written" | "conflict" | "locked" | "later" | "offline" | "failed";
 
 export type DraftsDeps = {
   /** The hub's text of a tab's draft; undefined while the tab is not among its hub's (a window's own). */
   hubText(key: DraftKey): string | undefined;
   /** Whether the tab's draft is open in a prompt editor (its hub's lock). */
   editing(key: DraftKey): boolean;
-  /** Writes `text` made from `base`; `force`: even when it is the hub's already (a session joining the tabs). */
+  /** Writes `text` made from `base`, always to one of the ends above, never thrown; `force`: even when it is the hub's already (a session joining the tabs). */
   write(key: DraftKey, text: string, base: string, force: boolean): Promise<DraftWrite>;
   /** The operator's own text gave way to another (`conflict`: another window's; `locked`: the prompt editor's): it is one undo away. */
   displaced(key: DraftKey, why: "conflict" | "locked"): void;
@@ -222,6 +222,7 @@ export class Drafts {
         break;
       }
       case "later":
+      case "offline":
       case "failed":
         // kept as typed: written when the session's file is known, or the hub is back (hubChanged)
         break;

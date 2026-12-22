@@ -26,6 +26,7 @@ import { HubDialog } from "./hub-dialog.ts";
 import { KeysDialog } from "./keys-dialog.ts";
 import { OFFER_SETTING } from "../model/mcp-lending.ts";
 import type { TerminalModel } from "../model/terminal-model.ts";
+import { Pursuit } from "../model/pursuit.ts";
 import { Prefetch, PREFETCH_RECHECK_MS, prefetchMode, type PrefetchTarget } from "../model/prefetch.ts";
 import { watchStalls } from "#protocol/stall-watch.ts";
 import { NewSession } from "./new-session.ts";
@@ -656,8 +657,8 @@ export class Workbench {
   private taskShown: string | undefined;
   /** The message being written in each tab, against its hub's (drafts.ts). */
   private readonly draftSync: Drafts;
-  /** The workspaces the drafts were last held against: another one from a hub, and they follow it. */
-  private readonly draftsFollowed = new Map<string, WorkspaceData>();
+  /** The workspaces the drafts were last held against, each with its connection: another one of either, and they follow it. */
+  private readonly draftsFollowed = new Map<string, { workspace: WorkspaceData; over: HubApi | undefined }>();
   /** Sign-ins' ways back from this machine's browser to other machines' hubs. */
   private readonly callbacks: CallbackRelays;
 
@@ -743,6 +744,7 @@ export class Workbench {
       this.seeShown();
     });
     client.onEditorClosed = (hub, session, text) => this.editorClosed(hub, session, text);
+    client.onTerminalFailed = (reason) => this.notify("error", `terminal: ${reason}`);
     client.onWorkspaceRefused = (hub, reason) => this.notify("warning", `hub ${hub} did not take the change of its tabs: ${reason}`);
     client.onDocumentProblem((hub, problem) => this.notify(problem.problem === "newer" ? "warning" : "error", `${hub !== undefined ? `hub ${hub}: ` : ""}${problemText(problem)}`));
   }
@@ -3462,12 +3464,15 @@ export class Workbench {
     this.client.changed();
   }
 
-  /** The hubs' workspaces changed: the drafts follow them (drafts.ts). */
+  /** The hubs' workspaces changed, or a hub came back (its workspace the same as before): the drafts follow them (drafts.ts). */
   private followDrafts(): void {
-    const changed = [...this.client.workspaces].filter(([hub, workspace]) => this.draftsFollowed.get(hub) !== workspace);
+    const changed = [...this.client.workspaces].filter(([hub, workspace]) => {
+      const followed = this.draftsFollowed.get(hub);
+      return followed?.workspace !== workspace || followed.over !== this.client.connections.get(hub);
+    });
     if (changed.length > 0) {
       for (const [hub, workspace] of changed) {
-        this.draftsFollowed.set(hub, workspace);
+        this.draftsFollowed.set(hub, { workspace, over: this.client.connections.get(hub) });
       }
       this.draftSync.hubChanged();
     } else {
@@ -3561,7 +3566,7 @@ export class Workbench {
       return "later"; // closed meanwhile: nothing to write
     } else if (!this.client.connections.has(tab.hub)) {
       this.notify("warning", `the draft of ${tab.title} was not kept: ${hubUnavailable(tab.hub, this.client.hubs.get(tab.hub))}`);
-      return "failed";
+      return "offline";
     } else if (file === undefined) {
       return "later"; // a new session whose agent is starting: its file comes with it, the draft goes then (startAgent)
     } else {
@@ -3588,10 +3593,17 @@ export class Workbench {
       } catch (error) {
         if (error instanceof RequestError && (error.code === "conflict" || error.code === "draft_locked")) {
           this.client.log.info("draft_refused", { hub: tab.hub, session: tab.sessionId, code: error.code });
-          const workspace = await api.request("workspace_get", {});
-          this.drafts = workspace.tabs.some((candidate) => candidate.sessionId === tab.sessionId) ? this.drafts.filter((draft) => !sameTab(draft, record)) : this.drafts;
-          this.client.applyWorkspace(tab.hub, workspace);
-          return error.code === "conflict" ? "conflict" : "locked";
+          const workspace = await api.request("workspace_get", {}).catch(() => undefined);
+          if (workspace === undefined) {
+            // the hub went before it told what won: written again when it is back, and refused with it then
+            return "offline";
+          } else {
+            this.drafts = workspace.tabs.some((candidate) => candidate.sessionId === tab.sessionId) ? this.drafts.filter((draft) => !sameTab(draft, record)) : this.drafts;
+            this.client.applyWorkspace(tab.hub, workspace);
+            return error.code === "conflict" ? "conflict" : "locked";
+          }
+        } else if (!(error instanceof RequestError)) {
+          return "offline"; // the connection's: the text stays here and goes when the hub is back
         } else {
           this.notify("warning", `the draft of ${tab.title} was not kept: ${error instanceof Error ? error.message : String(error)}`);
           return "failed";
@@ -3602,18 +3614,15 @@ export class Workbench {
 
   /** A window's own session whose transcript got a message joins the workspace (its draft with it). */
   private joinTalked(): void {
-    for (const tab of this.tabs().filter((candidate) => candidate.draft && candidate.agent !== undefined)) {
-      const key = `${tab.hub}/${tab.sessionId}`;
-      if (!this.joining.has(key) && this.differs(tab)) {
-        this.joining.add(key);
-        void this.draftSync.flush(tab, true).finally(() => this.joining.delete(key));
-      } else {
-        // joining already, or still a new session
-      }
-    }
+    this.joining.want(
+      this.tabs()
+        .filter((tab) => tab.draft && (tab.agent?.sessionFile ?? tab.sessionFile) !== undefined && this.differs(tab))
+        .map((tab) => ({ key: `${tab.hub}/${tab.sessionId}`, ground: this.client.connections.get(tab.hub), attempt: () => this.draftSync.flush(tab, true) })),
+    );
   }
 
-  private readonly joining = new Set<string>();
+  /** The joins, each made once over a connection: one the hub refused is not asked again at every change. */
+  private readonly joining = new Pursuit();
 
   /**
    * A new session on the hub, in `cwd`: its id from the hub at once, its tab of this window alone (a

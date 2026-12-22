@@ -8,7 +8,7 @@ import type { AgentInfo, AgentSummary, HubEvent, HubOp, HubOps, HubStatus, Sessi
 /** An agent as this client knows it: its hub's account of it, and which of this client's hubs it is. */
 export type HubAgent = AgentInfo & { hub: string };
 import { errorFields, Logger } from "#protocol/log.ts";
-import type { HubConnection } from "../connection.ts";
+import { RequestError, type HubConnection } from "../connection.ts";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { AgentModel } from "./agent-model.ts";
 import { TranscriptSource, type SessionCache, type TranscriptCache } from "./transcript-source.ts";
@@ -204,14 +204,23 @@ export class ClientModel {
   readonly full = new Map<AgentKey, AgentModel>();
 
   /**
-   * The one way an agent becomes known: as its hub `hub` (this client's name of the connection)
-   * told of it, named by that connection — never by anything the hub says of itself.
+   * Each connection's agents that exited: an id is one agent's life on its hub, so an answer made
+   * before the exit and handled after it brings none of them back.
    */
-  noteAgent(hub: string, info: AgentInfo): HubAgent {
-    const known = this.known.get(agentKey(hub, info.id));
-    const agent: HubAgent = { ...info, hub, summary: known !== undefined && known.id === info.id ? newerSummary(known.summary, info.summary) : info.summary };
-    this.known.set(agentKey(hub, info.id), agent);
-    return agent;
+  private readonly exited = new Map<string, Set<string>>();
+
+  /**
+   * The one way an agent becomes known: as its hub `hub` (this client's name of the connection)
+   * told of it, named by that connection — never by anything the hub says of itself. One that exited
+   * meanwhile stays gone.
+   */
+  noteAgent(hub: string, info: AgentInfo): void {
+    if (this.exited.get(hub)?.has(info.id) === true) {
+      return; // its exit came first
+    } else {
+      const known = this.known.get(agentKey(hub, info.id));
+      this.known.set(agentKey(hub, info.id), { ...info, hub, summary: known !== undefined ? newerSummary(known.summary, info.summary) : info.summary });
+    }
   }
   /** Most recently used first; the head is the active one. */
   private recent: AgentKey[] = [];
@@ -340,6 +349,7 @@ export class ClientModel {
   addEndpoint(open: () => Promise<HubConnection>, options: { home: boolean; name?: string; clock?: Clock }): Endpoint {
     const clock = options.clock ?? systemClock;
     let attempt = 0;
+    // one attempt has one end: it is up (then lost once), or it failed; each end makes the one next attempt
     if (options.name !== undefined) {
       this.hubs.set(options.name, { state: "connecting" });
       this.changed();
@@ -352,17 +362,34 @@ export class ClientModel {
       connection.trace = (trace) =>
         // the log's own deliveries are not logged (each would bring another)
         trace.op === "logs_put" ? undefined : this.log.log(trace.error !== undefined ? "warn" : trace.event === "req" ? "debug" : "info", trace.event, { hub: options.name ?? connection.welcome?.hub, ...trace });
+      let up = false;
       connection.onClose((reason) => {
-        this.log.warn("disconnected", { hub: options.name ?? connection.welcome?.hub, reason, reconnecting: !this.disposed });
-        if (!this.disposed) {
-          // offline with the reason (addConnection's close), tried again
-          schedule();
+        this.endpoints.delete(connection);
+        if (!up) {
+          // lost while it was being set up: the attempt fails with it (failed)
         } else {
-          // closed on purpose
+          this.log.warn("disconnected", { hub: options.name ?? connection.welcome?.hub, reason, reconnecting: !this.disposed });
+          if (!this.disposed) {
+            // offline with the reason (addConnection's close), tried again
+            schedule();
+          } else {
+            // closed on purpose
+          }
         }
       });
       this.endpoints.add(connection);
-      const name = await this.addConnection(connection, options);
+      let name: string;
+      try {
+        name = await this.addConnection(connection, options);
+        if (connection.closed) {
+          throw new Error("the connection closed as it was set up");
+        } else {
+          up = true;
+        }
+      } catch (error) {
+        connection.close(); // half set up: nothing of it stays, the next attempt starts anew
+        throw error;
+      }
       this.log.info("connected", { hub: name, attempt, harness: connection.welcome?.harness, host: connection.welcome?.host });
       attempt = 0;
       for (const key of [...this.recent].reverse()) {
@@ -411,22 +438,42 @@ export class ClientModel {
   private async addNode(api: HubApi): Promise<void> {
     this.connections.set(api.hub, api);
     this.hubs.set(api.hub, { state: "online" });
+    // its numbers and its agents' ids are this connection's from here on
     this.statuses.get(api.hub)?.begin();
+    this.workspaceSync.begin(api.hub);
+    this.exited.set(api.hub, new Set());
     this.workspaceSync.confirm(api.hub, await api.request("workspace_get", {}));
     // changes this client made while the hub was away go now
     this.workspaceSync.resume(api.hub);
     // what went wrong with its files before this client came is told as what comes after
     this.takeStatus(api.hub, await api.request("hub_status", {}));
     const { agents } = await api.request("agents_list", {});
+    // the whole list first: nothing between its agents changes what is known of them
     for (const agent of agents) {
       this.noteAgent(api.hub, agent);
-      await api.request("agent_attach", { agent: agent.id, level: "summary" });
+    }
+    await Promise.all(agents.map((agent) => this.attachSummary(api, agent.id)));
+  }
+
+  /** An agent followed by its summaries; one that exited meanwhile is nothing to follow (its exit is told). */
+  private async attachSummary(api: HubApi, agent: string): Promise<void> {
+    try {
+      await api.request("agent_attach", { agent, level: "summary" });
+    } catch (error) {
+      if (error instanceof RequestError) {
+        this.log.info("agent_attach_refused", { hub: api.hub, agent, ...errorFields(error) });
+      } else {
+        throw error; // the connection's
+      }
     }
   }
 
   private dropNode(node: string, reason: string): void {
     this.connections.delete(node);
     this.hubs.set(node, { state: "offline", reason });
+    for (const terminal of [...this.terminals.values()].filter((each) => each.hub === node)) {
+      terminal.lost();
+    }
     for (const key of [...this.agents.keys()]) {
       if (key.startsWith(`${node}/`)) {
         this.known.delete(key);
@@ -459,7 +506,7 @@ export class ClientModel {
         for (const agent of event.agents) {
           const key = agentKey(node, agent.id);
           if (!this.agents.has(key) && !this.full.has(key)) {
-            void this.connection(node).request("agent_attach", { agent: agent.id, level: "summary" }).catch(() => undefined);
+            void this.attachSummary(this.connection(node), agent.id).catch(() => undefined); // the connection's end tells itself
           } else {
             // known already, or followed in full: a summary attach would lower it
           }
@@ -486,6 +533,7 @@ export class ClientModel {
         break;
       }
       case "agent_exited":
+        this.exited.get(node)?.add(event.agent);
         this.known.delete(agentKey(node, event.agent));
         this.full.delete(agentKey(node, event.agent));
         break;
@@ -520,7 +568,7 @@ export class ClientModel {
     if (known !== undefined) {
       return known;
     } else {
-      const made = new TerminalModel(node, session, cwd, () => this.connection(node), () => this.changed());
+      const made = new TerminalModel(node, session, cwd, () => this.connection(node), () => this.changed(), (error) => this.terminalFailed(node, session, error));
       this.terminals.set(key, made);
       return made;
     }
@@ -537,10 +585,18 @@ export class ClientModel {
     if (known !== undefined && !(anew && known.state === "exited")) {
       return known;
     } else {
-      const made = new TerminalModel(node, session, cwd, () => this.connection(node), () => this.changed(), { kind: "prompt", draft });
+      const made = new TerminalModel(node, session, cwd, () => this.connection(node), () => this.changed(), (error) => this.terminalFailed(node, session, error), { kind: "prompt", draft });
       this.terminals.set(key, made);
       return made;
     }
+  }
+
+  /** Who hears why a session's terminal could not be opened (the workbench: a notice). */
+  onTerminalFailed: ((reason: string) => void) | undefined;
+
+  private terminalFailed(hub: string, session: string, error: unknown): void {
+    this.log.warn("terminal_failed", { hub, session, ...errorFields(error) });
+    this.onTerminalFailed?.(error instanceof Error ? error.message : String(error));
   }
 
   /** Who hears that a session's prompt editor closed with the draft's text (the workbench). */

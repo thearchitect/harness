@@ -60,6 +60,32 @@ test("a write the connection lost is kept and goes again on resume, with what wa
   assert.equal(writes.length, 2, "a resume with nothing lost sends nothing");
 });
 
+test("a write with no connection to send it over (it fails at once) waits, with what came after, and goes on resume", async () => {
+  const { writes, send } = hub();
+  let online = false;
+  const outbox = new Outbox<string>(
+    (changes) => {
+      if (online) {
+        return send(changes);
+      } else {
+        throw new Error("the hub is offline"); // as asking for a connection there is not does
+      }
+    },
+    () => assert.fail("nothing was refused"),
+  );
+  outbox.push("a");
+  outbox.push("b");
+  await settle();
+  assert.deepEqual(outbox.pending(), ["a", "b"], "shown meanwhile");
+  online = true;
+  outbox.resume();
+  assert.deepEqual(writes[0]?.changes, ["a", "b"]);
+  writes[0]?.answer();
+  await settle();
+  outbox.push("c");
+  assert.deepEqual(writes[1]?.changes, ["c"], "and the next go as ever");
+});
+
 test("a write the hub refused is dropped and said once; the next goes on", async () => {
   const { writes, send } = hub();
   const refused: string[][] = [];

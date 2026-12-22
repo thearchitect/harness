@@ -1,6 +1,6 @@
 // A client's copy of its hubs' workspaces, and its changes of their tabs. Each hub's workspace has
-// its confirmed copy — the newest revision an answer or an event brought (confirm: an older one
-// never takes back a newer) — and an outbox of the changes made here (outbox.ts: one write in
+// its confirmed copy — the newest revision an answer or an event of this connection brought (copy.ts:
+// a hub that came back with an older workspace is shown as it is) — and an outbox of the changes made here (outbox.ts: one write in
 // flight, the rest as the next). What the client shows is the confirmed copy with the pending
 // changes applied by the hub's own rules (workspace-changes.ts), so an action shows at once and
 // the hub's answer, applying the same changes, shows the same. A change that changes nothing in
@@ -9,9 +9,10 @@
 import type { WorkspaceData, WorkspaceTab } from "#protocol/hub.ts";
 import { applyTabChanges, sameTabs, type TabChange } from "#protocol/workspace-changes.ts";
 import type { RequestError } from "../connection.ts";
+import { Copy } from "./copy.ts";
 import { Outbox } from "./outbox.ts";
 
-type HubWorkspace = { confirmed: WorkspaceData; outbox: Outbox<TabChange> };
+type HubWorkspace = { confirmed: Copy<WorkspaceData>; outbox: Outbox<TabChange> };
 
 export type WorkspaceSyncOptions = {
   /** One write of a hub's changes; resolves with the hub's answer. */
@@ -33,23 +34,30 @@ export class WorkspaceSync {
     this.options = options;
   }
 
+  /** A new connection to a hub: the first workspace it brings is taken whatever its revision. */
+  begin(hub: string): void {
+    this.hubs.get(hub)?.confirmed.begin();
+  }
+
   /** A workspace a hub told (an answer, an event, the first read): kept unless a newer one is. */
   confirm(hub: string, workspace: WorkspaceData): void {
-    const known = this.hubs.get(hub);
-    if (known === undefined) {
-      const outbox = new Outbox<TabChange>(
-        (changes) => this.options.send(hub, changes).then((answer) => this.confirm(hub, answer)),
-        (error, changes) => this.options.refused(hub, error, changes),
-        () => this.show(hub),
-      );
-      this.hubs.set(hub, { confirmed: workspace, outbox });
-      this.show(hub);
-    } else if (workspace.revision >= known.confirmed.revision) {
-      known.confirmed = workspace;
+    const known = this.hubs.get(hub) ?? this.made(hub);
+    if (known.confirmed.take(workspace)) {
       this.show(hub);
     } else {
       // older than what is known: an answer that came after a newer event
     }
+  }
+
+  private made(hub: string): HubWorkspace {
+    const outbox = new Outbox<TabChange>(
+      async (changes) => this.confirm(hub, await this.options.send(hub, changes)),
+      (error, changes) => this.options.refused(hub, error, changes),
+      () => this.show(hub),
+    );
+    const known: HubWorkspace = { confirmed: new Copy<WorkspaceData>((workspace) => workspace.revision), outbox };
+    this.hubs.set(hub, known);
+    return known;
   }
 
   /** Changes a hub's tabs: shown at once, written in order. Nothing to change: nothing is sent. */
@@ -91,15 +99,16 @@ export class WorkspaceSync {
 
   private show(hub: string): void {
     const known = this.hubs.get(hub);
-    if (known === undefined) {
+    const confirmed = known?.confirmed.value;
+    if (known === undefined || confirmed === undefined) {
       return; // not known yet
     } else {
-      const tabs = applyTabChanges(known.confirmed.tabs, known.outbox.pending());
+      const tabs = applyTabChanges(confirmed.tabs, known.outbox.pending());
       const before = this.views.get(hub);
-      if (before !== undefined && before.revision === known.confirmed.revision && before.editing === known.confirmed.editing && sameTabs(before.tabs, tabs)) {
+      if (before !== undefined && before.revision === confirmed.revision && before.editing === confirmed.editing && sameTabs(before.tabs, tabs)) {
         return; // the same
       } else {
-        this.views.set(hub, { ...known.confirmed, tabs: [...tabs] });
+        this.views.set(hub, { ...confirmed, tabs: [...tabs] });
         this.options.changed();
       }
     }

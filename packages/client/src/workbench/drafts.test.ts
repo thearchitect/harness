@@ -156,6 +156,23 @@ test("the window's own replacement is a new version and goes to the hub within D
   assert.equal(hub.text, "queued\n\ntyped");
 });
 
+test("the hub gone as it was to take a write: the text stays, and goes when it is back, its workspace the same as before", async () => {
+  const { hub, drafts, writes, release, clock, told } = stand("");
+  hub.next = "offline";
+  drafts.typed(TAB, "typed meanwhile");
+  const lost = drafts.flush();
+  await release();
+  await lost;
+  assert.equal(drafts.text(TAB), "typed meanwhile");
+  hub.next = undefined;
+  drafts.hubChanged(); // the hub back, nothing of it changed
+  clock.advance(DRAFT_SAVE_MS);
+  assert.deepEqual(writes.map((write) => [write.text, write.base]), [["typed meanwhile", ""]]);
+  await release();
+  assert.equal(hub.text, "typed meanwhile");
+  assert.deepEqual(told, [], "nothing gave way");
+});
+
 test("a write that cannot go yet (no file, no hub) keeps the text and goes when asked again, never by a timer of its own; a forgotten tab writes nothing", async () => {
   const { hub, drafts, writes, release, clock } = stand("");
   hub.next = "later";
