@@ -252,11 +252,12 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
     `#!/bin/sh\nargs=$(mktemp ${JSON.stringify(join(claudeDir, "args.XXXXXX"))}) || exit 1\nif [ "$#" -gt 0 ]; then printf '%s\\000' "$@" > "$args"; fi\n${realClaude}exec ${JSON.stringify(process.execPath)} ${JSON.stringify(TEST_CLAUDE_PATH)} "$args"\n`,
     { mode: 0o755 },
   );
+  // the records written whole: what follows the last line end is still being written by its process
   const lines = <T>(path: string): T[] =>
     existsSync(path)
       ? readFileSync(path, "utf8")
           .split("\n")
-          .filter((line) => line !== "")
+          .slice(0, -1)
           .map((line) => JSON.parse(line) as T)
       : [];
 
@@ -354,12 +355,7 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
       writeFileSync(path, "");
     },
     requests() {
-      return existsSync(requestsPath)
-        ? readFileSync(requestsPath, "utf8")
-            .split("\n")
-            .filter((line) => line !== "")
-            .map((line) => JSON.parse(line) as unknown)
-        : [];
+      return lines(requestsPath);
     },
     remove() {
       letGo();

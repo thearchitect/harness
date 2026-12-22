@@ -114,7 +114,8 @@ test("UPDATE: bump and build in the background, the switch confirmed with its ag
   await workbench.applyPanel("update.switch");
   assert.equal(workbench.picker?.title, "Switch to harness bbbbbbb? every harness window on this machine restarts");
   await workbench.picker?.choose("yes");
-  await until(() => existsSync(join(dir, "switched")), "the switch applied what the build made");
+  // the shell makes the file, then writes its line
+  await until(() => existsSync(join(dir, "switched")) && readFileSync(join(dir, "switched"), "utf8").endsWith("\n"), "the switch applied what the build made");
   assert.equal(readFileSync(join(dir, "switched"), "utf8"), "/nix/store/bbbbbbb-config\n");
   await until(() => workbench.activeTab()?.agent === undefined, "the session's agent stopped");
   await until(() => shown(section(workbench)).includes("rollback | to aaaaaaa"), "switched: the rollback offered");
