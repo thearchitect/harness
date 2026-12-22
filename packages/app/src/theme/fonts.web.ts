@@ -24,5 +24,10 @@ export async function loadFonts(): Promise<void> {
   const element = document.createElement("style");
   element.textContent = rules.join("\n");
   document.head.appendChild(element);
-  await Promise.all(FACES.flatMap(({ family }) => [document.fonts.load(`13px "${family}"`), document.fonts.load(`bold 13px "${family}"`)]));
+  await Promise.all([
+    ...FACES.flatMap(({ family }) => [document.fonts.load(`13px "${family}"`), document.fonts.load(`bold 13px "${family}"`)]),
+    // the default font's italic, a thinking's: asked for only when first drawn, its line would stay
+    // blank until the file came (for good where the system has no font to stand in)
+    document.fonts.load('italic 13px "Terminus"'),
+  ]);
 }
