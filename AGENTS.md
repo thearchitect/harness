@@ -184,6 +184,12 @@ otherwise.
 
 ## Architecture, UI and UX
 
+- A view writes nothing: drawing never changes the model or writes to a hub.
+  A write comes from the operator's action or the model's own reaction to its
+  state, through its document's synchronisation only — one write in flight,
+  a change of nothing never sent, commands defined on any state rather than
+  snapshots under a revision; a window draws its model's changes once per
+  turn (`docs/architecture.md`, Consistency between processes).
 - One model, every client: the Workbench and the agent models decide; the TUI
   and the app only draw them, with the same keys, rows and words.
 - pi is the library: its runtime, sessions, models, extension API, package

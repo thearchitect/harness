@@ -29,6 +29,7 @@ import { Workspace } from "./workspace.ts";
 import { Attachments, ATTACHMENTS_RETENTION_DAYS, readSessionText } from "./attachments.ts";
 import { listDocs, readDoc } from "./docs.ts";
 import { HUB_OPS, HUB_SETTING_KEYS } from "#protocol/hub.ts";
+import type { TabChange } from "#protocol/workspace-changes.ts";
 import { settingRevision } from "#protocol/settings.ts";
 import { isLogLevel, LOG_RETENTION_DAYS, type LogRecord } from "#protocol/log.ts";
 import { summarize } from "./telemetry.ts";
@@ -47,6 +48,7 @@ import { SettingsStore } from "./settings.ts";
 import { checkClientFrame } from "#protocol/schemas.ts";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import { SummaryTracker } from "./summary.ts";
+import { KeepAwake, platformAvailable, platformHold, type KeepAwakeOptions } from "./keep-awake.ts";
 import { Telemetry } from "./telemetry.ts";
 import { Browsers, defaultHostCommand } from "./browsers.ts";
 import { BROWSER_APP_ENV, browserAppPlace, ensureApps } from "./apps.ts";
@@ -111,6 +113,8 @@ export type HubConfig = {
   idleMarker?: string;
   /** How the hub asks what is new for its bundle (default: this process's environment and manifest, GitHub). */
   updates?: { env?: NodeJS.ProcessEnv; manifest?: string; fetch?: typeof fetch; revision?: string };
+  /** How the hub keeps the machine awake while it works (default: the platform's: keep-awake.ts). */
+  keepAwake?: Pick<KeepAwakeOptions, "hold" | "available">;
 };
 
 /**
@@ -281,6 +285,15 @@ export class Hub {
       changed: () => this.devicesChanged(),
       log: (event) => this.telemetry.log(event),
     });
+    // the machine awake while the hub works (on unless the operator turned it off)
+    this.keepAwake = new KeepAwake({
+      hold: config.keepAwake?.hold ?? ((why) => platformHold(why)),
+      available: config.keepAwake?.available ?? platformAvailable,
+      log: (event) => this.telemetry.log(event),
+      changed: () => this.devicesChanged(),
+    });
+    this.keepAwake.setEnabled(this.settings.read()["hub.keepAwake"] !== false);
+    this.settings.onChange(() => this.keepAwake.setEnabled(this.settings.read()["hub.keepAwake"] !== false));
     this.scheduleSweep(0);
     if (config.idleMarker !== undefined) {
       // a marker left by a hub before this one says nothing of this one
@@ -289,7 +302,11 @@ export class Hub {
     } else {
       // nobody watches whether the hub is idle
     }
+    this.started = true;
   }
+
+  /** Whether the hub is made: its documents' problems found while it is made are told with its status, to the first clients. */
+  private started = false;
 
   /** The idle marker: made when the hub may sleep (its time is that moment), removed when it may not. */
   private scheduleIdleMark(marker: string): void {
@@ -347,7 +364,16 @@ export class Hub {
       ...(this.problems.length > 0 ? { problems: [...this.problems] } : {}),
       ...(this.updates.news() !== undefined ? { update: this.updates.news() } : {}),
       providerProxy: this.providerProxyStatus(),
+      keepAwake: this.keepAwake.status(),
     };
+  }
+
+  /** Keeps the machine awake while an agent works (keep-awake.ts). */
+  private readonly keepAwake: KeepAwake;
+
+  /** The agents that work now (not settled) told to the keep-awake. */
+  private followWorking(): void {
+    this.keepAwake.setWorking([...this.agents.values()].filter((entry) => !entry.summary.settled).length);
   }
 
   /* ----- the providers' proxy ----- */
@@ -416,7 +442,9 @@ export class Hub {
 
   /** Tells every client what the /hub dialog shows changed. */
   devicesChanged(): void {
-    if (!this.closing) {
+    if (!this.started) {
+      // being made: no client yet, its status tells them when they come
+    } else if (!this.closing) {
       this.broadcast({ ev: "hub", status: this.status() });
     } else {
       // closing: nobody to tell
@@ -566,7 +594,13 @@ export class Hub {
     } else {
       const started = this.clock.now();
       // a client's own log records are not logged again as the operation that brought them
-      const logged = op === "logs_put" ? { records: (args as { records?: unknown[] }).records?.length ?? 0 } : summarize(args);
+      // a change of tabs by what it means: its kinds and sessions (their files and folders are the tabs')
+      const logged =
+        op === "logs_put"
+          ? { records: (args as { records?: unknown[] }).records?.length ?? 0 }
+          : op === "workspace_change"
+            ? { changes: ((args as { changes?: TabChange[] }).changes ?? []).map((change) => `${change.kind} ${change.kind === "open" ? change.tab.sessionId : change.sessionId}`) }
+            : summarize(args);
       try {
         const data = await this.operate(connection, id, op, (args ?? {}) as never);
         this.telemetry.log({ event: "op", connection: connection.id, req: id, op, ms: this.clock.now() - started, args: logged });
@@ -704,9 +738,9 @@ export class Hub {
       }
       case "workspace_get":
         return this.workspace.read() as HubOps[K]["result"];
-      case "workspace_tabs_set": {
-        const { tabs, ifRevision } = args as HubOps["workspace_tabs_set"]["args"];
-        return this.workspace.setTabs(tabs, ifRevision) as HubOps[K]["result"];
+      case "workspace_change": {
+        const { changes } = args as HubOps["workspace_change"]["args"];
+        return this.workspace.change(changes) as HubOps[K]["result"];
       }
       case "workspace_draft_set": {
         const { tab, text, base, keep } = args as HubOps["workspace_draft_set"]["args"];
@@ -1189,6 +1223,7 @@ export class Hub {
           // no summary pending
         }
         this.telemetry.log({ event: "agent_exit", agent: id, code, error });
+        this.followWorking();
         this.broadcast({ ev: "agent_exited", agent: id, code, error, seq: entry.lastSeq });
         this.broadcast({ ev: "agents", agents: this.agentList() });
       });
@@ -1324,6 +1359,7 @@ export class Hub {
       } else {
         // the summary did not change
       }
+      this.followWorking();
     }
   }
 
@@ -1381,6 +1417,7 @@ export class Hub {
 
   async close(): Promise<void> {
     this.closing = true;
+    this.keepAwake.stop();
     this.telemetry.log({ event: "hub_stop" });
     this.telemetry.stopped();
     this.clock.clearTimeout(this.unloadTimer);

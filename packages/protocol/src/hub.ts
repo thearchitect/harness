@@ -9,6 +9,7 @@ import type { ProtocolError } from "./errors.ts";
 import type { HapRecord, SnapshotData } from "./hap.ts";
 import type { LogRecord } from "./log.ts";
 import type { RunMode, SubagentLaunch } from "./state.ts";
+import type { TabChange } from "./workspace-changes.ts";
 
 /** How much of an agent a client follows: the whole stream, or its summary only. */
 export type AttachLevel = "full" | "summary";
@@ -18,7 +19,7 @@ export type ClientStateFile = "settings" | "window" | "remotes";
 export const CLIENT_STATE_FILES: readonly ClientStateFile[] = ["settings", "window", "remotes"];
 
 /** The settings that are the hub's own (`hub.network` has its own operation); a client's are its own store's. */
-export const HUB_SETTING_KEYS = ["log.level", "log.retentionDays", "attachments.retentionDays"] as const;
+export const HUB_SETTING_KEYS = ["log.level", "log.retentionDays", "attachments.retentionDays", "hub.keepAwake"] as const;
 
 /** What the hub computes from an agent's stream for every client that follows it. */
 export type AgentSummary = {
@@ -124,8 +125,8 @@ export type HubOps = {
   attachments_put: { args: { session: string; name: string; base64: string }; result: { path: string } };
   /** The user's workspace on this hub: its tabs and their drafts. */
   workspace_get: { args: Record<string, never>; result: WorkspaceData };
-  /** The tabs as arranged (order, seen, closed ones gone), on the revision they were read at. */
-  workspace_tabs_set: { args: { tabs: WorkspaceTab[]; ifRevision: number }; result: WorkspaceData };
+  /** Changes of the tabs as a client means them (workspace-changes.ts): defined on any state, never a conflict; a change of nothing writes nothing. */
+  workspace_change: { args: { changes: TabChange[] }; result: WorkspaceData };
   /**
    * A session's draft, made from `base` (the text it was written over: another text there now is a
    * `conflict`, one in a prompt editor `draft_locked`); with it the session joins the tabs, or
@@ -264,6 +265,8 @@ export type HubStatus = {
   update?: BundleNews;
   /** The agents' way to their model providers (docs/operations/proxy.md). */
   providerProxy: ProviderProxyStatus;
+  /** The machine kept awake while the hub works (hub/keep-awake.ts): on, held now, available here (why not). */
+  keepAwake?: { enabled: boolean; held: boolean; available: boolean; reason?: string };
 };
 
 /**
@@ -320,7 +323,7 @@ export const HUB_OPS: readonly HubOp[] = [
   "files_put",
   "attachments_put",
   "workspace_get",
-  "workspace_tabs_set",
+  "workspace_change",
   "workspace_draft_set",
   "transcribe",
   "logs_tail",

@@ -3,12 +3,12 @@
 // recently visited ones; the rest at summary level). Isomorphic: no Node API.
 
 import { SNAPSHOT_ENTRIES, type HapRecord, type SnapshotData } from "#protocol/hap.ts";
-import type { AgentInfo, AgentSummary, HubEvent, HubOp, HubOps, HubStatus, SessionListItem, WorkspaceData, WorkspaceTab } from "#protocol/hub.ts";
+import type { AgentInfo, AgentSummary, HubEvent, HubOp, HubOps, HubStatus, SessionListItem, WorkspaceData } from "#protocol/hub.ts";
 
 /** An agent as this client knows it: its hub's account of it, and which of this client's hubs it is. */
 export type HubAgent = AgentInfo & { hub: string };
 import { errorFields, Logger } from "#protocol/log.ts";
-import { RequestError, type HubConnection } from "../connection.ts";
+import type { HubConnection } from "../connection.ts";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { AgentModel } from "./agent-model.ts";
 import { TranscriptSource, type SessionCache, type TranscriptCache } from "./transcript-source.ts";
@@ -17,9 +17,12 @@ import { TerminalModel } from "./terminal-model.ts";
 import { McpLending, OFFER_SETTING } from "./mcp-lending.ts";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import { ClientSettings } from "../settings/client-settings.ts";
+import { WorkspaceSync } from "./workspace-sync.ts";
+import type { TabChange } from "#protocol/workspace-changes.ts";
 
-/** How often a change of a setting is made again after another client's change came first. */
-const UPDATE_ATTEMPTS = 8;
+/** Requests in flight at once past which the client says so (noteBacklog), and how often. */
+const REQUESTS_BACKLOG = 50;
+const BACKLOG_SAID_MS = 60_000;
 
 /** Counts an answer in flight by what it answers (an op or a call's type). */
 type Track = <T>(answer: Promise<T>, what: string) => Promise<T>;
@@ -144,8 +147,26 @@ export class ClientModel {
   readonly ui: ClientSettings;
   /** Each hub's network access and devices, as its last `hub` event told (the /hub dialog). */
   readonly hubStatus = new Map<string, HubStatus>();
-  /** Each hub's workspace (its tabs and drafts); kept while a hub is offline, so its tabs show as such. */
-  readonly workspaces = new Map<string, WorkspaceData>();
+  /** Each hub's workspace and this client's changes of its tabs (workspace-sync.ts). */
+  private readonly workspaceSync = new WorkspaceSync({
+    send: (hub, changes) => this.connection(hub).request("workspace_change", { changes }),
+    refused: (hub, error, changes) => {
+      this.log.warn("workspace_change_refused", { hub, changes: changes.map((change) => change.kind), error: error.message });
+      this.onWorkspaceRefused?.(hub, error.message);
+    },
+    changed: () => this.changed(),
+  });
+
+  /**
+   * Each hub's workspace (its tabs and drafts) as shown: the hub's with this client's changes on
+   * their way; kept while a hub is offline, so its tabs show as such.
+   */
+  get workspaces(): ReadonlyMap<string, WorkspaceData> {
+    return this.workspaceSync.views;
+  }
+
+  /** Who hears that a hub refused this client's changes of its tabs (the workbench: a notice). */
+  onWorkspaceRefused: ((hub: string, reason: string) => void) | undefined;
   /** The client's log (client-log.ts); nothing is kept until the UI gives it one. */
   log: Logger = new Logger("tui", () => undefined);
   private homeConnection: HubConnection | undefined;
@@ -186,6 +207,24 @@ export class ClientModel {
     return [...this.inFlight.keys()];
   }
 
+  /** When a backlog of requests was last said (once a minute at most). */
+  private backlogSaid = 0;
+
+  /**
+   * Many requests in flight at once is a client writing faster than its hubs answer (a loop of its
+   * own): said in the log with what they are, so such a storm shows at once.
+   */
+  private noteBacklog(): void {
+    const inFlight = [...this.inFlight.values()].reduce((sum, count) => sum + count, 0);
+    const now = Date.now();
+    if (inFlight > REQUESTS_BACKLOG && now - this.backlogSaid >= BACKLOG_SAID_MS) {
+      this.backlogSaid = now;
+      this.log.warn("requests_backlog", { inFlight, ops: Object.fromEntries(this.inFlight) });
+    } else {
+      // few in flight, or said within the minute
+    }
+  }
+
   /** Told whenever the last request in flight is answered (or failed). */
   onSettled(listener: () => void): () => void {
     this.settledListeners.add(listener);
@@ -199,6 +238,7 @@ export class ClientModel {
       // counted below
     }
     this.inFlight.set(what, (this.inFlight.get(what) ?? 0) + 1);
+    this.noteBacklog();
     const settle = (): void => {
       const left = (this.inFlight.get(what) ?? 1) - 1;
       if (left > 0) {
@@ -345,7 +385,9 @@ export class ClientModel {
   private async addNode(api: HubApi): Promise<void> {
     this.connections.set(api.hub, api);
     this.hubs.set(api.hub, { state: "online" });
-    this.workspaces.set(api.hub, await api.request("workspace_get", {}));
+    this.workspaceSync.confirm(api.hub, await api.request("workspace_get", {}));
+    // changes this client made while the hub was away go now
+    this.workspaceSync.resume(api.hub);
     // what went wrong with its files before this client came is told as what comes after
     this.onEvent(api.hub, { ev: "hub", status: await api.request("hub_status", {}) });
     const { agents } = await api.request("agents_list", {});
@@ -439,12 +481,8 @@ export class ClientModel {
         break;
       }
       case "workspace":
-        if (event.workspace.revision >= (this.workspaces.get(node)?.revision ?? -1)) {
-          this.workspaces.set(node, event.workspace);
-        } else {
-          // older than what an answer brought already
-        }
-        break;
+        this.workspaceSync.confirm(node, event.workspace);
+        return; // it tells when what is shown changed
       default:
         break; // an event of a newer node
     }
@@ -734,32 +772,19 @@ export class ClientModel {
     return (await this.connection(node).request("sessions_list", {})).sessions;
   }
 
-  /** Arranges a hub's tabs from their current value: another client's change at the same time is kept. */
-  async updateWorkspace(hub: string, change: (tabs: WorkspaceTab[]) => WorkspaceTab[]): Promise<void> {
-    const api = this.connection(hub);
-    for (let attempt = 0; ; attempt += 1) {
-      const base = this.workspaces.get(hub) ?? (await api.request("workspace_get", {}));
-      try {
-        this.applyWorkspace(hub, await api.request("workspace_tabs_set", { tabs: change(base.tabs), ifRevision: base.revision }));
-        return;
-      } catch (error) {
-        if (error instanceof RequestError && error.code === "conflict" && attempt < UPDATE_ATTEMPTS) {
-          this.applyWorkspace(hub, await api.request("workspace_get", {}));
-        } else {
-          throw error;
-        }
-      }
-    }
+  /** Changes a hub's tabs as meant (workspace-changes.ts): shown at once, written in order, nothing sent for a change of nothing. */
+  changeTabs(hub: string, ...changes: TabChange[]): void {
+    this.workspaceSync.change(hub, ...changes);
   }
 
-  /** A workspace a hub answered with: kept unless an event brought a newer one meanwhile. */
+  /** The changes of a hub's tabs not yet confirmed by it (in flight and waiting): none once the hub has them all. */
+  workspacePending(hub: string): number {
+    return this.workspaceSync.pending(hub);
+  }
+
+  /** A workspace a hub answered with (a draft's write): kept unless an event brought a newer one meanwhile. */
   applyWorkspace(hub: string, workspace: WorkspaceData): void {
-    if (workspace.revision >= (this.workspaces.get(hub)?.revision ?? -1)) {
-      this.workspaces.set(hub, workspace);
-      this.changed();
-    } else {
-      // an event was newer
-    }
+    this.workspaceSync.confirm(hub, workspace);
   }
 
   /**

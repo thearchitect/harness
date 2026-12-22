@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
 import { createStand, nextRecord, type Stand } from "#testkit/stand/stand.ts";
+import { until } from "#testkit/wait.ts";
 
 describe("clients at the same time", () => {
   const stands: Stand[] = [];
@@ -44,10 +45,17 @@ describe("clients at the same time", () => {
       await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
     }
     const tab = (id: string) => ({ sessionId: id, sessionFile: `/s/${id}.jsonl`, cwd: stand.project });
-    await Promise.all(clients.flatMap((client, index) => [0, 1, 2].map((n) => client.updateWorkspace("local", (current) => [...current, tab(`s${index}-${n}`)]))));
-    const { tabs } = await (await stand.connect()).request("workspace_get", {});
-    const ids = tabs.map((record) => record.sessionId).sort();
-    assert.deepEqual(ids, ["s0-0", "s0-1", "s0-2", "s1-0", "s1-1", "s1-2"]);
+    for (const n of [0, 1, 2]) {
+      clients.forEach((client, index) => client.changeTabs("local", { kind: "open", tab: tab(`s${index}-${n}`) }));
+    }
+    const all = ["s0-0", "s0-1", "s0-2", "s1-0", "s1-1", "s1-2"];
+    const observer = await stand.connect();
+    const ids = async (): Promise<string[]> => (await observer.request("workspace_get", {})).tabs.map((record) => record.sessionId).sort();
+    await until(async () => (await ids()).length === all.length, "both clients' tabs on the hub");
+    assert.deepEqual(await ids(), all);
+    for (const client of clients) {
+      await until(() => (client.workspaces.get("local")?.tabs.length ?? 0) === all.length, "each client shows both clients' tabs");
+    }
     for (const client of clients) {
       client.dispose();
     }

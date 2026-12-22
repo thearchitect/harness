@@ -9,6 +9,7 @@ import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { LOG_RETENTION_DAYS, type LogLevel, type LogRecord } from "#protocol/log.ts";
 import { formatLogRecord, LogFiles, readLogs, sweepLogs } from "./log-files.ts";
 import type { UpdateCheckEvent } from "./update-check.ts";
+import type { KeepAwakeEvent } from "./keep-awake.ts";
 import type { ProviderGateEvent } from "./provider-proxy.ts";
 
 export type TelemetryEvent =
@@ -68,6 +69,8 @@ export type TelemetryEvent =
   | ProviderGateEvent
   /** What is new for the hub's bundle, checked at its start and every hour (update-check.ts). */
   | UpdateCheckEvent
+  /** The machine kept awake while the hub works (keep-awake.ts). */
+  | KeepAwakeEvent
   | { event: "browser_caller_gone_failed"; agent: string; error: string }
   | { event: "mcp_offer"; connection: string; machine: string; servers: string[] }
   | { event: "channel_open"; channel: string; server: string; caller: string; pid?: number; machine?: string; lender?: string }

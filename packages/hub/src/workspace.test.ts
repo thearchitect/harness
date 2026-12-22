@@ -1,5 +1,6 @@
 // The workspace: a session joins with a draft or when it differs otherwise, leaves when wiped back to
-// a new one without a message on disk; tabs are arranged on the revision they were read at; a draft
+// a new one without a message on disk; tabs change as a client means them (never a conflict; a
+// change of nothing writes nothing and tells no one; held in memory, read from disk once); a draft
 // is written over the text it was made from, never over another, and not while a prompt editor has
 // it; a tab's session can be replaced, its draft going along. Attachments: kept by content, removed
 // once old and named by no draft and no transcript.
@@ -61,12 +62,18 @@ test("a draft in a prompt editor: no client writes it; the editor's text is the 
   assert.deepEqual(heard, [[], ["s1"], [], ["s1"], [], ["own"], []]);
 });
 
-test("tabs are arranged on the revision they were read at; drafts stay; a replaced session keeps its draft", () => {
+test("tabs change as meant: drafts stay, a change of nothing writes and tells nothing, the file holds what was written", () => {
   const dir = mkdtempSync(join(tmpdir(), "ws-"));
   const workspace = new Workspace(dir, untold);
+  const told: number[] = [];
+  workspace.onChange((data) => told.push(data.revision));
   workspace.setDraft({ sessionId: "a", sessionFile: "/x/a", cwd: "/p" }, "draft a", "", false, 1);
-  const read = workspace.setDraft({ sessionId: "b", sessionFile: "/x/b", cwd: "/p" }, "draft b", "", false, 2);
-  const swapped = workspace.setTabs([...read.tabs].reverse().map(({ draft: _draft, ...tab }) => ({ ...tab, seen: 9 })), read.revision);
+  workspace.setDraft({ sessionId: "b", sessionFile: "/x/b", cwd: "/p" }, "draft b", "", false, 2);
+  const swapped = workspace.change([
+    { kind: "move", sessionId: "b", after: null },
+    { kind: "seen", sessionId: "a", seen: 9 },
+    { kind: "seen", sessionId: "b", seen: 9 },
+  ]);
   assert.deepEqual(
     swapped.tabs.map((tab) => [tab.sessionId, tab.draft?.text, tab.seen]),
     [
@@ -74,7 +81,24 @@ test("tabs are arranged on the revision they were read at; drafts stay; a replac
       ["a", "draft a", 9],
     ],
   );
-  assert.throws(() => workspace.setTabs([], read.revision), /changed meanwhile/);
+  assert.deepEqual(told, [1, 2, 3]);
+
+  const same = workspace.change([
+    { kind: "seen", sessionId: "a", seen: 5 },
+    { kind: "move", sessionId: "b", after: null },
+    { kind: "close", sessionId: "gone" },
+  ]);
+  assert.equal(same.revision, 3, "a change of nothing: no new revision");
+  assert.deepEqual(told, [1, 2, 3], "and no one told");
+
+  assert.deepEqual(
+    new Workspace(dir, untold).read().tabs.map((tab) => [tab.sessionId, tab.seen]),
+    [
+      ["b", 9],
+      ["a", 9],
+    ],
+    "read again from disk: what was written",
+  );
   const renamed = workspace.sessionFileOf("a", "/x/a2");
   assert.deepEqual(renamed?.tabs[1], { sessionId: "a", sessionFile: "/x/a2", cwd: "/p", seen: 9, draft: { text: "draft a", at: 1 } });
   assert.equal(workspace.sessionFileOf("a", "/x/a2"), undefined, "named already");

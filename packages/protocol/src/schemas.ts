@@ -16,6 +16,8 @@ const Empty = Type.Object({});
 const Opt = <T extends TSchema>(schema: T) => Type.Optional(schema);
 const Any = (description: string) => Type.Unknown({ description });
 const Obj = <P extends Record<string, TSchema>>(properties: P, description: string) => Type.Object(properties, { description });
+/** A tab as a workspace change names it. */
+const TAB_REF = Type.Object({ sessionId: Str(), sessionFile: Str(), cwd: Str() });
 
 /* ----- client → hub ----- */
 
@@ -119,9 +121,20 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     "A file the operator hands to a session (pasted, dropped, shared, picked), kept with its attachments by content (~/.harness/hub/attachments/<session>/<sha256>.<ext>). → { path }",
   ),
   workspace_get: Obj({}, "The user's workspace on this hub: its tabs (session, file, directory, seen, draft) in order, its revision, and the sessions whose draft is open in a prompt editor. → { revision, tabs, editing }"),
-  workspace_tabs_set: Obj(
-    { tabs: Any("WorkspaceTab[]: the tabs as arranged; their drafts are kept from the hub's"), ifRevision: Type.Integer({ description: "The revision they were read at: another one is refused (conflict)" }) },
-    "Arranges the tabs: order, seen, closed ones gone. → { revision, tabs, editing }",
+  workspace_change: Obj(
+    {
+      changes: Type.Array(
+        Type.Union([
+          Type.Object({ kind: Type.Literal("open"), tab: TAB_REF, after: Opt(Type.Union([Str(), Type.Null()])) }),
+          Type.Object({ kind: Type.Literal("close"), sessionId: Str() }),
+          Type.Object({ kind: Type.Literal("replace"), sessionId: Str(), tab: TAB_REF }),
+          Type.Object({ kind: Type.Literal("move"), sessionId: Str(), after: Type.Union([Str(), Type.Null()]) }),
+          Type.Object({ kind: Type.Literal("seen"), sessionId: Str(), seen: Type.Number() }),
+        ]),
+        { description: "The changes in order (workspace-changes.ts): open (after a session id, null first, absent last), close, replace, move (after), seen (the larger wins)" },
+      ),
+    },
+    "Changes the tabs as meant: defined on any state, never a conflict; a change of nothing writes nothing. → { revision, tabs, editing }",
   ),
   workspace_draft_set: Obj(
     {

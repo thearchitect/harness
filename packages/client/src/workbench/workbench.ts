@@ -14,6 +14,7 @@ import { modeOfText } from "#protocol/modes.ts";
 import { uiTheme } from "#protocol/ui-theme.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import type { AgentInfo, AgentSummary, BundleNews, WorkspaceData, WorkspaceTab } from "#protocol/hub.ts";
+import type { TabRef } from "#protocol/workspace-changes.ts";
 import { problemText } from "#protocol/documents/document.ts";
 import { RequestError } from "../connection.ts";
 import type { HarnessState, RunMode } from "#protocol/state.ts";
@@ -325,7 +326,7 @@ export type Screen = {
   reveal: { key: string; seq: number } | undefined;
 };
 
-export type PanelId = "madness" | "name" | "dependencies" | "hub" | "logs" | "restart" | "update" | "lend.browser" | "mc.historian" | "mc.memory" | "mc.dreamer";
+export type PanelId = "madness" | "name" | "dependencies" | "hub" | "logs" | "restart" | "update" | "lend.browser" | "keep.awake" | "mc.historian" | "mc.memory" | "mc.dreamer";
 
 /**
  * A row of the harness panel (Ctrl+\): a toggle (on/off, its tone when on) keeps the panel open; an
@@ -501,9 +502,9 @@ export function tabRecords(client: ClientModel): TabRecord[] {
   );
 }
 
-/** A record as its hub's workspace keeps it (the hub is the workspace's own). */
-function workspaceTab(record: TabRecord): WorkspaceTab {
-  return { sessionId: record.sessionId, sessionFile: record.sessionFile ?? "", cwd: record.cwd, ...(record.seen !== undefined ? { seen: record.seen } : {}) };
+/** A record as a change of its hub's workspace names it (the hub is the workspace's own). */
+function tabRef(record: TabRecord): TabRef {
+  return { sessionId: record.sessionId, sessionFile: record.sessionFile ?? "", cwd: record.cwd };
 }
 
 /** What an action without a session says. */
@@ -737,8 +738,10 @@ export class Workbench {
       this.joinTalked();
       this.followDrafts();
       this.followShown();
+      this.seeShown();
     });
     client.onEditorClosed = (hub, session, text) => this.editorClosed(hub, session, text);
+    client.onWorkspaceRefused = (hub, reason) => this.notify("warning", `hub ${hub} did not take the change of its tabs: ${reason}`);
     client.onDocumentProblem((hub, problem) => this.notify(problem.problem === "newer" ? "warning" : "error", `${hub !== undefined ? `hub ${hub}: ` : ""}${problemText(problem)}`));
   }
 
@@ -1134,10 +1137,7 @@ export class Workbench {
     this.client.log.info("session_forked", { hub: tab.hub, from: tab.sessionId, session: fork.sessionId, cwd: fork.cwd, mode });
     switch (mode) {
       case "copy": {
-        await this.updateTabs(tab.hub, (records) => {
-          const at = records.findIndex((candidate) => sameTab(candidate, tab));
-          return at === -1 ? [...records, record] : [...records.slice(0, at + 1), record, ...records.slice(at + 1)];
-        });
+        this.client.changeTabs(tab.hub, { kind: "open", tab: tabRef(record), after: tab.sessionId });
         await this.activate(this.tabIndex(record));
         await this.agentFor(record, "wait");
         const agent = this.tabs().find((candidate) => sameTab(candidate, record))?.agent;
@@ -1156,10 +1156,11 @@ export class Workbench {
           // a shared tab: replaced in the workspace below
         }
         this.draftSync.forget(tab);
-        await this.updateTabs(tab.hub, (records) => {
-          const at = records.findIndex((candidate) => sameTab(candidate, tab));
-          return at === -1 ? [...records, record] : records.map((candidate, index) => (index === at ? record : candidate));
-        });
+        if (tab.draft) {
+          this.client.changeTabs(tab.hub, { kind: "open", tab: tabRef(record) }); // a window's own: the fork joins at the end
+        } else {
+          this.client.changeTabs(tab.hub, { kind: "replace", sessionId: tab.sessionId, tab: tabRef(record) });
+        }
         if (draft !== "") {
           const workspace = await this.client.connection(tab.hub).request("workspace_draft_set", { tab: { sessionId: record.sessionId, sessionFile: fork.sessionFile, cwd: fork.cwd }, text: draft, base: "", keep: true });
           this.client.applyWorkspace(tab.hub, workspace);
@@ -2192,6 +2193,7 @@ export class Workbench {
         { kind: "action", id: "hub", label: "hub…", hint: "network, devices" },
         { kind: "action", id: "logs", label: "logs", hint: "hub events" },
         { kind: "action", id: "restart", label: "restart hub", hint: this.panelHub() ?? "" },
+        this.keepAwakeRow(),
         this.lendBrowserRow(),
       ],
     };
@@ -2353,6 +2355,12 @@ export class Workbench {
     if (item === undefined) {
       this.notify("warning", `${id}: not here now`);
       return true;
+    } else if (id === "keep.awake" && item.kind === "toggle" && item.disabled === true) {
+      // why not, as its hub says
+      const hub = this.panelHub();
+      const reason = hub !== undefined ? this.client.hubStatus.get(hub)?.keepAwake?.reason : undefined;
+      this.notify("info", `keep awake: ${reason ?? "its hub does not tell it"}`);
+      return true;
     } else if ((item.kind === "toggle" || item.kind === "value") && item.disabled === true) {
       return true; // it cannot change now: its look says so
     } else if (item.kind === "action" || id === "mc.historian" || id === "mc.dreamer") {
@@ -2428,6 +2436,19 @@ export class Workbench {
   }
 
   /** The panel's switch that lends this machine's browser to the active session's hub (`browser-on-<machine>` there). */
+  /** The panel hub's keep-awake (hub/keep-awake.ts): on or off; held now; unavailable on its machine. */
+  private keepAwakeRow(): PanelItem {
+    const hub = this.panelHub();
+    const status = hub !== undefined ? this.client.hubStatus.get(hub)?.keepAwake : undefined;
+    if (status === undefined) {
+      return { kind: "toggle", id: "keep.awake", label: "keep awake", tone: "success", on: false, disabled: true, note: "unknown" };
+    } else if (!status.available) {
+      return { kind: "toggle", id: "keep.awake", label: "keep awake", tone: "success", on: false, disabled: true, note: "unavailable" };
+    } else {
+      return { kind: "toggle", id: "keep.awake", label: "keep awake", tone: "success", on: status.enabled, ...(status.held ? { note: "held" } : {}) };
+    }
+  }
+
   private lendBrowserRow(): PanelItem {
     const borrower = this.browserBorrower();
     return borrower !== undefined
@@ -2505,6 +2526,14 @@ export class Workbench {
       }
     } else if (value === "hub") {
       this.openHubDialog(undefined);
+    } else if (value === "keep.awake") {
+      const hub = this.panelHub();
+      const status = hub !== undefined ? this.client.hubStatus.get(hub)?.keepAwake : undefined;
+      if (hub !== undefined && status !== undefined) {
+        await this.client.connection(hub).request("settings_set", { key: "hub.keepAwake", value: !status.enabled });
+      } else {
+        this.notify("info", "keep awake: this hub does not tell it");
+      }
     } else if (value === "lend.browser") {
       const borrower = this.browserBorrower();
       if (borrower !== undefined) {
@@ -3310,7 +3339,7 @@ export class Workbench {
       }
       if (tab?.agent !== undefined) {
         await this.client.follow(tab.hub, tab.agent.id);
-        await this.markSeen(tab);
+        this.markSeen(tab);
         this.showHelp(tab);
       } else {
         // its agent is not running: it starts, the tab shows from what was loaded meanwhile
@@ -3320,18 +3349,27 @@ export class Workbench {
     this.client.changed();
   }
 
-  async markSeen(tab: Tab): Promise<void> {
+  /** What a tab did is seen up to its last activity (a workspace change: a repeated one changes nothing, so it is not sent). */
+  markSeen(tab: Tab): void {
     const activity = tab.agent?.summary.lastActivity;
     if (activity !== undefined && (tab.seen ?? 0) < activity && !tab.draft) {
-      await this.updateTabs(tab.hub, (records) => records.map((record) => (record.sessionId === tab.sessionId ? { ...record, seen: Math.max(record.seen ?? 0, activity) } : record)));
+      this.client.changeTabs(tab.hub, { kind: "seen", sessionId: tab.sessionId, seen: activity });
     } else {
       // nothing new, or a window's own tab
     }
   }
 
-  /** Changes a hub's tabs from their current value: another client's change at the same time is kept (ifRevision). */
-  async updateTabs(hub: string, change: (records: TabRecord[]) => TabRecord[]): Promise<void> {
-    await this.client.updateWorkspace(hub, (tabs) => change(tabs.map((tab) => ({ hub, ...tab }))).map(workspaceTab));
+  /**
+   * The model's reaction to what it holds (never the drawing's): the session shown, done or failed
+   * since it was last seen, is seen — once per activity, whatever redraws follow.
+   */
+  private seeShown(): void {
+    const tab = this.activeTab();
+    if (tab !== undefined && (tab.glyph === "✓" || tab.glyph === "✗")) {
+      this.markSeen(tab);
+    } else {
+      // nothing shown, or nothing it finished unseen
+    }
   }
 
   /** The index of a tab in the current set. */
@@ -3527,7 +3565,7 @@ export class Workbench {
       await this.activate(index);
     } else {
       const record: TabRecord = { hub, sessionId: session.id, sessionFile: session.path, cwd: session.cwd };
-      await this.updateTabs(hub, (current) => (current.some((candidate) => sameTab(candidate, record)) ? current : [...current, record]));
+      this.client.changeTabs(hub, { kind: "open", tab: tabRef(record) });
       await this.activate(this.tabIndex(record));
       await this.agentFor(record, agent);
     }
@@ -3595,7 +3633,7 @@ export class Workbench {
 
   /** A tab whose session file is gone (removed on its hub): out of the workspace, and said. */
   private async removeGoneTab(tab: Tab): Promise<void> {
-    await this.updateTabs(tab.hub, (records) => records.filter((record) => record.sessionId !== tab.sessionId));
+    this.client.changeTabs(tab.hub, { kind: "close", sessionId: tab.sessionId });
     this.notify("warning", `tab ${tab.title}: its session file is gone, the tab was removed`);
   }
 
@@ -3658,7 +3696,7 @@ export class Workbench {
       // the active tab's agent: followed, as activating a tab with one does
       await this.client.follow(tab.hub, agent.id);
       const served = this.tabs().find((candidate) => sameTab(candidate, tab)) ?? tab;
-      await this.markSeen(served);
+      this.markSeen(served);
       this.showHelp(served);
     } else {
       // a tab in the background: followed when it is activated
@@ -3681,7 +3719,7 @@ export class Workbench {
         this.draftSync.forget(closed);
       } else {
         this.draftSync.forget(closed);
-        await this.updateTabs(closed.hub, (records) => records.filter((record) => !sameTab(record, closed)));
+        this.client.changeTabs(closed.hub, { kind: "close", sessionId: closed.sessionId });
       }
       // the closed session shown: its neighbour shows, or the choice of a new one's folder (never a
       // field without a session); another tab closed leaves what is shown as it is
@@ -3716,12 +3754,11 @@ export class Workbench {
     const moved = records[from];
     const target = records[to];
     if (moved !== undefined && target !== undefined && target.hub === moved.hub) {
-      const place = records.filter((record) => record.hub === moved.hub).findIndex((record) => sameTab(record, target));
-      await this.updateTabs(moved.hub, (current) => {
-        const rest = current.filter((record) => !sameTab(record, moved));
-        return [...rest.slice(0, place), moved, ...rest.slice(place)];
-      });
-      this.client.changed();
+      // to the target's place: after it going down, after the one before it going up
+      const hubRecords = records.filter((record) => record.hub === moved.hub);
+      const place = hubRecords.findIndex((record) => sameTab(record, target));
+      const after = from < to ? target.sessionId : (hubRecords.filter((record) => !sameTab(record, moved))[place - 1]?.sessionId ?? null);
+      this.client.changeTabs(moved.hub, { kind: "move", sessionId: moved.sessionId, after });
     } else {
       // no such tab, or another hub's place
     }

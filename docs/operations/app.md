@@ -115,7 +115,9 @@ The same in the TUI and the app:
 - `ctrl+\` opens the harness panel on the right: MODE (madness — a switch that keeps the
   panel open; new sessions start with the last choice), SESSION (its name — a field that takes
   typing as soon as it is selected and names the session as you type, no enter), MAGIC CONTEXT and
-  HARNESS (update, dependencies, logs, restart hub — actions that close it; lend browser — this
+  HARNESS (update, dependencies, logs, restart hub — actions that close it; keep awake — a switch:
+  the hub's machine kept from idle sleep while one of its agents works, `held` while it does, dim
+  `unavailable` where its machine cannot (`enter` says why); lend browser — this
   machine's browser for the active session's hub when that is another machine's, a switch named by
   that hub; `local`, dim, when the session runs here). `↑`/`↓`, `space`/`enter`
   apply, `esc` or `ctrl+\` close (a name being typed applies); a click applies a row. A row that

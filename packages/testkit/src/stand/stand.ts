@@ -10,7 +10,7 @@ import type { Clock } from "#protocol/clock.ts";
 import { layoutOf, type Layout } from "#protocol/layout.ts";
 import type { HapRecord } from "#protocol/hap.ts";
 import { HubConnection } from "#client/connection.ts";
-import { Hub } from "#hub/hub.ts";
+import { Hub, type HubConfig } from "#hub/hub.ts";
 import { inProcessTransport, unixTransport } from "#hub/endpoints/transports.ts";
 import { listenUnix, socketPath } from "#hub/endpoints/unix.ts";
 import { gatePath, type ScriptedTurn } from "./scenario-model.ts";
@@ -91,17 +91,39 @@ export type StandOptions = {
   systemProxy?: Record<string, string>;
   /** Files of the project, by their path in it (its own skills, extensions, settings), written before any agent starts. */
   projectFiles?: Record<string, string>;
+  /** Files of the hub's home, by their path in it (`hub/workspace.json`), written before the hub starts (it reads its documents once). */
+  hubFiles?: Record<string, string>;
   /** The hub's name behind a router (its credentials start with it). */
   route?: string;
   /** The file the hub keeps while it may sleep. */
   idleMarker?: string;
-  /** What the hub is told is new for its bundle (its manifest, the installed `harness` on its PATH, GitHub's answers); nothing is asked by default. */
-  updates?: { env: NodeJS.ProcessEnv; manifest: string; fetch: typeof fetch; revision: string };
+  /**
+   * What the hub is told is new for its bundle (its manifest, the installed `harness` on its PATH,
+   * GitHub's answers), and its manifest's recipe of an update (`harness update` started by the
+   * hub reads it from `env`'s HARNESS_MANIFEST); nothing is asked by default.
+   */
+  updates?: { env: NodeJS.ProcessEnv; manifest: string; fetch?: typeof fetch; revision?: string };
+  /** How the hub keeps the machine awake while it works (a test's holder); by default a stand never holds it. */
+  keepAwake?: HubConfig["keepAwake"];
 };
+
+function madeOrRemoved<T>(home: StandHome, make: () => T): T {
+  try {
+    return make();
+  } catch (error) {
+    home.remove();
+    throw error;
+  }
+}
 
 export async function createStand(options: StandOptions = {}): Promise<Stand> {
   const home = createStandHome(options);
-  const hub = new Hub({
+  for (const [path, content] of Object.entries(options.hubFiles ?? {})) {
+    mkdirSync(dirname(join(home.dataDir, path)), { recursive: true });
+    writeFileSync(join(home.dataDir, path), content);
+  }
+  // a hub that fails as it is made leaves no stand: its home goes, the watchdog no longer watches it
+  const hub = madeOrRemoved(home, () => new Hub({
     name: options.name ?? "test",
     dataDir: home.dataDir,
     harnessVersion: "test",
@@ -125,7 +147,9 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
     ...(options.idleMarker !== undefined ? { idleMarker: options.idleMarker } : {}),
     // a stand's hub asks nothing of GitHub nor of the machine's own installed harness, unless a test gives both
     updates: options.updates ?? { env: { HARNESS_UPDATE_CHECK: "off" } },
-  });
+    // a stand keeps no machine awake, the same on every machine: its holder holds nothing (or is the test's)
+    keepAwake: options.keepAwake ?? { hold: () => ({ pid: undefined, stop: () => undefined, onExit: () => undefined }), available: async () => ({ ok: true }) },
+  }));
   const connections: HubConnection[] = [];
   let server: Server | undefined;
   // one stop, however many ask for it (the watchdog's, the teardown's): each waits for the hub's whole end,
@@ -279,6 +303,8 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
       HARNESS_BROWSER_HEADLESS: "1",
       // a stand's hub places no system browser: its home (a real one, for a real Claude Code) is not the stand's
       HARNESS_BROWSER_APP: "off",
+      // a stand's hub keeps no machine awake, and shows it can on every machine
+      HARNESS_KEEP_AWAKE: "none",
       // must never reach Claude: harness runs it on the user's subscription only
       ANTHROPIC_API_KEY: "sk-must-not-pass",
   };

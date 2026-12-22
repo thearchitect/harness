@@ -8,6 +8,11 @@ import type { SessionView } from "#protocol/hap.ts";
 export class SummaryTracker {
   private summary: AgentSummary;
   private readonly open = new Set<string>();
+  /**
+   * Whether the agent's work is over (HarnessState `settled`: no run, no events waited for, no
+   * command of its own with a result running): what keeps the machine awake (keep-awake.ts).
+   */
+  settled = true;
 
   constructor(now: number) {
     this.summary = { status: "idle", mode: "plan", title: "", waiting: 0, tasks: { running: 0, failed: 0 }, lastActivity: now, costUsd: 0, seq: 0 };
@@ -73,6 +78,7 @@ export class SummaryTracker {
   }
 
   private applyState(state: HarnessState): void {
+    this.settled = state.settled;
     this.summary = {
       ...this.summary,
       mode: state.mode,

@@ -59,8 +59,7 @@ test("loading ahead: names from the lists at once, an unchanged session not read
   const alpha = stored(stand, "alpha work", 5);
   const beta = stored(stand, "beta work", 1000);
   // a tab of alpha in the hub's workspace, no agent
-  mkdirSync(stand.layout.hub, { recursive: true });
-  writeFileSync(stand.layout.workspace, JSON.stringify({ version: 1, revision: 1, tabs: [{ sessionId: alpha.id, sessionFile: alpha.path, cwd: stand.project }] }));
+  await (await stand.connect()).request("workspace_change", { changes: [{ kind: "open", tab: { sessionId: alpha.id, sessionFile: alpha.path, cwd: stand.project } }] });
 
   // every session_read counted by file; alpha's held until the test lets it go
   const reads = new Map<string, number>();

@@ -3,7 +3,7 @@
 // and by the hub for the clients that send theirs (logs_put). Days older than `log.retentionDays`
 // are removed (agents' raw stderr in log/agents too). Reading merges every source by time.
 
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { levelAllows, LOG_RETENTION_DAYS, LOG_SOURCES, logDay, logLine, type LogLevel, type LogRecord, type LogSource } from "#protocol/log.ts";
 
@@ -13,7 +13,12 @@ export type LogFilesOptions = {
   level?: () => LogLevel;
 };
 
-/** One source's writer: each record into its day's file, masked; best effort (a full disk stops nothing). */
+/**
+ * One source's writer: each record into its day's file, masked; best effort (a full disk stops
+ * nothing). A day's file stays open while records go to it (opened once, not for every record: the
+ * writer runs in the hub's thread), and records that come together (a client's batch) are written at
+ * once, one write per file; nothing is held back, so a crash right after a record keeps it.
+ */
 export class LogFiles {
   readonly root: string;
   readonly source: LogSource;
@@ -38,17 +43,64 @@ export class LogFiles {
     }
   }
 
-  /** Records made elsewhere (a client's, sent to the hub) into their sources' files. */
+  /** Records made elsewhere (a client's, sent to the hub) into their sources' files: one write per file. */
   append(records: LogRecord[]): void {
+    const lines = new Map<string, string[]>();
     for (const record of records) {
+      const source = LOG_SOURCES.includes(record.source) ? record.source : this.source;
+      const file = join(this.root, source, `${logDay(record.at)}.jsonl`);
+      lines.set(file, [...(lines.get(file) ?? []), `${logLine(record)}\n`]);
+    }
+    for (const [file, text] of lines) {
       try {
-        const source = LOG_SOURCES.includes(record.source) ? record.source : this.source;
-        const dir = join(this.root, source);
-        mkdirSync(dir, { recursive: true, mode: 0o700 });
-        appendFileSync(join(dir, `${logDay(record.at)}.jsonl`), `${logLine(record)}\n`, { mode: 0o600 });
+        writeSync(this.opened(file), text.join(""));
       } catch {
-        // best effort: the log never stops what it logs
+        this.forget(file); // best effort: the log never stops what it logs (opened again next time)
       }
+    }
+  }
+
+  /** The writers' files, open: a source's day file each (the day before closed once the next opens). */
+  private readonly files = new Map<string, number>();
+
+  private opened(file: string): number {
+    const known = this.files.get(file);
+    if (known !== undefined) {
+      return known;
+    } else {
+      const dir = join(file, "..");
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      for (const [other] of this.files) {
+        if (join(other, "..") === dir) {
+          this.forget(other); // its day is over
+        } else {
+          // another source's
+        }
+      }
+      const fd = openSync(file, "a", 0o600);
+      this.files.set(file, fd);
+      return fd;
+    }
+  }
+
+  private forget(file: string): void {
+    const fd = this.files.get(file);
+    this.files.delete(file);
+    if (fd !== undefined) {
+      try {
+        closeSync(fd);
+      } catch {
+        // closed already
+      }
+    } else {
+      // not open
+    }
+  }
+
+  /** Closes the files it holds (the writer's end; a later record opens its file again). */
+  close(): void {
+    for (const [file] of this.files) {
+      this.forget(file);
     }
   }
 }

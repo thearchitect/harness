@@ -35,7 +35,7 @@ import { errorFields } from "#protocol/log.ts";
 import { harnessHome, ensureHome } from "#hub/home.ts";
 import { HomeBusy, HomeTooNew, migrateHome } from "#store/home.ts";
 import { doctorCommand } from "./doctor.ts";
-import { LocalHub, quitQuestion, versionProblem } from "#hub/local.ts";
+import { LocalHub, quitQuestion, untilNoHolder, versionProblem } from "#hub/local.ts";
 import { Hub } from "#hub/hub.ts";
 import { networkOf } from "#hub/network.ts";
 import { readRouterConfig, startRouter } from "#hub/router.ts";
@@ -129,6 +129,15 @@ async function runHub(args: string[]): Promise<void> {
   const { values } = parseArgs({ args, options: { config: { type: "string" } } });
   const home = harnessHome();
   await openHome(home);
+  const path = socketPath(home);
+  // a window holds this user's hub: the service waits for it to close (one line, nothing else made
+  // or logged meanwhile), never exits to be started again by its supervisor
+  if (await socketAlive(path)) {
+    process.stderr.write("harness hub: a harness window holds the hub; waiting for it to close\n");
+    await untilNoHolder(home);
+  } else {
+    // nothing listens: the service's own
+  }
   const name = DEFAULT_HUB;
   const config = readHubConfig(home, values.config);
   // the proxy's address and its credentials: the hub's own, never its children's (agents, shells, browsers)
@@ -150,7 +159,6 @@ async function runHub(args: string[]): Promise<void> {
     // hub_restart: a service exits with a failure code; its supervisor (systemd, s6) starts it again
     restart: () => stop(EXIT_RESTART),
   });
-  const path = socketPath(home);
   const server = await listenUnix(hub, path);
   process.stderr.write(`harness hub: ${path}\n`);
   await hub.network.apply();

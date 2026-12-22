@@ -107,6 +107,7 @@ key is refused).
 | `log.level` | What the hub's and its agents' log writes from: `error`, `warn`, `info` (default), `debug` (also streaming events' types) ([hub.md](hub.md#logs)). |
 | `log.retentionDays` | Days the hub's log is kept (default 3). |
 | `attachments.retentionDays` | Days after which a file handed to a session that no draft and no transcript names is removed (default 7). |
+| `hub.keepAwake` | The machine kept from idle sleep while one of the hub's agents works — a run, its events waited for, a command of its own with a result (a background process does not count) (default on; the panel's `keep awake`). macOS by `caffeinate`; Linux by `systemd-inhibit` where logind allows it, else unavailable (Fly, WSL, a container). A lid closed without an external display still sleeps a Mac. |
 | `hub.network` | The hub's network access: `{ enabled, listen, proxy, url }` (default off, `127.0.0.1:8790`); the `/hub` dialog changes it (`hub_network_set`), a service's configuration overrides it ([hub.md](hub.md)). |
 
 ## Defaults of new sessions

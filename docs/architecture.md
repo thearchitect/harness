@@ -231,6 +231,18 @@ that no copy depends on when an answer is handled:
   the operator's own one undo away and told. The field changes only by typing or by a new version
   of the draft (an undoable step), in every client alike. Its text is the whole message: a large
   paste is a file of the session, its path in the field.
+- **The tabs change by what is meant.** A client changes a hub's tabs by commands that are
+  defined on any state (`workspace_change`: open, close, replace, move, seen —
+  `packages/protocol/src/workspace-changes.ts`), applied by one function on the hub and on the
+  client: no conflict, nothing retried. The client keeps the hub's copy (by revision) and an
+  outbox of its own changes (`packages/client/src/model/workspace-sync.ts`, `outbox.ts`): one
+  write in flight, what came meanwhile as the next one write, and a change that changes nothing
+  shown never sent; it shows the copy with its changes applied until the answer confirms them.
+- **A view writes nothing.** What the TUI and the app draw is a projection of the model: drawing
+  never changes the model or writes to a hub. A write comes from the operator's action or from the
+  model's own reaction to its state (a shown session seen, `Workbench.seeShown`), and only through
+  its document's synchronisation; a window draws its model's changes once per turn of its event
+  loop (the app once a frame). So no redraw can feed a write that feeds a redraw.
 - **An end is a record, told after the last one.** The hub tells an agent's exit after its stream
   ended. A run's outcome is its last answer's `stopReason` and its `harness-finished` entry; a
   run without `harness-finished` after its messages was cut short (its agent died).

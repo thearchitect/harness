@@ -12,7 +12,7 @@
 // until it listens: a busy machine's slow start is never taken for one stuck. A hub that is a service (`harness hub`) is never
 // replaced: its clients wait for its supervisor to start it again.
 
-import { existsSync, mkdirSync, statSync, utimesSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, utimesSync, watch } from "node:fs";
 import { Worker } from "node:worker_threads";
 import { entry } from "#protocol/app-root.ts";
 import type { HubHost, Transport } from "#protocol/hub.ts";
@@ -73,6 +73,40 @@ export function quitQuestion(activity: { running: number; otherClients: number }
     return undefined;
   } else {
     return `Quitting stops ${activity.running} running agents (${activity.otherClients} other windows use this hub)`;
+  }
+}
+
+/** How often a service waiting for a window's hub looks whether its holder still lives (a holder gone without a word). */
+const HOLDER_LOOK_MS = 5000;
+
+/**
+ * A service started while a window holds this user's hub (the window's hub listens on the socket):
+ * resolves once nothing listens there any more. It waits for the run directory to change (the
+ * holder's lock and socket go when it closes) and looks now and then whether the holder's process
+ * still lives — never by asking the hub itself, which would log every look as a client.
+ */
+export async function untilNoHolder(home: string): Promise<void> {
+  const socket = socketPath(home);
+  const { run, hubLock } = layoutOf(home);
+  mkdirSync(run, { recursive: true, mode: 0o700 });
+  while (await socketAlive(socket)) {
+    await new Promise<void>((done) => {
+      const watcher = watch(run, () => finish());
+      const look = setInterval(() => {
+        const identity = lockIdentity(hubLock);
+        const owner = identity !== undefined ? Number.parseInt(identity, 10) : Number.NaN;
+        if (!Number.isInteger(owner) || !alive(owner)) {
+          finish(); // no holder, or one gone: the socket is looked at again
+        } else {
+          // its holder lives: it holds the hub still
+        }
+      }, HOLDER_LOOK_MS);
+      function finish(): void {
+        watcher.close();
+        clearInterval(look);
+        done();
+      }
+    });
   }
 }
 

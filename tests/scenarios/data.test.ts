@@ -34,13 +34,15 @@ async function start(stand: Stand, store = memoryClientStore({ settings: { "ui.t
 }
 
 test("the hub's workspace cut in the middle: its last good copy back, the broken file kept, the window told", async () => {
-  const stand = await createStand();
+  // the hub reads its workspace once, as it starts: the files are there before it
+  const tab = { sessionId: "s1", sessionFile: "/project/s1.jsonl", cwd: "/project", draft: { text: "kept draft", at: 1 } };
+  const stand = await createStand({
+    hubFiles: {
+      "hub/workspace.json.bak": JSON.stringify({ version: 1, revision: 4, tabs: [tab] }),
+      "hub/workspace.json": '{"version":1,"revision":5,"tabs":[{"sessionId":"s1","sessi',
+    },
+  });
   stands.push(stand);
-  const path = stand.layout.workspace;
-  const tab = { sessionId: "s1", sessionFile: join(stand.project, "s1.jsonl"), cwd: stand.project, draft: { text: "kept draft", at: 1 } };
-  mkdirSync(stand.layout.hub, { recursive: true });
-  writeFileSync(`${path}.bak`, JSON.stringify({ version: 1, revision: 4, tabs: [tab] }));
-  writeFileSync(path, '{"version":1,"revision":5,"tabs":[{"sessionId":"s1","sessi');
 
   const tui = await start(stand);
   assert.equal(stand.hub.status().problems?.[0]?.restored, "backup", JSON.stringify(stand.hub.status().problems));

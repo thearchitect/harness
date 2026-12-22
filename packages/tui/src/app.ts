@@ -337,7 +337,7 @@ export class App {
     this.idle.waitingOn = () => {
       const transcript = this.screen?.agent !== undefined && this.screen.tab?.agent !== undefined && this.screen.zones.main.kind === "transcript";
       const restoring = transcript && (this.pendingScroll !== undefined || (this.transcript.waiting && this.screen?.agent?.complete === false));
-      return [...(restoring ? ["scroll"] : []), ...(this.loadingOlder ? ["older entries"] : [])];
+      return [...(this.refreshDue ? ["redraw"] : []), ...(restoring ? ["scroll"] : []), ...(this.loadingOlder ? ["older entries"] : [])];
     };
     // the theme as pi applies it (before any component draws): the client's UI theme (dark unless
     // chosen); pi's system theme, when chosen, from the terminal's colors with light/dark followed
@@ -425,8 +425,23 @@ export class App {
       ),
     );
     this.tui.addInputListener((data) => this.onKey(data));
-    this.client.onChange(() => this.refresh());
+    // the model changes as often as it does; the window draws it once for all the changes of a turn
+    // of the event loop (as the app once a frame)
+    this.client.onChange(() => {
+      if (!this.refreshDue) {
+        this.refreshDue = true;
+        setImmediate(() => {
+          this.refreshDue = false;
+          this.refresh();
+        });
+      } else {
+        // a redraw is coming: it draws this change too
+      }
+    });
   }
+
+  /** A redraw asked for by the model's changes, not done yet. */
+  private refreshDue = false;
 
   private readonly idle: IdleWatch;
 
@@ -608,13 +623,8 @@ export class App {
     } else {
       // the editor has it already
     }
+    // what is shown and finished is seen: the model's reaction (Workbench.seeShown), never the drawing's
     const tab = screen.tab;
-    if (tab !== undefined && (tab.glyph === "✓" || tab.glyph === "✗")) {
-      // the user is looking at it: what it finished is seen
-      void this.workbench.markSeen(tab).catch(() => undefined);
-    } else {
-      // nothing unseen in the active tab
-    }
     if ((tab === undefined) !== (this.shownTab === undefined) || (tab !== undefined && (tab.hub !== this.shownTab?.hub || tab.sessionId !== this.shownTab.sessionId))) {
       this.switchTab(tab, screen.view);
     } else {
