@@ -245,6 +245,15 @@ export const scenario = defineScenario({
         await tui.type("/hub");
         await tui.submit();
         await tui.waitForText((screen) => screen.includes(`hub ${tui.client.home ?? ""}`) && screen.includes("network off") && screen.includes("+ add device"));
+        // behind a TLS proxy (third row), the network off: each Enter shows at once what is so now
+        await tui.press("\x1b[B");
+        await tui.press("\x1b[B");
+        await tui.press("\r");
+        await tui.waitForText((screen) => screen.includes("behind a TLS proxy: on"));
+        await tui.press("\r");
+        await tui.waitForText((screen) => screen.includes("behind a TLS proxy: off"));
+        await tui.press("\x1b[A");
+        await tui.press("\x1b[A");
         // the listen field (second row): typed, Enter applies; then the network on (first row)
         await tui.press("\x1b[B");
         for (const _ of "127.0.0.1:8790") {

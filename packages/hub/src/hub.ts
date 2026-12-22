@@ -24,7 +24,8 @@ import { UNUSED_BROWSER_PROFILES } from "#store/home.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { guardSessionFile, sessionCwd } from "#store/session-files.ts";
 import { HubAuth } from "./auth.ts";
-import { HubNetwork, pairingLink, qrModules } from "./network.ts";
+import { HubState } from "./hub-state.ts";
+import { HubNetwork, NETWORK_DEFAULTS, pairingLink, qrModules } from "./network.ts";
 import { Workspace } from "./workspace.ts";
 import { Attachments, ATTACHMENTS_RETENTION_DAYS, readSessionText } from "./attachments.ts";
 import { listDocs, readDoc } from "./docs.ts";
@@ -197,6 +198,11 @@ export class Hub {
   constructor(config: HubConfig) {
     this.config = config;
     this.clock = config.clock ?? systemClock;
+    // each part is set by its maker below, before the first client
+    this.state = new HubState(
+      { network: { ...NETWORK_DEFAULTS, source: "settings", running: false }, devices: [], pairings: [], providerProxy: { enabled: false, credentials: false, source: "settings" } },
+      (status) => this.broadcast({ ev: "hub", status }),
+    );
     // the log's level and retention are the user's settings (read when a record is written)
     this.telemetry = new Telemetry(config.dataDir, () => this.clock.now(), {
       level: () => {
@@ -218,11 +224,10 @@ export class Hub {
     this.sessionIndex = new SessionIndex(sessionsDir(config.dataDir), (read) => this.telemetry.debug("session_index_read", read));
     const report = (problem: DocumentProblem): void => this.documentProblem(problem);
     this.settings = new SettingsStore(config.dataDir, report);
-    this.auth = new HubAuth(config.dataDir, report, config.route);
-    this.network = new HubNetwork(this, this.auth, config.network);
-    this.settings.onChange(() => void this.network.apply());
+    this.auth = new HubAuth(config.dataDir, report, config.route, () => this.tellDevices());
+    this.tellDevices();
+    this.network = new HubNetwork(this, this.auth, config.network, (network) => this.state.set("network", network));
     this.clientStates = new ClientStates(config.dataDir, report);
-    void this.network.apply();
     this.workspace = new Workspace(config.dataDir, report);
     this.workspace.onChange((workspace) => this.broadcast({ ev: "workspace", workspace }));
     this.attachments = new Attachments(config.dataDir);
@@ -261,18 +266,8 @@ export class Hub {
     // the agents' way to their providers: always through the gateway, which dials by the mode; with
     // the providers' proxy off, as the system says (the system's proxy of the environment the agents get)
     this.systemProxy = systemProxy(childEnv);
-    this.providerGate = new ProviderGate({ log: (event) => this.telemetry.log(event), system: this.systemProxy, changed: () => this.devicesChanged(), now: () => this.clock.now() });
-    this.gateReady = this.providerGate.start().then(() => this.providerGate.configure(this.providerProxyMode()));
-    this.settings.onChange(() => {
-      // a change of the user's proxy setting (the system's, when it sets one, stays)
-      const mode = this.providerProxyMode();
-      if (this.config.providerProxy === undefined && JSON.stringify(mode) !== JSON.stringify(this.gateMode)) {
-        void this.gateReady.then(() => this.providerGate.configure(mode));
-      } else {
-        // the same way as before
-      }
-      this.gateMode = mode;
-    });
+    this.providerGate = new ProviderGate({ log: (event) => this.telemetry.log(event), system: this.systemProxy, changed: () => this.tellProviderProxy(), now: () => this.clock.now() });
+    this.gateReady = this.providerGate.start();
     this.mcp = new McpChannels({ env: childEnv, offered: (offers) => this.tellOffers(offers), log: (event) => this.telemetry.log(event) });
     // what is new for this hub's own bundle: its clients tell the operator (hub_status `update`)
     const updateEnv = config.updates?.env ?? process.env;
@@ -283,7 +278,7 @@ export class Hub {
       env: updateEnv,
       fetch: config.updates?.fetch ?? fetch,
       clock: this.clock,
-      changed: () => this.devicesChanged(),
+      changed: () => this.state.set("update", this.updates.news()),
       log: (event) => this.telemetry.log(event),
     });
     // its update in its configuration, by `harness update` (whoever runs it)
@@ -293,17 +288,20 @@ export class Hub {
       env: { ...updateEnv, HARNESS_HOME: config.dataDir },
       ...(config.updates?.command !== undefined ? { command: config.updates.command } : {}),
       log: (event) => this.telemetry.log(event),
-      changed: () => this.devicesChanged(),
+      changed: () => this.state.set("updateRun", this.updateRuns.status()),
     });
+    this.state.set("updateRun", this.updateRuns.status());
     // the machine awake while the hub works (on unless the operator turned it off)
     this.keepAwake = new KeepAwake({
       hold: config.keepAwake?.hold ?? ((why) => platformHold(why)),
       available: config.keepAwake?.available ?? platformAvailable,
       log: (event) => this.telemetry.log(event),
-      changed: () => this.devicesChanged(),
+      changed: () => this.state.set("keepAwake", this.keepAwake.status()),
     });
-    this.keepAwake.setEnabled(this.settings.read()["hub.keepAwake"] !== false);
-    this.settings.onChange(() => this.keepAwake.setEnabled(this.settings.read()["hub.keepAwake"] !== false));
+    this.state.set("keepAwake", this.keepAwake.status());
+    // the settings applied the same way as the hub starts and at each change of them
+    this.applySettings();
+    this.settings.onChange(() => this.applySettings());
     this.scheduleSweep(0);
     if (config.idleMarker !== undefined) {
       // a marker left by a hub before this one says nothing of this one
@@ -312,11 +310,18 @@ export class Hub {
     } else {
       // nobody watches whether the hub is idle
     }
-    this.started = true;
   }
 
-  /** Whether the hub is made: its documents' problems found while it is made are told with its status, to the first clients. */
-  private started = false;
+  /**
+   * Everything the settings decide, brought in line with them: whatever changed and whoever changed
+   * it. Each part compares with what it does already, so a setting of another part disturbs nothing.
+   */
+  private applySettings(): void {
+    void this.network.apply();
+    this.providerGate.configure(this.providerProxyMode());
+    this.tellProviderProxy();
+    this.keepAwake.setEnabled(this.settings.read()["hub.keepAwake"] !== false);
+  }
 
   /** The idle marker: made when the hub may sleep (its time is that moment), removed when it may not. */
   private scheduleIdleMark(marker: string): void {
@@ -363,20 +368,25 @@ export class Hub {
     }
   }
 
-  /* ----- network access and devices ----- */
+  /* ----- what clients are told of the hub ----- */
 
+  /** The hub's status, each part set by its maker (hub-state.ts): the only way to the clients. */
+  private readonly state: HubState;
+
+  /** The status as every client was told it last. */
   status(): HubStatus {
+    return this.state.current();
+  }
+
+  /** The devices, each with whether it is connected now, and the pairing codes: after a change of either, or of the connections. */
+  private tellDevices(): void {
     const connected = new Set([...this.connections.values()].flatMap(({ connection }) => (connection.device !== undefined ? [connection.device] : [])));
-    return {
-      network: { ...this.network.settings(), ...this.network.status() },
-      devices: this.auth.devices().map((device) => ({ ...device, connected: connected.has(device.name) })),
-      pairings: this.auth.pairings(this.clock.now()),
-      ...(this.problems.length > 0 ? { problems: [...this.problems] } : {}),
-      ...(this.updates.news() !== undefined ? { update: this.updates.news() } : {}),
-      providerProxy: this.providerProxyStatus(),
-      keepAwake: this.keepAwake.status(),
-      updateRun: this.updateRuns.status(),
-    };
+    this.state.set("devices", this.auth.devices().map((device) => ({ ...device, connected: connected.has(device.name) })));
+    this.state.set("pairings", this.auth.pairings(this.clock.now()));
+  }
+
+  private tellProviderProxy(): void {
+    this.state.set("providerProxy", this.providerProxyStatus());
   }
 
   private readonly updateRuns: HubUpdates;
@@ -410,7 +420,6 @@ export class Hub {
   private readonly providerGate: ProviderGate;
   private readonly systemProxy: SystemProxy | undefined;
   private readonly gateReady: Promise<void>;
-  private gateMode: ProviderProxyMode | undefined;
 
   /**
    * The user's `agents.proxy` setting: on or off, and an address, its credentials inside. A setting
@@ -465,18 +474,7 @@ export class Hub {
   private documentProblem(problem: DocumentProblem): void {
     this.problems.push(problem);
     this.telemetry.log({ event: "document_problem", ...problem });
-    this.devicesChanged();
-  }
-
-  /** Tells every client what the /hub dialog shows changed. */
-  devicesChanged(): void {
-    if (!this.started) {
-      // being made: no client yet, its status tells them when they come
-    } else if (!this.closing) {
-      this.broadcast({ ev: "hub", status: this.status() });
-    } else {
-      // closing: nobody to tell
-    }
+    this.state.set("problems", [...this.problems]);
   }
 
   /** Revokes a device: its token is forgotten and its connections close at once. */
@@ -492,7 +490,6 @@ export class Hub {
         // another device, or a local client
       }
     }
-    this.devicesChanged();
   }
 
   /**
@@ -508,7 +505,17 @@ export class Hub {
 
   accept(connection: Connection): (frame: ClientFrame) => void {
     this.connections.set(connection.id, { connection, welcomed: false, capabilities: new Set() });
+    this.connectionsChanged(connection);
     return (frame) => void this.receive(connection, frame);
+  }
+
+  /** A connection came or went: a device's tells whether it is connected. */
+  private connectionsChanged(connection: Connection): void {
+    if (connection.device !== undefined) {
+      this.tellDevices();
+    } else {
+      // a local client's, or an agent's: no device
+    }
   }
 
   /** Tells an agent which clients following it in full can draw bridged components. */
@@ -527,6 +534,7 @@ export class Hub {
 
   disconnect(connection: Connection): void {
     this.connections.delete(connection.id);
+    this.connectionsChanged(connection);
     this.terminals.disconnect(connection);
     this.mcp.disconnect(connection);
     this.telemetry.log({ event: "disconnect", connection: connection.id });
@@ -897,9 +905,8 @@ export class Hub {
             ...(enabled !== undefined ? { enabled } : {}),
             ...(change.url !== undefined ? (change.url !== "" ? { url: change.url } : {}) : current.url !== undefined ? { url: current.url } : {}),
           };
+          // the gateway takes it at once (applySettings); the answer tells the mode taken
           this.settings.set("agents.proxy", next);
-          // the gateway takes it at once (settings.onChange); the answer tells the mode taken
-          await this.gateReady;
           return this.status() as HubOps[K]["result"];
         }
       }
@@ -908,7 +915,6 @@ export class Hub {
         const pairing = this.auth.addPairing(name, this.clock.now());
         const url = this.network.settings().url;
         this.telemetry.log({ event: "pairing_created", pairing: pairing.id, ...(name !== undefined ? { name } : {}) });
-        this.devicesChanged();
         if (url !== undefined) {
           const link = pairingLink(url, pairing.code);
           return { ...pairing, link, qr: await qrModules(link) } as HubOps[K]["result"];
@@ -921,7 +927,6 @@ export class Hub {
         this.auth.renameDevice(name, to);
         this.clientStates.rename(name, to);
         this.telemetry.log({ event: "device_renamed", device: name, to });
-        this.devicesChanged();
         return this.status() as HubOps[K]["result"];
       }
       case "device_revoke": {

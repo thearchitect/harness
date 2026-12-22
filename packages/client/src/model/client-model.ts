@@ -17,6 +17,7 @@ import { TerminalModel } from "./terminal-model.ts";
 import { McpLending, OFFER_SETTING } from "./mcp-lending.ts";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import { ClientSettings } from "../settings/client-settings.ts";
+import { Copy } from "./copy.ts";
 import { WorkspaceSync } from "./workspace-sync.ts";
 import type { TabChange } from "#protocol/workspace-changes.ts";
 
@@ -145,8 +146,33 @@ export class ClientModel {
   home: string | undefined;
   /** The client's interface settings, its own whatever hubs it opens (client-settings.ts). */
   readonly ui: ClientSettings;
-  /** Each hub's network access and devices, as its last `hub` event told (the /hub dialog). */
-  readonly hubStatus = new Map<string, HubStatus>();
+  /** Each hub's status (its network, devices, proxy, update): the one copy of it here, whatever brought it. */
+  private readonly statuses = new Map<string, Copy<HubStatus>>();
+
+  /** A hub's status as known here: read at each use, never kept by who shows it. */
+  hubStatus(hub: string): Readonly<HubStatus> | undefined {
+    return this.statuses.get(hub)?.value;
+  }
+
+  /** An operation answered with the hub's status: the answer goes where its events go. */
+  async askStatus<K extends "hub_status" | "hub_network_set" | "hub_provider_proxy_set" | "device_rename" | "device_revoke">(hub: string, op: K, args: HubOps[K]["args"]): Promise<void> {
+    this.takeStatus(hub, (await this.connection(hub).request(op, args)) as HubStatus);
+    this.changed();
+  }
+
+  private takeStatus(hub: string, status: HubStatus): void {
+    const copy = this.statuses.get(hub) ?? new Copy<HubStatus>((value) => value.seq);
+    this.statuses.set(hub, copy);
+    const told = new Set((copy.value?.problems ?? []).map((problem) => JSON.stringify(problem)));
+    if (copy.take(status)) {
+      // the hub's file problems, each told once
+      for (const problem of (status.problems ?? []).filter((each) => !told.has(JSON.stringify(each)))) {
+        this.reportProblem(hub, problem);
+      }
+    } else {
+      // older than what is known
+    }
+  }
   /** Each hub's workspace and this client's changes of its tabs (workspace-sync.ts). */
   private readonly workspaceSync = new WorkspaceSync({
     send: (hub, changes) => this.connection(hub).request("workspace_change", { changes }),
@@ -385,11 +411,12 @@ export class ClientModel {
   private async addNode(api: HubApi): Promise<void> {
     this.connections.set(api.hub, api);
     this.hubs.set(api.hub, { state: "online" });
+    this.statuses.get(api.hub)?.begin();
     this.workspaceSync.confirm(api.hub, await api.request("workspace_get", {}));
     // changes this client made while the hub was away go now
     this.workspaceSync.resume(api.hub);
     // what went wrong with its files before this client came is told as what comes after
-    this.onEvent(api.hub, { ev: "hub", status: await api.request("hub_status", {}) });
+    this.takeStatus(api.hub, await api.request("hub_status", {}));
     const { agents } = await api.request("agents_list", {});
     for (const agent of agents) {
       this.noteAgent(api.hub, agent);
@@ -471,15 +498,9 @@ export class ClientModel {
       case "terminal_exit":
         this.terminals.get(`${node}\u0000${event.session}`)?.exited(event.code, event.seq);
         return;
-      case "hub": {
-        // the hub's file problems told once each: those after the ones known
-        const known = this.hubStatus.get(node)?.problems?.length ?? 0;
-        this.hubStatus.set(node, event.status);
-        for (const problem of (event.status.problems ?? []).slice(known)) {
-          this.reportProblem(node, problem);
-        }
+      case "hub":
+        this.takeStatus(node, event.status);
         break;
-      }
       case "workspace":
         this.workspaceSync.confirm(node, event.workspace);
         return; // it tells when what is shown changed

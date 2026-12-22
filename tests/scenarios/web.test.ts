@@ -180,6 +180,12 @@ export const scenario = defineScenario({
         await field.fill("/hub");
         await web.submit();
         await web.page.getByText("network on").waitFor();
+        // the providers' proxy switched: each press shows at once what is so now
+        const proxied = web.page.getByRole("button", { name: /^providers through a proxy/ });
+        await proxied.click();
+        await proxied.getByText("on", { exact: true }).waitFor();
+        await proxied.click();
+        await proxied.getByText("off", { exact: true }).waitFor();
         await web.page.getByRole("button", { name: "+ add device" }).click();
         await web.page.getByRole("textbox", { name: "name (empty: the device's own)" }).fill("tablet");
         await web.page.getByRole("textbox", { name: "name (empty: the device's own)" }).press("Enter");

@@ -101,8 +101,11 @@ export class HubAuth {
   private readonly failures = new Map<string, { count: number; since: number }>();
   /** Wrong codes in all since the open codes were made. */
   private failuresWhileOpen = 0;
+  /** Told after every write of the devices or the codes. */
+  private readonly changed: () => void;
 
-  constructor(dataDir: string, report: (problem: DocumentProblem) => void, route?: string) {
+  constructor(dataDir: string, report: (problem: DocumentProblem) => void, route?: string, changed: () => void = () => undefined) {
+    this.changed = changed;
     const dir = layoutOf(dataDir).hub;
     this.devicesFile = new DocumentFile(DEVICES, join(dir, "devices.json"), { report });
     this.pairingsFile = new DocumentFile(PAIRINGS, join(dir, "pairings.json"), { report });
@@ -124,6 +127,7 @@ export class HubAuth {
     } else {
       this.pairingsFile.write({ pairings: value as HubData["pairings"] });
     }
+    this.changed();
   }
 
   devices(): DeviceInfo[] {

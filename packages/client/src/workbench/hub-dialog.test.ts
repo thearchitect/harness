@@ -29,16 +29,15 @@ function dialog(initial: HubStatus) {
   let now = NOW;
   const pairing: DialogPairing = { id: "p1", code: "AAAAA-BBBBB-CCCCC", expires: NOW + 600_000, link: "https://hub/#pair=AAAAA-BBBBB-CCCCC", qr: { size: 1, modules: "1" } };
   const made = new HubDialog("local", {
-    status: async () => current,
+    status: () => current,
+    load: async () => undefined,
     network: async (change) => {
       calls.push(["network", change]);
       current = status({ ...current.network, ...change, running: change.enabled ?? current.network.enabled }, current.devices, current.pairings);
-      return current;
     },
     providerProxy: async (change) => {
       calls.push(["providerProxy", change]);
       current = status(current.network, current.devices, current.pairings, { ...current.providerProxy, ...change });
-      return current;
     },
     pair: async (name) => {
       calls.push(["pair", name]);
@@ -47,12 +46,10 @@ function dialog(initial: HubStatus) {
     },
     rename: async (name, to) => {
       calls.push(["rename", name, to]);
-      return current;
     },
     revoke: async (name) => {
       calls.push(["revoke", name]);
       current = status(current.network, [], current.pairings);
-      return current;
     },
     copy: (text) => calls.push(["copy", text]),
     now: () => now,
@@ -114,14 +111,24 @@ test("adding a device: a code, its link copied, its state from the hub: open, us
   await made.enter(); // copy link
   assert.deepEqual(calls.at(-1), ["copy", "https://hub/#pair=AAAAA-BBBBB-CCCCC"]);
 
-  made.update(status({ enabled: true, running: true, url: "https://hub" }, [], [{ id: "p1", expires: NOW + 600_000, used: "Pixel 9" }]));
+  set(status({ enabled: true, running: true, url: "https://hub" }, [], [{ id: "p1", expires: NOW + 600_000, used: "Pixel 9" }]));
   assert.deepEqual(made.pairingState(), { kind: "used", device: "Pixel 9" });
-  made.update(status({ enabled: true, running: true }, [], []));
+  set(status({ enabled: true, running: true }, [], []));
   setNow(NOW + 600_000);
   assert.deepEqual(made.pairingState(), { kind: "expired" });
   set(status({ enabled: true, running: true }));
   made.back();
   assert.equal(made.screen.kind as string, "add");
+});
+
+test("the dialog shows the status as it is now: a change made elsewhere shows at once, a row gone leaves the last one chosen", async () => {
+  const phone = { name: "phone", created: NOW, connected: false };
+  const { made, set } = dialog(status({}, [phone, { ...phone, name: "tablet" }]));
+  await made.refresh();
+  made.selected = made.rows().length - 1;
+  set(status({ proxy: true }, [phone]));
+  assert.ok(made.rows().some((row) => row.kind === "toggle" && row.id === "proxy" && row.on));
+  assert.equal(made.selected, made.rows().length - 1, "the last row there is");
 });
 
 test("a service's network access is read-only", async () => {

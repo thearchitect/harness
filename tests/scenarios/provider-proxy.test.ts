@@ -96,6 +96,55 @@ test("a session's provider is reached through the hub's proxy alone, set and cha
   assert.equal(model.requests(), served);
 });
 
+test("a proxy the system declares, switched by the operator in /hub: the running agent's requests go through it at once, and stop going when it is off", async () => {
+  const model = await provider("answered through the declared proxy");
+  const proxy = await startSocks5Proxy({ resolve: { "provider.test": model.port } });
+  closing.push(() => proxy.close());
+  const stand = await createStand({ providerProxy: { url: proxy.url, enabled: false } });
+  closing.push(() => stand.down());
+  writeFileSync(
+    join(stand.layout.agent, "models.json"),
+    JSON.stringify({
+      providers: {
+        proxied: {
+          baseUrl: `http://provider.test:${model.port}/v1`,
+          api: "openai-completions",
+          apiKey: "none",
+          models: [{ id: "m", name: "Proxied", reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 10000, maxTokens: 100 }],
+        },
+      },
+    }),
+  );
+  writeFileSync(join(stand.layout.agent, "settings.json"), JSON.stringify({ defaultProvider: "proxied", defaultModel: "m" }));
+  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui"), { cwd: stand.project });
+  closing.push(() => tui.stop());
+  // the dialog's switch: Enter, and the row says what is so now, with nothing else happening on the hub
+  const switchTo = async (on: boolean): Promise<void> => {
+    await tui.type("/hub");
+    await tui.submit();
+    await tui.waitForText((screen) => screen.includes("providers through a proxy"));
+    for (const _ of ["listen", "behind a TLS proxy", "address for links", "providers through a proxy"]) {
+      await tui.press("\x1b[B");
+    }
+    await tui.press("\r");
+    await tui.waitForText((screen) => new RegExp(`providers through a proxy[^\\n]*: ${on ? "on" : "off"}`).test(screen));
+    await tui.press("\x1b");
+  };
+
+  await switchTo(true);
+  await tui.type("first");
+  await tui.submit();
+  await tui.waitForText((screen) => screen.includes("answered through the declared proxy"));
+  const asked = proxy.asked.length;
+  assert.ok(asked > 0);
+
+  await switchTo(false);
+  await tui.type("second");
+  await tui.submit();
+  await tui.waitForText((screen) => /provider_proxy|ENOTFOUND|getaddrinfo|Connection error|502/i.test(screen));
+  assert.equal(proxy.asked.length, asked, "nothing goes through the proxy switched off");
+});
+
 test("with the providers' proxy off, the system's proxy of the hub's environment carries the session and the transcription", async () => {
   const model = await provider("answered through the system's proxy");
   // the transcription's provider standing in

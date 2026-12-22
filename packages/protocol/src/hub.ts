@@ -264,6 +264,11 @@ export type WorkspaceData = { revision: number; tabs: WorkspaceTab[]; editing: s
 export type PairingInfo = { id: string; expires: number; name?: string; used?: string };
 
 export type HubStatus = {
+  /**
+   * Its number, growing with every change since the hub started: a client keeps the newest its
+   * connection brought, whichever of an answer and an event came last. A hub of an earlier version tells none.
+   */
+  seq?: number;
   network: NetworkSettings & {
     /** Where the settings come from: the user's (the /hub dialog) or the service's configuration (read-only). */
     source: "settings" | "service";
@@ -272,6 +277,7 @@ export type HubStatus = {
     problem?: string;
   };
   devices: (DeviceInfo & { connected: boolean })[];
+  /** The codes made and not yet cleared: one may be past its `expires`. */
   pairings: PairingInfo[];
   /** What went wrong with the hub's files since it started (a broken one set aside, a newer format): docs/operations/data.md. */
   problems?: DocumentProblem[];

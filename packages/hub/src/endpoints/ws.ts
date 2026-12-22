@@ -176,7 +176,6 @@ async function pair(hub: Hub, auth: HubAuth, proxy: boolean, request: IncomingMe
         }
         const paired = auth.redeemPairing(code, hub.clock.now(), address, typeof name === "string" ? name : undefined);
         hub.telemetry.log({ event: "paired", pairing: paired.pairing, device: paired.device, address });
-        hub.devicesChanged();
         if (cookie === true) {
           reply(response, 200, { device: paired.device }, { "set-cookie": `${DEVICE_COOKIE}=${paired.token}; ${COOKIE_ATTRIBUTES}; Max-Age=${400 * 24 * 3600}` });
         } else {

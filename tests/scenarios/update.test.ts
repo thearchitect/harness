@@ -144,7 +144,7 @@ test("a hub whose configuration declares no update: the row says so, Enter tells
   clients.push(client);
   await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
-  await until(() => client.hubStatus.get("local") !== undefined, "the hub tells its status");
+  await until(() => client.hubStatus("local") !== undefined, "the hub tells its status");
   assert.deepEqual(shown(section(workbench)), ["update | by your config"]);
   await workbench.applyPanel("update");
   assert.match(status(workbench).join("\n"), /updates harness its own way/);

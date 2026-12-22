@@ -87,6 +87,8 @@ export class ProviderGate {
   /** The themakers client of the mode now: closed, its tunnels with it, when the mode changes. */
   private themakers: Promise<ProxyClient> | undefined;
   private failure: { code: string; at: number } | undefined;
+  /** The mode it dials in (undefined: none was given yet). */
+  private mode: ProviderProxyMode | undefined;
 
   constructor(deps: ProviderGateDeps) {
     this.deps = deps;
@@ -119,8 +121,21 @@ export class ProviderGate {
     return this.failure;
   }
 
-  /** Dials by `mode` from now on; what is open the old way is closed (its clients connect again). */
+  /**
+   * Dials by `mode` from now on: given at every change of what decides it, whoever made it. The mode
+   * it dials in already changes nothing; with another one, what is open the old way is closed (its
+   * clients connect again).
+   */
   configure(mode: ProviderProxyMode): void {
+    if (JSON.stringify(mode) === JSON.stringify(this.mode)) {
+      return; // the same way: what is open stays
+    } else {
+      this.mode = mode;
+      this.dialBy(mode);
+    }
+  }
+
+  private dialBy(mode: ProviderProxyMode): void {
     const previous = this.themakers;
     this.themakers = undefined;
     if (!mode.enabled) {

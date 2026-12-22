@@ -468,7 +468,7 @@ Changes one of the hub's own settings; another key answers invalid_record. → {
 
 ### `hub_status`
 
-The hub's network access (settings, where they come from, whether it runs and why not) and its paired devices and pairing codes. → HubStatus
+The hub's status: its network access (settings, where they come from, whether it runs and why not), paired devices and pairing codes, the providers' proxy, keep awake, the update; what the last `hub` event told, under the same number (seq). → HubStatus
 
 No fields.
 
@@ -485,7 +485,7 @@ Changes the network access (the user's hub.network setting); refused when the se
 
 ### `hub_provider_proxy_set`
 
-Changes the proxy the agents reach their model providers through (the user's agents.proxy setting), at once; refused when the system's configuration sets it. → HubStatus
+Changes the proxy the agents reach their model providers through (the user's agents.proxy setting), at once: on or off always, the address refused when the system's configuration sets it. → HubStatus
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -640,7 +640,7 @@ A session's prompt editor exited (to every client of the user).
 
 ### `hub`
 
-The network access or the devices changed (one paired, connected, was revoked).
+The hub's status changed, whatever of it and whoever changed it: the whole of it, under its next number (seq: the greater is newer).
 
 | Field | Type | Required | Description |
 |---|---|---|---|

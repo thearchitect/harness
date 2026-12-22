@@ -4,7 +4,8 @@
 // adding a device (a name, then a one-time code with its link and QR code, and whether it was used
 // or expired). ↑/↓ choose a row, Enter acts on it, ← goes back a screen, Esc closes. Rows that take
 // text (the address, the link's address, a device's new name, the new device's name) are fields:
-// typing goes into them, Enter applies.
+// typing goes into them, Enter applies. The hub's status is the client's copy, read at each use: the
+// dialog keeps none, and an operation's answer reaches it the way the hub's events do.
 
 import type { HubStatus } from "#protocol/hub.ts";
 import { hasCredentials } from "#protocol/provider-gate.ts";
@@ -22,12 +23,15 @@ export type HubDialogRow =
 export type HubDialogScreen = { kind: "main" } | { kind: "device"; name: string } | { kind: "add" } | { kind: "pairing"; pairing: DialogPairing };
 
 export type HubDialogDeps = {
-  status(): Promise<HubStatus>;
-  network(change: { enabled?: boolean; listen?: string; proxy?: boolean; url?: string }): Promise<HubStatus>;
-  providerProxy(change: { enabled?: boolean; url?: string }): Promise<HubStatus>;
+  /** The hub's status as the client knows it now. */
+  status(): Readonly<HubStatus> | undefined;
+  /** Asks the hub for its status. */
+  load(): Promise<void>;
+  network(change: { enabled?: boolean; listen?: string; proxy?: boolean; url?: string }): Promise<void>;
+  providerProxy(change: { enabled?: boolean; url?: string }): Promise<void>;
   pair(name: string | undefined): Promise<DialogPairing>;
-  rename(name: string, to: string): Promise<HubStatus>;
-  revoke(name: string): Promise<HubStatus>;
+  rename(name: string, to: string): Promise<void>;
+  revoke(name: string): Promise<void>;
   copy(text: string): void;
   now(): number;
   changed(): void;
@@ -79,9 +83,9 @@ export function providerProxyState(proxy: HubStatus["providerProxy"]): string {
 export class HubDialog {
   readonly hub: string;
   private readonly deps: HubDialogDeps;
-  status: HubStatus | undefined;
   screen: HubDialogScreen = { kind: "main" };
-  selected = 0;
+  /** The row chosen last: a row that went (a device revoked elsewhere) leaves the last one. */
+  private chosen = 0;
   /** What the selected field holds while it is typed (applied with Enter). */
   draft: string | undefined;
   error: string | undefined;
@@ -92,16 +96,20 @@ export class HubDialog {
     void this.refresh();
   }
 
-  async refresh(): Promise<void> {
-    await this.run(async () => {
-      this.status = await this.deps.status();
-    });
+  get status(): Readonly<HubStatus> | undefined {
+    return this.deps.status();
   }
 
-  /** The hub's status changed (a device paired or connected, the network started). */
-  update(status: HubStatus): void {
-    this.status = status;
-    this.selected = Math.min(this.selected, Math.max(0, this.rows().length - 1));
+  get selected(): number {
+    return Math.min(this.chosen, Math.max(0, this.rows().length - 1));
+  }
+
+  set selected(row: number) {
+    this.chosen = row;
+  }
+
+  async refresh(): Promise<void> {
+    await this.run(() => this.deps.load());
   }
 
   title(): string {
@@ -242,7 +250,7 @@ export class HubDialog {
           } else if (row.id === "revoke" && screen.kind === "device") {
             const name = screen.name;
             await this.run(async () => {
-              this.status = await this.deps.revoke(name);
+              await this.deps.revoke(name);
               this.go({ kind: "main" });
             });
           } else {
@@ -277,7 +285,7 @@ export class HubDialog {
       case "rename":
         if (screen.kind === "device" && value !== "" && value !== screen.name) {
           await this.run(async () => {
-            this.status = await this.deps.rename(screen.name, value);
+            await this.deps.rename(screen.name, value);
             this.screen = { kind: "device", name: value };
           });
         } else {
@@ -295,28 +303,23 @@ export class HubDialog {
   private async pair(name: string | undefined): Promise<void> {
     await this.run(async () => {
       const pairing = await this.deps.pair(name);
-      this.status = await this.deps.status();
       this.go({ kind: "pairing", pairing });
     });
   }
 
-  private async unlocked(locked: boolean, change: () => Promise<HubStatus>): Promise<void> {
+  private async unlocked(locked: boolean, change: () => Promise<void>): Promise<void> {
     if (locked) {
       this.deps.notify("the service's configuration sets the network access: change it there");
     } else {
-      await this.run(async () => {
-        this.status = await change();
-      });
+      await this.run(change);
     }
   }
 
-  private async unlockedProxy(locked: boolean, change: () => Promise<HubStatus>): Promise<void> {
+  private async unlockedProxy(locked: boolean, change: () => Promise<void>): Promise<void> {
     if (locked) {
       this.deps.notify("the system's configuration sets the providers' proxy's address: change it there");
     } else {
-      await this.run(async () => {
-        this.status = await change();
-      });
+      await this.run(change);
     }
   }
 

@@ -227,6 +227,16 @@ that no copy depends on when an answer is handled:
   was made from; of two copies the greater wins.
 - **Events are hints; state is read again by version** (files watched by their marks, the
   workspace by its revision).
+- **The hub's status has one way out.** What a hub tells of itself (`HubStatus`: network, devices,
+  providers' proxy, keep awake, update) is one value (`packages/hub/src/hub-state.ts`): its makers
+  set their part, and setting it compares, numbers (`seq`) and publishes, so nothing of it changes
+  untold; `hub_status` answers what was published last. What the settings decide is applied in one
+  place at every change of them, whoever made it (`Hub.applySettings`), each part comparing with
+  what it does already.
+- **A client holds one copy of a hub's value** (`Copy`, `packages/client/src/model/copy.ts`: the
+  workspace, the status): answers and events enter it one way, a new connection's first value is
+  taken whatever its number, then the greater number wins. Whoever shows it reads it at each use
+  and keeps none of it.
 - **A draft is written over the text it was made from.** The message being written in a shared
   tab is its hub's (the workspace); a client writes it with the text its change was made from
   (`workspace_draft_set` `base`), and the hub refuses one made from a text that changed meanwhile

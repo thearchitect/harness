@@ -129,9 +129,15 @@ for (const kind of ["socks5", "http", "themakers-proxy"] as const) {
     assert.deepEqual(proxy.asked, ["provider.test:443"]);
     assert.ok(events.some((event) => event.event === "provider_connect" && event.via === kind));
 
+    // the same mode again (another setting changed): what is open stays, and the mode is not taken anew
+    const taken = events.filter((event) => event.event === "provider_proxy_mode").length;
+    made.configure({ enabled: true, url: address });
+    assert.equal(await echo(opened.socket as Socket, "still open\n"), "still open\n");
+    assert.equal(events.filter((event) => event.event === "provider_proxy_mode").length, taken);
+
     // a change of mode: the tunnel open the old way is closed
     const closed = new Promise<void>((resolveClosed) => opened.socket?.once("close", () => resolveClosed()));
-    made.configure({ enabled: true, url: address });
+    made.configure({ enabled: false });
     await watched(closed, "the tunnel closed by the change of mode");
 
     // a proxy that refuses: 502 and its code, the provider never reached another way

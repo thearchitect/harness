@@ -4,7 +4,7 @@
 // loopback is allowed only with `proxy` (only a TLS proxy reaches the port); otherwise the endpoint
 // does not start and the status says why.
 
-import type { NetworkSettings } from "#protocol/hub.ts";
+import type { HubStatus, NetworkSettings } from "#protocol/hub.ts";
 import type { HubAuth } from "./auth.ts";
 import { parseListen } from "./config.ts";
 import { listenWs, type NetworkEndpoint } from "./endpoints/ws.ts";
@@ -66,11 +66,19 @@ export class HubNetwork {
   private problem: string | undefined;
   /** Applying in turn: a change waits for the one before it. */
   private applying: Promise<void> = Promise.resolve();
+  /** The network as clients are told it (HubState), after every change applied. */
+  private readonly publish: (network: HubStatus["network"]) => void;
 
-  constructor(hub: Hub, auth: HubAuth, fixed: NetworkSettings | undefined) {
+  constructor(hub: Hub, auth: HubAuth, fixed: NetworkSettings | undefined, publish: (network: HubStatus["network"]) => void) {
     this.hub = hub;
     this.auth = auth;
     this.fixed = fixed;
+    this.publish = publish;
+    this.tell();
+  }
+
+  private tell(): void {
+    this.publish({ ...this.settings(), ...this.status() });
   }
 
   settings(): NetworkSettings & { source: "settings" | "service" } {
@@ -89,7 +97,10 @@ export class HubNetwork {
 
   /** Brings the endpoint in line with the settings: started, stopped or restarted on a new address. */
   apply(): Promise<void> {
-    this.applying = this.applying.then(() => this.reconcile());
+    this.applying = this.applying.then(async () => {
+      await this.reconcile();
+      this.tell();
+    });
     return this.applying;
   }
 
@@ -119,7 +130,6 @@ export class HubNetwork {
           this.hub.telemetry.log({ event: "network_problem", problem: this.problem });
         }
       }
-      this.hub.devicesChanged();
     }
   }
 

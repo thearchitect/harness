@@ -105,6 +105,8 @@ export type StandOptions = {
   updates?: { env: NodeJS.ProcessEnv; manifest: string; fetch?: typeof fetch; revision?: string };
   /** How the hub keeps the machine awake while it works (a test's holder); by default a stand never holds it. */
   keepAwake?: HubConfig["keepAwake"];
+  /** The providers' proxy the system's configuration declares. */
+  providerProxy?: HubConfig["providerProxy"];
 };
 
 function madeOrRemoved<T>(home: StandHome, make: () => T): T {
@@ -145,6 +147,7 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
     snapshotEntries: options.snapshotEntries,
     ...(options.route !== undefined ? { route: options.route } : {}),
     ...(options.idleMarker !== undefined ? { idleMarker: options.idleMarker } : {}),
+    ...(options.providerProxy !== undefined ? { providerProxy: options.providerProxy } : {}),
     // a stand's hub asks nothing of GitHub nor of the machine's own installed harness, unless a test gives both
     updates: options.updates ?? { env: { HARNESS_UPDATE_CHECK: "off" } },
     // a stand keeps no machine awake, the same on every machine: its holder holds nothing (or is the test's)

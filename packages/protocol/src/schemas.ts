@@ -196,7 +196,7 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     },
     "Changes one of the hub's own settings; another key answers invalid_record. → { settings }",
   ),
-  hub_status: Obj({}, "The hub's network access (settings, where they come from, whether it runs and why not) and its paired devices and pairing codes. → HubStatus"),
+  hub_status: Obj({}, "The hub's status: its network access (settings, where they come from, whether it runs and why not), paired devices and pairing codes, the providers' proxy, keep awake, the update; what the last `hub` event told, under the same number (seq). → HubStatus"),
   hub_network_set: Obj(
     {
       enabled: Opt(Type.Boolean()),
@@ -211,7 +211,7 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
       enabled: Opt(Type.Boolean()),
       url: Opt(Str("The proxy, its credentials inside: socks5://[user:pass@]host:port, http://[user:pass@]host:port or themakers-proxy+https://<token>@<deployment>; empty removes it")),
     },
-    "Changes the proxy the agents reach their model providers through (the user's agents.proxy setting), at once; refused when the system's configuration sets it. → HubStatus",
+    "Changes the proxy the agents reach their model providers through (the user's agents.proxy setting), at once: on or off always, the address refused when the system's configuration sets it. → HubStatus",
   ),
   device_pair: Obj({ name: Opt(Str("The device's name; else the one it gives when it pairs")) }, "A one-time code for a new device, for ten minutes. → { id, code, expires, link? }"),
   device_rename: Obj({ name: Str(), to: Str() }, "Renames a paired device. → HubStatus"),
@@ -402,7 +402,7 @@ export const HUB_EVENT_SCHEMAS = {
     "A session's terminal shell exited; terminal_open starts another.",
   ),
   editor_closed: Obj({ ev: Type.Literal("editor_closed"), session: Str(), text: Str("The file's text: the draft now") }, "A session's prompt editor exited (to every client of the user)."),
-  hub: Obj({ ev: Type.Literal("hub"), status: Any("HubStatus") }, "The network access or the devices changed (one paired, connected, was revoked)."),
+  hub: Obj({ ev: Type.Literal("hub"), status: Any("HubStatus") }, "The hub's status changed, whatever of it and whoever changed it: the whole of it, under its next number (seq: the greater is newer)."),
   workspace: Obj({ ev: Type.Literal("workspace"), workspace: Any("{ revision, tabs, editing }") }, "The workspace changed: a tab opened, moved, closed, seen; a draft written; a prompt editor opened or closed."),
 } as const;
 

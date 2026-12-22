@@ -1276,12 +1276,6 @@ export class Workbench {
     const inline = agent?.components.filter((component) => !component.overlay).at(-1);
     const componentOverlay = agent?.components.filter((component) => component.overlay).at(-1);
     const dialog = this.hubDialog;
-    const latest = dialog !== undefined ? this.client.hubStatus.get(dialog.hub) : undefined;
-    if (dialog !== undefined && latest !== undefined && latest !== dialog.status) {
-      dialog.update(latest);
-    } else {
-      // no dialog, or it shows the latest already
-    }
     const searching = this.searchOf(tab, agent);
     const keys = this.keysDialog;
     const editorZone: EditorZone =
@@ -1788,9 +1782,10 @@ export class Workbench {
             ? [{ level: "info", text: `${whose}: ${news.commits} new commit${news.commits === 1 ? "" : "s"} of harness — ${this.keymap().hint("panel.toggle")} → update` }]
             : [];
     // a hub not online: what it said last is not its news now; an update underway says how it goes instead
-    const hubs = [...this.client.hubStatus].flatMap(([hub, status]): StatusLine[] => {
-      const underway = updateStatusLine(hub, status, this.keymap().hint("panel.toggle"));
-      return this.client.hubs.get(hub)?.state !== "online" ? [] : underway !== undefined ? [underway] : told(status.update, `hub ${hub}`, `${this.keymap().hint("panel.toggle")} → restart hub`);
+    const hubs = [...this.client.hubs].flatMap(([hub, { state }]): StatusLine[] => {
+      const status = this.client.hubStatus(hub);
+      const underway = status !== undefined ? updateStatusLine(hub, status, this.keymap().hint("panel.toggle")) : undefined;
+      return state !== "online" || status === undefined ? [] : underway !== undefined ? [underway] : told(status.update, `hub ${hub}`, `${this.keymap().hint("panel.toggle")} → restart hub`);
     });
     return [...told(this.update?.news?.(), "this window", "start it again"), ...hubs];
   }
@@ -2208,7 +2203,7 @@ export class Workbench {
    */
   private updateSection(withSession: boolean): PanelSection {
     const hub = this.panelHub();
-    const status = hub !== undefined ? this.client.hubStatus.get(hub) : undefined;
+    const status = hub !== undefined ? this.client.hubStatus(hub) : undefined;
     const working = [...this.client.agents.values()].filter((agent) => agent.hub === hub && agent.summary.status !== "idle").length;
     return {
       title: `update · ${hub ?? "no hub"}`,
@@ -2222,7 +2217,7 @@ export class Workbench {
   /** A row of UPDATE applied: started, retried, cancelled, switched or rolled back (asked first), a failure's reason shown. */
   private async applyUpdateRow(id: UpdateRowId): Promise<void> {
     const hub = this.panelHub();
-    const update = hub !== undefined ? this.client.hubStatus.get(hub)?.updateRun : undefined;
+    const update = hub !== undefined ? this.client.hubStatus(hub)?.updateRun : undefined;
     if (hub === undefined || update === undefined || !update.recipe) {
       this.notify("info", "this hub's configuration updates harness its own way: update its harness input and rebuild it (or declare `update` in its harness package: docs/operations/install.md)");
       return;
@@ -2438,7 +2433,7 @@ export class Workbench {
     } else if (id === "keep.awake" && item.kind === "toggle" && item.disabled === true) {
       // why not, as its hub says
       const hub = this.panelHub();
-      const reason = hub !== undefined ? this.client.hubStatus.get(hub)?.keepAwake?.reason : undefined;
+      const reason = hub !== undefined ? this.client.hubStatus(hub)?.keepAwake?.reason : undefined;
       this.notify("info", `keep awake: ${reason ?? "its hub does not tell it"}`);
       return true;
     } else if ((item.kind === "toggle" || item.kind === "value") && item.disabled === true) {
@@ -2465,12 +2460,13 @@ export class Workbench {
     } else {
       const api = (): HubApi => this.client.connection(hub);
       this.hubDialog = new HubDialog(hub, {
-        status: () => api().request("hub_status", {}),
-        network: (change) => api().request("hub_network_set", change),
-        providerProxy: (change) => api().request("hub_provider_proxy_set", change),
+        status: () => this.client.hubStatus(hub),
+        load: () => this.client.askStatus(hub, "hub_status", {}),
+        network: (change) => this.client.askStatus(hub, "hub_network_set", change),
+        providerProxy: (change) => this.client.askStatus(hub, "hub_provider_proxy_set", change),
         pair: (device) => api().request("device_pair", device !== undefined ? { name: device } : {}),
-        rename: (device, to) => api().request("device_rename", { name: device, to }),
-        revoke: (device) => api().request("device_revoke", { name: device }),
+        rename: (device, to) => this.client.askStatus(hub, "device_rename", { name: device, to }),
+        revoke: (device) => this.client.askStatus(hub, "device_revoke", { name: device }),
         copy: (text) => this.copyText(text),
         now: () => this.clock.now(),
         changed: () => this.client.changed(),
@@ -2519,7 +2515,7 @@ export class Workbench {
   /** The panel hub's keep-awake (hub/keep-awake.ts): on or off; held now; unavailable on its machine. */
   private keepAwakeRow(): PanelItem {
     const hub = this.panelHub();
-    const status = hub !== undefined ? this.client.hubStatus.get(hub)?.keepAwake : undefined;
+    const status = hub !== undefined ? this.client.hubStatus(hub)?.keepAwake : undefined;
     if (status === undefined) {
       return { kind: "toggle", id: "keep.awake", label: "keep awake", tone: "success", on: false, disabled: true, note: "unknown" };
     } else if (!status.available) {
@@ -2604,7 +2600,7 @@ export class Workbench {
       this.openHubDialog(undefined);
     } else if (value === "keep.awake") {
       const hub = this.panelHub();
-      const status = hub !== undefined ? this.client.hubStatus.get(hub)?.keepAwake : undefined;
+      const status = hub !== undefined ? this.client.hubStatus(hub)?.keepAwake : undefined;
       if (hub !== undefined && status !== undefined) {
         await this.client.connection(hub).request("settings_set", { key: "hub.keepAwake", value: !status.enabled });
       } else {
