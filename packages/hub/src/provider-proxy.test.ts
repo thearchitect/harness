@@ -160,6 +160,19 @@ for (const kind of ["socks5", "http", "themakers-proxy"] as const) {
   });
 }
 
+test("the themakers client's own failure is not the proxy's silence: its code, its error in the log without the token", async () => {
+  const { gate: made, events } = await gate();
+  const proxy = await fake(startThemakersProxy({ token: "the-token" }));
+  // a token no header can carry: the client fails before it asks the proxy
+  made.configure({ enabled: true, url: withToken(proxy.url, "the-to\nken") });
+  const failed = await tunnel(made.address(), "provider.test:443");
+  assert.equal(failed.code, "proxy_client_failed");
+  assert.deepEqual(proxy.asked, []);
+  const logged = events.find((event) => event.event === "provider_proxy_failed");
+  assert.ok(logged !== undefined && logged.error.length > "proxy_client_failed: ".length, JSON.stringify(logged));
+  assert.ok(!logged.error.includes("the-to"), logged.error);
+});
+
 test("off, with the system's proxy: through it (HTTPS_PROXY, ALL_PROXY SOCKS5); NO_PROXY and loopback straight; its failure is the request's", async () => {
   const target = await provider();
   closing.push(() => new Promise((resolve) => target.server.close(() => resolve())));

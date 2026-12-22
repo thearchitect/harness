@@ -60,6 +60,7 @@ const PROXY_PROBLEMS: Record<string, string> = {
   proxy_refused: "the proxy refused the connection",
   proxy_invalid: "not a proxy harness knows",
   tunnel_unavailable: "the proxy does not answer",
+  proxy_client_failed: "harness's own proxy client failed (the hub's log says why)",
   egress_unavailable: "the proxy's way out is down",
   connect_failed: "the proxy could not reach the provider",
 };

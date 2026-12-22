@@ -16,7 +16,9 @@ system's proxy (below) when there is one for the target, straight otherwise. So:
 - with the proxy on there is no way around it: a proxy that fails fails the request (the session
   shows the error, `/hub` and `harness hub proxy` say why), never a direct connection;
 - the gateway never terminates TLS nor reads what passes; it logs each connection's host, port and
-  way (`provider_connect`, `provider_proxy_failed` in the hub's log), never a token or password.
+  way (`provider_connect`, in the hub's log) and each failure's code and error
+  (`provider_proxy_failed`), never a token or password. `tunnel_unavailable` is the proxy's silence;
+  `proxy_client_failed` is a failure of harness's own client of it.
 
 Through it: the agent's own connections — every provider pi reaches by `fetch` or `WebSocket`
 (Anthropic, OpenAI, Codex, Google, OpenAI-compatible ones), Bedrock (its SDK is given the gateway

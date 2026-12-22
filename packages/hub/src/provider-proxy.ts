@@ -18,7 +18,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, request as httpRequest, type IncomingMessage, type Server } from "node:http";
 import { connect as netConnect, type AddressInfo, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
-import { ProxyClient } from "@themakers/proxy/harness.js";
+import { ProxyClient, ProxyError } from "@themakers/proxy/harness.js";
 import { proxyFor, shownProxyUrl, systemProxyKind, type SystemProxy } from "#protocol/system-proxy.ts";
 
 export { shownProxyUrl } from "#protocol/system-proxy.ts";
@@ -64,7 +64,7 @@ type Route = { via: Via; dial: Dial };
 
 export type ProviderGateEvent =
   | { event: "provider_connect"; host: string; port: number; via: Via }
-  | { event: "provider_proxy_failed"; host: string; port: number; code: string }
+  | { event: "provider_proxy_failed"; host: string; port: number; code: string; error: string }
   | { event: "provider_proxy_mode"; via: Via; url?: string };
 
 export type ProviderGateDeps = {
@@ -162,7 +162,8 @@ export class ProviderGate {
             try {
               return await (await client).connect(host, port);
             } catch (error) {
-              throw new DialError(typeof (error as { code?: unknown }).code === "string" ? (error as { code: string }).code : "tunnel_unavailable", error instanceof Error ? error.message : String(error));
+              // a ProxyError is the client's word about the proxy; any other is the client's own failure
+              throw new DialError(error instanceof ProxyError ? error.code : "proxy_client_failed", error instanceof Error ? error.message : String(error));
             }
           };
           this.route = () => ({ via: "themakers-proxy", dial });
@@ -206,6 +207,13 @@ export class ProviderGate {
     const given = /^Basic\s+(.+)$/i.exec(request.headers["proxy-authorization"] ?? "")?.[1];
     const expected = Buffer.from(`harness:${this.secret}`).toString("base64");
     return given !== undefined && given.length === expected.length && timingSafeEqual(Buffer.from(given), Buffer.from(expected));
+  }
+
+  /** An error's text without the proxy's user and password, as the address has them and decoded. */
+  private withoutCredentials(text: string): string {
+    const url = this.mode?.enabled === true ? this.mode.url : "";
+    const parts = (/^[a-z][a-z0-9+.-]*:\/\/([^@/]*)@/i.exec(url)?.[1] ?? "").split(":").filter((part) => part !== "");
+    return parts.flatMap((part) => [part, decodeURIComponent(part)]).reduce((shown, secret) => shown.replaceAll(secret, "***"), text);
   }
 
   private async tunnel(request: IncomingMessage, client: Socket, head: Buffer): Promise<void> {
@@ -252,7 +260,7 @@ export class ProviderGate {
         }
       } catch (error) {
         const code = error instanceof DialError ? error.code : "connect_failed";
-        this.deps.log({ event: "provider_proxy_failed", host, port, code });
+        this.deps.log({ event: "provider_proxy_failed", host, port, code, error: this.withoutCredentials(error instanceof Error ? error.message : String(error)) });
         if (via !== "direct") {
           this.failure = { code, at: this.deps.now() };
           this.deps.changed();
