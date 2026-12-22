@@ -12,13 +12,15 @@
 //   harness-bench judge <run> [--passes 2] [--parallel 4]                       every finished cell judged blind, twice
 //   harness-bench report <run> [--no-gist]                                      report.md, interpretation.md, a secret gist
 //   harness-bench instructions compare <a> <b> [--bundle <dir>]                 where two sets differ in meaning, by the smart model
+//   harness-bench costs <run | dir>                                             what its sessions cost: costs.csv, each session's costs.json
 //
 // Archives are taken at the operator's decision only (AGENTS.md); they are never changed.
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { archiveCurrent, changedArchives, deriveArchive, importCommit } from "./instruction-archives.ts";
+import { add, writeCosts, type Tokens } from "./costs.ts";
 import { measureRun } from "./metrics.ts";
 import { judgeRun } from "./judge.ts";
 import { publish, writeInterpretation, writeReport } from "./report.ts";
@@ -37,6 +39,7 @@ const USAGE = [
   "harness-bench judge <run> [--passes 2] [--parallel 4]",
   "harness-bench report <run> [--no-gist]",
   "harness-bench instructions compare <a> <b> [--bundle <dir>]",
+  "harness-bench costs <run | dir>",
 ].join("\n");
 
 /** A whole number from an option, or its default. */
@@ -92,6 +95,18 @@ async function runCommand(argv: string[]): Promise<number> {
   }
 }
 
+/** costs.csv written (the interpreter's session included, which the report was written before), the totals by role. */
+function costsSummary(dir: string): string {
+  const costs = writeCosts(dir);
+  const byRole = new Map<string, Tokens>();
+  for (const session of costs) {
+    byRole.set(session.role, add(byRole.get(session.role) ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, session.total));
+  }
+  const total = [...byRole.values()].reduce((sum, tokens) => sum + tokens.cost, 0);
+  const lines = [...byRole].map(([role, tokens]) => `  ${role}: $${tokens.cost.toFixed(2)} (output ${tokens.output}, cache read ${tokens.cacheRead}, cache write ${tokens.cacheWrite})`);
+  return `${join(dir, "costs.csv")}: ${costs.length} sessions, $${total.toFixed(2)} at list price\n${lines.join("\n")}\n`;
+}
+
 async function main(argv: string[]): Promise<number> {
   if (argv[0] === "run") {
     return runCommand(argv.slice(1));
@@ -108,6 +123,7 @@ async function main(argv: string[]): Promise<number> {
     const { spec } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8")) as { spec: { bundle: string } };
     process.stdout.write(`${measureRun(dir)} cells measured\n${writeReport(dir)}\n`);
     process.stdout.write(`${await withHub(spec.bundle, join(dir, "report-hub.log"), (hub) => writeInterpretation(dir, hub, ROLE_MODEL))}\n`);
+    process.stdout.write(costsSummary(dir));
     if (argv.includes("--no-gist")) {
       return 0;
     } else {
@@ -139,6 +155,9 @@ async function main(argv: string[]): Promise<number> {
       process.stdout.write(`${file}${problems.length > 0 ? `, with problems:\n${problems.map((problem) => `- ${problem}`).join("\n")}` : ": whole"}\n`);
       return problems.length === 0 ? 0 : 1;
     }
+  } else if (argv[0] === "costs" && argv[1] !== undefined) {
+    process.stdout.write(costsSummary(existsSync(argv[1]) ? argv[1] : runDir(argv[1])));
+    return 0;
   } else if (argv[0] === "metrics" && argv[1] !== undefined) {
     const dir = runDir(argv[1]);
     process.stdout.write(`${dir}: ${measureRun(dir)} cells measured (metrics.csv)\n`);

@@ -3,9 +3,10 @@
 // itself, the run's data stays in ~/.harness/bench/runs/<run>/.
 
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Conversation } from "./run/cell.ts";
+import { costLines, writeCosts } from "./costs.ts";
+import { Conversation, type CellResult } from "./run/cell.ts";
 import type { BenchHub } from "./run/hub.ts";
 import { bootstrap, cellRows, kappa, MEASURES, mean, permutation, type CellRow, type Measure } from "./stats.ts";
 
@@ -69,6 +70,19 @@ export function writeReport(runDir: string): string {
       lines.push(`| ${first.cell.model} | ${first.cell.set} | ${group.length} | ${cells.join(" | ")} |`);
     }
     lines.push("", "### Differences", "", ...comparisons(caseRows, spec.seed));
+  }
+  {
+    // a cell's group: its model and set, from its result
+    const groupOf = (dir: string): string | undefined => {
+      const resultFile = join(runDir, dir, "result.json");
+      if (existsSync(resultFile)) {
+        const { cell } = JSON.parse(readFileSync(resultFile, "utf8")) as CellResult;
+        return `${cell.model} ${cell.set}`;
+      } else {
+        return undefined;
+      }
+    };
+    lines.push("", ...costLines(writeCosts(runDir), groupOf));
   }
   const file = join(runDir, "report.md");
   writeFileSync(file, `${lines.join("\n")}\n`);

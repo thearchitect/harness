@@ -67,6 +67,11 @@ only the operator's credentials (its `auth.json` is a link to theirs). In that h
 - no browser: the machine's browser is the operator's, never a run's;
 - no Lightpanda unless `--web`: a run measures work on the repository, not the web's answers today;
 - none of the operator's MCP servers, settings or sessions;
+- no magic-context: its agents run with `HARNESS_SKIP_PACKAGES=@cortexkit/pi-magic-context` (the
+  bundled pi packages an agent leaves out, by name). A cell's conversation fits the model's window,
+  and no other model's compression differs between cells or reaches the operator's memory;
+- its own XDG directories (`home/xdg/`): nothing of the operator's other programs' configuration or
+  data is read or written;
 - `ask_user` and `ask_secret` are not declared: nobody answers in a run. An interaction the model
   opens all the same (a gate) is declined with a comment saying so, and counted.
 
@@ -79,6 +84,20 @@ A run's directory, `~/.harness/bench/runs/<run>/`:
 - `cells/<case>--<model>--<set>--r<n>/`: `cell.json` (what it is), `records.jsonl` (everything the
   agent streamed), `interactions.jsonl` (each interaction and its answer), `session.jsonl` (the
   session as the hub stored it), `result.json` (written last: status, each turn's time, the error).
+
+Every session the bench opens keeps its file in its directory (`session.jsonl`): the cells', each
+judge pass's (`judge-<n>/`), the interpreter's, the authors' and the comparisons' (in
+`~/.harness/bench/roles/`).
+
+## Cost
+
+Every model call of a run is an answer in one of its sessions (no magic-context, no call outside a
+session). `harness-bench costs <run | dir>` writes `costs.csv` (a row per session: its role, models,
+turns, input, output, cache read and cache write tokens, cost) and each session's `costs.json` (the
+same by each of the operator's messages), and prints the totals by role. The cost is pi's, from the
+provider's list price: on a subscription it is what the run took of the subscription's windows, not
+what was paid. The report has the run's cost: the whole run, cells, judge passes, the cells by model
+and set.
 
 ## Mechanical metrics
 
@@ -117,7 +136,8 @@ supports counts as absent. From a verdict, the cell's scores:
 set: every measure's mean with its 95% bootstrap interval; the judges' agreement as Cohen's κ;
 differences between sets for each model and between models for each set with two-sided permutation
 tests; every draw seeded by the run's seed), has the interpreter role (`roles/interpret.md`) write
-`interpretation.md`, and sends both to a secret gist of the `gh` user.
+`interpretation.md`, writes `costs.csv` again with the interpreter's session, and sends the report
+and its interpretation to a secret gist of the `gh` user.
 
 ## Comparing instruction sets by meaning
 

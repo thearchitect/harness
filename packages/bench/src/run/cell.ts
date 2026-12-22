@@ -4,7 +4,7 @@
 // agent streamed, each interaction and how it was answered, and the cell's result (result.json, written
 // last: a cell without it did not finish, and a resumed run runs it again).
 
-import { appendFileSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HubConnection } from "#client/connection.ts";
 import type { SnapshotData } from "#protocol/hap.ts";
@@ -166,14 +166,16 @@ export class Conversation {
   private readonly agentId: string;
   private readonly follower: Follower;
   private readonly offs: (() => void)[];
+  private readonly dir: string;
   private said = 0;
 
-  private constructor(connection: HubConnection, agentId: string, sessionId: string, follower: Follower, offs: (() => void)[]) {
+  private constructor(connection: HubConnection, agentId: string, sessionId: string, follower: Follower, offs: (() => void)[], dir: string) {
     this.connection = connection;
     this.agentId = agentId;
     this.sessionId = sessionId;
     this.follower = follower;
     this.offs = offs;
+    this.dir = dir;
   }
 
   static async open(connection: HubConnection, options: { cwd: string; model: string; set: string; dir: string }): Promise<Conversation> {
@@ -195,7 +197,7 @@ export class Conversation {
         connection.onHap((from, record) => (from === id ? follower.receive(record as Record<string, unknown>) : undefined)),
         connection.onEvent((event) => (event.ev === "agent_exited" && event.agent === id ? follower.exit(event.error ?? `exit ${String(event.code)}`) : undefined)),
       ];
-      const conversation = new Conversation(connection, id, agent.sessionId, follower, offs);
+      const conversation = new Conversation(connection, id, agent.sessionId, follower, offs, options.dir);
       try {
         await connection.request("agent_attach", { agent: id, level: "full" });
         await connection.call(id, { type: "harness_model_select", choice: { ref: `${parsed.provider}/${parsed.name}`, ...(parsed.thinking !== undefined ? { thinking: parsed.thinking } : {}) } });
@@ -249,11 +251,18 @@ export class Conversation {
     return this.follower.interactions;
   }
 
+  /** Closes its agent and keeps its session's file in its directory (session.jsonl): what it said and what that cost (costs.ts). */
   async close(): Promise<void> {
+    const file = this.said > 0 ? await this.sessionFile().catch(() => undefined) : undefined;
     for (const off of this.offs) {
       off();
     }
     await this.connection.request("agent_close", { agent: this.agentId }).catch(() => undefined);
+    if (file !== undefined && existsSync(file)) {
+      copyFileSync(file, join(this.dir, "session.jsonl"));
+    } else {
+      // nothing said, or a session gone before it was written: nothing to keep
+    }
   }
 }
 
