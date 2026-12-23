@@ -356,7 +356,8 @@ describe("a new browser of the machine", () => {
     const launch = logged.find((record) => record.event === "browser_launch");
     assert.equal(launch?.kind, "persistent");
     assert.equal(launch?.held, true);
-    assert.ok(logged.some((record) => record.event === "chrome_exit" && record.code === 0), "closed as Chrome closes");
+    const exit = logged.find((record) => record.event === "chrome_exit");
+    assert.equal(exit?.code, 0, `closed as Chrome closes: ${JSON.stringify(exit)}`);
     assert.equal(preferences.browser?.theme?.color_scheme2, 2, "dark");
     assert.equal(preferences.vertical_tabs?.enabled, true, "tabs on the side");
     assert.equal(preferences.browser?.show_forward_button, true);
