@@ -9,7 +9,7 @@
  *   holder.sock, holder.pid, chrome.pid, holder.version, chrome.stderr   the holder's
  *   proxy-command   the browser's proxy's argv (NUL-separated), read at each of its starts
  *   ports           the browser's proxy's ports, one a line (its launch flag names the first)
- *   hub-session     the browser session (S) of the hub that holds it now
+ *   hub-session     the browser sessions of the hub that holds it now (S, then the extension's link's)
  *   model-tabs      the targets of the models' tabs, one a line: closed when the next hub comes
  *
  * Where the holder runs: in a session of processes of its own (a signal to the hub's group never
@@ -29,7 +29,7 @@ import { appPath } from "#protocol/app-root.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import type { Runtime } from "./browser.ts";
 import { Chrome } from "./chrome.ts";
-import { launchArgs, seed } from "./profile-policy.ts";
+import { enforce, launchArgs, seed } from "./profile-policy.ts";
 import { prepareBrowserProxy } from "./proxy-link.ts";
 
 /** The holder's interface this harness speaks (nix/browser-holder.c HOLDER_VERSION). */
@@ -243,6 +243,7 @@ export async function holdProfile(dir: string, options: { url?: string }, runtim
       throw new Error("no holder of the browser here (nix/browser-holder.c): a bundle has one");
     } else {
       const seeded = seed("persistent", dir);
+      enforce("persistent", dir);
       const screen = await runtime.screen();
       // a launch's state from scratch (what a holder that died left says nothing of this one), the proxy's first
       rmSync(place.dir, { recursive: true, force: true });
@@ -263,13 +264,13 @@ export async function holdProfile(dir: string, options: { url?: string }, runtim
     runtime.log("info", "browser_attach", { kind: "persistent", dir, pid: readPid(place.chromePid) });
   }
   const chrome = Chrome.attach(socket, readPid(place.chromePid));
-  const left = readLine(place.hubSession);
+  const left = readLines(place.hubSession);
   const { sessionId } = (await chrome.sendRoot("Target.attachToBrowserTarget")) as { sessionId: string };
   chrome.useBrowserSession(sessionId);
   writeFileSync(place.hubSession, `${sessionId}\n`, { mode: 0o600 });
-  if (left !== undefined) {
-    // the hub before let go without a word (it crashed): its session, and what Patchright attached in it, go
-    await chrome.sendRoot("Target.detachFromTarget", { sessionId: left }).catch(() => undefined);
+  if (left.length > 0) {
+    // the hub before let go without a word (it crashed): its sessions, and what attached in them, go
+    await Promise.all(left.map((session) => chrome.sendRoot("Target.detachFromTarget", { sessionId: session }).catch(() => undefined)));
     runtime.log("info", "browser_session_left", { dir });
   } else {
     // the hub before let go in order, or none was here
@@ -288,15 +289,21 @@ export async function holdProfile(dir: string, options: { url?: string }, runtim
 /** Lets go of the browser in order: the host's session detached, its record removed; the browser stays. */
 export async function letGo(chrome: Chrome, runtime: Pick<Runtime, "home">): Promise<void> {
   const place = holderPlace(runtime.home);
-  const session = readLine(place.hubSession);
-  if (session !== undefined && chrome.alive) {
-    await chrome.sendRoot("Target.detachFromTarget", { sessionId: session }).catch(() => undefined);
+  const sessions = readLines(place.hubSession);
+  if (chrome.alive) {
+    await Promise.all(sessions.map((session) => chrome.sendRoot("Target.detachFromTarget", { sessionId: session }).catch(() => undefined)));
   } else {
     // its browser ended, or no session was made
   }
   rmSync(place.hubSession, { force: true });
   rmSync(place.modelTabs, { force: true });
   await chrome.release();
+}
+
+/** Another session of the host's own of the browser target, for the next hub to detach if this one cannot. */
+export function noteSession(home: string, sessionId: string): void {
+  const place = holderPlace(home);
+  writeFileSync(place.hubSession, [...readLines(place.hubSession), sessionId].map((line) => `${line}\n`).join(""), { mode: 0o600 });
 }
 
 /** The models' tabs, for the next hub to close if this one cannot (holder.ts `model-tabs`). */
@@ -370,9 +377,6 @@ function readLines(path: string): string[] {
   }
 }
 
-function readLine(path: string): string | undefined {
-  return readLines(path)[0];
-}
 
 /** The user's service manager where this process can reach it (Linux): the environment its client needs. */
 function userServiceManager(env: NodeJS.ProcessEnv): { systemdRun: string; env: NodeJS.ProcessEnv } | undefined {

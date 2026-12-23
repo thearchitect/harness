@@ -28,6 +28,8 @@ export type Manifest = {
   bin: Record<BinId, string> & {
     /** The holder of the machine's browser, a checkout's (nix/browser-holder.c; a bundle runs its app's copy: browser/holder.ts). */
     browserHolder?: string;
+    /** The extension of the machine's browser, built: a checkout's (a bundle loads its app's copy: browser/extension-link.ts). */
+    browserExtension?: string;
     /** Linux: a fontconfig file for the browser where the system has none (browser/host.ts). */
     browserFonts?: string;
   };

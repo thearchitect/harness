@@ -14,7 +14,7 @@ function status(pairings: HubStatus["pairings"]): HubStatus {
     network: { enabled: true, listen: "127.0.0.1:8790", proxy: false, source: "settings", running: true, url: "https://hub" },
     devices: [],
     pairings,
-    providerProxy: { enabled: false, credentials: false, source: "settings" },
+    providerProxy: { enabled: false, credentials: false, source: "settings", webrtc: true },
   };
 }
 

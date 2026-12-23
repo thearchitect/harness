@@ -5,6 +5,7 @@
 //   harness hub proxy [on|off] [--url U | --stdin]   its agents' way to their providers (an address
 //                                                     with credentials only from stdin)
 //   harness hub proxy browser [on|off]          the machine's browser the same way
+//   harness hub proxy webrtc [on|off]           its calls too (off: they show this machine's address)
 //   harness hub proxy direct [list|add|remove] <host>   what goes past it
 //   harness connect <ssh://[user@]host[:port] | https://hub/#pair=<code> | https://hub>   another hub
 //   harness remote list|remove <name>           the hubs this client connects to
@@ -231,7 +232,7 @@ export function agentRows(agents: AgentInfo[], home: string): string[] {
 /** `stdin`: the whole of what comes on stdin (a test gives its own). */
 export async function hubAdmin(home: string, args: string[], stdin: () => Promise<string> = readStdin): Promise<void> {
   const [subject, verb, ...rest] = args;
-  const lists = subject === "proxy" && (verb === "direct" || verb === "browser");
+  const lists = subject === "proxy" && (verb === "direct" || verb === "browser" || verb === "webrtc");
   const { values, positionals } = parseArgs({
     args: rest,
     allowPositionals: lists,
@@ -315,8 +316,23 @@ export async function hubAdmin(home: string, args: string[], stdin: () => Promis
           const { providerProxy } = state === undefined ? await hub.request("hub_status", {}) : await hub.request("hub_provider_proxy_set", { browser: state === "on" });
           const on = providerProxy.browser === true;
           const running = providerProxy.browserState;
-          const told = running === undefined ? "" : !running.configured ? " · its proxy has no way yet: it refuses" : running.failure !== undefined ? ` · failing: ${running.failure.code}` : "";
-          print(`the browser through the proxy: ${on ? "on" : "off"}${told}`);
+          const told = [
+            ...(running !== undefined && !running.configured ? ["its proxy has no way yet: it refuses"] : []),
+            ...(running?.failure !== undefined ? [`failing: ${running.failure.code}`] : []),
+            ...(running?.controlledElsewhere !== undefined ? [`its proxy setting is held elsewhere: ${running.controlledElsewhere}`] : []),
+            ...(running?.override === true ? ["chosen in the browser while no hub ran"] : []),
+          ];
+          print([`the browser through the proxy: ${on ? "on" : "off"}`, ...told].join(" · "));
+        }
+        break;
+      }
+      case "proxy webrtc": {
+        const [state] = positionals;
+        if (positionals.length > 1 || (state !== undefined && state !== "on" && state !== "off")) {
+          usage("harness hub proxy webrtc [on | off]");
+        } else {
+          const { providerProxy } = state === undefined ? await hub.request("hub_status", {}) : await hub.request("hub_provider_proxy_set", { webrtc: state === "on" });
+          print(`the browser's calls through the proxy: ${providerProxy.webrtc ? "on" : "off · they show this machine's address"}`);
         }
         break;
       }
@@ -333,7 +349,7 @@ export async function hubAdmin(home: string, args: string[], stdin: () => Promis
       }
       default:
         usage(
-          "harness hub device add|list|rename|revoke, harness hub agents, harness hub network [on|off] [--listen h:p] [--proxy|--no-proxy] [--url U], harness hub proxy [on|off] [--url U | --stdin], harness hub proxy browser [on|off], harness hub proxy direct [list | add <host> | remove <host>]",
+          "harness hub device add|list|rename|revoke, harness hub agents, harness hub network [on|off] [--listen h:p] [--proxy|--no-proxy] [--url U], harness hub proxy [on|off] [--url U | --stdin], harness hub proxy browser [on|off], harness hub proxy webrtc [on|off], harness hub proxy direct [list | add <host> | remove <host>]",
         );
     }
   } finally {

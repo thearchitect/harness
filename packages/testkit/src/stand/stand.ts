@@ -141,6 +141,7 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
       // the machine's browsers of a stand without a bundle: the development shell's bundle's browser (its holder, its fonts)
       ...(options.bundle === undefined && bundledBrowser() !== undefined ? { HARNESS_BROWSER: bundledBrowser() } : {}),
       ...(options.bundle === undefined && bundledBin("browserHolder") !== undefined ? { HARNESS_BROWSER_HOLDER: bundledBin("browserHolder") } : {}),
+      ...(options.bundle === undefined && bundledBin("browserExtension") !== undefined ? { HARNESS_BROWSER_EXTENSION: bundledBin("browserExtension") } : {}),
       ...(options.bundle === undefined && bundledBin("browserFonts") !== undefined ? { HARNESS_BROWSER_FONTS: bundledBin("browserFonts") } : {}),
     },
     summaryIntervalMs: 20,

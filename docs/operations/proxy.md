@@ -72,20 +72,38 @@ A session's own profile (a model's work browser) always goes the agents' way, th
 without its WebRTC's direct connections; its connections are in the hub's log as the agents' are, and
 the proxy's failure is the panel's problem.
 
-The machine's browser goes through a proxy of its own, beside it (`browser-proxy`, run by the
-browser's holder: it outlives the hub too). The hub gives it its way: the providers' proxy when you
-switch it on — the panel, HUB → PROVIDERS PROXY, `browser`, or `harness hub proxy browser on` —
-and the proxy itself is on; else the browser's own way (the system's proxy of the hub's environment,
-else straight). A change takes effect at once: the connections open the old way are closed, the
-page asks again. The proxy's switch, its address and the direct list are followed the same way.
-WebRTC's direct connections, which would go past the proxy, are off in it. The sites are not in any
-log; a failure is, by its code (`harness logs --source browser-proxy`), and the panel shows it under
-`browser`.
+The machine's browser goes through the providers' proxy when you switch it on — the panel, HUB →
+PROVIDERS PROXY, `browser`, or `harness hub proxy browser on` — and the proxy itself is on; else
+Chrome's own way, as any Chrome (the system's settings). harness's extension in the browser sets
+its way as the hub says, at once, the pages open included: through a proxy of the browser's own,
+beside it (`browser-proxy`, run by the browser's holder: it outlives the hub too), which goes the
+providers' proxy. The proxy's switch, its address and the direct list are followed the same way.
 
-Nothing goes past the proxy you chose: a browser's proxy started without the hub's way (it ended and
-the holder started it again while no hub ran) holds what the browser asks for ten seconds, then
-refuses it (`not_configured`, "no way given" in the panel) until a hub gives it one; when the
-operator's proxy does not answer, the page fails. The browser's proxy listens on eight ports of
+| `browser` | the proxy | the browser's way | its calls (WebRTC) |
+|---|---|---|---|
+| off | any | Chrome's own | Chrome's own |
+| on | off | Chrome's own (`browser` greyed) | Chrome's own |
+| on | on | the providers' proxy, never past it | through it; `webrtc` off: straight, showing this machine's address |
+
+`webrtc` (the panel, `harness hub proxy webrtc on|off`) is on by default: calls go through the proxy
+too, or not at all where they cannot (a call needs UDP, which few proxies carry). The sites are not
+in any log; a failure is, by its code (`harness logs --source browser-proxy`), and the panel shows
+it under `browser`, with what keeps the way from being set: another extension, or a policy of the
+machine, holding the browser's proxy setting.
+
+The extension's window (its button in Chrome's toolbar) shows the way and has both switches. With a
+hub running they are the hub's (`managed by the harness hub`); without one, a switch takes effect at
+once and lasts until a hub comes, which brings its own back (`harness restored the hub's settings`).
+Its badge: empty, Chrome's own way; `on`, through the proxy; `!`, a problem (its words in the
+window).
+
+Nothing goes past the proxy you chose: until its extension has set the way (as the browser starts),
+with the extension off, and in incognito windows (no extension is let in) the browser goes through
+its own proxy, which goes the providers' proxy whenever it is on; WebRTC stays strict until the
+extension sets it (each profile's preference, laid at each launch). A browser's proxy started
+without the hub's way (it ended and the holder started it again while no hub ran) holds what the
+browser asks for ten seconds, then refuses it (`not_configured`, "no way given" in the panel) until a
+hub gives it one; when the operator's proxy does not answer, the page fails. The browser's proxy listens on eight ports of
 loopback (Chrome keeps no more than about 150 connections to one proxy), open to your processes alone
 on Linux; on macOS to any process of the Mac while the browser runs.
 

@@ -16,7 +16,7 @@ const status = (run: UpdateRun | undefined, commits = 0, recipe = true): HubStat
     network: {},
     devices: [],
     pairings: [],
-    providerProxy: { enabled: false, credentials: false, source: "settings" },
+    providerProxy: { enabled: false, credentials: false, source: "settings", webrtc: true },
     ...(commits > 0 ? { update: { installed: false, commits } } : {}),
     ...(run !== undefined ? { updateRun: { recipe, run } } : {}),
   }) as unknown as HubStatus;

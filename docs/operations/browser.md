@@ -35,6 +35,11 @@ service, a hub over ssh) opens its windows in it: at each launch it asks your se
 — the bus is also what the browser's keyring is reached by. Where no window can be shown (a server,
 nobody logged in), the browsers run headless. Its log is in the hub's: `harness logs --source browser`.
 
+The browser has harness's extension (its button in the toolbar, named harness), loaded by the hub
+as it takes the browser: it sets the browser's way out as the hub's providers' proxy settings say
+([proxy.md](proxy.md)), and shows it. Removing or turning it off leaves the browser on its own
+proxy, which goes the providers' proxy whenever that is on; the next hub loads it again.
+
 ## Opening it
 
 `/browser` (ctrl+b) in a window opens this machine's browser, or brings it to the front. The command line

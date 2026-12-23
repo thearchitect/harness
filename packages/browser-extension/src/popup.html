@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>harness</title>
+    <style>
+      body { font: 13px/1.5 system-ui, sans-serif; margin: 0; padding: 10px 12px; min-width: 300px; color: #222; background: #fff; }
+      @media (prefers-color-scheme: dark) { body { color: #ddd; background: #222; } button { color: #ddd; } }
+      p { margin: 4px 0; }
+      .note { opacity: 0.7; }
+      .problem { color: #d33; }
+      button { display: flex; justify-content: space-between; width: 100%; margin: 4px 0; padding: 4px 6px; font: inherit; text-align: left; background: none; border: 1px solid #8884; border-radius: 4px; cursor: pointer; }
+      button:focus-visible { outline: 2px solid #2a7; }
+      button:disabled { opacity: 0.5; cursor: default; }
+    </style>
+  </head>
+  <body>
+    <p id="hub"></p>
+    <p id="proxy"></p>
+    <button id="browser" type="button"><span>browser via proxy</span><span></span></button>
+    <button id="webrtc" type="button"><span>webrtc via proxy</span><span></span></button>
+    <p id="managed" class="note"></p>
+    <p id="problems" class="problem"></p>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

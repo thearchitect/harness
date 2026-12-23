@@ -134,6 +134,7 @@ let
       ln -s ${nodeModules}/@earendil-works/pi-agent-core $out/pi/agent-core
       # a copy, not a link: the running holder's own file keeps this app (browser/holder.ts)
       install -Dm755 ${browserHolder}/bin/harness-browser-holder $out/libexec/harness-browser-holder
+      cp -r ${browserExtension} $out/browser-extension
       runHook postInstall
     '';
   };
@@ -568,6 +569,32 @@ let
     fi
   '';
 
+  # The extension of the machine's browser (packages/browser-extension): its way out, set as the hub
+  # decides. Chrome loads it unpacked from the app's copy (browser/extension-link.ts).
+  browserExtension = stdenvNoCC.mkDerivation {
+    name = "harness-browser-extension"; # its sources decide it, not the commit
+    src = lib.fileset.toSource {
+      root = ../.;
+      fileset = lib.fileset.unions [
+        ../package.json
+        ../packages/browser-extension/src
+        ../packages/protocol/src/browser-extension.ts
+      ];
+    };
+    buildPhase = ''
+      runHook preBuild
+      for entry in background popup; do
+        ${lib.getExe esbuild} packages/browser-extension/src/$entry.ts --bundle --format=esm \
+          --platform=browser --target=chrome120 --outfile=out/$entry.js
+      done
+      cp packages/browser-extension/src/manifest.json packages/browser-extension/src/popup.html out/
+      runHook postBuild
+    '';
+    installPhase = ''
+      cp -r out $out
+    '';
+  };
+
   # The holder of the machine's browser (browser-holder.c): Chrome on its pipe beyond the hub's life,
   # the browser's proxy beside it; on macOS the browser runs as its own responsible process for the
   # privacy checks, so a page asking for the camera asks in the browser's name instead of killing it
@@ -659,6 +686,7 @@ let
         cage = "${cage}/bin/cage"; # cage sets no meta.mainProgram
         # a checkout's (the bundle's own is in its app: browser/holder.ts)
         browserHolder = lib.getExe browserHolder;
+        browserExtension = "${browserExtension}";
       }
       // lib.optionalAttrs stdenv.hostPlatform.isDarwin {
         browserApp = "${browserApp}/Applications/Harness Browser.app";

@@ -21,8 +21,9 @@ import { readLogs } from "#hub/log-files.ts";
 import { bundledBin } from "#testkit/capture/rasterize.ts";
 import { until } from "#testkit/wait.ts";
 import { watched } from "#testkit/watchdog.ts";
-import { closeBrowser } from "./chrome.ts";
-import { holderPlace, readPid } from "./holder.ts";
+import { Chrome, closeBrowser } from "./chrome.ts";
+import { connectHolder, holderPlace, readPid } from "./holder.ts";
+import { EXTENSION_ID } from "#protocol/browser-extension.ts";
 
 const manifest = process.env.HARNESS_MANIFEST;
 const skip = manifest === undefined || manifest === "" || bundledBin("browserHolder") === undefined ? "HARNESS_MANIFEST is not set (no bundle's browser and holder)" : false;
@@ -72,7 +73,7 @@ function startHost(home: string): Host {
     request: (request) => {
       counter += 1;
       const id = counter;
-      channel.write(encodeRecord({ id, request, proxies: { session: "http://127.0.0.1:9" } }));
+      channel.write(encodeRecord({ id, request, proxies: { session: "http://127.0.0.1:9", way: { remote: { enabled: true, shown: "socks5://127.0.0.1:9" }, browser: false, webrtc: true } } }));
       return watched(
         new Promise((resolve, reject) => {
           answers.set(id, (record) => ("ok" in record && record.ok ? resolve(record.data) : reject(new Error(JSON.stringify(record)))));
@@ -226,6 +227,59 @@ describe("the browser outlives its host", { skip }, () => {
     assert.match(answer, /busy/);
     again.end();
     await watched(again.ended, "the host opened again ends");
+  });
+});
+
+describe("the extension's window without a hub", { skip }, () => {
+  test("its switch takes effect at once, and lasts until a hub comes: the hub's way back, and the window says so", async () => {
+    const home = mkdtempSync(join(tmpdir(), "hb-"));
+    homes.push(home);
+    const first = startHost(home);
+    await first.request({ op: "open", url: page("one") });
+    await until(() => first.log.some((record) => record.event === "browser_extension_status"), "the extension told its way");
+    first.end();
+    await watched(first.ended, "the host ends");
+
+    // the operator in the extension's window, no hub: through the holder's socket, as a page of the browser
+    const popup = async (act: string): Promise<Record<string, string>> => {
+      const socket = await connectHolder(holderPlace(home));
+      assert.ok(socket !== undefined, "the browser runs");
+      const chrome = Chrome.attach(socket, undefined);
+      try {
+        const { targetId } = (await chrome.send("Target.createTarget", { url: `chrome-extension://${EXTENSION_ID}/popup.html` })) as { targetId: string };
+        const { sessionId } = (await chrome.send("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
+        const read = async (): Promise<Record<string, string>> => {
+          const answer = (await chrome.send("Runtime.evaluate", { expression: "JSON.stringify(Object.fromEntries([...document.querySelectorAll('[id]')].map((node) => [node.id, node.textContent])))", returnByValue: true }, sessionId)) as { result: { value: string } };
+          return JSON.parse(answer.result.value) as Record<string, string>;
+        };
+        await until(async () => ((await read()).hub ?? "") !== "", "the window drew");
+        const before = await read();
+        if (act !== "") {
+          await chrome.send("Runtime.evaluate", { expression: act }, sessionId);
+          await until(async () => (await read()).browser !== before.browser, "the window drew the change");
+        } else {
+          // only read
+        }
+        const after = await read();
+        await chrome.send("Target.closeTarget", { targetId });
+        return after;
+      } finally {
+        await chrome.release();
+      }
+    };
+    const alone = await popup("document.getElementById('browser').click()");
+    assert.match(alone.hub ?? "", /not running/);
+    assert.match(alone.browser ?? "", /on$/, "chosen at once");
+
+    const again = startHost(home);
+    await again.request({ op: "adopt" });
+    await until(() => again.log.some((record) => record.event === "browser_extension_connected"), "the extension is linked again");
+    await until(() => again.log.some((record) => record.event === "browser_extension_status" && record.override === false && record.viaProxy === false), "the hub's way back");
+    again.end();
+    await watched(again.ended, "the host ends again");
+    const back = await popup("");
+    assert.match(back.browser ?? "", /off$/);
+    assert.match(back.managed ?? "", /restored the hub's settings/);
   });
 });
 

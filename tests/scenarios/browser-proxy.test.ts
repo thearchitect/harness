@@ -50,9 +50,9 @@ test("the browser goes through the proxy at once, its restored tabs too; never p
 
   // off: its own way, which does not know the name
   await hub.request("browser_open", {});
-  await until(() => status().browserState?.configured === true, "the browser's proxy has the hub's way");
+  await until(() => status().browserState?.configured === true && status().browserState?.viaProxy === false, "the browser's proxy has the hub's way, the extension Chrome's own");
   assert.match(await goto(SITE), /ERR_/);
-  assert.equal(proxy.asked.length, 0);
+  assert.ok(!proxy.asked.some((target) => target.startsWith("site.test")), "the page never through the proxy");
 
   // on: at once, the browser as it runs
   await hub.request("hub_provider_proxy_set", { browser: true });

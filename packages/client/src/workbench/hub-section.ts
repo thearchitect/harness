@@ -47,18 +47,44 @@ function proxyFailure(proxy: HubStatus["providerProxy"]): string[] {
   return problem !== undefined ? [`failing: ${problem}`] : [];
 }
 
-/** What the machine's browser's own proxy tells while the browser runs: without the hub's way, or failing. */
+/** Who holds the browser's proxy setting instead of harness's extension, by Chrome's level of control. */
+const CONTROLLED: Record<string, string> = {
+  controlled_by_other_extensions: "another extension holds it",
+  not_controllable: "a policy holds it",
+};
+
+/**
+ * What the machine's browser tells while it runs: its own proxy without the hub's way, or failing;
+ * its proxy setting held by another; Chrome's refusal; the operator's choice in the browser made
+ * without a hub.
+ */
 function browserUnder(proxy: HubStatus["providerProxy"]): PanelNote[] {
   const state = proxy.browserState;
   if (state === undefined) {
     return []; // not running
-  } else if (!state.configured) {
-    return [{ text: "no way given: refused", tone: "error" }];
-  } else if (state.failure !== undefined) {
-    return [{ text: `failing: ${PROXY_PROBLEMS[state.failure.code] ?? state.failure.code}`, tone: "error" }];
   } else {
-    return [];
+    return [
+      ...(!state.configured ? [{ text: "no way given: refused", tone: "error" as const }] : []),
+      ...(state.failure !== undefined ? [{ text: `failing: ${PROXY_PROBLEMS[state.failure.code] ?? state.failure.code}`, tone: "error" as const }] : []),
+      ...(state.controlledElsewhere !== undefined ? [{ text: CONTROLLED[state.controlledElsewhere] ?? state.controlledElsewhere, tone: "error" as const }] : []),
+      ...(state.error !== undefined ? [{ text: state.error, tone: "error" as const }] : []),
+      ...(state.override === true ? [{ text: "chosen in the browser" }] : []),
+    ];
   }
+}
+
+/** WebRTC's switch: its own only while the browser goes through the proxy. */
+function webrtcRow(proxy: HubStatus["providerProxy"]): PanelItem {
+  const through = proxy.enabled && proxy.browser === true;
+  const why = !proxy.enabled ? "the proxy is off" : "the browser does not go through the proxy";
+  return {
+    kind: "toggle",
+    id: "proxy.webrtc",
+    label: "webrtc",
+    tone: "success",
+    on: through && proxy.webrtc,
+    ...(through ? (proxy.webrtc ? {} : { under: [{ text: "calls show your address" }] }) : { disabled: true, why }),
+  };
 }
 
 /** A hub that has not told its status: its rows wait. */
@@ -71,6 +97,7 @@ export function proxyRows(status: Readonly<HubStatus> | undefined): PanelItem[] 
       { kind: "toggle", id: "proxy", label: "proxy", tone: "success", on: false, ...UNKNOWN },
       { kind: "field", id: "proxy.address", label: "address", value: "", placeholder: "none", below: true, ...UNKNOWN },
       { kind: "toggle", id: "proxy.browser", label: "browser", tone: "success", on: false, ...UNKNOWN },
+      { kind: "toggle", id: "proxy.webrtc", label: "webrtc", tone: "success", on: false, ...UNKNOWN },
     ];
   } else {
     const proxy = status.providerProxy;
@@ -87,6 +114,7 @@ export function proxyRows(status: Readonly<HubStatus> | undefined): PanelItem[] 
         on: proxy.browser === true,
         ...(browserUnder(proxy).length > 0 ? { under: browserUnder(proxy) } : {}),
       },
+      webrtcRow(proxy),
       // what goes past it: each host a field (emptied, it is removed), and one for the next
       ...(proxy.directBySystem ?? []).map((host): PanelItem => ({ kind: "field", id: `direct:system:${host}`, label: "direct", value: host, placeholder: "", below: true, disabled: true, note: "system", why: "the system's configuration sets it: change it there" })),
       ...(proxy.direct ?? []).map((host): PanelItem => ({ kind: "field", id: `direct:${host}`, label: "direct", value: host, placeholder: "empty: removed", below: true })),

@@ -67,6 +67,9 @@ export class Chrome {
   private releasing = false;
   /** The host's own session of the browser target (a held browser's): the browser's session here. */
   private browserSession: string | undefined;
+  /** Sessions of the host's own besides it (the extension's link), and the ones attached in them: never the relay's. */
+  private readonly ownSessions = new Set<string>();
+  private readonly sessionListeners = new Set<(event: Message) => void>();
 
   private constructor(pid: number | undefined, write: (message: string) => void, letGo: () => void) {
     this.pid = pid;
@@ -167,6 +170,17 @@ export class Chrome {
         this.write(JSON.stringify({ id, method, params }));
       });
     }
+  }
+
+  /** A session of the host's own: what Chrome says in it, and in what attaches in it, goes to `onSessionEvent` alone. */
+  ownSession(sessionId: string): void {
+    this.ownSessions.add(sessionId);
+  }
+
+  /** The host's listener of the events of its own sessions; returns how to stop it. */
+  onSessionEvent(listener: (event: Message) => void): () => void {
+    this.sessionListeners.add(listener);
+    return () => this.sessionListeners.delete(listener);
   }
 
   /** The host's listener of the events on the browser's session; returns how to stop it. */
@@ -275,7 +289,16 @@ export class Chrome {
     const inBrowserSession = this.browserSession !== undefined && parsed.sessionId === this.browserSession;
     const message = inBrowserSession ? { ...parsed, sessionId: undefined } : parsed;
     const own = message.id !== undefined && message.id > OWN_IDS ? this.waiting.get(message.id) : undefined;
-    if (own !== undefined && message.id !== undefined) {
+    if (own === undefined && message.sessionId !== undefined && this.ownSessions.has(message.sessionId)) {
+      if (message.method === "Target.attachedToTarget") {
+        this.ownSessions.add((message.params as { sessionId: string }).sessionId);
+      } else {
+        // another event of its own
+      }
+      for (const listener of this.sessionListeners) {
+        listener(message);
+      }
+    } else if (own !== undefined && message.id !== undefined) {
       this.waiting.delete(message.id);
       if (message.error !== undefined) {
         own.reject(new Error(message.error.message ?? "the browser refused"));

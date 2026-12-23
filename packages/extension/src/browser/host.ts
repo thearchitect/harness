@@ -17,6 +17,8 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { Socket } from "node:net";
+import { appPath } from "#protocol/app-root.ts";
+import type { ExtensionMessage } from "#protocol/browser-extension.ts";
 import type { BrowserProxies, BrowserRunning, HostRecord, HostRequest } from "#protocol/browsers.ts";
 import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
 import type { BrowserCallArgs } from "#protocol/hub.ts";
@@ -50,7 +52,14 @@ export type HostOptions = {
   log: Runtime["log"];
   /** The machine's browser opened, or (undefined) ended. */
   running: (browser: BrowserRunning | undefined) => void;
+  /** harness's extension of the machine's browser, built (undefined: none here). */
+  extension: string | undefined;
+  /** A message of the extension for the hub. */
+  extensionMessage: (message: ExtensionMessage) => void;
 };
+
+/** The way before the hub said any (a request always carries it): Chrome's own. */
+const NO_WAY = { remote: { enabled: false }, browser: false, webrtc: true } as const;
 
 export class BrowserHost {
   private readonly home: string;
@@ -201,6 +210,9 @@ export class BrowserHost {
         sandbox: this.options.sandbox,
         sessionProxy: () => this.proxies?.session,
         browserProxy: () => (this.proxies?.remote !== undefined ? { remote: this.proxies.remote } : {}),
+        browserWay: () => this.proxies?.way ?? NO_WAY,
+        extension: this.options.extension,
+        extensionMessage: this.options.extensionMessage,
         log: this.options.log,
       };
     } else {
@@ -214,6 +226,12 @@ export class BrowserHost {
     this.sessions.delete(caller);
     await this.shared?.forget(caller);
   }
+}
+
+/** The extension to load: the stand's, the bundle's app's own copy, else the checkout's from the manifest. */
+export function extensionDirectory(env: NodeJS.ProcessEnv, manifestExtension: string | undefined): string | undefined {
+  const own = appPath("browser-extension");
+  return env.HARNESS_BROWSER_EXTENSION ?? (existsSync(own) ? own : manifestExtension);
 }
 
 /** FONTCONFIG_FILE for the browsers when nothing names a fontconfig and the system has none. */
@@ -257,11 +275,13 @@ export function runBrowserHost(): void {
       // the browsers' environment: the host's, without what is the host's own; fonts where the
       // system has no fontconfig (a server, a build's sandbox), without which Chrome aborts
       env: {
-        ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !["HARNESS_MANIFEST", "HARNESS_BROWSER_HOLDER", "HARNESS_BROWSER_FONTS", HEADLESS_ENV, SANDBOX_ENV].includes(key))),
+        ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !["HARNESS_MANIFEST", "HARNESS_BROWSER_HOLDER", "HARNESS_BROWSER_EXTENSION", "HARNESS_BROWSER_FONTS", HEADLESS_ENV, SANDBOX_ENV].includes(key))),
         ...browserFonts(process.env, process.env.HARNESS_BROWSER_FONTS ?? ("manifest" in bundle ? bundle.manifest.bin.browserFonts : undefined)),
       },
       log: (level, event, fields) => logger.log(level, event, fields),
       running: (browser) => write({ browser: browser ?? null }),
+      extension: extensionDirectory(process.env, "manifest" in bundle ? bundle.manifest.bin.browserExtension : undefined),
+      extensionMessage: (message) => write({ extension: message }),
     });
     const decoder = new LineDecoder();
     let stopping = false;

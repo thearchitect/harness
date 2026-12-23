@@ -16,7 +16,7 @@ function status(given: { proxy?: Partial<HubStatus["providerProxy"]>; network?: 
     network: { enabled: false, listen: "127.0.0.1:8790", proxy: false, source: "settings", running: false, ...given.network },
     devices: given.devices ?? [],
     pairings: [],
-    providerProxy: { enabled: false, credentials: false, source: "settings", ...given.proxy },
+    providerProxy: { enabled: false, credentials: false, source: "settings", webrtc: true, ...given.proxy },
   };
 }
 
@@ -37,8 +37,38 @@ test("the browser's switch says when the running browser's own proxy has no way,
   );
 });
 
+test("the browser's state from its extension: its proxy setting held elsewhere, Chrome's refusal, a choice made in it without a hub", () => {
+  const browser = (state: NonNullable<HubStatus["providerProxy"]["browserState"]>): string => shown(proxyRows(status({ proxy: { enabled: true, browser: true, browserState: state } }))[2]);
+  assert.deepEqual(
+    [
+      { configured: true, viaProxy: false, controlledElsewhere: "controlled_by_other_extensions" },
+      { configured: true, viaProxy: false, controlledElsewhere: "not_controllable" },
+      { configured: true, viaProxy: false, error: "refused" },
+      { configured: true, viaProxy: true, override: true },
+    ].map(browser),
+    ["browser: on ✗ another extension holds it", "browser: on ✗ a policy holds it", "browser: on ✗ refused", "browser: on · chosen in the browser"],
+  );
+});
+
+test("webrtc: its own only while the browser goes through the proxy; off, calls show the address", () => {
+  const webrtc = (given: Partial<HubStatus["providerProxy"]>): [string, boolean] => {
+    const row = proxyRows(status({ proxy: given }))[3];
+    return [shown(row), row?.disabled === true];
+  };
+  assert.deepEqual(
+    [{}, { enabled: true }, { enabled: true, browser: true }, { enabled: true, browser: true, webrtc: false }, { browser: true, webrtc: false }].map(webrtc),
+    [
+      ["webrtc: off", true],
+      ["webrtc: off", true],
+      ["webrtc: on", false],
+      ["webrtc: off · calls show your address", false],
+      ["webrtc: off", true],
+    ],
+  );
+});
+
 test("the direct list: the system's hosts read-only, the operator's as fields, one for the next", () => {
-  const rows = proxyRows(status({ proxy: { direct: ["db.example.com"], directBySystem: ["*.infra.example.com"] } })).slice(3);
+  const rows = proxyRows(status({ proxy: { direct: ["db.example.com"], directBySystem: ["*.infra.example.com"] } })).slice(4);
   assert.deepEqual(rows.map((row) => [row.id, shown(row), row.disabled === true]), [
     ["direct:system:*.infra.example.com", "direct: *.infra.example.com (system)", true],
     ["direct:db.example.com", "direct: db.example.com", false],

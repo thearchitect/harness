@@ -8,6 +8,7 @@
 import { errors, type BrowserContext, type Page } from "patchright";
 import { execFile } from "node:child_process";
 import type { BrowserProxyConfig } from "#protocol/browsers.ts";
+import type { ExtensionMessage, ExtensionState } from "#protocol/browser-extension.ts";
 
 /** Patchright's default action and navigation timeout, in ms. */
 export const DEFAULT_TIMEOUT_MS = 30_000;
@@ -242,5 +243,11 @@ export type Runtime = {
   sessionProxy: () => string | undefined;
   /** The machine's browser's own proxy's way now (proxy-link.ts). */
   browserProxy: () => BrowserProxyConfig;
+  /** The machine's browser's way as the hub decides it now, for its extension (extension-link.ts). */
+  browserWay: () => Omit<ExtensionState, "ports">;
+  /** harness's extension of the machine's browser, built (undefined: none here). */
+  extension: string | undefined;
+  /** A message of the extension for the hub. */
+  extensionMessage: (message: ExtensionMessage) => void;
   log: (level: "info" | "warn" | "error", event: string, fields: Record<string, unknown>) => void;
 };

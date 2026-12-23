@@ -64,6 +64,7 @@ export const COMMANDS: readonly Command[] = [
     args: [{ kind: "words", words: ["on", "off"] }],
   },
   { path: ["hub", "proxy", "browser"], usage: "[on|off]", help: "the machine's browser through it too, at once", args: [{ kind: "words", words: ["on", "off"] }] },
+  { path: ["hub", "proxy", "webrtc"], usage: "[on|off]", help: "the browser's calls through it too; off, they show this machine's address", args: [{ kind: "words", words: ["on", "off"] }] },
   { path: ["hub", "proxy", "direct"], usage: "[list]", help: "what goes past that proxy, besides loopback and private networks" },
   { path: ["hub", "proxy", "direct", "add"], usage: "<host>", help: "a name, *.name (its subdomains), an address or a network goes past it", args: [{ kind: "none" }] },
   { path: ["hub", "proxy", "direct", "remove"], usage: "<host>", help: "it goes through the proxy again", args: [{ kind: "dynamic", list: "direct" }] },

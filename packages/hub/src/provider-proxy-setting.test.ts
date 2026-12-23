@@ -22,7 +22,7 @@ test("an earlier setting's token joins its address; clients never see a credenti
   try {
     const connection = await watched(HubConnection.open(inProcessTransport(hub), "test"), "the connection");
     const before = await connection.request("hub_status", {});
-    assert.deepEqual(before.providerProxy, { enabled: true, url: "themakers-proxy+https://proxy.example.workers.dev", credentials: true, source: "settings" });
+    assert.deepEqual(before.providerProxy, { enabled: true, url: "themakers-proxy+https://proxy.example.workers.dev", credentials: true, source: "settings", webrtc: true });
 
     // the next change writes the one address
     const after = await connection.request("hub_provider_proxy_set", { enabled: false });
@@ -33,7 +33,7 @@ test("an earlier setting's token joins its address; clients never see a credenti
 
     // an address without credentials
     const plain = await connection.request("hub_provider_proxy_set", { url: "socks5://127.0.0.1:1080" });
-    assert.deepEqual(plain.providerProxy, { enabled: false, url: "socks5://127.0.0.1:1080", credentials: false, source: "settings" });
+    assert.deepEqual(plain.providerProxy, { enabled: false, url: "socks5://127.0.0.1:1080", credentials: false, source: "settings", webrtc: true });
     await connection.close();
   } finally {
     await hub.close();

@@ -32,7 +32,9 @@ import type { BrowserRunning } from "#protocol/browsers.ts";
 import { BLANK, describe, runScript, withinCallLimit, type Content, type Runtime } from "./browser.ts";
 import { describeExit, type Chrome, type Message } from "./chrome.ts";
 import { holderPlace, holdProfile, letGo, writeModelTabs } from "./holder.ts";
-import { BrowserProxyLink } from "./proxy-link.ts";
+import { BrowserProxyLink, browserProxyPorts } from "./proxy-link.ts";
+import { ExtensionLink } from "./extension-link.ts";
+import type { ExtensionState } from "#protocol/browser-extension.ts";
 import { PatchrightLink, UnresponsiveTab } from "./attach.ts";
 import { PROFILE_POLICY } from "./profile-policy.ts";
 
@@ -84,6 +86,8 @@ export class SharedBrowser {
   private fresh = false;
   /** The browser's own proxy, while the browser is held. */
   private proxyLink: BrowserProxyLink | undefined;
+  /** Its extension, while the browser is held. */
+  private extensionLink: ExtensionLink | undefined;
 
   /** `launcher`: how the browser is held (a test's own in place of a process). */
   constructor(dir: string, runtime: Runtime, running: (browser: BrowserRunning | undefined) => void, launcher: typeof holdProfile = holdProfile) {
@@ -187,9 +191,22 @@ export class SharedBrowser {
     return [...this.takeNotes(caller), { type: "text", text: told }];
   }
 
-  /** The hub's way changed: the browser's own proxy is told. */
+  /** The hub's way changed: the browser's own proxy and its extension are told. */
   configureProxy(): void {
     this.proxyLink?.configure(this.runtime.browserProxy());
+    void this.extensionLink?.apply().catch((error: unknown) => this.runtime.log("warn", "browser_extension_failed", { error: error instanceof Error ? error.message : String(error) }));
+  }
+
+  /** The browser as it runs: what its proxy and its extension told last. */
+  private runningNow(): BrowserRunning {
+    const proxy = this.proxyLink?.state;
+    const extension = this.extensionLink?.status;
+    return { ...(proxy !== undefined ? { proxy } : {}), ...(extension !== undefined ? { extension } : {}) };
+  }
+
+  /** What the extension is given: the hub's way, the ports of the browser's proxy. */
+  private extensionState(): ExtensionState {
+    return { ...this.runtime.browserWay(), ports: browserProxyPorts(holderPlace(this.runtime.home)) };
   }
 
   /** Takes the browser its holder runs, if one does (the hub's start): whether it was there. */
@@ -238,6 +255,7 @@ export class SharedBrowser {
       step("tabs closed");
       await this.link?.close();
       step("detached");
+      await this.extensionLink?.close();
       this.proxyLink?.close();
       await letGo(chrome, this.runtime);
       step("let go");
@@ -545,15 +563,16 @@ export class SharedBrowser {
     const { chrome, fresh } = await this.launcher(this.dir, url !== undefined ? { url } : {}, this.runtime);
     this.fresh = fresh;
     this.starting = chrome;
-    // its own proxy, given the hub's way now and at each change
+    // its own proxy and its extension, given the hub's way now and at each change; what they tell, the browser's state
+    const report = (): void => (this.chrome === chrome ? this.running(this.runningNow()) : undefined);
     this.proxyLink?.close();
-    const proxyLink = new BrowserProxyLink({
-      place: holderPlace(this.runtime.home),
-      config: this.runtime.browserProxy(),
-      log: this.runtime.log,
-      changed: (state) => (this.chrome === chrome ? this.running(state !== undefined ? { proxy: state } : {}) : undefined),
-    });
+    const proxyLink = new BrowserProxyLink({ place: holderPlace(this.runtime.home), config: this.runtime.browserProxy(), log: this.runtime.log, changed: report });
     this.proxyLink = proxyLink;
+    const extension =
+      this.runtime.extension !== undefined
+        ? new ExtensionLink({ chrome, path: this.runtime.extension, state: () => this.extensionState(), told: this.runtime.extensionMessage, changed: report, log: this.runtime.log })
+        : undefined;
+    this.extensionLink = extension;
     // its own first tab, or its end before one
     const { promise: shown, resolve: started } = Promise.withResolvers<"shown" | "exited">();
     chrome.onEvent((event) => {
@@ -574,6 +593,7 @@ export class SharedBrowser {
       if (this.chrome === chrome || this.chrome === undefined) {
         // the operator quit it, or it crashed: the next use opens it again (its tabs restored)
         proxyLink.close();
+        this.extensionLink = undefined;
         this.chrome = undefined;
         this.link = undefined;
         this.running(undefined);
@@ -588,6 +608,12 @@ export class SharedBrowser {
       }
     });
     await chrome.send("Target.setDiscoverTargets", { discover: true });
+    if (extension !== undefined) {
+      // without it the browser stays on its launch's way: its own proxy
+      await extension.start(this.runtime.home).catch((error: unknown) => this.runtime.log("warn", "browser_extension_failed", { error: error instanceof Error ? error.message : String(error) }));
+    } else {
+      this.runtime.log("warn", "browser_extension_missing", {});
+    }
     // started now: open once Chrome shows a window of its own (a caller's tab made before it would be a
     // window more); found running: as it is
     let timer: NodeJS.Timeout | undefined;
@@ -604,7 +630,7 @@ export class SharedBrowser {
         // its first tab is there
       }
       this.chrome = chrome;
-      this.running(proxyLink.state !== undefined ? { proxy: proxyLink.state } : {});
+      this.running(this.runningNow());
       return chrome;
     }
   }

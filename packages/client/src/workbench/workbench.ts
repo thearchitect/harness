@@ -2470,6 +2470,8 @@ export class Workbench {
       await this.changeHub(value, (hub) => this.client.askStatus(hub, "hub_provider_proxy_set", { enabled: this.client.hubStatus(hub)?.providerProxy.enabled !== true }));
     } else if (value === "proxy.browser") {
       await this.changeHub(value, (hub) => this.client.askStatus(hub, "hub_provider_proxy_set", { browser: this.client.hubStatus(hub)?.providerProxy.browser !== true }));
+    } else if (value === "proxy.webrtc") {
+      await this.changeHub(value, (hub) => this.client.askStatus(hub, "hub_provider_proxy_set", { webrtc: this.client.hubStatus(hub)?.providerProxy.webrtc !== true }));
     } else if (value === "network") {
       await this.changeHub(value, (hub) => this.client.askStatus(hub, "hub_network_set", { enabled: this.client.hubStatus(hub)?.network.enabled !== true }));
     } else if (value === "network.tls") {

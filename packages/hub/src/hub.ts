@@ -212,7 +212,7 @@ export class Hub {
     this.clock = config.clock ?? systemClock;
     // each part is set by its maker below, before the first client
     this.state = new HubState(
-      { network: { ...NETWORK_DEFAULTS, source: "settings", running: false }, devices: [], pairings: [], providerProxy: { enabled: false, credentials: false, source: "settings" } },
+      { network: { ...NETWORK_DEFAULTS, source: "settings", running: false }, devices: [], pairings: [], providerProxy: { enabled: false, credentials: false, source: "settings", webrtc: true } },
       (status) => this.broadcast({ ev: "hub", status }),
     );
     // the log's level and retention are the user's settings (read when a record is written)
@@ -252,11 +252,16 @@ export class Hub {
       put: (record) => this.telemetry.put([record], {}),
       proxies: async () => {
         const mode = this.providerProxyMode();
-        // the machine's browser goes the operator's proxy only when they chose so, and it is on
-        const remote = this.providerProxySetting().browser && mode.enabled ? { url: mode.url, direct: [...(mode.direct ?? [])] } : undefined;
-        return { session: await this.providerGate.sessionBrowserAddress(), ...(remote !== undefined ? { remote } : {}) };
+        const { browser, webrtc } = this.providerProxySetting();
+        // the browser's own proxy goes the operator's whenever it is on: what goes to it (its
+        // extension's way, or its launch's) never goes past the proxy chosen
+        const remote = mode.enabled ? { url: mode.url, direct: [...(mode.direct ?? [])] } : undefined;
+        const way = { remote: { enabled: mode.enabled, ...(mode.enabled ? { shown: shownProxyUrl(mode.url) } : {}) }, browser, webrtc };
+        return { session: await this.providerGate.sessionBrowserAddress(), ...(remote !== undefined ? { remote } : {}), way };
       },
       changed: () => this.state.set("providerProxy", this.providerProxyStatus()),
+      // the operator's switch in the browser's extension's window: as from the panel
+      chosen: (choice) => void this.changeProviderProxy(choice).catch((failure: unknown) => this.telemetry.log({ event: "browser_configure_failed", error: String(failure) })),
     });
     const unused = join(config.dataDir, UNUSED_BROWSER_PROFILES);
     if (existsSync(unused)) {
@@ -458,7 +463,7 @@ export class Hub {
    * kept by an earlier harness, a themakers proxy's token beside its address, reads as the one
    * address (the token its user); it is written so at the next change.
    */
-  private providerProxySetting(): { enabled?: boolean; url?: string; direct: string[]; browser: boolean } {
+  private providerProxySetting(): { enabled?: boolean; url?: string; direct: string[]; browser: boolean; webrtc: boolean } {
     const kept = this.settings.read()["agents.proxy"];
     const value = typeof kept === "object" && kept !== null ? (kept as Record<string, unknown>) : {};
     const url = typeof value.url === "string" && value.url !== "" ? value.url : undefined;
@@ -468,7 +473,37 @@ export class Hub {
       ...(url !== undefined ? { url: token !== undefined ? withToken(url, token) : url } : {}),
       direct: Array.isArray(value.direct) ? value.direct.filter((entry) => typeof entry === "string") : [],
       browser: value.browser === true,
+      // WebRTC through the proxy too unless the operator chose to show the machine's address in calls
+      webrtc: value.webrtc !== false,
     };
+  }
+
+  /** Changes the providers' proxy (the user's setting): the operator's change, from the panel, the command line or the browser's extension. */
+  private async changeProviderProxy(change: HubOps["hub_provider_proxy_set"]["args"]): Promise<HubStatus> {
+    if (this.config.providerProxy !== undefined && change.url !== undefined) {
+      throw new HarnessError("forbidden", "the system's configuration sets the providers' proxy's address: change it there (on and off are yours)");
+    } else if (change.url !== undefined && change.url !== "" && proxyKind(change.url) === undefined) {
+      throw new HarnessError("invalid_record", `${shownProxyUrl(change.url)}: not a proxy harness knows (socks5://, http://, themakers-proxy+https://)`);
+    } else {
+      // on or off is the operator's, over the system's declaration too; the address only without one
+      const current = this.providerProxySetting();
+      const enabled = change.enabled ?? current.enabled;
+      const removed = change.direct?.remove !== undefined ? directHost(change.direct.remove) : undefined;
+      const added = change.direct?.add !== undefined ? directHost(change.direct.add) : undefined;
+      const kept = current.direct.filter((entry) => entry !== removed && entry !== added);
+      const direct = added === undefined ? kept : [...kept, added].sort();
+      const next = {
+        ...(enabled !== undefined ? { enabled } : {}),
+        ...(direct.length > 0 ? { direct } : {}),
+        ...((change.browser ?? current.browser) ? { browser: true } : {}),
+        ...((change.webrtc ?? current.webrtc) ? {} : { webrtc: false }),
+        ...(change.url !== undefined ? (change.url !== "" ? { url: change.url } : {}) : current.url !== undefined ? { url: current.url } : {}),
+      };
+      // the gateway takes it at once (applySettings); the answer comes once every agent has too
+      this.settings.set("agents.proxy", next);
+      await this.gateApplied;
+      return this.status();
+    }
   }
 
   /** What the agents' own connections may do now, and whether every agent has applied it. */
@@ -527,8 +562,9 @@ export class Hub {
     const system = this.config.providerProxy;
     const shown = this.providerProxyChosen();
     const problem = this.providerGate.problem();
-    const { direct, browser } = this.providerProxySetting();
+    const { direct, browser, webrtc } = this.providerProxySetting();
     const running = this.browsers.current;
+    const extension = running?.extension;
     return {
       enabled: shown.enabled,
       ...(shown.url !== undefined ? { url: shownProxyUrl(shown.url) } : {}),
@@ -538,7 +574,19 @@ export class Hub {
       ...(direct.length > 0 ? { direct } : {}),
       ...(system?.direct !== undefined && system.direct.length > 0 ? { directBySystem: system.direct } : {}),
       ...(browser ? { browser } : {}),
-      ...(running !== undefined ? { browserState: { configured: running.proxy?.configured === true, ...(running.proxy?.failure !== undefined ? { failure: running.proxy.failure } : {}) } } : {}),
+      webrtc,
+      ...(running !== undefined
+        ? {
+            browserState: {
+              configured: running.proxy?.configured === true,
+              ...(running.proxy?.failure !== undefined ? { failure: running.proxy.failure } : {}),
+              ...(extension !== undefined ? { viaProxy: extension.viaProxy } : {}),
+              ...(extension?.controlledElsewhere !== undefined ? { controlledElsewhere: extension.controlledElsewhere } : {}),
+              ...(extension?.override === true ? { override: true } : {}),
+              ...(extension?.error !== undefined ? { error: extension.error } : {}),
+            },
+          }
+        : {}),
       ...(problem !== undefined ? { problem } : {}),
     };
   }
@@ -969,32 +1017,8 @@ export class Hub {
           return this.status() as HubOps[K]["result"];
         }
       }
-      case "hub_provider_proxy_set": {
-        const change = args as HubOps["hub_provider_proxy_set"]["args"];
-        if (this.config.providerProxy !== undefined && change.url !== undefined) {
-          throw new HarnessError("forbidden", "the system's configuration sets the providers' proxy's address: change it there (on and off are yours)");
-        } else if (change.url !== undefined && change.url !== "" && proxyKind(change.url) === undefined) {
-          throw new HarnessError("invalid_record", `${shownProxyUrl(change.url)}: not a proxy harness knows (socks5://, http://, themakers-proxy+https://)`);
-        } else {
-          // on or off is the operator's, over the system's declaration too; the address only without one
-          const current = this.providerProxySetting();
-          const enabled = change.enabled ?? current.enabled;
-          const removed = change.direct?.remove !== undefined ? directHost(change.direct.remove) : undefined;
-          const added = change.direct?.add !== undefined ? directHost(change.direct.add) : undefined;
-          const kept = current.direct.filter((entry) => entry !== removed && entry !== added);
-          const direct = added === undefined ? kept : [...kept, added].sort();
-          const next = {
-            ...(enabled !== undefined ? { enabled } : {}),
-            ...(direct.length > 0 ? { direct } : {}),
-            ...((change.browser ?? current.browser) ? { browser: true } : {}),
-            ...(change.url !== undefined ? (change.url !== "" ? { url: change.url } : {}) : current.url !== undefined ? { url: current.url } : {}),
-          };
-          // the gateway takes it at once (applySettings); the answer comes once every agent has too
-          this.settings.set("agents.proxy", next);
-          await this.gateApplied;
-          return this.status() as HubOps[K]["result"];
-        }
-      }
+      case "hub_provider_proxy_set":
+        return (await this.changeProviderProxy(args as HubOps["hub_provider_proxy_set"]["args"])) as HubOps[K]["result"];
       case "device_pair": {
         const { name } = args as HubOps["device_pair"]["args"];
         const pairing = this.auth.addPairing(name, this.clock.now());

@@ -33,6 +33,8 @@ export class Browsers {
     proxies: () => Promise<BrowserProxies>;
     /** The machine's browser opened, or ended (`current`). */
     changed: () => void;
+    /** The operator's choice in the browser's extension's window. */
+    chosen: (choice: { browser?: boolean; webrtc?: boolean }) => void;
   };
   /** The machine's browser as it runs now; undefined: it does not. */
   current: BrowserRunning | undefined;
@@ -106,6 +108,15 @@ export class Browsers {
           } else if ("browser" in record) {
             this.current = record.browser ?? undefined;
             this.options.changed();
+          } else if ("extension" in record) {
+            if (record.extension.kind === "set") {
+              this.options.chosen({
+                ...(record.extension.browser !== undefined ? { browser: record.extension.browser } : {}),
+                ...(record.extension.webrtc !== undefined ? { webrtc: record.extension.webrtc } : {}),
+              });
+            } else {
+              log.write(`[hub] a message of the extension the host keeps: ${record.extension.kind}\n`);
+            }
           } else {
             const waiting = running.pending.get(record.id);
             running.pending.delete(record.id);

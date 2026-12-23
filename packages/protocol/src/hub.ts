@@ -198,9 +198,10 @@ export type HubOps = {
    * way are closed, and it is answered once every agent has taken it. An address is refused when the
    * system's configuration sets it. `direct`: a host added to, or removed from, the operator's list of
    * what goes past the proxy (direct-hosts.ts). `browser`: whether the machine's browser goes the same
-   * way, at once (its own proxy is told).
+   * way, at once (its extension is told); `webrtc`: whether its calls do too (else they show the
+   * machine's address).
    */
-  hub_provider_proxy_set: { args: { enabled?: boolean; url?: string; direct?: { add?: string; remove?: string }; browser?: boolean }; result: HubStatus };
+  hub_provider_proxy_set: { args: { enabled?: boolean; url?: string; direct?: { add?: string; remove?: string }; browser?: boolean; webrtc?: boolean }; result: HubStatus };
   /**
    * A one-time code for a new device (`name`: its name, else the one it gives); `link` when the hub
    * knows its address, and its QR code: `size`×`size` modules, row by row, "1" dark.
@@ -322,12 +323,17 @@ export type ProviderProxyStatus = {
   directBySystem?: string[];
   /** The machine's browser goes the providers' way (absent: its own way), at once. */
   browser?: boolean;
+  /** Its WebRTC goes the same way (else calls show the machine's address). */
+  webrtc: boolean;
   /**
    * The machine's browser as it runs (absent: it does not): `configured`, its own proxy has the hub's
    * way (else it refuses what the browser asks: `not_configured`); `failure`, its last failure to
-   * reach the proxy, until a connection goes through again.
+   * reach the proxy, until a connection goes through again; from its extension: `viaProxy`, the way
+   * through the proxy in force; `controlledElsewhere`, another extension or a policy holds the
+   * browser's proxy setting (its level of control); `override`, the operator's choice in the
+   * extension's window made without a hub is in force; `error`, Chrome's refusal.
    */
-  browserState?: { configured: boolean; failure?: { code: string; at: number } };
+  browserState?: { configured: boolean; failure?: { code: string; at: number }; viaProxy?: boolean; controlledElsewhere?: string; override?: boolean; error?: string };
   problem?: { code: string; at: number };
 };
 

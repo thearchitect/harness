@@ -80,7 +80,7 @@ test("a session's provider is reached through the hub's proxy alone, set and cha
 
   // the proxy set: the running agent's next request goes through it
   const status = await hub.request("hub_provider_proxy_set", { enabled: true, url: proxy.url });
-  assert.deepEqual(status.providerProxy, { enabled: true, url: proxy.url, credentials: false, source: "settings" });
+  assert.deepEqual(status.providerProxy, { enabled: true, url: proxy.url, credentials: false, source: "settings", webrtc: true });
   await tui.type("second");
   await tui.submit();
   await tui.waitForText((screen) => screen.includes("answered through the proxy"));

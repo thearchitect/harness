@@ -18,8 +18,9 @@
  *
  * A new profile's directory is seeded with preferences Chrome does not protect (no MAC in Secure
  * Preferences), and so is one just imported from the system's browser (its marker, IMPORTED_MARKER):
- * its data are kept, these preferences laid over them. Any other profile that exists is never
- * touched; the operator changes them as in any Chrome.
+ * its data are kept, these preferences laid over them. Any other profile that exists keeps the
+ * operator's choices, but for the few the policy cannot do without (`mandatory`): laid over every
+ * profile of the browser at each launch, while Chrome is closed (enforce).
  */
 
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -39,6 +40,14 @@ export type ProfilePolicy = {
   background: "everything" | "priority";
   /** The profile's `Default/Preferences` when it is made. */
   preferences: Record<string, unknown>;
+  /** Preferences laid over every profile of the browser at each launch (Chrome closed). */
+  mandatory: Record<string, unknown>;
+  /**
+   * Who keeps WebRTC from going past the proxy: `flag` — its launch flag, whenever it has a proxy
+   * (a session's own: always the agents' way); `extension` — harness's extension, as the operator
+   * chooses (the machine's browser), strict until it has loaded (`mandatory`).
+   */
+  webrtc: "flag" | "extension";
   /** The browser's `Local State` when the profile is made. */
   localState: Record<string, unknown>;
   /** What becomes of a model's tabs when its session ends. */
@@ -69,6 +78,9 @@ export const PROFILE_POLICY: Record<ProfileKind, ProfilePolicy> = {
       // Energy Saver on battery
       performance_tuning: { high_efficiency_mode: { state: 2, aggressiveness: 2 }, battery_saver_mode: { state: 2 } },
     },
+    // until harness's extension sets it as the operator chose: no WebRTC past the proxy
+    mandatory: { webrtc: { ip_handling_policy: "disable_non_proxied_udp" } },
+    webrtc: "extension",
     // chrome://discards and the other internal pages of a developer
     localState: { internal_only_uis_enabled: true },
     callerGone: "close-tabs",
@@ -82,6 +94,8 @@ export const PROFILE_POLICY: Record<ProfileKind, ProfilePolicy> = {
       credentials_enable_service: false,
       performance_tuning: { high_efficiency_mode: { state: 0 }, battery_saver_mode: { state: 0 } },
     },
+    mandatory: {},
+    webrtc: "flag",
     localState: {},
     callerGone: "close-browser",
     attachment: "all",
@@ -120,7 +134,10 @@ export function launchArgs(kind: ProfileKind, place: LaunchPlace): string[] {
     ...(policy.background === "everything" ? ["--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows"] : []),
     "--disable-renderer-backgrounding",
     // through the proxy, everything: WebRTC's own UDP would go past it and tell the machine's address
-    ...(place.proxy !== undefined ? [`--proxy-server=${place.proxy}`, "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] : []),
+    ...(place.proxy !== undefined ? [`--proxy-server=${place.proxy}`] : []),
+    ...(place.proxy !== undefined && policy.webrtc === "flag" ? ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] : []),
+    // harness's extension is loaded on the protocol's pipe (extension-link.ts)
+    ...(policy.webrtc === "extension" ? ["--enable-unsafe-extension-debugging"] : []),
     // Linux without a display (a server, a container) has no sandbox Chrome can run in
     // ...nor a process inside a sandbox Chrome's cannot nest in (a Nix build, a container)
     ...(!place.sandbox || (headless && place.platform === "linux") ? ["--no-sandbox"] : []),
@@ -139,6 +156,24 @@ export function layOver(under: unknown, over: Record<string, unknown>): Record<s
   ]);
 }
 
+/**
+ * Lays the kind's mandatory preferences over every profile of the browser (Chrome closed: it would
+ * write them over), each file written whole; a profile's other preferences are kept. How many.
+ */
+export function enforce(kind: ProfileKind, dir: string): number {
+  const mandatory = PROFILE_POLICY[kind].mandatory;
+  if (Object.keys(mandatory).length === 0 || !existsSync(dir)) {
+    return 0;
+  } else {
+    const profiles = readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory() && existsSync(join(dir, entry.name, "Preferences")));
+    for (const profile of profiles) {
+      const path = join(dir, profile.name, "Preferences");
+      writeAtomic(path, JSON.stringify(layOver(chromeJson(path), mandatory)));
+    }
+    return profiles.length;
+  }
+}
+
 /** A JSON file of Chrome's, or nothing when it is not there. */
 function chromeJson(path: string): unknown {
   return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as unknown) : {};
@@ -152,7 +187,7 @@ export function seed(kind: ProfileKind, dir: string): "made" | "imported" | unde
   const policy = PROFILE_POLICY[kind];
   if (!existsSync(dir)) {
     // Chrome's files, written whole before Chrome ever reads them
-    writeAtomic(join(dir, "Default", "Preferences"), JSON.stringify(policy.preferences));
+    writeAtomic(join(dir, "Default", "Preferences"), JSON.stringify(layOver(policy.preferences, policy.mandatory)));
     if (Object.keys(policy.localState).length > 0) {
       writeAtomic(join(dir, "Local State"), JSON.stringify(policy.localState));
     } else {

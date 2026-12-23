@@ -1,0 +1,76 @@
+// The machine's browser's extension (packages/browser-extension, docs/operations/browser.md) and its
+// host (extension/browser/extension-link.ts): what they say to each other, and what decides the
+// browser's way. Pure: the extension's bundle takes it as it is (no Node in it).
+//
+// The host calls the extension's worker: `harness.connected(state)` (its answer: the messages it
+// kept while no hub was there, a JSON array), `harness.apply(state)`, `harness.ack(id)`,
+// `harness.disconnected()`. The extension calls the host's binding `harnessHub(JSON)` with one
+// message; every message but an answer is acknowledged.
+
+/** The extension's id: its manifest's key decides it (the first 32 hex digits of the key's SHA-256, a–p for 0–f). */
+export const EXTENSION_ID = "onhkamjmdfbmfakijcceenieebbijnbo";
+
+/** What the hub decides of the browser's way. */
+export type ExtensionState = {
+  /** The providers' proxy: on, and how it is shown (without its credentials). */
+  remote: { enabled: boolean; shown?: string };
+  /** The machine's browser through it (the operator's switch). */
+  browser: boolean;
+  /** WebRTC through it too (else calls go straight, telling the machine's address). */
+  webrtc: boolean;
+  /** The ports of the browser's own proxy (proxy/browser-main.ts). */
+  ports: number[];
+};
+
+/** The operator's choice in the extension's window while no hub is there: it lasts until a hub comes. */
+export type ExtensionChoice = { browser?: boolean; webrtc?: boolean };
+
+/** How the extension found the browser's way, told at each change. */
+export type ExtensionStatus = {
+  /** Through the browser's own proxy (its PAC script in force). */
+  viaProxy: boolean;
+  /** WebRTC's direct connections off. */
+  webrtcStrict: boolean;
+  /** A choice of the operator's made without a hub is in force. */
+  override: boolean;
+  /** The proxy setting is not the extension's (another extension or a policy: its level of control). */
+  controlledElsewhere?: string;
+  /** Chrome refused a setting, or its proxy failed: its words. */
+  error?: string;
+};
+
+/** A message of the extension, numbered. */
+export type ExtensionMessage = { id: number } & (
+  | { kind: "set"; browser?: boolean; webrtc?: boolean }
+  | { kind: "status"; status: ExtensionStatus }
+  | { kind: "ping" }
+);
+
+/** The way in force: the hub's, with the operator's choice made without it over it. */
+export function effectiveWay(state: ExtensionState, choice: ExtensionChoice): { viaProxy: boolean; webrtcStrict: boolean } {
+  const browser = choice.browser ?? state.browser;
+  const webrtc = choice.webrtc ?? state.webrtc;
+  const viaProxy = browser && state.remote.enabled && state.ports.length > 0;
+  return { viaProxy, webrtcStrict: viaProxy && webrtc };
+}
+
+/** The port of the browser's proxy a host goes to: one host, one port (Chrome keeps few connections to one proxy). */
+export function portFor(host: string, ports: readonly number[]): number {
+  let hash = 0;
+  for (let index = 0; index < host.length; index += 1) {
+    hash = (hash * 31 + host.charCodeAt(index)) | 0;
+  }
+  return ports[Math.abs(hash) % ports.length] as number;
+}
+
+/** The PAC script of the way through the browser's proxy: every host to one of its ports, never DIRECT. */
+export function pacScript(ports: readonly number[]): string {
+  return [
+    "function FindProxyForURL(url, host) {",
+    `  var ports = ${JSON.stringify(ports)};`,
+    "  var hash = 0;",
+    "  for (var index = 0; index < host.length; index += 1) { hash = (hash * 31 + host.charCodeAt(index)) | 0; }",
+    '  return "PROXY 127.0.0.1:" + ports[Math.abs(hash) % ports.length];',
+    "}",
+  ].join("\n");
+}
