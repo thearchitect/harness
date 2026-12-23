@@ -71,6 +71,36 @@ export const sessionSecrets = {
     return sessionStore().get(sessionId)?.has(name) ?? false;
   },
 
+  /** The values of the names, for a browser's script to fill in; a name the session has not is refused. */
+  values(sessionId: string, names: readonly string[]): Record<string, string> {
+    const secrets = sessionStore().get(sessionId);
+    const missing = names.filter((name) => secrets?.has(name) !== true);
+    if (missing.length > 0) {
+      throw new Error(`no secret ${missing.map((name) => `$${name}`).join(", ")} in this session: ask_secret asks the operator for one`);
+    } else {
+      return Object.fromEntries(names.map((name) => [name, secrets?.get(name) as string]));
+    }
+  },
+
+  /**
+   * A value given to the session (taken from a page, sent from the browser): kept under `name`, or,
+   * that name holding another value, the next free one (`_2`, `_3`…). The name it is kept under.
+   */
+  keep(sessionId: string, name: string, value: string): string {
+    const problem = SECRET_NAME.test(name) ? undefined : `${name} is not a variable name`;
+    if (problem !== undefined) {
+      throw new Error(problem);
+    } else {
+      const held = sessionStore().get(sessionId);
+      let kept = name;
+      for (let next = 2; held?.has(kept) === true && held.get(kept) !== value; next += 1) {
+        kept = `${name}_${next}`;
+      }
+      this.set(sessionId, kept, value);
+      return kept;
+    }
+  },
+
   /** The variables a command of the session gets. */
   env(sessionId: string): Record<string, string> {
     return Object.fromEntries(sessionStore().get(sessionId) ?? []);

@@ -326,6 +326,17 @@ function WorkbenchApp() {
     return () => subscription.remove();
   }, [connected]);
 
+  // a key in the page: the operator works in this window now (a touch: the responder's capture below)
+  useEffect(() => {
+    if (Platform.OS === "web" && typeof document !== "undefined") {
+      const acts = (): void => connected?.workbench.operatorActs();
+      document.addEventListener("keydown", acts, { capture: true });
+      return () => document.removeEventListener("keydown", acts, { capture: true });
+    } else {
+      return undefined; // a phone has no keyboard of its own: its touches tell
+    }
+  }, [connected]);
+
   // what this screen shows, by meaning: test drivers compare it with the TUI's (plan 16.4)
   useEffect(() => {
     const target = globalThis as unknown as { __harnessScreen?: () => unknown };
@@ -645,7 +656,15 @@ function WorkbenchApp() {
   return (
     <SafeAreaProvider>
       <ThemeContext.Provider value={theme}>
-        <SafeAreaView edges={["top", "bottom", "left", "right"]} style={{ flex: 1, backgroundColor: theme.colors.pageBg }}>
+        <SafeAreaView
+          edges={["top", "bottom", "left", "right"]}
+          style={{ flex: 1, backgroundColor: theme.colors.pageBg }}
+          // a touch or a click: the operator works in this window now; the touch goes on to what it is on
+          onStartShouldSetResponderCapture={() => {
+            connected?.workbench.operatorActs();
+            return false;
+          }}
+        >
           <KeyboardAvoidingView behavior={Platform.OS === "web" ? undefined : "padding"} style={{ flex: 1 }}>
             {body}
           </KeyboardAvoidingView>

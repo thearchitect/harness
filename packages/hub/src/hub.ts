@@ -14,7 +14,8 @@ import { uuidv7 } from "@earendil-works/pi-ai";
 
 /** The library's rule for a session id (assertValidSessionId). */
 const SESSION_ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
-import type { AgentInfo, AttachLevel, ClientFrame, HubEvent, HubFrame, HubHost, HubOp, HubOps, HubStatus, NetworkSettings, ProviderProxyStatus } from "#protocol/hub.ts";
+import type { AgentInfo, AttachLevel, BrowserContent, BrowserItem, ClientFrame, HubEvent, HubFrame, HubHost, HubOp, HubOps, HubStatus, NetworkSettings, ProviderProxyStatus } from "#protocol/hub.ts";
+import type { SentItem } from "#protocol/browsers.ts";
 import { directEntry } from "#protocol/direct-hosts.ts";
 import { hasCredentials, PROVIDER_GATE_ENV, PROVIDER_GATE_POLICY_ENV, type ProviderGatePolicy } from "#protocol/provider-gate.ts";
 import { shownSystemProxy, systemProxy, type SystemProxy } from "#protocol/system-proxy.ts";
@@ -158,6 +159,8 @@ export const IDLE_UNLOAD_MS = 30 * 60_000;
 const UNLOAD_CHECK_MS = 60_000;
 /** How often old log days and attachments nothing names are looked for. */
 const SWEEP_EVERY_MS = 3600 * 1000;
+/** How long a file the machine's browser sent is kept for a window to take it. */
+const BROWSER_ITEM_TTL_MS = 10 * 60_000;
 /** The longest a step of the hub's end (the network, the agents, the browsers) is waited for. */
 const STOP_STEP_MS = 15_000;
 export const MAX_AGENTS = 32;
@@ -261,6 +264,7 @@ export class Hub {
       },
       changed: () => this.state.set("providerProxy", this.providerProxyStatus()),
       // the operator's switch in the browser's extension's window: as from the panel
+      sent: (items) => this.browserSent(items),
       chosen: (choice) => void this.changeProviderProxy(choice).catch((failure: unknown) => this.telemetry.log({ event: "browser_configure_failed", error: String(failure) })),
     });
     const unused = join(config.dataDir, UNUSED_BROWSER_PROFILES);
@@ -292,7 +296,17 @@ export class Hub {
     this.systemProxy = systemProxy(childEnv);
     this.providerGate = new Gateway({ log: (event) => this.telemetry.log(event), system: this.systemProxy, changed: () => this.tellProviderProxy(), now: () => this.clock.now() });
     this.gateReady = this.providerGate.start();
-    this.mcp = new McpChannels({ env: childEnv, gate: () => this.providerGate.address(), offered: (offers) => this.tellOffers(offers), log: (event) => this.telemetry.log(event) });
+    this.mcp = new McpChannels({
+      env: childEnv,
+      gate: () => this.providerGate.address(),
+      offered: (offers) => this.tellOffers(offers),
+      log: (event) => this.telemetry.log(event),
+      // a lent browser's script's secrets: its caller's agent's, on this hub
+      secrets: {
+        get: async (caller, names) => ((await this.askAgent(this.ownAgent(caller), { type: "harness_secrets_get", names })) as { values: Record<string, string> }).values,
+        take: async (caller, name, value) => ((await this.askAgent(this.ownAgent(caller), { type: "harness_secret_take", name, value })) as { name: string }).name,
+      },
+    });
     // what is new for this hub's own bundle: its clients tell the operator (hub_status `update`)
     const updateEnv = config.updates?.env ?? process.env;
     const manifest = config.updates?.manifest ?? updateEnv.HARNESS_MANIFEST;
@@ -674,6 +688,11 @@ export class Hub {
 
   disconnect(connection: Connection): void {
     this.connections.delete(connection.id);
+    if (this.activeClient === connection.id) {
+      this.activeClient = undefined; // no window the operator works in, until one says it is
+    } else {
+      // another window's
+    }
     this.connectionsChanged(connection);
     this.terminals.disconnect(connection);
     this.mcp.disconnect(connection);
@@ -912,6 +931,18 @@ export class Hub {
         const { session, name, base64 } = args as HubOps["attachments_put"]["args"];
         return { path: await this.attachments.put(session, name, Buffer.from(base64, "base64")) } as HubOps[K]["result"];
       }
+      case "client_active":
+        this.makeActive(connection.id);
+        return {} as HubOps[K]["result"];
+      case "browser_item_get": {
+        const item = this.browserItem((args as HubOps["browser_item_get"]["args"]).id);
+        return { name: item.name, mime: item.mime, base64: item.bytes.toString("base64") } as HubOps[K]["result"];
+      }
+      case "browser_item_attach": {
+        const { id: item, session } = args as HubOps["browser_item_attach"]["args"];
+        const kept = this.browserItem(item);
+        return { path: await this.attachments.put(session, kept.name, kept.bytes) } as HubOps[K]["result"];
+      }
       case "workspace_get":
         return this.workspace.read() as HubOps[K]["result"];
       case "workspace_change": {
@@ -1062,11 +1093,8 @@ export class Hub {
         await this.browsers.request({ op: "open", ...(url !== undefined ? { url } : {}) });
         return {} as HubOps[K]["result"];
       }
-      case "browser_call": {
-        const call = args as HubOps["browser_call"]["args"];
-        const title = this.callerTitle(call.caller);
-        return (await this.browsers.request({ op: "call", args: call, ...(title !== undefined ? { title } : {}) })) as HubOps[K]["result"];
-      }
+      case "browser_call":
+        return (await this.browserCall(args as HubOps["browser_call"]["args"])) as HubOps[K]["result"];
       case "mcp_servers_list":
         return { servers: this.mcp.servers() } as HubOps[K]["result"];
       case "mcp_offer": {
@@ -1499,6 +1527,18 @@ export class Hub {
     } else if (record.type === "harness_provider_gate") {
       this.gateAnswered((change) => change === record.change);
       return;
+    } else if (record.type === "harness_hub_answer") {
+      // the answer to the hub's own question (askAgent): never sent on
+      const asked = this.agentAsks.get(String(record.id));
+      this.agentAsks.delete(String(record.id));
+      if (asked === undefined) {
+        // asked by an earlier link of the agent: nobody waits
+      } else if (record.ok === true) {
+        asked.resolve(record.data);
+      } else {
+        asked.reject(new HarnessError("agent_failed", String(record.error)));
+      }
+      return;
     } else {
       // a record of the agent's own stream
     }
@@ -1576,6 +1616,151 @@ export class Hub {
   private tellOffers(offers: Offers): void {
     for (const entry of this.agents.values()) {
       entry.link.send({ type: "harness_offers", machines: offers });
+    }
+  }
+
+  /** The hub's own questions to its agents (askAgent), by id: their answers come as harness_hub_answer. */
+  private readonly agentAsks = new Map<string, PromiseWithResolvers<unknown>>();
+  private agentAskCount = 0;
+
+  /** The agent of this hub a caller (`<hub>/<agent>`) names. */
+  private ownAgent(caller: string): string {
+    const [hubName, agentId] = caller.split("/");
+    if (hubName !== this.config.name || agentId === undefined) {
+      throw new HarnessError("forbidden", `${caller} is no agent of this hub: its secrets are its own hub's`);
+    } else {
+      return agentId;
+    }
+  }
+
+  /** Asks an agent of this hub a question of the hub's own (its secrets, for a browser's script); its exit ends the wait. */
+  private askAgent(agentId: string, question: { type: "harness_secrets_get"; names: string[] } | { type: "harness_secret_take"; name: string; value: string }): Promise<unknown> {
+    const entry = this.agents.get(agentId);
+    if (entry === undefined) {
+      return Promise.reject(new HarnessError("not_found", `no agent ${agentId} on this hub`));
+    } else {
+      this.agentAskCount += 1;
+      const id = `hub.${this.agentAskCount}`;
+      const asked = Promise.withResolvers<unknown>();
+      this.agentAsks.set(id, asked);
+      entry.link.onExit(() => {
+        if (this.agentAsks.delete(id)) {
+          asked.reject(new HarnessError("not_found", `the agent ${agentId} ended`));
+        } else {
+          // answered
+        }
+      });
+      entry.link.send({ ...question, id });
+      return asked.promise;
+    }
+  }
+
+  /**
+   * A call of the machine's browser: a caller of this hub's own gets the values of the secrets its
+   * script names from its agent (a lent browser's caller brings them: secretValues), and keeps what
+   * the script took; the model reads `$NAME taken`, never the value.
+   */
+  private async browserCall(call: HubOps["browser_call"]["args"]): Promise<HubOps["browser_call"]["result"]> {
+    const [hubName, agentId] = call.caller.split("/");
+    const own = hubName === this.config.name && agentId !== undefined && this.agents.has(agentId);
+    const names = call.secrets ?? [];
+    let values: Record<string, string> = call.secretValues ?? {};
+    if (own && names.length > 0) {
+      values = ((await this.askAgent(agentId, { type: "harness_secrets_get", names })) as { values: Record<string, string> }).values;
+    } else if (names.some((name) => !(name in values))) {
+      throw new HarnessError("invalid_record", `the secrets ${names.filter((name) => !(name in values)).join(", ")} came without their values: only the agent's own hub has them`);
+    } else {
+      // none named, or brought by the caller (a lent browser's)
+    }
+    const title = this.callerTitle(call.caller);
+    const answer = (await this.browsers.request({ op: "call", args: { ...call, secretValues: values }, ...(title !== undefined ? { title } : {}) })) as { content: BrowserContent[]; secretsTaken?: Record<string, string> };
+    const taken = answer.secretsTaken ?? {};
+    if (Object.keys(taken).length === 0) {
+      return { content: answer.content };
+    } else if (own) {
+      // kept by the agent, the name it chose told
+      const kept: string[] = [];
+      for (const [name, value] of Object.entries(taken)) {
+        kept.push(((await this.askAgent(agentId, { type: "harness_secret_take", name, value })) as { name: string }).name);
+      }
+      return { content: [...answer.content, { type: "text", text: kept.map((name) => `$${name} taken`).join("\n") }] };
+    } else {
+      // a lent browser's caller keeps them on its own hub
+      return { content: answer.content, secretsTaken: taken };
+    }
+  }
+
+  /** The connection of the window the operator works in now (client_active): what the browser sends goes to it. */
+  private activeClient: string | undefined;
+  /** Files the machine's browser sent, by id, kept ten minutes. */
+  private readonly browserItems = new Map<string, { name: string; mime: string; bytes: Buffer; at: number }>();
+
+  private makeActive(id: string): void {
+    const before = this.activeClient;
+    if (before !== id) {
+      this.activeClient = id;
+      this.sendTo(before, { ev: "client_active", active: false });
+      this.sendTo(id, { ev: "client_active", active: true });
+      this.telemetry.log({ event: "client_active", connection: id });
+    } else {
+      // the one already
+    }
+  }
+
+  /** An event to one connection, through the handshake (none: nothing to tell). */
+  private sendTo(id: string | undefined, event: HubEvent): void {
+    const entry = id !== undefined ? this.connections.get(id) : undefined;
+    if (entry?.welcomed === true) {
+      entry.connection.send({ k: "evt", event });
+    } else {
+      // gone, or not through the handshake yet
+    }
+  }
+
+  private browserItem(id: string): { name: string; mime: string; bytes: Buffer } {
+    const item = this.browserItems.get(id);
+    if (item === undefined) {
+      throw new HarnessError("not_found", "the browser's file is no longer kept (ten minutes): send it again");
+    } else {
+      return item;
+    }
+  }
+
+  /**
+   * What the operator sent from the machine's browser: to the window they work in, its files kept a
+   * while; with none, the browser's extension is told (`no_window`).
+   */
+  private browserSent(items: SentItem[]): void {
+    const now = this.clock.now();
+    for (const [id, kept] of this.browserItems) {
+      if (now - kept.at > BROWSER_ITEM_TTL_MS) {
+        this.browserItems.delete(id);
+      } else {
+        // still kept
+      }
+    }
+    const active = this.activeClient !== undefined ? this.connections.get(this.activeClient) : undefined;
+    if (active === undefined || !active.welcomed) {
+      this.telemetry.log({ event: "browser_sent", window: false, items: items.length });
+      void this.browsers.ifRunning({ op: "notice", text: "no harness window is open: nothing was sent" }).catch(() => undefined);
+    } else {
+      const told: BrowserItem[] = items.map((item) => {
+        if (item.kind === "file") {
+          const id = randomUUID();
+          const bytes = Buffer.from(item.base64, "base64");
+          this.browserItems.set(id, { name: item.name, mime: item.mime, bytes, at: now });
+          return { kind: "file", id, name: item.name, mime: item.mime, size: bytes.length, ...(item.cut === true ? { cut: true } : {}) };
+        } else if (item.kind === "secret") {
+          // its value kept here, never in the event: the window takes it for the session's agent
+          const id = randomUUID();
+          this.browserItems.set(id, { name: item.name, mime: "text/plain", bytes: Buffer.from(item.value), at: now });
+          return { kind: "secret", id, name: item.name };
+        } else {
+          return item;
+        }
+      });
+      this.telemetry.log({ event: "browser_sent", window: true, items: told.length, kinds: told.map((item) => item.kind) });
+      active.connection.send({ k: "evt", event: { ev: "browser_sent", items: told } });
     }
   }
 

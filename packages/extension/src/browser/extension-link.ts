@@ -146,6 +146,7 @@ export class ExtensionLink {
         break;
       case "set":
       case "tabs":
+      case "menu":
         this.told(message);
         break;
       default:

@@ -18,6 +18,7 @@ import { HubConnection } from "#client/connection.ts";
 import { socketPath } from "#hub/endpoints/unix.ts";
 import { unixTransport } from "#hub/endpoints/transports.ts";
 import type { BrowserCallArgs, BrowserContent } from "#protocol/hub.ts";
+import { SECRET_VALUES_META, SECRETS_TAKEN_META } from "#protocol/browser-secrets.ts";
 
 const PROFILE = z
   .string()
@@ -54,10 +55,13 @@ function hubOf(home: string): () => Promise<HubConnection> {
 }
 
 function serve(hub: () => Promise<HubConnection>, caller: string): void {
-  const call = async (args: Omit<BrowserCallArgs, "caller">): Promise<CallToolResult> => {
+  // the secrets' values a lent browser's call brings in its `_meta`, and what its script took back the
+  // same way (protocol/browser-secrets.ts); a call of this machine's own agent brings none: its hub asks the agent
+  const call = async (args: Omit<BrowserCallArgs, "caller">, meta?: Record<string, unknown>): Promise<CallToolResult> => {
     try {
-      const { content } = await (await hub()).request("browser_call", { caller, ...args });
-      return { content: content.map((part: BrowserContent) => part) };
+      const brought = meta?.[SECRET_VALUES_META] as Record<string, string> | undefined;
+      const { content, secretsTaken } = await (await hub()).request("browser_call", { caller, ...args, ...(brought !== undefined ? { secretValues: brought } : {}) });
+      return { content: content.map((part: BrowserContent) => part), ...(secretsTaken !== undefined ? { _meta: { [SECRETS_TAKEN_META]: secretsTaken } } : {}) };
     } catch (error) {
       return failure(error);
     }
@@ -74,18 +78,24 @@ function serve(hub: () => Promise<HubConnection>, caller: string): void {
           "`script` is the body of an async function with `page` and `context` in scope; its return value comes back:",
           "a string as text, a screenshot (`return await page.screenshot()`) as an image, anything else as JSON.",
           "The page stays open between calls; `url` navigates first. A dialog of your tab is dismissed and told with the result.",
+          "The session's secrets (ask_secret) never pass through the script: name them in `secrets`, and `await secrets.fill(locatorOrSelector, NAME)` types one into a field, `await secrets.take(locatorOrSelector, NAME)` keeps a field's value (or its text) as a new secret $NAME; their values are masked in the result.",
           RULES,
         ].join(" "),
         inputSchema: z.object({
           profile: PROFILE,
           tab: TAB,
           url: z.string().optional().describe("Navigate here before the script runs"),
+          secrets: z.array(z.string()).optional().describe("The session's secrets the script fills in with secrets.fill, by name (SITE_PASSWORD); secrets.take needs none"),
           script: z
             .string()
             .describe('Async function body, e.g. `await page.getByRole("link", { name: "Docs" }).click(); return await page.locator("body").ariaSnapshot();`'),
         }),
       },
-      async ({ profile, tab, url, script }) => call({ op: "run", script, ...(profile !== undefined ? { profile } : {}), ...(tab !== undefined ? { tab } : {}), ...(url !== undefined ? { url } : {}) }),
+      async ({ profile, tab, url, script, secrets }, extra) =>
+        call(
+          { op: "run", script, ...(profile !== undefined ? { profile } : {}), ...(tab !== undefined ? { tab } : {}), ...(url !== undefined ? { url } : {}), ...(secrets !== undefined && secrets.length > 0 ? { secrets } : {}) },
+          extra.mcpReq._meta as Record<string, unknown> | undefined,
+        ),
     );
 
     server.registerTool(

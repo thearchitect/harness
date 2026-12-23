@@ -61,7 +61,12 @@ export type HapRequest =
   /** The session's tree as the list one moves through (protocol/tree.ts) → { rows: TreeRow[] }. */
   | { type: "harness_tree"; id: string }
   /** Moves the session to another point of its tree (pi's /tree) → { editorText?, cancelled }. */
-  | { type: "harness_navigate"; id: string; entryId: string };
+  | { type: "harness_navigate"; id: string; entryId: string }
+  /**
+   * A secret the operator gives the session from a window (the browser's `Send as a secret`): kept
+   * as an ask_secret answer is, under `name` or the next free one; the answer `{ name }`.
+   */
+  | { type: "harness_secret_give"; id: string; name: string; value: string };
 
 /** The instruction sets there are (`current` first, then the archives, the oldest first), the session's, new sessions'. */
 export type InstructionsView = { sets: string[]; session: string; new: string };
@@ -153,6 +158,7 @@ export const HAP_REQUEST_TYPES: readonly HapRequestType[] = [
   "harness_navigate",
   "harness_instructions",
   "harness_instructions_set",
+  "harness_secret_give",
 ];
 
 /** A component of an extension (ctx.ui.custom) drawn in the agent and shown by terminal clients. */
@@ -266,12 +272,25 @@ export type HubToAgentRecord =
    */
   | ({ type: "harness_provider_gate"; change: number } & ProviderGatePolicy)
   /** The MCP servers other machines lend the hub's sessions now (whole, at the agent's start and at every change). */
-  | { type: "harness_offers"; machines: { machine: string; servers: { name: string; description: string }[] }[] };
+  | { type: "harness_offers"; machines: { machine: string; servers: { name: string; description: string }[] }[] }
+  /**
+   * The hub's own questions about the session's secrets (tools/secrets.ts), for a browser's script the
+   * agent runs: `get`, their values by name (a name the session has not: refused); `put`, a value the
+   * script took, kept under the name or, taken already, the next free one (`_2`, `_3`…). The agent
+   * answers with harness_response (`{ values }`, `{ name }`): never asked by a client.
+   */
+  | { type: "harness_secrets_get"; id: string; names: string[] }
+  | { type: "harness_secret_take"; id: string; name: string; value: string };
 
 /**
  * Agent → hub: a frame of the agent's own client connection to its hub (hub.ts ClientFrame); the
  * agent's log records (protocol/log.ts), which the hub keeps under `agent` (never sent on).
  */
-export type AgentToHubRecord = { type: "harness_hub"; frame: unknown } | { type: "harness_log"; records: LogRecord[] } | { type: "harness_provider_gate"; change: number };
+export type AgentToHubRecord =
+  | { type: "harness_hub"; frame: unknown }
+  | { type: "harness_log"; records: LogRecord[] }
+  | { type: "harness_provider_gate"; change: number }
+  /** The answer to the hub's own question (harness_secrets_get, harness_secret_take): the hub's alone, never sent on. */
+  | ({ type: "harness_hub_answer"; id: string } & ({ ok: true; data: unknown } | { ok: false; error: string }));
 
 export type HapRecord = HapRequest | HapEvent | AgentToHubRecord | HubToAgentRecord | PiRecord;

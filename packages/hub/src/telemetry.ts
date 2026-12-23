@@ -78,6 +78,10 @@ export type TelemetryEvent =
   | { event: "browser_caller_gone_failed"; agent: string; error: string }
   /** The machine's browser its holder kept running could not be taken at the hub's start. */
   | { event: "browser_adopt_failed"; error: string }
+  /** The window the operator works in now: what the browser sends goes to it. */
+  | { event: "client_active"; connection: string }
+  /** The operator sent from the browser: to the window they work in (`window`), or nowhere; never what. */
+  | { event: "browser_sent"; window: boolean; items: number; kinds?: string[] }
   /** The machine's browser's way could not be given to its host. */
   | { event: "browser_configure_failed"; error: string }
   | { event: "mcp_offer"; connection: string; machine: string; servers: string[] }

@@ -8,7 +8,7 @@ import { createWriteStream, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Duplex } from "node:stream";
 import { entry } from "#protocol/app-root.ts";
-import type { BrowserProxies, BrowserRunning, HostRecord, HostRequest } from "#protocol/browsers.ts";
+import type { BrowserProxies, BrowserRunning, HostRecord, HostRequest, SentItem } from "#protocol/browsers.ts";
 import { HarnessError } from "#protocol/errors.ts";
 import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
 import type { LogRecord } from "#protocol/log.ts";
@@ -35,6 +35,8 @@ export class Browsers {
     changed: () => void;
     /** The operator's choice in the browser's extension's window. */
     chosen: (choice: { browser?: boolean; webrtc?: boolean }) => void;
+    /** What the operator sent from the browser to a session. */
+    sent: (items: SentItem[]) => void;
   };
   /** The machine's browser as it runs now; undefined: it does not. */
   current: BrowserRunning | undefined;
@@ -108,6 +110,8 @@ export class Browsers {
           } else if ("browser" in record) {
             this.current = record.browser ?? undefined;
             this.options.changed();
+          } else if ("sent" in record) {
+            this.options.sent(record.sent);
           } else if ("extension" in record) {
             if (record.extension.kind === "set") {
               this.options.chosen({

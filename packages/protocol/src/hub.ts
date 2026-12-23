@@ -129,6 +129,15 @@ export type HubOps = {
    * session's attachments by its content, its path returned for `@path` in the draft.
    */
   attachments_put: { args: { session: string; name: string; base64: string }; result: { path: string } };
+  /**
+   * This window is the one the operator works in now: what the machine's browser sends to a session
+   * comes to it (`browser_sent`). Sent at the operator's first key or click in a window that is not.
+   */
+  client_active: { args: Record<string, never>; result: Record<string, never> };
+  /** A file the machine's browser sent (`browser_sent`), kept by the hub a while: its bytes. */
+  browser_item_get: { args: { id: string }; result: { name: string; mime: string; base64: string } };
+  /** A file the machine's browser sent, put with a session's attachments on this hub: its path. */
+  browser_item_attach: { args: { id: string; session: string }; result: { path: string } };
   /** The user's workspace on this hub: its tabs and their drafts. */
   workspace_get: { args: Record<string, never>; result: WorkspaceData };
   /** Changes of the tabs as a client means them (workspace-changes.ts): defined on any state, never a conflict; a change of nothing writes nothing. */
@@ -216,7 +225,7 @@ export type HubOps = {
    */
   browser_open: { args: { url?: string }; result: Record<string, never> };
   /** A model's call on the machine's browser: a script, a tab shown, the tabs (the browser MCP server's). */
-  browser_call: { args: BrowserCallArgs; result: { content: BrowserContent[] } };
+  browser_call: { args: BrowserCallArgs; result: { content: BrowserContent[]; secretsTaken?: Record<string, string> } };
   /** The MCP servers this machine can lend another hub's sessions (its bundled ones). */
   mcp_servers_list: { args: Record<string, never>; result: { servers: McpServerOffer[] } };
   /** A client lends the MCP servers of its machine (named `machine`) to this hub's sessions; none withdraws. */
@@ -256,6 +265,10 @@ export type BrowserCallArgs = {
   tab?: string;
   url?: string;
   script?: string;
+  /** run: the session's secrets the script fills in or takes (`secrets.fill`, `secrets.take`), by name. */
+  secrets?: string[];
+  /** Their values: brought by a caller of another hub (a lent browser's), else asked of the agent by its hub. */
+  secretValues?: Record<string, string>;
 };
 
 /** An MCP server a machine lends: its name there and what it does. */
@@ -372,6 +385,9 @@ export const HUB_OPS: readonly HubOp[] = [
   "files_get",
   "files_put",
   "attachments_put",
+  "client_active",
+  "browser_item_get",
+  "browser_item_attach",
   "workspace_get",
   "workspace_change",
   "workspace_draft_set",
@@ -421,7 +437,24 @@ export type HubEvent =
   /** The network access or the devices changed (one paired, connected, was revoked). */
   | { ev: "hub"; status: HubStatus }
   /** The workspace changed: a tab opened, moved, closed, seen; a draft written. */
-  | { ev: "workspace"; workspace: WorkspaceData };
+  | { ev: "workspace"; workspace: WorkspaceData }
+  /** This window is (or is no longer) the one the operator works in (client_active). */
+  | { ev: "client_active"; active: boolean }
+  /** What the operator sent from the machine's browser, to the window they work in: into the session it shows. */
+  | { ev: "browser_sent"; items: BrowserItem[] };
+
+/**
+ * A thing the operator sends from the machine's browser to a session: a text (a selection), an
+ * address, a file kept by the hub a while (browser_item_get, browser_item_attach; `cut`: the page was
+ * longer than a picture holds), a secret (its value kept the same way, given to the session's agent:
+ * harness_secret_give).
+ */
+export type BrowserItem =
+  | { kind: "text"; text: string }
+  | { kind: "url"; url: string }
+  | { kind: "file"; id: string; name: string; mime: string; size: number; cut?: boolean }
+  /** A secret for the session, its value kept by the hub like a file's (browser_item_get): `name`, the one suggested. */
+  | { kind: "secret"; id: string; name: string };
 
 /** What a client can draw besides the protocol's typed data: "component-bridge" — ANSI lines of an agent's pi-tui components (terminal clients). */
 export type ClientCapability = "component-bridge";

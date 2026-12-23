@@ -43,6 +43,31 @@ the session, a color of its own), and loads a tab Memory Saver discarded again i
 history kept, when a model works in it. Removing or turning it off leaves the browser on its own
 proxy, which goes the providers' proxy whenever that is on; the next hub loads it again.
 
+## Sending from it to a session
+
+The browser's menu (right click) has harness: **Send selection**, **Send link**, **Send page
+address**, **Send visible area**, **Send whole page**. What you send goes into the message of the
+session shown in the harness window you worked in last (a key or a click in a window makes it that
+one), at its end, and is not sent: a text as it is (a long one as a file, as a paste does), an
+address, a picture as a file among the session's attachments (`@path`), on the session's hub
+whichever hub runs the browser. A whole page taller than a picture holds (16 384 pixels) is cut, and
+the window says so. With no session shown the window says so; with no window open, or no hub
+running, nothing is sent and the extension's window says why (its badge `!`).
+
+**Send as a secret** (on a selection or a field) gives the selected text, or the field's whole
+value, to the session as a secret, as an `ask_secret` answer is (`$EXAMPLE_COM_SECRET`, made its own
+with `_2`, `_3`… when the name is taken): the message gets its name, the value goes from the
+browser's hub to the session's agent and is in no log.
+
+## Secrets in a model's scripts
+
+A session's secrets never go into a script's text. The script names the ones it fills in, and
+`secrets.fill(field, NAME)` types one in; `secrets.take(field, NAME)` keeps a field's value as a new
+secret of the session. The values go between the session's agent and the browser by the session's
+hub (a lent browser's too, through the call), are masked in the text the call returns, and are in
+no log. A screenshot is not masked: the browser skill tells the model to take a secret before it
+pictures a page.
+
 ## Opening it
 
 `/browser` (ctrl+b) in a window opens this machine's browser, or brings it to the front. The command line

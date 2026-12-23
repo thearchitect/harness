@@ -49,17 +49,43 @@ export type ExtensionMessage = { id: number } & (
   | { kind: "status"; status: ExtensionStatus }
   | { kind: "ping" }
   | { kind: "tabs"; active: { targetId: string; tabId: number; windowId: number } | null; discarded: string[] }
+  | { kind: "menu"; item: MenuItem; targetId: string; frameUrl?: string; pageUrl: string; selectionText?: string; linkUrl?: string; editable: boolean }
 );
+
+/** The items of the browser's menu under harness: what of the page goes to the session the operator works in. */
+export const MENU_ITEMS = {
+  selection: { title: "Send selection", contexts: ["selection"] },
+  link: { title: "Send link", contexts: ["link"] },
+  page: { title: "Send page address", contexts: ["page"] },
+  visible: { title: "Send visible area", contexts: ["page"] },
+  whole: { title: "Send whole page", contexts: ["page"] },
+  secret: { title: "Send as a secret", contexts: ["selection", "editable"] },
+} as const;
+
+/** A secret's name as the window gives it: its page's host (`EXAMPLE_COM_SECRET`); the session makes it its own (`_2`…). */
+export function secretName(pageUrl: string): string {
+  let host: string;
+  try {
+    host = new URL(pageUrl).hostname;
+  } catch {
+    host = "";
+  }
+  const stem = host.toUpperCase().replace(/[^A-Z0-9]/g, "_").replace(/^(?=\d)/, "_");
+  return stem !== "" ? `${stem}_SECRET` : "PAGE_SECRET";
+}
+export type MenuItem = keyof typeof MENU_ITEMS;
 
 /**
  * What the host asks of the extension (`harness.command(json)`): a session's tabs in a group of its
  * own (`key` its caller: the same group as long as it stands), out of one, a tab loaded again in its
- * place (a discarded one: its history kept).
+ * place (a discarded one: its history kept), words for the operator in its window (its badge `!`
+ * until the window is opened).
  */
 export type ExtensionCommand =
   | { op: "group"; key: string; targetIds: string[]; title: string; color: GroupColor }
   | { op: "ungroup"; targetIds: string[] }
-  | { op: "reload"; targetId: string };
+  | { op: "reload"; targetId: string }
+  | { op: "notice"; text: string };
 
 /** Chrome's colors of a tab group but grey (the operator's own groups' default). */
 export const GROUP_COLORS = ["blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"] as const;

@@ -120,6 +120,12 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     { session: Str("The session's id"), name: Str("The file's name (its extension is kept)"), base64: Str() },
     "A file the operator hands to a session (pasted, dropped, shared, picked), kept with its attachments by content (~/.harness/hub/attachments/<session>/<sha256>.<ext>). → { path }",
   ),
+  client_active: Obj({}, "This window is the one the operator works in now: what the machine's browser sends to a session comes to it. → {}"),
+  browser_item_get: Obj({ id: Str("The file's id in browser_sent") }, "A file the machine's browser sent, kept by the hub ten minutes. → { name, mime, base64 }"),
+  browser_item_attach: Obj(
+    { id: Str("The file's id in browser_sent"), session: Str("The session's id") },
+    "A file the machine's browser sent, put with a session's attachments on this hub. → { path }",
+  ),
   workspace_get: Obj({}, "The user's workspace on this hub: its tabs (session, file, directory, seen, draft) in order, its revision, and the sessions whose draft is open in a prompt editor. → { revision, tabs, editing }"),
   workspace_change: Obj(
     {
@@ -233,8 +239,10 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
       tab: Opt(Str("The caller's own tab (none), active (the operator's), or a tab's id")),
       url: Opt(Str("Navigate there first")),
       script: Opt(Str("run: the body of an async function of page and context")),
+      secrets: Opt(Type.Array(Str(), { description: "run: the session's secrets the script fills in or takes, by name" })),
+      secretValues: Opt(Type.Record(Type.String(), Type.String(), { description: "Their values, from a caller of another hub (a lent browser's); masked in every log" })),
     },
-    "A model's call on the machine's browser (the browser MCP server's): run a script, show a tab, list the tabs. → { content }",
+    "A model's call on the machine's browser (the browser MCP server's): run a script, show a tab, list the tabs. A caller of this hub's own gets its secrets' values from its agent, and what the script took is kept there ($NAME taken); another hub's caller brings them and gets them back. → { content, secretsTaken? }",
   ),
   mcp_servers_list: Obj({}, "The MCP servers this machine can lend another hub's sessions (its bundled ones). → { servers }"),
   mcp_offer: Obj(
@@ -335,6 +343,11 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
     "Moves the session to another point of its tree (pi's /tree; no summary of the branch left behind: context is magic-context's); clients reload the transcript. → { editorText?, cancelled }",
   ),
   harness_logout: Request("harness_logout", { provider: Str() }, "Removes a provider's stored login on the agent's machine. → {}"),
+  harness_secret_give: Request(
+    "harness_secret_give",
+    { name: Str("The variable it is kept under (A-Z, 0-9, _)"), value: Str("The secret (masked in every log)") },
+    "A secret the operator gives the session from a window (the browser's Send as a secret): kept as an ask_secret answer is, under the name or the next free one (_2, _3…). → { name }",
+  ),
   harness_mc_get: Request("harness_mc_get", {}, "magic-context's settings of the panel: the historian's model, memory (with its dreamer), the dreamer's model, each with whose it is (user, project, default). → { historian, memory, dreamer }"),
   harness_mc_set: Request(
     "harness_mc_set",
@@ -413,6 +426,24 @@ export const HUB_EVENT_SCHEMAS = {
     "A session's terminal shell exited; terminal_open starts another.",
   ),
   editor_closed: Obj({ ev: Type.Literal("editor_closed"), session: Str(), text: Str("The file's text: the draft now") }, "A session's prompt editor exited (to every client of the user)."),
+  client_active: Obj({ ev: Type.Literal("client_active"), active: Type.Boolean() }, "This window is, or is no longer, the one the operator works in."),
+  browser_sent: Obj(
+    {
+      ev: Type.Literal("browser_sent"),
+      items: Type.Array(
+        Type.Union([
+          Obj({ kind: Type.Literal("text"), text: Str() }, "A text: a selection"),
+          Obj({ kind: Type.Literal("url"), url: Str() }, "An address: a link's, a page's"),
+          Obj(
+            { kind: Type.Literal("file"), id: Str(), name: Str(), mime: Str(), size: Type.Number(), cut: Opt(Type.Boolean({ description: "The page was longer than a picture holds" })) },
+            "A file kept by the hub ten minutes: browser_item_get, browser_item_attach",
+          ),
+          Obj({ kind: Type.Literal("secret"), id: Str(), name: Str("The name suggested") }, "A secret, its value kept like a file's: given to the session's agent (harness_secret_give)"),
+        ]),
+      ),
+    },
+    "What the operator sent from the machine's browser, to the window they work in only.",
+  ),
   hub: Obj({ ev: Type.Literal("hub"), status: Any("HubStatus") }, "The hub's status changed, whatever of it and whoever changed it: the whole of it, under its next number (seq: the greater is newer)."),
   workspace: Obj({ ev: Type.Literal("workspace"), workspace: Any("{ revision, tabs, editing }") }, "The workspace changed: a tab opened, moved, closed, seen; a draft written; a prompt editor opened or closed."),
 } as const;

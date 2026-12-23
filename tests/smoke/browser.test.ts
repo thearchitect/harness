@@ -71,4 +71,37 @@ describe("browsers across machines", { skip: bundle === undefined ? "needs a bun
     assert.match(JSON.stringify((await tried).result), /the machine harness is not reachable: its window closed/);
     window.dispose();
   });
+
+  test("a lent browser's script fills in a secret of R's session and takes one into it: the values go by R's hub alone, in no log of either", async () => {
+    const PASSWORD = "lent-hunter2-secret";
+    const lender = await createStand({ bundle: bundle ?? "", name: "laptop" });
+    const borrower = await createStand({ bundle: bundle ?? "", name: "remote" });
+    stands.push(lender, borrower);
+    await borrower.connect("unix");
+    await lender.connect("unix");
+    const window = new ClientModel(new ClientSettings());
+    await window.addConnection(await lender.connect(), { home: true, name: "local" });
+    await window.addConnection(await borrower.connect(), { home: false, name: "remote" });
+    await window.ui.set(OFFER_SETTING, { remote: ["browser"] });
+    await until(() => readLogs(borrower.layout.log, { sources: ["hub"] }).some((record) => record.event === "mcp_offer" && JSON.stringify(record.servers) === '["browser"]'), "R knows what the machine lends");
+
+    const page = 'data:text/html,<input id="password"><input id="code" value="lent-code-777">';
+    const script = 'await secrets.fill("#password", "SITE_PASSWORD"); await secrets.take("#code", "PAGE_CODE"); return await page.inputValue("#password");';
+    const call = { name: "codemode", args: { code: `const r = await tools.mcp__browser_on_harness__run({ url: ${JSON.stringify(page)}, secrets: ["SITE_PASSWORD"], script: ${JSON.stringify(script)} }); text(r.content.map((part) => part.text).join("\\n"));` } };
+    borrower.script([{ toolCalls: [call] }, { text: "ran" }]);
+    const client = await borrower.connect();
+    const { agent } = await client.request("agent_start", { cwd: borrower.project });
+    await client.request("agent_attach", { agent: agent.id, level: "full" });
+    await client.call(agent.id, { type: "harness_secret_give", name: "SITE_PASSWORD", value: PASSWORD });
+
+    const ran = nextRecord(client, agent.id, (record) => record.type === "tool_execution_end" && (record as { toolName?: string }).toolName === "codemode");
+    await client.call(agent.id, { type: "harness_prompt", text: "log in there", mode: "build" });
+    const result = JSON.stringify((await ran).result);
+    assert.match(result, /\*{16}/, `the typed value masked: ${result}`);
+    assert.match(result, /\$PAGE_CODE taken/);
+    assert.deepEqual(await client.call(agent.id, { type: "harness_secret_give", name: "PAGE_CODE", value: "lent-code-777" }), { name: "PAGE_CODE" }, "kept by R's agent");
+    const logs = JSON.stringify([readLogs(lender.layout.log, {}), readLogs(borrower.layout.log, {}), borrower.requests()]);
+    assert.ok(!logs.includes(PASSWORD), "the value in no log");
+    window.dispose();
+  });
 });

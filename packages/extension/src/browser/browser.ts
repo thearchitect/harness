@@ -5,9 +5,10 @@
  * profile-policy.ts, chrome.ts, attach.ts.
  */
 
-import { errors, type BrowserContext, type Page } from "patchright";
+import { errors, type BrowserContext, type Locator, type Page } from "patchright";
+import { SECRET_MASK } from "../tools/secrets.ts";
 import { execFile } from "node:child_process";
-import type { BrowserProxyConfig } from "#protocol/browsers.ts";
+import type { BrowserProxyConfig, SentItem } from "#protocol/browsers.ts";
 import type { ExtensionMessage, ExtensionState } from "#protocol/browser-extension.ts";
 
 /** Patchright's default action and navigation timeout, in ms. */
@@ -168,12 +169,58 @@ export function reopenedNote(url: string): string {
 
 export const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as new (
   ...params: string[]
-) => (page: Page, context: BrowserContext) => Promise<unknown>;
+) => (page: Page, context: BrowserContext, secrets: ReturnType<ScriptSecrets["scope"]>) => Promise<unknown>;
 
 /** A model's script on a page: its result as content. */
-export async function runScript(page: Page, context: BrowserContext, script: string): Promise<Content> {
-  const fn = new AsyncFunction("page", "context", script);
-  return toContent(await fn(page, context));
+export async function runScript(page: Page, context: BrowserContext, script: string, secrets: ScriptSecrets): Promise<Content> {
+  const fn = new AsyncFunction("page", "context", "secrets", script);
+  return toContent(await fn(page, context, secrets.scope(page)));
+}
+
+/**
+ * The session's secrets a script works with (`secrets` in its scope): `fill(target, name)` types a
+ * value in a field, `take(target, name)` keeps a field's value (its text when it has none) under a
+ * name and returns `$NAME` — a selector or a locator either. Values the script names that the call
+ * did not bring are refused; every value is masked in what the call returns.
+ */
+export class ScriptSecrets {
+  private readonly values: Record<string, string>;
+  /** What the script took, by name. */
+  readonly taken: Record<string, string> = {};
+
+  constructor(values: Record<string, string>) {
+    this.values = values;
+  }
+
+  scope(page: Page): { fill: (target: string | Locator, name: string) => Promise<void>; take: (target: string | Locator, name: string) => Promise<string> } {
+    const locate = (target: string | Locator): Locator => (typeof target === "string" ? page.locator(target) : target);
+    return {
+      fill: async (target, name) => {
+        const value = this.values[name];
+        if (value === undefined) {
+          throw new Error(`$${name} was not named in the call's secrets: name every secret the script uses`);
+        } else {
+          await locate(target).fill(value);
+        }
+      },
+      take: async (target, name) => {
+        if (!/^[A-Z_][A-Z0-9_]*$/.test(name)) {
+          throw new Error(`${name} is not a variable name: use A-Z, 0-9 and _, not starting with a digit`);
+        } else {
+          const locator = locate(target);
+          const value = await locator.inputValue().catch(async () => (await locator.textContent()) ?? "");
+          this.taken[name] = value;
+          return `$${name}`;
+        }
+      },
+    };
+  }
+
+  /** Content with every value given or taken masked. */
+  mask(content: Content[]): Content[] {
+    const secrets = [...Object.values(this.values), ...Object.values(this.taken)].filter((value) => value !== "").sort((a, b) => b.length - a.length);
+    return content.map((part) => (part.type === "text" ? { ...part, text: secrets.reduce((text, secret) => text.replaceAll(secret, SECRET_MASK), part.text) } : part));
+  }
 }
 
 /** The regular browser's user agent for this executable (its version read once). */
@@ -249,5 +296,7 @@ export type Runtime = {
   extension: string | undefined;
   /** A message of the extension for the hub. */
   extensionMessage: (message: ExtensionMessage) => void;
+  /** What the operator sent from the browser to a session, for the hub. */
+  sent: (items: SentItem[]) => void;
   log: (level: "info" | "warn" | "error", event: string, fields: Record<string, unknown>) => void;
 };

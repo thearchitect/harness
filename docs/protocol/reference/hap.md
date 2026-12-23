@@ -227,6 +227,18 @@ Removes a provider's stored login on the agent's machine. → {}
 | `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `provider` | string | yes |  |
 
+### `harness_secret_give`
+
+A secret the operator gives the session from a window (the browser's Send as a secret): kept as an ask_secret answer is, under the name or the next free one (_2, _3…). → { name }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `type` | `"harness_secret_give"` | yes |  |
+| `id` | string | yes | Chosen by the client; harness_response carries it back |
+| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
+| `name` | string | yes | The variable it is kept under (A-Z, 0-9, _) |
+| `value` | string | yes | The secret (masked in every log) |
+
 ### `harness_mc_get`
 
 magic-context's settings of the panel: the historian's model, memory (with its dreamer), the dreamer's model, each with whose it is (user, project, default). → { historian, memory, dreamer }

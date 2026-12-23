@@ -15,7 +15,7 @@
 
 import { resolve } from "node:path";
 import type { BrowserContext, Page } from "patchright";
-import { BLANK, describe, reopenedNote, runScript, targetOf, userAgentOf, withinCallLimit, type Content, type Runtime } from "./browser.ts";
+import { BLANK, describe, reopenedNote, runScript, targetOf, userAgentOf, withinCallLimit, type Content, type Runtime, type ScriptSecrets } from "./browser.ts";
 import { closeBrowser, launchProfile, type Chrome } from "./chrome.ts";
 import { PatchrightLink } from "./attach.ts";
 import { PROFILE_POLICY } from "./profile-policy.ts";
@@ -47,7 +47,7 @@ export class SessionBrowser {
    * headless or in the operator's window. A browser that closed under the host reopens headless at
    * its last page, and the result starts with a note saying so.
    */
-  async run(profile: string, url: string | undefined, script: string): Promise<Content[]> {
+  async run(profile: string, url: string | undefined, script: string, secrets: ScriptSecrets): Promise<Content[]> {
     const dir = resolve(profile);
     const previous = this.current;
     const notes: Content[] = [];
@@ -66,7 +66,7 @@ export class SessionBrowser {
       } else {
         // the script works on the current page
       }
-      return [...notes, await runScript(page, context, script)];
+      return [...notes, await runScript(page, context, script, secrets)];
     });
   }
 

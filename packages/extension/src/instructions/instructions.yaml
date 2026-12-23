@@ -623,6 +623,12 @@ skills:
         whole page; `page.locator("…").screenshot()` for one element. Prefer a screenshot over the outline
         when the look matters: a CAPTCHA, an overlay, the layout.
       - Keep a human pace: one page at a time, no parallel crawling.
+      - The session's secrets (`ask_secret`, `$NAME`) never go into a script's text. Name the ones a
+        script fills in with `secrets: ["NAME"]`, and in the script `await secrets.fill(locator, "NAME")`
+        types it into a field. `await secrets.take(locator, "NAME")` keeps a field's value (or its text)
+        as the session's secret `$NAME` (the result says the name it got), for a command to use. Their
+        values are masked in the text a call returns, not in a screenshot: take a secret first, then
+        read or picture the page, and never picture a field that shows one.
       - A call ends within 100 s: a script that waits for what never comes is cut off there (it goes on in
         its page). Give every wait a timeout of its own.
 

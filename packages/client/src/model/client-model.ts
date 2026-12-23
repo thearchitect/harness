@@ -3,7 +3,7 @@
 // recently visited ones; the rest at summary level). Isomorphic: no Node API.
 
 import { SNAPSHOT_ENTRIES, type HapRecord, type SnapshotData } from "#protocol/hap.ts";
-import type { AgentInfo, AgentSummary, HubEvent, HubOp, HubOps, HubStatus, SessionListItem, WorkspaceData } from "#protocol/hub.ts";
+import type { AgentInfo, AgentSummary, BrowserItem, HubEvent, HubOp, HubOps, HubStatus, SessionListItem, WorkspaceData } from "#protocol/hub.ts";
 
 /** An agent as this client knows it: its hub's account of it, and which of this client's hubs it is. */
 export type HubAgent = AgentInfo & { hub: string };
@@ -540,6 +540,12 @@ export class ClientModel {
       case "editor_closed":
         this.onEditorClosed?.(node, event.session, event.text);
         break;
+      case "client_active":
+        this.onClientActive?.(node, event.active);
+        return; // nothing shown changed
+      case "browser_sent":
+        this.onBrowserSent?.(node, event.items);
+        return; // the workbench tells what it changed
       case "terminal_exit":
         this.terminals.get(`${node}\u0000${event.session}`)?.exited(event.code, event.seq);
         return;
@@ -596,6 +602,10 @@ export class ClientModel {
     this.onTerminalFailed?.(error instanceof Error ? error.message : String(error));
   }
 
+  /** Who hears that this window is, or is no longer, the one the operator works in on a hub (the workbench). */
+  onClientActive: ((hub: string, active: boolean) => void) | undefined;
+  /** Who takes what the operator sent from a hub's machine's browser (the workbench). */
+  onBrowserSent: ((hub: string, items: BrowserItem[]) => void) | undefined;
   /** Who hears that a session's prompt editor closed with the draft's text (the workbench). */
   onEditorClosed: ((hub: string, session: string, text: string) => void) | undefined;
   /** Where the problems of a hub's or this client's files go (store/document-file.ts): the window's notifications. */

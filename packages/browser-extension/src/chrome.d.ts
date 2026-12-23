@@ -33,7 +33,7 @@ declare namespace chrome {
     type Area = {
       get(key: string): Promise<Record<string, unknown>>;
       set(items: Record<string, unknown>): Promise<void>;
-      remove(key: string): Promise<void>;
+      remove(keys: string | string[]): Promise<void>;
     };
     const local: Area;
   }
@@ -60,6 +60,17 @@ declare namespace chrome {
     const WINDOW_ID_NONE: number;
     function getLastFocused(options: { windowTypes: ("normal" | "popup")[] }): Promise<{ id?: number }>;
     const onFocusChanged: Listener<(windowId: number) => void>;
+  }
+
+  namespace contextMenus {
+    type Clicked = { menuItemId: string | number; frameUrl?: string; pageUrl?: string; selectionText?: string; linkUrl?: string; editable: boolean };
+    function create(properties: { id: string; parentId?: string; title: string; contexts: readonly string[] }): void;
+    function removeAll(): Promise<void>;
+    const onClicked: Listener<(info: Clicked, tab?: { id?: number }) => void>;
+  }
+
+  namespace runtime {
+    const onInstalled: Listener<() => void>;
   }
 
   namespace action {

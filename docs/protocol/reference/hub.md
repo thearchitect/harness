@@ -303,6 +303,29 @@ A file the operator hands to a session (pasted, dropped, shared, picked), kept w
 | `name` | string | yes | The file's name (its extension is kept) |
 | `base64` | string | yes |  |
 
+### `client_active`
+
+This window is the one the operator works in now: what the machine's browser sends to a session comes to it. → {}
+
+No fields.
+
+### `browser_item_get`
+
+A file the machine's browser sent, kept by the hub ten minutes. → { name, mime, base64 }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes | The file's id in browser_sent |
+
+### `browser_item_attach`
+
+A file the machine's browser sent, put with a session's attachments on this hub. → { path }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | string | yes | The file's id in browser_sent |
+| `session` | string | yes | The session's id |
+
 ### `workspace_get`
 
 The user's workspace on this hub: its tabs (session, file, directory, seen, draft) in order, its revision, and the sessions whose draft is open in a prompt editor. → { revision, tabs, editing }
@@ -530,7 +553,7 @@ Opens the machine's browser for the operator (its hub's browser host), or brings
 
 ### `browser_call`
 
-A model's call on the machine's browser (the browser MCP server's): run a script, show a tab, list the tabs. → { content }
+A model's call on the machine's browser (the browser MCP server's): run a script, show a tab, list the tabs. A caller of this hub's own gets its secrets' values from its agent, and what the script took is kept there ($NAME taken); another hub's caller brings them and gets them back. → { content, secretsTaken? }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -540,6 +563,8 @@ A model's call on the machine's browser (the browser MCP server's): run a script
 | `tab` | string |  | The caller's own tab (none), active (the operator's), or a tab's id |
 | `url` | string |  | Navigate there first |
 | `script` | string |  | run: the body of an async function of page and context |
+| `secrets` | string[] |  | run: the session's secrets the script fills in or takes, by name |
+| `secretValues` | object |  | Their values, from a caller of another hub (a lent browser's); masked in every log |
 
 ### `mcp_servers_list`
 
@@ -640,6 +665,24 @@ A session's prompt editor exited (to every client of the user).
 | `ev` | `"editor_closed"` | yes |  |
 | `session` | string | yes |  |
 | `text` | string | yes | The file's text: the draft now |
+
+### `client_active`
+
+This window is, or is no longer, the one the operator works in.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `ev` | `"client_active"` | yes |  |
+| `active` | boolean | yes |  |
+
+### `browser_sent`
+
+What the operator sent from the machine's browser, to the window they work in only.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `ev` | `"browser_sent"` | yes |  |
+| `items` | { kind, text } \| { kind, url } \| { kind, id, name, mime, size, cut } \| { kind, id, name }[] | yes |  |
 
 ### `hub`
 

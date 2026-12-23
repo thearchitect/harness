@@ -15,6 +15,7 @@ import { PROTOCOL_VERSION } from "#protocol/version.ts";
 import { HarnessError, toProtocolError } from "#protocol/errors.ts";
 import { getBuiltinProviders } from "@earendil-works/pi-ai/providers/all";
 import { applyGatePolicy } from "#extension/core/provider-gate.ts";
+import { sessionSecrets } from "#extension/tools/secrets.ts";
 import { JUNIOR_MODELS } from "#extension/magic-context/historian-choice.ts";
 import type { HarnessController } from "#extension/index.ts";
 import type { InteractionHub } from "./interactions.ts";
@@ -372,6 +373,20 @@ export class HapServer {
     } else if (record.type === "harness_offers") {
       // the MCP servers other machines lend this session now
       this.controller.mcpOffers((record.machines ?? []) as { machine: string; servers: { name: string; description: string }[] }[]);
+    } else if (record.type === "harness_secrets_get" || record.type === "harness_secret_take") {
+      // the hub's own question about the session's secrets: answered to it alone, the values never logged
+      const id = String(record.id);
+      const sessionId = this.session.sessionManager.getSessionId();
+      try {
+        const data =
+          record.type === "harness_secrets_get"
+            ? { values: sessionSecrets.values(sessionId, (record.names as unknown[]).map(String)) }
+            : { name: sessionSecrets.keep(sessionId, String(record.name), String(record.value)) };
+        this.log.info("hub_secrets", { req: id, type: record.type, ...(record.type === "harness_secrets_get" ? { names: record.names } : { name: data.name }) });
+        this.output({ type: "harness_hub_answer", id, ok: true, data });
+      } catch (error) {
+        this.output({ type: "harness_hub_answer", id, ok: false, error: error instanceof Error ? error.message : String(error) });
+      }
     } else {
       const command = record as unknown as RpcCommand;
       this.log.info("command", { req: command.id, type: command.type, ...(command.type === "prompt" || command.type === "steer" || command.type === "follow_up" ? { text: (command as { message?: unknown }).message } : {}) });
@@ -532,6 +547,8 @@ export class HapServer {
       case "harness_component_mouse":
         this.bridge.mouse(request.componentId, request.event);
         return {};
+      case "harness_secret_give":
+        return { name: sessionSecrets.keep(this.session.sessionManager.getSessionId(), request.name, request.value) };
       default:
         throw new HarnessError("invalid_record", `unknown request ${String((request satisfies never as { type: string }).type)}`);
     }

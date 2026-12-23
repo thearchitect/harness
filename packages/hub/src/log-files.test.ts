@@ -29,6 +29,11 @@ test("a file a day per source, secrets masked, below the level nothing", () => {
   assert.ok(!older.includes('"bytes"'), "debug below info is not written");
   assert.ok(readFileSync(join(root, "hub", "2026-11-27.jsonl"), "utf8").includes('"bytes":"y"'));
   assert.deepEqual(maskSecrets({ code: 1, key: "ui.theme", value: "dark" }), { code: 1, key: "ui.theme", value: "dark" }, "names of settings and exit codes stay");
+  assert.deepEqual(
+    maskSecrets({ args: { secrets: ["SITE_PASSWORD"], secretValues: { SITE_PASSWORD: "hunter2" } }, result: { secretsTaken: { CODE: "4242" } }, _meta: { "harness/secret-values": { A: "x1" }, "harness/secrets-taken": { B: "y2" } } }),
+    { args: { secrets: ["SITE_PASSWORD"], secretValues: { SITE_PASSWORD: "••••" } }, result: { secretsTaken: { CODE: "••••" } }, _meta: { "harness/secret-values": { A: "••••" }, "harness/secrets-taken": { B: "••••" } } },
+    "the values a browser's script fills in or takes, their names kept",
+  );
 });
 
 test("days past the retention go, agents' old stderr with them", () => {

@@ -13,7 +13,8 @@ import type { TreeRow } from "#protocol/tree.ts";
 import { modeOfText } from "#protocol/modes.ts";
 import { uiTheme } from "#protocol/ui-theme.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
-import type { BundleNews, WorkspaceData } from "#protocol/hub.ts";
+import type { BrowserItem, BundleNews, WorkspaceData } from "#protocol/hub.ts";
+import { pastesAsFile } from "../input/paste.ts";
 import type { TabRef } from "#protocol/workspace-changes.ts";
 import { problemText } from "#protocol/documents/document.ts";
 import { RequestError } from "../connection.ts";
@@ -610,6 +611,8 @@ export class Workbench {
     }
     client.onChange(() => this.react());
     client.onEditorClosed = (hub, session, text) => this.editorClosed(hub, session, text);
+    client.onClientActive = (hub, active) => (active ? undefined : this.activeOn.delete(hub));
+    client.onBrowserSent = (hub, items) => void this.browserSent(hub, items);
     client.onTerminalFailed = (reason) => this.notify("error", `terminal: ${reason}`);
     client.onWorkspaceRefused = (hub, reason) => this.notify("warning", `hub ${hub} did not take the change of its tabs: ${reason}`);
     client.onDocumentProblem((hub, problem) => this.notify(problem.problem === "newer" ? "warning" : "error", `${hub !== undefined ? `hub ${hub}: ` : ""}${problemText(problem)}`));
@@ -3286,6 +3289,8 @@ export class Workbench {
 
   /** Sessions whose draft this window writes in the prompt editor now (`hub/sessionId`). */
   private readonly editing = new Set<string>();
+  /** The hubs on which this window is the one the operator works in, by the connection it said so over (operatorActs). */
+  private readonly activeOn = new Map<string, unknown>();
 
   /** A session's prompt editor closed with the draft's text: this window's editor ends; a window's own session's text is its draft (a shared one's comes from its hub). */
   private editorClosed(hub: string, session: string, text: string): void {
@@ -3364,6 +3369,88 @@ export class Workbench {
   /** The drafts typed here go to their hubs now (leaving a tab, quitting). */
   async flushDrafts(): Promise<void> {
     await this.draftSync.flush();
+  }
+
+  /**
+   * The operator acts in this window (a key, a click): on every hub it is connected to it becomes the
+   * window they work in, where what the machine's browser sends comes (one request a hub per
+   * change of windows, and again after a reconnection).
+   */
+  operatorActs(): void {
+    for (const [hub, connection] of this.client.connections) {
+      if (this.activeOn.get(hub) !== connection) {
+        this.activeOn.set(hub, connection);
+        void connection.request("client_active", {}).catch((error: unknown) => {
+          this.activeOn.delete(hub);
+          this.client.log.warn("client_active_failed", { hub, error: error instanceof Error ? error.message : String(error) });
+        });
+      } else {
+        // the window they work in there already
+      }
+    }
+  }
+
+  /**
+   * What the operator sent from a hub's machine's browser: into the message of the session shown, at
+   * its end — a text (a long one as a file, as a paste), an address, a file put with the session's
+   * attachments (`@path`). Never sent. Without a session shown, the window says so.
+   */
+  private async browserSent(hub: string, items: BrowserItem[]): Promise<void> {
+    const tab = this.activeTab();
+    if (tab === undefined) {
+      this.notify("warning", "open a session to send to");
+    } else {
+      try {
+        const parts: string[] = [];
+        for (const item of items) {
+          parts.push(await this.sentText(hub, tab, item));
+        }
+        const addition = parts.filter((part) => part !== "").join(" ");
+        const current = this.draftText(tab);
+        this.replaceDraft(tab, `${current}${current === "" || /\s$/.test(current) ? "" : " "}${addition}`);
+        this.client.log.info("browser_sent_taken", { hub, session: tab.sessionId, kinds: items.map((item) => item.kind) });
+        if (items.some((item) => item.kind === "file" && item.cut === true)) {
+          this.notify("warning", "the page was longer than a picture holds: cut");
+        } else {
+          // whole
+        }
+      } catch (error) {
+        this.notify("error", `the browser's sending: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  }
+
+  /** One thing the browser sent, as the message's text. */
+  private async sentText(hub: string, tab: TabKey, item: BrowserItem): Promise<string> {
+    switch (item.kind) {
+      case "text":
+        return pastesAsFile(item.text) ? `@${await this.pasteFile(tab, item.text)}` : item.text;
+      case "url":
+        return item.url;
+      case "file": {
+        // kept by the browser's hub: put with the session's attachments there, or carried to the session's hub
+        if (tab.hub === hub) {
+          return `@${(await this.client.connection(hub).request("browser_item_attach", { id: item.id, session: tab.sessionId })).path}`;
+        } else {
+          const { name, base64 } = await this.client.connection(hub).request("browser_item_get", { id: item.id });
+          return `@${(await this.client.connection(tab.hub).request("attachments_put", { session: tab.sessionId, name, base64 })).path}`;
+        }
+      }
+      case "secret": {
+        // its value from the browser's hub straight to the session's agent; the message names it alone
+        const agent = this.tabs().find((candidate) => sameTab(candidate, tab))?.agent;
+        if (agent === undefined) {
+          throw new Error("the session's agent is not running: a secret is kept by it");
+        } else {
+          const { base64 } = await this.client.connection(hub).request("browser_item_get", { id: item.id });
+          const value = new TextDecoder().decode(Uint8Array.from(atob(base64), (char) => char.charCodeAt(0)));
+          const { name } = await this.client.connection(tab.hub).call<{ name: string }>(agent.id, { type: "harness_secret_give", name: item.name, value });
+          return `$${name}`;
+        }
+      }
+      default:
+        throw new Error(`unknown item: ${JSON.stringify(item satisfies never)}`);
+    }
   }
 
   /**

@@ -9,6 +9,7 @@ type View = {
   webrtc: boolean;
   status: { viaProxy: boolean; webrtcStrict: boolean; override: boolean; controlledElsewhere?: string; error?: string };
   restored: boolean;
+  notice?: string;
 };
 
 const CONTROL: Record<string, string> = {
@@ -43,6 +44,7 @@ function draw(view: View): void {
     ...(view.status.viaProxy && !view.status.webrtcStrict ? ["calls show your address"] : []),
   ].join(" · ");
   element("problems").textContent = [
+    ...(view.notice !== undefined ? [view.notice] : []),
     ...(view.status.controlledElsewhere !== undefined ? [CONTROL[view.status.controlledElsewhere] ?? view.status.controlledElsewhere] : []),
     ...(view.status.error !== undefined ? [view.status.error] : []),
   ].join(" · ");

@@ -19,12 +19,12 @@ import { dirname } from "node:path";
 import { Socket } from "node:net";
 import { appPath } from "#protocol/app-root.ts";
 import type { ExtensionMessage } from "#protocol/browser-extension.ts";
-import type { BrowserProxies, BrowserRunning, HostRecord, HostRequest } from "#protocol/browsers.ts";
+import type { BrowserProxies, BrowserRunning, HostRecord, HostRequest, SentItem } from "#protocol/browsers.ts";
 import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
 import type { BrowserCallArgs } from "#protocol/hub.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { Logger } from "#protocol/log.ts";
-import { browserExecutable, screenNow, type Content, type Runtime } from "./browser.ts";
+import { browserExecutable, screenNow, ScriptSecrets, type Content, type Runtime } from "./browser.ts";
 import { SessionBrowser } from "./session.ts";
 import { SharedBrowser } from "./shared.ts";
 import { holderExecutable } from "./holder.ts";
@@ -56,6 +56,7 @@ export type HostOptions = {
   extension: string | undefined;
   /** A message of the extension for the hub. */
   extensionMessage: (message: ExtensionMessage) => void;
+  sent: (items: SentItem[]) => void;
 };
 
 /** The way before the hub said any (a request always carries it): Chrome's own. */
@@ -102,7 +103,12 @@ export class BrowserHost {
           // a session's own profile, or a caller the hub has no name of
         }
         const lane = args.profile !== undefined ? `session:${args.caller}` : "browser";
-        return this.inLane(lane, async () => ({ content: await this.call(args) }));
+        // the session's secrets the script names: filled in, taken, never in what comes back
+        const secrets = new ScriptSecrets(args.secretValues ?? {});
+        return this.inLane(lane, async () => {
+          const content = secrets.mask(await this.call(args, secrets));
+          return Object.keys(secrets.taken).length > 0 ? { content, secretsTaken: secrets.taken } : { content };
+        });
       }
       case "caller_gone":
         return this.inLane(`session:${request.caller}`, async () => {
@@ -115,6 +121,9 @@ export class BrowserHost {
         // the ways are this request's (taken before it): the machine's browser's proxy is told now
         this.shared?.configureProxy();
         return Promise.resolve({});
+      case "notice":
+        // shown when it is: a browser not running has no window to show it in
+        return (this.shared?.notice(request.text) ?? Promise.resolve()).then(() => ({}));
       default:
         return Promise.reject(new Error(`unknown request ${JSON.stringify(request satisfies never)}`));
     }
@@ -150,9 +159,9 @@ export class BrowserHost {
     return this.shared;
   }
 
-  private async call(args: BrowserCallArgs): Promise<Content[]> {
+  private async call(args: BrowserCallArgs, secrets: ScriptSecrets): Promise<Content[]> {
     if (args.profile !== undefined) {
-      return this.callIsolated(args, args.profile);
+      return this.callIsolated(args, args.profile, secrets);
     } else {
       const browser = this.browser();
       switch (args.op) {
@@ -160,7 +169,7 @@ export class BrowserHost {
           if (args.script === undefined) {
             throw new Error("run needs a script");
           } else {
-            return browser.run(args.caller, args.tab, args.url, args.script);
+            return browser.run(args.caller, args.tab, args.url, args.script, secrets);
           }
         case "show":
           return browser.show(args.caller, args.tab, args.url);
@@ -172,7 +181,7 @@ export class BrowserHost {
     }
   }
 
-  private async callIsolated(args: BrowserCallArgs, profile: string): Promise<Content[]> {
+  private async callIsolated(args: BrowserCallArgs, profile: string, secrets: ScriptSecrets): Promise<Content[]> {
     let browser = this.sessions.get(args.caller);
     if (browser === undefined) {
       browser = new SessionBrowser(this.runtime());
@@ -185,7 +194,7 @@ export class BrowserHost {
         if (args.script === undefined) {
           throw new Error("run needs a script");
         } else {
-          return browser.run(profile, args.url, args.script);
+          return browser.run(profile, args.url, args.script, secrets);
         }
       case "show":
         if ((await this.options.screen()) === undefined) {
@@ -218,6 +227,7 @@ export class BrowserHost {
         browserWay: () => this.proxies?.way ?? NO_WAY,
         extension: this.options.extension,
         extensionMessage: this.options.extensionMessage,
+        sent: this.options.sent,
         log: this.options.log,
       };
     } else {
@@ -287,6 +297,7 @@ export function runBrowserHost(): void {
       running: (browser) => write({ browser: browser ?? null }),
       extension: extensionDirectory(process.env, "manifest" in bundle ? bundle.manifest.bin.browserExtension : undefined),
       extensionMessage: (message) => write({ extension: message }),
+      sent: (items) => write({ sent: items }),
     });
     const decoder = new LineDecoder();
     let stopping = false;

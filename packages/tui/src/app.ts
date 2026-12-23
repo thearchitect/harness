@@ -1260,7 +1260,8 @@ export class App {
       // releases before the focused component itself
       return undefined;
     } else {
-      // a press or a repeat
+      // a press or a repeat (a click too): the operator works in this window now
+      this.workbench.operatorActs();
     }
     // keys and the wheel scroll the transcript: at its top, the older entries come next
     setImmediate(() => (this.screen !== undefined && this.screen.zones.main.kind === "transcript" ? this.loadOlderAtTop(this.screen) : undefined));

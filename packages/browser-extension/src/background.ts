@@ -8,7 +8,7 @@
 // The order of a change: towards the proxy, WebRTC is made strict first, then the way; away from
 // it, the way first, then WebRTC — nothing ever goes past the proxy while one is chosen.
 
-import { effectiveWay, pacScript, type ExtensionChoice, type ExtensionCommand, type ExtensionMessage, type ExtensionState, type ExtensionStatus } from "#protocol/browser-extension.ts";
+import { effectiveWay, MENU_ITEMS, pacScript, type MenuItem, type ExtensionChoice, type ExtensionCommand, type ExtensionMessage, type ExtensionState, type ExtensionStatus } from "#protocol/browser-extension.ts";
 
 /** Chrome's targets of its tabs, without attaching to any (`debugger` is no name a declaration may have). */
 const targets = (): Promise<{ id: string; type: string; tabId?: number }[]> =>
@@ -27,6 +27,8 @@ type View = {
   webrtc: boolean;
   status: ExtensionStatus;
   restored: boolean;
+  /** A word for the operator since the window was last opened (nothing was sent, and why). */
+  notice?: string;
 };
 
 const queue: ExtensionMessage[] = [];
@@ -127,9 +129,10 @@ async function setWebrtc(strict: boolean): Promise<void> {
   await chrome.privacy.network.webRTCIPHandlingPolicy.set({ value: strict ? "disable_non_proxied_udp" : "default", scope: "regular" });
 }
 
-/** Empty: Chrome's own way; `on`: through the proxy; `!`: a problem (its words in the window). */
+/** Empty: Chrome's own way; `on`: through the proxy; `!`: a problem, or a word for the operator (in the window). */
 async function badge(): Promise<void> {
-  const problem = status.controlledElsewhere !== undefined || status.error !== undefined;
+  const notice = (await chrome.storage.local.get("notice")).notice as string | undefined;
+  const problem = status.controlledElsewhere !== undefined || status.error !== undefined || notice !== undefined;
   await chrome.action.setBadgeText({ text: problem ? "!" : status.viaProxy ? "on" : "" });
   await chrome.action.setBadgeBackgroundColor({ color: problem ? "#d33" : "#2a7" });
 }
@@ -139,7 +142,10 @@ async function view(): Promise<View> {
   const state = await hubState();
   const chosen = await choice();
   const restored = (await chrome.storage.local.get("restored")).restored === true;
-  await chrome.storage.local.remove("restored");
+  const notice = (await chrome.storage.local.get("notice")).notice as string | undefined;
+  // said once: the window shows it now
+  await chrome.storage.local.remove(["restored", "notice"]);
+  await badge();
   return {
     hub,
     remote: state?.remote ?? { enabled: false },
@@ -147,6 +153,7 @@ async function view(): Promise<View> {
     webrtc: chosen.webrtc ?? state?.webrtc ?? true,
     status,
     restored,
+    ...(notice !== undefined ? { notice } : {}),
   };
 }
 
@@ -216,6 +223,10 @@ async function command(asked: ExtensionCommand): Promise<{ ok: true } | { ok: fa
         }
         return { ok: true };
       }
+      case "notice":
+        await chrome.storage.local.set({ notice: asked.text });
+        await badge();
+        return { ok: true };
       case "reload": {
         const tabId = await tabOf(asked.targetId);
         if (tabId === undefined) {
@@ -271,8 +282,21 @@ const harness = {
 (globalThis as { harness?: typeof harness }).harness = harness;
 
 chrome.runtime.onMessage.addListener((message, _sender, respond) => {
-  const asked = message as { op: "view" } | { op: "toggle"; what: "browser" | "webrtc" };
-  void (asked.op === "view" ? view() : toggle(asked.what)).then(respond);
+  // `menu`: the menu's item as a click on it would choose it (Chrome's own menu takes no click but the operator's)
+  const asked = message as { op: "view" } | { op: "toggle"; what: "browser" | "webrtc" } | { op: "menu"; info: chrome.contextMenus.Clicked; tabId: number };
+  switch (asked.op) {
+    case "view":
+      void view().then(respond);
+      break;
+    case "toggle":
+      void toggle(asked.what).then(respond);
+      break;
+    case "menu":
+      void menu(asked.info, asked.tabId).then(() => respond({}));
+      break;
+    default:
+      throw new Error(`unknown message: ${JSON.stringify(asked satisfies never)}`);
+  }
   return true; // answered later
 });
 
@@ -287,6 +311,43 @@ chrome.proxy.onProxyError.addListener((details) => {
     // a page's own failure
   }
 });
+
+// the menu: what of the page goes to the session the operator works in (made once Chrome installed the extension)
+chrome.runtime.onInstalled.addListener(() => {
+  void chrome.contextMenus.removeAll().then(() => {
+    chrome.contextMenus.create({ id: "harness", title: "harness", contexts: ["selection", "link", "page", "editable"] });
+    for (const [id, item] of Object.entries(MENU_ITEMS)) {
+      chrome.contextMenus.create({ id, parentId: "harness", title: item.title, contexts: item.contexts });
+    }
+  });
+});
+chrome.contextMenus.onClicked.addListener((info, tab) => void menu(info, tab?.id));
+
+/** An item of the menu chosen on a tab: what of its page goes to the hub, for the window the operator works in. */
+async function menu(info: chrome.contextMenus.Clicked, tabId: number | undefined): Promise<void> {
+  const targetId = (await targets()).find((target) => target.type === "page" && target.tabId === tabId)?.id;
+  const item = String(info.menuItemId) as MenuItem;
+  if (targetId === undefined || !(item in MENU_ITEMS)) {
+    return; // a tab harness cannot reach (Chrome's own pages)
+  } else {
+    const sent = await ask({
+      kind: "menu",
+      item,
+      targetId,
+      pageUrl: info.pageUrl ?? "",
+      editable: info.editable,
+      ...(info.frameUrl !== undefined ? { frameUrl: info.frameUrl } : {}),
+      ...(info.selectionText !== undefined ? { selectionText: info.selectionText } : {}),
+      ...(info.linkUrl !== undefined ? { linkUrl: info.linkUrl } : {}),
+    });
+    if (!sent) {
+      await chrome.storage.local.set({ notice: "harness hub is not reachable: nothing was sent" });
+      await badge();
+    } else {
+      // the hub has it: a window takes it, or the hub tells why none did (notice)
+    }
+  }
+}
 
 // the operator's tab in front, and the discarded ones
 chrome.tabs.onActivated.addListener(() => tellTabs());

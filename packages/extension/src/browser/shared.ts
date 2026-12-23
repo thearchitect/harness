@@ -29,12 +29,13 @@
 import { existsSync } from "node:fs";
 import type { Dialog, Page } from "patchright";
 import type { BrowserRunning } from "#protocol/browsers.ts";
-import { BLANK, describe, runScript, withinCallLimit, type Content, type Runtime } from "./browser.ts";
+import { BLANK, describe, runScript, withinCallLimit, type Content, type Runtime, type ScriptSecrets } from "./browser.ts";
 import { describeExit, type Chrome, type Message } from "./chrome.ts";
 import { holderPlace, holdProfile, letGo, writeModelTabs } from "./holder.ts";
 import { BrowserProxyLink, browserProxyPorts } from "./proxy-link.ts";
 import { ExtensionLink } from "./extension-link.ts";
-import { groupColor, groupTitle, type ExtensionState } from "#protocol/browser-extension.ts";
+import { groupColor, groupTitle, secretName, type ExtensionMessage, type ExtensionState } from "#protocol/browser-extension.ts";
+import type { SentItem } from "#protocol/browsers.ts";
 import { PatchrightLink, UnresponsiveTab } from "./attach.ts";
 import { PROFILE_POLICY } from "./profile-policy.ts";
 
@@ -126,7 +127,7 @@ export class SharedBrowser {
   }
 
   /** A caller's script on a tab: its own (none), the operator's in sight, or one by id. */
-  run(caller: string, tab: string | undefined, url: string | undefined, script: string): Promise<Content[]> {
+  run(caller: string, tab: string | undefined, url: string | undefined, script: string, secrets: ScriptSecrets): Promise<Content[]> {
     return this.call(caller, async (link) => {
       const page = await this.tab(link, caller, tab);
       if (url !== undefined) {
@@ -134,7 +135,7 @@ export class SharedBrowser {
       } else {
         // the script works on the page as it is
       }
-      const result = await runScript(page, link.context, script);
+      const result = await runScript(page, link.context, script, secrets);
       return [...this.takeNotes(caller), result];
     });
   }
@@ -414,6 +415,72 @@ export class SharedBrowser {
     }
   }
 
+  /** Words for the operator in the extension's window (nothing was sent, and why). */
+  async notice(text: string): Promise<void> {
+    if (this.extensionLink === undefined || !(await this.extensionLink.command({ op: "notice", text }))) {
+      this.runtime.log("warn", "browser_notice_lost", { text });
+    } else {
+      // shown
+    }
+  }
+
+  /**
+   * What the operator sends from the browser's menu, read from the page on a session of the host's
+   * own (the page attached for the reading alone): to the hub, for the window they work in.
+   */
+  private async menu(message: Extract<ExtensionMessage, { kind: "menu" }>): Promise<void> {
+    const items = await this.read(message);
+    this.runtime.log("info", "browser_sent", { item: message.item, kinds: items.map((item) => item.kind) });
+    this.runtime.sent(items);
+  }
+
+  private async read(message: Extract<ExtensionMessage, { kind: "menu" }>): Promise<SentItem[]> {
+    switch (message.item) {
+      case "link":
+        return [{ kind: "url", url: message.linkUrl ?? message.pageUrl }];
+      case "page":
+        return [{ kind: "url", url: message.pageUrl }];
+      case "selection": {
+        // a frame of another site is not the page's to read: the menu's own text of it (its lines joined)
+        const own = message.frameUrl === undefined || message.frameUrl === message.pageUrl;
+        const text = own ? await this.onPage(message.targetId, (send) => selection(send, message.editable)) : (message.selectionText ?? "");
+        return text !== "" ? [{ kind: "text", text }] : [];
+      }
+      case "secret": {
+        // a field's value as a whole (its selected part when one is), never in the log
+        const own = message.frameUrl === undefined || message.frameUrl === message.pageUrl;
+        const value = own ? await this.onPage(message.targetId, (send) => selection(send, true)) : (message.selectionText ?? "");
+        if (value === "") {
+          throw new Error("nothing selected, and no field with a value");
+        } else {
+          return [{ kind: "secret", name: secretName(message.pageUrl), value }];
+        }
+      }
+      case "visible":
+      case "whole": {
+        const whole = message.item === "whole";
+        return [await this.onPage(message.targetId, (send) => picture(send, whole, message.pageUrl))];
+      }
+      default:
+        throw new Error(`unknown menu item: ${JSON.stringify(message.item satisfies never)}`);
+    }
+  }
+
+  /** Works on a page through a session of the host's own, while it answers (a dialog open in it: refused). */
+  private async onPage<T>(targetId: string, work: (send: (method: string, params?: Record<string, unknown>) => Promise<unknown>) => Promise<T>): Promise<T> {
+    const chrome = await this.ensure();
+    if (!(await this.answers(targetId))) {
+      throw new Error("the page does not answer (a dialog is open in it, or it is busy)");
+    } else {
+      const { sessionId } = (await chrome.send("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
+      try {
+        return await work((method, params) => chrome.send(method, params ?? {}, sessionId));
+      } finally {
+        await chrome.send("Target.detachFromTarget", { sessionId }).catch(() => undefined);
+      }
+    }
+  }
+
   /** The name of a caller's session, for its tabs' group. */
   name(caller: string, title: string): void {
     this.titles.set(caller, title);
@@ -618,7 +685,18 @@ export class SharedBrowser {
             chrome,
             path: this.runtime.extension,
             state: () => this.extensionState(),
-            told: (message) => (message.kind === "tabs" ? this.tabsTold(message.active?.targetId, message.discarded) : this.runtime.extensionMessage(message)),
+            told: (message) => {
+              if (message.kind === "tabs") {
+                this.tabsTold(message.active?.targetId, message.discarded);
+              } else if (message.kind === "menu") {
+                void this.menu(message).catch((error: unknown) => {
+                  this.runtime.log("warn", "browser_send_failed", { item: message.item, error: error instanceof Error ? error.message : String(error) });
+                  void this.notice(`nothing was sent: ${error instanceof Error ? error.message : String(error)}`);
+                });
+              } else {
+                this.runtime.extensionMessage(message);
+              }
+            },
             changed: report,
             log: this.runtime.log,
           })
@@ -686,5 +764,48 @@ export class SharedBrowser {
       this.running(this.runningNow());
       return chrome;
     }
+  }
+}
+
+/** The tallest picture of a whole page Chrome makes whole: a longer page is cut there. */
+const PICTURE_MAX_HEIGHT = 16_384;
+
+/** The operator's selection on a page: in its field (its selected part, or a field's whole value when nothing is), else the page's. */
+async function selection(send: (method: string, params?: Record<string, unknown>) => Promise<unknown>, editable: boolean): Promise<string> {
+  const expression = `(() => {
+    const field = document.activeElement;
+    if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && field.selectionEnd > field.selectionStart) {
+      return field.value.slice(field.selectionStart, field.selectionEnd);
+    }
+    const selected = getSelection()?.toString() ?? "";
+    return selected !== "" ? selected : ${editable} && field !== null && "value" in field ? String(field.value) : "";
+  })()`;
+  const answer = (await send("Runtime.evaluate", { expression, returnByValue: true })) as { result?: { value?: unknown } };
+  return typeof answer.result?.value === "string" ? answer.result.value : "";
+}
+
+/** A picture of a page as a file: what is in sight, or the whole page (cut at PICTURE_MAX_HEIGHT, and said so). */
+async function picture(send: (method: string, params?: Record<string, unknown>) => Promise<unknown>, whole: boolean, pageUrl: string): Promise<SentItem> {
+  const name = `${pictureName(pageUrl)}${whole ? "-page" : ""}.png`;
+  if (!whole) {
+    const { data } = (await send("Page.captureScreenshot", { format: "png" })) as { data: string };
+    return { kind: "file", name, mime: "image/png", base64: data };
+  } else {
+    const metrics = (await send("Page.getLayoutMetrics")) as { cssContentSize: { width: number; height: number } };
+    const { width, height } = metrics.cssContentSize;
+    const cut = height > PICTURE_MAX_HEIGHT;
+    const clip = { x: 0, y: 0, width: Math.ceil(width), height: Math.ceil(Math.min(height, PICTURE_MAX_HEIGHT)), scale: 1 };
+    const { data } = (await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip })) as { data: string };
+    return { kind: "file", name, mime: "image/png", base64: data, ...(cut ? { cut: true } : {}) };
+  }
+}
+
+/** A picture's name: its page's host. */
+function pictureName(pageUrl: string): string {
+  try {
+    const host = new URL(pageUrl).hostname.replace(/[^A-Za-z0-9.-]/g, "_");
+    return host !== "" ? host : "page";
+  } catch {
+    return "page";
   }
 }

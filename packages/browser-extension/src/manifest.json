@@ -4,7 +4,7 @@
   "description": "The machine's browser of harness: its way out, and what it sends to a session.",
   "version": "1",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAv0if9j0NXGO92wTcGDDqm0fUCiS+BtnNdStekFfhwkmoSsz2/++qzQ9xmYslhl0ud8HeOLE9GG7fHuEUcIWA6NqdwKgfs6+U7kz4Kd8HfqtOjusDdyn2eMD42v8CwcjhbEa87VOo7YvR7nK6AbJay2QprFcCjjfwjGIAM4tAGliC3SqSmecb1ZcLz+UscpPOS2W/rASWJ1P/C2tNtfA6TCQAWV1ijWnVnpg+X6c7DjeVdH5kmuThTDq7FT/etMkjg1udkEAKOJpM6VL2E4GJc4qXGCN0epG3mWbgsM7jDfXm0SKl+Nl2aEvT2lmvw63AR/UWGcXuCeGQFhirvRPQtwIDAQAB",
-  "permissions": ["proxy", "privacy", "storage", "tabs", "tabGroups", "debugger"],
+  "permissions": ["proxy", "privacy", "storage", "tabs", "tabGroups", "debugger", "contextMenus"],
   "background": { "service_worker": "background.js", "type": "module" },
   "action": { "default_popup": "popup.html", "default_title": "harness" }
 }

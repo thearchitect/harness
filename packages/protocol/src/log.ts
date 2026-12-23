@@ -48,6 +48,9 @@ export function logDay(at: string | number): string {
  */
 const SECRET = /^(token|accessToken|refreshToken|access|refresh|secret|secretValue|password|passphrase|apiKey|api_key|authorization|cookie|pairingCode)$/i;
 
+/** Field names whose every string inside is a secret's value: the values a browser's script fills in or takes, by name. */
+const SECRET_TREE = /^(secretValues|secretsTaken|harness\/secret-values|harness\/secrets-taken)$/;
+
 const MASK = "••••";
 
 /**
@@ -62,7 +65,9 @@ export function maskSecrets<T>(value: T): T {
 const CREDENTIAL = /\b(Bearer\s+[A-Za-z0-9._~+/=-]{8,}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/g;
 
 function mask(value: unknown, key: string | undefined): unknown {
-  if (key !== undefined && SECRET.test(key) && typeof value === "string" && value !== "") {
+  if (key !== undefined && SECRET_TREE.test(key)) {
+    return maskAll(value);
+  } else if (key !== undefined && SECRET.test(key) && typeof value === "string" && value !== "") {
     return MASK;
   } else if (typeof value === "string") {
     return value.replace(CREDENTIAL, MASK);
@@ -70,6 +75,19 @@ function mask(value: unknown, key: string | undefined): unknown {
     return value.map((item) => mask(item, undefined));
   } else if (typeof value === "object" && value !== null) {
     return Object.fromEntries(Object.entries(value).map(([field, inner]) => [field, mask(inner, field)]));
+  } else {
+    return value;
+  }
+}
+
+/** Every string masked (the names of an object's fields kept). */
+function maskAll(value: unknown): unknown {
+  if (typeof value === "string") {
+    return value === "" ? value : MASK;
+  } else if (Array.isArray(value)) {
+    return value.map(maskAll);
+  } else if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(Object.entries(value).map(([field, inner]) => [field, maskAll(inner)]));
   } else {
     return value;
   }
