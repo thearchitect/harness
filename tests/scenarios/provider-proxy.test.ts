@@ -214,7 +214,7 @@ test("with the providers' proxy off, the system's proxy of the hub's environment
 
   // the status tells the way
   const status = await hub.request("hub_status", {});
-  assert.deepEqual(status.providerProxy, { enabled: false, credentials: false, system: system.url, source: "settings" });
+  assert.deepEqual(status.providerProxy, { enabled: false, credentials: false, system: system.url, source: "settings", webrtc: true });
 
   // the session's provider, by a name only the system's proxy resolves
   await tui.type("hello");

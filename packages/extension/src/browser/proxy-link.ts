@@ -9,7 +9,8 @@
  * ports.
  */
 
-import { existsSync, readFileSync, watch, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, watch } from "node:fs";
+import { writeAtomic } from "#store/atomic.ts";
 import { connect, createServer, type Socket } from "node:net";
 import { entry } from "#protocol/app-root.ts";
 import { BROWSER_PROXY_VERSION, type BrowserProxyCommand, type BrowserProxyConfig, type BrowserProxyMessage, type BrowserProxyState } from "#protocol/browsers.ts";
@@ -43,8 +44,8 @@ async function freePorts(count: number): Promise<number[]> {
 /** The proxy's ports and command, written before a holder starts; the browser's launch flag's address. */
 export async function prepareBrowserProxy(place: HolderPlace): Promise<string> {
   const ports = await freePorts(BROWSER_PROXY_PORTS);
-  writeFileSync(place.ports, `${ports.join("\n")}\n`, { mode: 0o600 });
-  writeFileSync(place.proxyCommand, proxyCommand(place), { mode: 0o600 });
+  writeAtomic(place.ports, `${ports.join("\n")}\n`);
+  writeAtomic(place.proxyCommand, proxyCommand(place));
   return `http://127.0.0.1:${ports[0]}`;
 }
 
@@ -82,7 +83,7 @@ export class BrowserProxyLink {
     const written = existsSync(this.place.proxyCommand) ? readFileSync(this.place.proxyCommand, "utf8") : undefined;
     const replace = existsSync(this.place.dir) && written !== own;
     if (replace) {
-      writeFileSync(this.place.proxyCommand, own, { mode: 0o600 });
+      writeAtomic(this.place.proxyCommand, own);
       this.log("info", "browser_proxy_replaced", {});
     } else {
       // this harness's already

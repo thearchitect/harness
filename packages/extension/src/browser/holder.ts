@@ -22,7 +22,8 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, watch } from "node:fs";
+import { writeAtomic } from "#store/atomic.ts";
 import { connect, type Socket } from "node:net";
 import { dirname, join } from "node:path";
 import { appPath } from "#protocol/app-root.ts";
@@ -267,7 +268,7 @@ export async function holdProfile(dir: string, options: { url?: string }, runtim
   const left = readLines(place.hubSession);
   const { sessionId } = (await chrome.sendRoot("Target.attachToBrowserTarget")) as { sessionId: string };
   chrome.useBrowserSession(sessionId);
-  writeFileSync(place.hubSession, `${sessionId}\n`, { mode: 0o600 });
+  writeAtomic(place.hubSession, `${sessionId}\n`);
   if (left.length > 0) {
     // the hub before let go without a word (it crashed): its sessions, and what attached in them, go
     await Promise.all(left.map((session) => chrome.sendRoot("Target.detachFromTarget", { sessionId: session }).catch(() => undefined)));
@@ -303,7 +304,7 @@ export async function letGo(chrome: Chrome, runtime: Pick<Runtime, "home">): Pro
 /** Another session of the host's own of the browser target, for the next hub to detach if this one cannot. */
 export function noteSession(home: string, sessionId: string): void {
   const place = holderPlace(home);
-  writeFileSync(place.hubSession, [...readLines(place.hubSession), sessionId].map((line) => `${line}\n`).join(""), { mode: 0o600 });
+  writeAtomic(place.hubSession, [...readLines(place.hubSession), sessionId].map((line) => `${line}\n`).join(""));
 }
 
 /** The models' tabs, for the next hub to close if this one cannot (holder.ts `model-tabs`). */
@@ -311,7 +312,7 @@ export function writeModelTabs(home: string, targets: Iterable<string>): void {
   const place = holderPlace(home);
   const lines = [...targets];
   if (lines.length > 0 && existsSync(place.dir)) {
-    writeFileSync(place.modelTabs, `${lines.join("\n")}\n`, { mode: 0o600 });
+    writeAtomic(place.modelTabs, `${lines.join("\n")}\n`);
   } else {
     rmSync(place.modelTabs, { force: true });
   }
@@ -397,13 +398,12 @@ function userServiceManager(env: NodeJS.ProcessEnv): { systemdRun: string; env: 
  */
 function startAsService(launch: HolderLaunch, manager: { systemdRun: string; env: NodeJS.ProcessEnv }, command: string[]): boolean {
   const envFile = join(launch.place.dir, "env");
-  writeFileSync(
+  writeAtomic(
     envFile,
     Object.entries(launch.env)
       .filter((entry): entry is [string, string] => entry[1] !== undefined)
       .map(([name, value]) => `${name}=${value}\0`)
       .join(""),
-    { mode: 0o600 },
   );
   const unit = `harness-browser-${randomBytes(4).toString("hex")}`;
   const started = spawnSync(manager.systemdRun, ["--user", "--quiet", "--collect", `--unit=${unit}`, "--", launch.holder, "--env-file", envFile, ...command], { env: manager.env, encoding: "utf8" });

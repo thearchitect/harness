@@ -94,7 +94,7 @@ test("/instructions <archive>: recorded, the session reloads; the next request h
   assert.ok(before.includes(CURRENT_PREAMBLE) && !before.includes(ARCHIVE_PREAMBLE), "the current set's prompt");
 
   const view = await call<InstructionsView>(tui, { type: "harness_instructions" });
-  assert.deepEqual(view, { sets: ["current", "2026-12-21-before-translation", "2026-12-21-translated"], session: "current", new: "current" });
+  assert.deepEqual(view, { sets: ["current", "2026-12-21-before-translation", "2026-12-21-before-translation-new-meaning", "2026-12-21-translated"], session: "current", new: "current" });
 
   await tui.type(`/instructions ${ARCHIVE}`);
   await tui.submit();
