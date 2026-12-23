@@ -69,6 +69,8 @@ export class BrowserProxyLink {
   private socket: Socket | undefined;
   private connecting = false;
   private closed = false;
+  /** An earlier harness's proxy runs: the first one that takes this link as its client is told to give way. */
+  private giveWay: boolean;
   private readonly watcher: ReturnType<typeof watch> | undefined;
   /** The proxy's last word of its state; undefined: none connected. */
   state: BrowserProxyState | undefined;
@@ -82,6 +84,7 @@ export class BrowserProxyLink {
     const own = proxyCommand(this.place);
     const written = existsSync(this.place.proxyCommand) ? readFileSync(this.place.proxyCommand, "utf8") : undefined;
     const replace = existsSync(this.place.dir) && written !== own;
+    this.giveWay = replace;
     if (replace) {
       writeAtomic(this.place.proxyCommand, own);
       this.log("info", "browser_proxy_replaced", {});
@@ -89,8 +92,8 @@ export class BrowserProxyLink {
       // this harness's already
     }
     // the proxy's socket comes again whenever the holder starts it anew
-    this.watcher = existsSync(this.place.dir) ? watch(this.place.dir, () => this.connect(false)) : undefined;
-    this.connect(replace);
+    this.watcher = existsSync(this.place.dir) ? watch(this.place.dir, () => this.connect()) : undefined;
+    this.connect();
   }
 
   /** The hub's way from now on: given to the proxy now, and at each of its new starts. */
@@ -114,7 +117,7 @@ export class BrowserProxyLink {
     this.socket?.write(encodeRecord(command));
   }
 
-  private connect(giveWay: boolean): void {
+  private connect(): void {
     const socketPath = `${this.place.dir}/proxy.sock`;
     if (this.closed || this.socket !== undefined || this.connecting || !existsSync(socketPath)) {
       return; // connected, on its way, or no proxy listens yet
@@ -124,11 +127,6 @@ export class BrowserProxyLink {
       socket.once("connect", () => {
         this.connecting = false;
         this.socket = socket;
-        if (giveWay) {
-          socket.write(encodeRecord({ exit: true } satisfies BrowserProxyCommand));
-        } else {
-          this.send({ config: this.config });
-        }
       });
       const decoder = new LineDecoder();
       socket.on("data", (chunk: Buffer) => {
@@ -138,10 +136,17 @@ export class BrowserProxyLink {
           if (message === undefined) {
             this.log("warn", "browser_proxy_malformed", {});
           } else if ("hello" in message) {
+            // taken as its one client (another it closes at once, unheard): now it is told
             if (message.hello.version !== BROWSER_PROXY_VERSION) {
               this.log("warn", "browser_proxy_version", { version: message.hello.version, ours: BROWSER_PROXY_VERSION });
             } else {
               // this harness's
+            }
+            if (this.giveWay) {
+              this.giveWay = false;
+              socket.write(encodeRecord({ exit: true } satisfies BrowserProxyCommand));
+            } else {
+              this.send({ config: this.config });
             }
           } else {
             this.state = message.state;
@@ -156,7 +161,7 @@ export class BrowserProxyLink {
           this.socket = undefined;
           this.state = undefined;
           this.changed(undefined);
-          this.connect(false); // a new one may be there already
+          this.connect(); // a new one may be there already
         } else {
           // never connected (a socket left by a proxy that ended): the next one's socket is watched for
         }

@@ -19,7 +19,9 @@
  *
  * The run directory (0700, made by the host) holds one launch's state; the holder writes:
  *   holder.version  HOLDER_VERSION        holder.pid, chrome.pid   the processes
- *   holder.sock     the pipe for one client of this user (0600); another client is closed at once
+ *   holder.sock     the pipe for one client of this user (0600); another client is closed at once.
+ *                   It appears (renamed from holder.sock.new) only after chrome.pid is written: a
+ *                   client that reached it finds every process file there
  *   chrome.stderr   what Chrome writes on stderr
  * and reads `proxy-command` (the proxy's argv, NUL-separated) each time it starts the proxy: no file,
  * no proxy. The proxy gets a pipe on stdin, closed when the browser ends; it is started again after
@@ -573,7 +575,8 @@ int main(int argc, char **argv) {
   int from_chrome = -1;
   {
     struct sockaddr_un address;
-    char *path = joined(dir, "holder.sock");
+    char *path = joined(dir, "holder.sock.new");
+    char *socket_path = joined(dir, "holder.sock");
     char pid[32];
     int in[2];
     int out[2];
@@ -622,7 +625,6 @@ int main(int argc, char **argv) {
       listener = own(listener);
       nonblocking(listener);
     }
-    free(path);
 
     if (pipe(in) != 0 || pipe(out) != 0) {
       record("error", "holder_failed", "\"error\":\"pipe: %s\"", strerror(errno));
@@ -663,6 +665,18 @@ int main(int argc, char **argv) {
         nonblocking(from_chrome);
       }
     }
+
+    /* the socket under its name last: a client that finds it finds chrome.pid too */
+    if (rename(path, socket_path) != 0) {
+      record("error", "holder_failed", "\"error\":\"the socket's name: %s\"", strerror(errno));
+      kill(chrome, SIGTERM);
+      clear(dir);
+      return 1;
+    } else {
+      /* the host waiting for it connects now */
+    }
+    free(path);
+    free(socket_path);
   }
 
   start_proxy(dir);

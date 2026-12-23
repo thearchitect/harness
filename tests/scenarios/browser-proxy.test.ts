@@ -81,7 +81,15 @@ test("the browser goes through the proxy at once, its restored tabs too; never p
   await until(async () => loads(`${SITE}?another`), "the page comes through the other proxy");
 
   // opened again: the operator quit it (its own close)
-  const launched = (): number => (readLogs(stand.layout.log, { sources: ["browser"] }).findLast((record) => record.event === "browser_launch")?.pid as number | undefined) ?? 0;
+  // its Chrome's pid, never a missing one: process.kill(0) would be this whole run's group
+  const launched = (): number => {
+    const pid = readLogs(stand.layout.log, { sources: ["browser"] }).findLast((record) => record.event === "browser_launch")?.pid;
+    if (typeof pid === "number" && pid > 0) {
+      return pid;
+    } else {
+      throw new Error(`the browser's launch names no pid: ${JSON.stringify(pid)}`);
+    }
+  };
   process.kill(launched(), "SIGTERM");
   await until(() => status().browserState === undefined, "the browser ended");
   await hub.request("browser_open", { url: SITE });
