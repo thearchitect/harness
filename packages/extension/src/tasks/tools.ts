@@ -1,15 +1,18 @@
 // The model's tools for the session's tasks and journal, and the operator's commands that show
 // them. One tool starts a task of either kind (`task_start`: a command or a subagent); the others
-// act on a task by its id or read the journal. Every result is a typed object (structuredContent:
-// what codemode scripts get) and the same object as YAML text (what the model reads). Their texts,
-// the rules of their use among them, are the instruction set's (instructions.yaml `tools.task_*`).
+// act on a task by its id or read the journal. A list is of rows (`task_list`, `event_list`: ids and
+// what tells them apart), its items are got whole by id (`task_get`, `event_get`): a list that grows
+// with the session never floods the model's context. Every result is a typed object
+// (structuredContent: what codemode scripts get) and the same object as YAML text (what the model
+// reads). Their texts, the rules of their use among them, are the instruction sets' (`tools.task_*`,
+// `tools.event_*`).
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { resolve } from "node:path";
 import { Type, type TSchema } from "typebox";
 import { isRunMode } from "#protocol/modes.ts";
 import type { RunMode } from "#protocol/state.ts";
-import { eventForModel, STATUS_ENTRY, taskForModel, type HarnessEvent, type Task } from "#protocol/tasks.ts";
+import { eventForModel, eventRow, STATUS_ENTRY, taskForModel, taskRow, type HarnessEvent, type Task } from "#protocol/tasks.ts";
 import { scratchWorkspaceRoot } from "../core/authorize.ts";
 import { interruptedError, type Interrupts } from "../core/interrupts.ts";
 import { named, optional } from "../core/schema-texts.ts";
@@ -53,6 +56,26 @@ const EVENT_SCHEMA = named(
     text: Type.String(),
     facts: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
     task: optional(TASK_SCHEMA),
+  }),
+);
+
+// the rows of the lists: their texts are the instruction set's `schemas.task_row` and `schemas.event_row`
+const TASK_ROW_SCHEMA = named(
+  "task_row",
+  Type.Object({
+    id: Type.String(),
+    name: Type.Optional(Type.String()),
+    state: Type.Union([Type.Literal("running"), Type.Literal("waiting"), Type.Literal("done"), Type.Literal("failed"), Type.Literal("stopped")]),
+  }),
+);
+
+const EVENT_ROW_SCHEMA = named(
+  "event_row",
+  Type.Object({
+    id: Type.String(),
+    at: Type.String(),
+    source: Type.String(),
+    task: Type.Optional(Type.String()),
   }),
 );
 
@@ -107,7 +130,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
   const require = (id: string): Task => {
     const task = book.get(id);
     if (task === undefined) {
-      throw new Error(`no task ${id}: task_status lists the tasks of this session`);
+      throw new Error(`no task ${id}: task_list lists the tasks of this session`);
     } else {
       return task;
     }
@@ -233,17 +256,24 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
   });
 
   registerOwnTool(pi, {
-    name: "task_status",
-    label: "Task status",
-    parameters: Type.Object({ id: Type.Optional(Type.String()) }),
-    outputSchema: Type.Object({ tasks: Type.Optional(Type.Array(TASK_SCHEMA)), task: optional(TASK_SCHEMA), events: Type.Optional(Type.Array(EVENT_SCHEMA)) }) as TSchema,
+    name: "task_list",
+    label: "Tasks",
+    parameters: Type.Object({}),
+    outputSchema: Type.Object({ tasks: Type.Array(TASK_ROW_SCHEMA) }) as TSchema,
+    executionMode: "parallel",
+    async execute() {
+      return result({ tasks: book.list().map(taskRow) });
+    },
+  });
+
+  registerOwnTool(pi, {
+    name: "task_get",
+    label: "Task",
+    parameters: Type.Object({ id: Type.String() }),
+    outputSchema: Type.Object({ task: TASK_SCHEMA, events: Type.Array(EVENT_SCHEMA) }) as TSchema,
     executionMode: "parallel",
     async execute(_toolCallId, params) {
-      if (params.id !== undefined) {
-        return result({ task: taskView(require(params.id)), events: journal.list({ task: params.id }).map(eventView) });
-      } else {
-        return result({ tasks: book.list().map(taskView) });
-      }
+      return result({ task: taskView(require(params.id)), events: journal.list({ task: params.id }).map(eventView) });
     },
   });
 
@@ -327,7 +357,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     async execute(_toolCallId, params) {
       const task = require(params.id);
       if (task.kind !== "command") {
-        throw new Error(`${task.id} is a subagent's task: its result is its report (task_status { id: "${task.id}" })`);
+        throw new Error(`${task.id} is a subagent's task: its result is its report (task_get { id: "${task.id}" })`);
       } else {
         const stream = params.stream ?? "combined";
         const path = stream === "combined" ? task.facts.log : stream === "stdout" ? task.facts.stdoutLog : task.facts.stderrLog;
@@ -353,19 +383,35 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
       source: Type.Optional(Type.String()),
       task: Type.Optional(Type.String()),
     }),
-    outputSchema: Type.Object({ events: Type.Array(EVENT_SCHEMA) }) as TSchema,
+    outputSchema: Type.Object({ events: Type.Array(EVENT_ROW_SCHEMA) }) as TSchema,
     executionMode: "parallel",
     async execute(_toolCallId, params) {
-      return result({ events: journal.list({ ...(params.since !== undefined ? { since: params.since } : {}), ...(params.source !== undefined ? { source: params.source } : {}), ...(params.task !== undefined ? { task: params.task } : {}) }).map(eventView) });
+      return result({ events: journal.list({ ...(params.since !== undefined ? { since: params.since } : {}), ...(params.source !== undefined ? { source: params.source } : {}), ...(params.task !== undefined ? { task: params.task } : {}) }).map(eventRow) });
+    },
+  });
+
+  registerOwnTool(pi, {
+    name: "event_get",
+    label: "Event",
+    parameters: Type.Object({ id: Type.String() }),
+    outputSchema: Type.Object({ event: EVENT_SCHEMA }) as TSchema,
+    executionMode: "parallel",
+    async execute(_toolCallId, params) {
+      const event = journal.get(params.id);
+      if (event === undefined) {
+        throw new Error(`no event ${params.id}: event_list lists the events of this session`);
+      } else {
+        return result({ event: eventView(event) });
+      }
     },
   });
 
   // the operator's: the same objects, whole, grey in the transcript (an entry: never in the model's context)
-  pi.registerCommand("task-status", {
+  pi.registerCommand("task-list", {
     description: "The session's tasks with their events (grey, not for the model)",
     handler: async () => {
       const text = toYaml({ tasks: book.list().map((task) => ({ task: taskView(task), events: journal.list({ task: task.id }).map(eventView) })) });
-      pi.appendEntry(STATUS_ENTRY, writeEntry(ENTRY_TYPES.status, { command: "/task-status", text }));
+      pi.appendEntry(STATUS_ENTRY, writeEntry(ENTRY_TYPES.status, { command: "/task-list", text }));
     },
   });
   pi.registerCommand("event-list", {

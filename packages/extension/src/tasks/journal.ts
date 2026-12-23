@@ -227,6 +227,11 @@ export class Journal {
     }
   }
 
+  /** One event of the journal by its id. */
+  get(id: string): HarnessEvent | undefined {
+    return this.list({}).find((event) => event.id === id);
+  }
+
   /** The journal's events in order, as selected. */
   list(filter: EventFilter): HarnessEvent[] {
     const all = (this.ctx?.sessionManager.getBranch() ?? [])

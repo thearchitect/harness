@@ -132,7 +132,7 @@ export class Subagents {
     } else if (options.fork !== undefined && last !== undefined) {
       throw new Error(`@${options.name} has a history of its own: a fork of @${options.fork} goes under a new name`);
     } else if (options.fork !== undefined && source === undefined) {
-      throw new Error(`no subagent @${options.fork} in this session to fork: task_status lists its tasks`);
+      throw new Error(`no subagent @${options.fork} in this session to fork: task_list lists its tasks`);
     } else if (source !== undefined && !taskEnded(source)) {
       throw new Error(`@${options.fork} works on ${source.id}: fork it after its end`);
     } else if (options.foreground && this.foreground() !== undefined) {
@@ -352,7 +352,7 @@ export class Subagents {
       if (task?.kind === "subagent" && taskEnded(task)) {
         return Promise.resolve({ kind: "exit", task, event: undefined });
       } else {
-        return Promise.reject(new Error(`no subagent task ${id} followed by this agent: task_status lists the tasks of this session`));
+        return Promise.reject(new Error(`no subagent task ${id} followed by this agent: task_list lists the tasks of this session`));
       }
     } else {
       return new Promise((resolve) => {

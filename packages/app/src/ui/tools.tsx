@@ -86,7 +86,7 @@ export function toolTitle(name: string, args: Args): ToolTitle {
 }
 
 /** The task tools whose result is their YAML (the TUI shows it whole). */
-export const TASK_TOOLS: ReadonlySet<string> = new Set(["task_start", "task_status", "task_send", "task_stop", "task_handle_result_in_plan", "task_output", "event_list"]);
+export const TASK_TOOLS: ReadonlySet<string> = new Set(["task_start", "task_list", "task_get", "task_send", "task_stop", "task_handle_result_in_plan", "task_output", "event_list", "event_get"]);
 
 type TaskFacts = { id?: unknown; state?: unknown; result?: unknown; seconds?: unknown; facts?: { exitCode?: unknown; log?: unknown } };
 

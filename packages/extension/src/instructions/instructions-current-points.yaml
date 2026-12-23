@@ -364,7 +364,8 @@ tools:
           - Start a task your next step does not need, and go on with your work. Start several tasks at once when they do not depend on each other.
           - When your next step needs a task's result, end the run. The task's end starts a new run.
           - While a task runs, you may read its output with `task_output`. Do not check it in a loop: its end comes to you by itself.
-          - `task_status` lists the tasks, or shows one with its events. `event_list` reads the journal, extensions' events too.
+          - `task_list` lists the tasks, one row each. `task_get` shows one task whole, with its events.
+          - `event_list` lists the journal's events, extensions' events too, one row each. `event_get` shows one event whole.
           - `task_send` writes to a running task. `task_stop` stops one.
           - If the operator asks you not to act on a running task's result, call `task_handle_result_in_plan` for it.
 
@@ -404,9 +405,12 @@ tools:
       subagent.foreground: "Only when the operator asks for it: its transcript is drawn in this session's, and the call waits for its end"
     output:
       ended: "A subagent in the foreground: how its run there ended (its end, or moved to the background by the operator)"
-  task_status:
-    description: The session's tasks, the newest first; with `id`, that task and its events.
-    snippet: List the session's tasks, or show one with its events
+  task_list:
+    description: "The session's tasks, the newest first: a row each, its id, name and state. task_get shows one whole."
+    snippet: List the session's tasks
+  task_get:
+    description: One task of the session whole, with its events.
+    snippet: Show one task with its events
     parameters:
       id: A task's id (t3)
   task_send:
@@ -419,14 +423,19 @@ tools:
     description: "The operator asked you not to act on a running task's result: its end is handled in PLAN — reported, not acted on — whatever mode it was started in."
     snippet: Handle a running task's result in PLAN
   task_output:
-    description: "Read a command task's output, running or ended: `stream` combined (default), stdout or stderr; from a byte offset (`next` continues; a page of whole lines), the last lines (50 when nothing else is asked), or the lines matching a pattern. Its lines come as a terminal shows them (a progress line as it ended, no escape sequences); the logs keep them as written. A subagent's result is its report (task_status)."
+    description: "Read a command task's output, running or ended: `stream` combined (default), stdout or stderr; from a byte offset (`next` continues; a page of whole lines), the last lines (50 when nothing else is asked), or the lines matching a pattern. Its lines come as a terminal shows them (a progress line as it ended, no escape sequences); the logs keep them as written. A subagent's result is its report (task_get)."
     snippet: Read a command task's output
     parameters:
       offset: "A byte offset: the `next` of the previous read continues"
       grep: "A regular expression: only the lines that match"
   event_list:
-    description: "The session's journal in order: tasks' events and extensions'. `since`: from an event on (its id, e12, or an ISO time); `source`: task or an extension's name; `task`: a task's id."
-    snippet: Read the session's journal of events
+    description: "The session's journal in order: tasks' events and extensions', a row each (its id, time, source and task). `since`: from an event on (its id, e12, or an ISO time); `source`: task or an extension's name; `task`: a task's id. event_get shows one whole."
+    snippet: List the session's journal of events
+  event_get:
+    description: One event of the session's journal whole, with its task.
+    snippet: Show one event of the journal
+    parameters:
+      id: An event's id (e12)
   lsp_definition:
     description: Where the symbol at { file, line, name } is defined.
     snippet: Where a symbol is really defined (TypeScript/JavaScript, Go, Rust)
@@ -549,12 +558,21 @@ schemas:
     result: "The state in words: done (exit 0), failed (exit 1), stopped by you, …"
     started: ISO 8601
     seconds: How long it runs or ran
-    facts: "command: command, cwd, log (combined.log), outputBytes, outputLines, stdoutLog, stdoutBytes, stdoutLines, stderrLog, stderrBytes, stderrLines, exitCode?, signal?; subagent: session, model?, mode, costUsd, files, report? (its last answer)"
+    facts: "command: command (when it is longer than the title), cwd, log (combined.log), outputBytes, outputLines, stdoutLog, stdoutBytes, stdoutLines, stderrLog, stderrBytes, stderrLines, exitCode?, signal?; subagent: session, model?, mode, costUsd, files, report? (its last answer)"
   event:
     "": An event of the session's journal
     id: e1, e2, …
     at: ISO 8601
     source: task, or the extension that sent it
+  task_row:
+    "": A task in a list
+    id: t1, t2, …
+  event_row:
+    "": An event in a list
+    id: e1, e2, …
+    at: ISO 8601
+    source: task, or the extension that sent it
+    task: The id of the task it tells of
   symbol_file:
     "": File path, relative to the cwd or absolute
   symbol_line:

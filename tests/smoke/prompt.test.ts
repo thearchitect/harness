@@ -112,7 +112,7 @@ describe("what the bundle sends to models", { skip }, () => {
       const name = /^- ([a-z0-9_]+):/.exec(line)?.[1];
       assert.ok(name === undefined || declared.includes(name), `${name} listed but not declared`);
     }
-    for (const name of ["read", "bash", "edit", "write", "codemode", "task_start", "task_status", "event_list", "ask_user", "ctx_search", "ctx_reduce"]) {
+    for (const name of ["read", "bash", "edit", "write", "codemode", "task_start", "task_list", "task_get", "event_list", "event_get", "ask_user", "ctx_search", "ctx_reduce"]) {
       assert.ok(declared.includes(name), `${name} among ${declared.join(", ")}`);
     }
     // skills and documents the prompt points at exist

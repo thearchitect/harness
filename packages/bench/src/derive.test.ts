@@ -55,8 +55,3 @@ test("a change may take a current set's text (same_as) or take a text out (remov
   assert.equal(derived.prompt.guidelines["file_paths"], undefined);
   assert.throws(() => derive({ base: BASE, changes: [{ path: "tools.nowhere.description", commit: "3", meaning: ["x"], same_as: "current-points" }] }), /current-points has no text there/);
 });
-
-test("current-prose is new-meaning with the listed changes alone", () => {
-  const { meta: _meta, ...stored } = readInstructionSet("current-prose");
-  assert.deepEqual(stored, derive(readChanges(new URL("./sets/current-prose.yaml", import.meta.url).pathname)));
-});

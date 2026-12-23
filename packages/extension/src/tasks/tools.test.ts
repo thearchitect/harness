@@ -2,8 +2,8 @@
 // reaches the model exactly once, as an event, in the mode of the run that started the task; a
 // command says its timeout (a number, or null for a background process); `task_start` takes exactly
 // one kind, a subagent's task names its mode, and a subagent starts none; `task_handle_result_in_plan` lowers a running task's result mode;
-// `task_status` shows the tasks and a task with its events; the operator's /task-status is a grey
-// entry the model never reads.
+// `task_list` and `event_list` give rows, `task_get` and `event_get` one item whole by its id; the
+// operator's /task-list is a grey entry the model never reads.
 
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -147,31 +147,43 @@ test("task_start takes exactly one kind; a subagent starts no subagents", async 
   await assert.rejects(child.call("task_start", { subagent: { name: "helper", prompt: "do it", cwd: ".", mode: "plan" } }), /a subagent starts no subagents/);
 });
 
-test("task_status lists the tasks; with an id, the task and its events", async () => {
+test("task_list gives a row per task; task_get one whole with its events; a one-line command told once", async () => {
   const { call, run } = setup();
   await run({ command: "exit 0", name: "first" });
   await run({ command: "exit 1" });
-  const list = await call("task_status", {});
-  assert.deepEqual(
-    (list.structuredContent?.tasks as { id: string; kind: string; state: string }[]).map(({ id, kind, state }) => ({ id, kind, state })),
-    [
-      { id: "t2", kind: "command", state: "failed" },
-      { id: "t1", kind: "command", state: "done" },
-    ],
-  );
-  const one = await call("task_status", { id: "t1" });
-  assert.equal((one.structuredContent?.task as { name?: unknown }).name, "first");
+  const list = await call("task_list", {});
+  assert.deepEqual(list.structuredContent?.tasks, [
+    { id: "t2", state: "failed" },
+    { id: "t1", name: "first", state: "done" },
+  ]);
+  const one = await call("task_get", { id: "t1" });
+  const task = one.structuredContent?.task as { name?: unknown; title?: unknown; facts: Record<string, unknown> };
+  assert.equal(task.name, "first");
+  assert.equal(task.title, "exit 0");
+  assert.equal(task.facts["command"], undefined, "its title is the command");
   assert.deepEqual((one.structuredContent?.events as { task?: { id?: unknown } }[]).map((event) => event.task?.id), ["t1"]);
-  await assert.rejects(call("task_status", { id: "t9" }), /no task t9/);
+  await assert.rejects(call("task_get", { id: "t9" }), /no task t9: task_list lists/);
 });
 
-test("the operator's /task-status records every task with its events as a grey entry; nothing reaches the model", async () => {
+test("event_list gives a row per event; event_get one whole", async () => {
+  const { call, run } = setup();
+  await run({ command: "exit 0" });
+  const rows = (await call("event_list", {})).structuredContent?.events as Record<string, unknown>[];
+  assert.deepEqual(rows.map((row) => Object.keys(row).sort()), [["at", "id", "source", "task"]]);
+  assert.equal(rows[0]?.["task"], "t1");
+  const event = (await call("event_get", { id: String(rows[0]?.["id"]) })).structuredContent?.event as { text?: unknown; task?: { id?: unknown } };
+  assert.equal(event.task?.id, "t1");
+  assert.equal(typeof event.text, "string");
+  await assert.rejects(call("event_get", { id: "e99" }), /no event e99: event_list lists/);
+});
+
+test("the operator's /task-list records every task with its events as a grey entry; nothing reaches the model", async () => {
   const { sent, entries, commands, ctx, run } = setup();
   await run({ command: "exit 0" });
   const before = sent.length;
-  await commands.get("task-status")?.handler("", ctx);
+  await commands.get("task-list")?.handler("", ctx);
   const status = entries.find((entry) => entry.customType === STATUS_ENTRY)?.data as { command: string; text: string } | undefined;
-  assert.equal(status?.command, "/task-status");
+  assert.equal(status?.command, "/task-list");
   assert.match(status?.text ?? "", /id: t1/);
   assert.match(status?.text ?? "", /events:/);
   assert.equal(sent.length, before, "nothing more to the model");

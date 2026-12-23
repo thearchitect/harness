@@ -2,7 +2,8 @@
 # set before the rewrite into plain points, with the meanings that rewrite made) by the changes made to
 # the current set since, told in that prose: `harness-bench instructions derive
 # packages/bench/src/sets/current-prose.yaml --into current-prose` makes it, differing from its base
-# by these texts alone. Beside them, two changes of its words, not of its meaning: the glossary's
+# by these texts alone. It made the set once (commit ea265b7, proved then); the set changes since as
+# every current set does, its changes in the reports (instructions/changes/). Beside them, two changes of its words, not of its meaning: the glossary's
 # words (the operator, never "the user", but where a text says that others call the operator so),
 # and the session workspace by its value. The skills, the tools' own texts that the rewrite left as
 # they were, and the browser's MCP tools are current-points' word for word (`same_as`). Commits are

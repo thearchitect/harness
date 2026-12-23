@@ -101,7 +101,7 @@ function itemOfEntry(entry: Entry): TranscriptItem | undefined {
       if (entry.customType === LANE_ENTRY) {
         return undefined; // a lane's anchor says where the lane's messages go (protocol/lanes.ts): it is not drawn
       } else if (entry.customType === STATUS_ENTRY) {
-        // the operator's /task-status or /event-list: grey, whole, never the model's
+        // the operator's /task-list or /event-list: grey, whole, never the model's
         const data = customData<{ command: string; text: string }>(ENTRY_TYPES.status, entry);
         return data !== undefined ? { kind: "notice", key: entry.id, level: "dim", text: `${data.command}\n${data.text}`, ...lane } : undefined;
       } else {

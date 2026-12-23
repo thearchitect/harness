@@ -17,7 +17,7 @@ type TaskStartArgs = {
 type ResultLike = { content: { type: string; text?: string }[]; details?: unknown };
 
 /** The task tools whose result is drawn as their YAML (`task_start` has its call drawn too). */
-export const TASK_TOOLS: ReadonlySet<string> = new Set(["task_status", "task_send", "task_stop", "task_handle_result_in_plan", "task_output", "event_list"]);
+export const TASK_TOOLS: ReadonlySet<string> = new Set(["task_list", "task_get", "task_send", "task_stop", "task_handle_result_in_plan", "task_output", "event_list", "event_get"]);
 
 /** A task tool's result: its text whole, highlighted as YAML; an error in the error color. */
 function yamlResult(result: ResultLike, theme: Theme, isError: boolean): Component {

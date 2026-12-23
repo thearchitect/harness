@@ -299,7 +299,7 @@ describe("command tasks", () => {
   test("tasks are numbered in one sequence; an unknown id is an error that says where to look", () => {
     const { book, commands } = setup();
     assert.equal(book.nextId(), "t1");
-    assert.throws(() => commands.output("t99", {}), /task_status lists the tasks/);
+    assert.throws(() => commands.output("t99", {}), /task_list lists the tasks/);
   });
 
   test("a command the session's records hold as running that this agent does not run ended with the agent that ran it: stopped, told in its mode", () => {

@@ -450,7 +450,7 @@ export class Commands {
   private require(id: string): Proc {
     const proc = this.procs.get(id);
     if (proc === undefined) {
-      throw new Error(`no running or finished command ${id} in this agent: task_status lists the tasks of this session`);
+      throw new Error(`no running or finished command ${id} in this agent: task_list lists the tasks of this session`);
     } else {
       return proc;
     }

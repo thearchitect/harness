@@ -57,7 +57,7 @@ const CALLS: { name: string; args: Record<string, unknown>; title: string; web?:
       await web.page.getByLabel("nested calls").last().getByText("✓", { exact: false }).first().waitFor();
     },
   },
-  { name: "task_status", args: {}, title: "task_status" },
+  { name: "task_get", args: { id: "t1" }, title: "task_get" },
 ];
 
 /** A script of 15 lines making 10 nested calls, its output 20 lines. */
@@ -111,8 +111,8 @@ export const scenario = defineScenario({
         }
         // the TUI: a task tool's result is its YAML whole, never folded
         const shown = tui.text();
-        const yaml = shown.slice(shown.lastIndexOf("tasks:"));
-        assert.ok(yaml.includes("- id: t1") && yaml.includes("exitCode: 0") && !yaml.includes("more lines"), `task_status's YAML whole:\n${yaml}`);
+        const yaml = shown.slice(shown.lastIndexOf("task:"));
+        assert.ok(yaml.includes("id: t1") && yaml.includes("exitCode: 0") && !yaml.includes("more lines"), `task_get's YAML whole:\n${yaml}`);
       },
     },
     {

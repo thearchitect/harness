@@ -6,7 +6,7 @@
 // into the background on the operator's /background; a command over its timeout is stopped and its
 // end wakes the agent; a subagent in the background outlives the agent and reports when the
 // session opens again; the session's tasks outlive its agent, a running command stopped with it;
-// /task-status is grey and never the model's; an extension's event reaches the model and the
+// /task-list is grey and never the model's; an extension's event reaches the model and the
 // transcript; a subagent works in the directory its task names, a later task of its name in
 // another is refused, a fork starts a new name from its history; a subagent whose agent was
 // stopped in the middle of its run is failed when the session opens again.
@@ -411,19 +411,19 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "the operator's /task-status is grey and whole; the model never reads it",
+      name: "the operator's /task-list is grey and whole; the model never reads it",
       async run({ stand, clients: { raw }, memo }) {
         const main = memo.main as { id: string; model: AgentModel };
-        await raw.api.call(main.id, { type: "harness_prompt", text: "/task-status", mode: "build" });
-        await until(main.model, () => main.model.items.some((item) => item.kind === "notice" && item.text.startsWith("/task-status\n")));
-        const shown = main.model.items.find((item) => item.kind === "notice" && item.text.startsWith("/task-status\n"));
+        await raw.api.call(main.id, { type: "harness_prompt", text: "/task-list", mode: "build" });
+        await until(main.model, () => main.model.items.some((item) => item.kind === "notice" && item.text.startsWith("/task-list\n")));
+        const shown = main.model.items.find((item) => item.kind === "notice" && item.text.startsWith("/task-list\n"));
         assert.equal(shown?.kind === "notice" && shown.level, "dim");
         assert.match(shown?.kind === "notice" ? shown.text : "", /name: long one[\s\S]*events:/);
         stand.script([{ text: "fine" }]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "anything new?", mode: "build" });
         await until(main.model, () => says(main.model, "assistant", "fine") && !main.model.running);
         assert.doesNotMatch(JSON.stringify(stand.requests().at(-1)), new RegExp(STATUS_ENTRY));
-        assert.doesNotMatch(JSON.stringify(stand.requests().at(-1)), /\/task-status/);
+        assert.doesNotMatch(JSON.stringify(stand.requests().at(-1)), /\/task-list/);
       },
     },
     {

@@ -93,11 +93,16 @@ pi.events.emit("harness:event", { source: "quake-alerts", text: "M6.1 near Tokyo
 |---|---|
 | `task_start` | starts a task and answers at once: exactly one of `command: { command, timeout_s, cwd?, name?, watch? }` (`timeout_s` a number or `null`) and `subagent: { name, prompt, cwd, mode, fork?, model?, foreground? }`; its end is handled in the mode of the run that starts it |
 | `task_handle_result_in_plan` | a running task's end is handled in PLAN (the operator asked not to act on it) |
-| `task_status` | the tasks, the newest first; with `id`, a task and its events |
+| `task_list` | the tasks, the newest first, a row each: `id`, `name`, `state` |
+| `task_get` | one task whole by its `id`, with its events |
 | `task_send` | a command's stdin as given; a subagent's next message |
 | `task_stop` | stops a command's process group, or a subagent's work: its run and all its tasks |
 | `task_output` | a command's log, running or ended: `stream` (`combined`, `stdout`, `stderr`), a page of whole lines from a byte `offset`, the last lines, or the lines matching `grep` |
-| `event_list` | the journal in order: `since` (an event's id or a time), `source`, `task` |
+| `event_list` | the journal in order, a row each (`id`, `at`, `source`, `task`): `since` (an event's id or a time), `source`, `task` |
+| `event_get` | one event whole by its `id` |
+
+A list holds rows, its items are got whole by id: a list that grows with the session never fills
+the model's context.
 
 Each answers with a typed object (`structuredContent`: what codemode scripts get) and the same
 object as YAML. The rules of their use are the prompt's (`tool_guidelines.task_start`): a subagent
@@ -141,7 +146,7 @@ that never settled).
 
 ## The operator's commands
 
-`/task-status` (every task with its events) and `/event-list` (the journal) print the same objects
+`/task-list` (every task with its events) and `/event-list` (the journal) print the same objects
 whole, grey in the transcript (a `harness-status` entry: never in the model's context).
 `/background [t3]` moves the subagent in the foreground into the background: the call ends, the
 task goes on, its end is told by its event. Without a task named it also hands over every running

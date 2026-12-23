@@ -123,7 +123,7 @@ export type HarnessEvent = {
 /** A subagent's name: short, lowercase, what the operator's list shows after `@`. */
 export const SUBAGENT_NAME = /^[a-z][a-z0-9-]{0,19}$/;
 
-/** The custom entry of the operator's /task-status and /event-list: drawn grey by every client, never in the model's context. */
+/** The custom entry of the operator's /task-list and /event-list: drawn grey by every client, never in the model's context. */
 export const STATUS_ENTRY = ENTRY_TYPES.status.type;
 
 /** The channel of pi's event bus extensions send events on, and the one that tells a rejected event's reason. */
@@ -234,8 +234,11 @@ export function taskForModel(task: Task, now: number): Record<string, unknown> {
     resultMode: task.resultMode,
   };
   switch (task.kind) {
-    case "command":
-      return { ...common, facts: task.facts };
+    case "command": {
+      // a one-line command is its title: told once
+      const { command, ...facts } = task.facts;
+      return { ...common, facts: command !== task.title ? { command, ...facts } : facts };
+    }
     case "subagent": {
       const { agentId: _agent, foreground: _foreground, tasks, ...facts } = task.facts;
       // its own tasks, as the model reads a list of them
@@ -248,6 +251,16 @@ export function taskForModel(task: Task, now: number): Record<string, unknown> {
 }
 
 /** An event as the model reads it: its time in ISO, its task as the model reads it. */
+/** A task as a row of the model's list: enough to choose one and ask for it whole (task_get). */
+export function taskRow(task: Task): Record<string, unknown> {
+  return { id: task.id, ...(task.name !== undefined ? { name: task.name } : {}), state: task.state };
+}
+
+/** An event as a row of the model's list: enough to choose one and ask for it whole (event_get). */
+export function eventRow(event: HarnessEvent): Record<string, unknown> {
+  return { id: event.id, at: new Date(event.at).toISOString(), source: event.source, ...(event.task !== undefined ? { task: event.task.id } : {}) };
+}
+
 export function eventForModel(event: HarnessEvent, now: number): Record<string, unknown> {
   return {
     id: event.id,
