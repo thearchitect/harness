@@ -76,6 +76,8 @@ export type TelemetryEvent =
   /** The machine kept awake while the hub works (keep-awake.ts). */
   | KeepAwakeEvent
   | { event: "browser_caller_gone_failed"; agent: string; error: string }
+  /** The machine's browser its holder kept running could not be taken at the hub's start. */
+  | { event: "browser_adopt_failed"; error: string }
   | { event: "mcp_offer"; connection: string; machine: string; servers: string[] }
   | { event: "channel_open"; channel: string; server: string; caller: string; pid?: number; machine?: string; lender?: string }
   /** A browser's way back from a sign-in on this machine, passed on by a window elsewhere (callback-relay.ts); never the query. */

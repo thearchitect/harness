@@ -23,6 +23,7 @@ import { until } from "#testkit/wait.ts";
 import { bundledBin } from "#testkit/capture/rasterize.ts";
 import { execFileSync } from "node:child_process";
 import { readLogs } from "#hub/log-files.ts";
+import { closeHeld } from "#extension/browser/holder.ts";
 import { browserExecutable, majorVersion, regularUserAgent, reopenedNote, screenNow, toContent } from "#extension/browser/browser.ts";
 
 describe("pure parts", () => {
@@ -302,30 +303,32 @@ describe("a new browser of the machine", () => {
       const hub = await stand.connect("unix");
       await hub.request("browser_open", {});
       const dir = stand.layout.browserProfile;
-      const spawner = bundledBin("browserSpawn");
-      if (process.platform === "darwin" && spawner !== undefined) {
+      const holder = bundledBin("browserHolder");
+      if (process.platform === "darwin" && holder !== undefined) {
         const chrome = execFileSync("ps", ["-axo", "pid=,args="], { encoding: "utf8" })
           .split("\n")
-          .find((line) => line.includes(`--user-data-dir=${dir}`) && !line.includes("--type=") && !line.includes("harness-browser-spawn"));
+          .find((line) => line.includes(`--user-data-dir=${dir}`) && !line.includes("--type=") && !line.includes("harness-browser-holder"));
         const pid = /^\s*(\d+)/.exec(chrome ?? "")?.[1];
         assert.ok(pid !== undefined, "the browser's process");
-        assert.equal(execFileSync(spawner, ["--responsible", pid], { encoding: "utf8" }).trim(), pid, "its own responsible process");
+        assert.equal(execFileSync(holder, ["--responsible", pid], { encoding: "utf8" }).trim(), pid, "its own responsible process");
       } else {
         // no privacy checks of the kind on this system
       }
-      // the hub stops its host, which closes the browser as Chrome closes: its preferences written
+      // the hub stops and the browser stays; closed as Chrome closes, its preferences written, its holder ends with it
       await stand.stop();
+      assert.ok(await closeHeld(stand.dataDir), "it ran on");
+      await until(() => readLogs(stand.layout.log, { sources: ["browser-holder"] }).some((record) => record.event === "holder_end"), "the holder ends");
     } finally {
       await stand.stop();
     }
     const preferences = JSON.parse(readFileSync(join(stand.layout.browserProfile, "Default", "Preferences"), "utf8")) as Record<string, any>;
-    // the host's log in the hub's: the launch (through the spawner on macOS) and the end
-    const logged = readLogs(stand.layout.log, { sources: ["browser"] });
+    // the host's log in the hub's: the launch; the holder's: Chrome's end
+    const logged = readLogs(stand.layout.log, { sources: ["browser", "browser-holder"] });
     await stand.down();
     const launch = logged.find((record) => record.event === "browser_launch");
     assert.equal(launch?.kind, "persistent");
-    assert.equal(launch?.spawner, process.platform === "darwin" && bundledBin("browserSpawn") !== undefined);
-    assert.ok(logged.some((record) => record.event === "browser_exit" && record.code === 0), "closed as Chrome closes");
+    assert.equal(launch?.held, true);
+    assert.ok(logged.some((record) => record.event === "chrome_exit" && record.code === 0), "closed as Chrome closes");
     assert.equal(preferences.browser?.theme?.color_scheme2, 2, "dark");
     assert.equal(preferences.vertical_tabs?.enabled, true, "tabs on the side");
     assert.equal(preferences.browser?.show_forward_button, true);
@@ -354,6 +357,8 @@ describe("a new browser of the machine", () => {
     } finally {
       await firstClient?.close();
       await first.stop();
+      // the browser outlives its hub: closed as Chrome closes, its session written
+      await closeHeld(first.dataDir);
     }
 
     // opened again on the same profile: the restored tab, nothing made beside it

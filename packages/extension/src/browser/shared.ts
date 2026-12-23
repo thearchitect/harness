@@ -20,12 +20,18 @@
  * in a tab of its own, a background tab of the operator's front window (the operator's tab stays the
  * one in sight; a background tab renders and takes clicks as a tab in sight). When a caller is gone,
  * its tabs close.
+ *
+ * The browser is held (holder.ts): it outlives the host. The host stopped, the models' tabs close and
+ * the browser is let go of, as it is; the next host takes it as it finds it — every tab the
+ * operator's, what a host that crashed left (its session, its models' tabs) taken away first.
  */
 
+import { existsSync } from "node:fs";
 import type { Dialog, Page } from "patchright";
 import type { BrowserRunning } from "#protocol/browsers.ts";
 import { BLANK, describe, runScript, withinCallLimit, type Content, type Runtime } from "./browser.ts";
-import { closeBrowser, launchProfile, type Chrome, type Message } from "./chrome.ts";
+import { describeExit, type Chrome, type Message } from "./chrome.ts";
+import { holderPlace, holdProfile, letGo, writeModelTabs } from "./holder.ts";
 import { PatchrightLink, UnresponsiveTab } from "./attach.ts";
 import { PROFILE_POLICY } from "./profile-policy.ts";
 
@@ -72,10 +78,12 @@ export class SharedBrowser {
   /** Told as the browser opens, and (undefined) as it ends. */
   private readonly running: (browser: BrowserRunning | undefined) => void;
 
-  private readonly launcher: typeof launchProfile;
+  private readonly launcher: typeof holdProfile;
+  /** The browser was started by this host (not found running): Chrome opened its link itself. */
+  private fresh = false;
 
-  /** `launcher`: how Chrome is started (a test's own in place of a process). */
-  constructor(dir: string, runtime: Runtime, running: (browser: BrowserRunning | undefined) => void, launcher: typeof launchProfile = launchProfile) {
+  /** `launcher`: how the browser is held (a test's own in place of a process). */
+  constructor(dir: string, runtime: Runtime, running: (browser: BrowserRunning | undefined) => void, launcher: typeof holdProfile = holdProfile) {
     this.launcher = launcher;
     this.dir = dir;
     this.runtime = runtime;
@@ -90,7 +98,7 @@ export class SharedBrowser {
     const running = this.chrome?.alive === true;
     const chrome = await this.ensure(url);
     const first = [...this.tabsFound.keys()].find((targetId) => this.ownerOf(targetId) === OPERATOR);
-    if (!running) {
+    if (!running && this.fresh) {
       // opened now: Chrome shows its own window (the tabs it restores and the link, else its start)
       this.runtime.log("info", "browser_front", { browser: this.dir, opened: true, link: url !== undefined });
     } else if (url !== undefined) {
@@ -176,6 +184,18 @@ export class SharedBrowser {
     return [...this.takeNotes(caller), { type: "text", text: told }];
   }
 
+  /** Takes the browser its holder runs, if one does (the hub's start): whether it was there. */
+  async adopt(): Promise<boolean> {
+    if (this.chrome?.alive === true) {
+      return true;
+    } else if (existsSync(holderPlace(this.runtime.home).socket)) {
+      await this.ensure();
+      return true;
+    } else {
+      return false; // none runs: it opens at its first use
+    }
+  }
+
   /** A caller is gone: its tabs close. */
   async forget(caller: string): Promise<void> {
     const chrome = this.chrome;
@@ -190,8 +210,29 @@ export class SharedBrowser {
     }
   }
 
+  /**
+   * The host's end: the models' tabs closed, Patchright detached, the browser let go of (it stays,
+   * its holder's); each step in the log, for an end that hangs.
+   */
   async close(): Promise<void> {
-    await closeBrowser(this.dir, this.chrome ?? this.starting, this.link, this.runtime);
+    const chrome = this.chrome ?? this.starting;
+    const step = (name: string): void => this.runtime.log("info", "browser_let_go", { browser: this.dir, step: name });
+    if (chrome === undefined) {
+      return; // not held
+    } else {
+      const tabs = [...this.owners.keys()];
+      if (chrome.alive) {
+        // a tab the operator closed already is gone: its refusal says nothing
+        await Promise.all(tabs.map((targetId) => chrome.send("Target.closeTarget", { targetId }).catch(() => undefined)));
+      } else {
+        // ended: its tabs went with it
+      }
+      step("tabs closed");
+      await this.link?.close();
+      step("detached");
+      await letGo(chrome, this.runtime);
+      step("let go");
+    }
   }
 
   /**
@@ -299,6 +340,7 @@ export class SharedBrowser {
     const { targetId } = (await chrome.send("Target.createTarget", { url, background: true })) as { targetId: string };
     this.tabsFound.set(targetId, { url, title: "" });
     this.owners.set(targetId, caller);
+    writeModelTabs(this.runtime.home, this.owners.keys());
     if (!this.own.has(caller)) {
       this.own.set(caller, targetId);
     } else {
@@ -378,7 +420,11 @@ export class SharedBrowser {
       }
       this.discarded.delete(targetId);
       this.tabsFound.delete(targetId);
-      this.owners.delete(targetId);
+      if (this.owners.delete(targetId)) {
+        writeModelTabs(this.runtime.home, this.owners.keys());
+      } else {
+        // the operator's
+      }
       this.shown.delete(targetId);
       for (const [caller, own] of this.own) {
         if (own === targetId) {
@@ -402,6 +448,7 @@ export class SharedBrowser {
       const opener = info.openerId !== undefined ? this.owners.get(info.openerId) : undefined;
       if (fresh && opener !== undefined && !this.owners.has(targetId)) {
         this.owners.set(targetId, opener);
+        writeModelTabs(this.runtime.home, this.owners.keys());
         if (info.openerId !== undefined && this.shown.has(info.openerId) && this.link !== undefined) {
           // a popup of a tab a caller works in: shown to it as its own are
           void this.showTab(this.link, targetId, "popup").catch((error: unknown) => this.runtime.log("warn", "popup_not_shown", { browser: this.dir, error: String(error) }));
@@ -487,7 +534,8 @@ export class SharedBrowser {
   private async launch(url?: string): Promise<Chrome> {
     // the operator's browser: in a window whenever a screen is there
     const proxied = this.runtime.proxy("persistent") !== undefined;
-    const chrome = await this.launcher("persistent", this.dir, { window: true, ...(url !== undefined ? { url } : {}) }, this.runtime);
+    const { chrome, fresh } = await this.launcher(this.dir, url !== undefined ? { url } : {}, this.runtime);
+    this.fresh = fresh;
     this.starting = chrome;
     // its own first tab, or its end before one
     const { promise: shown, resolve: started } = Promise.withResolvers<"shown" | "exited">();
@@ -499,8 +547,13 @@ export class SharedBrowser {
         // no tab yet
       }
     });
-    chrome.onExit(() => {
+    chrome.onExit((exit) => {
       started("exited");
+      if (exit.released !== true) {
+        this.runtime.log("info", "browser_exit", { kind: "persistent", dir: this.dir, how: describeExit(exit) });
+      } else {
+        // let go of by this host: it runs on
+      }
       if (this.chrome === chrome || this.chrome === undefined) {
         // the operator quit it, or it crashed: the next use opens it again (its tabs restored)
         this.chrome = undefined;
@@ -517,10 +570,11 @@ export class SharedBrowser {
       }
     });
     await chrome.send("Target.setDiscoverTargets", { discover: true });
-    // open once Chrome shows a window of its own: a caller's tab made before it would be a window more
+    // started now: open once Chrome shows a window of its own (a caller's tab made before it would be a
+    // window more); found running: as it is
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), START_LIMIT_MS)));
-    const start = await Promise.race([shown, late]);
+    const start = fresh ? await Promise.race([shown, late]) : "shown";
     clearTimeout(timer);
     this.starting = undefined;
     if (start === "exited" || !chrome.alive) {

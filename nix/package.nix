@@ -132,6 +132,8 @@ let
       ln -s ${nodeModules}/@earendil-works/pi-tui $out/pi/tui
       ln -s ${nodeModules}/@earendil-works/pi-ai $out/pi/ai
       ln -s ${nodeModules}/@earendil-works/pi-agent-core $out/pi/agent-core
+      # a copy, not a link: the running holder's own file keeps this app (browser/holder.ts)
+      install -Dm755 ${browserHolder}/bin/harness-browser-holder $out/libexec/harness-browser-holder
       runHook postInstall
     '';
   };
@@ -566,19 +568,23 @@ let
     fi
   '';
 
-  # macOS: runs the browser as its own responsible process for the privacy checks (browser-spawn.c),
-  # so a page asking for the camera asks in the browser's name instead of killing it.
-  browserSpawn = stdenv.mkDerivation {
-    name = "harness-browser-spawn"; # its source alone decides it, not the commit
-    src = ./browser-spawn.c;
+  # The holder of the machine's browser (browser-holder.c): Chrome on its pipe beyond the hub's life,
+  # the browser's proxy beside it; on macOS the browser runs as its own responsible process for the
+  # privacy checks, so a page asking for the camera asks in the browser's name instead of killing it
+  # (`--spawn`: a session's own browser so). The node the proxy runs on is in its closure; the bundle
+  # runs a copy inside the app (app/libexec): a running holder keeps what its proxy and the
+  # browser's extension run from out of the garbage collector's reach.
+  browserHolder = stdenv.mkDerivation {
+    name = "harness-browser-holder"; # its source and node decide it, not the commit
+    src = ./browser-holder.c;
     dontUnpack = true;
     buildPhase = ''
-      $CC -O2 -Wall -Wextra -Werror -o harness-browser-spawn $src
+      $CC -O2 -Wall -Wextra -Werror -DHARNESS_CLOSURE='"${nodejs}"' -o harness-browser-holder $src
     '';
     installPhase = ''
-      install -Dm755 harness-browser-spawn $out/bin/harness-browser-spawn
+      install -Dm755 harness-browser-holder $out/bin/harness-browser-holder
     '';
-    meta.mainProgram = "harness-browser-spawn";
+    meta.mainProgram = "harness-browser-holder";
   };
 
   # macOS: the system's web browser that is harness's browser (browser-app/): each link goes to
@@ -651,9 +657,10 @@ let
         node = lib.getExe nodejs;
         browser = lib.getExe browser;
         cage = "${cage}/bin/cage"; # cage sets no meta.mainProgram
+        # a checkout's (the bundle's own is in its app: browser/holder.ts)
+        browserHolder = lib.getExe browserHolder;
       }
       // lib.optionalAttrs stdenv.hostPlatform.isDarwin {
-        browserSpawn = lib.getExe browserSpawn;
         browserApp = "${browserApp}/Applications/Harness Browser.app";
       }
       # Linux: the fonts a browser falls back to where the system has no fontconfig (a server, a

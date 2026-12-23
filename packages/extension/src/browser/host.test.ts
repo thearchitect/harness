@@ -1,11 +1,13 @@
-// The browser host as a process with a real browser: the operator's tabs come back however the
-// browser ended last — closed by its host, the hub's whole group told to stop (as a service's
-// manager does), the host killed, the browser killed. And a close never waits for what is attached.
+// The browser host as a process with a real browser, held by its holder: the browser outlives its host
+// however the host ends — its hub's channel closed, the hub's whole group told to stop (as a service's
+// manager does), the host killed — with its tabs and their pages as they were, the models' tabs
+// gone, and the next host works in it. The browser itself ending ends its holder; the next host
+// opens it again with the operator's tabs. And a close never waits for what is attached.
 // Skipped without a bundle's browser (nix/check.sh and nix/check.nix give one).
 
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
@@ -15,22 +17,36 @@ import type { HostRecord, HostRequest } from "#protocol/browsers.ts";
 import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import type { LogRecord } from "#protocol/log.ts";
+import { readLogs } from "#hub/log-files.ts";
+import { bundledBin } from "#testkit/capture/rasterize.ts";
 import { until } from "#testkit/wait.ts";
 import { watched } from "#testkit/watchdog.ts";
 import { closeBrowser } from "./chrome.ts";
+import { holderPlace, readPid } from "./holder.ts";
 
 const manifest = process.env.HARNESS_MANIFEST;
-const skip = manifest === undefined || manifest === "" ? "HARNESS_MANIFEST is not set (no bundle's browser)" : false;
+const skip = manifest === undefined || manifest === "" || bundledBin("browserHolder") === undefined ? "HARNESS_MANIFEST is not set (no bundle's browser and holder)" : false;
 
 const homes: string[] = [];
-after(() => homes.forEach((home) => rmSync(home, { recursive: true, force: true, maxRetries: 5 })));
+after(() => {
+  for (const home of homes) {
+    const holder = readPid(holderPlace(home).holderPid);
+    if (holder !== undefined && alive(holder)) {
+      process.kill(holder, "SIGKILL"); // its Chrome ends with its pipe
+    } else {
+      // ended with its browser
+    }
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  }
+});
 
 type Host = { process: ChildProcess; log: LogRecord[]; request: (request: HostRequest) => Promise<unknown>; end: () => void; ended: Promise<void> };
 
 /** A host in a group of its own, as a hub's service has one; its hub's end of the channel here. */
 function startHost(home: string): Host {
   mkdirSync(layoutOf(home).run, { recursive: true }); // the hub's, there before its host
-  const child = spawn(process.execPath, [entry("browser-host")], { env: { ...process.env, HARNESS_HOME: home, HARNESS_BROWSER_HEADLESS: "1" }, stdio: ["ignore", "ignore", "inherit", "pipe"], detached: true });
+  const env = { ...process.env, HARNESS_HOME: home, HARNESS_BROWSER_HEADLESS: "1", HARNESS_BROWSER_SCOPE: "session", HARNESS_BROWSER_HOLDER: bundledBin("browserHolder") };
+  const child = spawn(process.execPath, [entry("browser-host")], { env, stdio: ["ignore", "ignore", "inherit", "pipe"], detached: true });
   const channel = child.stdio[3] as Duplex;
   channel.on("error", () => undefined); // a killed host's
   const log: LogRecord[] = [];
@@ -56,7 +72,7 @@ function startHost(home: string): Host {
     request: (request) => {
       counter += 1;
       const id = counter;
-      channel.write(encodeRecord({ id, request }));
+      channel.write(encodeRecord({ id, request, proxies: { session: "http://127.0.0.1:9" } }));
       return watched(
         new Promise((resolve, reject) => {
           answers.set(id, (record) => ("ok" in record && record.ok ? resolve(record.data) : reject(new Error(JSON.stringify(record)))));
@@ -70,8 +86,6 @@ function startHost(home: string): Host {
   };
 }
 
-const launched = (host: Host): number => host.log.find((record) => record.event === "browser_launch")?.pid as number;
-
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -82,88 +96,110 @@ function alive(pid: number): boolean {
 }
 
 const page = (title: string): string => `data:text/html,<title>${title}</title>`;
-const operatorTabs = async (host: Host): Promise<string> => JSON.stringify(await host.request({ op: "call", args: { caller: "test/a1", op: "tabs" } }));
-
-const ENDS: Record<string, { end: (host: Host) => void; clean: boolean }> = {
-  "its host closes it": { end: (host) => host.end(), clean: true },
-  "the hub's whole group is told to stop, twice": {
-    end: (host) => {
-      process.kill(-(host.process.pid as number), "SIGTERM");
-      process.kill(-(host.process.pid as number), "SIGTERM");
-    },
-    clean: true,
-  },
-  "the host is killed": { end: (host) => host.process.kill("SIGKILL"), clean: false },
-  "the browser is killed": {
-    end: (host) => {
-      // on macOS its parent, the spawner, tells its end
-      process.kill(launched(host), "SIGKILL");
-      host.end();
-    },
-    clean: false,
-  },
+const tabsOf = async (host: Host): Promise<string> => JSON.stringify(await host.request({ op: "call", args: { caller: "test/a1", op: "tabs" } }));
+/** The operator's tab of that title, once its page has told its title. */
+const operatorTab = async (host: Host, title: string): Promise<string> => {
+  const pattern = new RegExp(`(t\\d+) {2}operator {2}${title} `);
+  let listed = "";
+  await until(async () => {
+    listed = await tabsOf(host);
+    return pattern.test(listed);
+  }, `the operator's tab ${title}`);
+  return pattern.exec(listed)?.[1] as string;
 };
 
-describe("the browser host", { skip }, () => {
-  for (const [how, { end, clean }] of Object.entries(ENDS)) {
-    test(`the operator's tabs come back after ${how}`, async () => {
+const ENDS: Record<string, (host: Host) => void> = {
+  "its hub's channel closes": (host) => host.end(),
+  "the hub's whole group is told to stop, twice": (host) => {
+    process.kill(-(host.process.pid as number), "SIGTERM");
+    process.kill(-(host.process.pid as number), "SIGTERM");
+  },
+  "the host is killed": (host) => host.process.kill("SIGKILL"),
+};
+
+describe("the browser outlives its host", { skip }, () => {
+  for (const [how, end] of Object.entries(ENDS)) {
+    test(`after ${how}: the same browser, its page as it was, the models' tabs gone; the next host works in it`, async () => {
       const home = mkdtempSync(join(tmpdir(), "hb-"));
       homes.push(home);
-      const profile = layoutOf(home).browserProfile;
+      const place = holderPlace(home);
       const first = startHost(home);
       await first.request({ op: "open", url: page("one") });
-      await first.request({ op: "open", url: page("two") });
-      await until(async () => /one.*two|two.*one/.test(await operatorTabs(first)), "both tabs are open");
-      // Chrome writes its session a moment after a change
-      const sessions = join(profile, "Default", "Sessions");
-      await until(() => readdirSync(sessions).some((file) => file.startsWith("Session_") && ["one", "two"].every((title) => readFileSync(join(sessions, file)).includes(page(title)))), "the session is written");
-      const pid = launched(first);
+      await until(async () => /one/.test(await tabsOf(first)), "the operator's tab is open");
+      const one = await operatorTab(first, "one");
+      // a page's own state, which a reload would lose
+      await first.request({ op: "call", args: { caller: "test/a1", op: "run", tab: one, script: "await page.evaluate(\"window.kept = 'still here'\"); return '';" } });
+      // a model's tab of its own
+      await first.request({ op: "call", args: { caller: "test/a1", op: "run", url: page("the model's"), script: "return '';" } });
+      await until(() => readFileSync(place.modelTabs, "utf8").trim() !== "", "the model's tab is noted");
+      const chrome = readPid(place.chromePid) as number;
 
       end(first);
       await watched(first.ended, "the host ends");
-      await until(() => !alive(pid), "the browser ends with its host");
-      if (clean) {
-        const preferences = JSON.parse(readFileSync(join(profile, "Default", "Preferences"), "utf8")) as { profile?: { exit_type?: string } };
-        assert.equal(preferences.profile?.exit_type, "Normal", "closed as Chrome closes");
-      } else {
-        // killed: what it left behind is enough below
-      }
+      assert.ok(alive(chrome), "the browser runs on");
 
       const again = startHost(home);
-      await again.request({ op: "open" });
-      await until(async () => /one.*two|two.*one/.test(await operatorTabs(again)), "both tabs are back");
+      await again.request({ op: "adopt" });
+      assert.equal(readPid(place.chromePid), chrome, "the same browser");
+      await until(async () => !/the model's/.test(await tabsOf(again)), "the model's tab is gone");
+      const kept = JSON.stringify(await again.request({ op: "call", args: { caller: "test/a2", op: "run", tab: await operatorTab(again, "one"), script: "return await page.evaluate('String(window.kept)');" } }));
+      assert.match(kept, /still here/, "not reloaded");
       again.end();
       await watched(again.ended, "the host opened again ends");
-      assert.deepEqual(
-        again.log.filter((record) => record.event === "browser_close").map((record) => record.step),
-        ["asked", "ended", "detached"],
-      );
+      assert.ok(alive(chrome), "the browser runs on again");
+      assert.ok(!existsSync(place.hubSession), "the host let go in order");
     });
   }
-});
 
-test("a model that opens the browser works in the operator's window, the restored tabs in it: no window more", { skip }, async () => {
-  const home = mkdtempSync(join(tmpdir(), "hb-"));
-  homes.push(home);
-  const first = startHost(home);
-  await first.request({ op: "open", url: page("operator") });
-  await until(async () => /operator/.test(await operatorTabs(first)), "the operator's tab is open");
-  const sessions = join(layoutOf(home).browserProfile, "Default", "Sessions");
-  await until(() => readdirSync(sessions).some((file) => file.startsWith("Session_") && readFileSync(join(sessions, file)).includes(page("operator"))), "the session is written");
-  first.end();
-  await watched(first.ended, "the host ends");
+  test("the browser ended: its holder ends with it and its run directory goes; a model opens it again, in the operator's window with the tabs it restores", async () => {
+    const home = mkdtempSync(join(tmpdir(), "hb-"));
+    homes.push(home);
+    const place = holderPlace(home);
+    const first = startHost(home);
+    await first.request({ op: "open", url: page("one") });
+    const sessions = join(layoutOf(home).browserProfile, "Default", "Sessions");
+    await until(() => existsSync(sessions) && readdirSync(sessions).some((file) => file.startsWith("Session_") && readFileSync(join(sessions, file)).includes(page("one"))), "the session is written");
+    const holder = readPid(place.holderPid) as number;
+    process.kill(readPid(place.chromePid) as number, "SIGKILL");
+    await until(() => !alive(holder), "the holder ends with its browser");
+    assert.ok(!existsSync(place.dir), "its run directory is gone");
+    const logged = readLogs(layoutOf(home).log, { sources: ["browser-holder"] }).map((record) => record.event);
+    assert.deepEqual(logged.filter((event) => ["holder_start", "chrome_start", "chrome_exit", "holder_end"].includes(event)), ["holder_start", "chrome_start", "chrome_exit", "holder_end"]);
+    first.end();
+    await watched(first.ended, "the host ends");
 
-  // its session restored after its start: a tab made at once would come before the operator's window
-  const again = startHost(home);
-  const windowOf = 'const session = await context.newCDPSession(page); const { windowId } = await session.send("Browser.getWindowForTarget"); await session.detach(); return String(windowId);';
-  const run = (tab?: string): Promise<unknown> => again.request({ op: "call", args: { caller: "test/a1", op: "run", script: windowOf, ...(tab !== undefined ? { tab } : {}) } });
-  const own = await run();
-  const theirs = JSON.stringify(await again.request({ op: "call", args: { caller: "test/a1", op: "tabs" } }));
-  const operator = /(t\d+) {2}operator {2}operator/.exec(theirs)?.[1];
-  assert.ok(operator !== undefined, theirs);
-  assert.deepEqual(await run(operator), own, "one window");
-  again.end();
-  await watched(again.ended, "the host opened again ends");
+    // its session restored after its start: a tab made at once would come before the operator's window
+    const again = startHost(home);
+    const windowOf = 'const session = await context.newCDPSession(page); const { windowId } = await session.send("Browser.getWindowForTarget"); await session.detach(); return String(windowId);';
+    const run = (tab?: string): Promise<unknown> => again.request({ op: "call", args: { caller: "test/a1", op: "run", script: windowOf, ...(tab !== undefined ? { tab } : {}) } });
+    const own = await run();
+    await until(async () => /one/.test(await tabsOf(again)), "the tab is back");
+    assert.deepEqual(await run(await operatorTab(again, "one")), own, "one window");
+    again.end();
+    await watched(again.ended, "the host opened again ends");
+  });
+
+  test("a host killed in the middle of a model's call on the operator's tab: the next host takes its session away and works in that tab", async () => {
+    const home = mkdtempSync(join(tmpdir(), "hb-"));
+    homes.push(home);
+    const first = startHost(home);
+    await first.request({ op: "open", url: page("busy") });
+    await until(async () => /busy/.test(await tabsOf(first)), "the operator's tab is open");
+    const busy = await operatorTab(first, "busy");
+    const call = first.request({ op: "call", args: { caller: "test/a1", op: "run", tab: busy, script: "await new Promise(() => undefined);" } });
+    call.catch(() => undefined); // its host is killed below
+    await until(() => first.log.some((record) => record.event === "tab_attached"), "the model is attached to the tab");
+    first.process.kill("SIGKILL");
+    await watched(first.ended, "the host ends");
+
+    const again = startHost(home);
+    await again.request({ op: "adopt" });
+    assert.ok(again.log.some((record) => record.event === "browser_session_left"), "the session left behind is taken away");
+    const answer = JSON.stringify(await again.request({ op: "call", args: { caller: "test/a2", op: "run", tab: await operatorTab(again, "busy"), script: "return await page.title();" } }));
+    assert.match(answer, /busy/);
+    again.end();
+    await watched(again.ended, "the host opened again ends");
+  });
 });
 
 test("a close tells Chrome first: an attachment that never lets go does not keep it open", async () => {

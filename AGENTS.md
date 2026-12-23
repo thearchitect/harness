@@ -97,7 +97,10 @@ otherwise.
   harness window on that machine (the same code as a library). On a machine of
   several users (the Fly image) a stateless router (`harness hub router`) is
   the one address: it passes each connection to its user's hub by the route
-  its credential starts with (`<route>.…`) and decides nothing else.
+  its credential starts with (`<route>.…`) and decides nothing else. The one
+  exception: the machine's browser runs beside its hub (Chrome under its
+  holder, `nix/browser-holder.c`, with the browser's own proxy) and outlives
+  it; it runs no session, and the hub connects to it while it runs.
 - A hub executes every session itself: agents are its child processes, on its
   machine. There are no executors elsewhere, ever. Work on another machine goes
   through that machine's hub.

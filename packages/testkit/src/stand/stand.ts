@@ -19,6 +19,8 @@ import type { Server } from "node:net";
 import { readLogs } from "#hub/log-files.ts";
 import { watched, watchdog } from "../watchdog.ts";
 import { bundledBin, bundledBrowser } from "../capture/rasterize.ts";
+import { closeHeld, holderPlace, readPid } from "#extension/browser/holder.ts";
+import { until } from "../wait.ts";
 
 const SCENARIO_MODEL_PATH = fileURLToPath(new URL("./scenario-model.ts", import.meta.url));
 const PROBE_EXTENSION_PATH = fileURLToPath(new URL("./probe-extension.ts", import.meta.url));
@@ -136,9 +138,9 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
       ...home.env,
       // agents of a stand run the checkout without the bundle's MCP servers and packages, or a bundle with all of them
       HARNESS_MANIFEST: options.bundle !== undefined ? join(options.bundle, "share/harness/manifest.json") : "",
-      // the machine's browsers of a stand without a bundle: the development shell's bundle's browser (its spawner, its fonts)
+      // the machine's browsers of a stand without a bundle: the development shell's bundle's browser (its holder, its fonts)
       ...(options.bundle === undefined && bundledBrowser() !== undefined ? { HARNESS_BROWSER: bundledBrowser() } : {}),
-      ...(options.bundle === undefined && bundledBin("browserSpawn") !== undefined ? { HARNESS_BROWSER_SPAWN: bundledBin("browserSpawn") } : {}),
+      ...(options.bundle === undefined && bundledBin("browserHolder") !== undefined ? { HARNESS_BROWSER_HOLDER: bundledBin("browserHolder") } : {}),
       ...(options.bundle === undefined && bundledBin("browserFonts") !== undefined ? { HARNESS_BROWSER_FONTS: bundledBin("browserFonts") } : {}),
     },
     summaryIntervalMs: 20,
@@ -189,9 +191,36 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
     async down() {
       letGo();
       await stop();
+      // the machine's browser outlives its hub: closed as Chrome closes, its holder's end awaited
+      const holder = readPid(holderPlace(home.dataDir).holderPid);
+      if (holder !== undefined && (await closeHeld(home.dataDir))) {
+        await until(() => !processAlive(holder), "the browser's holder ends");
+      } else {
+        // no machine's browser was opened, or it was closed
+      }
       home.remove();
     },
   };
+}
+
+/** The pid of the stand's browser's holder, sent `signal`; undefined when none runs. */
+function killHolder(dataDir: string, signal: NodeJS.Signals): number | undefined {
+  const pid = readPid(holderPlace(dataDir).holderPid);
+  if (pid !== undefined && processAlive(pid)) {
+    process.kill(pid, signal);
+    return pid;
+  } else {
+    return undefined;
+  }
+}
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** How long a stand's root is (`<tmpdir>/hs-…-XXXXXX`) on every machine. */
@@ -303,8 +332,9 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
       HARNESS_CLAUDE: options.claudeCommand ?? claudeCommand,
       HARNESS_TEST_CLAUDE_DIR: claudeDir,
       HARNESS_TEST_GATES: `${scenarioPath}.gates`,
-      // the machine's browsers of a stand show no windows
+      // the machine's browsers of a stand show no windows; its holder is no service of the user's
       HARNESS_BROWSER_HEADLESS: "1",
+      HARNESS_BROWSER_SCOPE: "session",
       // a stand's hub places no system browser: its home (a real one, for a real Claude Code) is not the stand's
       HARNESS_BROWSER_APP: "off",
       // a stand's hub keeps no machine awake, and shows it can on every machine
@@ -359,6 +389,8 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
     },
     remove() {
       letGo();
+      // a browser's holder left running (a stand removed without its down): its end ends its Chrome
+      killHolder(dataDir, "SIGKILL");
       rmSync(root, { recursive: true, force: true });
     },
   };

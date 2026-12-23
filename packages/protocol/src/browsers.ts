@@ -6,10 +6,11 @@ import type { LogRecord } from "./log.ts";
 
 /**
  * A request of the hub to its browser host, sent as `{ id, request }` (the request's own fields keep
- * their names). `caller_gone`: an agent ended, its session's own browser closes. Beside it, `proxies`:
+ * their names). `caller_gone`: an agent ended, its session's own browser closes. `adopt`: the hub
+ * started, the machine's browser its holder runs (if one does) is taken. Beside it, `proxies`:
  * the hub's gateway as the browsers opened from now on reach it.
  */
-export type HostRequest = { op: "open"; url?: string } | { op: "call"; args: BrowserCallArgs } | { op: "caller_gone"; caller: string };
+export type HostRequest = { op: "open"; url?: string } | { op: "call"; args: BrowserCallArgs } | { op: "caller_gone"; caller: string } | { op: "adopt" };
 
 /**
  * The hub's gateway as a browser reaches it: a session's own always goes the agents' way; the

@@ -7,7 +7,8 @@
 //             config.json, sessions/, attachments/, clients/ (the web clients' stores)
 //   client/   this machine's clients': remotes.json, window.json, settings.json, cache/ (transcripts)
 //   browser/  the machine's browser (the hub's browser host): profile/ (Chrome's user data directory)
-//   run/      what lives while processes do: hub.sock, hub.lock, locks/
+//   run/      what lives while processes do: hub.sock, hub.lock, locks/, browser/ (the machine's
+//             browser's launch: its holder's socket and state, extension/browser/holder.ts)
 //   log/      the logs
 //
 // Paths are joined with "/" (the hub and its clients that read them run on Unix-like systems).
@@ -52,6 +53,8 @@ export type Layout = {
   log: string;
   /** The machine's browser: its profile (Chrome's user data directory). */
   browserProfile: string;
+  /** The machine's browser's launch: its holder's socket and state (extension/browser/holder.ts). */
+  browserRun: string;
   /** An update of harness in its configuration (`harness update`): its state, its phases' logs, the lock it kept. */
   update: string;
   updateRun: string;
@@ -87,6 +90,7 @@ export function layoutOf(home: string): Layout {
     run: at("run"),
     socket: at("run", "hub.sock"),
     browserProfile: at("browser", "profile"),
+    browserRun: at("run", "browser"),
     hubLock: at("run", "hub.lock"),
     locks: at("run", "locks"),
     log: at("log"),

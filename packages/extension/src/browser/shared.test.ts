@@ -1,9 +1,12 @@
 // The machine's browser as it starts, with a Chrome of the test's own: nothing is asked of it before
 // its own first window is there (a tab made before it would be a window more), and one that ends, or
-// is closed, meanwhile is told as such.
+// is let go of, meanwhile is told as such.
 
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import type { BrowserRunning } from "#protocol/browsers.ts";
 import { until } from "#testkit/wait.ts";
@@ -12,11 +15,14 @@ import type { Runtime } from "./browser.ts";
 import type { Chrome, Message } from "./chrome.ts";
 import { SharedBrowser } from "./shared.ts";
 
+const home = mkdtempSync(join(tmpdir(), "hs-shared-"));
+after(() => rmSync(home, { recursive: true, force: true }));
+
 /** A Chrome that notes what it is asked, and shows its first window when told. */
 function starting() {
   const asked: string[] = [];
   const events: ((event: Message) => void)[] = [];
-  const exits: (() => void)[] = [];
+  const exits: ((exit: { code: null; signal: null; held: true; released?: true }) => void)[] = [];
   const running: (BrowserRunning | undefined)[] = [];
   const tab = { targetId: "T1", type: "page", url: "chrome://newtab/", title: "New Tab" };
   const chrome = {
@@ -25,19 +31,23 @@ function starting() {
       asked.push(method);
       return method === "Target.getTargets" ? { targetInfos: [tab] } : {};
     },
-    onEvent: (listener: (event: Message) => void) => events.push(listener),
-    onExit: (listener: () => void) => exits.push(listener),
-    end: () => {
-      chrome.alive = false;
-      exits.forEach((listener) => listener());
+    sendRoot: async (method: string) => {
+      asked.push(method);
+      return {};
     },
-    close: async () => {
-      asked.push("close");
-      chrome.end();
+    onEvent: (listener: (event: Message) => void) => events.push(listener),
+    onExit: (listener: (exit: { code: null; signal: null; held: true; released?: true }) => void) => exits.push(listener),
+    end: (released = false) => {
+      chrome.alive = false;
+      exits.forEach((listener) => listener({ code: null, signal: null, held: true, ...(released ? { released: true as const } : {}) }));
+    },
+    release: async () => {
+      asked.push("release");
+      chrome.end(true);
     },
   };
-  const runtime = { proxy: () => undefined, log: () => undefined } as unknown as Runtime;
-  const browser = new SharedBrowser("the profile", runtime, (now) => running.push(now), async () => chrome as unknown as Chrome);
+  const runtime = { home, proxy: () => undefined, log: () => undefined } as unknown as Runtime;
+  const browser = new SharedBrowser("the profile", runtime, (now) => running.push(now), async () => ({ chrome: chrome as unknown as Chrome, fresh: true }));
   return { asked, browser, chrome, running, show: () => events.forEach((listener) => listener({ method: "Target.targetCreated", params: { targetInfo: tab } } as Message)) };
 }
 
@@ -62,10 +72,11 @@ test("ended before its first window: the call says so, and the browser is not to
   assert.equal(running.at(-1), undefined);
 });
 
-test("closed before its first window: Chrome is closed, not left behind", async () => {
+test("the host's end before its first window: the browser is let go of, never closed", async () => {
   const { asked, browser } = starting();
   const tabs = browser.tabs("test/a1");
   await until(() => asked.includes("Target.setDiscoverTargets"), "the browser is asked for its tabs");
-  await Promise.all([watched(browser.close(), "the close"), assert.rejects(tabs, /ended as it started/)]);
-  assert.ok(asked.includes("close"));
+  await Promise.all([watched(browser.close(), "the end"), assert.rejects(tabs, /ended as it started/)]);
+  assert.ok(asked.includes("release"));
+  assert.ok(!asked.includes("Browser.close"));
 });

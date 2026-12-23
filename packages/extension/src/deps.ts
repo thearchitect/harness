@@ -26,8 +26,8 @@ export type Manifest = {
   harness: string;
   versions: Record<string, string>;
   bin: Record<BinId, string> & {
-    /** macOS: runs the browser as its own responsible process (nix/browser-spawn.c). */
-    browserSpawn?: string;
+    /** The holder of the machine's browser, a checkout's (nix/browser-holder.c; a bundle runs its app's copy: browser/holder.ts). */
+    browserHolder?: string;
     /** Linux: a fontconfig file for the browser where the system has none (browser/host.ts). */
     browserFonts?: string;
   };

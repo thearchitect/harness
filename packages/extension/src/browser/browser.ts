@@ -225,7 +225,11 @@ export async function targetOf(context: BrowserContext, page: Page): Promise<str
 /** How a browser is run here: what, through what, where its relays listen, with or without a window. */
 export type Runtime = {
   executable: string;
-  /** macOS: the spawner (nix/browser-spawn.c); undefined: Chrome runs directly. */
+  /** The user's harness home: the machine's browser's run directory and log (holder.ts). */
+  home: string;
+  /** The holder of the machine's browser (nix/browser-holder.c); undefined: none here. */
+  holder: string | undefined;
+  /** macOS: the holder a session's own browser is spawned through (`--spawn`); undefined: Chrome runs directly. */
   spawner: string | undefined;
   env: NodeJS.ProcessEnv;
   /** The user's run directory: the relays' sockets. */

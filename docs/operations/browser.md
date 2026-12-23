@@ -12,10 +12,24 @@ two kinds:
 A model works in a browser only when you ask it to: the `browser` skill tells it how, and its tools
 say so.
 
-Both are kept by the **browser host**, a child of your hub: it starts at the first use, and stops
-with the hub — the browsers close with it (as Chrome closes: the session saved, its tabs back at
-the next open), their profiles stay. A hub held by a harness window lives as long as that window; run the hub as a service for
-browsers that stay ([hub.md](hub.md)). On Linux a hub outside your graphical session (a system
+Both are kept by the **browser host**, a child of your hub: it starts at the first use (at once, when
+the machine's browser runs), and stops with the hub.
+
+The machine's browser outlives the hub: a hub stopped, restarted or updated, your tabs, their pages
+and the browser's way out stay as they are. A small process of its own, its **holder**
+(`harness-browser-holder`), runs Chrome and keeps the protocol's pipe to it; the next hub takes the
+browser as it finds it. The models' tabs close as their hub stops (a hub that crashed leaves them to
+the next, which closes them); your tabs never do. The browser ends when you quit it (its holder ends
+with it), and opens again by the next use, its tabs back. On Linux the holder runs as a service of
+yours (`systemd-run --user`): a hub's service stopped would otherwise end it; without a service
+manager of yours (a server, a container) the browser ends with the hub's service, which the hub's
+log says (`browser_holder_unscoped`). A session's own profile closes with the hub (as Chrome
+closes: the session saved), its profile stays.
+
+The holder's state is `~/.harness/run/browser/` (its socket, its processes, what the hub left for
+the next), its log `harness logs --source browser-holder`. A new version of Chrome starts working
+when you quit the browser and it opens again; a restart from inside Chrome (`chrome://restart`)
+takes it out of harness's hands. On Linux a hub outside your graphical session (a system
 service, a hub over ssh) opens its windows in it: at each launch it asks your service manager
 (`systemctl --user show-environment`) for the session's display and bus, which the session gives it
 — the bus is also what the browser's keyring is reached by. Where no window can be shown (a server,
@@ -24,7 +38,8 @@ nobody logged in), the browsers run headless. Its log is in the hub's: `harness 
 ## Opening it
 
 `/browser` (ctrl+b) in a window opens this machine's browser, or brings it to the front. The command line
-does the same without a window, through the running hub (it never starts one); with a link it opens
+does the same without a window, through the running hub (it never starts one) — with no hub, the
+browser that runs is reached directly, and a closed one waits for a hub; with a link it opens
 it, a new tab in front of your front window (beside the tabs it restores when it opens now):
 
 ```bash
@@ -66,12 +81,12 @@ the browser you used into it; `harness browser import [--from DIR]` does that al
 - the source is left as it is.
 
 It is refused, and the default left as it is: while the browser it comes from runs (quit it
-first), when harness's browser already has data (two browsers' data are not merged), or when the
+first), while harness's browser runs, when harness's browser already has data (two browsers' data are not merged), or when the
 source is of a later browser than harness's (Chrome opens no profile of a later version).
 
-A link opens through the running hub: the browser lives as long as the hub, and Chrome comes with
-harness's updates. A hub that stops or restarts closes it as you would; open it again (`ctrl+b`) and
-its tabs are back. They come back after a crash too, the page that crashed it among them.
+A link opens through the running hub (or, without one, in the browser that runs). Chrome comes
+with harness's updates, from the browser's next open. After a crash its tabs come back too, the
+page that crashed it among them.
 
 It can go out through the providers' proxy: [proxy.md](proxy.md#the-browser).
 

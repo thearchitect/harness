@@ -320,6 +320,14 @@ export class Hub {
     this.applySettings();
     this.settings.onChange(() => this.applySettings());
     this.scheduleSweep(0);
+    // the machine's browser its holder kept running while no hub was there: taken at once
+    if (existsSync(join(layoutOf(config.dataDir).browserRun, "holder.sock"))) {
+      void this.gateReady
+        .then(() => this.browsers.request({ op: "adopt" }))
+        .catch((failure: unknown) => this.telemetry.log({ event: "browser_adopt_failed", error: String(failure) }));
+    } else {
+      // none runs: it opens at its first use
+    }
     if (config.idleMarker !== undefined) {
       // a marker left by a hub before this one says nothing of this one
       rmSync(config.idleMarker, { force: true });

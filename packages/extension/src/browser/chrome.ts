@@ -1,23 +1,29 @@
 /**
- * harness - one Chrome process, run by harness itself (profile-policy.ts says with what): on the
+ * harness - one Chrome, run by harness itself (profile-policy.ts says with what), spoken to on the
  * protocol's pipe (`--remote-debugging-pipe`: fd 3 its input, fd 4 its output, messages ended by NUL)
- * — no debugging port, nothing else can reach it. On macOS through the spawner (nix/browser-spawn.c)
- * when the bundle has one: the browser answers to the privacy checks itself.
+ * — no debugging port, nothing else can reach it. Two ways to the pipe:
+ * - `launch`: Chrome a child of the host, the pipe the host's (a session's own browser): the host
+ *   gone without a word, its pipe breaks and Chrome ends by itself. On macOS through the holder's
+ *   `--spawn` (nix/browser-holder.c): the browser answers to the privacy checks itself. It runs in a
+ *   session of processes of its own (`detached`): a signal to the hub's group never reaches it.
+ * - `attach`: Chrome its holder's (the machine's browser, holder.ts), the pipe reached through the
+ *   holder's socket; the host lets go of it and Chrome stays.
  *
  * The host speaks to it on the browser's session — the tabs found (discovery), made, closed,
- * activated, the browser closed — and, for a moment, on sessions of its own (a tab's visibility);
- * Patchright speaks through the relay (relay.ts). The host's own commands carry ids of their own
- * range: their answers stay here; every other message goes to the host's listeners and the relay.
+ * activated — and, for a moment, on sessions of its own (a tab's visibility); Patchright speaks
+ * through the relay (relay.ts). On a held browser the browser's session is the host's own session
+ * of the browser target (`useBrowserSession`, S): every message without a session goes in S, and
+ * what Chrome says in S comes out as the browser's — so another hub's S, left behind, is detached
+ * whole by the next. The host's own commands carry ids of their own range: their answers stay
+ * here; every other message goes to the host's listeners and the relay.
  *
- * It runs in a session of processes of its own (`detached`): a signal to the hub's group — its service
- * stopped, a terminal's ctrl+c — never reaches it. The host alone ends it, by Chrome's own close;
- * the host gone without a word, its pipe breaks and Chrome ends by itself.
- *
- * Its end is the process's exit (not its pipe's: a helper of Chrome may keep the pipe open): a launch
- * that dies says so at once, with the end of what Chrome wrote; one that ends later is told (`onExit`).
+ * Its end: a launched one's, the process's exit (not its pipe's: a helper of Chrome may keep the
+ * pipe open) — a launch that dies says so at once, with the end of what Chrome wrote; a held one's,
+ * its holder's socket ending (Chrome ended, or the host let go: `released`). Told once (`onExit`).
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
+import type { Socket } from "node:net";
 import type { Readable, Writable } from "node:stream";
 import type { Runtime } from "./browser.ts";
 import { launchArgs, seed, type ProfileKind } from "./profile-policy.ts";
@@ -27,12 +33,13 @@ const OWN_IDS = 1_000_000_000;
 /** How much of what Chrome writes on stderr is kept, to tell why it ended. */
 const STDERR_KEPT = 4096;
 
-export type Exit = { code: number | null; signal: NodeJS.Signals | null };
+/** How Chrome's pipe ended: its process's exit; a held one's socket (`held`), the host's own letting go (`released`). */
+export type Exit = { code: number | null; signal: NodeJS.Signals | null; held?: true; released?: true };
 
 export type Launch = {
   executable: string;
   args: string[];
-  /** macOS: the spawner the browser runs through; undefined: run directly. */
+  /** macOS: the holder the browser is spawned through (`--spawn`); undefined: run directly. */
   spawner: string | undefined;
   env: NodeJS.ProcessEnv;
 };
@@ -44,8 +51,8 @@ export type Message = { id?: number; method?: string; params?: Record<string, un
 
 export class Chrome {
   readonly pid: number | undefined;
-  private readonly process: ChildProcess;
-  private readonly input: Writable;
+  private readonly write: (message: string) => void;
+  private readonly letGo: () => void;
   private exited: Exit | undefined;
   private readonly exitListeners = new Set<(exit: Exit) => void>();
   /** Messages not answered to the host: the relay's, while one is open. */
@@ -55,46 +62,38 @@ export class Chrome {
   private readonly waiting = new Map<number, Waiting>();
   private counter = OWN_IDS;
   private stderr = "";
+  private pending = "";
+  private closing = false;
+  private releasing = false;
+  /** The host's own session of the browser target (a held browser's): the browser's session here. */
+  private browserSession: string | undefined;
 
-  private constructor(child: ChildProcess) {
-    this.process = child;
-    this.pid = child.pid;
-    this.input = child.stdio[3] as Writable;
-    const output = child.stdio[4] as Readable;
-    let pending = "";
-    output.setEncoding("utf8");
-    output.on("data", (chunk: string) => {
-      pending += chunk;
-      let end = pending.indexOf("\0");
-      while (end >= 0) {
-        this.received(pending.slice(0, end));
-        pending = pending.slice(end + 1);
-        end = pending.indexOf("\0");
-      }
-    });
-    output.on("error", () => undefined); // its end is the process's
-    this.input.on("error", () => undefined);
-    child.stderr?.setEncoding("utf8");
-    child.stderr?.on("data", (chunk: string) => {
-      this.stderr = `${this.stderr}${chunk}`.slice(-STDERR_KEPT);
-    });
-    child.on("exit", (code, signal) => {
-      this.exited = { code, signal };
-      for (const waiting of this.waiting.values()) {
-        waiting.reject(new Error(`the browser ended (${describeExit(this.exited)})`));
-      }
-      this.waiting.clear();
-      for (const listener of this.exitListeners) {
-        listener(this.exited);
-      }
-    });
+  private constructor(pid: number | undefined, write: (message: string) => void, letGo: () => void) {
+    this.pid = pid;
+    this.write = write;
+    this.letGo = letGo;
   }
 
   /** Starts Chrome and waits until it answers on the pipe; one that exits before is an error at once, with why. */
   static async launch(launch: Launch): Promise<Chrome> {
-    const [command, args] = launch.spawner !== undefined ? [launch.spawner, [launch.executable, ...launch.args]] : [launch.executable, launch.args];
+    const [command, args] = launch.spawner !== undefined ? [launch.spawner, ["--spawn", launch.executable, ...launch.args]] : [launch.executable, launch.args];
     const child = spawn(command, args, { env: launch.env, stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"], detached: true });
-    const chrome = new Chrome(child);
+    const input = child.stdio[3] as Writable;
+    const output = child.stdio[4] as Readable;
+    const chrome = new Chrome(
+      child.pid,
+      (message) => input.write(`${message}\0`),
+      () => (child as ChildProcess).kill("SIGTERM"),
+    );
+    output.setEncoding("utf8");
+    output.on("data", (chunk: string) => chrome.feed(chunk));
+    output.on("error", () => undefined); // its end is the process's
+    input.on("error", () => undefined);
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (chunk: string) => {
+      chrome.stderr = `${chrome.stderr}${chunk}`.slice(-STDERR_KEPT);
+    });
+    child.on("exit", (code, signal) => chrome.ended({ code, signal }));
     const started = new Promise<void>((resolve, reject) => {
       child.once("error", (error) => reject(new Error(`${command} did not start: ${error.message}`)));
       child.once("spawn", () => resolve());
@@ -108,20 +107,37 @@ export class Chrome {
     }
   }
 
-  /** Running and not closing: a browser being closed is no browser to work in (its end is waited for). */
-  get alive(): boolean {
-    return this.exited === undefined && !this.closing;
+  /** Chrome through its holder's socket (connected): its pipe ends with the socket. */
+  static attach(socket: Socket, pid: number | undefined): Chrome {
+    const chrome = new Chrome(
+      pid,
+      (message) => socket.write(`${message}\0`),
+      () => socket.end(),
+    );
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk: string) => chrome.feed(chunk));
+    socket.on("error", () => undefined); // its end follows
+    socket.on("close", () => chrome.ended({ code: null, signal: null, held: true, ...(chrome.releasing ? { released: true as const } : {}) }));
+    return chrome;
   }
 
-  private closing = false;
+  /** Running and not closing: a browser being closed is no browser to work in (its end is waited for). */
+  get alive(): boolean {
+    return this.exited === undefined && !this.closing && !this.releasing;
+  }
 
-  /** Told once when the process ends (at once when it has). */
+  /** Told once when the pipe ends (at once when it has). */
   onExit(listener: (exit: Exit) => void): void {
     if (this.exited !== undefined) {
       listener(this.exited);
     } else {
       this.exitListeners.add(listener);
     }
+  }
+
+  /** The host's own session of the browser target, from now on the browser's session here (a held browser's). */
+  useBrowserSession(sessionId: string): void {
+    this.browserSession = sessionId;
   }
 
   /** A command of the host on the browser's session (or a session of its own); its answer, or the error Chrome gave. */
@@ -131,9 +147,24 @@ export class Chrome {
     } else {
       this.counter += 1;
       const id = this.counter;
+      const session = sessionId ?? this.browserSession;
       return new Promise((resolve, reject) => {
         this.waiting.set(id, { resolve, reject });
-        this.input.write(`${JSON.stringify({ id, method, params, ...(sessionId !== undefined ? { sessionId } : {}) })}\0`);
+        this.write(JSON.stringify({ id, method, params, ...(session !== undefined ? { sessionId: session } : {}) }));
+      });
+    }
+  }
+
+  /** A command on the browser target itself, outside the browser's session (attaching to it, detaching another's). */
+  sendRoot(method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+    if (this.exited !== undefined) {
+      return Promise.reject(new Error(`the browser ended (${describeExit(this.exited)})`));
+    } else {
+      this.counter += 1;
+      const id = this.counter;
+      return new Promise((resolve, reject) => {
+        this.waiting.set(id, { resolve, reject });
+        this.write(JSON.stringify({ id, method, params }));
       });
     }
   }
@@ -149,10 +180,14 @@ export class Chrome {
     this.relay = relay;
     return {
       write: (message) => {
-        if (this.exited === undefined) {
-          this.input.write(`${message}\0`);
-        } else {
+        if (this.exited !== undefined) {
           // the browser ended: the relay is told by its exit
+        } else if (this.browserSession !== undefined) {
+          // the relay's browser is the browser's session
+          const parsed = JSON.parse(message) as Message;
+          this.write(parsed.sessionId === undefined ? JSON.stringify({ ...parsed, sessionId: this.browserSession }) : message);
+        } else {
+          this.write(message);
         }
       },
       end: () => {
@@ -182,10 +217,22 @@ export class Chrome {
     }
   }
 
-  /** Ends the process now (the host's own end). */
+  /** Lets go of a held browser (it stays, its holder's): the socket closed, its end waited for. */
+  async release(): Promise<void> {
+    if (this.exited !== undefined) {
+      return; // gone already
+    } else {
+      const ended = new Promise<void>((resolve) => this.onExit(() => resolve()));
+      this.releasing = true;
+      this.letGo();
+      await ended;
+    }
+  }
+
+  /** Ends a launched process now (the host's own end). */
   kill(): void {
     if (this.exited === undefined) {
-      this.process.kill("SIGTERM");
+      this.letGo();
     } else {
       // ended already
     }
@@ -197,8 +244,36 @@ export class Chrome {
     return tail === "" ? "" : `\n${tail.split("\n").slice(-12).join("\n")}`;
   }
 
+  private feed(chunk: string): void {
+    this.pending += chunk;
+    let end = this.pending.indexOf("\0");
+    while (end >= 0) {
+      this.received(this.pending.slice(0, end));
+      this.pending = this.pending.slice(end + 1);
+      end = this.pending.indexOf("\0");
+    }
+  }
+
+  private ended(exit: Exit): void {
+    if (this.exited !== undefined) {
+      return; // told already
+    } else {
+      this.exited = exit;
+      for (const waiting of this.waiting.values()) {
+        waiting.reject(new Error(`the browser ended (${describeExit(exit)})`));
+      }
+      this.waiting.clear();
+      for (const listener of this.exitListeners) {
+        listener(exit);
+      }
+    }
+  }
+
   private received(raw: string): void {
-    const message = JSON.parse(raw) as Message;
+    const parsed = JSON.parse(raw) as Message;
+    // what Chrome says in the browser's session is the browser's
+    const inBrowserSession = this.browserSession !== undefined && parsed.sessionId === this.browserSession;
+    const message = inBrowserSession ? { ...parsed, sessionId: undefined } : parsed;
     const own = message.id !== undefined && message.id > OWN_IDS ? this.waiting.get(message.id) : undefined;
     if (own !== undefined && message.id !== undefined) {
       this.waiting.delete(message.id);
@@ -215,14 +290,20 @@ export class Chrome {
       } else {
         // a session's message, or an answer to Patchright: the relay's
       }
-      this.relay?.(message, raw);
+      if (inBrowserSession) {
+        const { sessionId: _session, ...browserLevel } = parsed;
+        this.relay?.(message, JSON.stringify(browserLevel));
+      } else {
+        this.relay?.(message, raw);
+      }
     }
   }
 }
 
 /**
- * A profile's browser as its kind's policy has it (seeded when new), at `url` when given: in a window
- * when one is asked for and a screen is there now, else headless; its launch and its end in the log.
+ * A session's own profile's browser as its kind's policy has it (seeded when new), at `url` when
+ * given: in a window when one is asked for and a screen is there now, else headless; its launch and
+ * its end in the log.
  */
 export async function launchProfile(kind: ProfileKind, dir: string, options: { window: boolean; url?: string; userAgent?: string }, runtime: Runtime): Promise<Chrome> {
   const seeded = seed(kind, dir);
@@ -256,5 +337,5 @@ export async function closeBrowser(dir: string, chrome: Pick<Chrome, "close"> | 
 }
 
 export function describeExit(exit: Exit): string {
-  return exit.signal !== null ? `signal ${exit.signal}` : `exit ${String(exit.code)}`;
+  return exit.released === true ? "let go" : exit.held === true ? "its holder's channel closed" : exit.signal !== null ? `signal ${exit.signal}` : `exit ${String(exit.code)}`;
 }

@@ -3,14 +3,15 @@
  * browsers (docs/operations/browser.md).
  *
  * - The machine's browser (shared.ts): one profile, browser/profile; the operator works in it,
- *   models with them.
+ *   models with them. Held by its holder (holder.ts): it outlives the host and its hub.
  * - A session's own profiles (session.ts): in the session's workspace, headless until shown; one at
  *   a time per caller, closed when the caller is gone.
  * How they are run is profile-policy.ts's (chrome.ts runs them, attach.ts attaches Patchright for a call).
  *
  * The hub talks to it on fd 3 (protocol/browsers.ts): requests with ids, their answers, and its
  * log's records (source `browser`). The machine's browser takes one call at a time. Stopping the
- * host closes every browser it opened (Chrome's own close: it keeps its session).
+ * host closes the sessions' own browsers (Chrome's own close: it keeps its session) and lets go of
+ * the machine's, the models' tabs in it closed.
  */
 
 import { existsSync, mkdirSync } from "node:fs";
@@ -24,6 +25,7 @@ import { Logger } from "#protocol/log.ts";
 import { browserExecutable, screenNow, type Content, type Runtime } from "./browser.ts";
 import { SessionBrowser } from "./session.ts";
 import { SharedBrowser } from "./shared.ts";
+import { holderExecutable } from "./holder.ts";
 import { readManifest } from "../deps.ts";
 
 /** Forces the machine's browsers headless (the tests' stands, which show no windows). */
@@ -38,8 +40,8 @@ export type HostOptions = {
   home: string;
   /** The browser to run, or why there is none (said when one would open). */
   executable: string | { problem: string };
-  /** macOS: the spawner the browsers run through (nix/browser-spawn.c). */
-  spawner: string | undefined;
+  /** The holder of the machine's browser (nix/browser-holder.c; on macOS a session's own browser is spawned through it too). */
+  holder: string | undefined;
   /** Where a window can be shown now; undefined: headless (browser.ts screenNow). */
   screen: Runtime["screen"];
   /** Whether Chrome can have its sandbox here (not inside a sandbox it cannot nest in). */
@@ -64,11 +66,11 @@ export class BrowserHost {
   constructor(options: HostOptions) {
     this.home = options.home;
     this.options = options;
-    if (process.platform === "darwin" && options.spawner === undefined) {
-      // a checkout without a bundle: the browsers answer to the app that started harness (the camera fails)
-      options.log("warn", "browser_spawner_missing", {});
+    if (options.holder === undefined) {
+      // a checkout without a bundle: no machine's browser (a session's own runs, on macOS answering to the app that started harness)
+      options.log("warn", "browser_holder_missing", {});
     } else {
-      // the browsers answer for themselves, or the system has no such checks
+      // the machine's browser is held; the browsers answer for themselves, or the system has no such checks
     }
   }
 
@@ -93,6 +95,8 @@ export class BrowserHost {
           await this.callerGone(request.caller);
           return {};
         });
+      case "adopt":
+        return this.inLane("browser", async () => ({ held: await this.browser().adopt() }));
       default:
         return Promise.reject(new Error(`unknown request ${JSON.stringify(request satisfies never)}`));
     }
@@ -184,7 +188,9 @@ export class BrowserHost {
     if (typeof executable === "string") {
       return {
         executable,
-        spawner: this.options.spawner,
+        home: this.home,
+        holder: this.options.holder,
+        spawner: process.platform === "darwin" ? this.options.holder : undefined,
         env: this.options.env,
         runDir: layoutOf(this.home).run,
         screen: this.options.screen,
@@ -217,11 +223,11 @@ export function browserFonts(env: NodeJS.ProcessEnv, bundled: string | undefined
 /** The host as a process (its entry: host-main.ts): its hub on fd 3. */
 export function runBrowserHost(): void {
   const home = process.env.HARNESS_HOME;
-  // the user's HARNESS_BROWSER, else the bundle's; the spawner and the fonts: the stands' HARNESS_BROWSER_SPAWN and
+  // the user's HARNESS_BROWSER, else the bundle's; the holder and the fonts: the stands' HARNESS_BROWSER_HOLDER and
   // HARNESS_BROWSER_FONTS, else the bundle's
   const bundle = readManifest(process.env);
   const executable = browserExecutable({ ...process.env, HARNESS_BUNDLED_BROWSER: "manifest" in bundle ? bundle.manifest.bin.browser : undefined });
-  const spawner = process.platform === "darwin" ? (process.env.HARNESS_BROWSER_SPAWN ?? ("manifest" in bundle ? bundle.manifest.bin.browserSpawn : undefined)) : undefined;
+  const holder = holderExecutable(process.env, "manifest" in bundle ? bundle.manifest.bin.browserHolder : undefined);
   const channel = new Socket({ fd: 3, readable: true, writable: true, allowHalfOpen: true });
   const write = (record: HostRecord): void => {
     if (channel.writable) {
@@ -240,13 +246,13 @@ export function runBrowserHost(): void {
     const host = new BrowserHost({
       home,
       executable: "path" in executable ? executable.path : { problem: executable.problem },
-      spawner,
+      holder,
       screen: process.env[HEADLESS_ENV] === "1" ? async () => undefined : () => screenNow(process.platform, process.env, process.getuid?.() ?? 0),
       sandbox: process.env[SANDBOX_ENV] !== "0",
       // the browsers' environment: the host's, without what is the host's own; fonts where the
       // system has no fontconfig (a server, a build's sandbox), without which Chrome aborts
       env: {
-        ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !["HARNESS_MANIFEST", "HARNESS_BROWSER_SPAWN", "HARNESS_BROWSER_FONTS", HEADLESS_ENV, SANDBOX_ENV].includes(key))),
+        ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !["HARNESS_MANIFEST", "HARNESS_BROWSER_HOLDER", "HARNESS_BROWSER_FONTS", HEADLESS_ENV, SANDBOX_ENV].includes(key))),
         ...browserFonts(process.env, process.env.HARNESS_BROWSER_FONTS ?? ("manifest" in bundle ? bundle.manifest.bin.browserFonts : undefined)),
       },
       log: (level, event, fields) => logger.log(level, event, fields),
@@ -259,7 +265,7 @@ export function runBrowserHost(): void {
         return; // the channel's end and a SIGTERM: one stop
       } else {
         stopping = true;
-        // the records written as the browsers closed (their ends in the log) reach the hub before the exit
+        // the records written as the browsers closed or were let go of reach the hub before the exit
         void host
           .close()
           .catch((error: unknown) => process.stderr.write(`[browser-host] closing the browsers failed: ${String(error)}\n`))

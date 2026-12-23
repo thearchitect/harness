@@ -25,6 +25,7 @@ import { providerProxyState } from "#client/workbench/hub-section.ts";
 import { problemText, type DocumentProblem } from "#protocol/documents/document.ts";
 import { browserAppPlace, ensureApps, makeDefaultBrowser } from "#hub/apps.ts";
 import { importBrowser, importPlace } from "#hub/browser-import.ts";
+import { frontThroughHolder, holderPlace } from "#extension/browser/holder.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { hasCredentials } from "#protocol/provider-gate.ts";
 import { existsSync } from "node:fs";
@@ -92,7 +93,8 @@ async function localHub(home: string): Promise<HubConnection> {
 
 /**
  * `harness browser run [URL]`: this machine's browser opened, or brought to the front; a link opened
- * in it in front. Through its running hub (never started here).
+ * in it in front. Through its running hub (never started here); without one, the browser its holder
+ * keeps running is reached directly (browser/holder.ts), and a closed one waits for a hub.
  * `harness browser default`: it as the system's web browser (hub/apps.ts); the system's
  * browser's data carried into it first, while it has none.
  * `harness browser import [--from DIR]`: that carrying alone (hub/browser-import.ts).
@@ -118,6 +120,8 @@ export async function browserAdmin(home: string, args: string[]): Promise<void> 
         throw new Error(asked.text);
       }
     }
+  } else if (action === "import" && positionals.length === 0 && existsSync(holderPlace(home).socket)) {
+    throw new Error("the browser is open: quit it first, then import (its profile is written while it runs)");
   } else if (action === "import" && positionals.length === 0) {
     const imported = await importBrowser(importPlace(profile), values.from);
     if (imported.outcome === "imported") {
@@ -127,13 +131,19 @@ export async function browserAdmin(home: string, args: string[]): Promise<void> 
     }
   } else if (action === "run" && positionals.length <= 1 && values.from === undefined) {
     const url = positionals[0];
-    const hub = await localHub(home);
-    try {
-      await hub.request("browser_open", url !== undefined ? { url } : {});
-      print(url !== undefined ? `opened ${url}` : "the browser is open");
-    } finally {
-      hub.close();
+    if (await socketAlive(socketPath(home))) {
+      const hub = await localHub(home);
+      try {
+        await hub.request("browser_open", url !== undefined ? { url } : {});
+      } finally {
+        hub.close();
+      }
+    } else if (await frontThroughHolder(home, url)) {
+      // the browser outlived its hub: reached directly
+    } else {
+      throw new Error("the harness hub is not running and the browser is closed (start the service, or open harness)");
     }
+    print(url !== undefined ? `opened ${url}` : "the browser is open");
   } else {
     usage("harness browser run [URL] | harness browser default | harness browser import [--from DIR]");
   }
