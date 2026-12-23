@@ -7,7 +7,7 @@ import { join, relative } from "node:path";
 import { test } from "node:test";
 
 const root = join(import.meta.dirname, "..");
-const PACKAGES = ["protocol", "store", "client", "hub", "agent", "extension", "tui", "cli", "testkit"] as const;
+const PACKAGES = ["protocol", "store", "client", "proxy", "hub", "agent", "extension", "tui", "cli", "browser-extension", "testkit"] as const;
 type Package = (typeof PACKAGES)[number];
 
 /** What each package may import (besides itself); testkit and tests may import anything. */
@@ -16,11 +16,16 @@ const ALLOWED: Record<Package, readonly Package[]> = {
   // the files harness keeps: below everything that writes them, above the formats
   store: ["protocol"],
   client: ["protocol"],
+  // the gateway and its dials: the hub's and the machine's browser's own proxy's
+  proxy: ["protocol"],
   extension: ["protocol", "store"],
   agent: ["protocol", "client", "extension", "store"],
-  hub: ["protocol", "store"],
+  hub: ["protocol", "store", "proxy"],
   tui: ["protocol", "client", "extension", "store"],
-  cli: ["protocol", "client", "hub", "tui", "store"],
+  // the machine's browser without a hub (`harness browser run`): its holder's socket, as the host reaches it
+  cli: ["protocol", "client", "hub", "tui", "store", "proxy", "extension"],
+  // the browser's own: the protocol of its messages alone, no Node
+  "browser-extension": ["protocol"],
   testkit: PACKAGES,
 };
 
@@ -52,7 +57,7 @@ test("packages import only what the graph allows; protocol and client use no Nod
           } else {
             // an allowed package
           }
-        } else if (pkg === "protocol" || pkg === "client") {
+        } else if (pkg === "protocol" || pkg === "client" || pkg === "browser-extension") {
           const npm = spec.startsWith("@") ? spec.split("/").slice(0, 2).join("/") : spec.split("/")[0];
           if (spec.startsWith("node:") || (!spec.startsWith(".") && !ISOMORPHIC_NPM.includes(npm ?? ""))) {
             problems.push(`${where}: isomorphic ${pkg} imports ${spec}`);

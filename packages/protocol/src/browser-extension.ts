@@ -18,7 +18,7 @@ export type ExtensionState = {
   browser: boolean;
   /** WebRTC through it too (else calls go straight, telling the machine's address). */
   webrtc: boolean;
-  /** The ports of the browser's own proxy (proxy/browser-main.ts). */
+  /** The ports of the browser's own proxy (hub/browser-proxy-main.ts). */
   ports: number[];
 };
 

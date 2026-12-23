@@ -22,7 +22,7 @@ export const ENTRIES = {
   /** The machine's browsers, a child of the hub. */
   "browser-host": "packages/extension/src/browser/host-main.ts",
   /** The machine's browser's own proxy, beside it under its holder. */
-  "browser-proxy": "packages/proxy/src/browser-main.ts",
+  "browser-proxy": "packages/hub/src/browser-proxy-main.ts",
   /** The `browser` MCP server of a session. */
   "browser-mcp": "packages/cli/src/browser-mcp.ts",
   /** A bundled MCP server the hub runs for another machine. */

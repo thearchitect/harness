@@ -1,5 +1,5 @@
 /**
- * harness - the host's side of the machine's browser's own proxy (proxy/browser-main.ts), which runs
+ * harness - the host's side of the machine's browser's own proxy (hub/browser-proxy-main.ts), which runs
  * beside the browser under its holder (holder.ts) and outlives the hub. Before a holder starts, the
  * proxy's ports (the browser's launch flag names the first) and its command are written into the
  * run directory; the holder runs it, and again after it ended. While the host holds the browser it

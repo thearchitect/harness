@@ -8,7 +8,7 @@ export type LogLevel = "error" | "warn" | "info" | "debug";
 
 /**
  * `browser-holder`, `browser-proxy`: the holder of the machine's browser (nix/browser-holder.c) and
- * its proxy (proxy/browser-main.ts), which outlive the hub and write their own files.
+ * its proxy (hub/browser-proxy-main.ts), which outlive the hub and write their own files.
  */
 export type LogSource = "hub" | "agent" | "tui" | "app" | "browser" | "browser-holder" | "browser-proxy";
 

@@ -3,7 +3,7 @@
 // for every client. A tunnel (CONNECT) is joined to its target, its bytes never read; a plain http://
 // request is passed on as it is. The hub runs one for its agents (extension/core/provider-gate.ts)
 // and the browsers it opens for sessions; the machine's browser has one of its own beside it
-// (browser-main.ts), on ports it is launched with.
+// (hub/browser-proxy-main.ts), on ports it is launched with.
 //
 // The dial is one per mode (dial.ts), the proxy's scheme naming it; off: as the system says
 // (protocol/system-proxy.ts), through the system's proxy for this target, if any, else straight.

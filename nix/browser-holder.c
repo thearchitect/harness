@@ -715,8 +715,10 @@ int main(int argc, char **argv) {
               /* not ours */
             }
           }
-        } else {
+        } else if (chrome > 0) {
           kill(chrome, signals[i]); /* Chrome's own close */
+        } else {
+          /* no Chrome yet: a kill of pid 0 would be the whole group's */
         }
       }
     } else {

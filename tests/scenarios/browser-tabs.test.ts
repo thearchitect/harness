@@ -23,7 +23,8 @@ after(async () => {
 test("the tab in front, the models' groups, a discarded tab loaded in its place, a dialog in front refused", async () => {
   const site = createServer((request, response) => {
     const name = request.url?.slice(1) ?? "";
-    const dialog = name === "ask" ? "<script>setTimeout(() => confirm('sure?'), 0)</script>" : "";
+    // the dialog opens as the page has loaded (a confirm in the page's script would hold its load)
+    const dialog = name === "ask" ? "<script>addEventListener('load', () => queueMicrotask(() => confirm('sure?')))</script>" : "";
     response.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" }).end(`<title>${name}</title>${dialog}`);
   });
   await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve));

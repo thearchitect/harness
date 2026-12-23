@@ -21,12 +21,12 @@ import { chmodSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { LogFiles } from "#hub/log-files.ts";
+import { LogFiles } from "./log-files.ts";
 import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { systemProxy } from "#protocol/system-proxy.ts";
 import { BROWSER_PROXY_VERSION, type BrowserProxyCommand, type BrowserProxyMessage } from "#protocol/browsers.ts";
-import { Gateway } from "./gateway.ts";
+import { Gateway } from "#proxy/gateway.ts";
 
 /** How long a connection waits for the first way before it is refused: the tabs Chrome restores as it opens. */
 const WAIT_FOR_CONFIG_MS = 10_000;

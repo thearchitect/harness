@@ -33,12 +33,12 @@ export type SentItem =
  * The ways of the browsers the hub gives its host with each request: a session's own goes the
  * agents' way, through the hub's gateway (`session`, its door). The machine's browser goes as its
  * extension sets it (`way`, the ports aside: protocol/browser-extension.ts): through its own proxy
- * (proxy/browser-main.ts), which goes the operator's proxy whenever it is on (`remote`), or its own
+ * (hub/browser-proxy-main.ts), which goes the operator's proxy whenever it is on (`remote`), or its own
  * way.
  */
 export type BrowserProxies = { session: string; remote?: BrowserProxyConfig["remote"]; way: Omit<ExtensionState, "ports"> };
 
-/** The control's interface of the machine's browser's proxy (proxy/browser-main.ts) this harness speaks. */
+/** The control's interface of the machine's browser's proxy (hub/browser-proxy-main.ts) this harness speaks. */
 export const BROWSER_PROXY_VERSION = 1;
 /** The machine's browser's proxy's way: the operator's proxy, its credentials in its address (none: off). */
 export type BrowserProxyConfig = { remote?: { url: string; direct: readonly string[] } };
