@@ -10,7 +10,7 @@
  * answer is acknowledged; `status` goes to the browser's state, `set` to the hub.
  */
 
-import type { ExtensionMessage, ExtensionState, ExtensionStatus } from "#protocol/browser-extension.ts";
+import type { ExtensionCommand, ExtensionMessage, ExtensionState, ExtensionStatus } from "#protocol/browser-extension.ts";
 import type { Chrome, Message } from "./chrome.ts";
 import { noteSession } from "./holder.ts";
 
@@ -59,6 +59,22 @@ export class ExtensionLink {
       await this.evaluate(this.worker, `harness.apply(${JSON.stringify(JSON.stringify(this.state()))})`);
     } else {
       // its next start's attachment gives it the state
+    }
+  }
+
+  /** A command for the extension (tabs' groups, a tab loaded again): false when it is not linked or failed (its words in the log). */
+  async command(asked: ExtensionCommand): Promise<boolean> {
+    if (this.worker === undefined) {
+      this.log("info", "browser_extension_asleep", { op: asked.op });
+      return false;
+    } else {
+      const answer = JSON.parse((await this.evaluate(this.worker, `harness.command(${JSON.stringify(JSON.stringify(asked))})`)) as string) as { ok: boolean; error?: string };
+      if (!answer.ok) {
+        this.log("warn", "browser_extension_command_failed", { op: asked.op, error: answer.error ?? "" });
+      } else {
+        // done
+      }
+      return answer.ok;
     }
   }
 
@@ -129,6 +145,7 @@ export class ExtensionLink {
         this.changed();
         break;
       case "set":
+      case "tabs":
         this.told(message);
         break;
       default:

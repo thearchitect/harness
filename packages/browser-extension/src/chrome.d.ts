@@ -38,6 +38,30 @@ declare namespace chrome {
     const local: Area;
   }
 
+  namespace tabs {
+    type Tab = { id?: number; windowId: number; active: boolean; discarded: boolean; groupId: number };
+    function query(query: { active?: boolean; windowId?: number; discarded?: boolean }): Promise<Tab[]>;
+    function group(options: { tabIds: number[]; groupId?: number }): Promise<number>;
+    function ungroup(tabIds: number[]): Promise<void>;
+    function reload(tabId: number): Promise<void>;
+    const onActivated: Listener<(info: { tabId: number; windowId: number }) => void>;
+    const onUpdated: Listener<(tabId: number, change: { discarded?: boolean; status?: string }) => void>;
+    const onReplaced: Listener<(added: number, removed: number) => void>;
+    const onRemoved: Listener<(tabId: number) => void>;
+    const onCreated: Listener<(tab: Tab) => void>;
+  }
+
+  namespace tabGroups {
+    function get(groupId: number): Promise<{ id: number; windowId: number }>;
+    function update(groupId: number, properties: { title?: string; color?: string; collapsed?: boolean }): Promise<unknown>;
+  }
+
+  namespace windows {
+    const WINDOW_ID_NONE: number;
+    function getLastFocused(options: { windowTypes: ("normal" | "popup")[] }): Promise<{ id?: number }>;
+    const onFocusChanged: Listener<(windowId: number) => void>;
+  }
+
   namespace action {
     function setBadgeText(details: { text: string }): Promise<void>;
     function setBadgeBackgroundColor(details: { color: string }): Promise<void>;

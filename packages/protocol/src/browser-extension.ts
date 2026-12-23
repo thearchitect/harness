@@ -39,12 +39,46 @@ export type ExtensionStatus = {
   error?: string;
 };
 
-/** A message of the extension, numbered. */
+/**
+ * A message of the extension, numbered. `tabs`: the tab in front of the operator's last focused
+ * window (none: no window), and the tabs Memory Saver discarded, by their targets; told at each
+ * change of either.
+ */
 export type ExtensionMessage = { id: number } & (
   | { kind: "set"; browser?: boolean; webrtc?: boolean }
   | { kind: "status"; status: ExtensionStatus }
   | { kind: "ping" }
+  | { kind: "tabs"; active: { targetId: string; tabId: number; windowId: number } | null; discarded: string[] }
 );
+
+/**
+ * What the host asks of the extension (`harness.command(json)`): a session's tabs in a group of its
+ * own (`key` its caller: the same group as long as it stands), out of one, a tab loaded again in its
+ * place (a discarded one: its history kept).
+ */
+export type ExtensionCommand =
+  | { op: "group"; key: string; targetIds: string[]; title: string; color: GroupColor }
+  | { op: "ungroup"; targetIds: string[] }
+  | { op: "reload"; targetId: string };
+
+/** Chrome's colors of a tab group but grey (the operator's own groups' default). */
+export const GROUP_COLORS = ["blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"] as const;
+export type GroupColor = (typeof GROUP_COLORS)[number];
+
+/** A caller's group's color: the same for the same caller. */
+export function groupColor(caller: string): GroupColor {
+  let hash = 0;
+  for (let index = 0; index < caller.length; index += 1) {
+    hash = (hash * 31 + caller.charCodeAt(index)) | 0;
+  }
+  return GROUP_COLORS[Math.abs(hash) % GROUP_COLORS.length] as GroupColor;
+}
+
+/** A group's title: a session's name, as Chrome's tab strip has room for it. */
+export function groupTitle(name: string): string {
+  const line = name.replace(/\s+/g, " ").trim();
+  return line.length > 30 ? `${line.slice(0, 29)}…` : line;
+}
 
 /** The way in force: the hub's, with the operator's choice made without it over it. */
 export function effectiveWay(state: ExtensionState, choice: ExtensionChoice): { viaProxy: boolean; webrtcStrict: boolean } {

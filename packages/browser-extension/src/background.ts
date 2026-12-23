@@ -8,7 +8,11 @@
 // The order of a change: towards the proxy, WebRTC is made strict first, then the way; away from
 // it, the way first, then WebRTC — nothing ever goes past the proxy while one is chosen.
 
-import { effectiveWay, pacScript, type ExtensionChoice, type ExtensionMessage, type ExtensionState, type ExtensionStatus } from "#protocol/browser-extension.ts";
+import { effectiveWay, pacScript, type ExtensionChoice, type ExtensionCommand, type ExtensionMessage, type ExtensionState, type ExtensionStatus } from "#protocol/browser-extension.ts";
+
+/** Chrome's targets of its tabs, without attaching to any (`debugger` is no name a declaration may have). */
+const targets = (): Promise<{ id: string; type: string; tabId?: number }[]> =>
+  (chrome as unknown as { debugger: { getTargets(): Promise<{ id: string; type: string; tabId?: number }[]> } }).debugger.getTargets();
 
 /** Messages kept while no hub is there: the newest, at most. */
 const QUEUE_LIMIT = 200;
@@ -159,8 +163,81 @@ async function toggle(what: "browser" | "webrtc"): Promise<View> {
   return view();
 }
 
+/** The tab in front of the operator's last focused window, and the discarded ones, by their targets: told to the hub. */
+let telling: Promise<void> = Promise.resolve();
+function tellTabs(): void {
+  telling = telling.then(async () => {
+    const window = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => undefined);
+    const [front] = window?.id !== undefined ? await chrome.tabs.query({ active: true, windowId: window.id }) : [];
+    const known = await targets();
+    const targetOf = (tabId: number | undefined): string | undefined => known.find((target) => target.type === "page" && target.tabId === tabId)?.id;
+    const activeTarget = front !== undefined ? targetOf(front.id) : undefined;
+    const discarded = (await chrome.tabs.query({ discarded: true })).flatMap((tab) => {
+      const targetId = targetOf(tab.id);
+      return targetId !== undefined ? [targetId] : [];
+    });
+    send({
+      kind: "tabs",
+      active: front?.id !== undefined && activeTarget !== undefined ? { targetId: activeTarget, tabId: front.id, windowId: front.windowId } : null,
+      discarded,
+    });
+  });
+}
+
+/** The tab of a target, or none (closed meanwhile). */
+async function tabOf(targetId: string): Promise<number | undefined> {
+  return (await targets()).find((target) => target.id === targetId)?.tabId;
+}
+
+/** A command of the host's (protocol/browser-extension.ts ExtensionCommand): what came of it. */
+async function command(asked: ExtensionCommand): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    switch (asked.op) {
+      case "group": {
+        const tabIds = (await Promise.all(asked.targetIds.map(tabOf))).filter((tabId): tabId is number => tabId !== undefined);
+        if (tabIds.length === 0) {
+          return { ok: true }; // closed meanwhile
+        } else {
+          const groups = ((await chrome.storage.local.get("groups")).groups as Record<string, number> | undefined) ?? {};
+          const known = groups[asked.key];
+          // its group while it stands; one the operator dissolved, made again
+          const groupId = await chrome.tabs.group({ tabIds, ...(known !== undefined ? { groupId: known } : {}) }).catch(() => chrome.tabs.group({ tabIds }));
+          await chrome.tabGroups.update(groupId, { title: asked.title, color: asked.color, collapsed: false });
+          await chrome.storage.local.set({ groups: { ...groups, [asked.key]: groupId } });
+          return { ok: true };
+        }
+      }
+      case "ungroup": {
+        const tabIds = (await Promise.all(asked.targetIds.map(tabOf))).filter((tabId): tabId is number => tabId !== undefined);
+        if (tabIds.length > 0) {
+          await chrome.tabs.ungroup(tabIds);
+        } else {
+          // closed meanwhile
+        }
+        return { ok: true };
+      }
+      case "reload": {
+        const tabId = await tabOf(asked.targetId);
+        if (tabId === undefined) {
+          return { ok: false, error: "no such tab" };
+        } else {
+          await chrome.tabs.reload(tabId);
+          return { ok: true };
+        }
+      }
+      default:
+        throw new Error(`unknown command: ${JSON.stringify(asked satisfies never)}`);
+    }
+  } catch (failure) {
+    return { ok: false, error: failure instanceof Error ? failure.message : String(failure) };
+  }
+}
+
 /** What the host calls (protocol/browser-extension.ts). */
 const harness = {
+  async command(asked: string): Promise<string> {
+    return JSON.stringify(await command(JSON.parse(asked) as ExtensionCommand));
+  },
   /** A hub's host attached: its state taken, the operator's choice without it dropped; what was kept for it. */
   async connected(state: string): Promise<string> {
     linked = true;
@@ -176,6 +253,7 @@ const harness = {
     const lost = dropped;
     dropped = 0;
     await apply();
+    tellTabs();
     return JSON.stringify({ kept, dropped: lost });
   },
   async apply(state: string): Promise<void> {
@@ -209,6 +287,13 @@ chrome.proxy.onProxyError.addListener((details) => {
     // a page's own failure
   }
 });
+
+// the operator's tab in front, and the discarded ones
+chrome.tabs.onActivated.addListener(() => tellTabs());
+chrome.windows.onFocusChanged.addListener((windowId) => (windowId !== chrome.windows.WINDOW_ID_NONE ? tellTabs() : undefined));
+chrome.tabs.onUpdated.addListener((_tabId, change) => (change.discarded !== undefined ? tellTabs() : undefined));
+chrome.tabs.onReplaced.addListener(() => tellTabs());
+chrome.tabs.onRemoved.addListener(() => tellTabs());
 
 // a worker started again (Chrome stops an idle one): the way as it was
 void apply();

@@ -37,7 +37,10 @@ nobody logged in), the browsers run headless. Its log is in the hub's: `harness 
 
 The browser has harness's extension (its button in the toolbar, named harness), loaded by the hub
 as it takes the browser: it sets the browser's way out as the hub's providers' proxy settings say
-([proxy.md](proxy.md)), and shows it. Removing or turning it off leaves the browser on its own
+([proxy.md](proxy.md)), and shows it. It also tells the hub which tab is in front of the window you
+were in last (a model's `active` tab), puts each session's tabs in a group of their own (named after
+the session, a color of its own), and loads a tab Memory Saver discarded again in its place, its
+history kept, when a model works in it. Removing or turning it off leaves the browser on its own
 proxy, which goes the providers' proxy whenever that is on; the next hub loads it again.
 
 ## Opening it

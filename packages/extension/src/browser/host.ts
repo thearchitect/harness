@@ -96,6 +96,11 @@ export class BrowserHost {
         });
       case "call": {
         const args = request.args;
+        if (args.profile === undefined && request.title !== undefined) {
+          this.browser().name(args.caller, request.title);
+        } else {
+          // a session's own profile, or a caller the hub has no name of
+        }
         const lane = args.profile !== undefined ? `session:${args.caller}` : "browser";
         return this.inLane(lane, async () => ({ content: await this.call(args) }));
       }

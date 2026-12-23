@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, hostname, tmpdir, userInfo } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { entry } from "#protocol/app-root.ts";
 import { HarnessError, toProtocolError } from "#protocol/errors.ts";
 import { uuidv7 } from "@earendil-works/pi-ai";
@@ -476,6 +476,20 @@ export class Hub {
       // WebRTC through the proxy too unless the operator chose to show the machine's address in calls
       webrtc: value.webrtc !== false,
     };
+  }
+
+  /**
+   * The name of a caller's session, for its tabs' group in the machine's browser: an agent of this
+   * hub's, its session's name, else its subagent's, else its folder's; another hub's, that hub's name.
+   */
+  private callerTitle(caller: string): string | undefined {
+    const [hubName, agentId] = caller.split("/");
+    const info = hubName === this.config.name && agentId !== undefined ? this.agents.get(agentId)?.info : undefined;
+    if (info !== undefined) {
+      return info.name ?? info.subagent?.name ?? basename(info.cwd);
+    } else {
+      return hubName;
+    }
   }
 
   /** Changes the providers' proxy (the user's setting): the operator's change, from the panel, the command line or the browser's extension. */
@@ -1048,8 +1062,11 @@ export class Hub {
         await this.browsers.request({ op: "open", ...(url !== undefined ? { url } : {}) });
         return {} as HubOps[K]["result"];
       }
-      case "browser_call":
-        return (await this.browsers.request({ op: "call", args: args as HubOps["browser_call"]["args"] })) as HubOps[K]["result"];
+      case "browser_call": {
+        const call = args as HubOps["browser_call"]["args"];
+        const title = this.callerTitle(call.caller);
+        return (await this.browsers.request({ op: "call", args: call, ...(title !== undefined ? { title } : {}) })) as HubOps[K]["result"];
+      }
       case "mcp_servers_list":
         return { servers: this.mcp.servers() } as HubOps[K]["result"];
       case "mcp_offer": {

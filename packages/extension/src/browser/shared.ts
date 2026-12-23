@@ -34,7 +34,7 @@ import { describeExit, type Chrome, type Message } from "./chrome.ts";
 import { holderPlace, holdProfile, letGo, writeModelTabs } from "./holder.ts";
 import { BrowserProxyLink, browserProxyPorts } from "./proxy-link.ts";
 import { ExtensionLink } from "./extension-link.ts";
-import type { ExtensionState } from "#protocol/browser-extension.ts";
+import { groupColor, groupTitle, type ExtensionState } from "#protocol/browser-extension.ts";
 import { PatchrightLink, UnresponsiveTab } from "./attach.ts";
 import { PROFILE_POLICY } from "./profile-policy.ts";
 
@@ -43,8 +43,8 @@ const OPERATOR = "operator";
 const START_LIMIT_MS = 30_000;
 /** How long a tab shown to Patchright may take to become a page (a page that loaded: a moment). */
 const SHOW_LIMIT_MS = 10_000;
-/** How long a tab may take to tell its visibility (a tab that answers: a moment). */
-const VISIBILITY_LIMIT_MS = 2_000;
+/** How long a tab may take to answer (a page that answers: a moment; one with a dialog open never does). */
+const ANSWER_LIMIT_MS = 2_000;
 
 type Tab = { url: string; title: string; openerId?: string };
 type Shown = "own" | "popup" | "call";
@@ -71,6 +71,12 @@ export class SharedBrowser {
   private counter = 0;
   /** The operator's tabs Memory Saver discarded (by their new targets), until they load again. */
   private readonly discarded = new Set<string>();
+  /** The tab in front of the operator's last focused window, as the extension tells it. */
+  private inFront: string | undefined;
+  /** Its first word of the tabs since the browser was taken. */
+  private frontTold = Promise.withResolvers<void>();
+  /** The names of the callers' sessions, for their tabs' groups. */
+  private readonly titles = new Map<string, string>();
   /** The page the browser's last target event made: a discard's new target, when the next destroys its old one. */
   private lastCreated: string | undefined;
   /** What a caller is to be told with its next result: its dialogs dismissed. */
@@ -297,14 +303,24 @@ export class SharedBrowser {
         return this.showTab(link, targetId, "own");
       }
     } else if (tab === "active") {
-      const seen = await this.inSight();
-      const only = seen.length === 1 ? seen[0] : undefined;
-      if (only !== undefined) {
-        return this.showTab(link, only, "call");
-      } else if (seen.length === 0) {
-        throw new Error("the operator has no tab in sight that answers (one with a dialog open does not)");
+      // the tab in front of the operator's last focused window, as the browser's extension tells it
+      // (a browser just opened: its first word waited for, a moment)
+      if (this.inFront === undefined && this.extensionLink !== undefined) {
+        let timer: NodeJS.Timeout | undefined;
+        await Promise.race([this.frontTold.promise, new Promise<void>((resolve) => (timer = setTimeout(resolve, ANSWER_LIMIT_MS)))]);
+        clearTimeout(timer);
       } else {
-        throw new Error(`the operator's windows show ${seen.length} tabs (${seen.map((targetId) => this.idOf(targetId)).join(", ")}): name one by its id`);
+        // told already, or no extension to tell it
+      }
+      const front = this.inFront;
+      if (front === undefined || !this.tabsFound.has(front)) {
+        throw new Error("the operator has no tab in front (no window of the browser, or its extension has not told it): name one by its id, tabs() lists them");
+      } else if (!(await this.answers(front))) {
+        this.runtime.log("warn", "tab_unresponsive", { browser: this.dir, tab: this.idOf(front) });
+        throw new Error(`the operator's tab in front (${this.idOf(front)}) does not answer: a dialog is open in it (the operator's to answer), or its page is busy.`);
+      } else {
+        const owner = this.ownerOf(front);
+        return this.showTab(link, front, owner === OPERATOR ? "call" : this.shown.get(front) ?? "popup");
       }
     } else {
       const targetId = this.targetOfId(tab);
@@ -350,14 +366,69 @@ export class SharedBrowser {
     }
   }
 
-  /** A discarded tab loaded again in the background: its page, its place, the operator's tab in sight kept. */
+  /**
+   * A discarded tab loaded again in its place, in the background, the operator's tab in front kept:
+   * by the browser's extension (its history kept), else by the protocol.
+   */
   private async wake(targetId: string): Promise<void> {
     const chrome = await this.ensure();
-    const { sessionId } = (await chrome.send("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
+    if (this.extensionLink !== undefined && (await this.extensionLink.command({ op: "reload", targetId }))) {
+      return; // loading again
+    } else {
+      const { sessionId } = (await chrome.send("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
+      try {
+        await chrome.send("Page.reload", {}, sessionId);
+      } finally {
+        await chrome.send("Target.detachFromTarget", { sessionId }).catch(() => undefined);
+      }
+    }
+  }
+
+  /** Whether a tab's page answers, in a moment: one with a dialog open does not (nothing tells of the dialog itself). */
+  private async answers(targetId: string): Promise<boolean> {
+    const chrome = await this.ensure();
     try {
-      await chrome.send("Page.reload", {}, sessionId);
-    } finally {
-      await chrome.send("Target.detachFromTarget", { sessionId }).catch(() => undefined);
+      const { sessionId } = (await chrome.send("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
+      try {
+        let timer: NodeJS.Timeout | undefined;
+        const late = new Promise<"late">((resolve) => (timer = setTimeout(() => resolve("late"), ANSWER_LIMIT_MS)));
+        const answer = await Promise.race([chrome.send("Runtime.evaluate", { expression: "1", returnByValue: true }, sessionId).then(() => "answered" as const, () => "failed" as const), late]);
+        clearTimeout(timer);
+        return answer === "answered";
+      } finally {
+        await chrome.send("Target.detachFromTarget", { sessionId }).catch(() => undefined);
+      }
+    } catch {
+      return false; // closed meanwhile
+    }
+  }
+
+  /** A caller's tabs in a group of their own in the operator's window, named after its session (its extension's). */
+  private group(caller: string): void {
+    const targetIds = [...this.owners].filter(([, owner]) => owner === caller).map(([targetId]) => targetId);
+    if (this.extensionLink !== undefined && targetIds.length > 0) {
+      const title = groupTitle(this.titles.get(caller) ?? caller);
+      void this.extensionLink.command({ op: "group", key: caller, targetIds, title, color: groupColor(caller) }).catch((error: unknown) => this.runtime.log("warn", "tabs_not_grouped", { browser: this.dir, error: String(error) }));
+    } else {
+      // no extension: the tabs stay as they are
+    }
+  }
+
+  /** The name of a caller's session, for its tabs' group. */
+  name(caller: string, title: string): void {
+    this.titles.set(caller, title);
+  }
+
+  /** What the browser's extension tells of the tabs: the one in front, the discarded ones. */
+  private tabsTold(active: string | undefined, discarded: readonly string[]): void {
+    this.inFront = active;
+    this.frontTold.resolve();
+    for (const targetId of discarded) {
+      if (this.tabsFound.has(targetId)) {
+        this.discarded.add(targetId);
+      } else {
+        // not a tab the host found (yet)
+      }
     }
   }
 
@@ -373,36 +444,8 @@ export class SharedBrowser {
     } else {
       // another tab of the caller (context.newPage()): its own stays
     }
+    this.group(caller);
     return targetId;
-  }
-
-  /** The operator's tabs in sight: each asked its visibility on a session of the host's, for a moment. */
-  private async inSight(): Promise<string[]> {
-    const chrome = await this.ensure();
-    const operator = [...this.tabsFound.keys()].filter((targetId) => this.ownerOf(targetId) === OPERATOR);
-    const visible = await Promise.all(
-      operator.map(async (targetId) => {
-        try {
-          const { sessionId } = (await chrome.send("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
-          try {
-            let timer: NodeJS.Timeout | undefined;
-            const late = new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), VISIBILITY_LIMIT_MS)));
-            // a discarded tab, or one with a dialog open, does not answer (and is not loaded by the asking)
-            const answer = await Promise.race([chrome.send("Runtime.evaluate", { expression: "document.visibilityState", returnByValue: true }, sessionId).catch((error: unknown) => ({ error: String(error) })), late]);
-            clearTimeout(timer);
-            const value = answer !== undefined && "result" in answer ? (answer.result as { value?: unknown } | undefined)?.value : undefined;
-            this.runtime.log("info", "tab_visibility", { browser: this.dir, tab: this.idOf(targetId), visibility: value ?? (answer === undefined ? "no answer" : answer) });
-            return value === "visible";
-          } finally {
-            await chrome.send("Target.detachFromTarget", { sessionId }).catch(() => undefined);
-          }
-        } catch (error) {
-          this.runtime.log("info", "tab_visibility", { browser: this.dir, tab: this.idOf(targetId), visibility: `not attached: ${String(error)}` });
-          return false; // closed meanwhile
-        }
-      }),
-    );
-    return operator.filter((_, index) => visible[index] === true);
   }
 
   /** A dialog of a caller's tab is dismissed and told; one of the operator's is theirs (a listener keeps Patchright from dismissing it). */
@@ -476,6 +519,7 @@ export class SharedBrowser {
       if (fresh && opener !== undefined && !this.owners.has(targetId)) {
         this.owners.set(targetId, opener);
         writeModelTabs(this.runtime.home, this.owners.keys());
+        this.group(opener);
         if (info.openerId !== undefined && this.shown.has(info.openerId) && this.link !== undefined) {
           // a popup of a tab a caller works in: shown to it as its own are
           void this.showTab(this.link, targetId, "popup").catch((error: unknown) => this.runtime.log("warn", "popup_not_shown", { browser: this.dir, error: String(error) }));
@@ -570,7 +614,14 @@ export class SharedBrowser {
     this.proxyLink = proxyLink;
     const extension =
       this.runtime.extension !== undefined
-        ? new ExtensionLink({ chrome, path: this.runtime.extension, state: () => this.extensionState(), told: this.runtime.extensionMessage, changed: report, log: this.runtime.log })
+        ? new ExtensionLink({
+            chrome,
+            path: this.runtime.extension,
+            state: () => this.extensionState(),
+            told: (message) => (message.kind === "tabs" ? this.tabsTold(message.active?.targetId, message.discarded) : this.runtime.extensionMessage(message)),
+            changed: report,
+            log: this.runtime.log,
+          })
         : undefined;
     this.extensionLink = extension;
     // its own first tab, or its end before one
@@ -594,6 +645,8 @@ export class SharedBrowser {
         // the operator quit it, or it crashed: the next use opens it again (its tabs restored)
         proxyLink.close();
         this.extensionLink = undefined;
+        this.inFront = undefined;
+        this.frontTold = Promise.withResolvers<void>();
         this.chrome = undefined;
         this.link = undefined;
         this.running(undefined);
