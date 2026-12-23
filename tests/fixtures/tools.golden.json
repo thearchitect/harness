@@ -37,13 +37,13 @@
   },
   {
     "name": "ask_user",
-    "description": "Ask the user a question with optional multiple-choice answers. Use this to gather information interactively. Ask one focused question per call, or 2-4 independent questions together through questions. Before calling, gather context with tools (read/web/ref) and pass a short summary via the context field.",
+    "description": "Ask the user one focused question (or 2-4 independent questions via questions) with optional multiple-choice answers. Gather context first and pass a brief summary in context.",
     "parameters": {
       "type": "object",
       "properties": {
         "question": {
           "type": "string",
-          "description": "The question to ask the user. With questions, it is only an optional heading for the batch; put every actual question inside questions."
+          "description": "Question text (with questions, optional batch heading only)."
         },
         "questions": {
           "type": "array",
@@ -55,11 +55,11 @@
             "properties": {
               "question": {
                 "type": "string",
-                "description": "One question in the batch"
+                "description": "Question text"
               },
               "context": {
                 "type": "string",
-                "description": "Relevant context to show with this question (summary of findings)"
+                "description": "Brief context summary"
               },
               "options": {
                 "type": "array",
@@ -79,25 +79,25 @@
                     }
                   }
                 },
-                "description": "List of options for this question"
+                "description": "Choices"
               },
               "allowMultiple": {
                 "type": "boolean",
-                "description": "Allow selecting multiple options. Default: false"
+                "description": "Multi-select (default: false)"
               },
               "allowFreeform": {
                 "type": "boolean",
-                "description": "Add a freeform text option. Default: true"
+                "description": "Allow freeform reply (default: true)"
               }
             }
           },
           "minItems": 2,
           "maxItems": 4,
-          "description": "2-4 independent questions shown together, used instead of question. Set context, options, allowMultiple, and allowFreeform on each entry; the remaining parameters apply to the whole batch."
+          "description": "2-4 independent questions instead of question; set context/options/allowMultiple/allowFreeform per entry."
         },
         "context": {
           "type": "string",
-          "description": "Relevant context to show before the question (summary of findings)"
+          "description": "Brief context summary shown before the question"
         },
         "options": {
           "type": "array",
@@ -117,51 +117,19 @@
               }
             }
           },
-          "description": "List of options for the user to choose from"
+          "description": "Multiple-choice options"
         },
         "allowMultiple": {
           "type": "boolean",
-          "description": "Allow selecting multiple options. Default: false"
+          "description": "Multi-select (default: false)"
         },
         "allowFreeform": {
           "type": "boolean",
-          "description": "Add a freeform text option. Default: true"
+          "description": "Allow freeform reply (default: true)"
         },
         "allowComment": {
           "type": "boolean",
-          "description": "Collect an optional comment after selecting one or more options. Default: PI_ASK_USER_ALLOW_COMMENT env var or allowComment in ~/.pi/agent/ask-user.json (respecting PI_CODING_AGENT_DIR) if set, otherwise false."
-        },
-        "displayMode": {
-          "type": "string",
-          "enum": [
-            "overlay",
-            "inline"
-          ],
-          "description": "UI rendering mode. 'overlay' shows a centered modal, 'inline' renders in-place. Default: PI_ASK_USER_DISPLAY_MODE env var, then displayMode in ~/.pi/agent/ask-user.json (respecting PI_CODING_AGENT_DIR), otherwise 'overlay'. Omit to respect the user's configured preference."
-        },
-        "singleSelectLayout": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "list"
-          ],
-          "description": "Single-select layout. 'auto' uses a details pane on wide terminals; 'list' always keeps descriptions below options. Default: PI_ASK_USER_SINGLE_SELECT_LAYOUT env var, then singleSelectLayout in ~/.pi/agent/ask-user.json (respecting PI_CODING_AGENT_DIR), otherwise 'auto'."
-        },
-        "contextExpanded": {
-          "type": "boolean",
-          "description": "Start with oversized context expanded instead of collapsed behind a one-line summary. Default: PI_ASK_USER_CONTEXT_EXPANDED env var or contextExpanded in ~/.pi/agent/ask-user.json (respecting PI_CODING_AGENT_DIR) if set, otherwise false."
-        },
-        "overlayToggleKey": {
-          "type": "string",
-          "description": "Shortcut for hiding/showing the overlay popup (overlay mode only), e.g. 'alt+o' or 'ctrl+shift+h'. Pass 'off' to disable. Default: PI_ASK_USER_OVERLAY_TOGGLE_KEY env var, then overlayToggleKey in ~/.pi/agent/ask-user.json (respecting PI_CODING_AGENT_DIR), otherwise 'alt+o'."
-        },
-        "commentToggleKey": {
-          "type": "string",
-          "description": "Shortcut for toggling the optional comment/extra-context row when allowComment is true, e.g. 'ctrl+g'. Pass 'off' to disable. Default: PI_ASK_USER_COMMENT_TOGGLE_KEY env var, then commentToggleKey in ~/.pi/agent/ask-user.json (respecting PI_CODING_AGENT_DIR), otherwise 'ctrl+g'."
-        },
-        "timeout": {
-          "type": "number",
-          "description": "Auto-dismiss after N milliseconds. Returns null (cancelled) when expired."
+          "description": "Optional comment after selecting options (default: user setting or false)"
         }
       }
     }

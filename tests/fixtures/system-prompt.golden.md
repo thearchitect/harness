@@ -87,7 +87,7 @@ You are powered by the model scripted (provider: scenario).
 - project_tree: The whole directory tree of a project in one call, with file counts and .dirinfo.md descriptions; files of chosen subtrees on request
 - send_file: Send a file to the operator's devices with a comment
 - ask_secret: Get a secret from the operator into a bash environment variable without seeing it
-- ask_user: Ask the user one focused question (or 2-4 independent ones together) with optional multiple-choice answers to gather information interactively
+- ask_user: Ask the user one focused question (or 2-4 independent ones together) with optional multiple-choice answers
 - display_file: Show a text file or an image to the operator without reading it into context
 - task_start: Start a task: a command (builds, test suites, installs, deploys, servers, watchers) or a subagent
 - task_status: List the session's tasks, or show one with its events
