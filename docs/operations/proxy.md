@@ -7,7 +7,7 @@ that tunnels to any address, those behind Cloudflare too).
 ## What goes through it
 
 Every agent connects to anything but loopback through its hub's gateway
-(`packages/hub/src/provider-proxy.ts`): an HTTP proxy on the hub's loopback, which dials
+(`packages/proxy/src/gateway.ts`): an HTTP proxy on the hub's loopback, which dials
 the target through the proxy when it is on, and as the system says when it is off: through the
 system's proxy (below) when there is one for the target, straight otherwise. So:
 
@@ -68,15 +68,19 @@ providers' past the proxy unseen.
 
 ### The browser
 
-The machine's browser and the sessions' own profiles go their own way until you switch it on: the
+A session's own profile (a model's work browser) always goes the agents' way, through the gateway,
+without its WebRTC's direct connections; its connections are in the hub's log as the agents' are, and
+the proxy's failure is the panel's problem.
+
+The machine's browser goes its own way until you switch it on: the
 panel, HUB → PROVIDERS PROXY, `browser`, or `harness hub proxy browser on`. It counts from the
 browser's next start (the panel says so while the one running goes the other way). It then goes
 through the gateway: the proxy's own switch, its address and the direct list take effect in it at
 once. WebRTC's direct connections, which would go past the proxy, are off in it. The sites are not in
 the hub's log.
 
-Chrome takes no password for a proxy in its settings, so the gateway has a door of its own for it, on
-loopback, without one: open to processes of the hub's user (on Linux checked by the kernel's table;
+Chrome takes no password for a proxy in its settings, so the gateway has doors of its own for the
+browsers (one for the machine's browser, one for the sessions' profiles), on loopback, without one: open to processes of the hub's user (on Linux checked by the kernel's table;
 macOS tells it to no ordinary process, so there any process of the Mac may use it while the hub
 runs).
 
@@ -100,7 +104,8 @@ The way of every connection of harness:
 | the providers' (the agents', Claude Code's, Bedrock's, remote HTTP MCP servers', the transcription) | the hub's gateway: the providers' proxy when it is on; else the system's proxy, when it names one for the target; else straight |
 | the hub's and the window's own requests (update checks, pairing with another machine's hub) | the system's proxy, else straight |
 | the agents' commands, tasks, stdio MCP servers | theirs: they get the hub's environment, the variables included |
-| the browser | its own: the system's settings; the providers' way when its switch is on (below) |
+| the machine's browser | its own: the system's settings; the providers' way when its switch is on (below) |
+| a session's own browser profile | the hub's gateway, as the providers' |
 | loopback | straight |
 
 A system proxy that fails fails the connection (502 and its code to the agent; the panel and

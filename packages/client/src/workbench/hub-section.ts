@@ -9,7 +9,7 @@ import { PANEL_ROW_COLUMNS } from "./panel-size.ts";
 /** How an address with credentials is given: never typed on a screen nor an argument. */
 export const PROXY_WITH_CREDENTIALS = "harness hub proxy on --stdin (the whole address from stdin)";
 
-/** What a proxy's failure codes mean to the operator (provider-proxy.ts, themakers' PROTOCOL.md). */
+/** What a proxy's failure codes mean to the operator (proxy/dial.ts, themakers' PROTOCOL.md). */
 const PROXY_PROBLEMS: Record<string, string> = {
   client_not_allowed: "the proxy refused the token",
   auth_failed: "the proxy refused the user and password",

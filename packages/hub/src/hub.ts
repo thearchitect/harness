@@ -18,7 +18,9 @@ import type { AgentInfo, AttachLevel, ClientFrame, HubEvent, HubFrame, HubHost, 
 import { directEntry } from "#protocol/direct-hosts.ts";
 import { hasCredentials, PROVIDER_GATE_ENV, PROVIDER_GATE_POLICY_ENV, type ProviderGatePolicy } from "#protocol/provider-gate.ts";
 import { shownSystemProxy, systemProxy, type SystemProxy } from "#protocol/system-proxy.ts";
-import { ProviderGate, proxyKind, shownProxyUrl, withToken, type ProviderProxyMode } from "./provider-proxy.ts";
+import { proxyKind, withToken } from "#proxy/dial.ts";
+import { Gateway, type GatewayMode } from "#proxy/gateway.ts";
+import { shownProxyUrl } from "#protocol/system-proxy.ts";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { guardPiFiles } from "#store/pi-files.ts";
 import { UNUSED_BROWSER_PROFILES } from "#store/home.ts";
@@ -248,7 +250,10 @@ export class Hub {
       logPath: join(config.dataDir, "log", "browser-host.stderr"),
       log: (event) => this.telemetry.log(event),
       put: (record) => this.telemetry.put([record], {}),
-      proxy: async () => (this.providerProxySetting().browser ? await this.providerGate.browserAddress() : undefined),
+      proxies: async () => ({
+        session: await this.providerGate.sessionBrowserAddress(),
+        ...(this.providerProxySetting().browser ? { operator: await this.providerGate.browserAddress() } : {}),
+      }),
       changed: () => this.state.set("providerProxy", this.providerProxyStatus()),
     });
     const unused = join(config.dataDir, UNUSED_BROWSER_PROFILES);
@@ -278,7 +283,7 @@ export class Hub {
     // the agents' way to their providers: always through the gateway, which dials by the mode; with
     // the providers' proxy off, as the system says (the system's proxy of the environment the agents get)
     this.systemProxy = systemProxy(childEnv);
-    this.providerGate = new ProviderGate({ log: (event) => this.telemetry.log(event), system: this.systemProxy, changed: () => this.tellProviderProxy(), now: () => this.clock.now() });
+    this.providerGate = new Gateway({ log: (event) => this.telemetry.log(event), system: this.systemProxy, changed: () => this.tellProviderProxy(), now: () => this.clock.now() });
     this.gateReady = this.providerGate.start();
     this.mcp = new McpChannels({ env: childEnv, gate: () => this.providerGate.address(), offered: (offers) => this.tellOffers(offers), log: (event) => this.telemetry.log(event) });
     // what is new for this hub's own bundle: its clients tell the operator (hub_status `update`)
@@ -431,8 +436,8 @@ export class Hub {
 
   /* ----- the providers' proxy ----- */
 
-  /** The gateway the agents reach their providers through (provider-proxy.ts). */
-  private readonly providerGate: ProviderGate;
+  /** The gateway the agents reach their providers through (proxy/gateway.ts). */
+  private readonly providerGate: Gateway;
   private readonly systemProxy: SystemProxy | undefined;
   private readonly gateReady: Promise<void>;
 
@@ -499,7 +504,7 @@ export class Hub {
   }
 
   /** The mode the gateway dials in: the proxy chosen, when it is on and has an address. */
-  private providerProxyMode(): ProviderProxyMode {
+  private providerProxyMode(): GatewayMode {
     const chosen = this.providerProxyChosen();
     return chosen.enabled && chosen.url !== undefined
       ? { enabled: true, url: chosen.url, direct: [...new Set([...(this.config.providerProxy?.direct ?? []), ...this.providerProxySetting().direct])] }

@@ -8,7 +8,7 @@ import { createWriteStream, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Duplex } from "node:stream";
 import { entry } from "#protocol/app-root.ts";
-import type { BrowserRunning, HostRecord, HostRequest } from "#protocol/browsers.ts";
+import type { BrowserProxies, BrowserRunning, HostRecord, HostRequest } from "#protocol/browsers.ts";
 import { HarnessError } from "#protocol/errors.ts";
 import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
 import type { LogRecord } from "#protocol/log.ts";
@@ -29,8 +29,8 @@ export class Browsers {
     log: (event: TelemetryEvent) => void;
     /** The host's own log records (source `browser`). */
     put: (record: LogRecord) => void;
-    /** The gateway a browser opened now goes through; undefined: it goes its own way. */
-    proxy: () => Promise<string | undefined>;
+    /** The gateway as the browsers opened now reach it. */
+    proxies: () => Promise<BrowserProxies>;
     /** The machine's browser opened, or ended (`current`). */
     changed: () => void;
   };
@@ -45,13 +45,13 @@ export class Browsers {
 
   /** One request to the host, started when it is not running. */
   async request(request: HostRequest): Promise<unknown> {
-    const proxy = await this.options.proxy();
+    const proxies = await this.options.proxies();
     const running = this.running ?? this.start();
     this.counter += 1;
     const id = this.counter;
     return new Promise((resolve, reject) => {
       running.pending.set(id, { resolve, reject });
-      running.stream.write(encodeRecord({ id, request, ...(proxy !== undefined ? { proxy } : {}) }));
+      running.stream.write(encodeRecord({ id, request, proxies }));
     });
   }
 

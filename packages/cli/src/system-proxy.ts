@@ -9,7 +9,7 @@
 import type { Socket } from "node:net";
 import { connect as tlsConnect } from "node:tls";
 import { Agent, Dispatcher, install, ProxyAgent, setGlobalDispatcher } from "undici";
-import { dialSocks5 } from "#hub/provider-proxy.ts";
+import { dialSocks5 } from "#proxy/dial.ts";
 import { proxyFor, shownProxyUrl, systemProxy, systemProxyKind, type SystemProxy } from "#protocol/system-proxy.ts";
 
 /** An agent whose connections go through a SOCKS5 proxy; TLS to the target on top for https. */

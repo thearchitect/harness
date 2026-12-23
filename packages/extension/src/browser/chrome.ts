@@ -228,7 +228,7 @@ export async function launchProfile(kind: ProfileKind, dir: string, options: { w
   const seeded = seed(kind, dir);
   const screen = options.window ? await runtime.screen() : undefined;
   const window = screen !== undefined;
-  const proxy = runtime.proxy();
+  const proxy = runtime.proxy(kind);
   const args = launchArgs(kind, { dir, window, platform: process.platform, sandbox: runtime.sandbox, ...(proxy !== undefined ? { proxy } : {}), ...(options.userAgent !== undefined ? { userAgent: options.userAgent } : {}) });
   const chrome = await Chrome.launch({ executable: runtime.executable, spawner: runtime.spawner, env: { ...runtime.env, ...screen?.env }, args: [...args, ...(options.url !== undefined ? [options.url] : [])] });
   runtime.log("info", "browser_launch", { kind, dir, pid: chrome.pid, window, ...(options.window && !window ? { headless: "no screen now" } : {}), ...(seeded !== undefined ? { seeded } : {}), proxied: proxy !== undefined, spawner: runtime.spawner !== undefined });

@@ -98,7 +98,7 @@ export type LaunchPlace = {
   sandbox: boolean;
   /** The regular browser's user agent, for a headless one (sites treat HeadlessChrome as a bot). */
   userAgent?: string;
-  /** The proxy it goes out through (the hub's gateway: hub/provider-proxy.ts). */
+  /** The proxy it goes out through (the hub's gateway: proxy/gateway.ts). */
   proxy?: string;
 };
 

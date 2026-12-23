@@ -10,7 +10,9 @@ import { startHttpProxy, startSocks5Proxy, startThemakersProxy, type FakeProxy }
 import { until } from "#testkit/wait.ts";
 import { watched } from "#testkit/watchdog.ts";
 import { systemProxy } from "#protocol/system-proxy.ts";
-import { ProviderGate, proxyKind, shownProxyUrl, socketOwner, themakersAddress, withToken, type ProviderGateEvent } from "./provider-proxy.ts";
+import { shownProxyUrl } from "#protocol/system-proxy.ts";
+import { proxyKind, socketOwner, themakersAddress, withToken } from "./dial.ts";
+import { Gateway, type GatewayEvent } from "./gateway.ts";
 
 /** A provider standing in: echoes what it gets, counts who connected. */
 async function provider(): Promise<{ port: number; connections: () => number; server: Server }> {
@@ -31,9 +33,9 @@ after(async () => {
   }
 });
 
-async function gate(env: Record<string, string> = {}): Promise<{ gate: ProviderGate; events: ProviderGateEvent[] }> {
-  const events: ProviderGateEvent[] = [];
-  const made = new ProviderGate({ log: (event) => events.push(event), system: systemProxy(env), changed: () => undefined, now: () => 1 });
+async function gate(env: Record<string, string> = {}): Promise<{ gate: Gateway; events: GatewayEvent[] }> {
+  const events: GatewayEvent[] = [];
+  const made = new Gateway({ log: (event) => events.push(event), system: systemProxy(env), changed: () => undefined, now: () => 1 });
   await made.start();
   closing.push(() => made.close());
   return { gate: made, events };
@@ -262,6 +264,25 @@ test("the browser's door: no password, for this user's processes; its sites are 
   await proxy.close();
   assert.deepEqual([(await tunnel(door, "site.test:443", false)).status, made.problem()], [502, undefined]);
   assert.equal((await tunnel(made.address(), "site.test:443", false)).status, 407, "the agents' door still asks");
+});
+
+test("a session browser's door: no password, for this user's processes; its traffic is an agent's: logged, the proxy's failure the problem", async () => {
+  const target = await provider();
+  closing.push(() => new Promise((resolve) => target.server.close(() => resolve())));
+  const proxy = await fake(startSocks5Proxy({ resolve: { "site.test": target.port } }));
+  const { gate: made, events } = await gate();
+  made.configure({ enabled: true, url: proxy.url });
+  const door = await made.sessionBrowserAddress();
+  assert.equal(await made.sessionBrowserAddress(), door, "one door");
+  assert.notEqual(door, await made.browserAddress(), "not the operator's browser's");
+  const opened = await tunnel(door, "site.test:443", false);
+  assert.equal(await echo(opened.socket as Socket, "a page\n"), "a page\n");
+  opened.socket?.destroy();
+  assert.deepEqual(proxy.asked, ["site.test:443"]);
+  assert.ok(events.some((event) => event.event === "provider_connect" && event.host === "site.test"));
+  await proxy.close();
+  assert.equal((await tunnel(door, "site.test:443", false)).code, "proxy_unreachable");
+  assert.equal(made.problem()?.code, "proxy_unreachable");
 });
 
 test("its end waits for no client: one refused and holding on, one that asked nothing yet", async () => {

@@ -2,7 +2,7 @@
 // hub user's OpenAI login from ~/.harness/auth.json (an OpenAI Codex subscription or an OpenAI
 // API key). HARNESS_TRANSCRIBE_URL and HARNESS_TRANSCRIBE_MODEL point it elsewhere (tests). It is
 // traffic to a model provider: it goes through the hub's gateway, as the agents' does
-// (provider-proxy.ts) — the providers' proxy, else the system's, else straight.
+// (proxy/gateway.ts) — the providers' proxy, else the system's, else straight.
 
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
@@ -26,7 +26,7 @@ async function openaiToken(dataDir: string): Promise<string> {
   throw new HarnessError("not_found", "voice input needs an OpenAI login on this node: /login → OpenAI");
 }
 
-/** `gate`: the hub's gateway (provider-proxy.ts `address`); loopback goes straight, as for the agents. */
+/** `gate`: the hub's gateway (proxy/gateway.ts `address`); loopback goes straight, as for the agents. */
 export async function transcribe(dataDir: string, audio: Buffer, mime: string, gate: string): Promise<string> {
   const token = await openaiToken(dataDir);
   const type = mime.split(";")[0] ?? mime;

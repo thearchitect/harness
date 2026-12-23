@@ -11,7 +11,7 @@ import { formatLogRecord, LogFiles, readLogs, sweepLogs } from "./log-files.ts";
 import type { UpdateCheckEvent } from "./update-check.ts";
 import type { KeepAwakeEvent } from "./keep-awake.ts";
 import type { HubUpdateEvent } from "./updates.ts";
-import type { ProviderGateEvent } from "./provider-proxy.ts";
+import type { GatewayEvent } from "#proxy/gateway.ts";
 
 export type TelemetryEvent =
   | { event: "hub_start"; network: boolean }
@@ -69,8 +69,8 @@ export type TelemetryEvent =
   /** harness among the system's apps (hub/apps.ts): the Harness app, the system's browser of harness, placed or made current, or failing to be. */
   | { event: "app"; app: "harness" | "browser"; outcome: "placed" | "refreshed" }
   | { event: "app_failed"; app: "harness" | "browser"; error: string }
-  /** The providers' gateway (provider-proxy.ts): a connection, a failure of its way, a change of mode; never a token or password. */
-  | ProviderGateEvent
+  /** The providers' gateway (proxy/gateway.ts): a connection, a failure of its way, a change of mode; never a token or password. */
+  | GatewayEvent
   /** What is new for the hub's bundle, checked at its start and every hour (update-check.ts). */
   | UpdateCheckEvent
   /** The machine kept awake while the hub works (keep-awake.ts). */

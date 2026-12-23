@@ -486,7 +486,7 @@ export class SharedBrowser {
 
   private async launch(url?: string): Promise<Chrome> {
     // the operator's browser: in a window whenever a screen is there
-    const proxied = this.runtime.proxy() !== undefined;
+    const proxied = this.runtime.proxy("persistent") !== undefined;
     const chrome = await this.launcher("persistent", this.dir, { window: true, ...(url !== undefined ? { url } : {}) }, this.runtime);
     this.starting = chrome;
     // its own first tab, or its end before one

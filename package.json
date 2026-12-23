@@ -19,6 +19,7 @@
     "#client/*": "./packages/client/src/*",
     "#hub/*": "./packages/hub/src/*",
     "#store/*": "./packages/store/src/*",
+    "#proxy/*": "./packages/proxy/src/*",
     "#agent/*": "./packages/agent/src/*",
     "#extension/*": "./packages/extension/src/*",
     "#tui/*": "./packages/tui/src/*",

@@ -1,7 +1,7 @@
 // The system's proxy (docs/operations/proxy.md, "The system's proxy"): the standard variables of a
 // process's environment — HTTPS_PROXY, HTTP_PROXY, ALL_PROXY, NO_PROXY, in lower or upper case, as
 // curl, git and Claude Code read them. One reading for all of harness: the hub's gateway dials a
-// provider through it when the providers' proxy is off (hub/provider-proxy.ts), and the hub's and
+// provider through it when the providers' proxy is off (proxy/gateway.ts), and the hub's and
 // the window's own requests go through it (cli/system-proxy.ts). Loopback is never proxied.
 
 /** One entry of NO_PROXY: a host and its subdomains, or every host (`*`); a port when it names one. */

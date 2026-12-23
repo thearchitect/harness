@@ -1,6 +1,6 @@
 // What goes past the providers' proxy while it is on (docs/operations/proxy.md): the machine itself,
 // private networks, and the operator's and the system's lists. One rule for the hub's gateway
-// (hub/provider-proxy.ts) and for the agent's guard on its own connections
+// (proxy/gateway.ts) and for the agent's guard on its own connections
 // (extension/core/provider-gate.ts).
 //
 // It decides by what the connection names, never by looking a name up: a look-up would tell the

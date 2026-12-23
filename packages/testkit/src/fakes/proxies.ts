@@ -1,4 +1,4 @@
-// Proxies standing in for the operator's, recording every connection they make (hub/provider-proxy.ts
+// Proxies standing in for the operator's, recording every connection they make (proxy/gateway.ts
 // is tested against them): SOCKS5 (with or without a user and password), HTTP CONNECT (with or
 // without Basic), and a themakers proxy's Worker (github.com/themakers/proxy, its PROTOCOL.md's
 // tunnel side: a WebSocket with the target and the token in its headers, "ok" or a failure's code,

@@ -1,4 +1,4 @@
-// The agent's one way out: the hub's gateway (hub/provider-proxy.ts), which dials as the providers'
+// The agent's one way out: the hub's gateway (proxy/gateway.ts), which dials as the providers'
 // proxy says — straight while it is off. Every connection of the agent process but loopback's goes
 // there, whoever opens it (a provider, an extension, a login), and with the proxy on none can go past
 // it: closed by construction, not by a list of who connects.

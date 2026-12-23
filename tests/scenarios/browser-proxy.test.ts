@@ -77,3 +77,25 @@ test("the browser goes through the proxy from its next start, its restored tabs 
   assert.match(await run(`return await page.goto("http://nowhere.test/").then(() => "loaded", (error) => String(error));`), /ERR_|loaded/);
   assert.equal(status().problem, undefined);
 });
+
+test("a session's own browser goes the agents' way, whatever the operator's browser does: through the proxy when it is on, logged as the agents' traffic", async () => {
+  const site = createServer((_request, response) => response.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" }).end("<title>through the proxy</title>"));
+  await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve));
+  closing.push(() => {
+    site.closeAllConnections();
+    site.close();
+  });
+  const proxy = await startSocks5Proxy({ resolve: { "site.test": (site.address() as AddressInfo).port } });
+  closing.push(() => proxy.close());
+  const stand = await createStand({ providerProxy: { url: proxy.url, enabled: true } });
+  closing.push(() => stand.down());
+  const hub: HubConnection = await stand.connect();
+  closing.push(() => hub.close());
+  assert.notEqual(stand.hub.status().providerProxy.browser, true, "the operator's browser goes its own way");
+
+  const profile = join(stand.project, ".session", "browser", "site");
+  const answer = JSON.stringify(await hub.request("browser_call", { caller: "test/a1", op: "run", profile, url: SITE, script: "return await page.title();" }));
+  assert.match(answer, /through the proxy/);
+  assert.ok(proxy.asked.includes("site.test:80"), proxy.asked.join(" "));
+  assert.ok(readLogs(stand.layout.log, { sources: ["hub"] }).some((record) => record.event === "provider_connect" && record.host === "site.test"), "logged as the agents' traffic");
+});

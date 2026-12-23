@@ -102,7 +102,7 @@ project is trusted.
 
 A deviation from pi's semantics: the agents' network. pi's `httpProxy` setting and its
 `configureHttpDispatcher` are not used: every connection of an agent but loopback's goes through
-its hub's gateway (`hub/src/provider-proxy.ts`, `extension/src/core/provider-gate.ts`), which
+its hub's gateway (`proxy/src/gateway.ts`, `extension/src/core/provider-gate.ts`), which
 dials straight or through the proxy the hub is set to ([proxy](operations/proxy.md)) — a mode of
 the hub, the same for every agent and changed without restarting one. The environment of the agent
 names the gateway as the proxy, so the stdio MCP servers pi starts are given the system's own instead.

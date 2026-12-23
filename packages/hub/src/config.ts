@@ -26,7 +26,7 @@ export type HubFileConfig = {
   /** A shared server (the Fly image): agents get the `server` skill (no root, installing into ~, credentials). */
   server?: boolean;
   /**
-   * The proxy the agents reach their model providers through (provider-proxy.ts), instead of the
+   * The proxy the agents reach their model providers through (proxy/gateway.ts), instead of the
    * user's setting. Its address is a secret (its credentials inside): the HARNESS_PROVIDER_PROXY line
    * of the dotenv `file` (a systemd credential), or else the hub's HARNESS_PROVIDER_PROXY. Declared,
    * it is off unless `enabled`; the operator's switch (/hub, `harness hub proxy on|off`) wins.
