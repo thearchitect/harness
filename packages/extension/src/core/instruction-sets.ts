@@ -24,6 +24,8 @@ import type { SchemaTextSource } from "./schema-texts.ts";
 
 export type InstructionsValue = DocumentValue<typeof INSTRUCTIONS>;
 export type ToolTexts = InstructionsValue["tools"][string];
+/** A bundled MCP server's tools' texts, by tool. */
+export type McpToolTexts = NonNullable<InstructionsValue["mcp_tools"]>[string];
 
 /** The name of the current set; an archive's is its file's without `instructions-` and `.yaml`. */
 export const CURRENT = CURRENT_INSTRUCTIONS;
@@ -187,6 +189,16 @@ export class Instructions {
       throw new Error(`harness: the instruction set ${this.name} has no description of the MCP server ${name}`);
     } else {
       return text;
+    }
+  }
+
+  /** What a bundled MCP server's own tools say of themselves: by tool, the description and the parameters'. */
+  mcpTools(server: string): McpToolTexts {
+    const texts = this.texts("mcp_tools", server, (value) => value.mcp_tools?.[server], true);
+    if (texts === undefined) {
+      throw new Error(`harness: the instruction set ${this.name} has no texts of the MCP server ${server}'s tools`);
+    } else {
+      return texts;
     }
   }
 

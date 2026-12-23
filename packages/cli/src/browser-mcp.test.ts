@@ -21,7 +21,9 @@ import type { HubConnection } from "#client/connection.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
 import { until } from "#testkit/wait.ts";
 import { bundledBin } from "#testkit/capture/rasterize.ts";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { instructions, type McpToolTexts } from "#extension/core/instruction-sets.ts";
+import { BROWSER_TEXTS_ENV } from "#protocol/browsers.ts";
 import { readLogs } from "#hub/log-files.ts";
 import { closeHeld } from "#extension/browser/holder.ts";
 import { browserExecutable, majorVersion, regularUserAgent, reopenedNote, screenNow, toContent } from "#extension/browser/browser.ts";
@@ -84,16 +86,32 @@ describe("pure parts", () => {
   });
 });
 
-/** The browser server as an agent of a stand runs it, for a caller. */
-async function browserServer(stand: Stand, caller: string): Promise<McpClient> {
-  const manifest = JSON.parse(readFileSync(process.env.HARNESS_MANIFEST ?? "", "utf8")) as { bin: Record<string, string> };
+const SERVER = join(dirname(fileURLToPath(import.meta.url)), "browser-mcp.ts");
+const manifest = (): { bin: Record<string, string> } => JSON.parse(readFileSync(process.env.HARNESS_MANIFEST ?? "", "utf8")) as { bin: Record<string, string> };
+
+describe("its texts", () => {
+  test("without its tools' texts it does not start, and says which are missing", () => {
+    const env = { HOME: "/nonexistent", PATH: process.env.PATH ?? "", HARNESS_HOME: "/nonexistent", HARNESS_CALLER: "test/a1" };
+    const none = spawnSync(manifest().bin.node, [SERVER], { env, encoding: "utf8", input: "" });
+    assert.equal(none.status, 1);
+    assert.match(none.stderr, /HARNESS_BROWSER_TEXTS holds no JSON in base64/);
+
+    const { show: _show, ...partial } = instructions().mcpTools("browser");
+    const lacking = spawnSync(manifest().bin.node, [SERVER], { env: { ...env, [BROWSER_TEXTS_ENV]: Buffer.from(JSON.stringify(partial)).toString("base64") }, encoding: "utf8", input: "" });
+    assert.equal(lacking.status, 1);
+    assert.match(lacking.stderr, /lacks the texts of show$/m);
+  });
+});
+
+/** The browser server as an agent of a stand runs it, for a caller: its texts the current set's, unless given. */
+async function browserServer(stand: Stand, caller: string, texts: McpToolTexts = instructions().mcpTools("browser")): Promise<McpClient> {
   // no deadline of the client's own: a hang is the watchdog's (the stand's hub stops, and the calls fail)
   const connected = new McpClient({ name: "browser-test", version: "1.0.0", requestTimeoutMs: Number.POSITIVE_INFINITY });
   await connected.connect(
     new StdioTransport({
-      command: manifest.bin.node,
-      args: [join(dirname(fileURLToPath(import.meta.url)), "browser-mcp.ts")],
-      env: { HOME: stand.root, PATH: process.env.PATH ?? "", HARNESS_HOME: stand.dataDir, HARNESS_CALLER: caller },
+      command: manifest().bin.node,
+      args: [SERVER],
+      env: { HOME: stand.root, PATH: process.env.PATH ?? "", HARNESS_HOME: stand.dataDir, HARNESS_CALLER: caller, [BROWSER_TEXTS_ENV]: Buffer.from(JSON.stringify(texts)).toString("base64") },
       inheritEnv: false,
     }),
   );
@@ -134,8 +152,18 @@ describe("the server and the browser host", () => {
     await stand.down();
   });
 
-  test("lists run, show and tabs", async () => {
-    assert.deepEqual((await client.listTools()).map((tool) => tool.name).sort(), ["run", "show", "tabs"]);
+  test("lists run, show and tabs, in the words of the instruction set it was given", async () => {
+    const texts = instructions().mcpTools("browser");
+    const tools = await client.listTools();
+    assert.deepEqual(tools.map((tool) => tool.name).sort(), ["run", "show", "tabs"]);
+    const run = tools.find((tool) => tool.name === "run");
+    assert.equal(run?.description, texts.run?.description);
+    assert.equal((run?.inputSchema.properties as Record<string, { description?: string }> | undefined)?.["secrets"]?.description, texts.run?.parameters?.secrets);
+
+    // another set's words are that set's
+    const own = await browserServer(stand, "test/a3", { ...texts, tabs: { description: "Tabs in another set's words." } });
+    assert.equal((await own.listTools()).find((tool) => tool.name === "tabs")?.description, "Tabs in another set's words.");
+    await own.close();
   });
 
   describe("a session's own profile", () => {

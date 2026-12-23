@@ -17,6 +17,7 @@ import type { Toolchain } from "./tools/lsp/index.ts";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { entry } from "#protocol/app-root.ts";
+import { BROWSER_TEXTS_ENV } from "#protocol/browsers.ts";
 import { THROUGH_GATE_ENV } from "#protocol/provider-gate.ts";
 import { activeInstructions } from "./core/instruction-sets.ts";
 
@@ -170,7 +171,9 @@ function browserServer(bin: Manifest["bin"]): McpServerConfig {
     description: activeInstructions().mcpServer("browser"),
     command: bin.node,
     args: [entry("browser-mcp")],
-    env: { HARNESS_HOME: "${HARNESS_HOME}", HARNESS_CALLER: "${HARNESS_CALLER}" },
+    // its tools' texts: the session's instruction set's (a lent one's: the lending machine's current set);
+    // base64, as an env value is a template here ($NAME, a leading !) and the texts hold such characters
+    env: { HARNESS_HOME: "${HARNESS_HOME}", HARNESS_CALLER: "${HARNESS_CALLER}", [BROWSER_TEXTS_ENV]: Buffer.from(JSON.stringify(activeInstructions().mcpTools("browser"))).toString("base64") },
     timeout: 120,
     exposure: "codemode",
   };

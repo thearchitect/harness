@@ -295,6 +295,8 @@ export const INSTRUCTIONS = defineDocument({
       schemas: Type.Record(Str(), Texts),
       namespaces: Type.Record(Str(), Obj({ description: Str(), instructions: Str() }, { additionalProperties: false })),
       mcp_servers: Texts,
+      // a bundled MCP server's own tools, by server and tool (archives before them lack it)
+      mcp_tools: Opt(Type.Record(Str(), Type.Record(Str(), Obj({ description: Str(), parameters: Opt(Texts) }, { additionalProperties: false })))),
       skills: Type.Record(Str(), Texts),
     },
     { additionalProperties: false },

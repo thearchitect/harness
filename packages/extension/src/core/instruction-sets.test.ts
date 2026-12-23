@@ -17,6 +17,7 @@ import { registerDisplayFile } from "../tools/display_file.ts";
 import { registerLspTools } from "../tools/lsp/tool_lsp.ts";
 import { registerProjectTree } from "../tools/project_tree.ts";
 import { registerSendFile } from "../tools/send_file.ts";
+import { BROWSER_TEXTS_ENV } from "#protocol/browsers.ts";
 import { bundledMcpServers } from "../deps.ts";
 import { CURRENT, fillValues, instructions, instructionSetFile, Instructions, readInstructionSet, sessionInstructionsName } from "./instruction-sets.ts";
 import { named, optional, schemaTexts, withSchemaTexts } from "./schema-texts.ts";
@@ -62,6 +63,11 @@ test("the bundled MCP servers and the namespaces say what the set says", () => {
   for (const [name, server] of Object.entries(servers)) {
     assert.equal(server.description, set.mcpServer(name));
   }
+  const browser = servers["browser"];
+  const env = browser !== undefined && "env" in browser ? browser.env : undefined;
+  const encoded = env?.[BROWSER_TEXTS_ENV] ?? "";
+  assert.match(encoded, /^[A-Za-z0-9+/=]+$/, "no $ or ! a template would take");
+  assert.deepEqual(JSON.parse(Buffer.from(encoded, "base64").toString("utf8")), set.mcpTools("browser"), "the browser server's tools' texts");
   const lsp = registered().find((tool) => tool.name === "lsp_hover");
   assert.deepEqual(lsp?.namespace, { name: "lsp", ...set.namespace("lsp") });
 });
@@ -105,8 +111,9 @@ test("an archive takes what it lacks from the current set and says so; its skill
   try {
     const current = readFileSync(instructionSetFile(CURRENT), "utf8");
     writeFileSync(join(dir, "instructions.yaml"), current);
-    const archive = YAML.parse(current) as { tools: Record<string, unknown>; skills: Record<string, unknown>; prompt: { preamble: string } };
+    const archive = YAML.parse(current) as { tools: Record<string, unknown>; skills: Record<string, unknown>; prompt: { preamble: string }; mcp_tools?: unknown };
     delete archive.tools["event_list"];
+    delete archive.mcp_tools; // an archive from before the servers' tools had texts
     delete archive.skills["documents"];
     archive.prompt.preamble = "An older preamble.";
     writeFileSync(join(dir, "instructions-2026-01-01.yaml"), YAML.stringify(archive));
@@ -114,8 +121,9 @@ test("an archive takes what it lacks from the current set and says so; its skill
     const set = Instructions.load("2026-01-01", dir);
     assert.equal(set.prompt.preamble, "An older preamble.");
     assert.deepEqual(set.tool("event_list"), readInstructionSet(CURRENT).tools["event_list"]);
+    assert.deepEqual(set.mcpTools("browser"), readInstructionSet(CURRENT).mcp_tools?.["browser"]);
     const paths = set.skillPaths(run);
-    assert.deepEqual([...set.filled].sort(), ["skills.documents", "tools.event_list"]);
+    assert.deepEqual([...set.filled].sort(), ["mcp_tools.browser", "skills.documents", "tools.event_list"]);
     assert.equal(readFileSync(paths["testing"] ?? "", "utf8"), readInstructionSet(CURRENT).skills["testing"]?.["SKILL.md"]);
     assert.ok(existsSync(paths["documents"] ?? ""), "a skill the archive lacks is the current set's");
     assert.ok(existsSync(join(paths["system-config"] ?? "", "..", "macos.md")), "a skill's other files beside its SKILL.md");

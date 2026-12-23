@@ -9,6 +9,7 @@
  * - run: Playwright code on a tab of the machine's browser, or on a session's own profile;
  * - show: a tab brought to the operator (a session's profile reopened in a window);
  * - tabs: the browser's tabs, whose each is.
+ * Their texts are the session's instruction set's (`mcp_tools.browser`), given in BROWSER_TEXTS_ENV.
  */
 
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
@@ -17,20 +18,33 @@ import * as z from "zod";
 import { HubConnection } from "#client/connection.ts";
 import { socketPath } from "#hub/endpoints/unix.ts";
 import { unixTransport } from "#hub/endpoints/transports.ts";
+import type { McpToolTexts } from "#extension/core/instruction-sets.ts";
 import type { BrowserCallArgs, BrowserContent } from "#protocol/hub.ts";
 import { SECRET_VALUES_META, SECRETS_TAKEN_META } from "#protocol/browser-secrets.ts";
+import { BROWSER_TEXTS_ENV } from "#protocol/browsers.ts";
 
-const PROFILE = z
-  .string()
-  .optional()
-  .describe("Instead of the machine's browser: a profile of the session's own, <session workspace>/browser/<site> (headless; on the session's machine only)");
-const TAB = z.string().optional().describe("Your own tab (default), active (the operator's tab in sight: only when the operator points at it), or a tab's id from tabs");
+/** The tools and their parameters this server has: each needs its text from the set. */
+const TOOLS = { run: ["profile", "tab", "url", "secrets", "script"], show: ["profile", "tab", "url"], tabs: [] } as const;
 
-const RULES = [
-  "Only when the operator asks you to work in a browser; never on your own initiative (the browser skill says how).",
-  "Work in your own tab. The operator's tabs you see in tabs; read or act in one only when the operator points at it, and never navigate or close it unasked.",
-  "A browser-on-<machine> server is a browser of the operator's machine: the operator works there, prefer it.",
-].join(" ");
+type Texts = { [Tool in keyof typeof TOOLS]: { description: string; parameters: Record<(typeof TOOLS)[Tool][number], string> } };
+
+/** The texts from the environment, every tool's and parameter's there; else what is missing. */
+function readTexts(encoded: string | undefined): Texts | string {
+  let given: McpToolTexts;
+  try {
+    given = JSON.parse(Buffer.from(encoded ?? "", "base64").toString("utf8")) as McpToolTexts;
+  } catch {
+    return `${BROWSER_TEXTS_ENV} holds no JSON in base64`;
+  }
+  const missing = Object.entries(TOOLS).flatMap(([tool, parameters]) =>
+    given[tool] === undefined ? [tool] : parameters.filter((parameter) => given[tool]?.parameters?.[parameter] === undefined).map((parameter) => `${tool}.${parameter}`),
+  );
+  if (missing.length > 0) {
+    return `${BROWSER_TEXTS_ENV} lacks the texts of ${missing.join(", ")}`;
+  } else {
+    return given as Texts;
+  }
+}
 
 function failure(error: unknown): CallToolResult {
   return { content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }], isError: true };
@@ -54,7 +68,7 @@ function hubOf(home: string): () => Promise<HubConnection> {
   };
 }
 
-function serve(hub: () => Promise<HubConnection>, caller: string): void {
+function serve(hub: () => Promise<HubConnection>, caller: string, texts: Texts): void {
   // the secrets' values a lent browser's call brings in its `_meta`, and what its script took back the
   // same way (protocol/browser-secrets.ts); a call of this machine's own agent brings none: its hub asks the agent
   const call = async (args: Omit<BrowserCallArgs, "caller">, meta?: Record<string, unknown>): Promise<CallToolResult> => {
@@ -73,22 +87,13 @@ function serve(hub: () => Promise<HubConnection>, caller: string): void {
     server.registerTool(
       "run",
       {
-        description: [
-          "Run Playwright code (Patchright: no automation marks) on a tab of this machine's browser, or on a session's own profile.",
-          "`script` is the body of an async function with `page` and `context` in scope; its return value comes back:",
-          "a string as text, a screenshot (`return await page.screenshot()`) as an image, anything else as JSON.",
-          "The page stays open between calls; `url` navigates first. A dialog of your tab is dismissed and told with the result.",
-          "The session's secrets (ask_secret) never pass through the script: name them in `secrets`, and `await secrets.fill(locatorOrSelector, NAME)` types one into a field, `await secrets.take(locatorOrSelector, NAME)` keeps a field's value (or its text) as a new secret $NAME; their values are masked in the result.",
-          RULES,
-        ].join(" "),
+        description: texts.run.description,
         inputSchema: z.object({
-          profile: PROFILE,
-          tab: TAB,
-          url: z.string().optional().describe("Navigate here before the script runs"),
-          secrets: z.array(z.string()).optional().describe("The session's secrets the script fills in with secrets.fill, by name (SITE_PASSWORD); secrets.take needs none"),
-          script: z
-            .string()
-            .describe('Async function body, e.g. `await page.getByRole("link", { name: "Docs" }).click(); return await page.locator("body").ariaSnapshot();`'),
+          profile: z.string().optional().describe(texts.run.parameters.profile),
+          tab: z.string().optional().describe(texts.run.parameters.tab),
+          url: z.string().optional().describe(texts.run.parameters.url),
+          secrets: z.array(z.string()).optional().describe(texts.run.parameters.secrets),
+          script: z.string().describe(texts.run.parameters.script),
         }),
       },
       async ({ profile, tab, url, script, secrets }, extra) =>
@@ -101,19 +106,19 @@ function serve(hub: () => Promise<HubConnection>, caller: string): void {
     server.registerTool(
       "show",
       {
-        description: [
-          "Bring a tab to the operator's front (default: your own) and return its page - URL, title and outline; a tab Memory Saver discarded loads again.",
-          "With `profile`: reopens the session's own profile in a visible window (in-page state resets; fails where no window can be shown).",
-          RULES,
-        ].join(" "),
-        inputSchema: z.object({ profile: PROFILE, tab: TAB, url: z.string().optional().describe("Open this page first") }),
+        description: texts.show.description,
+        inputSchema: z.object({
+          profile: z.string().optional().describe(texts.show.parameters.profile),
+          tab: z.string().optional().describe(texts.show.parameters.tab),
+          url: z.string().optional().describe(texts.show.parameters.url),
+        }),
       },
       async ({ profile, tab, url }) => call({ op: "show", ...(profile !== undefined ? { profile } : {}), ...(tab !== undefined ? { tab } : {}), ...(url !== undefined ? { url } : {}) }),
     );
 
     server.registerTool(
       "tabs",
-      { description: `The tabs of this machine's browser, from its own list (attached to none): id, whose (operator, yours, another session's), whether you are attached to it, title and address; a tab Memory Saver discarded keeps its id and loads again when a call names it. ${RULES}`, inputSchema: z.object({}) },
+      { description: texts.tabs.description, inputSchema: z.object({}) },
       async () => call({ op: "tabs" }),
     );
 
@@ -123,11 +128,15 @@ function serve(hub: () => Promise<HubConnection>, caller: string): void {
 
 const home = process.env.HARNESS_HOME;
 const caller = process.env.HARNESS_CALLER;
+const texts = readTexts(process.env[BROWSER_TEXTS_ENV]);
 if (home === undefined || home === "" || caller === undefined || caller === "") {
   console.error("[browser] HARNESS_HOME and HARNESS_CALLER name the hub and the agent this server works for: the agent's environment has them");
+  process.exit(1);
+} else if (typeof texts === "string") {
+  console.error(`[browser] its tools' texts come from the session's instruction set (deps.ts): ${texts}`);
   process.exit(1);
 } else {
   const hub = hubOf(home);
   process.stdin.on("close", () => process.exit(0));
-  serve(hub, caller);
+  serve(hub, caller, texts);
 }

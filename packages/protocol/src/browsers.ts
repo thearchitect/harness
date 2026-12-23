@@ -71,3 +71,10 @@ export type HostRecord =
   | { browser: BrowserRunning | null }
   | { extension: ExtensionMessage }
   | { sent: SentItem[] };
+
+/**
+ * The `browser` MCP server's tools' texts (the instruction set's `mcp_tools.browser`, as JSON in
+ * base64: an MCP server's environment values are templates, `$NAME` in them taken for a variable):
+ * the environment it is started with carries them, from the set of the session it works for.
+ */
+export const BROWSER_TEXTS_ENV = "HARNESS_BROWSER_TEXTS";

@@ -15,6 +15,8 @@
 #   schemas.<name>         the descriptions of a schema several tools share, by path
 #   namespaces.<name>      a codemode namespace of harness's tools
 #   mcp_servers.<name>     what a bundled MCP server says of itself (the <codemode> section)
+#   mcp_tools.<server>.<tool>  a bundled MCP server's own tools: description, parameters (by name);
+#                          the server gets them from the session's set when it starts
 #   skills.<name>.<file>   the bundled skills' files, laid out for pi at an agent's start
 
 version: 1
@@ -572,6 +574,24 @@ mcp_servers:
   browser: "Real Chrome of this machine: the browser the operator works in, or a session's own profile; Playwright code on a tab, shown to the operator. Only when the operator asks you to work in a browser, never on your own initiative (the browser skill)"
   playwright: "Control selected tabs in the user's running browser through the Playwright extension: snapshots, clicks, forms, screenshots, console and network"
   chromium-devtools: "Control and inspect the user's running browser via DevTools: pages, DOM, console, network, screenshots"
+mcp_tools:
+  browser:
+    run:
+      description: "Run Playwright code (Patchright: no automation marks) on a tab of this machine's browser, or on a session's own profile. `script` is the body of an async function with `page` and `context` in scope; its return value comes back: a string as text, a screenshot (`return await page.screenshot()`) as an image, anything else as JSON. The page stays open between calls; `url` navigates first. A dialog of your tab is dismissed and told with the result. The session's secrets (ask_secret) never pass through the script: name them in `secrets`, and `await secrets.fill(locatorOrSelector, NAME)` types one into a field, `await secrets.take(locatorOrSelector, NAME)` keeps a field's value (or its text) as a new secret $NAME; their values are masked in the result. Only when the operator asks you to work in a browser; never on your own initiative (the browser skill says how). Work in your own tab. The operator's tabs you see in tabs; read or act in one only when the operator points at it, and never navigate or close it unasked. A browser-on-<machine> server is a browser of the operator's machine: the operator works there, prefer it."
+      parameters:
+        profile: "Instead of the machine's browser: a profile of the session's own, <session workspace>/browser/<site> (headless; on the session's machine only)"
+        tab: "Your own tab (default), active (the operator's tab in sight: only when the operator points at it), or a tab's id from tabs"
+        url: "Navigate here before the script runs"
+        secrets: "The session's secrets the script fills in with secrets.fill, by name (SITE_PASSWORD); secrets.take needs none"
+        script: 'Async function body, e.g. `await page.getByRole("link", { name: "Docs" }).click(); return await page.locator("body").ariaSnapshot();`'
+    show:
+      description: "Bring a tab to the operator's front (default: your own) and return its page - URL, title and outline; a tab Memory Saver discarded loads again. With `profile`: reopens the session's own profile in a visible window (in-page state resets; fails where no window can be shown). Only when the operator asks you to work in a browser; never on your own initiative (the browser skill says how). Work in your own tab. The operator's tabs you see in tabs; read or act in one only when the operator points at it, and never navigate or close it unasked. A browser-on-<machine> server is a browser of the operator's machine: the operator works there, prefer it."
+      parameters:
+        profile: "Instead of the machine's browser: a profile of the session's own, <session workspace>/browser/<site> (headless; on the session's machine only)"
+        tab: "Your own tab (default), active (the operator's tab in sight: only when the operator points at it), or a tab's id from tabs"
+        url: "Open this page first"
+    tabs:
+      description: "The tabs of this machine's browser, from its own list (attached to none): id, whose (operator, yours, another session's), whether you are attached to it, title and address; a tab Memory Saver discarded keeps its id and loads again when a call names it. Only when the operator asks you to work in a browser; never on your own initiative (the browser skill says how). Work in your own tab. The operator's tabs you see in tabs; read or act in one only when the operator points at it, and never navigate or close it unasked. A browser-on-<machine> server is a browser of the operator's machine: the operator works there, prefer it."
 skills:
   browser:
     SKILL.md: |
