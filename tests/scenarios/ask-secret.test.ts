@@ -4,6 +4,8 @@
 // the transcript, the screen nor the logs; a call with an empty description field opens no dialog.
 
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { readLogs } from "#hub/log-files.ts";
 import { WebDriver } from "#testkit/drivers/web.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
@@ -19,6 +21,14 @@ const ENTER = "\r";
 const CTRL_ENTER = "\x1b[13;5u";
 
 const ASK = { name: "TOKEN", what: "A GitHub token with the repo scope", purpose: "To push this branch", source: "github.com → Settings → Tokens", kept: "Only in this session's memory" };
+
+/** Every session file of the hub, as one text. */
+function sessionFiles(sessions: string): string {
+  return readdirSync(sessions, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".jsonl"))
+    .map((file) => readFileSync(join(sessions, file), "utf8"))
+    .join("\n");
+}
 
 /** Everything the model was sent, as one text. */
 function sent(stand: { requests(): unknown[] }): string {
@@ -48,6 +58,30 @@ export const scenario = defineScenario({
         assert.match(sent(stand), /The operator adds: keep it short/);
         assert.ok(!sent(stand).includes("tok-value-1"), "the model never got the value");
         assert.ok(!tui.text().includes("tok-value-1"), "never on the screen");
+        await tui.flushLog();
+        assert.ok(!JSON.stringify(readLogs(stand.layout.log)).includes("tok-value-1"), "never in the logs");
+      },
+    },
+    {
+      name: "the secret in a command's output, run itself or through codemode: masked for the model, the transcript, the screen and the logs",
+      async run({ stand, clients: { tui } }) {
+        stand.script([
+          {
+            toolCalls: [
+              { name: "bash", args: { command: "printf 'got %s\\n' \"$TOKEN\"", timeout: 10 } },
+              { name: "codemode", args: { code: "const run = await tools.bash({ command: 'printf \"nested %s\\\\n\" \"$TOKEN\"', timeout: 10 }); text(run.stdout);" } },
+            ],
+          },
+          { text: "printed it" },
+        ]);
+        await tui.type("print it");
+        await tui.submit();
+        await tui.waitForText((screen) => screen.includes("printed it"));
+        assert.match(sent(stand), /got \*{16}/);
+        assert.match(sent(stand), /nested \*{16}/);
+        assert.ok(!sent(stand).includes("tok-value-1"), "the model never got the value");
+        assert.ok(!tui.text().includes("tok-value-1"), "never on the screen");
+        assert.ok(!sessionFiles(stand.layout.sessions).includes("tok-value-1"), "never in the transcript");
         await tui.flushLog();
         assert.ok(!JSON.stringify(readLogs(stand.layout.log)).includes("tok-value-1"), "never in the logs");
       },
