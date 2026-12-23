@@ -72,15 +72,25 @@ A session's own profile (a model's work browser) always goes the agents' way, th
 without its WebRTC's direct connections; its connections are in the hub's log as the agents' are, and
 the proxy's failure is the panel's problem.
 
-The machine's browser goes its own way until you switch it on: the
-panel, HUB → PROVIDERS PROXY, `browser`, or `harness hub proxy browser on`. It counts from the
-browser's next start (the panel says so while the one running goes the other way). It then goes
-through the gateway: the proxy's own switch, its address and the direct list take effect in it at
-once. WebRTC's direct connections, which would go past the proxy, are off in it. The sites are not in
-the hub's log.
+The machine's browser goes through a proxy of its own, beside it (`browser-proxy`, run by the
+browser's holder: it outlives the hub too). The hub gives it its way: the providers' proxy when you
+switch it on — the panel, HUB → PROVIDERS PROXY, `browser`, or `harness hub proxy browser on` —
+and the proxy itself is on; else the browser's own way (the system's proxy of the hub's environment,
+else straight). A change takes effect at once: the connections open the old way are closed, the
+page asks again. The proxy's switch, its address and the direct list are followed the same way.
+WebRTC's direct connections, which would go past the proxy, are off in it. The sites are not in any
+log; a failure is, by its code (`harness logs --source browser-proxy`), and the panel shows it under
+`browser`.
 
-Chrome takes no password for a proxy in its settings, so the gateway has doors of its own for the
-browsers (one for the machine's browser, one for the sessions' profiles), on loopback, without one: open to processes of the hub's user (on Linux checked by the kernel's table;
+Nothing goes past the proxy you chose: a browser's proxy started without the hub's way (it ended and
+the holder started it again while no hub ran) holds what the browser asks for ten seconds, then
+refuses it (`not_configured`, "no way given" in the panel) until a hub gives it one; when the
+operator's proxy does not answer, the page fails. The browser's proxy listens on eight ports of
+loopback (Chrome keeps no more than about 150 connections to one proxy), open to your processes alone
+on Linux; on macOS to any process of the Mac while the browser runs.
+
+Chrome takes no password for a proxy in its settings, so the gateway has a door of its own for the
+sessions' profiles, and the machine's browser's proxy its ports, on loopback, without one: open to processes of the hub's user (on Linux checked by the kernel's table;
 macOS tells it to no ordinary process, so there any process of the Mac may use it while the hub
 runs).
 
@@ -104,7 +114,7 @@ The way of every connection of harness:
 | the providers' (the agents', Claude Code's, Bedrock's, remote HTTP MCP servers', the transcription) | the hub's gateway: the providers' proxy when it is on; else the system's proxy, when it names one for the target; else straight |
 | the hub's and the window's own requests (update checks, pairing with another machine's hub) | the system's proxy, else straight |
 | the agents' commands, tasks, stdio MCP servers | theirs: they get the hub's environment, the variables included |
-| the machine's browser | its own: the system's settings; the providers' way when its switch is on (below) |
+| the machine's browser | its own proxy: the system's proxy, else straight; the providers' way when its switch is on (below) |
 | a session's own browser profile | the hub's gateway, as the providers' |
 | loopback | straight |
 

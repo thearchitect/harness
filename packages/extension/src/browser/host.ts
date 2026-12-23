@@ -97,6 +97,10 @@ export class BrowserHost {
         });
       case "adopt":
         return this.inLane("browser", async () => ({ held: await this.browser().adopt() }));
+      case "configure":
+        // the ways are this request's (taken before it): the machine's browser's proxy is told now
+        this.shared?.configureProxy();
+        return Promise.resolve({});
       default:
         return Promise.reject(new Error(`unknown request ${JSON.stringify(request satisfies never)}`));
     }
@@ -195,7 +199,8 @@ export class BrowserHost {
         runDir: layoutOf(this.home).run,
         screen: this.options.screen,
         sandbox: this.options.sandbox,
-        proxy: (kind) => (kind === "session" ? this.proxies?.session : this.proxies?.operator),
+        sessionProxy: () => this.proxies?.session,
+        browserProxy: () => (this.proxies?.remote !== undefined ? { remote: this.proxies.remote } : {}),
         log: this.options.log,
       };
     } else {

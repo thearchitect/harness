@@ -7,7 +7,7 @@
 
 import { errors, type BrowserContext, type Page } from "patchright";
 import { execFile } from "node:child_process";
-import type { ProfileKind } from "./profile-policy.ts";
+import type { BrowserProxyConfig } from "#protocol/browsers.ts";
 
 /** Patchright's default action and navigation timeout, in ms. */
 export const DEFAULT_TIMEOUT_MS = 30_000;
@@ -238,7 +238,9 @@ export type Runtime = {
   screen: () => Promise<Screen | undefined>;
   /** Whether Chrome can have its sandbox here (host.ts SANDBOX_ENV). */
   sandbox: boolean;
-  /** The hub's gateway for a browser of this kind opened now; undefined: its own way out. */
-  proxy: (kind: ProfileKind) => string | undefined;
+  /** The hub's gateway as a session's own browser opened now reaches it (the agents' way); undefined: its own way out. */
+  sessionProxy: () => string | undefined;
+  /** The machine's browser's own proxy's way now (proxy-link.ts). */
+  browserProxy: () => BrowserProxyConfig;
   log: (level: "info" | "warn" | "error", event: string, fields: Record<string, unknown>) => void;
 };

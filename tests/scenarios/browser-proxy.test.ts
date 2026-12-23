@@ -1,7 +1,9 @@
 // The machine's browser through the providers' proxy (docs/operations/proxy.md): off, it goes its own
-// way; switched on, from its next start every page of it — the tabs it restores first of all — goes
-// through the hub's gateway, with nothing asked of the operator; the status says when the one running
-// goes another way. A site stands in under a name only the proxy resolves.
+// way; switched on, at once, and every page of it — the tabs it restores first of all — goes through
+// its own proxy to the providers' proxy, with nothing asked of the operator. Nothing goes past the
+// proxy chosen: its own proxy killed, or the providers' proxy gone, a page fails, never straight; a
+// browser's proxy without the hub's way refuses. A site stands in under a name only the proxy
+// resolves: a page that went straight fails to resolve it, one refused on the way fails otherwise.
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -24,7 +26,7 @@ after(async () => {
 
 const SITE = "http://site.test/";
 
-test("the browser goes through the proxy from its next start, its restored tabs too; the one running stays as it is, and the status says so", async () => {
+test("the browser goes through the proxy at once, its restored tabs too; never past it, whatever fails", async () => {
   // never from Chrome's cache: a restored tab would come from there
   const site = createServer((_request, response) => response.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" }).end("<title>through the proxy</title>"));
   await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve));
@@ -34,42 +36,66 @@ test("the browser goes through the proxy from its next start, its restored tabs 
   });
   const proxy = await startSocks5Proxy({ resolve: { "site.test": (site.address() as AddressInfo).port } });
   closing.push(() => proxy.close());
-  const stand = await createStand({ providerProxy: { url: proxy.url, enabled: true } });
+  // the operator's proxy, which they change below
+  const stand = await createStand({});
   closing.push(() => stand.down());
   const hub: HubConnection = await stand.connect();
   closing.push(() => hub.close());
+  await hub.request("hub_provider_proxy_set", { enabled: true, url: proxy.url });
   const run = async (script: string): Promise<string> => JSON.stringify(await hub.request("browser_call", { caller: "test/a1", op: "run", tab: "active", script }));
   const status = () => stand.hub.status().providerProxy;
 
+  const goto = (url: string): Promise<string> => run(`return await page.goto("${url}").then(() => "loaded", (error) => String(error));`);
+  const loads = async (url: string): Promise<boolean> => (await goto(url)).includes('"text":"loaded"');
+
   // off: its own way, which does not know the name
   await hub.request("browser_open", {});
-  await until(() => status().browserRuns === "past", "the hub knows how the browser runs");
-  assert.match(await run(`return await page.goto("${SITE}").then(() => "loaded", (error) => String(error));`), /ERR_/);
+  await until(() => status().browserState?.configured === true, "the browser's proxy has the hub's way");
+  assert.match(await goto(SITE), /ERR_/);
   assert.equal(proxy.asked.length, 0);
 
-  // on: from its next start
+  // on: at once, the browser as it runs
   await hub.request("hub_provider_proxy_set", { browser: true });
-  assert.deepEqual([status().browser, status().browserRuns], [true, "past"]);
-  await run(`await page.goto("data:text/html,<title>before</title>"); return "";`);
-  assert.equal(proxy.asked.length, 0);
+  await until(async () => loads(SITE), "the page comes through the proxy");
+  assert.ok(proxy.asked.includes("site.test:80"), proxy.asked.join(" "));
+
+  // its own proxy killed: the page fails until the holder starts it again and the hub's way is given to it, never straight
+  const holderLog = () => readLogs(stand.layout.log, { sources: ["browser-holder"] });
+  const proxies = (): number[] => holderLog().filter((record) => record.event === "proxy_start").map((record) => record.proxy as number);
+  const before = proxies().length;
+  process.kill(proxies().at(-1) as number, "SIGKILL");
+  await until(() => proxies().length > before, "its proxy starts again");
+  await until(async () => loads(`${SITE}?back`), "the page comes through the proxy again");
+
+  // the providers' proxy gone: the page fails, never straight
+  const proxyFailures = () => readLogs(stand.layout.log, { sources: ["browser-proxy"] }).filter((record) => record.event === "browser_proxy_failed").map((record) => record.code);
+  const earlier = proxyFailures().length;
+  await proxy.close();
+  assert.match(await goto(`${SITE}?down`), /ERR_/);
+  const failures = proxyFailures().slice(earlier);
+  assert.ok(failures.includes("proxy_unreachable") && !failures.includes("connect_failed"), `refused on the way, never dialled straight: ${failures.join(" ")}`);
+  // another proxy given: the browser goes through it at once
+  const again = await startSocks5Proxy({ resolve: { "site.test": (site.address() as AddressInfo).port } });
+  closing.push(() => again.close());
+  await hub.request("hub_provider_proxy_set", { url: again.url });
+  await until(async () => loads(`${SITE}?another`), "the page comes through the other proxy");
 
   // opened again: the operator quit it (its own close)
   const launched = (): number => (readLogs(stand.layout.log, { sources: ["browser"] }).findLast((record) => record.event === "browser_launch")?.pid as number | undefined) ?? 0;
   process.kill(launched(), "SIGTERM");
-  await until(() => status().browserRuns === undefined, "the browser ended");
+  await until(() => status().browserState === undefined, "the browser ended");
   await hub.request("browser_open", { url: SITE });
-  await until(() => status().browserRuns === "through", "it runs through the gateway");
   await until(async () => /through the proxy/.test(JSON.stringify(await hub.request("browser_call", { caller: "test/a1", op: "tabs" }))), "the page is there");
-  assert.ok(proxy.asked.includes("site.test:80"), proxy.asked.join(" "));
+  assert.ok(again.asked.includes("site.test:80"), again.asked.join(" "));
 
   // and again: the tab it restores is asked for at its very start (Chrome writes its session a moment after a change)
   const sessions = join(stand.layout.browserProfile, "Default", "Sessions");
   await until(() => readdirSync(sessions).some((file) => file.startsWith("Session_") && readFileSync(join(sessions, file)).includes(SITE)), "the session is written");
   process.kill(launched(), "SIGTERM");
-  await until(() => status().browserRuns === undefined, "the browser ended again");
-  proxy.asked.length = 0;
+  await until(() => status().browserState === undefined, "the browser ended again");
+  again.asked.length = 0;
   await hub.request("browser_open", {});
-  await until(() => proxy.asked.includes("site.test:80"), "the restored tab comes through the proxy");
+  await until(() => again.asked.includes("site.test:80"), "the restored tab comes through the proxy");
   await until(async () => /through the proxy/.test(JSON.stringify(await hub.request("browser_call", { caller: "test/a1", op: "tabs" }))), "the restored page is there");
 
   // the operator's browsing is not in the hub's log, nor a site's failure the providers' problem

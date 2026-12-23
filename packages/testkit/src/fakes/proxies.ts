@@ -47,11 +47,25 @@ function joined(client: Socket, upstream: Socket, tunnels: Set<Socket>): void {
   upstream.pipe(client);
 }
 
+/** Every connection a proxy took, open or not a tunnel yet: its close ends them all, as a proxy that goes away does. */
+const taken = new WeakMap<Server | HttpServer, Set<Socket>>();
+
 function closeServer(server: Server | HttpServer, tunnels: Set<Socket>): Promise<void> {
-  for (const socket of tunnels) {
+  for (const socket of [...tunnels, ...(taken.get(server) ?? [])]) {
     socket.destroy();
   }
   return new Promise((resolve) => server.close(() => resolve()));
+}
+
+/** The server's connections noted, for its close. */
+function tracked<S extends Server | HttpServer>(server: S): S {
+  const sockets = new Set<Socket>();
+  taken.set(server, sockets);
+  server.on("connection", (socket: Socket) => {
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
+  });
+  return server;
 }
 
 /** A SOCKS5 proxy (RFC 1928; RFC 1929 when `auth`). */
@@ -59,6 +73,10 @@ export async function startSocks5Proxy(options: FakeProxyOptions = {}): Promise<
   const asked: string[] = [];
   const tunnels = new Set<Socket>();
   const server = createServer((client) => {
+    const sockets = taken.get(server) ?? new Set<Socket>();
+    taken.set(server, sockets);
+    sockets.add(client);
+    client.once("close", () => sockets.delete(client));
     client.on("error", () => undefined);
     let buffered = Buffer.alloc(0);
     let stage: "greeting" | "auth" | "request" = "greeting";
@@ -125,7 +143,7 @@ export async function startSocks5Proxy(options: FakeProxyOptions = {}): Promise<
 export async function startHttpProxy(options: FakeProxyOptions = {}): Promise<FakeProxy> {
   const asked: string[] = [];
   const tunnels = new Set<Socket>();
-  const server = createHttpServer((_request, response) => response.writeHead(405).end());
+  const server = tracked(createHttpServer((_request, response) => response.writeHead(405).end()));
   server.on("connect", (request, client: Socket, head: Buffer) => {
     client.on("error", () => undefined);
     const authority = request.url ?? "";
@@ -159,7 +177,7 @@ export async function startHttpProxy(options: FakeProxyOptions = {}): Promise<Fa
 export async function startThemakersProxy(options: FakeProxyOptions & { token: string }): Promise<FakeProxy> {
   const asked: string[] = [];
   const tunnels = new Set<Socket>();
-  const server = createHttpServer((_request, response) => response.writeHead(400).end());
+  const server = tracked(createHttpServer((_request, response) => response.writeHead(400).end()));
   const sockets = new WebSocketServer({ noServer: true });
   server.on("upgrade", (request, socket, head) => {
     sockets.handleUpgrade(request, socket as Socket, head, (ws) => {

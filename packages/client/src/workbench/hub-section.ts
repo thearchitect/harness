@@ -47,6 +47,20 @@ function proxyFailure(proxy: HubStatus["providerProxy"]): string[] {
   return problem !== undefined ? [`failing: ${problem}`] : [];
 }
 
+/** What the machine's browser's own proxy tells while the browser runs: without the hub's way, or failing. */
+function browserUnder(proxy: HubStatus["providerProxy"]): PanelNote[] {
+  const state = proxy.browserState;
+  if (state === undefined) {
+    return []; // not running
+  } else if (!state.configured) {
+    return [{ text: "no way given: refused", tone: "error" }];
+  } else if (state.failure !== undefined) {
+    return [{ text: `failing: ${PROXY_PROBLEMS[state.failure.code] ?? state.failure.code}`, tone: "error" }];
+  } else {
+    return [];
+  }
+}
+
 /** A hub that has not told its status: its rows wait. */
 const UNKNOWN = { disabled: true, note: "unknown", why: "the hub has not told its settings yet" } as const;
 
@@ -71,7 +85,7 @@ export function proxyRows(status: Readonly<HubStatus> | undefined): PanelItem[] 
         label: "browser",
         tone: "success",
         on: proxy.browser === true,
-        ...(proxy.browserRuns !== undefined && (proxy.browserRuns === "through") !== (proxy.browser === true) ? { under: [{ text: "from its next start" }] } : {}),
+        ...(browserUnder(proxy).length > 0 ? { under: browserUnder(proxy) } : {}),
       },
       // what goes past it: each host a field (emptied, it is removed), and one for the next
       ...(proxy.directBySystem ?? []).map((host): PanelItem => ({ kind: "field", id: `direct:system:${host}`, label: "direct", value: host, placeholder: "", below: true, disabled: true, note: "system", why: "the system's configuration sets it: change it there" })),

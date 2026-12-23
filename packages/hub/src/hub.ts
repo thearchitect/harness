@@ -250,10 +250,12 @@ export class Hub {
       logPath: join(config.dataDir, "log", "browser-host.stderr"),
       log: (event) => this.telemetry.log(event),
       put: (record) => this.telemetry.put([record], {}),
-      proxies: async () => ({
-        session: await this.providerGate.sessionBrowserAddress(),
-        ...(this.providerProxySetting().browser ? { operator: await this.providerGate.browserAddress() } : {}),
-      }),
+      proxies: async () => {
+        const mode = this.providerProxyMode();
+        // the machine's browser goes the operator's proxy only when they chose so, and it is on
+        const remote = this.providerProxySetting().browser && mode.enabled ? { url: mode.url, direct: [...(mode.direct ?? [])] } : undefined;
+        return { session: await this.providerGate.sessionBrowserAddress(), ...(remote !== undefined ? { remote } : {}) };
+      },
       changed: () => this.state.set("providerProxy", this.providerProxyStatus()),
     });
     const unused = join(config.dataDir, UNUSED_BROWSER_PROFILES);
@@ -347,6 +349,8 @@ export class Hub {
     const mode = this.providerProxyMode();
     this.providerGate.configure(mode);
     this.setGatePolicy({ proxy: mode.enabled, direct: mode.enabled ? [...(mode.direct ?? [])] : [] });
+    // the machine's browser's own proxy too, at once (its request carries the ways)
+    void this.browsers.ifRunning({ op: "configure" }).catch((failure: unknown) => this.telemetry.log({ event: "browser_configure_failed", error: String(failure) }));
     this.tellProviderProxy();
     this.keepAwake.setEnabled(this.settings.read()["hub.keepAwake"] !== false);
   }
@@ -534,7 +538,7 @@ export class Hub {
       ...(direct.length > 0 ? { direct } : {}),
       ...(system?.direct !== undefined && system.direct.length > 0 ? { directBySystem: system.direct } : {}),
       ...(browser ? { browser } : {}),
-      ...(running !== undefined ? { browserRuns: running.proxied ? ("through" as const) : ("past" as const) } : {}),
+      ...(running !== undefined ? { browserState: { configured: running.proxy?.configured === true, ...(running.proxy?.failure !== undefined ? { failure: running.proxy.failure } : {}) } } : {}),
       ...(problem !== undefined ? { problem } : {}),
     };
   }

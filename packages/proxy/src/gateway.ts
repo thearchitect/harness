@@ -2,7 +2,8 @@
 // through for everything but loopback, whatever the mode — so a change of mode takes effect at once,
 // for every client. A tunnel (CONNECT) is joined to its target, its bytes never read; a plain http://
 // request is passed on as it is. The hub runs one for its agents (extension/core/provider-gate.ts)
-// and the browsers it opens for sessions.
+// and the browsers it opens for sessions; the machine's browser has one of its own beside it
+// (browser-main.ts), on ports it is launched with.
 //
 // The dial is one per mode (dial.ts), the proxy's scheme naming it; off: as the system says
 // (protocol/system-proxy.ts), through the system's proxy for this target, if any, else straight.
@@ -12,7 +13,8 @@
 //
 // Its doors: the agents' (`address`, the gateway's own credentials), and doors without a password
 // for browsers — Chrome takes none in its settings and would ask the operator for it — open to
-// processes of the gateway's user alone.
+// processes of the gateway's user alone. A gateway told to wait for its mode (`waitForMode`) holds
+// what comes before its first one for that long, then refuses it (`not_configured`): never past it.
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -28,18 +30,19 @@ export type GatewayMode = { enabled: false } | { enabled: true; url: string; dir
 
 /**
  * Who passes through a door, and how: `agent` — an agent's traffic (what it runs for itself, the
- * hub's own requests, a session's own browser): its connections and the proxy's failures in the log
- * and the problem; `browser` — the operator's browsing: its sites never logged, a site's failure
- * nobody's problem.
+ * hub's own requests, a session's own browser): its connections in the log; `browser` — the
+ * operator's browsing: its sites never logged. The proxy's failures are the problem for both.
  */
-type Client = "agent" | "browser";
+export type Client = "agent" | "browser";
 /** A way into the gateway: its credentials (the agents') or the user's own processes (browsers'). */
 type Door = { auth: "credentials" | "owner"; client: Client };
 
 export type GatewayEvent =
   | { event: "provider_connect"; host: string; port: number; via: Via }
   | { event: "provider_proxy_failed"; host: string; port: number; code: string; error: string }
-  | { event: "provider_proxy_mode"; via: Via; url?: string };
+  | { event: "provider_proxy_mode"; via: Via; url?: string }
+  /** A browser's connection failed: its code alone (the operator's sites are not logged). */
+  | { event: "browser_proxy_failed"; code: string };
 
 export type GatewayDeps = {
   log(event: GatewayEvent): void;
@@ -48,6 +51,8 @@ export type GatewayDeps = {
   /** Its problem appeared or went. */
   changed(): void;
   now(): number;
+  /** How long a connection before the first mode waits for it (ms); undefined: none is waited for (the way off). */
+  waitForMode?: number;
 };
 
 export class Gateway {
@@ -56,8 +61,11 @@ export class Gateway {
   private readonly server: Server;
   /** Every connection to the gateway, whatever became of it: a refused CONNECT stays half open until its client lets go. */
   private readonly clients = new Set<Socket>();
-  /** The browsers' doors, opened at the first browser of each kind. */
-  private readonly doors = new Map<"operator" | "session", Promise<{ server: Server; port: number }>>();
+  /** The doors beside the agents': the sessions' browsers', opened at the first; ports a browser is launched with. */
+  private readonly doors: Promise<{ server: Server; port: number }>[] = [];
+  private sessionDoor: Promise<{ server: Server; port: number }> | undefined;
+  /** Told when the first mode is given. */
+  private readonly modeWaiters = new Set<() => void>();
   /** The connections open to targets, and the client's sockets waiting on them. */
   private readonly tunnels = new Set<{ host: string; client: Socket; target: Duplex }>();
   private port = 0;
@@ -95,28 +103,33 @@ export class Gateway {
     return `http://harness:${this.secret}@127.0.0.1:${this.port}`;
   }
 
-  /** The gateway as the operator's browser reaches it: its sites are its own business. */
-  browserAddress(): Promise<string> {
-    return this.doorAddress("operator", { auth: "owner", client: "browser" });
-  }
-
   /** The gateway as a session's own browser reaches it: an agent's traffic, as an agent's own. */
-  sessionBrowserAddress(): Promise<string> {
-    return this.doorAddress("session", { auth: "owner", client: "agent" });
-  }
-
-  private async doorAddress(name: "operator" | "session", door: Door): Promise<string> {
-    let opened = this.doors.get(name);
-    if (opened === undefined) {
-      opened = (async () => {
-        const server = this.serve(door);
-        return { server, port: await listenOnLoopback(server) };
-      })();
-      this.doors.set(name, opened);
+  async sessionBrowserAddress(): Promise<string> {
+    if (this.sessionDoor === undefined) {
+      const server = this.serve({ auth: "owner", client: "agent" });
+      this.sessionDoor = listenOnLoopback(server).then((port) => ({ server, port }));
+      this.doors.push(this.sessionDoor);
     } else {
       // open already
     }
-    return `http://127.0.0.1:${(await opened).port}`;
+    return `http://127.0.0.1:${(await this.sessionDoor).port}`;
+  }
+
+  /** Doors for browsers at these ports of loopback (a browser launched with them); a port taken fails it. */
+  async listenAt(ports: readonly number[], client: Client): Promise<void> {
+    await Promise.all(
+      ports.map((port) => {
+        const server = this.serve({ auth: "owner", client });
+        const opened = listenOnLoopback(server, port).then((bound) => ({ server, port: bound }));
+        this.doors.push(opened);
+        return opened;
+      }),
+    );
+  }
+
+  /** Whether a mode was given. */
+  get configured(): boolean {
+    return this.mode !== undefined;
   }
 
   /** The last failure to reach the proxy, until a connection goes through again. */
@@ -140,6 +153,28 @@ export class Gateway {
     } else {
       this.mode = mode;
       this.dialBy(mode);
+    }
+    for (const told of [...this.modeWaiters]) {
+      told();
+    }
+  }
+
+  /** The first mode, waited for as long as the gateway is told to; false: none came. */
+  private async modeGiven(): Promise<boolean> {
+    const limit = this.deps.waitForMode;
+    if (this.mode !== undefined || limit === undefined) {
+      return true; // given, or the way off is taken without one
+    } else {
+      let timer: NodeJS.Timeout | undefined;
+      let told: () => void = () => undefined;
+      await new Promise<void>((resolve) => {
+        told = resolve;
+        this.modeWaiters.add(told);
+        timer = setTimeout(resolve, limit);
+      });
+      this.modeWaiters.delete(told);
+      clearTimeout(timer);
+      return this.mode !== undefined;
     }
   }
 
@@ -214,7 +249,10 @@ export class Gateway {
   async close(): Promise<void> {
     this.closeTunnels(() => true);
     await this.themakers?.then((client) => client.close()).catch(() => undefined);
-    const doors = await Promise.all([...this.doors.values()].map((door) => door.catch(() => undefined)));
+    for (const told of [...this.modeWaiters]) {
+      told(); // nothing more is waited for
+    }
+    const doors = await Promise.all(this.doors.map((door) => door.catch(() => undefined)));
     const servers = [this.server, ...doors.flatMap((door) => (door !== undefined ? [door.server] : []))];
     const closed = servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve())));
     this.clients.forEach((client) => client.destroy());
@@ -273,10 +311,16 @@ export class Gateway {
 
   /**
    * A connection to a target for a client's socket, closed as the client goes; undefined: the client
-   * went while it was dialled. The sites the operator's browser opens are not logged, and say nothing
-   * of the proxy's way (a site may be down); its failures are the page's, and in the log.
+   * went while it was dialled. The sites the operator's browser opens are not logged, its failures
+   * only by their code. Before the first mode, when the gateway waits for one, nothing goes out.
    */
   private async reach(host: string, port: number, client: Socket, by: Client): Promise<Duplex | undefined> {
+    if (!(await this.modeGiven())) {
+      this.deps.log({ event: "browser_proxy_failed", code: "not_configured" });
+      throw new DialError("not_configured", "no way was given yet: nothing goes out");
+    } else {
+      // a way to go
+    }
     const { via, dial } = this.routeTo(host, port);
     try {
       const upstream = await dial(host, port);
@@ -293,7 +337,7 @@ export class Gateway {
         } else {
           // the operator's browsing
         }
-        if (by === "agent" && this.failure !== undefined && via !== "direct") {
+        if (this.failure !== undefined && via !== "direct") {
           this.failure = undefined;
           this.deps.changed();
         } else {
@@ -303,8 +347,12 @@ export class Gateway {
       }
     } catch (error) {
       const code = codeOf(error);
-      this.deps.log({ event: "provider_proxy_failed", host, port, code, error: this.withoutCredentials(error instanceof Error ? error.message : String(error)) });
-      if (by === "agent" && via !== "direct") {
+      if (by === "agent") {
+        this.deps.log({ event: "provider_proxy_failed", host, port, code, error: this.withoutCredentials(error instanceof Error ? error.message : String(error)) });
+      } else {
+        this.deps.log({ event: "browser_proxy_failed", code });
+      }
+      if (via !== "direct") {
         this.failure = { code, at: this.deps.now() };
         this.deps.changed();
       } else {
@@ -350,10 +398,11 @@ export class Gateway {
   }
 }
 
-async function listenOnLoopback(server: Server): Promise<number> {
+/** Listens on loopback: at `port`, or one the system gives (0). */
+export async function listenOnLoopback(server: Server, port = 0): Promise<number> {
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
+    server.listen(port, "127.0.0.1", () => {
       server.off("error", reject);
       resolve();
     });

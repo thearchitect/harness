@@ -46,7 +46,7 @@ function starting() {
       chrome.end(true);
     },
   };
-  const runtime = { home, proxy: () => undefined, log: () => undefined } as unknown as Runtime;
+  const runtime = { home, sessionProxy: () => undefined, browserProxy: () => ({}), log: () => undefined } as unknown as Runtime;
   const browser = new SharedBrowser("the profile", runtime, (now) => running.push(now), async () => ({ chrome: chrome as unknown as Chrome, fresh: true }));
   return { asked, browser, chrome, running, show: () => events.forEach((listener) => listener({ method: "Target.targetCreated", params: { targetInfo: tab } } as Message)) };
 }
@@ -60,7 +60,7 @@ test("open once Chrome's own first window is there: nothing is asked of it befor
   assert.deepEqual([asked, running], [["Target.setDiscoverTargets"], []]);
   show();
   assert.match(JSON.stringify(await watched(tabs, "the call")), /t1 {2}operator {2}New Tab/);
-  assert.deepEqual(running, [{ proxied: false }]);
+  assert.deepEqual(running, [{}], "running, its proxy not connected to (no holder here)");
 });
 
 test("ended before its first window: the call says so, and the browser is not told as running", async () => {

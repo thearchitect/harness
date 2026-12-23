@@ -33,9 +33,9 @@ after(async () => {
   }
 });
 
-async function gate(env: Record<string, string> = {}): Promise<{ gate: Gateway; events: GatewayEvent[] }> {
+async function gate(env: Record<string, string> = {}, options: { waitForMode?: number } = {}): Promise<{ gate: Gateway; events: GatewayEvent[] }> {
   const events: GatewayEvent[] = [];
-  const made = new Gateway({ log: (event) => events.push(event), system: systemProxy(env), changed: () => undefined, now: () => 1 });
+  const made = new Gateway({ log: (event) => events.push(event), system: systemProxy(env), changed: () => undefined, now: () => 1, ...options });
   await made.start();
   closing.push(() => made.close());
   return { gate: made, events };
@@ -248,22 +248,58 @@ test("a plain http:// request goes the same way, whole, without the gateway's cr
   assert.deepEqual([(await ask(true)).code, seen.length], ["proxy_unreachable", 1]);
 });
 
-test("the browser's door: no password, for this user's processes; its sites are neither logged nor the providers' problem", async () => {
+/** Ports of loopback free now. */
+async function freePorts(count: number): Promise<number[]> {
+  const servers = await Promise.all(Array.from({ length: count }, () => new Promise<Server>((resolve) => { const server = createServer(); server.listen(0, "127.0.0.1", () => resolve(server)); })));
+  const ports = servers.map((server) => (server.address() as AddressInfo).port);
+  await Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve))));
+  return ports;
+}
+
+test("a browser's doors at its ports: no password, for this user's processes; its sites never logged, a failure by its code alone, the problem", async () => {
   const target = await provider();
   closing.push(() => new Promise((resolve) => target.server.close(() => resolve())));
   const proxy = await fake(startSocks5Proxy({ resolve: { "site.test": target.port } }));
   const { gate: made, events } = await gate();
   made.configure({ enabled: true, url: proxy.url });
-  const door = await made.browserAddress();
-  assert.equal(await made.browserAddress(), door, "one door");
-  const opened = await tunnel(door, "site.test:443", false);
-  assert.equal(await echo(opened.socket as Socket, "a page\n"), "a page\n");
-  opened.socket?.destroy();
-  assert.deepEqual(proxy.asked, ["site.test:443"]);
+  const ports = await freePorts(2);
+  await made.listenAt(ports, "browser");
+  for (const port of ports) {
+    const opened = await tunnel(`http://127.0.0.1:${port}`, "site.test:443", false);
+    assert.equal(await echo(opened.socket as Socket, "a page\n"), "a page\n");
+    opened.socket?.destroy();
+  }
+  assert.deepEqual(proxy.asked, ["site.test:443", "site.test:443"]);
   assert.ok(!events.some((event) => event.event === "provider_connect"));
   await proxy.close();
-  assert.deepEqual([(await tunnel(door, "site.test:443", false)).status, made.problem()], [502, undefined]);
-  assert.equal((await tunnel(made.address(), "site.test:443", false)).status, 407, "the agents' door still asks");
+  assert.equal((await tunnel(`http://127.0.0.1:${ports[0]}`, "site.test:443", false)).code, "proxy_unreachable");
+  assert.equal(made.problem()?.code, "proxy_unreachable");
+  assert.ok(!JSON.stringify(events).includes("site.test"), "no site in the log");
+  assert.ok(events.some((event) => event.event === "browser_proxy_failed" && event.code === "proxy_unreachable"));
+  await assert.rejects(made.listenAt([ports[0] as number], "browser"), /EADDRINUSE/, "a port taken fails it");
+});
+
+test("a gateway that waits for its way: nothing goes out before it, what came is held until it is given, then refused (not_configured)", async () => {
+  const target = await provider();
+  closing.push(() => new Promise((resolve) => target.server.close(() => resolve())));
+  const proxy = await fake(startSocks5Proxy({ resolve: { "site.test": target.port } }));
+  const held = await gate({}, { waitForMode: 3_600_000 });
+  const [heldPort] = await freePorts(1);
+  await held.gate.listenAt([heldPort as number], "browser");
+  const waiting = tunnel(`http://127.0.0.1:${heldPort}`, "site.test:443", false);
+  await until(() => held.gate["modeWaiters"].size === 1, "the connection waits for the way");
+  assert.deepEqual(proxy.asked, [], "nothing went out");
+  held.gate.configure({ enabled: true, url: proxy.url });
+  const opened = await waiting;
+  assert.equal(await echo(opened.socket as Socket, "a page\n"), "a page\n");
+  opened.socket?.destroy();
+  assert.deepEqual(proxy.asked, ["site.test:443"], "through the proxy given");
+
+  const refused = await gate({}, { waitForMode: 0 });
+  const [refusedPort] = await freePorts(1);
+  await refused.gate.listenAt([refusedPort as number], "browser");
+  assert.equal((await tunnel(`http://127.0.0.1:${refusedPort}`, "site.test:80", false)).code, "not_configured");
+  assert.deepEqual(proxy.asked, ["site.test:443"], "never straight");
 });
 
 test("a session browser's door: no password, for this user's processes; its traffic is an agent's: logged, the proxy's failure the problem", async () => {
@@ -274,7 +310,6 @@ test("a session browser's door: no password, for this user's processes; its traf
   made.configure({ enabled: true, url: proxy.url });
   const door = await made.sessionBrowserAddress();
   assert.equal(await made.sessionBrowserAddress(), door, "one door");
-  assert.notEqual(door, await made.browserAddress(), "not the operator's browser's");
   const opened = await tunnel(door, "site.test:443", false);
   assert.equal(await echo(opened.socket as Socket, "a page\n"), "a page\n");
   opened.socket?.destroy();
@@ -289,7 +324,7 @@ test("its end waits for no client: one refused and holding on, one that asked no
   const { gate: made } = await gate();
   const proxy = await fake(startSocks5Proxy({ resolve: {} }));
   made.configure({ enabled: true, url: proxy.url });
-  const port = Number(new URL(await made.browserAddress()).port);
+  const port = Number(new URL(await made.sessionBrowserAddress()).port);
   const refused = connect({ port, host: "127.0.0.1", allowHalfOpen: true });
   refused.on("error", () => undefined);
   refused.write("CONNECT nowhere.test:443 HTTP/1.1\r\nHost: nowhere.test\r\n\r\n");

@@ -32,6 +32,7 @@ import type { BrowserRunning } from "#protocol/browsers.ts";
 import { BLANK, describe, runScript, withinCallLimit, type Content, type Runtime } from "./browser.ts";
 import { describeExit, type Chrome, type Message } from "./chrome.ts";
 import { holderPlace, holdProfile, letGo, writeModelTabs } from "./holder.ts";
+import { BrowserProxyLink } from "./proxy-link.ts";
 import { PatchrightLink, UnresponsiveTab } from "./attach.ts";
 import { PROFILE_POLICY } from "./profile-policy.ts";
 
@@ -81,6 +82,8 @@ export class SharedBrowser {
   private readonly launcher: typeof holdProfile;
   /** The browser was started by this host (not found running): Chrome opened its link itself. */
   private fresh = false;
+  /** The browser's own proxy, while the browser is held. */
+  private proxyLink: BrowserProxyLink | undefined;
 
   /** `launcher`: how the browser is held (a test's own in place of a process). */
   constructor(dir: string, runtime: Runtime, running: (browser: BrowserRunning | undefined) => void, launcher: typeof holdProfile = holdProfile) {
@@ -184,6 +187,11 @@ export class SharedBrowser {
     return [...this.takeNotes(caller), { type: "text", text: told }];
   }
 
+  /** The hub's way changed: the browser's own proxy is told. */
+  configureProxy(): void {
+    this.proxyLink?.configure(this.runtime.browserProxy());
+  }
+
   /** Takes the browser its holder runs, if one does (the hub's start): whether it was there. */
   async adopt(): Promise<boolean> {
     if (this.chrome?.alive === true) {
@@ -230,6 +238,7 @@ export class SharedBrowser {
       step("tabs closed");
       await this.link?.close();
       step("detached");
+      this.proxyLink?.close();
       await letGo(chrome, this.runtime);
       step("let go");
     }
@@ -533,10 +542,18 @@ export class SharedBrowser {
 
   private async launch(url?: string): Promise<Chrome> {
     // the operator's browser: in a window whenever a screen is there
-    const proxied = this.runtime.proxy("persistent") !== undefined;
     const { chrome, fresh } = await this.launcher(this.dir, url !== undefined ? { url } : {}, this.runtime);
     this.fresh = fresh;
     this.starting = chrome;
+    // its own proxy, given the hub's way now and at each change
+    this.proxyLink?.close();
+    const proxyLink = new BrowserProxyLink({
+      place: holderPlace(this.runtime.home),
+      config: this.runtime.browserProxy(),
+      log: this.runtime.log,
+      changed: (state) => (this.chrome === chrome ? this.running(state !== undefined ? { proxy: state } : {}) : undefined),
+    });
+    this.proxyLink = proxyLink;
     // its own first tab, or its end before one
     const { promise: shown, resolve: started } = Promise.withResolvers<"shown" | "exited">();
     chrome.onEvent((event) => {
@@ -556,6 +573,7 @@ export class SharedBrowser {
       }
       if (this.chrome === chrome || this.chrome === undefined) {
         // the operator quit it, or it crashed: the next use opens it again (its tabs restored)
+        proxyLink.close();
         this.chrome = undefined;
         this.link = undefined;
         this.running(undefined);
@@ -586,7 +604,7 @@ export class SharedBrowser {
         // its first tab is there
       }
       this.chrome = chrome;
-      this.running({ proxied });
+      this.running(proxyLink.state !== undefined ? { proxy: proxyLink.state } : {});
       return chrome;
     }
   }

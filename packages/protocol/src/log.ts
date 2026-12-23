@@ -6,10 +6,13 @@
 
 export type LogLevel = "error" | "warn" | "info" | "debug";
 
-/** `browser-holder`: the holder of the machine's browser (nix/browser-holder.c), which writes its own files. */
-export type LogSource = "hub" | "agent" | "tui" | "app" | "browser" | "browser-holder";
+/**
+ * `browser-holder`, `browser-proxy`: the holder of the machine's browser (nix/browser-holder.c) and
+ * its proxy (proxy/browser-main.ts), which outlive the hub and write their own files.
+ */
+export type LogSource = "hub" | "agent" | "tui" | "app" | "browser" | "browser-holder" | "browser-proxy";
 
-export const LOG_SOURCES: readonly LogSource[] = ["hub", "agent", "tui", "app", "browser", "browser-holder"];
+export const LOG_SOURCES: readonly LogSource[] = ["hub", "agent", "tui", "app", "browser", "browser-holder", "browser-proxy"];
 
 export type LogRecord = {
   /** ISO time. */

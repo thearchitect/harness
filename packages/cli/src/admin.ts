@@ -314,8 +314,9 @@ export async function hubAdmin(home: string, args: string[], stdin: () => Promis
         } else {
           const { providerProxy } = state === undefined ? await hub.request("hub_status", {}) : await hub.request("hub_provider_proxy_set", { browser: state === "on" });
           const on = providerProxy.browser === true;
-          const later = providerProxy.browserRuns !== undefined && (providerProxy.browserRuns === "through") !== on;
-          print(`the browser through the proxy: ${on ? "on" : "off"}${later ? " · from its next start" : ""}`);
+          const running = providerProxy.browserState;
+          const told = running === undefined ? "" : !running.configured ? " · its proxy has no way yet: it refuses" : running.failure !== undefined ? ` · failing: ${running.failure.code}` : "";
+          print(`the browser through the proxy: ${on ? "on" : "off"}${told}`);
         }
         break;
       }

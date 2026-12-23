@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
@@ -177,6 +177,33 @@ describe("the browser outlives its host", { skip }, () => {
     assert.deepEqual(await run(await operatorTab(again, "one")), own, "one window");
     again.end();
     await watched(again.ended, "the host opened again ends");
+  });
+
+  test("a host of another harness: the browser's proxy of the one before gives way to its own, on the same ports; the browser stays", async () => {
+    const home = mkdtempSync(join(tmpdir(), "hb-"));
+    homes.push(home);
+    const place = holderPlace(home);
+    const first = startHost(home);
+    await first.request({ op: "open", url: page("one") });
+    const proxies = (): number[] => readLogs(layoutOf(home).log, { sources: ["browser-holder"] }).filter((record) => record.event === "proxy_start").map((record) => record.proxy as number);
+    await until(() => proxies().length === 1, "its proxy runs");
+    first.end();
+    await watched(first.ended, "the host ends");
+    // what an earlier harness wrote: another command (the same program here, told so twice)
+    const own = readFileSync(place.proxyCommand, "utf8");
+    writeFileSync(place.proxyCommand, `${own}--dir\0${place.dir}\0`);
+    const ports = readFileSync(place.ports, "utf8");
+    const chrome = readPid(place.chromePid);
+
+    const again = startHost(home);
+    await again.request({ op: "adopt" });
+    await until(() => proxies().length === 2, "a new proxy runs");
+    assert.equal(readFileSync(place.proxyCommand, "utf8"), own, "this harness's command");
+    assert.equal(readFileSync(place.ports, "utf8"), ports, "the same ports");
+    assert.equal(readPid(place.chromePid), chrome, "the same browser");
+    assert.ok(again.log.some((record) => record.event === "browser_proxy_replaced"));
+    again.end();
+    await watched(again.ended, "the host ends again");
   });
 
   test("a host killed in the middle of a model's call on the operator's tab: the next host takes its session away and works in that tab", async () => {

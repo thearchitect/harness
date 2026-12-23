@@ -198,7 +198,7 @@ export type HubOps = {
    * way are closed, and it is answered once every agent has taken it. An address is refused when the
    * system's configuration sets it. `direct`: a host added to, or removed from, the operator's list of
    * what goes past the proxy (direct-hosts.ts). `browser`: whether the machine's browser goes the same
-   * way, from its next start.
+   * way, at once (its own proxy is told).
    */
   hub_provider_proxy_set: { args: { enabled?: boolean; url?: string; direct?: { add?: string; remove?: string }; browser?: boolean }; result: HubStatus };
   /**
@@ -320,9 +320,14 @@ export type ProviderProxyStatus = {
   /** What goes past it, besides loopback and private networks: the operator's list, and the system's. */
   direct?: string[];
   directBySystem?: string[];
-  /** The machine's browser goes the providers' way from its next start (absent: its own way); `browserRuns`: how the one running does. */
+  /** The machine's browser goes the providers' way (absent: its own way), at once. */
   browser?: boolean;
-  browserRuns?: "through" | "past";
+  /**
+   * The machine's browser as it runs (absent: it does not): `configured`, its own proxy has the hub's
+   * way (else it refuses what the browser asks: `not_configured`); `failure`, its last failure to
+   * reach the proxy, until a connection goes through again.
+   */
+  browserState?: { configured: boolean; failure?: { code: string; at: number } };
   problem?: { code: string; at: number };
 };
 

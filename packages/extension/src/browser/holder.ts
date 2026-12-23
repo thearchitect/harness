@@ -30,6 +30,7 @@ import { layoutOf } from "#protocol/layout.ts";
 import type { Runtime } from "./browser.ts";
 import { Chrome } from "./chrome.ts";
 import { launchArgs, seed } from "./profile-policy.ts";
+import { prepareBrowserProxy } from "./proxy-link.ts";
 
 /** The holder's interface this harness speaks (nix/browser-holder.c HOLDER_VERSION). */
 export const HOLDER_VERSION = "1";
@@ -161,8 +162,6 @@ export type HolderLaunch = {
  */
 export async function launchHolder(launch: HolderLaunch): Promise<Socket> {
   const { place } = launch;
-  // a launch's state from scratch: what a holder that died left says nothing of this one
-  rmSync(place.dir, { recursive: true, force: true });
   mkdirSync(place.dir, { recursive: true, mode: 0o700 });
   mkdirSync(place.log, { recursive: true, mode: 0o700 });
   const holderArgs = ["--dir", place.dir, "--log", place.log];
@@ -245,8 +244,12 @@ export async function holdProfile(dir: string, options: { url?: string }, runtim
     } else {
       const seeded = seed("persistent", dir);
       const screen = await runtime.screen();
-      const proxy = runtime.proxy("persistent");
-      const args = launchArgs("persistent", { dir, window: screen !== undefined, platform: process.platform, sandbox: runtime.sandbox, ...(proxy !== undefined ? { proxy } : {}) });
+      // a launch's state from scratch (what a holder that died left says nothing of this one), the proxy's first
+      rmSync(place.dir, { recursive: true, force: true });
+      mkdirSync(place.dir, { recursive: true, mode: 0o700 });
+      // always through its own proxy (its way the hub's, or its own): never a way the flag cannot hold
+      const proxy = await prepareBrowserProxy(place);
+      const args = launchArgs("persistent", { dir, window: screen !== undefined, platform: process.platform, sandbox: runtime.sandbox, proxy });
       socket = await launchHolder({
         holder: runtime.holder,
         place,
@@ -254,7 +257,7 @@ export async function holdProfile(dir: string, options: { url?: string }, runtim
         env: { ...runtime.env, ...screen?.env },
         log: runtime.log,
       });
-      runtime.log("info", "browser_launch", { kind: "persistent", dir, pid: readPid(place.chromePid), window: screen !== undefined, ...(seeded !== undefined ? { seeded } : {}), proxied: proxy !== undefined, held: true });
+      runtime.log("info", "browser_launch", { kind: "persistent", dir, pid: readPid(place.chromePid), window: screen !== undefined, ...(seeded !== undefined ? { seeded } : {}), held: true });
     }
   } else {
     runtime.log("info", "browser_attach", { kind: "persistent", dir, pid: readPid(place.chromePid) });

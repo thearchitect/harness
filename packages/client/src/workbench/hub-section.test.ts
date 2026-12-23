@@ -29,11 +29,11 @@ function shown(item: PanelItem | undefined): string {
 /** The proxy's switch and address (its direct list has a test of its own). */
 const proxy = (given: Partial<HubStatus["providerProxy"]>): string[] => proxyRows(status({ proxy: given })).slice(0, 2).map(shown);
 
-test("the browser's switch says when the one running goes the other way", () => {
+test("the browser's switch says when the running browser's own proxy has no way, or fails", () => {
   const browser = (given: Partial<HubStatus["providerProxy"]>): string => shown(proxyRows(status({ proxy: given }))[2]);
   assert.deepEqual(
-    [{}, { browser: true }, { browser: true, browserRuns: "past" as const }, { browser: true, browserRuns: "through" as const }, { browserRuns: "through" as const }, { browserRuns: "past" as const }].map(browser),
-    ["browser: off", "browser: on", "browser: on · from its next start", "browser: on", "browser: off · from its next start", "browser: off"],
+    [{}, { browser: true }, { browser: true, browserState: { configured: true } }, { browser: true, browserState: { configured: false } }, { browser: true, browserState: { configured: true, failure: { code: "proxy_unreachable", at: 1 } } }].map(browser),
+    ["browser: off", "browser: on", "browser: on", "browser: on ✗ no way given: refused", "browser: on ✗ failing: the proxy does not answer"],
   );
 });
 

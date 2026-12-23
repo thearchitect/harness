@@ -213,7 +213,7 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
       direct: Opt(
         Obj({ add: Opt(Str()), remove: Opt(Str()) }, "A host that goes past the proxy, added to the user's list or removed from it: a name, *.name (its subdomains), an address or a network"),
       ),
-      browser: Opt(Type.Boolean({ description: "The machine's browser goes the same way, from its next start" })),
+      browser: Opt(Type.Boolean({ description: "The machine's browser goes the same way, at once" })),
     },
     "Changes the proxy the agents reach their model providers through (the user's agents.proxy setting), at once: on or off always, the address refused when the system's configuration sets it. Answered once every agent has taken it. → HubStatus",
   ),
