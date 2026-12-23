@@ -73,7 +73,7 @@ const STATES: State[] = [
   { name: "models", action: "model.select", shows: "scripted", ready: { tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("── Model ──")), web: (page) => page.getByText("Model", { exact: true }).waitFor() }, leave: "escape" },
   // the panel's tabs; HUB's magic context rows wait disabled until the agent tells them: drawn as the always enabled `logs` then
   { name: "panel", action: "panel.toggle", shows: "SESSION", leave: "panel.toggle" },
-  { name: "panel-hub", command: "/hub", shows: "PROVIDERS PROXY", ready: { tui: tuiRowsAlike, web: webRowsAlike }, leave: "escape" },
+  { name: "panel-hub", command: "/panel lend.browser", shows: "PROVIDERS PROXY", ready: { tui: tuiRowsAlike, web: webRowsAlike }, leave: "escape" },
   { name: "panel-update", command: "/panel update", shows: "dependencies", leave: "escape" },
   { name: "terminal", action: "terminal.toggle", shows: "terminal", then: { type: "echo screens-$((40+2))\r", shows: "screens-42", web: undefined }, leave: "terminal.toggle" },
   { name: "search", action: "transcript.search", shows: "search", then: { type: "line", shows: "2 of 2", web: "Search the session" }, leave: "escape" },

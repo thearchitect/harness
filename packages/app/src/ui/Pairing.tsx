@@ -59,7 +59,7 @@ export function Pairing({ error, offered, onPair }: { error: string | undefined;
           />
         ) : (
           <View style={{ gap: 8 }}>
-            <T color="muted">In harness: /hub, add device. Scan its QR code, open or paste its link, or type its code (once, within ten minutes).</T>
+            <T color="muted">In harness: the panel's HUB tab, add device. Scan its QR code, open or paste its link, or type its code (once, within ten minutes).</T>
             <Button label="Scan the QR code" tone="accent" onPress={() => setScanning(true)} />
             {ASKS_FOR_URL ? <LineField label="Hub address" value={url} placeholder="https://hub.example" onChange={(text) => take(text, setUrl)} /> : null}
             <LineField label="Pairing code" value={code} placeholder="XXXXX-XXXXX-XXXXX or the link" onChange={(text) => take(text, setCode)} onSubmit={() => (ready ? pair() : undefined)} />

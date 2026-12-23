@@ -29,6 +29,11 @@ The development loop is local; CI is a second check, never the first.
 
 - Before a commit: the step's minimum above — the touched tests only, from
   the checkout.
+- Before a push that changes the current instruction sets: their report,
+  its own commit, the last before the long run (`harness-bench instructions
+  report --slug <slug>`: the diff of every changed text of every current set
+  since `origin/master`); the long run fails when the sets are not the
+  latest report's.
 - Before a push: the long run on this machine, for its own system, and push
   only when it passes:
 
@@ -228,13 +233,29 @@ otherwise.
 - Every user-facing behavior has a scenario on the built bundle; prompts and
   tools have golden files.
 - Every text for the model (the system prompt, a tool's description, answer
-  or refusal, a skill) follows `docs/extending/prompt-style.md`. All of them
-  but answers and refusals live in the instruction set
-  (`packages/extension/src/instructions/instructions.yaml`), never in code:
-  a tool and its schemas are declared without them and registered through
-  `registerOwnTool`. Archives of the set (`instructions-<date>[-<label>].yaml`)
-  are taken only at the operator's decision (`harness-bench instructions`)
-  and never changed.
+  or refusal, a skill) lives in the instruction sets
+  (`packages/extension/src/instructions/`), never in code — but for answers
+  and refusals: a tool and its schemas are declared without their texts and
+  registered through `registerOwnTool`.
+- There are several current instruction sets: `current-points` and
+  `current-prose`. They are one set of meanings, each told in its own style,
+  and the operator chooses between them per session. Every change of a text
+  is made in every current set, in the same commit.
+- A text is written in the style of the set it goes into: its existing texts
+  are the reference. The new text takes their words, the shape of their
+  sentences and of their rules, the way they tell a condition, an exception,
+  a limit and a reason, so that it cannot be told from the texts around it.
+  Never one set's wording carried into another, never a style of one's own.
+  The skills are, for now, the same in every current set, word for word.
+  `docs/extending/prompt-style.md` names the styles and what all of them
+  keep; where it and a set's texts seem to differ, the texts win and the
+  guide is corrected.
+- The tests prove the current sets complete and alike: the same texts, the
+  values filled in, the tools named. That they mean the same is proved by
+  `harness-bench instructions compare` after a change of meaning, before the
+  push.
+- Archives (`instructions-<date>[-<label>].yaml`) are taken only at the
+  operator's decision (`harness-bench instructions`) and never changed.
 
 ## Testing the product
 

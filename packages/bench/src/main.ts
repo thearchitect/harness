@@ -1,9 +1,12 @@
 // harness-bench — the development shell's tool for what harness gives models and how they work with it.
 //
-//   harness-bench instructions archive --why <text> [--label <label>]           the current set as an archive, today's
+//   harness-bench instructions archive <set> --why <text> [--label <label>]     a current set as an archive, today's
 //   harness-bench instructions import <commit> --why <text> [--label <label>]   what a commit gave the model, proved its
 //   harness-bench instructions derive <changes.yaml> --why <text> --label <label>   an archive changed by a list, proved
-//   harness-bench instructions check                                            every archive as it was taken
+//   harness-bench instructions derive <changes.yaml> --into <set>               a current set made from an archive by a list, proved
+//   harness-bench instructions check                                            every archive as it was taken; the current sets alike
+//   harness-bench instructions report --slug <slug> [--since <rev>]             the diff of the current sets since a revision, committed before a push
+//   harness-bench instructions reported                                         the current sets are the latest report's
 //   harness-bench run --case <case.yaml>… --model <ref>… --set <name>… [--repeats 5] [--seed 1]
 //                     [--parallel 4] [--web] [--bundle <dir>] [--name <run>]   the matrix, into ~/.harness/bench/runs/<run>
 //   harness-bench metrics <run>                                                 its finished cells measured: metrics.json, metrics.csv
@@ -19,7 +22,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { archiveCurrent, changedArchives, deriveArchive, importCommit } from "./instruction-archives.ts";
+import { archiveCurrent, changedArchives, deriveArchive, deriveCurrent, importCommit } from "./instruction-archives.ts";
+import { currentSetsDiffer } from "./current-sets.ts";
+import { unreported, writeReport as writeInstructionsReport } from "./instructions-report.ts";
 import { add, writeCosts, type Tokens } from "./costs.ts";
 import { measureRun } from "./metrics.ts";
 import { judgeRun } from "./judge.ts";
@@ -28,10 +33,13 @@ import { authorCase, checkCase, compareSets, ROLE_MODEL, withHub } from "./roles
 import { run, runDir } from "./run/runner.ts";
 
 const USAGE = [
-  "harness-bench instructions archive --why <text> [--label <label>]",
+  "harness-bench instructions archive <set> --why <text> [--label <label>]",
   "harness-bench instructions import <commit> --why <text> [--label <label>]",
   "harness-bench instructions derive <changes.yaml> --why <text> --label <label>",
+  "harness-bench instructions derive <changes.yaml> --into <set>",
   "harness-bench instructions check",
+  "harness-bench instructions report --slug <slug> [--since <rev>]",
+  "harness-bench instructions reported",
   "harness-bench run --case <case.yaml>… --model <ref>… --set <name>… [--repeats 5] [--seed 1] [--parallel 4] [--web] [--bundle <dir>] [--name <run>]",
   "harness-bench metrics <run>",
   "harness-bench case author --repo <path> --commit <sha> --out <case.yaml> [--from <conversation.md>] [--bundle <dir>]",
@@ -168,25 +176,50 @@ async function main(argv: string[]): Promise<number> {
 }
 
 async function instructionsCommand(argv: string[]): Promise<number> {
-  const { positionals, values } = parseArgs({ args: argv, allowPositionals: true, options: { why: { type: "string" }, label: { type: "string" } } });
+  const { positionals, values } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: { why: { type: "string" }, label: { type: "string" }, into: { type: "string" }, slug: { type: "string" }, since: { type: "string" } },
+  });
   const [area, command, commit] = positionals;
   if (area !== "instructions") {
     process.stderr.write(`${USAGE}\n`);
     return 2;
   } else if (command === "check") {
     const changed = changedArchives();
-    if (changed.length > 0) {
-      process.stderr.write(`changed after they were taken: ${changed.join(", ")}\n`);
+    const differ = currentSetsDiffer();
+    if (changed.length > 0 || differ.length > 0) {
+      process.stderr.write([...(changed.length > 0 ? [`changed after they were taken: ${changed.join(", ")}`] : []), ...differ].join("\n") + "\n");
       return 1;
     } else {
-      process.stdout.write("every archive is as it was taken\n");
+      process.stdout.write("every archive is as it was taken; the current sets are alike\n");
       return 0;
     }
+  } else if (command === "report") {
+    if (values.slug === undefined || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(values.slug)) {
+      process.stderr.write(`a report is named by its slug, lowercase words joined by -: --slug <slug>\n${USAGE}\n`);
+      return 2;
+    } else {
+      process.stdout.write(`${writeInstructionsReport(values.slug, values.since ?? "origin/master")}\n`);
+      return 0;
+    }
+  } else if (command === "reported") {
+    const problem = unreported();
+    if (problem !== undefined) {
+      process.stderr.write(`${problem}\n`);
+      return 1;
+    } else {
+      process.stdout.write("the current sets are the latest report's\n");
+      return 0;
+    }
+  } else if (command === "derive" && commit !== undefined && values.into !== undefined) {
+    process.stdout.write(`${deriveCurrent(commit, values.into)}\n`);
+    return 0;
   } else if (values.why === undefined || values.why.trim() === "") {
     process.stderr.write(`an archive says why it is taken: --why <text>\n${USAGE}\n`);
     return 2;
-  } else if (command === "archive") {
-    process.stdout.write(`${archiveCurrent(values.why, values.label)}\n`);
+  } else if (command === "archive" && commit !== undefined) {
+    process.stdout.write(`${archiveCurrent(commit, values.why, values.label)}\n`);
     return 0;
   } else if (command === "derive" && commit !== undefined && values.label !== undefined) {
     process.stdout.write(`${deriveArchive(commit, values.why, values.label)}\n`);

@@ -20,7 +20,7 @@ import type { TSchema } from "typebox";
 import YAML from "yaml";
 import { decode } from "#protocol/documents/document.ts";
 import { INSTRUCTIONS } from "#protocol/documents/kinds.ts";
-import { CURRENT, instructionSetFile, instructionsDir, instructionsHash, Instructions, readInstructionSet, useInstructions, type InstructionsValue } from "#extension/core/instruction-sets.ts";
+import { DEFAULT_INSTRUCTIONS, isCurrentSet, instructionSetFile, instructionsDir, instructionsHash, Instructions, readInstructionSet, useInstructions, type InstructionsValue } from "#extension/core/instruction-sets.ts";
 import { namedPaths, schemaTexts } from "#extension/core/schema-texts.ts";
 import { derive, derivedMeta, readChanges } from "./derive.ts";
 
@@ -102,7 +102,9 @@ async function textsOf(root: string, today: ToolDefinition[]): Promise<{ value: 
   const load = loaderOf(root);
   const registered = await registeredTools(load);
   const mcp = await mcpDescriptions(load);
-  const setFile = join(root, "packages", "extension", "src", "instructions", "instructions.yaml");
+  // the set of a commit: `current-points` of the current sets, `instructions.yaml` of the one before them
+  const sets = join(root, "packages", "extension", "src", "instructions");
+  const setFile = existsSync(join(sets, `instructions-${DEFAULT_INSTRUCTIONS}.yaml`)) ? join(sets, `instructions-${DEFAULT_INSTRUCTIONS}.yaml`) : join(sets, "instructions.yaml");
   if (existsSync(setFile)) {
     // a commit of the instruction set: its file is its texts
     const decoded = decode(INSTRUCTIONS, YAML.parse(readFileSync(setFile, "utf8")));
@@ -175,7 +177,7 @@ async function textsOf(root: string, today: ToolDefinition[]): Promise<{ value: 
         // harness's own: taken above
       }
     }
-    const current = readInstructionSet(CURRENT);
+    const current = readInstructionSet(DEFAULT_INSTRUCTIONS);
     const value: InstructionsValue = {
       prompt: {
         preamble: prompt.preamble,
@@ -269,18 +271,20 @@ async function differences(name: string, from: { registered: ToolDefinition[]; m
     }
     return found;
   } finally {
-    useInstructions(Instructions.load(CURRENT));
+    useInstructions(Instructions.load(DEFAULT_INSTRUCTIONS));
   }
 }
 
-/** Takes the current set as an archive under today's date. */
-export function archiveCurrent(why: string, label: string | undefined, today = new Date()): string {
+/** Takes a current set as an archive under today's date. */
+export function archiveCurrent(set: string, why: string, label: string | undefined, today = new Date()): string {
   const name = archiveName(today.toISOString().slice(0, 10), label);
   const file = instructionSetFile(name);
-  if (existsSync(file)) {
+  if (!isCurrentSet(set)) {
+    throw new Error(`${set} is not a current set: an archive is taken of one`);
+  } else if (existsSync(file)) {
     throw new Error(`${file} exists: an archive is never changed (give another --label)`);
   } else {
-    const { meta: _meta, ...value } = readInstructionSet(CURRENT);
+    const { meta: _meta, ...value } = readInstructionSet(set);
     const head = execFileSync("git", ["-C", ROOT, "rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
     writeFileSync(file, archiveText(value, { from: head, date: today.toISOString().slice(0, 10), why, sha256: instructionsHash(value) }));
     return file;
@@ -303,7 +307,7 @@ export async function importCommit(commit: string, why: string, label: string | 
       symlinkSync(join(ROOT, "node_modules"), join(checkout, "node_modules"));
       const today = await registeredTools(loaderOf(ROOT));
       const from = await textsOf(checkout, today);
-      const current = readInstructionSet(CURRENT);
+      const current = readInstructionSet(DEFAULT_INSTRUCTIONS);
       const filled = lacking(from.value, current);
       writeFileSync(file, archiveText(from.value, { from: short, date, why, sha256: instructionsHash(from.value), ...(filled.length > 0 ? { filled } : {}) }));
       const found = await differences(name, from);
@@ -335,10 +339,40 @@ export function deriveArchive(changesFile: string, why: string, label: string): 
     throw new Error(`${file} exists: an archive is never changed (give another --label)`);
   } else {
     const value = derive(changes);
-    const filled = lacking(value, readInstructionSet(CURRENT));
+    const filled = lacking(value, readInstructionSet(DEFAULT_INSTRUCTIONS));
     const meta = derivedMeta(value, changes, relative(ROOT, changesFile), base.meta.date, why);
     writeFileSync(file, archiveText(value, { ...meta, ...(filled.length > 0 ? { filled } : {}) }));
     return file;
+  }
+}
+
+/**
+ * Makes a current set from an archive by the changes a changes file lists (derive.ts): the set's
+ * file whole, its header the default set's, no meta (a current set changes). Nothing else of the
+ * base may differ, as for a derived archive.
+ */
+export function deriveCurrent(changesFile: string, set: string): string {
+  if (!isCurrentSet(set)) {
+    throw new Error(`${set} is not a current set`);
+  } else {
+    const { meta: _meta, ...value } = derive(readChanges(changesFile));
+    const file = instructionSetFile(set);
+    writeFileSync(file, currentText(value));
+    return file;
+  }
+}
+
+/** A current set's file: the default set's header (what each part is), then its texts. */
+function currentText(value: InstructionsValue): string {
+  const lines = readFileSync(instructionSetFile(DEFAULT_INSTRUCTIONS), "utf8").split("\n");
+  const end = lines.findIndex((line) => line !== "" && !line.startsWith("#"));
+  const header = lines.slice(0, end).join("\n").trimEnd();
+  const text = `${header}\n\n${new YAML.Document(value).toString({ lineWidth: 0, blockQuote: "literal" })}`;
+  const back = decode(INSTRUCTIONS, YAML.parse(text));
+  if (!back.ok || !isDeepStrictEqual(back.value, value)) {
+    throw new Error("the set does not read back to the same texts");
+  } else {
+    return text;
   }
 }
 
@@ -346,7 +380,7 @@ export function deriveArchive(changesFile: string, why: string, label: string): 
 export function changedArchives(): string[] {
   return readdirSync(instructionsDir())
     .map((file) => /^instructions-(.+)\.yaml$/.exec(file)?.[1])
-    .filter((name): name is string => name !== undefined)
+    .filter((name): name is string => name !== undefined && !isCurrentSet(name))
     .filter((name) => {
       const { meta, ...value } = readInstructionSet(name);
       return meta === undefined || meta.sha256 !== instructionsHash(value);

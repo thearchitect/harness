@@ -22,7 +22,7 @@ function status(given: { proxy?: Partial<HubStatus["providerProxy"]>; network?: 
 
 /** A row in words: its label and what stands on its right, its notes. */
 function shown(item: PanelItem | undefined): string {
-  const right = item === undefined ? "" : item.kind === "toggle" ? (item.on ? "on" : "off") : item.kind === "action" ? item.hint : item.value;
+  const right = item === undefined ? "" : item.kind === "toggle" || item.kind === "radio" ? (item.on ? "on" : "off") : item.kind === "action" ? item.hint : item.value;
   return [`${item?.label}: ${right}${item?.note !== undefined ? ` (${item.note})` : ""}`, ...(item?.under ?? []).map((note) => `${note.tone === "error" ? "✗" : "·"} ${note.text}`)].join(" ");
 }
 

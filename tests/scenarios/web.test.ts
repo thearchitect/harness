@@ -170,14 +170,14 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "/hub: adding a device shows its QR code and its link whole; Esc closes the dialog",
+      name: "the panel's HUB tab: adding a device shows its QR code and its link whole; Esc closes the dialog",
       async run({ stand, clients: { web } }) {
         const local = await stand.connect();
         await local.request("hub_network_set", { enabled: true, listen: "127.0.0.1:0" });
         const port = stand.hub.network.address()?.port;
         await local.request("hub_network_set", { url: `http://127.0.0.1:${port ?? 0}` });
         const field = web.page.getByRole("textbox", { name: "Message" });
-        await field.fill("/hub");
+        await field.fill("/panel lend.browser");
         await web.submit();
         const panel = web.page.getByRole("menu", { name: "harness panel" });
         await panel.getByRole("button", { name: "access", exact: true }).getByText("●━━  on").waitFor();
@@ -458,7 +458,7 @@ export const scenario = defineScenario({
         });
         await madness.getByText("●━━  on").waitFor({ state: "detached" });
         // SESSION: the name field names the tab as it is typed
-        await panel.getByText("SESSION", { exact: true }).waitFor();
+        await panel.getByRole("tab", { name: "SESSION" }).waitFor();
         await panel.getByLabel("session name").fill("web-nmed");
         // the cursor moves with the arrows: the letter goes where it stands
         for (let step = 0; step < 3; step += 1) {

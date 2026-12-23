@@ -1,14 +1,15 @@
 // What a built bundle sends to models (HARNESS_BUNDLE: its directory; skipped without it): the
-// system prompt and the tools of a session's agent against golden files (tests/fixtures/), the
-// invariants behind them, and the same prompt and tools reaching Claude Code for a subagent on a
-// claude-code model. A change of the
+// system prompt and the tools of a session's agent against golden files of each current instruction
+// set (tests/fixtures/<…>.<set>.golden.*), the invariants behind them, and the same prompt and tools
+// reaching Claude Code for a subagent on a claude-code model. A change of the
 // prompt or of a tool's schema fails here until the golden files are written again on purpose:
 //
 //   HARNESS_BUNDLE=$(readlink -f result) HARNESS_UPDATE_GOLDEN=1 nix/check.sh tests/smoke/prompt.test.ts
 
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { CURRENT_SETS, DEFAULT_INSTRUCTIONS } from "#protocol/state.ts";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { getCurrentSystemPrompt, getCurrentTools, type Message } from "@earendil-works/pi-ai";
@@ -124,8 +125,7 @@ describe("what the bundle sends to models", { skip }, () => {
     assert.match(section(prompt, "codemode"), /browser[^\n]*Only when the operator asks you to work in a browser/);
     assert.match(section(prompt, "project_context"), /Project rule: run the local checks\./);
 
-    golden("system-prompt.golden.md", normalized(prompt, stand));
-    golden("tools.golden.json", `${normalized(JSON.stringify(tools.map(({ name, description, parameters }) => ({ name, description, parameters })).sort((a, b) => a.name.localeCompare(b.name)), null, 2), stand)}\n`);
+    goldens(DEFAULT_INSTRUCTIONS, prompt, tools, stand);
 
     // a subagent on Claude Code: harness's prompt in place of Claude's, the agent's own (with the note
     // on its tools' names), its declared tools through the bridge, loaded upfront; its bash call run by pi
@@ -145,4 +145,32 @@ describe("what the bundle sends to models", { skip }, () => {
     }
     assert.match(JSON.stringify(requests.at(-1)?.messages.at(-1)), /from claude/, "pi ran Claude's call");
   });
+
+  for (const set of CURRENT_SETS.filter((name) => name !== DEFAULT_INSTRUCTIONS)) {
+    test(`${set}: the session's system prompt and tools, a session of new sessions' set`, async () => {
+      const stand = await createStand({ bundle: bundle ?? "", mcpProbe: true });
+      stands.push(stand);
+      mkdirSync(dirname(stand.layout.defaults), { recursive: true });
+      writeFileSync(stand.layout.defaults, `${JSON.stringify({ version: 4, madness: false, instructions: set, instructionsBase: set })}\n`);
+      writeFileSync(join(stand.project, "AGENTS.md"), "Project rule: run the local checks. The documents' rules: `docs/AGENTS.md`.\n");
+      mkdirSync(join(stand.project, "docs"), { recursive: true });
+      writeFileSync(join(stand.project, "docs", "AGENTS.md"), "Documents' rule: one sentence a line.\n");
+      stand.script([{ text: "done" }]);
+      const client = await stand.connect();
+      const { agent } = await client.request("agent_start", { cwd: stand.project });
+      await client.request("agent_attach", { agent: agent.id, level: "full" });
+      const end = nextRecord(client, agent.id, (record) => record.type === "agent_end");
+      await client.call(agent.id, { type: "harness_prompt", text: "check", mode: "build" });
+      await end;
+      const request = (stand.requests() as Request[]).find((candidate) => candidate.agent === "main");
+      assert.ok(request !== undefined, "the session's model got a request");
+      goldens(set, getCurrentSystemPrompt(request.context.messages), getCurrentTools(request.context.messages), stand);
+    });
+  }
 });
+
+/** A current set's golden files: the prompt, and the tools' names, descriptions and parameters. */
+function goldens(set: string, prompt: string, tools: ReturnType<typeof getCurrentTools>, stand: Stand): void {
+  golden(`system-prompt.${set}.golden.md`, normalized(prompt, stand));
+  golden(`tools.${set}.golden.json`, `${normalized(JSON.stringify(tools.map(({ name, description, parameters }) => ({ name, description, parameters })).sort((a, b) => a.name.localeCompare(b.name)), null, 2), stand)}\n`);
+}

@@ -6,10 +6,13 @@
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import YAML from "yaml";
-import { CURRENT, instructionsHash, readInstructionSet, type InstructionsValue } from "#extension/core/instruction-sets.ts";
+import { isCurrentSet, instructionsHash, readInstructionSet, type InstructionsValue } from "#extension/core/instruction-sets.ts";
 
-/** One change of a changes file. */
-export type Change = { path: string; commit: string; meaning: string[]; text: string | string[] };
+/**
+ * One change of a changes file: the whole new text (`text`), the text a current set has at the same
+ * path (`same_as`: kept the same in both, word for word), or the text gone (`remove`).
+ */
+export type Change = { path: string; commit: string; meaning: string[] } & ({ text: string | string[] } | { same_as: string } | { remove: true });
 
 export type Changes = { base: string; changes: Change[] };
 
@@ -25,8 +28,8 @@ export function readChanges(path: string): Changes {
         throw new Error(`${where}: a path and a commit`);
       } else if (!Array.isArray(change.meaning) || change.meaning.length === 0 || change.meaning.some((line) => typeof line !== "string" || line.trim() === "")) {
         throw new Error(`${where} (${change.path}): what it means, one line or more`);
-      } else if (typeof change.text !== "string" && !(Array.isArray(change.text) && change.text.every((line) => typeof line === "string"))) {
-        throw new Error(`${where} (${change.path}): its whole new text`);
+      } else if ("same_as" in change ? typeof change.same_as !== "string" : "remove" in change ? change.remove !== true : typeof change.text !== "string" && !(Array.isArray(change.text) && change.text.every((line) => typeof line === "string"))) {
+        throw new Error(`${where} (${change.path}): its whole new text, the set whose text it takes (same_as), or remove: true`);
       } else {
         // a change as it should be
       }
@@ -68,7 +71,7 @@ function leaves(value: unknown, path: string, into: Map<string, unknown>): Map<s
 
 /** The base with the changes applied, and the proof it differs from the base by them alone. */
 export function derive(changes: Changes): InstructionsValue {
-  if (changes.base === CURRENT) {
+  if (isCurrentSet(changes.base)) {
     throw new Error("a derived set starts from an archive: the current set changes");
   } else {
     const { meta: _meta, ...base } = readInstructionSet(changes.base);
@@ -80,17 +83,23 @@ export function derive(changes: Changes): InstructionsValue {
       } else {
         seen.add(change.path);
         const place = at(derived as unknown as Record<string, unknown>, change.path);
-        if (isDeepStrictEqual(place.current, change.text)) {
+        const text = "same_as" in change ? at(structuredClone(readInstructionSet(change.same_as)) as unknown as Record<string, unknown>, change.path).current : "remove" in change ? undefined : change.text;
+        if ("same_as" in change && text === undefined) {
+          throw new Error(`${change.path}: ${change.same_as} has no text there`);
+        } else if (isDeepStrictEqual(place.current, text)) {
           throw new Error(`${change.path}: the change's text is the base's: no change`);
+        } else if (text === undefined) {
+          delete place.parent[place.key];
         } else {
-          place.parent[place.key] = change.text;
+          place.parent[place.key] = text;
         }
       }
     }
     const before = leaves(base, "", new Map());
     const after = leaves(derived, "", new Map());
     const differing = [...new Set([...before.keys(), ...after.keys()])].filter((path) => !isDeepStrictEqual(before.get(path), after.get(path)));
-    const unlisted = differing.filter((path) => !seen.has(path));
+    // a change of a whole entry (a tool's output, its keys holding dots) covers the texts under it
+    const unlisted = differing.filter((path) => !seen.has(path) && ![...seen].some((listed) => path.startsWith(`${listed}.`)));
     if (unlisted.length > 0) {
       throw new Error(`differ from the base though no change lists them: ${unlisted.join(", ")}`);
     } else {

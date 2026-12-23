@@ -7,9 +7,10 @@ Its sources are `packages/bench/`; what it keeps is in `~/.harness/bench/` (neve
 
 ## Instruction sets
 
-What harness says to models is one file, `packages/extension/src/instructions/instructions.yaml`,
-and its archives beside it (`docs/extending/prompt-style.md`, Archives). A session runs on any of
-them (`/instructions <name>`); the bench runs a cell on the set it names.
+What harness says to models is an instruction set in `packages/extension/src/instructions/`: the
+current ones (`current-points`, `current-prose`) and the archives beside them
+(`docs/extending/prompt-style.md`). A session runs on any of them (the panel's SESSION tab); the
+bench runs a cell on the set it names.
 
 ## Cases
 

@@ -164,7 +164,7 @@ export async function startRouter(config: RouterConfig, web: string | undefined,
         relay(request, response, hub, body);
       } else {
         log("refused", { path });
-        reply(response, 401, { error: { code: "unauthorized", message: "unknown pairing code: ask for a new one (/hub, add device)" } }, CROSS_ORIGIN);
+        reply(response, 401, { error: { code: "unauthorized", message: "unknown pairing code: ask for a new one (the panel's HUB tab, add device)" } }, CROSS_ORIGIN);
       }
     } else if (path === "/unpair") {
       const hub = target(cookieOf(request));

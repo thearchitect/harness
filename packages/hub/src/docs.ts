@@ -1,5 +1,5 @@
 // harness's documents for the operator (the help, Ctrl+H): the `docs/` of the bundle the hub runs —
-// what its agents read when they work on harness itself (instructions.yaml's harness_docs). Only `.md`
+// what its agents read when they work on harness itself (the instruction sets' harness_docs). Only `.md`
 // files within it are read; anything else is not found.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";

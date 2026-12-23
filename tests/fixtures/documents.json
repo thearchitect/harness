@@ -64,7 +64,8 @@
     "0": { "variant": "simple", "madness": true, "model": "anthropic/opus:medium", "modelLevels": { "anthropic/opus": "high" } },
     "1": { "version": 1, "variant": "advanced", "madness": false },
     "2": { "version": 2, "madness": false, "model": "anthropic/opus:medium" },
-    "3": { "version": 3, "madness": false, "instructions": "2026-12-21-translated" }
+    "3": { "version": 3, "madness": false, "instructions": "2026-12-21-translated" },
+    "4": { "version": 4, "madness": false, "instructions": "2026-12-21-translated", "instructionsBase": "current-prose" }
   },
   "model-refs": {
     "0": { "historian": { "ref": "anthropic/sonnet", "resolved": "anthropic/claude-sonnet-5", "thinking": "low" } },

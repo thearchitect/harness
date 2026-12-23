@@ -509,17 +509,15 @@ export class HapServer {
         return {};
       case "harness_report":
         return { text: await this.controller.report() };
-      case "harness_instructions":
-        return this.controller.instructionsView();
       case "harness_instructions_set": {
-        const { view, reload } = this.controller.setInstructions(request.name, request.of);
+        const { reload } = this.controller.setInstructions(request.name);
         if (reload) {
           // the session takes the set as its extensions load again: when idle (a run goes on with what it began with)
           void this.session.waitForIdle().then(() => this.reloadResources());
         } else {
-          // new sessions' set, or the session's as it is
+          // the session's set as it is
         }
-        return view;
+        return {};
       }
       case "harness_mc_get":
         return this.controller.mcGet();

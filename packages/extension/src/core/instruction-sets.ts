@@ -1,12 +1,13 @@
 // The instruction sets: every text harness gives the model, in one file (docs/extending/prompt-style.md).
 // Not the project's instruction files (AGENTS.md and the like: core/instructions.ts).
-// instructions/instructions.yaml is the current set; instructions-<yyyy-mm-dd>[-<label>].yaml are
-// archives, taken at the operator's decision and never changed (their meta.sha256). Both are the
-// `instructions` document (protocol/documents/kinds.ts), read here only.
+// instructions/instructions-<name>.yaml: the current sets (CURRENT_SETS: one set of meanings, each
+// told in its own form) and the archives (instructions-<yyyy-mm-dd>[-<label>].yaml), taken at the
+// operator's decision and never changed (their meta.sha256). All are the `instructions` document
+// (protocol/documents/kinds.ts), read here only.
 //
-// The current set is strict: a text the code asks for and the set lacks fails the agent's start. An
-// archive is strict to itself only: what it lacks (a tool added after it) is the current set's, and
-// told (`filled`). The bundled skills are files of the set: an agent lays them out once by the hash
+// A current set is strict: a text the code asks for and the set lacks fails the agent's start. An
+// archive is strict to itself only: what it lacks (a tool added after it) is its base's, the current
+// set it was chosen with, and told (`filled`). The bundled skills are files of the set: an agent lays them out once by the hash
 // of their content (`~/.harness/run/skills/<hash>/<skill>/…`) and gives pi their paths.
 
 import { createHash } from "node:crypto";
@@ -17,7 +18,7 @@ import { appPath } from "#protocol/app-root.ts";
 import { decode, type DocumentValue } from "#protocol/documents/document.ts";
 import { INSTRUCTIONS } from "#protocol/documents/kinds.ts";
 import { ENTRY_TYPES } from "#protocol/documents/entries.ts";
-import { CURRENT_INSTRUCTIONS } from "#protocol/state.ts";
+import { CURRENT_SETS, DEFAULT_INSTRUCTIONS, FORMER_CURRENT, isCurrentSet } from "#protocol/state.ts";
 import { lastData, type StoredEntry } from "#protocol/stored-view.ts";
 import { writeAtomic } from "#store/atomic.ts";
 import type { SchemaTextSource } from "./schema-texts.ts";
@@ -27,8 +28,7 @@ export type ToolTexts = InstructionsValue["tools"][string];
 /** A bundled MCP server's tools' texts, by tool. */
 export type McpToolTexts = NonNullable<InstructionsValue["mcp_tools"]>[string];
 
-/** The name of the current set; an archive's is its file's without `instructions-` and `.yaml`. */
-export const CURRENT = CURRENT_INSTRUCTIONS;
+export { CURRENT_SETS, DEFAULT_INSTRUCTIONS, isCurrentSet };
 
 /** How long a laid-out skills directory no agent started from stays (ms). */
 const SKILLS_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
@@ -38,18 +38,18 @@ export function instructionsDir(): string {
   return appPath("packages", "extension", "src", "instructions");
 }
 
-/** A set's file in `dir`. */
+/** A set's file in `dir`: a set's name is its file's without `instructions-` and `.yaml`. */
 export function instructionSetFile(name: string, dir = instructionsDir()): string {
-  return join(dir, name === CURRENT ? "instructions.yaml" : `instructions-${name}.yaml`);
+  return join(dir, `instructions-${name}.yaml`);
 }
 
-/** The sets there are: the current one first, then the archives, the oldest first. */
+/** The sets there are: the current ones in their order, then the archives, the oldest first. */
 export function instructionSetNames(dir = instructionsDir()): string[] {
-  const archives = readdirSync(dir)
+  const names = readdirSync(dir)
     .map((file) => /^instructions-(.+)\.yaml$/.exec(file)?.[1])
-    .filter((name): name is string => name !== undefined)
-    .sort();
-  return [CURRENT, ...archives];
+    .filter((name): name is string => name !== undefined);
+  const archives = names.filter((name) => !isCurrentSet(name)).sort();
+  return [...CURRENT_SETS.filter((name) => names.includes(name)), ...archives];
 }
 
 /** A set's file as it decodes; any problem is the agent's start failing, saying which file and why. */
@@ -103,27 +103,32 @@ export function fillValues(text: string, values: Record<string, string | number>
   }
 }
 
-/** One instruction set as the agent uses it: an archive's lacking texts taken from the current set. */
+/** One instruction set as the agent uses it: an archive's lacking texts taken from its base, a current set. */
 export class Instructions {
-  /** The texts an archive lacked and took from the current set (empty for the current set). */
+  /** The texts an archive lacked and took from its base (empty for a current set). */
   readonly filled = new Set<string>();
   readonly name: string;
+  /** The current set an archive's lacking texts come from (undefined for a current set). */
+  readonly base: string | undefined;
   private readonly own: InstructionsValue;
-  /** The current set, for an archive's lacking texts. */
+  /** The base's texts. */
   private readonly current: InstructionsValue | undefined;
 
-  private constructor(name: string, own: InstructionsValue, current: InstructionsValue | undefined) {
+  private constructor(name: string, own: InstructionsValue, base: { name: string; value: InstructionsValue } | undefined) {
     this.name = name;
     this.own = own;
-    this.current = current;
+    this.base = base?.name;
+    this.current = base?.value;
   }
 
-  /** A set from `dir` (the bundle's unless a test lays its own out). */
-  static load(name: string, dir = instructionsDir()): Instructions {
-    if (name === CURRENT) {
+  /** A set from `dir` (the bundle's unless a test lays its own out); an archive with its base, a current set. */
+  static load(name: string, base: string = DEFAULT_INSTRUCTIONS, dir = instructionsDir()): Instructions {
+    if (isCurrentSet(name)) {
       return new Instructions(name, readInstructionSet(name, dir), undefined);
+    } else if (!isCurrentSet(base)) {
+      throw new Error(`harness: an archive takes its lacking texts from a current set (${CURRENT_SETS.join(", ")}), not from ${base}`);
     } else {
-      return new Instructions(name, readInstructionSet(name, dir), readInstructionSet(CURRENT, dir));
+      return new Instructions(name, readInstructionSet(name, dir), { name: base, value: readInstructionSet(base, dir) });
     }
   }
 
@@ -275,28 +280,49 @@ function forgetOldSkills(root: string, keep: string): void {
   }
 }
 
+/** A session's instruction set: its name, and for an archive the current set its lacking texts come from. */
+export type SessionInstructions = { name: string; base?: string };
+
 /**
- * The set a session runs on: its last record; a session with messages and none ran on the current set
- * (it began before sets could be chosen); a new session takes `fallback` (its agent's, or new
- * sessions').
+ * The set a session runs on: its last record; a session with messages and none ran on the one current
+ * set of earlier harnesses (it began before sets were recorded), `current-points` now; a new session
+ * takes `fallback` (its agent's, or new sessions').
  */
-export function sessionInstructionsName(entries: readonly StoredEntry[], fallback: () => string): string {
-  const recorded = lastData<{ name: string }>(entries, ENTRY_TYPES.instructions)?.name;
+export function sessionInstructions(entries: readonly StoredEntry[], fallback: () => SessionInstructions): SessionInstructions {
+  const recorded = lastData<SessionInstructions>(entries, ENTRY_TYPES.instructions);
   if (recorded !== undefined) {
-    return recorded;
+    return { name: recorded.name, ...(recorded.base !== undefined ? { base: recorded.base } : {}) };
   } else if (entries.some((entry) => entry.type === "message")) {
-    return CURRENT;
+    return { name: FORMER_CURRENT.now };
   } else {
     return fallback();
+  }
+}
+
+/** What a session records of the set it runs on. */
+export function instructionsRecord(set: Instructions): SessionInstructions {
+  return { name: set.name, ...(set.base !== undefined ? { base: set.base } : {}) };
+}
+
+/** The status line of a session's set: none for the default one; an archive with the current set its lacking texts came from. */
+export function instructionsStatus(set: Instructions): string | undefined {
+  if (set.name === DEFAULT_INSTRUCTIONS) {
+    return undefined;
+  } else if (set.base === undefined) {
+    return `instructions: ${set.name}`;
+  } else if (set.filled.size > 0) {
+    return `instructions: ${set.name} (with ${set.base}'s ${[...set.filled].join(", ")})`;
+  } else {
+    return `instructions: ${set.name} (on ${set.base})`;
   }
 }
 
 const loaded = new Map<string, Instructions>();
 let active: Instructions | undefined;
 
-/** The set this agent works with: its session's (index.ts), the current one until it is chosen. */
+/** The set this agent works with: its session's (index.ts), the default one until it is chosen. */
 export function activeInstructions(): Instructions {
-  active ??= instructions(CURRENT);
+  active ??= instructions(DEFAULT_INSTRUCTIONS);
   return active;
 }
 
@@ -305,14 +331,15 @@ export function useInstructions(set: Instructions): void {
   active = set;
 }
 
-/** The set of a name, read once per process. */
-export function instructions(name: string = CURRENT): Instructions {
-  const known = loaded.get(name);
+/** The set of a name (an archive with its base), read once per process. */
+export function instructions(name: string = DEFAULT_INSTRUCTIONS, base: string = DEFAULT_INSTRUCTIONS): Instructions {
+  const key = isCurrentSet(name) ? name : `${name}+${base}`;
+  const known = loaded.get(key);
   if (known !== undefined) {
     return known;
   } else {
-    const set = Instructions.load(name);
-    loaded.set(name, set);
+    const set = Instructions.load(name, base);
+    loaded.set(key, set);
     return set;
   }
 }

@@ -13,7 +13,7 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { cut } from "#extension/presentation/tui/cut.ts";
 import { getKeybindings, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component, type Focusable, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
-import type { PanelCursor, PanelId, PanelItem, PanelTab, PanelView } from "#client/workbench/panel.ts";
+import { radioMark, type PanelCursor, type PanelId, type PanelItem, type PanelTab, type PanelView } from "#client/workbench/panel.ts";
 import { PANEL_MIN_COLUMNS } from "#client/workbench/panel-size.ts";
 import { tabGrid } from "#client/workbench/panel-tabs.ts";
 import { LineField } from "#extension/presentation/tui/line-field.ts";
@@ -221,6 +221,11 @@ export class HarnessPanel implements Component, Focusable {
       case "toggle": {
         const shown = item.on ? "●━━  on" : "━━○ off";
         value = disabled ? theme.fg("dim", `${shown}${note}`) : `${item.on ? theme.fg(item.tone, shown) : theme.fg("dim", shown)}${theme.fg("dim", note)}`;
+        break;
+      }
+      case "radio": {
+        const shown = `${item.hint !== undefined ? `${item.hint}  ` : ""}${radioMark(item.on)}`;
+        value = disabled ? theme.fg("dim", `${shown}${note}`) : `${item.on ? theme.fg("accent", shown) : theme.fg("dim", shown)}${theme.fg("dim", note)}`;
         break;
       }
       case "value":

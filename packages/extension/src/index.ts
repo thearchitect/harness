@@ -19,7 +19,7 @@ import type { ExtensionHost } from "./host.ts";
 import { createAuthorizer, isScratchPath, scratchWorkspaceRoot, type Authorize } from "./core/authorize.ts";
 import { Interrupts } from "./core/interrupts.ts";
 import { modeOfText, modeSelector } from "#protocol/modes.ts";
-import { activeInstructions, CURRENT, fillValues, instructions, instructionSetNames, sessionInstructionsName, useInstructions } from "./core/instruction-sets.ts";
+import { activeInstructions, CURRENT_SETS, DEFAULT_INSTRUCTIONS, fillValues, instructions, instructionSetNames, instructionsRecord, instructionsStatus, isCurrentSet, sessionInstructions, useInstructions } from "./core/instruction-sets.ts";
 import { assembleSystemPrompt, systemPromptProblem } from "./core/prompt.ts";
 import { defaultsFile, saveDefault, saveModelLevel, type Defaults } from "./core/settings.ts";
 import { problemText } from "#protocol/documents/document.ts";
@@ -29,7 +29,7 @@ import { agentPackagesOf, bundledMcpServers, bundledSkills, depsReport, lspToolc
 import { claudeCommand, preflight } from "./claude/launch.ts";
 import { registerClaudeCode } from "./providers/claude-code/provider.ts";
 import { joinThinking, resolveModelRef, splitThinking, type ThinkingSuffix } from "#protocol/model-ref.ts";
-import type { InstructionsView, MagicContextSetting, MagicContextView, ModelChoice } from "#protocol/hap.ts";
+import type { MagicContextSetting, MagicContextView, ModelChoice } from "#protocol/hap.ts";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { historianChoice } from "./magic-context/historian-choice.ts";
 import { mcCompactionOff, mcGiveHistorian, mcHistorianMissing, mcPaths, mcRefresh, mcSet, mcView, type McPaths, type ResolveRef } from "./magic-context/config.ts";
@@ -94,16 +94,16 @@ export type HarnessController = {
   modelLevels(): Record<string, string>;
   /** A model list set a model's level: kept for the lists of every session (not a subagent's: it never writes the user's defaults). */
   setModelLevel(model: string, level: string): void;
-  /** The instruction sets: those there are, the session's, new sessions'. */
-  instructionsView(): InstructionsView;
   /**
-   * Chooses an instruction set: the session's (recorded in it; `reload`: the session's extensions
-   * load again to take it, after the run if one goes on) or new sessions' (not a subagent's).
+   * Chooses the session's instruction set: recorded in it (an archive with its base, the current set
+   * chosen last); `reload`: the session's extensions load again to take it, after the run if one
+   * goes on. Remembered for new sessions as madness is (not by a subagent: it never writes the
+   * user's defaults).
    */
-  setInstructions(name: string, of: "session" | "new"): { view: InstructionsView; reload: boolean };
+  setInstructions(name: string): { reload: boolean };
   /**
    * Makes the set of the session about to open the active one (core/instruction-sets.ts), before its
-   * extensions load: its record; a session with messages and none ran on the current set; a new one
+   * extensions load: its record; a session with messages and none ran on `current-points`; a new one
    * takes its agent's (a subagent's) or new sessions'. Answers what went wrong, if anything.
    */
   takeSessionInstructions(entries: readonly StoredEntry[]): string | undefined;
@@ -234,24 +234,29 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
 
   /**
    * The session runs on the active instruction set (taken before its extensions loaded): the state
-   * and the status line say which; a session of an archive records it, unless it has a record (one
-   * of a set this harness has not, told when the set was taken, stays as it is).
+   * and the status line say which; the session records it unless it has a record (one of a set this
+   * harness has not, told when the set was taken, stays as it is), so a later choice of new
+   * sessions' set never moves it.
    */
   function recordInstructions(pi: ExtensionAPI, ctx: ExtensionContext): void {
     const set = activeInstructions();
     const recorded = ctx.sessionManager.getBranch().some((entry) => entry.type === "custom" && entry.customType === ENTRY.instructions);
-    if (set.name !== CURRENT && !recorded) {
-      pi.appendEntry(ENTRY.instructions, writeEntry(ENTRY_TYPES.instructions, { name: set.name }));
+    if (!recorded) {
+      pi.appendEntry(ENTRY.instructions, writeEntry(ENTRY_TYPES.instructions, instructionsRecord(set)));
     } else {
-      // the current set, or recorded already
+      // recorded already
     }
-    store.update({ instructions: set.name });
-    ctx.ui.setStatus(INSTRUCTIONS_STATUS, set.name !== CURRENT ? `instructions: ${set.name}${set.filled.size > 0 ? ` (with today's ${[...set.filled].join(", ")})` : ""}` : undefined);
+    store.update({ instructions: set.name, instructionSets: instructionSetNames() });
+    ctx.ui.setStatus(INSTRUCTIONS_STATUS, instructionsStatus(set));
   }
 
-  /** The instruction sets as the operator chooses among them. */
-  function instructionsView(): InstructionsView {
-    return { sets: instructionSetNames(), session: activeInstructions().name, new: defaultsPath.read().instructions ?? CURRENT };
+  /** The current set an archive chosen now takes its lacking texts from: the agent's (a subagent's), or the one chosen last. */
+  function instructionsBase(): string {
+    if (launch !== undefined) {
+      return launch.instructionsBase ?? DEFAULT_INSTRUCTIONS;
+    } else {
+      return defaultsPath.read().instructionsBase ?? DEFAULT_INSTRUCTIONS;
+    }
   }
 
   /** The model of new sessions: changed only when the operator makes one the default (and set by the first choice of a home without one). */
@@ -289,39 +294,59 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       store.reset({ ...current, ...next });
     },
 
-    instructionsView,
-
-    setInstructions(name, of) {
+    setInstructions(name) {
       if (!instructionSetNames().includes(name)) {
         throw new Error(`no instruction set ${name} (${instructionSetNames().join(", ")})`);
-      } else if (of === "new") {
-        if (launch !== undefined) {
-          throw new Error("a subagent never writes the user's defaults");
-        } else {
-          rememberDefault("instructions", name);
-          return { view: instructionsView(), reload: false };
-        }
       } else if (live?.ctx === undefined) {
         throw new Error("no session yet");
-      } else if (name === activeInstructions().name) {
-        return { view: instructionsView(), reload: false };
       } else {
-        // recorded first: the session's extensions, loading again, take it from the active set
-        live.pi.appendEntry(ENTRY.instructions, writeEntry(ENTRY_TYPES.instructions, { name }));
-        useInstructions(instructions(name));
-        store.update({ instructions: name, ...(live.ctx.isIdle() ? {} : { reloadPending: true }) });
-        return { view: instructionsView(), reload: true };
+        if (launch === undefined) {
+          // new sessions start with the last choice, as with madness; an archive keeps the current set chosen last
+          rememberDefault("instructions", name);
+          if (isCurrentSet(name)) {
+            rememberDefault("instructionsBase", name);
+          } else {
+            // an archive: its base stays the current set chosen last
+          }
+        } else {
+          // a subagent never writes the user's defaults
+        }
+        const chosen = isCurrentSet(name) ? instructions(name) : instructions(name, instructionsBase());
+        const active = activeInstructions();
+        if (chosen.name === active.name && chosen.base === active.base) {
+          return { reload: false };
+        } else {
+          // recorded first: the session's extensions, loading again, take it from the active set
+          live.pi.appendEntry(ENTRY.instructions, writeEntry(ENTRY_TYPES.instructions, instructionsRecord(chosen)));
+          useInstructions(chosen);
+          store.update({ instructions: name, ...(live.ctx.isIdle() ? {} : { reloadPending: true }) });
+          return { reload: true };
+        }
       }
     },
 
     takeSessionInstructions(entries) {
-      const name = sessionInstructionsName(entries, () => (launch !== undefined ? (launch.instructions ?? CURRENT) : (defaultsPath.read().instructions ?? CURRENT)));
-      if (instructionSetNames().includes(name)) {
-        useInstructions(instructions(name));
+      const session = sessionInstructions(entries, () => {
+        if (launch !== undefined) {
+          return { name: launch.instructions ?? DEFAULT_INSTRUCTIONS, ...(launch.instructionsBase !== undefined ? { base: launch.instructionsBase } : {}) };
+        } else {
+          const defaults = defaultsPath.read();
+          return { name: defaults.instructions ?? DEFAULT_INSTRUCTIONS, ...(defaults.instructionsBase !== undefined ? { base: defaults.instructionsBase } : {}) };
+        }
+      });
+      const names = instructionSetNames();
+      if (!names.includes(session.name)) {
+        useInstructions(instructions(DEFAULT_INSTRUCTIONS));
+        return `the session's instruction set ${session.name} is not in this harness (${names.join(", ")}): it runs on ${DEFAULT_INSTRUCTIONS}`;
+      } else if (isCurrentSet(session.name)) {
+        useInstructions(instructions(session.name));
         return undefined;
+      } else if (session.base !== undefined && !isCurrentSet(session.base)) {
+        useInstructions(instructions(session.name, DEFAULT_INSTRUCTIONS));
+        return `the archive ${session.name}'s base ${session.base} is not a current set of this harness (${CURRENT_SETS.join(", ")}): it takes ${DEFAULT_INSTRUCTIONS}'s texts`;
       } else {
-        useInstructions(instructions(CURRENT));
-        return `the session's instruction set ${name} is not in this harness (${instructionSetNames().join(", ")}): it runs on ${CURRENT}`;
+        useInstructions(instructions(session.name, session.base ?? DEFAULT_INSTRUCTIONS));
+        return undefined;
       }
     },
 
@@ -933,30 +958,6 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       handler: async (_args, ctx) => {
         controller.set({ madness: !store.current.madness });
         ctx.ui.notify(store.current.madness ? "madness mode enabled: permission gates disabled" : "madness mode disabled: permission gates restored", "info");
-      },
-    });
-
-    pi.registerCommand("instructions", {
-      description: "The session's instruction set: `current` or an archive (/instructions <name>); the session reloads to take it, after the run",
-      getArgumentCompletions: (prefix) =>
-        instructionSetNames()
-          .filter((name) => name.startsWith(prefix))
-          .map((name) => ({ value: name, label: name })),
-      handler: async (args, ctx) => {
-        const name = args.trim();
-        if (name === "") {
-          const view = instructionsView();
-          ctx.ui.notify(`instructions: ${view.session} (new sessions: ${view.new}); there are ${view.sets.join(", ")}`, "info");
-        } else {
-          const { reload } = controller.setInstructions(name, "session");
-          if (reload) {
-            // the end of this handler: what follows runs on the set's texts (the host tells the reload)
-            await ctx.waitForIdle();
-            await ctx.reload();
-          } else {
-            ctx.ui.notify(`instructions: ${name} already`, "info");
-          }
-        }
       },
     });
 

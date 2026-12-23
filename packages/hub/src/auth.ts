@@ -214,7 +214,7 @@ export class HubAuth {
       } else {
         // the open codes stay
       }
-      throw new HarnessError("unauthorized", found === undefined ? "unknown pairing code: ask for a new one (/hub, add device)" : "the pairing code expired: ask for a new one (/hub, add device)");
+      throw new HarnessError("unauthorized", found === undefined ? "unknown pairing code: ask for a new one (the panel's HUB tab, add device)" : "the pairing code expired: ask for a new one (the panel's HUB tab, add device)");
     } else {
       const added = this.addDevice(found.name ?? name ?? "device", now);
       this.write("pairings", this.read("pairings").map((pairing) => (pairing.id === found.id ? { ...pairing, used: added.device } : pairing)));

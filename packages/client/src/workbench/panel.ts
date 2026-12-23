@@ -8,21 +8,24 @@
 
 import type { UpdateRowId } from "./update-section.ts";
 
-export type PanelTab = "harness" | "hub" | "update";
+export type PanelTab = "session" | "hub" | "update";
 
 export const PANEL_TABS: readonly { id: PanelTab; label: string }[] = [
-  { id: "harness", label: "HARNESS" },
+  { id: "session", label: "SESSION" },
   { id: "hub", label: "HUB" },
   { id: "update", label: "UPDATE" },
 ];
 
-export type PanelSectionId = "mode" | "session" | "hub" | "proxy" | "network" | "devices" | "mc" | "update";
+export type PanelSectionId = "mode" | "session" | "instructions" | "hub" | "proxy" | "network" | "devices" | "mc" | "update";
+
+/** An instruction set's row: `instructions:<set>`. */
+export const INSTRUCTIONS_ROW = "instructions:";
 
 /** The rows known by name: what each opens on, for `/panel <item>` and its keys (/cfg:keys). */
 export const PANEL_ROWS = {
   madness: { section: "mode", description: "Madness: no gate asks" },
   name: { section: "session", description: "The session's name" },
-  instructions: { section: "session", description: "The session's instruction set" },
+  instructions: { section: "instructions", description: "The session's instruction set, remembered for new sessions" },
   "lend.browser": { section: "hub", description: "Lend this machine's browser to the hub" },
   "keep.awake": { section: "hub", description: "Keep the hub's machine awake while an agent works" },
   logs: { section: "hub", description: "The hub's log" },
@@ -46,8 +49,8 @@ export const PANEL_ROWS = {
 
 export type PanelRowId = keyof typeof PANEL_ROWS;
 
-/** A row of a list the hub keeps: a paired device, by its name; a host of the proxy's direct list. */
-export type PanelId = PanelRowId | UpdateRowId | `device:${string}` | `direct:${string}`;
+/** A row of a list: a paired device, by its name; a host of the proxy's direct list; an instruction set. */
+export type PanelId = PanelRowId | UpdateRowId | `device:${string}` | `direct:${string}` | `${typeof INSTRUCTIONS_ROW}${string}`;
 
 /** A line under a row: what its value does not say (which way, why it fails), wrapped whole. */
 export type PanelNote = { text: string; tone?: "error" };
@@ -64,14 +67,16 @@ type RowBase = {
 };
 
 /**
- * A row: a toggle (its tone when on) and a value keep the panel open; an action (a hint on the
- * right) closes it when what it shows is not under the panel; a text field applies as it is typed (the
- * session's name); a field applies with Enter alone, and left without it has the hub's value again
- * (`below`: a long value, on the line under its label).
+ * A row: a toggle (its tone when on), a value and a radio keep the panel open; a radio is one of
+ * the choices of its section, the one on marked (`hint`: a word on the right); an action (a hint on
+ * the right) closes it when what it shows is not under the panel; a text field applies as it is
+ * typed (the session's name); a field applies with Enter alone, and left without it has the hub's
+ * value again (`below`: a long value, on the line under its label).
  */
 export type PanelItem = RowBase &
   (
     | { kind: "toggle"; tone: "success" | "error"; on: boolean }
+    | { kind: "radio"; on: boolean; hint?: string }
     | { kind: "value"; value: string }
     | { kind: "text"; value: string; placeholder: string }
     | { kind: "field"; value: string; placeholder: string; below?: boolean }
@@ -86,6 +91,11 @@ export type PanelCursor = "tabs" | PanelId;
 /** The panel as a client draws it: the tabs, the one open, its sections, the cursor. */
 export type PanelView = { tabs: { id: PanelTab; label: string; mark: boolean }[]; tab: PanelTab; cursor: PanelCursor; sections: PanelSection[] };
 
+/** A radio row's mark, the same in every client. */
+export function radioMark(on: boolean): string {
+  return on ? "(•)" : "( )";
+}
+
 /** The section a row is in, whether the row is there now or not. */
 export function sectionOf(id: PanelId): PanelSectionId {
   if (id.startsWith("device:")) {
@@ -94,6 +104,8 @@ export function sectionOf(id: PanelId): PanelSectionId {
     return "proxy";
   } else if (id.startsWith("update.")) {
     return "update";
+  } else if (id.startsWith(INSTRUCTIONS_ROW)) {
+    return "instructions";
   } else {
     return PANEL_ROWS[id as PanelRowId].section;
   }
@@ -105,8 +117,8 @@ export function panelRowNamed(name: string): PanelId | undefined {
 }
 
 export class PanelState {
-  tab: PanelTab = "harness";
-  /** The hub it was opened on (`/hub <name>`); the active session's otherwise. */
+  tab: PanelTab = "session";
+  /** The hub it was opened on (a device's dialog going back to it); the active session's otherwise. */
   hub: string | undefined;
   /** What the last thing done to a row failed with, shown under it until the next. */
   problem: { id: PanelId; text: string } | undefined;

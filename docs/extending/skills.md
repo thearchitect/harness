@@ -7,8 +7,8 @@ Where harness takes them from, in this order of precedence:
 
 1. The project: `.harness/skills/` of the session's directory (every project is trusted).
 2. The user: `~/.harness/agent/skills/`.
-3. The bundle: the instruction set's skills (`skills` of
-   `packages/extension/src/instructions/instructions.yaml`: `web-research`, `testing`,
+3. The bundle: the instruction set's skills (`skills` of a set in
+   `packages/extension/src/instructions/`, the same in every current set: `web-research`, `testing`,
    `system-config`, `browser`; `documents` when the bundled documents tools are installed,
    `server` on a shared server's hub) and the skills of bundled tools (the manifest's `skills`:
    `cage`, `git-review`). A skill of the set is its files, kept in that one file: an agent lays them

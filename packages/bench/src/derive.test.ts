@@ -22,7 +22,7 @@ test("every change of the translation's list says what it means, and changes its
   for (const change of changes.changes) {
     const path = change.path.split(".");
     const before = path.reduce<unknown>((value, key) => (typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined), base);
-    assert.ok(!isDeepStrictEqual(before, change.text), `${change.path}: a change`);
+    assert.ok("text" in change && !isDeepStrictEqual(before, change.text), `${change.path}: a change of its text`);
   }
 });
 
@@ -40,5 +40,23 @@ test("a change that changes nothing, a text changed twice, an archive's base mis
   };
   assert.throws(() => derive(twice), /prompt\.preamble: changed twice/);
 
-  assert.throws(() => derive({ base: "current", changes: [] }), /starts from an archive/);
+  assert.throws(() => derive({ base: "current-points", changes: [] }), /starts from an archive/);
+});
+
+test("a change may take a current set's text (same_as) or take a text out (remove); a whole entry covers the texts under it", () => {
+  const derived = derive({
+    base: BASE,
+    changes: [
+      { path: "tools.bash.output", commit: "1", meaning: ["the current set's"], same_as: "current-points" },
+      { path: "prompt.guidelines.file_paths", commit: "2", meaning: ["gone"], remove: true },
+    ],
+  });
+  assert.deepEqual(derived.tools["bash"]?.output, readInstructionSet("current-points").tools["bash"]?.output);
+  assert.equal(derived.prompt.guidelines["file_paths"], undefined);
+  assert.throws(() => derive({ base: BASE, changes: [{ path: "tools.nowhere.description", commit: "3", meaning: ["x"], same_as: "current-points" }] }), /current-points has no text there/);
+});
+
+test("current-prose is new-meaning with the listed changes alone", () => {
+  const { meta: _meta, ...stored } = readInstructionSet("current-prose");
+  assert.deepEqual(stored, derive(readChanges(new URL("./sets/current-prose.yaml", import.meta.url).pathname)));
 });

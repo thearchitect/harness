@@ -30,7 +30,7 @@ import type { RunMode } from "#protocol/state.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { APP_ROOT } from "#protocol/app-root.ts";
-import { activeInstructions, CURRENT, type Instructions } from "./instruction-sets.ts";
+import { activeInstructions, type Instructions } from "./instruction-sets.ts";
 
 /** The set's `prompt.sections`, rendered as <name> blocks in this order after <tools> and <rules>. */
 const SECTION_NAMES = ["ground_rules", "mode_policies", "engineering_principles", "code_exploration", "harness_docs"] as const;
@@ -88,7 +88,7 @@ function promptOf(set: Instructions): PromptTexts {
       const made: PromptTexts = {
         preamble: text(prompt.preamble, "preamble"),
         sections: Object.fromEntries(
-          SECTION_NAMES.flatMap((name) => (set.name !== CURRENT && prompt.sections[name] === undefined ? [] : [[name, text(prompt.sections[name], `sections.${name}`)]])),
+          SECTION_NAMES.flatMap((name) => (set.base !== undefined && prompt.sections[name] === undefined ? [] : [[name, text(prompt.sections[name], `sections.${name}`)]])),
         ) as Partial<Record<SectionName, string>>,
         guidelines: Object.values(texts(prompt.guidelines, "guidelines")),
         skillGuidelines: texts(prompt.skill_guidelines, "skill_guidelines"),

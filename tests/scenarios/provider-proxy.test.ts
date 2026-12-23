@@ -96,7 +96,7 @@ test("a session's provider is reached through the hub's proxy alone, set and cha
   assert.equal(model.requests(), served);
 });
 
-test("a proxy the system declares, switched by the operator in /hub: the running agent's requests go through it at once, and stop going when it is off", async () => {
+test("a proxy the system declares, switched by the operator in the panel's HUB tab: the running agent's requests go through it at once, and stop going when it is off", async () => {
   const model = await provider("answered through the declared proxy");
   const proxy = await startSocks5Proxy({ resolve: { "provider.test": model.port } });
   closing.push(() => proxy.close());

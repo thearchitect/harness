@@ -73,7 +73,7 @@ no field, nothing of the chat under it (the model writes to its input with `task
 | esc, ctrl+\ | Close |
 
 `/panel <row>` opens it on a row (`/panel proxy`, `/panel mc.historian`; the names complete), on
-its tab wherever that is; `/hub [name]` on the HUB tab.
+its tab wherever that is (`/panel instructions`: the session's set among the SESSION tab's).
 
 ## Editing
 

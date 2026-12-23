@@ -19,7 +19,8 @@ one hub per machine. To work on another machine, connect to that machine's hub.
 | `harness logs [--since 1h] [--follow] [--source …] [--agent <id>] [--session <id>] [--json]` | This machine's log, every source merged by time ([Logs](#logs)). |
 
 The hub's commands act on the running hub, so a revoked device is disconnected at once. In any
-client, `/hub [name]` opens the panel's HUB tab with the same: the network access, the providers'
+client, the panel's HUB tab (`/panel proxy`, `/panel devices.add` and the like) has the same, for
+the active session's hub: the network access, the providers'
 proxy, the devices (connected, or last seen when; `enter` on one renames or revokes it) and
 `+ add device`, which opens in the editor's place —
 a name, then the code's QR code, its link whole (selectable, `copy link`), `new code`, and whether
@@ -130,7 +131,7 @@ The hub keeps only the hash of each device's token (256 bits).
   client's at the hub that served it, the app's in the system's keychain.
 
 A device's name is the one the code was made with, else the device's own ("Chrome on macOS", the
-host's name), renamed in `/hub`. Revoking it closes its connections at once; a revoked device is
+host's name), renamed in the panel's HUB tab. Revoking it closes its connections at once; a revoked device is
 told to pair again. The first device of a hub without a window (a Fly machine), as its user:
 `fly ssh console -C "s6-setuidgid <user> env HOME=/data/home/<user> harness hub device add --name
 laptop"`.

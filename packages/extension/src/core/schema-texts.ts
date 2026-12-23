@@ -1,5 +1,5 @@
 // The descriptions of a tool's schemas (its parameters, its result for codemode) are texts of the
-// instruction set (instructions/instructions.yaml), not of the code: the code declares a schema
+// instruction sets (instructions/instructions-<name>.yaml), not of the code: the code declares a schema
 // without them, and they are laid onto it by path when the tool is registered.
 //
 // A path names a schema inside another by the JSON Schema keywords it is reached through:

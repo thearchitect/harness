@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PANEL_ROWS, panelRowNamed, PanelState, sectionOf, type PanelId, type PanelRowId, type PanelSection, type PanelSectionId, type PanelTab } from "./panel.ts";
 
-const TAB: Record<PanelSectionId, PanelTab> = { mode: "harness", session: "harness", hub: "hub", proxy: "hub", network: "hub", devices: "hub", mc: "hub", update: "update" };
+const TAB: Record<PanelSectionId, PanelTab> = { mode: "session", session: "session", instructions: "session", hub: "hub", proxy: "hub", network: "hub", devices: "hub", mc: "hub", update: "update" };
 
 /** The panel's sections with every row known by name, and these devices. */
 function sections(devices: string[] = []): PanelSection[] {
@@ -63,7 +63,7 @@ test("←/→: the tabs in a circle, the cursor on them", () => {
     state.turn(delta as 1 | -1);
     return [state.tab, state.cursor(all)];
   });
-  assert.deepEqual(turned, [["hub", "tabs"], ["update", "tabs"], ["harness", "tabs"], ["update", "tabs"]]);
+  assert.deepEqual(turned, [["hub", "tabs"], ["update", "tabs"], ["session", "tabs"], ["update", "tabs"]]);
 });
 
 test("what failed under a row goes as the cursor leaves it", () => {

@@ -1,5 +1,5 @@
 // The one frame of every dialog in the editor's place (a question, an edit to approve, a login, a
-// secret, a choice, a list, /hub, an extension's component): a line in the theme's `border` color
+// secret, a choice, a list, a hub's device, an extension's component): a line in the theme's `border` color
 // above, the dialog's title on it, and one below; nothing on the sides, so what is in it copies
 // without padding. The dialog itself takes the focus and the keys; the mouse reaches it under the
 // top line. Components of pi and of extensions keep their own lines inside.

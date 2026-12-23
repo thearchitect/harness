@@ -13,7 +13,7 @@ export function QrScanner({ onText, onClose }: { onText: (text: string) => void;
     <T color="muted">asking for the camera…</T>
   ) : !permission.granted ? (
     <View style={{ gap: 8 }}>
-      <T color="muted">{permission.canAskAgain ? "The camera reads the QR code of /hub, add device." : "The camera is not allowed for harness: allow it in the system's settings, or type the code."}</T>
+      <T color="muted">{permission.canAskAgain ? "The camera reads the QR code of the panel's HUB tab, add device." : "The camera is not allowed for harness: allow it in the system's settings, or type the code."}</T>
       {permission.canAskAgain ? <Button label="Allow the camera" tone="accent" onPress={() => void ask()} /> : null}
       <Button label="Back" onPress={onClose} />
     </View>

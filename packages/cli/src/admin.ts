@@ -378,7 +378,7 @@ export async function connect(home: string, args: string[]): Promise<void> {
     print(`hub ${name} added: ${ssh} over SSH (harness ${connection.welcome?.harness ?? "?"} there)`);
   } else if (url.protocol === "https:" || url.protocol === "http:") {
     const fragment = new URLSearchParams(url.hash.slice(1));
-    const code = fragment.get("pair") ?? process.env.HARNESS_PAIRING_CODE ?? (await readLine(`pairing code for ${url.host} (/hub, add device): `));
+    const code = fragment.get("pair") ?? process.env.HARNESS_PAIRING_CODE ?? (await readLine(`pairing code for ${url.host} (the panel's HUB tab, add device): `));
     if (code === "") {
       throw new Error("no pairing code given");
     } else {

@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { readLogs } from "#hub/log-files.ts";
+import { CLIENT_COMMANDS } from "#client/workbench/workbench.ts";
 import { until, untilValue } from "#testkit/wait.ts";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -248,7 +249,7 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "/hub and /panel <row>: the hub's settings in the panel; the network on a free port, a device added: its QR code and link whole without padding, copied; a pairing shows it used",
+      name: "/panel <row>: the hub's settings in the panel; /hub is no command; the network on a free port, a device added: its QR code and link whole without padding, copied; a pairing shows it used",
       async run({ stand, clients: { tui } }) {
         const cursor = (): string => tui.workbench.panelView().cursor;
         const open = async (row: string): Promise<void> => {
@@ -256,7 +257,8 @@ export const scenario = defineScenario({
           await tui.submit();
           assert.deepEqual([tui.screen().zones.overlays, cursor()], [["panel"], row]);
         };
-        await tui.type("/hub");
+        assert.ok(!CLIENT_COMMANDS.some((command) => command.name === "hub"), "/hub is no command: the panel's HUB tab is");
+        await tui.type("/panel lend.browser");
         await tui.submit();
         await tui.waitForText((screen) => screen.includes(`HUB · ${(tui.client.home ?? "").toUpperCase()}`) && screen.includes("PROVIDERS PROXY") && screen.includes("←→ tab"));
         assert.equal(cursor(), "lend.browser");
@@ -346,7 +348,7 @@ export const scenario = defineScenario({
         await tui.press("\x1b[92;5u");
         await tui.press("\x1b[92;5:3u");
         assert.deepEqual(tui.screen().zones.overlays, ["panel"]);
-        await tui.waitForText((screen) => screen.includes("MODE") && screen.includes("HARNESS") && screen.includes("UPDATE") && screen.includes("━━○ off"));
+        await tui.waitForText((screen) => screen.includes("MODE") && screen.includes("SESSION") && screen.includes("UPDATE") && screen.includes("━━○ off"));
         // madness is the first row: Space turns it on, the panel stays
         await tui.press(" ");
         await tui.waitForText((screen) => screen.includes("●━━  on"));
@@ -357,7 +359,7 @@ export const scenario = defineScenario({
         // → shows the tab beside, ↑ goes from the tabs round to its last section: MAGIC CONTEXT, every
         // row there; the dreamer's waits for memory, dim, and Enter on it does nothing
         await tui.press("\x1b[C");
-        await tui.waitForText((screen) => screen.includes("HUB · ") && !screen.includes("SESSION"));
+        await tui.waitForText((screen) => screen.includes("HUB · ") && !screen.includes("MODE") && !screen.includes("INSTRUCTIONS"));
         assert.equal(tui.workbench.panelView().cursor, "tabs");
         await tui.press("\x1b[A");
         assert.equal(tui.workbench.panelView().cursor, "mc.dreamer");
@@ -370,9 +372,9 @@ export const scenario = defineScenario({
         assert.deepEqual(tui.screen().zones.overlays, []);
         // its key opens it on madness, whatever was open before
         await tui.act("panel.toggle");
-        assert.deepEqual([tui.workbench.panelView().tab, tui.workbench.panelView().cursor], ["harness", "madness"]);
+        assert.deepEqual([tui.workbench.panelView().tab, tui.workbench.panelView().cursor], ["session", "madness"]);
         // a click on a tab shows it; one between the tabs nothing
-        const row = tui.text().split("\n").findIndex((line) => line.includes("HARNESS") && line.includes("UPDATE"));
+        const row = tui.text().split("\n").findIndex((line) => line.includes("SESSION") && line.includes("UPDATE"));
         const column = (tui.text().split("\n")[row] ?? "").indexOf("UPDATE");
         await tui.press(`\x1b[<0;${column + 1};${row + 1}M`);
         await tui.press(`\x1b[<0;${column + 1};${row + 1}m`);

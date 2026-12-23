@@ -374,11 +374,10 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
     { choice: Any("ModelChoice: the reference or exact model, with the thinking level new sessions start at") },
     "Makes a model the one new sessions start with (the hub's defaults.json, model: `provider/family[:thinking]` or `provider/id[:thinking]`) and adds it to the favorites (unless the project's settings set them); only this request changes it, but for a home's first choice of a model. → ModelListing",
   ),
-  harness_instructions: Request("harness_instructions", {}, "The instruction sets of the agent's harness (`current`, then the archives), the session's and new sessions'. → InstructionsView { sets, session, new }"),
   harness_instructions_set: Request(
     "harness_instructions_set",
-    { name: Str("`current` or an archive's name"), of: Any('"session": this session\'s (it reloads, after the run if one goes on); "new": new sessions\' (the hub\'s defaults.json)') },
-    "Chooses an instruction set. → InstructionsView",
+    { name: Str("a set of HarnessState.instructionSets: a current set or an archive") },
+    "Chooses the session's instruction set: recorded in it (an archive with the current set chosen last, its lacking texts' source), the session reloads after the run if one goes on; remembered for new sessions (the hub's defaults.json) as madness is, but by a subagent. → {}",
   ),
 };
 

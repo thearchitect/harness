@@ -10,7 +10,7 @@
     themes/             #   themes (pi's format)
   hub/                  # the hub's
     settings.json       #   the hub's own settings (below)
-    defaults.json       #   defaults of new sessions: madness, model, modelLevels, instructions
+    defaults.json       #   defaults of new sessions: madness, model, modelLevels, instructions, instructionsBase
     model-refs.json     #   the references behind magic-context's historian and dreamer (models.md)
     workspace.json      #   the open tabs of this hub's sessions and their drafts (below)
     devices.json, pairings.json  # paired devices and pairing codes (hashes)
@@ -125,13 +125,16 @@ the session's own level (shift+tab) stays the session's.
 ## Instruction sets
 
 Everything harness tells the model — its system prompt, its tools' descriptions, its bundled
-skills — is one instruction set ([prompt-style.md](../extending/prompt-style.md#archives)): the
-current one, or an archive of an earlier one kept beside it. A session runs on one set, as on one
-model: `/instructions <name>` or the panel's SESSION → instructions chooses it, the session records
-it and reloads to take it (after the run, if one goes on); a session opened again keeps it, its
-subagents work by it, and the status line names an archive. New sessions take the set
-`defaults.json` names (`instructions`, `current` when none): `/settings` → new sessions'
-instructions changes it. A session from before sets could be chosen runs on the current one.
+skills — is one instruction set ([prompt-style.md](../extending/prompt-style.md)): a current one
+(`current-points`, `current-prose`: the same meanings, each told in its own form), or an archive of
+an earlier one kept beside them. A session runs on one set, as on one model: the panel's SESSION tab
+lists them all, a radio row each (`/panel instructions`); choosing one records it in the session,
+which reloads to take it (after the run, if one goes on), and new sessions take it too, as with
+madness (`defaults.json`: `instructions`, `current-points` when none). An archive takes what it
+lacks — tools added after it — from the current set chosen last (`instructionsBase`), and the
+session keeps that with its choice. A session opened again keeps its set, its subagents work by it,
+and the status line names any set but `current-points` (an archive with its base). A session from
+before sets were recorded runs on `current-points`.
 
 The favorites of the model list (space there) are pi's `enabledModels` in
 `~/.harness/agent/settings.json`, or the project's `.harness/settings.json`, which wins and is not

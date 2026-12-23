@@ -7,7 +7,7 @@ import * as Clipboard from "expo-clipboard";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { PanResponder, Platform, Pressable, TextInput, View } from "react-native";
 import type { AgentModel } from "#client/model/agent-model.ts";
-import type { PanelId, PanelItem, PanelNote, PanelView } from "#client/workbench/panel.ts";
+import { radioMark, type PanelId, type PanelItem, type PanelNote, type PanelView } from "#client/workbench/panel.ts";
 import { PANEL_MIN_COLUMNS } from "#client/workbench/panel-size.ts";
 import { tabGrid } from "#client/workbench/panel-tabs.ts";
 import { subagentHeading, type Item, type HubRow, type Screen, type StatusLine, type Tab, type Workbench } from "#client/workbench/workbench.ts";
@@ -235,6 +235,18 @@ function PanelValue({ item }: { item: PanelItem }) {
         <T color="dim">{`${shown}${note}`}</T>
       ) : (
         <T color={item.on ? item.tone : "dim"}>
+          {shown}
+          <T color="dim">{note}</T>
+        </T>
+      );
+    }
+    case "radio": {
+      const note = item.note !== undefined ? ` ${item.note}` : "";
+      const shown = `${item.hint !== undefined ? `${item.hint}  ` : ""}${radioMark(item.on)}`;
+      return item.disabled === true ? (
+        <T color="dim">{`${shown}${note}`}</T>
+      ) : (
+        <T color={item.on ? "accent" : "dim"}>
           {shown}
           <T color="dim">{note}</T>
         </T>

@@ -5,7 +5,7 @@
 
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import { CLOCK_TICK_MS } from "../spinner.ts";
-import type { BridgedComponent, ComponentMouse, Favorite, InstructionsView, LoginProvider, MagicContextModel, MagicContextSetting, MagicContextSource, MagicContextView, ModelChoice, ModelListing } from "#protocol/hap.ts";
+import type { BridgedComponent, ComponentMouse, Favorite, LoginProvider, MagicContextModel, MagicContextSetting, MagicContextSource, MagicContextView, ModelChoice, ModelListing } from "#protocol/hap.ts";
 import { helpItems } from "./help.ts";
 import type { CompletionSource } from "../input/completion.ts";
 import { clampLevel, familyRefs, joinThinking, splitThinking } from "#protocol/model-ref.ts";
@@ -18,7 +18,7 @@ import { pastesAsFile } from "../input/paste.ts";
 import type { TabRef } from "#protocol/workspace-changes.ts";
 import { problemText } from "#protocol/documents/document.ts";
 import { RequestError } from "../connection.ts";
-import { CURRENT_INSTRUCTIONS, type HarnessState, type RunMode } from "#protocol/state.ts";
+import { CURRENT_SETS, isCurrentSet, type HarnessState, type RunMode } from "#protocol/state.ts";
 import type { ActionId } from "../input/actions.ts";
 import { keymapOf, type Keymap } from "../input/policy.ts";
 import type { AgentModel } from "../model/agent-model.ts";
@@ -26,7 +26,7 @@ import { agentKey, hubUnavailable, type ClientModel, type HubAgent, type HubApi 
 import { HubDialog, type HubDialogScreen } from "./hub-dialog.ts";
 import { deviceRows, networkRows, PROXY_WITH_CREDENTIALS, proxyRows } from "./hub-section.ts";
 import { hasCredentials } from "#protocol/provider-gate.ts";
-import { PANEL_ROWS, PANEL_TABS, panelRowNamed, PanelState, sectionOf, type PanelCursor, type PanelId, type PanelItem, type PanelNote, type PanelSection, type PanelTab, type PanelView } from "./panel.ts";
+import { INSTRUCTIONS_ROW, PANEL_ROWS, PANEL_TABS, panelRowNamed, PanelState, sectionOf, type PanelCursor, type PanelId, type PanelItem, type PanelNote, type PanelSection, type PanelTab, type PanelView } from "./panel.ts";
 import { KeysDialog } from "./keys-dialog.ts";
 import { thinkingTitlesOn } from "#protocol/hub.ts";
 import { lentTo, OFFER_SETTING, offerSetting } from "../model/mcp-lending.ts";
@@ -314,17 +314,19 @@ export type Screen = {
 const NO_SESSION = { disabled: true, note: "no session", why: "no session is open" } as const;
 
 /**
- * The session's instruction set: `current`, or `archive` with its name under it (an archive's name is
- * longer than a row); without a session, none.
+ * The instruction sets, one radio row each, the session's on: the current ones, then the archives
+ * (marked so); without a session, the current ones, none on.
  */
-function instructionsRow(name: string | undefined, session: Partial<typeof NO_SESSION>): PanelItem {
-  if (name === undefined) {
-    return { kind: "value", id: "instructions", label: "instructions", value: "", ...session };
-  } else if (name === CURRENT_INSTRUCTIONS) {
-    return { kind: "value", id: "instructions", label: "instructions", value: name, ...session };
-  } else {
-    return { kind: "value", id: "instructions", label: "instructions", value: "archive", under: [{ text: name }], ...session };
-  }
+function instructionRows(state: HarnessState | undefined, session: Partial<typeof NO_SESSION>): PanelItem[] {
+  const sets = state !== undefined && state.instructionSets.length > 0 ? state.instructionSets : [...CURRENT_SETS];
+  return sets.map((name) => ({
+    kind: "radio",
+    id: `${INSTRUCTIONS_ROW}${name}`,
+    label: name,
+    on: name === state?.instructions,
+    ...(isCurrentSet(name) ? {} : { hint: "archive" }),
+    ...session,
+  }));
 }
 
 /** A typed session name goes to the session this long after the last key (pi writes an entry per change). */
@@ -406,7 +408,6 @@ export const CLIENT_COMMANDS: { name: string; description: string }[] = [
   { name: "model", description: "Choose the model" },
   { name: "login", description: "Log in to a provider on this session's hub" },
   { name: "logout", description: "Remove a provider's login on this session's hub" },
-  { name: "hub", description: "The hub's settings in the panel: proxy, network access, devices (add one by a link or its QR code)" },
   { name: "panel", description: "The panel, on a row of it (/panel proxy)" },
   { name: "tree", description: "Move to another point of the session's tree" },
   { name: "fork", description: "Copy this session into a folder you choose (its own first): its whole history in a new tab beside it" },
@@ -1297,9 +1298,6 @@ export class Workbench {
           await this.logout(rest);
         }
         return true;
-      case "/hub":
-        this.openHubTab(rest !== "" ? rest : undefined);
-        return true;
       case "/panel":
         this.openPanelNamed(rest);
         return true;
@@ -1426,7 +1424,6 @@ export class Workbench {
         ? await api.call<{ steeringMode: string; followUpMode: string }>(agentId, { type: "get_state" })
         : undefined;
     const titles = api !== undefined ? thinkingTitlesOn((await api.request("settings_get", {})).settings) : undefined;
-    const instructions = api !== undefined && agentId !== undefined ? (await api.call<InstructionsView>(agentId, { type: "harness_instructions" })).new : undefined;
     const theme = uiTheme(this.client.ui.values);
     const toggle = (mode: string): string => (mode === "all" ? "one-at-a-time" : "all");
     const own = this.uiSettings();
@@ -1441,7 +1438,6 @@ export class Workbench {
           ]
         : []),
       ...(titles !== undefined ? [{ value: "thinkingTitles", label: `thinking titles: ${titles ? "on" : "off"}`, description: "Claude's: short titles live, in place of the summary; this hub's sessions" }] : []),
-      ...(instructions !== undefined ? [{ value: "instructions", label: `new sessions' instructions: ${instructions}`, description: "the instruction set new sessions of this hub take" }] : []),
     ];
     this.openPicker({
       id: "settings",
@@ -1459,8 +1455,6 @@ export class Workbench {
           });
         } else if (value.startsWith("ui:")) {
           await own.find((setting) => `ui:${setting.value}` === value)?.choose();
-        } else if (value === "instructions" && tab !== undefined && agentId !== undefined) {
-          await this.pickInstructions(tab.hub, agentId, "new");
         } else if (value === "thinkingTitles") {
           await api?.request("settings_set", { key: "agents.thinkingTitles", value: titles !== true });
           this.notify("info", `thinking titles: ${titles === true ? "off" : "on"}, from the next request`);
@@ -1471,25 +1465,6 @@ export class Workbench {
         } else {
           await api.call(agentId, { type: "set_follow_up_mode", mode: toggle(state.followUpMode) });
         }
-      },
-    });
-  }
-
-  /**
-   * An instruction set to choose, the session's (it reloads to take it, after the run) or new
-   * sessions': the sets the session's agent has, the chosen one marked.
-   */
-  private async pickInstructions(hub: string, agentId: string, of: "session" | "new"): Promise<void> {
-    const api = this.client.connection(hub);
-    const view = await api.call<InstructionsView>(agentId, { type: "harness_instructions" });
-    const chosen = of === "session" ? view.session : view.new;
-    this.openPicker({
-      id: "instructions",
-      title: of === "session" ? "The session's instructions" : "New sessions' instructions",
-      items: view.sets.map((name) => ({ value: name, label: `${name === chosen ? "• " : "  "}${name}`, description: name === CURRENT_INSTRUCTIONS ? "this harness's" : "an archive" })),
-      choose: async (name) => {
-        await api.call(agentId, { type: "harness_instructions_set", name, of });
-        this.notify("info", of === "session" ? `instructions: ${name}${name !== chosen ? ", the session reloads (after the run)" : ""}` : `new sessions' instructions: ${name}`);
       },
     });
   }
@@ -1832,19 +1807,15 @@ export class Workbench {
   /** /panel <item>: on the item; without one, as the panel's key. */
   private openPanelNamed(name: string): void {
     const row = name === "" ? "madness" : panelRowNamed(name);
-    if (row !== undefined) {
+    if (row === "instructions") {
+      // on the session's set
+      const tab = this.activeTab();
+      const state = tab?.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id))?.state : undefined;
+      this.openPanel(state !== undefined ? `${INSTRUCTIONS_ROW}${state.instructions}` : row);
+    } else if (row !== undefined) {
       this.openPanel(row);
     } else {
       this.notify("warning", `/panel ${name}: no such row (${Object.keys(PANEL_ROWS).join(", ")})`);
-    }
-  }
-
-  /** /hub [name]: the panel's HUB tab, of the hub named. */
-  private openHubTab(name: string | undefined): void {
-    if (name !== undefined && !this.client.connections.has(name)) {
-      this.notify("warning", `hub ${name} is not connected`);
-    } else {
-      this.openPanel("lend.browser", name !== undefined ? { hub: name } : {});
     }
   }
 
@@ -1965,16 +1936,14 @@ export class Workbench {
     const hub = this.panelHub();
     const status = hub !== undefined ? this.client.hubStatus(hub) : undefined;
     const sections: PanelSection[] = [
-      { id: "mode", tab: "harness", title: "mode", items: [{ kind: "toggle", id: "madness", label: "madness", tone: "error", on: state?.madness ?? false, ...session }] },
+      { id: "mode", tab: "session", title: "mode", items: [{ kind: "toggle", id: "madness", label: "madness", tone: "error", on: state?.madness ?? false, ...session }] },
       {
         id: "session",
-        tab: "harness",
+        tab: "session",
         title: "session",
-        items: [
-          { kind: "text", id: "name", label: "name", value: this.nameDraft?.text ?? model?.session?.sessionName ?? "", placeholder: tab?.title ?? "", ...session },
-          instructionsRow(state?.instructions, session),
-        ],
+        items: [{ kind: "text", id: "name", label: "name", value: this.nameDraft?.text ?? model?.session?.sessionName ?? "", placeholder: tab?.title ?? "", ...session }],
       },
+      { id: "instructions", tab: "session", title: "instructions", items: instructionRows(state, session) },
       {
         id: "hub",
         tab: "hub",
@@ -2249,7 +2218,7 @@ export class Workbench {
         // its look is all
       }
       return true;
-    } else if (item.kind === "action" || id === "mc.historian" || id === "mc.dreamer" || id === "instructions") {
+    } else if (item.kind === "action" || id === "mc.historian" || id === "mc.dreamer") {
       // an action, or a list to choose from: what opens is not under the panel
       await this.commitSessionName();
       this.closeOverlay("panel");
@@ -2535,6 +2504,14 @@ export class Workbench {
     } else if (value === "dependencies") {
       const { text } = await this.client.connection(tab.hub).call<{ text: string }>(tab.agent.id, { type: "harness_report" });
       this.showList("dependencies", `Dependencies (hub ${tab.hub})`, [...text.split("\n"), ...(this.update?.lines() ?? [])].map((label) => ({ label })));
+    } else if (value.startsWith(INSTRUCTIONS_ROW)) {
+      const name = value.slice(INSTRUCTIONS_ROW.length);
+      if (name !== agent.state.instructions) {
+        await this.client.connection(tab.hub).call(tab.agent.id, { type: "harness_instructions_set", name });
+        this.notify("info", `instructions: ${name}, the session reloads${agent.state.settled ? "" : " after the run"}; new sessions take it too`);
+      } else {
+        // the session's set already
+      }
     } else {
       const state = agent.state;
       switch (value) {
@@ -2543,9 +2520,6 @@ export class Workbench {
           break;
         case "name":
           break; // a field: typing applies it (editSessionName)
-        case "instructions":
-          await this.pickInstructions(tab.hub, tab.agent.id, "session");
-          break;
         default:
           throw new Error(`panel row ${value} has no change`);
       }

@@ -2,10 +2,24 @@
 
 Everything harness says to a model follows this guide: the system prompt, tool descriptions and
 parameters, tool answers and refusals, the bundle's skills. All of it but the answers and refusals
-lives in one file, the instruction set (`packages/extension/src/instructions/instructions.yaml`):
-the code declares tools and schemas without their texts and lays the set's onto them
-(`core/tool-texts.ts`, `core/schema-texts.ts`); the set's header says what each part is. A model follows short, plain instructions best. Dense prose it reads
-for the general sense, and it loses the conditions.
+lives in the instruction sets (`packages/extension/src/instructions/`): the code declares tools and
+schemas without their texts and lays a set's onto them (`core/tool-texts.ts`,
+`core/schema-texts.ts`); each set's header says what each part is.
+
+## Current sets
+
+There are several current sets: `current-points` and `current-prose`
+(`instructions-<name>.yaml`). They are one set of meanings, each told in its own form, and the
+operator chooses between them per session (the panel's SESSION tab). A text is written in the form
+of the set it goes into: the set's existing texts are the reference, and the new text cannot be told
+from the texts around it. One set's wording is never carried into another. Where this guide and a
+set's texts seem to differ, the texts win and the guide is corrected.
+
+Every change of a text is made in every current set, in the same commit. The tests prove the sets
+complete and alike: every text the code asks for is in each, and the sets have the same texts, fill
+in the same values and name the same tools (`packages/bench/src/current-sets.ts`). That they mean the
+same is proved by `harness-bench instructions compare current-points <set>` after a change of
+meaning, before the push.
 
 ## Two kinds of rules
 
@@ -18,40 +32,49 @@ for the general sense, and it loses the conditions.
   written down in one sentence (what it protects, and against what) and agreed; the new text keeps
   that essence visible. Nothing is added to such a rule, and nothing is taken away.
 
-## Language
+## Meaning
 
-- The wording is plain English at B1 level: simple grammar, common everyday words, no idioms,
-  metaphors or wordplay.
-- B1 is about the language only: grammar, sentence length, everyday words. It never lowers the
-  content. The ideas stay as exact and as deep as they are: architecture, invariants, mechanisms,
-  protocols, conditions, exceptions, trade-offs, every distinction the rule makes. Nothing is
-  simplified, merged, rounded off or left out to make the text easier.
-- Professional terms stay exact: process group, SIGTERM, rebase, idempotent, race, schema,
-  migration, replica, the names of tools, protocols, files and settings. Never replace an exact
-  term with a vaguer simple word. A term that matters and is not common gets one short plain
-  sentence that says what it means here.
-- One sentence, one idea. Sentences under about 20 words.
-- Imperative for rules: "Start long commands with task_start", not "long commands are started
-  with task_start".
-- Verbs, not abstract nouns: "check the result before you use it", not "verification of the
-  result precedes its use".
-- No chains of clauses joined by `;` or `—`. Split them into points.
-- One term for one thing, everywhere: the words of the glossary below. Never a synonym for variety.
+The form never lowers the content. Whatever a set's form, every text keeps:
 
-## Structure
+- The ideas as exact and as deep as they are: architecture, invariants, mechanisms, protocols,
+  conditions, exceptions, trade-offs, every distinction the rule makes. Nothing is simplified,
+  merged, rounded off or left out to fit the form.
+- Professional terms exact: process group, SIGTERM, rebase, idempotent, race, schema, migration,
+  replica, the names of tools, protocols, files and settings. A term that matters and is not
+  common is said once, plainly, what it means here.
+- One term for one thing, everywhere: the words of the glossary below, never a synonym for
+  variety.
+- A limit whole where it is said: a point or a sentence that limits ("only …", "never …") holds
+  everything it allows, never leaving it to the next one. A model reads them one by one.
+- One reading for a word: "at once" can mean "right away" and "all together"; write the one meant.
+- What to do, before what not to do; a rule that forbids also says what is allowed.
+- "Explicitly", "only to", "unless", a general ban before its list of cases, what a statement rests
+  on (the code, not what is said of it): each is meaning, and a new form keeps it.
 
-- A rule is a point in a list, under a short heading that names the topic. In `<rules>` the heading
-  is the first line of the rule, and its points are nested under it (`  - `).
-- What to do comes first; what not to do follows. A rule that forbids also says what is allowed.
-- A reason, when it helps the model decide new cases, is one plain sentence: `Why: …`.
-- Conditions are separate points: "If you are idle, …", "If a run in the same mode is going, …".
-- A point that limits ("only …", "never …") is whole by itself: everything it allows is in the same
-  point, never in the next one. A model reads points one by one.
-- A word has one reading: "at once" can mean "right away" and "all together"; write the one meant.
+## Where a rule lives
+
 - A rule lives where the model acts. The rule of a tool is in the tool's description and in its
   refusal, with the same words as in the system prompt.
-- A refusal or error says three things: that nothing ran (or what happened), what was wrong, what to
-  do instead.
+- A refusal or error says three things: that nothing ran (or what happened), what was wrong, what
+  to do instead.
+
+## The points form (current-points)
+
+- Language: plain English at B1 — simple grammar, everyday words, no idioms or metaphors; one idea
+  per sentence, under about 20 words; the imperative, verbs rather than abstract nouns; no chains
+  of clauses joined by `;` or `—`.
+- Structure: a rule is a list of points under a short heading (in `<rules>` the heading is its
+  first line, its points nested `  - `); each condition its own point; a reason, when it helps
+  decide new cases, one sentence: `Why: …`.
+
+## The prose form (current-prose)
+
+- Language: told, not listed — a paragraph per rule, walking from what is done to why, its
+  conditions, limits and exception kept close by it as a moral by its fable, joined with `;` and
+  `—`; a plain word that lights the way is welcome where a dry one would only point, yet the
+  glossary's words stay the words, and nothing reads two ways.
+- Structure: sections under headings (`# The … Rule`), rules as paragraphs; points only to name
+  things of one kind.
 
 ## Examples
 
@@ -85,41 +108,54 @@ what the model does not need instead.
 
 ## What stays as it is
 
-- The paragraph "Write beautiful code — …" of `engineering_principles`: kept word for word.
+- The paragraph "Write beautiful code — …" of `engineering_principles`: kept word for word, the
+  same in every current set.
+- The bundle's skills: for now the same in every current set, word for word (as `current-points`
+  has them).
 - Texts of other packages (magic-context's `<magic_context>`, pi's own parts): theirs.
 
 ## Changing a text
 
-Each change keeps the meaning. Meaning is more than the topic of a rule: "explicitly", "only to",
-"unless", a general ban before its list of cases, what a statement rests on (the code, not what is
-said of it) are meaning, and a new form keeps each of them. Next to the change goes a table: every rule of the old text, one per
-row, and the point of the new text that carries it. Nothing is lost; what is added is named. The
-goldens (`tests/fixtures/system-prompt.golden.md`, `tests/fixtures/tools.golden.json`) show the
-whole new text. A large change is compared by meaning with the text before it
-(`harness-bench instructions compare <archive> <archive>`, docs/extending/bench.md) before it is
-committed.
+Each change keeps the meaning (above) and is made in every current set, each in its own form. The
+goldens of each set (`tests/fixtures/system-prompt.<set>.golden.md`,
+`tests/fixtures/tools.<set>.golden.json`) show its whole new text. A change of meaning is compared
+between the current sets (`harness-bench instructions compare current-points <set>`), and a large
+one also with the text before it (`harness-bench instructions compare <archive> <set>`,
+docs/extending/bench.md).
+
+Before a push that changes the current sets, their report is its own commit, the last before the
+long run: `harness-bench instructions report --slug <slug>` writes
+`packages/extension/src/instructions/changes/<yyyy-mm-dd>-<slug>.md`, the diff of every changed
+text of every current set since `origin/master`, and the sets' hashes. The long run fails when the
+sets differ from the latest report (`harness-bench instructions reported`).
 
 ## Archives
 
-A large change of the texts is kept beside them as an archive of the set before it, so a session can
-still run on it and models can be compared on both: `instructions-<yyyy-mm-dd>[-<label>].yaml` in
-`packages/extension/src/instructions/`. An archive is taken only when the operator decides so, and
-never changed afterwards (its `meta.sha256` is the hash of its texts; `harness-bench instructions
-check` and the tests check it). What an archive lacks, a tool added after it, is the current set's
-when it is used, and named (`meta.filled`); a section of the prompt it lacks is not added.
+A large change of the texts may be kept beside them as an archive of a set before it, so a session
+can still run on it and models can be compared on both: `instructions-<yyyy-mm-dd>[-<label>].yaml`
+in `packages/extension/src/instructions/`. An archive is taken only when the operator decides so,
+and never changed afterwards (its `meta.sha256` is the hash of its texts; `harness-bench
+instructions check` and the tests check it). What an archive lacks, a tool added after it, comes
+from the current set the session chose the archive with (the hub's last chosen current set, kept
+with the session's choice), and is named in the status line; a section of the prompt it lacks is
+not added.
 
 In the development shell:
 
-- `harness-bench instructions archive --why <text> [--label <label>]`: the current set, under
+- `harness-bench instructions archive <set> --why <text> [--label <label>]`: a current set, under
   today's date.
 - `harness-bench instructions import <commit> --why <text> [--label <label>]`: what a commit gave
   the model, from that commit's own code (a commit before the instruction set too). It is proved
   the commit's: laid onto today's code, every tool gets exactly the description, rules and schemas
   that commit registered, and the MCP servers say what they said; otherwise nothing is written.
-- `harness-bench instructions derive <changes.yaml> --why <text> --label <label>`: an archive
-  changed by a list, for an experiment that parts one change from another. The list names its
-  base and, for each text it changes, the path, the commit the change comes from, what it means
-  and the whole new text; the archive differs from its base by those texts alone, or nothing is
-  written. `packages/bench/src/sets/translation-changes.yaml` holds the changes of meaning the
-  prompt's rewrite into plain points made: its archive, `2026-12-21-before-translation-new-meaning`,
-  stands between the sets before and after the rewrite.
+- `harness-bench instructions derive <changes.yaml> --why <text> (--label <label> | --into <set>)`:
+  a set changed by a list — an archive for an experiment that parts one change from another, or a
+  current set made from an archive. The list names its base and, for each text it changes, the
+  path, the commit the change comes from, what it means and the whole new text (or `same_as: <set>`,
+  that set's text, or `remove: true`); the result differs from its base by those texts alone, or
+  nothing is written. `packages/bench/src/sets/translation-changes.yaml` holds the changes of
+  meaning the prompt's rewrite into plain points made: its archive,
+  `2026-12-21-before-translation-new-meaning`, stands between the sets before and after the
+  rewrite. `packages/bench/src/sets/current-prose.yaml` made `current-prose` from that archive.
+- `harness-bench instructions report --slug <slug> [--since <rev>]`: the report of a push's changes
+  of the current sets (Changing a text).

@@ -1,4 +1,4 @@
-// Commands that would lose part of their output are refused before they run (instructions.yaml
+// Commands that would lose part of their output are refused before they run (the instruction sets'
 // `output_capture` says why). The command is parsed by a real shell parser — shfmt's (mvdan/sh),
 // whose syntax tree comes as JSON — so quoting, substitutions, heredocs and `[[ ]]` are the
 // grammar's, never guessed. Refused:

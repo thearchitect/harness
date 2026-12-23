@@ -37,7 +37,7 @@ export const BASH_MAX_S = 30;
  */
 const BASH_LIMIT_S = Number(process.env.HARNESS_BASH_MAX_S ?? BASH_MAX_S);
 
-/** The values bash's texts name (instructions.yaml `tools.bash`). */
+/** The values bash's texts name (the instruction sets' `tools.bash`). */
 const BASH_TEXT_VALUES = {
   BASH_MAX_S,
   EXCERPT_HEAD_LINES,

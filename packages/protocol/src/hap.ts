@@ -54,10 +54,8 @@ export type HapRequest =
   /** Logs in on the agent's machine; its steps are interactions; answers when done → {}. */
   | { type: "harness_login"; id: string; provider: string; authType: "oauth" | "api_key" }
   | { type: "harness_logout"; id: string; provider: string }
-  /** The instruction sets, the session's and new sessions' → InstructionsView. */
-  | { type: "harness_instructions"; id: string }
-  /** The session's instruction set (it reloads, after the run if one goes on), or new sessions' → InstructionsView. */
-  | { type: "harness_instructions_set"; id: string; name: string; of: "session" | "new" }
+  /** The session's instruction set (it reloads, after the run if one goes on), remembered for new sessions as madness is → {}. */
+  | { type: "harness_instructions_set"; id: string; name: string }
   /** The session's tree as the list one moves through (protocol/tree.ts) → { rows: TreeRow[] }. */
   | { type: "harness_tree"; id: string }
   /** Moves the session to another point of its tree (pi's /tree) → { editorText?, cancelled }. */
@@ -67,9 +65,6 @@ export type HapRequest =
    * as an ask_secret answer is, under `name` or the next free one; the answer `{ name }`.
    */
   | { type: "harness_secret_give"; id: string; name: string; value: string };
-
-/** The instruction sets there are (`current` first, then the archives, the oldest first), the session's, new sessions'. */
-export type InstructionsView = { sets: string[]; session: string; new: string };
 
 /** Where a resource of a session comes from: harness's bundle, the user's, the project's, a package (its source). */
 export type InventorySource = { kind: "harness" | "user" | "project" } | { kind: "package"; source: string; name: string };
@@ -156,7 +151,6 @@ export const HAP_REQUEST_TYPES: readonly HapRequestType[] = [
   "harness_logout",
   "harness_tree",
   "harness_navigate",
-  "harness_instructions",
   "harness_instructions_set",
   "harness_secret_give",
 ];

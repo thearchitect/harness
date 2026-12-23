@@ -4,6 +4,7 @@
 // docs/operations/data.md.
 
 import { Type } from "typebox";
+import { FORMER_CURRENT, isCurrentSet } from "../state.ts";
 import { ADOPT, defineDocument, type DocumentDef } from "./document.ts";
 
 const Obj = Type.Object;
@@ -84,14 +85,17 @@ export const PAIRINGS = defineDocument({
 /**
  * hub/defaults.json: what new sessions start with, and the level each model list set a model to.
  * Format 2: no variant (SIMPLE is gone; every session is PLAN/BUILD per message). Format 3: the
- * instruction set new sessions take (none: the current one).
+ * instruction set new sessions take (none: the default one). Format 4: the current sets
+ * (`current` is `current-points`), and `instructionsBase`, the current set chosen last: an archive
+ * chosen takes its lacking texts from it.
  */
 export const DEFAULTS = defineDocument({
   kind: "defaults",
-  version: 3,
+  version: 4,
   schema: Obj({
     madness: Bool(),
     instructions: Opt(Type.String({ minLength: 1 })),
+    instructionsBase: Opt(Type.String({ minLength: 1 })),
     model: Opt(Type.String({ pattern: "/" })),
     modelLevels: Opt(Type.Record(Type.String({ pattern: "/" }), Type.String({ minLength: 1 }), { additionalProperties: false })),
   }),
@@ -101,6 +105,10 @@ export const DEFAULTS = defineDocument({
     1: ({ variant = "advanced", madness = false, model, modelLevels }) => ({ variant, madness, ...(model !== undefined ? { model } : {}), ...(modelLevels !== undefined ? { modelLevels } : {}) }),
     2: ({ variant: _variant, ...rest }) => rest,
     3: ADOPT,
+    4: ({ instructions, ...rest }) => {
+      const name = instructions === FORMER_CURRENT.name ? FORMER_CURRENT.now : instructions;
+      return name === undefined ? rest : { ...rest, instructions: name, ...(isCurrentSet(name as string) ? { instructionsBase: name } : {}) };
+    },
   },
   initial: () => ({ madness: false }),
 });
@@ -123,7 +131,7 @@ const NetworkSettings = Obj({ enabled: Bool(), listen: Str(), proxy: Bool(), url
  * read, never rewritten. Format 2: the providers' proxy is one secret address (`providerProxy.file`
  * or the hub's HARNESS_PROVIDER_PROXY); format 1's `url` and `tokenFile` cannot become it without
  * reading the secret, so such a configuration is refused, saying what to write instead. Format 3:
- * the system's proxy is declared, and off unless `enabled` (the operator switches it in /hub); a
+ * the system's proxy is declared, and off unless `enabled` (the operator switches it in the panel's HUB tab); a
  * format 2 one was always in use, so it reads as enabled.
  */
 export const HUB_CONFIG = defineDocument({
@@ -269,7 +277,7 @@ const ToolTexts = Obj(
 );
 
 /**
- * packages/extension/src/instructions/instructions.yaml and its archives (instructions-<date>.yaml):
+ * packages/extension/src/instructions/instructions-<name>.yaml, the current sets and the archives:
  * every text harness gives the model — the system prompt, its own tools' descriptions, their codemode
  * namespaces', the MCP servers' descriptions, the bundled skills' files. Shipped with the bundle, read only
  * (core/instructions.ts). An archive carries `meta`: where it was taken from, why, and the hash of the

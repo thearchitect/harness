@@ -305,27 +305,16 @@ Makes a model the one new sessions start with (the hub's defaults.json, model: `
 | `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
 | `choice` | any | yes | ModelChoice: the reference or exact model, with the thinking level new sessions start at |
 
-### `harness_instructions`
-
-The instruction sets of the agent's harness (`current`, then the archives), the session's and new sessions'. → InstructionsView { sets, session, new }
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `type` | `"harness_instructions"` | yes |  |
-| `id` | string | yes | Chosen by the client; harness_response carries it back |
-| `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
-
 ### `harness_instructions_set`
 
-Chooses an instruction set. → InstructionsView
+Chooses the session's instruction set: recorded in it (an archive with the current set chosen last, its lacking texts' source), the session reloads after the run if one goes on; remembered for new sessions (the hub's defaults.json) as madness is, but by a subagent. → {}
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"harness_instructions_set"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
-| `name` | string | yes | `current` or an archive's name |
-| `of` | any | yes | "session": this session's (it reloads, after the run if one goes on); "new": new sessions' (the hub's defaults.json) |
+| `name` | string | yes | a set of HarnessState.instructionSets: a current set or an archive |
 
 ## Events
 
