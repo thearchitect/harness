@@ -1,7 +1,7 @@
 {
  "columns": 80,
  "rows": [
-  "  inprocess       │                             ┃   HARNESS     HUB     UPDATE",
+  "  inprocess       │                             ┃   SESSION     HUB     UPDATE",
   "+ add             │ run a command and answer    ┃",
   "──────────────────│                             ┃  UPDATE · LOCAL",
   "  project         │                             ┃  dependencies        versions",

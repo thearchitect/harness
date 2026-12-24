@@ -1,7 +1,7 @@
 {
  "columns": 200,
  "rows": [
-  "  inprocess       │                       message                                                                                                     ┃      HARNESS           HUB           UPDATE",
+  "  inprocess       │                       message                                                                                                     ┃      SESSION           HUB           UPDATE",
   "+ add             │ /skill:web-research   Web search and page reading                                                                     harness     ┃",
   "──────────────────│ /skill:testing        Read when you design how a change will be verified — before a plan names its tests or checks,   harness     ┃  UPDATE · LOCAL",
   "  project         │                       and before any test is written, changed or run: which kind of test proves what, and what is                 ┃  dependencies                          versions",

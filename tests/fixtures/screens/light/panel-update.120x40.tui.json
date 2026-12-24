@@ -1,7 +1,7 @@
 {
  "columns": 120,
  "rows": [
-  "  inprocess       │ extension             harness                                       ┃   HARNESS     HUB     UPDATE",
+  "  inprocess       │ extension             harness                                       ┃   SESSION     HUB     UPDATE",
   "+ add             │ skill                 web-research                                  ┃",
   "──────────────────│ skill                 testing                                       ┃  UPDATE · LOCAL",
   "  project         │ skill                 system-config                                 ┃  dependencies        versions",
