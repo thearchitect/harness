@@ -151,7 +151,7 @@ export class SubagentSession implements ChildFollower {
         ...(start.sessionFile !== undefined ? { sessionFile: start.sessionFile } : { cwd: start.cwd }),
         background: start.background,
         // the agent's instruction set: its subagents work by the same texts
-        subagent: { name: start.name, madness: start.madness, instructions: activeInstructions().name, ...(activeInstructions().base !== undefined ? { instructionsBase: activeInstructions().base } : {}) },
+        subagent: { name: start.name, madness: start.madness, instructions: activeInstructions().name },
       },
       session,
     );

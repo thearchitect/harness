@@ -830,7 +830,7 @@ let
   '';
 
   # harness-bench: the development tool for what harness gives models (packages/bench/src/main.ts):
-  # the instruction set's archives, and the benchmark of the models' work with them.
+  # the current instruction sets' checks, comparisons and report, and the benchmark of the models' work with them.
   harnessBench = writeShellScriptBin "harness-bench" ''
     HARNESS_DEV_DIR="$(cd "''${HARNESS_DEV_DIR:-$PWD}" && pwd)"
     if [[ ! -f "$HARNESS_DEV_DIR/packages/bench/src/main.ts" ]]; then

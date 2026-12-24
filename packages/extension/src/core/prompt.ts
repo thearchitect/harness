@@ -47,8 +47,8 @@ type SectionName = (typeof SECTION_NAMES)[number];
 
 type PromptTexts = {
   preamble: string;
-  /** In SECTION_NAMES' order: every one of the current set; an archive's own (one taken before a section was written has not it). */
-  sections: Partial<Record<SectionName, string>>;
+  /** In SECTION_NAMES' order: every one. */
+  sections: Record<SectionName, string>;
   guidelines: string[];
   /** Per bundled skill: a rule shown only while the skill is on (nix `skills`). */
   skillGuidelines: Record<string, string>;
@@ -66,9 +66,9 @@ const PI_PROMPT_MARKERS = [
 const promptTexts = new WeakMap<Instructions, PromptTexts>();
 
 /**
- * The set's prompt, checked: no section but the known ones, every text non-empty (trimmed); the current
- * set has every section. A set of another shape fails the agent's start rather than give a prompt with
- * parts missing. An archive's sections are its own only: a section written after it is not its text.
+ * The set's prompt, checked: no section but the known ones, every text non-empty (trimmed), every
+ * section there. A set of another shape fails the agent's start rather than give a prompt with parts
+ * missing.
  */
 function promptOf(set: Instructions): PromptTexts {
   const known = promptTexts.get(set);
@@ -88,8 +88,8 @@ function promptOf(set: Instructions): PromptTexts {
       const made: PromptTexts = {
         preamble: text(prompt.preamble, "preamble"),
         sections: Object.fromEntries(
-          SECTION_NAMES.flatMap((name) => (set.base !== undefined && prompt.sections[name] === undefined ? [] : [[name, text(prompt.sections[name], `sections.${name}`)]])),
-        ) as Partial<Record<SectionName, string>>,
+          SECTION_NAMES.map((name) => [name, text(prompt.sections[name], `sections.${name}`)]),
+        ) as Record<SectionName, string>,
         guidelines: Object.values(texts(prompt.guidelines, "guidelines")),
         skillGuidelines: texts(prompt.skill_guidelines, "skill_guidelines"),
       };

@@ -2,8 +2,7 @@
 # way — the preamble and the prompt's sections but ground_rules. Everything else every current set
 # shares: shared.yaml. The current sets are one set of meanings, each told in its own form
 # (docs/extending/prompt-style.md): a change of a text here is made in every form, in the same
-# commit, each in its own form. Archives beside them (instructions-<yyyy-mm-dd>[-<label>].yaml) are
-# taken at the operator's decision and never changed.
+# commit, each in its own form.
 #
 #   prompt.preamble   the untagged opening; a SYSTEM.md, if any, follows it
 #   prompt.sections   <name> blocks after <tools> and <rules>, in the code's order (core/prompt.ts
@@ -58,7 +57,7 @@ prompt:
 
               A plan is complete when it is self-contained — the build needs no design decision of its own —, has no contradictions — its parts fit each other and the rest of the system —, and has no gaps that would surprise the build or the operation of the result later: every change is named — files, symbols, data, contracts — with the behavior it gets; every alternative is settled, by evidence from the code and documentation or by the operator; side effects across the system are worked out; and the checks that will prove it are listed. Whatever can be verified without changing anything — feasibility, APIs, library behavior, how existing code really works — is verified now, not assumed. A question that the code, documentation and data cannot answer goes to the operator; "decide during implementation" is never part of a plan.
 
-              The plan lives in the conversation and evolves with it. Do not write the plan, or any part of it, to a file — in the workspace or anywhere else — until the operator explicitly asks to write the plan down (for example, «запиши план» or "write the plan down"). «Зафиксируй» or "lock it in" is not such a request: it means applying the decisions agreed so far to the current plan analytically — resolving how they interact with each other and with the rest of the plan — and presenting the updated plan in the reply.
+              The plan lives in the conversation and evolves with it. Do not write the plan, or any part of it, to a file — in the workspace or anywhere else — until the operator explicitly asks to write the plan down (for example, «запиши план» or "write the plan down"). "Lock it in" («зафиксируй») is not such a request: it means applying the decisions agreed so far to the current plan analytically — resolving how they interact with each other and with the rest of the plan — and presenting the updated plan in the reply.
 
               Investigate as much as the plan needs and no more. Anything that changes nothing of the project, the operator's environment or other systems is open to you — reading code, documentation, data and logs, querying systems, running commands that only read, on other machines too. A build or a test run is allowed only when the plan needs a fact that only such a run can give (does this compile with that version; how does this tool really behave): it is not a way to work — do not prototype the change or run tests to try ideas, for planning is not development.
 

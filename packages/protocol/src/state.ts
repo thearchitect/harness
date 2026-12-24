@@ -11,18 +11,14 @@ export type ModelRef = { ref: string; resolved: string };
 
 /**
  * The current instruction sets: one set of meanings, each told in its own form
- * (docs/extending/prompt-style.md), in the order the operator chooses among them. The archives
- * follow them.
+ * (docs/extending/prompt-style.md), in the order the operator chooses among them.
  */
 export const CURRENT_SETS = ["current-fable", "current-points", "current-prose"] as const;
 
-/** The set new sessions take unless the operator chose another, and the one an archive takes its lacking texts from unless told. */
+/** The set new sessions take unless the operator chose another. */
 export const DEFAULT_INSTRUCTIONS = "current-fable";
 
-/** The one current set of earlier harnesses, `current`, is `current-points`: a session or a default naming it, or a session of theirs naming none, is on it. */
-export const FORMER_CURRENT = { name: "current", now: "current-points" } as const;
-
-/** Whether a set is a current one (else an archive). */
+/** Whether a name is one of the sets. */
 export function isCurrentSet(name: string): boolean {
   return (CURRENT_SETS as readonly string[]).includes(name);
 }
@@ -40,8 +36,6 @@ export type SubagentLaunch = {
   madness: boolean;
   /** The agent's instruction set: the subagent's from its start (absent from an earlier harness: the default one). */
   instructions?: string;
-  /** The current set an archive takes its lacking texts from (the agent's: absent for a current set). */
-  instructionsBase?: string;
 };
 
 /** A subagent whose transcript is drawn in the agent's (foreground): whose it is. */
@@ -49,9 +43,9 @@ export type Lane = { session: string; name: string };
 
 export type HarnessState = {
   madness: boolean;
-  /** The session's instruction set (packages/extension/src/instructions/): a current set's name, or an archive's. */
+  /** The session's instruction set (packages/extension/src/instructions/). */
   instructions: string;
-  /** The sets the session's harness has, as the operator chooses among them: the current ones in their order, then the archives. */
+  /** The sets the session's harness has, in the order the operator chooses among them. */
   instructionSets: string[];
   /** The mode of the current or last run. */
   mode: RunMode;

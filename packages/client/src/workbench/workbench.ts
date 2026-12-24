@@ -18,7 +18,7 @@ import { pastesAsFile } from "../input/paste.ts";
 import type { TabRef } from "#protocol/workspace-changes.ts";
 import { problemText } from "#protocol/documents/document.ts";
 import { RequestError } from "../connection.ts";
-import { CURRENT_SETS, isCurrentSet, type HarnessState, type RunMode } from "#protocol/state.ts";
+import { CURRENT_SETS, type HarnessState, type RunMode } from "#protocol/state.ts";
 import type { ActionId } from "../input/actions.ts";
 import { keymapOf, type Keymap } from "../input/policy.ts";
 import type { AgentModel } from "../model/agent-model.ts";
@@ -314,8 +314,7 @@ export type Screen = {
 const NO_SESSION = { disabled: true, note: "no session", why: "no session is open" } as const;
 
 /**
- * The instruction sets, one radio row each, the session's on: the current ones, then the archives
- * (marked so); without a session, the current ones, none on.
+ * The instruction sets, one radio row each, the session's on; without a session, none on.
  */
 function instructionRows(state: HarnessState | undefined, session: Partial<typeof NO_SESSION>): PanelItem[] {
   const sets = state !== undefined && state.instructionSets.length > 0 ? state.instructionSets : [...CURRENT_SETS];
@@ -324,7 +323,6 @@ function instructionRows(state: HarnessState | undefined, session: Partial<typeo
     id: `${INSTRUCTIONS_ROW}${name}`,
     label: name,
     on: name === state?.instructions,
-    ...(isCurrentSet(name) ? {} : { hint: "archive" }),
     ...session,
   }));
 }

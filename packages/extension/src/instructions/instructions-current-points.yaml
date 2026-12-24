@@ -2,8 +2,7 @@
 # way — the preamble and the prompt's sections but ground_rules. Everything else every current set
 # shares: shared.yaml. The current sets are one set of meanings, each told in its own form
 # (docs/extending/prompt-style.md): a change of a text here is made in every form, in the same
-# commit, each in its own form. Archives beside them (instructions-<yyyy-mm-dd>[-<label>].yaml) are
-# taken at the operator's decision and never changed.
+# commit, each in its own form.
 #
 #   prompt.preamble   the untagged opening; a SYSTEM.md, if any, follows it
 #   prompt.sections   <name> blocks after <tools> and <rules>, in the code's order (core/prompt.ts

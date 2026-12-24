@@ -129,8 +129,7 @@ test("the prompt's documentation paths exist", () => {
 });
 
 test("shipped text is English (the one exception: operator phrases quoted in the prompt)", () => {
-  // «Зафиксируй»: the same phrase as an archived instruction set quotes it (archives are never changed)
-  const exceptions = ["«запиши план»", "«зафиксируй»", "«Зафиксируй»"];
+  const exceptions = ["«запиши план»", "«зафиксируй»"];
   const sources = files(join(ROOT, "packages"), "")
     .filter((path) => /\.(ts|yaml|md)$/.test(path) && !path.endsWith(".test.ts") && !path.includes("/testdata/") && !path.includes("/fixtures/"))
     .concat(files(DOCS, ".md"), [join(ROOT, "README.md")]);

@@ -122,8 +122,8 @@ function leaves(value: unknown, path: string, into: Map<string, string>): Map<st
  * side. Its answer is kept in ~/.harness/bench/roles/compare-<time>/ and returned.
  */
 export async function compareSets(a: string, b: string, bundle: string): Promise<string> {
-  const { meta: _a, ...left } = readInstructionSet(a);
-  const { meta: _b, ...right } = readInstructionSet(b);
+  const left = readInstructionSet(a);
+  const right = readInstructionSet(b);
   const before = leaves(left, "", new Map());
   const after = leaves(right, "", new Map());
   const differing = [...new Set([...before.keys(), ...after.keys()])].sort().filter((path) => before.get(path) !== after.get(path));

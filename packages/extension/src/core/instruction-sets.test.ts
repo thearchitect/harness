@@ -1,6 +1,5 @@
 // The instruction sets: each current one describes exactly the tools and schemas the code registers,
-// with nothing left over; an archive takes what it lacks from its base, a current set, and says so;
-// the skills are laid out once by their content; a schema's texts go back where they came from.
+// with nothing left over; no name but theirs is a set; the skills are laid out once by their content; a schema's texts go back where they came from.
 
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -9,7 +8,6 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import YAML from "yaml";
 import { registerTaskTools } from "../tasks/tools.ts";
 import { BashCalls, registerBuiltins } from "../tools/builtins.ts";
 import { registerAskSecret } from "../tools/ask_secret.ts";
@@ -24,7 +22,6 @@ import {
   DEFAULT_INSTRUCTIONS,
   fillValues,
   instructions,
-  instructionSetFile,
   Instructions,
   instructionsStatus,
   readInstructionSet,
@@ -117,27 +114,24 @@ test("a schema's texts go back where they came from: properties, items, members,
   assert.throws(() => withSchemaTexts(bare, { own: { nowhere: "text" }, shared: () => ({}) }, "tools.probe.parameters"), /tools\.probe\.parameters: no schema at nowhere/);
 });
 
-test("a session's set: its last record; with messages and none, current-points; new, the fallback (its agent's, or new sessions')", () => {
-  const record = (name: string, base?: string) => ({ type: "custom", customType: "harness-instructions", data: { v: 2, name, ...(base !== undefined ? { base } : {}) } });
+test("a session's set: its last record; without one, the fallback (its agent's, or new sessions')", () => {
+  const record = (name: string) => ({ type: "custom", customType: "harness-instructions", data: { v: 1, name } });
   const message = { type: "message" };
-  const fallback = () => ({ name: "x" });
-  assert.deepEqual(sessionInstructions([record("current-prose"), message, record("2026-12-21-translated", "current-prose")], fallback), { name: "2026-12-21-translated", base: "current-prose" });
-  assert.deepEqual(sessionInstructions([message], fallback), { name: "current-points" }, "a session from before sets were recorded: the one current set of then");
+  const fallback = () => "x";
+  assert.equal(sessionInstructions([record("current-prose"), message, record("current-points")], fallback), "current-points");
+  assert.equal(sessionInstructions([message], fallback), "x");
   const madness = { type: "custom", customType: "harness-madness", data: { v: 1, enabled: false } };
-  assert.deepEqual(sessionInstructions([madness], fallback), { name: "x" });
+  assert.equal(sessionInstructions([madness], fallback), "x");
 });
 
-test("a record of one current set: `current` is current-points, an archive took its texts from it", () => {
-  const record = (data: object) => ({ type: "custom", customType: "harness-instructions", data });
-  assert.deepEqual(sessionInstructions([record({ v: 1, name: "current" })], () => ({ name: "x" })), { name: "current-points" });
-  assert.deepEqual(sessionInstructions([record({ name: "2026-12-21-translated" })], () => ({ name: "x" })), { name: "2026-12-21-translated", base: "current-points" });
-});
-
-test("the status line: none for the default set; another current set by its name; an archive with its base", () => {
+test("the status line: none for the default set; another by its name", () => {
   assert.equal(instructionsStatus(instructions("current-fable")), undefined);
   assert.equal(instructionsStatus(instructions("current-points")), "instructions: current-points");
   assert.equal(instructionsStatus(instructions("current-prose")), "instructions: current-prose");
-  assert.match(instructionsStatus(instructions("2026-12-21-translated", "current-prose")) ?? "", /^instructions: 2026-12-21-translated \((on|with) current-prose/);
+});
+
+test("only the current sets are sets: another name fails, naming them", () => {
+  assert.throws(() => readInstructionSet("2026-12-21-translated"), /no instruction set 2026-12-21-translated \(current-fable, current-points, current-prose\)/);
 });
 
 test("a value a text names and the code does not give fails, saying where", () => {
@@ -145,42 +139,25 @@ test("a value a text names and the code does not give fails, saying where", () =
   assert.throws(() => fillValues("at most {{N}} s", {}, "tools.bash.description"), /tools\.bash\.description: no value for \{\{N\}\}/);
 });
 
-test("an archive takes what it lacks from its base and says so; its skills are laid out once", () => {
+test("a set's skills are laid out once, by their content; a set that does not decode fails, naming its file", () => {
   const dir = mkdtempSync(join(tmpdir(), "instructions-"));
   const run = join(dir, "run");
-  const CURRENT = "current-prose";
+  const SET = "current-prose";
   try {
-    // the current set as it is: its form and the shared texts
-    writeFileSync(join(dir, `instructions-${CURRENT}.yaml`), readFileSync(instructionSetFile(CURRENT), "utf8"));
-    writeFileSync(sharedTextsFile(dir), readFileSync(sharedTextsFile(), "utf8"));
-    const archive = structuredClone(readInstructionSet(CURRENT)) as unknown as { tools: Record<string, unknown>; skills: Record<string, unknown>; prompt: { preamble: string }; mcp_tools?: unknown };
-    delete archive.tools["event_list"];
-    delete archive.mcp_tools; // an archive from before the servers' tools had texts
-    delete archive.skills["documents"];
-    archive.prompt.preamble = "An older preamble.";
-    writeFileSync(join(dir, "instructions-2026-01-01.yaml"), YAML.stringify(archive));
-
-    const set = Instructions.load("2026-01-01", CURRENT, dir);
-    assert.equal(set.prompt.preamble, "An older preamble.");
-    assert.deepEqual(set.tool("event_list"), readInstructionSet(CURRENT).tools["event_list"]);
-    assert.deepEqual(set.mcpTools("browser"), readInstructionSet(CURRENT).mcp_tools?.["browser"]);
+    const set = Instructions.load(SET);
     const paths = set.skillPaths(run);
-    assert.deepEqual([...set.filled].sort(), ["mcp_tools.browser", "skills.documents", "tools.event_list"]);
-    assert.equal(readFileSync(paths["testing"] ?? "", "utf8"), readInstructionSet(CURRENT).skills["testing"]?.["SKILL.md"]);
-    assert.ok(existsSync(paths["documents"] ?? ""), "a skill the archive lacks is the current set's");
+    assert.equal(readFileSync(paths["testing"] ?? "", "utf8"), readInstructionSet(SET).skills["testing"]?.["SKILL.md"]);
     assert.ok(existsSync(join(paths["system-config"] ?? "", "..", "macos.md")), "a skill's other files beside its SKILL.md");
 
-    // laid out by their content: again, nothing is written; another content, another directory
+    // laid out by their content: again, nothing is written
     const written = statSync(paths["testing"] ?? "").mtimeMs;
     assert.deepEqual(set.skillPaths(run), paths);
     assert.equal(statSync(paths["testing"] ?? "").mtimeMs, written);
-    assert.notEqual(Instructions.load(CURRENT, CURRENT, dir).skillPaths(run)["testing"], undefined);
 
-    // a set that does not decode fails, naming its file
     mkdirSync(join(dir, "bad"));
-    writeFileSync(join(dir, "bad", `instructions-${CURRENT}.yaml`), "prompt: {}\n");
+    writeFileSync(join(dir, "bad", `instructions-${SET}.yaml`), "prompt: {}\n");
     writeFileSync(sharedTextsFile(join(dir, "bad")), readFileSync(sharedTextsFile(), "utf8"));
-    assert.throws(() => Instructions.load(CURRENT, CURRENT, join(dir, "bad")), /bad\/instructions-current-prose\.yaml: instructions-form/);
+    assert.throws(() => Instructions.load(SET, join(dir, "bad")), /bad\/instructions-current-prose\.yaml: instructions-form/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

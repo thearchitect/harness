@@ -7,7 +7,7 @@
 // `harness-bench instructions check` and the tests run it.
 
 import { isDeepStrictEqual } from "node:util";
-import { CURRENT_SETS, instructionsDir, instructionSetNames, readForm, readInstructionSet, type InstructionsValue } from "#extension/core/instruction-sets.ts";
+import { CURRENT_SETS, instructionsDir, readForm, readInstructionSet, type InstructionsValue } from "#extension/core/instruction-sets.ts";
 
 /** The paragraph of `engineering_principles` every set keeps word for word: from its first words to the end of its line. */
 const KEPT_PARAGRAPH = "Write beautiful code — ";
@@ -17,9 +17,8 @@ function formTexts(form: { prompt: { preamble: string; sections: Record<string, 
   return new Map([["prompt.preamble", form.prompt.preamble], ...Object.entries(form.prompt.sections).map(([name, text]): [string, string] => [`prompt.sections.${name}`, text])]);
 }
 
-/** Every text of a set by its path (`tools.bash.description`), its meta apart. */
-export function textsByPath(value: InstructionsValue): Map<string, string> {
-  const { meta: _meta, ...texts } = value;
+/** Every text of a set by its path (`tools.bash.description`). */
+export function textsByPath(texts: InstructionsValue): Map<string, string> {
   const found = new Map<string, string>();
   const walk = (node: unknown, path: string): void => {
     if (typeof node === "string") {
@@ -62,11 +61,9 @@ function keptParagraph(value: InstructionsValue): string | undefined {
 
 /** Where the current sets of `dir` differ in what a machine proves: one line each, none when they are alike. */
 export function currentSetsDiffer(dir = instructionsDir()): string[] {
-  const names = instructionSetNames(dir).filter((name) => (CURRENT_SETS as readonly string[]).includes(name));
+  const names = CURRENT_SETS;
   const [first, ...others] = names;
-  if (first === undefined) {
-    return [`no current set in ${dir}`];
-  } else {
+  {
     const sets = new Map(names.map((name) => [name, readInstructionSet(name, dir)]));
     // the forms' own texts: the shared ones are one text by construction
     const texts = new Map(names.map((name) => [name, formTexts(readForm(name, dir))]));

@@ -12,11 +12,10 @@ import YAML from "yaml";
 import type { Static, TSchema } from "typebox";
 import { decode, type DocumentDef } from "#protocol/documents/document.ts";
 import { INSTRUCTIONS, INSTRUCTIONS_FORM, INSTRUCTIONS_SHARED } from "#protocol/documents/kinds.ts";
-import { CURRENT_SETS, FORMER_CURRENT } from "#protocol/state.ts";
+import { CURRENT_SETS } from "#protocol/state.ts";
 import {
   instructionsDir,
   instructionSetFile,
-  instructionSetNames,
   instructionsHash,
   joinSet,
   readInstructionSet,
@@ -32,14 +31,15 @@ export function reportsDir(dir = instructionsDir()): string {
   return join(dir, "changes");
 }
 
-/** The current sets there are now. */
-function currentSets(dir: string): string[] {
-  return instructionSetNames(dir).filter((name) => (CURRENT_SETS as readonly string[]).includes(name));
-}
+/**
+ * The set whose texts shared.yaml took, and the one set of the history before there were several
+ * (`instructions.yaml`): the shared texts' changes are told against it.
+ */
+const POINTS = "current-points";
 
 /** The hash of each current set now. */
 export function currentHashes(dir = instructionsDir()): Record<string, string> {
-  return Object.fromEntries(currentSets(dir).map((name) => [name, instructionsHash(readInstructionSet(name, dir))]));
+  return Object.fromEntries(CURRENT_SETS.map((name) => [name, instructionsHash(readInstructionSet(name, dir))]));
 }
 
 /** A file as it was at a revision; undefined when it was not there. */
@@ -69,15 +69,13 @@ function decodedAt<S extends TSchema>(def: DocumentDef<S>, text: string, where: 
 function setAt(root: string, revision: string, dir: string, name: string): InstructionsValue | undefined {
   const own = fileAt(root, revision, instructionSetFile(name, dir));
   const shared = fileAt(root, revision, sharedTextsFile(dir));
-  const former = name === FORMER_CURRENT.now ? fileAt(root, revision, join(dir, "instructions.yaml")) : undefined;
+  const former = name === POINTS ? fileAt(root, revision, join(dir, "instructions.yaml")) : undefined;
   if (own !== undefined && shared !== undefined) {
     return joinSet(decodedAt(INSTRUCTIONS_FORM, own, `${revision}:${name}`), decodedAt(INSTRUCTIONS_SHARED, shared, `${revision}:shared.yaml`), `${revision}:${name}`);
   } else if (own !== undefined) {
-    const { meta: _meta, ...value } = decodedAt(INSTRUCTIONS, own, `${revision}:${name}`);
-    return value;
+    return decodedAt(INSTRUCTIONS, own, `${revision}:${name}`);
   } else if (former !== undefined) {
-    const { meta: _meta, ...value } = decodedAt(INSTRUCTIONS, former, `${revision}:instructions.yaml`);
-    return value;
+    return decodedAt(INSTRUCTIONS, former, `${revision}:instructions.yaml`);
   } else {
     return undefined;
   }
@@ -145,12 +143,12 @@ export function reportText(root: string, since: string, dir = instructionsDir())
   const head = YAML.stringify({ since: `${since} (${revision})`, sets: currentHashes(dir) }).trimEnd();
   const parts = [`---\n${head}\n---`, `# The current instruction sets since ${since} (${revision})`];
   const shared = readSharedTexts(dir);
-  const reference = setAt(root, since, dir, FORMER_CURRENT.now);
+  const reference = setAt(root, since, dir, POINTS);
   const referenceWas = reference !== undefined ? textsByPath(reference) : new Map<string, string>();
-  const sharedNow = textsByPath(readInstructionSet(FORMER_CURRENT.now, dir));
+  const sharedNow = textsByPath(readInstructionSet(POINTS, dir));
   const sharedChanged = changes(referenceWas, sharedNow, (path) => !formPath(path, shared));
   parts.push(sharedChanged.length > 0 ? `## shared.yaml\n\n${sharedChanged.join("\n\n")}` : "## shared.yaml\n\nNo text changed.");
-  for (const name of currentSets(dir)) {
+  for (const name of CURRENT_SETS) {
     const before = setAt(root, since, dir, name);
     const now = textsByPath(readInstructionSet(name, dir));
     if (before === undefined) {

@@ -5,7 +5,6 @@
 // What does not decode is no state of the session (a client shows it as an unknown entry).
 
 import { Type, type Static, type TSchema } from "typebox";
-import { FORMER_CURRENT } from "../state.ts";
 import { ADOPT, schemaError, type Migration } from "./document.ts";
 
 export type EntryDef<S extends TSchema = TSchema> = {
@@ -60,23 +59,12 @@ const NO_SIMPLE_TASK: Migration = (previous) => {
   };
 };
 
-/**
- * An instruction set's record of the formats with one current set: `current` is `current-points`,
- * and an archive took its lacking texts from it.
- */
-const CURRENT_SETS_RECORD: Migration = (previous) => {
-  const name = previous.name === FORMER_CURRENT.name ? FORMER_CURRENT.now : previous.name;
-  return name === FORMER_CURRENT.now ? { ...previous, name } : { ...previous, name, base: FORMER_CURRENT.now };
-};
-
 /** The custom entries harness writes, by their customType. */
 export const ENTRY_TYPES = {
   // (`harness-variant`, the advanced or simple variant of earlier harnesses, is written no more and read by none)
   madness: defineEntry({ type: "harness-madness", version: 1, schema: Obj({ enabled: Bool() }), migrations: { 1: ADOPT } }),
-  // the session's instruction set from here on: a current set's name, or an archive's with `base`, the
-  // current set it takes its lacking texts from (none: the session is on `current-points`); v2: the
-  // current sets, `base`
-  instructions: defineEntry({ type: "harness-instructions", version: 2, schema: Obj({ name: Str(), base: Opt(Str()) }), migrations: { 1: ADOPT, 2: CURRENT_SETS_RECORD } }),
+  // the session's instruction set from here on (none: the set new sessions take)
+  instructions: defineEntry({ type: "harness-instructions", version: 1, schema: Obj({ name: Str() }), migrations: { 1: ADOPT } }),
   // v2: `cause`, what started a run no message of the operator's did ({ task } or { event }); v3: no SIMPLE
   mode: defineEntry({ type: "harness-mode", version: 3, schema: Obj({ mode: Str(), cause: Opt(Type.Unknown()) }), migrations: { 1: ADOPT, 2: ADOPT, 3: NO_SIMPLE_MODE } }),
   // v2: no SIMPLE

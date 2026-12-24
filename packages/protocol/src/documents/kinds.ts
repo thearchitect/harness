@@ -4,7 +4,6 @@
 // docs/operations/data.md.
 
 import { Type } from "typebox";
-import { FORMER_CURRENT, isCurrentSet } from "../state.ts";
 import { ADOPT, defineDocument, type DocumentDef } from "./document.ts";
 
 const Obj = Type.Object;
@@ -85,17 +84,14 @@ export const PAIRINGS = defineDocument({
 /**
  * hub/defaults.json: what new sessions start with, and the level each model list set a model to.
  * Format 2: no variant (SIMPLE is gone; every session is PLAN/BUILD per message). Format 3: the
- * instruction set new sessions take (none: the default one). Format 4: the current sets
- * (`current` is `current-points`), and `instructionsBase`, the current set chosen last: an archive
- * chosen takes its lacking texts from it.
+ * instruction set new sessions take (none: the default one).
  */
 export const DEFAULTS = defineDocument({
   kind: "defaults",
-  version: 4,
+  version: 3,
   schema: Obj({
     madness: Bool(),
     instructions: Opt(Type.String({ minLength: 1 })),
-    instructionsBase: Opt(Type.String({ minLength: 1 })),
     model: Opt(Type.String({ pattern: "/" })),
     modelLevels: Opt(Type.Record(Type.String({ pattern: "/" }), Type.String({ minLength: 1 }), { additionalProperties: false })),
   }),
@@ -105,10 +101,6 @@ export const DEFAULTS = defineDocument({
     1: ({ variant = "advanced", madness = false, model, modelLevels }) => ({ variant, madness, ...(model !== undefined ? { model } : {}), ...(modelLevels !== undefined ? { modelLevels } : {}) }),
     2: ({ variant: _variant, ...rest }) => rest,
     3: ADOPT,
-    4: ({ instructions, ...rest }) => {
-      const name = instructions === FORMER_CURRENT.name ? FORMER_CURRENT.now : instructions;
-      return name === undefined ? rest : { ...rest, instructions: name, ...(isCurrentSet(name as string) ? { instructionsBase: name } : {}) };
-    },
   },
   initial: () => ({ madness: false }),
 });
@@ -277,19 +269,17 @@ const ToolTexts = Obj(
 );
 
 /**
- * A whole instruction set: an archive's file (instructions-<yyyy-mm-dd>[-<label>].yaml), or a current
- * set joined from its form and the shared texts (INSTRUCTIONS_FORM, INSTRUCTIONS_SHARED):
- * every text harness gives the model — the system prompt, its own tools' descriptions, their codemode
- * namespaces', the MCP servers' descriptions, the bundled skills' files. Shipped with the bundle, read only
- * (core/instructions.ts). An archive carries `meta`: where it was taken from, why, and the hash of the
- * rest; texts it lacks are the current set's.
+ * A whole instruction set, joined from its form and the shared texts (INSTRUCTIONS_FORM,
+ * INSTRUCTIONS_SHARED): every text harness gives the model — the system prompt, its own tools'
+ * descriptions, their codemode namespaces', the MCP servers' descriptions, the bundled skills' files.
+ * Shipped with the bundle, read only (core/instruction-sets.ts); a set's one file of the git history
+ * before the forms decodes as one too (the instructions' report).
  */
 export const INSTRUCTIONS = defineDocument({
   kind: "instructions",
   version: 1,
   schema: Obj(
     {
-      meta: Opt(Obj({ from: Str(), date: Str(), why: Str(), sha256: Str(), filled: Opt(Type.Array(Str())) }, { additionalProperties: false })),
       prompt: Obj(
         {
           preamble: Str(),
@@ -304,7 +294,7 @@ export const INSTRUCTIONS = defineDocument({
       schemas: Type.Record(Str(), Texts),
       namespaces: Type.Record(Str(), Obj({ description: Str(), instructions: Str() }, { additionalProperties: false })),
       mcp_servers: Texts,
-      // a bundled MCP server's own tools, by server and tool (archives before them lack it)
+      // a bundled MCP server's own tools, by server and tool (a set of the git history before them lacks it)
       mcp_tools: Opt(Type.Record(Str(), Type.Record(Str(), Obj({ description: Str(), parameters: Opt(Texts) }, { additionalProperties: false })))),
       skills: Type.Record(Str(), Texts),
     },

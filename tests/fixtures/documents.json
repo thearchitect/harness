@@ -24,7 +24,6 @@
     },
     "1": {
       "version": 1,
-      "meta": { "from": "805f838", "date": "2026-12-21", "why": "Before the prompt's rewrite", "sha256": "0000", "filled": ["tools.event_list"] },
       "prompt": { "preamble": "You are an engineer.", "sections": { "ground_rules": "Words." }, "guidelines": { "output": "Keep output." }, "skill_guidelines": { "testing": "Read the testing skill." }, "lent_server": "On {{MACHINE}}: {{DESCRIPTION}}" },
       "tools": { "bash": { "description": "Run a command.", "snippet": "Run commands", "guidelines": ["Quick commands only."], "parameters": { "command": "The command" }, "output": { "stdout": "The output" } } },
       "schemas": { "task": { "": "A task", "id": "t1, t2, …" } },
@@ -89,8 +88,7 @@
     "0": { "variant": "simple", "madness": true, "model": "anthropic/opus:medium", "modelLevels": { "anthropic/opus": "high" } },
     "1": { "version": 1, "variant": "advanced", "madness": false },
     "2": { "version": 2, "madness": false, "model": "anthropic/opus:medium" },
-    "3": { "version": 3, "madness": false, "instructions": "2026-12-21-translated" },
-    "4": { "version": 4, "madness": false, "instructions": "2026-12-21-translated", "instructionsBase": "current-prose" }
+    "3": { "version": 3, "madness": false, "instructions": "current-prose" }
   },
   "model-refs": {
     "0": { "historian": { "ref": "anthropic/sonnet", "resolved": "anthropic/claude-sonnet-5", "thinking": "low" } },

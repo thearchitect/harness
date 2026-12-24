@@ -1,8 +1,8 @@
 // A session runs on an instruction set (packages/extension/src/instructions/): current-fable unless
 // chosen. The panel's SESSION tab lists every set, a radio row each: choosing one records it in the
 // session and reloads it (the model's next request has its prompt), and new sessions take it, as
-// with madness; an archive takes its lacking texts from the current set chosen last, kept with its
-// record. The session opened again keeps its set; a later choice of new sessions' set never moves it.
+// with madness. The session opened again keeps its set; a later choice of new sessions' set never
+// moves it.
 
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -17,15 +17,13 @@ import { inProcessTransport } from "#hub/endpoints/transports.ts";
 import { TuiDriver } from "#testkit/drivers/tui.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
 
-/** An archive of the instruction set, and what its preamble says that the current sets' do not; what each current set's says. */
-const ARCHIVE = "2026-12-21-before-translation";
-const ARCHIVE_PREAMBLE = "inside pi, a coding agent harness";
-const CURRENT_PREAMBLE = "You work inside harness, with the tools listed in <tools>";
+/** What each set's preamble says that the others' do not. */
+const POINTS_PREAMBLE = "You work inside harness, with the tools listed in <tools>";
 const PROSE_PREAMBLE = "following the rules and policies of this prompt";
 const FABLE_PREAMBLE = "the rules of this prompt as your measure";
 
 /** The sets the panel lists, in its order. */
-const SETS = ["current-fable", "current-points", "current-prose", "2026-12-21-before-translation", "2026-12-21-before-translation-new-meaning", "2026-12-21-translated"];
+const SETS = ["current-fable", "current-points", "current-prose"];
 
 const stands: Stand[] = [];
 const drivers: TuiDriver[] = [];
@@ -93,11 +91,11 @@ function rows(tui: TuiDriver): [string, boolean][] {
 }
 
 /** The hub's defaults as written. */
-function defaults(stand: Stand): { instructions?: string; instructionsBase?: string } {
-  return JSON.parse(readFileSync(stand.layout.defaults, "utf8")) as { instructions?: string; instructionsBase?: string };
+function defaults(stand: Stand): { instructions?: string } {
+  return JSON.parse(readFileSync(stand.layout.defaults, "utf8")) as { instructions?: string };
 }
 
-test("the panel's radio rows: a set chosen is recorded, the session reloads on it and new sessions take it; an archive takes the current set chosen last; opened again, the session keeps both", async () => {
+test("the panel's radio rows: a set chosen is recorded, the session reloads on it and new sessions take it; opened again, the session keeps it", async () => {
   const stand = await createStand({});
   stands.push(stand);
   const store = viewStoreOf(memoryClientStore());
@@ -106,55 +104,48 @@ test("the panel's radio rows: a set chosen is recorded, the session reloads on i
   assert.deepEqual(rows(tui), SETS.map((name) => [name, name === "current-fable"]), "every set, the session's on: the default");
 
   const before = await ask(stand, tui, "first");
-  assert.ok(before.includes(FABLE_PREAMBLE) && !before.includes(ARCHIVE_PREAMBLE), "current-fable's prompt");
+  assert.ok(before.includes(FABLE_PREAMBLE) && !before.includes(PROSE_PREAMBLE), "current-fable's prompt");
 
   await tui.workbench.choosePanel("instructions:current-prose");
   await tui.waitForText(() => reloads(tui) === 1 && model(tui)?.state?.instructions === "current-prose");
   const prose = await ask(stand, tui, "second");
   assert.ok(prose.includes(PROSE_PREAMBLE), "current-prose's prompt");
-  assert.deepEqual(defaults(stand), { version: 4, madness: false, instructions: "current-prose", instructionsBase: "current-prose" }, "remembered for new sessions");
-
-  await tui.workbench.choosePanel(`instructions:${ARCHIVE}`);
-  await tui.waitForText(() => reloads(tui) === 2 && model(tui)?.state?.instructions === ARCHIVE);
-  const archived = await ask(stand, tui, "third");
-  assert.ok(archived.includes(ARCHIVE_PREAMBLE) && !archived.includes(FABLE_PREAMBLE), "the archive's prompt");
-  assert.match(model(tui)?.status["instructions"] ?? "", new RegExp(`^instructions: ${ARCHIVE} \\((on|with) current-prose`), "its lacking texts: the current set chosen last");
-  assert.deepEqual(rows(tui), SETS.map((name) => [name, name === ARCHIVE]));
-  assert.deepEqual(defaults(stand), { version: 4, madness: false, instructions: ARCHIVE, instructionsBase: "current-prose" }, "an archive keeps the current set chosen last");
+  assert.equal(model(tui)?.status["instructions"], "instructions: current-prose");
+  assert.deepEqual(rows(tui), SETS.map((name) => [name, name === "current-prose"]));
+  assert.deepEqual(defaults(stand), { version: 3, madness: false, instructions: "current-prose" }, "remembered for new sessions");
 
   // the panel asks the agent for magic-context's settings: answered before the window goes
   await answered(tui);
   await tui.app.keepWindow();
   tui.stop();
   // another session's choice since: new sessions' set moves, this one's does not
-  writeFileSync(stand.layout.defaults, `${JSON.stringify({ version: 4, madness: false, instructions: "current-points", instructionsBase: "current-points" })}\n`);
+  writeFileSync(stand.layout.defaults, `${JSON.stringify({ version: 3, madness: false, instructions: "current-points" })}\n`);
   const again = await start(stand, store);
-  await again.waitForText(() => model(again)?.state?.instructions === ARCHIVE);
-  const reopened = await ask(stand, again, "fourth");
-  assert.ok(reopened.includes(ARCHIVE_PREAMBLE), "the session opened again: the archive it recorded");
-  assert.match(model(again)?.status["instructions"] ?? "", /\((on|with) current-prose/, "and the current set it was chosen with");
+  await again.waitForText(() => model(again)?.state?.instructions === "current-prose");
+  const reopened = await ask(stand, again, "third");
+  assert.ok(reopened.includes(PROSE_PREAMBLE), "the session opened again: the set it recorded");
   await assert.rejects(call(again, { type: "harness_instructions_set", name: "no-such-set" }), /no instruction set no-such-set/);
   await answered(again);
 });
 
-test("new sessions take the set the hub's defaults name, and record it; an archive there takes the base they name; the defaults of one current set are current-points'", async () => {
+test("new sessions take the set the hub's defaults name, and record it; a name of no set: the default one, told", async () => {
   const stand = await createStand({});
   stands.push(stand);
   mkdirSync(dirname(stand.layout.defaults), { recursive: true });
-  writeFileSync(stand.layout.defaults, `${JSON.stringify({ version: 4, madness: false, instructions: ARCHIVE, instructionsBase: "current-prose" })}\n`);
+  writeFileSync(stand.layout.defaults, `${JSON.stringify({ version: 3, madness: false, instructions: "current-points" })}\n`);
   const tui = await start(stand);
-  await tui.waitForText(() => model(tui)?.state?.instructions === ARCHIVE);
+  await tui.waitForText(() => model(tui)?.state?.instructions === "current-points");
   const request = await ask(stand, tui, "hello");
-  assert.ok(request.includes(ARCHIVE_PREAMBLE), "a new session: new sessions' set");
-  assert.match(model(tui)?.status["instructions"] ?? "", /\((on|with) current-prose/);
+  assert.ok(request.includes(POINTS_PREAMBLE), "a new session: new sessions' set");
   await answered(tui);
 
-  const earlier = await createStand({});
-  stands.push(earlier);
-  mkdirSync(dirname(earlier.layout.defaults), { recursive: true });
-  writeFileSync(earlier.layout.defaults, `${JSON.stringify({ version: 3, madness: false, instructions: "current" })}\n`);
-  const old = await start(earlier);
-  await old.waitForText(() => model(old)?.state?.instructions === "current-points");
-  assert.ok((await ask(earlier, old, "hello")).includes(CURRENT_PREAMBLE), "`current` of an earlier harness: current-points");
-  await answered(old);
+  const unknown = await createStand({});
+  stands.push(unknown);
+  mkdirSync(dirname(unknown.layout.defaults), { recursive: true });
+  writeFileSync(unknown.layout.defaults, `${JSON.stringify({ version: 3, madness: false, instructions: "no-such-set" })}\n`);
+  const other = await start(unknown);
+  await other.waitForText(() => model(other)?.state?.instructions === "current-fable");
+  await other.waitForText(() => (model(other)?.status["instructions"] ?? "").includes("no-such-set is not in this harness"));
+  assert.ok((await ask(unknown, other, "hello")).includes(FABLE_PREAMBLE), "the default set");
+  await answered(other);
 });

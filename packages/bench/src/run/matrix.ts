@@ -8,7 +8,7 @@ export type Cell = {
   caseId: string;
   /** A model reference with its thinking level (`anthropic/claude-opus-5-5:medium`). */
   model: string;
-  /** An instruction set: `current` or an archive's name. */
+  /** An instruction set: one of CURRENT_SETS. */
   set: string;
   repeat: number;
 };

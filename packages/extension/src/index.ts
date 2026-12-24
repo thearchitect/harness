@@ -19,7 +19,7 @@ import type { ExtensionHost } from "./host.ts";
 import { createAuthorizer, isScratchPath, scratchWorkspaceRoot, type Authorize } from "./core/authorize.ts";
 import { Interrupts } from "./core/interrupts.ts";
 import { modeOfText, modeSelector } from "#protocol/modes.ts";
-import { activeInstructions, CURRENT_SETS, DEFAULT_INSTRUCTIONS, fillValues, instructions, instructionSetNames, instructionsRecord, instructionsStatus, isCurrentSet, sessionInstructions, useInstructions } from "./core/instruction-sets.ts";
+import { activeInstructions, CURRENT_SETS, DEFAULT_INSTRUCTIONS, fillValues, instructions, instructionsStatus, isCurrentSet, sessionInstructions, useInstructions } from "./core/instruction-sets.ts";
 import { assembleSystemPrompt, systemPromptProblem } from "./core/prompt.ts";
 import { defaultsFile, saveDefault, saveModelLevel, type Defaults } from "./core/settings.ts";
 import { problemText } from "#protocol/documents/document.ts";
@@ -69,7 +69,7 @@ import { shellLaunch } from "./tools/shell.ts";
 import { TASK_TOOLS, taskRenderers, taskToolRenderers } from "./presentation/task.ts";
 import { taskEnded, type TaskStopper } from "#protocol/tasks.ts";
 
-/** The status line of a session on an archived instruction set. */
+/** The status line of a session on another instruction set than the default one. */
 const INSTRUCTIONS_STATUS = "instructions";
 
 /** Bundled MCP servers registered disabled: listed in /mcp, started only when enabled there. */
@@ -96,16 +96,15 @@ export type HarnessController = {
   /** A model list set a model's level: kept for the lists of every session (not a subagent's: it never writes the user's defaults). */
   setModelLevel(model: string, level: string): void;
   /**
-   * Chooses the session's instruction set: recorded in it (an archive with its base, the current set
-   * chosen last); `reload`: the session's extensions load again to take it, after the run if one
+   * Chooses the session's instruction set: recorded in it; `reload`: the session's extensions load again to take it, after the run if one
    * goes on. Remembered for new sessions as madness is (not by a subagent: it never writes the
    * user's defaults).
    */
   setInstructions(name: string): { reload: boolean };
   /**
    * Makes the set of the session about to open the active one (core/instruction-sets.ts), before its
-   * extensions load: its record; a session with messages and none ran on `current-points`; a new one
-   * takes its agent's (a subagent's) or new sessions'. Answers what went wrong, if anything.
+   * extensions load: its record; one without takes its agent's (a subagent's) or new sessions'.
+   * Answers what went wrong, if anything.
    */
   takeSessionInstructions(entries: readonly StoredEntry[]): string | undefined;
   /** magic-context's settings of the panel (its models with the references behind them). */
@@ -208,6 +207,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   let requestedMode: RunMode | undefined;
   let modelRefs: ModelRefs | undefined;
   const launch = host.subagent;
+  /** What was wrong with the set the session named: in its status line until another set is chosen (recordInstructions). */
+  let instructionsProblem: string | undefined;
 
   /** The tasks the session's records hold as running: followed again, or ended with the agent that ran them. */
   function restoreTasks(ctx: ExtensionContext): void {
@@ -243,21 +244,13 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     const set = activeInstructions();
     const recorded = ctx.sessionManager.getBranch().some((entry) => entry.type === "custom" && entry.customType === ENTRY.instructions);
     if (!recorded) {
-      pi.appendEntry(ENTRY.instructions, writeEntry(ENTRY_TYPES.instructions, instructionsRecord(set)));
+      pi.appendEntry(ENTRY.instructions, writeEntry(ENTRY_TYPES.instructions, { name: set.name }));
     } else {
       // recorded already
     }
-    store.update({ instructions: set.name, instructionSets: instructionSetNames() });
-    ctx.ui.setStatus(INSTRUCTIONS_STATUS, instructionsStatus(set));
-  }
-
-  /** The current set an archive chosen now takes its lacking texts from: the agent's (a subagent's), or the one chosen last. */
-  function instructionsBase(): string {
-    if (launch !== undefined) {
-      return launch.instructionsBase ?? DEFAULT_INSTRUCTIONS;
-    } else {
-      return defaultsPath.read().instructionsBase ?? DEFAULT_INSTRUCTIONS;
-    }
+    store.update({ instructions: set.name, instructionSets: [...CURRENT_SETS] });
+    // the set the session or new sessions named and this harness has not: its status line says so (state a client gets whenever it attaches)
+    ctx.ui.setStatus(INSTRUCTIONS_STATUS, instructionsProblem !== undefined ? `instructions: ${instructionsProblem}` : instructionsStatus(set));
   }
 
   /** The model of new sessions: changed only when the operator makes one the default (and set by the first choice of a home without one). */
@@ -296,29 +289,23 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     },
 
     setInstructions(name) {
-      if (!instructionSetNames().includes(name)) {
-        throw new Error(`no instruction set ${name} (${instructionSetNames().join(", ")})`);
+      if (!isCurrentSet(name)) {
+        throw new Error(`no instruction set ${name} (${CURRENT_SETS.join(", ")})`);
       } else if (live?.ctx === undefined) {
         throw new Error("no session yet");
       } else {
         if (launch === undefined) {
-          // new sessions start with the last choice, as with madness; an archive keeps the current set chosen last
+          // new sessions start with the last choice, as with madness
           rememberDefault("instructions", name);
-          if (isCurrentSet(name)) {
-            rememberDefault("instructionsBase", name);
-          } else {
-            // an archive: its base stays the current set chosen last
-          }
         } else {
           // a subagent never writes the user's defaults
         }
-        const chosen = isCurrentSet(name) ? instructions(name) : instructions(name, instructionsBase());
-        const active = activeInstructions();
-        if (chosen.name === active.name && chosen.base === active.base) {
+        const chosen = instructions(name);
+        if (chosen.name === activeInstructions().name) {
           return { reload: false };
         } else {
           // recorded first: the session's extensions, loading again, take it from the active set
-          live.pi.appendEntry(ENTRY.instructions, writeEntry(ENTRY_TYPES.instructions, instructionsRecord(chosen)));
+          live.pi.appendEntry(ENTRY.instructions, writeEntry(ENTRY_TYPES.instructions, { name: chosen.name }));
           useInstructions(chosen);
           store.update({ instructions: name, ...(live.ctx.isIdle() ? {} : { reloadPending: true }) });
           return { reload: true };
@@ -327,26 +314,20 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     },
 
     takeSessionInstructions(entries) {
-      const session = sessionInstructions(entries, () => {
+      const name = sessionInstructions(entries, () => {
         if (launch !== undefined) {
-          return { name: launch.instructions ?? DEFAULT_INSTRUCTIONS, ...(launch.instructionsBase !== undefined ? { base: launch.instructionsBase } : {}) };
+          return launch.instructions ?? DEFAULT_INSTRUCTIONS;
         } else {
-          const defaults = defaultsPath.read();
-          return { name: defaults.instructions ?? DEFAULT_INSTRUCTIONS, ...(defaults.instructionsBase !== undefined ? { base: defaults.instructionsBase } : {}) };
+          return defaultsPath.read().instructions ?? DEFAULT_INSTRUCTIONS;
         }
       });
-      const names = instructionSetNames();
-      if (!names.includes(session.name)) {
+      if (!isCurrentSet(name)) {
         useInstructions(instructions(DEFAULT_INSTRUCTIONS));
-        return `the session's instruction set ${session.name} is not in this harness (${names.join(", ")}): it runs on ${DEFAULT_INSTRUCTIONS}`;
-      } else if (isCurrentSet(session.name)) {
-        useInstructions(instructions(session.name));
-        return undefined;
-      } else if (session.base !== undefined && !isCurrentSet(session.base)) {
-        useInstructions(instructions(session.name, DEFAULT_INSTRUCTIONS));
-        return `the archive ${session.name}'s base ${session.base} is not a current set of this harness (${CURRENT_SETS.join(", ")}): it takes ${DEFAULT_INSTRUCTIONS}'s texts`;
+        instructionsProblem = `the session's instruction set ${name} is not in this harness (${CURRENT_SETS.join(", ")}): it runs on ${DEFAULT_INSTRUCTIONS}`;
+        return instructionsProblem;
       } else {
-        useInstructions(instructions(session.name, session.base ?? DEFAULT_INSTRUCTIONS));
+        useInstructions(instructions(name));
+        instructionsProblem = undefined;
         return undefined;
       }
     },

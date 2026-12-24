@@ -259,8 +259,6 @@ otherwise.
   filled in, the tools named. That they mean the same is proved by
   `harness-bench instructions compare` after a change of meaning, before the
   push.
-- Archives (`instructions-<date>[-<label>].yaml`) are taken only at the
-  operator's decision (`harness-bench instructions`) and never changed.
 
 ## Testing the product
 

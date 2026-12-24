@@ -1,10 +1,6 @@
 // harness-bench — the development shell's tool for what harness gives models and how they work with it.
 //
-//   harness-bench instructions archive <set> --why <text> [--label <label>]     a current set as an archive, today's
-//   harness-bench instructions import <commit> --why <text> [--label <label>]   what a commit gave the model, proved its
-//   harness-bench instructions derive <changes.yaml> --why <text> --label <label>   an archive changed by a list, proved
-//   harness-bench instructions derive <changes.yaml> --into <set>               a current set made from an archive by a list, proved
-//   harness-bench instructions check                                            every archive as it was taken; the current sets alike
+//   harness-bench instructions check                                            the current sets complete and alike
 //   harness-bench instructions report --slug <slug> [--since <rev>]             the diff of the current sets since a revision, committed before a push
 //   harness-bench instructions reported                                         the current sets are the latest report's
 //   harness-bench run --case <case.yaml>… --model <ref>… --set <name>… [--repeats 5] [--seed 1]
@@ -14,15 +10,15 @@
 //   harness-bench case check <case.yaml>                                        its shape, its rubric, its quotes
 //   harness-bench judge <run> [--passes 2] [--parallel 4]                       every finished cell judged blind, twice
 //   harness-bench report <run> [--no-gist]                                      report.md, interpretation.md, a secret gist
-//   harness-bench instructions compare <a> <b> [--bundle <dir>]                 where two sets differ in meaning, by the smart model
+//   harness-bench instructions compare <a> <b> [--bundle <dir>]                 where two current sets differ in meaning, by the smart model
 //   harness-bench costs <run | dir>                                             what its sessions cost: costs.csv, each session's costs.json
 //
-// Archives are taken at the operator's decision only (AGENTS.md); they are never changed.
+// The sets are the current ones (CURRENT_SETS): a run, a comparison and a check name them only.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { archiveCurrent, changedArchives, deriveArchive, deriveCurrent, importCommit } from "./instruction-archives.ts";
+import { CURRENT_SETS } from "#protocol/state.ts";
 import { currentSetsDiffer } from "./current-sets.ts";
 import { unreported, writeReport as writeInstructionsReport } from "./instructions-report.ts";
 import { add, writeCosts, type Tokens } from "./costs.ts";
@@ -33,10 +29,6 @@ import { authorCase, checkCase, compareSets, ROLE_MODEL, withHub } from "./roles
 import { run, runDir } from "./run/runner.ts";
 
 const USAGE = [
-  "harness-bench instructions archive <set> --why <text> [--label <label>]",
-  "harness-bench instructions import <commit> --why <text> [--label <label>]",
-  "harness-bench instructions derive <changes.yaml> --why <text> --label <label>",
-  "harness-bench instructions derive <changes.yaml> --into <set>",
   "harness-bench instructions check",
   "harness-bench instructions report --slug <slug> [--since <rev>]",
   "harness-bench instructions reported",
@@ -49,6 +41,12 @@ const USAGE = [
   "harness-bench instructions compare <a> <b> [--bundle <dir>]",
   "harness-bench costs <run | dir>",
 ].join("\n");
+
+/** The sets named that are not current ones, told; none: undefined. */
+function notCurrent(sets: readonly string[]): string | undefined {
+  const others = sets.filter((name) => !(CURRENT_SETS as readonly string[]).includes(name));
+  return others.length > 0 ? `not a current instruction set: ${others.join(", ")} (${CURRENT_SETS.join(", ")})` : undefined;
+}
 
 /** A whole number from an option, or its default. */
 function whole(value: string | undefined, fallback: number, name: string): number {
@@ -78,6 +76,9 @@ async function runCommand(argv: string[]): Promise<number> {
   const bundle = values.bundle ?? process.env.HARNESS_BUNDLE;
   if (values.case === undefined || values.model === undefined || values.set === undefined) {
     process.stderr.write(`a run names its cases, models and sets\n${USAGE}\n`);
+    return 2;
+  } else if (notCurrent(values.set) !== undefined) {
+    process.stderr.write(`${notCurrent(values.set)}\n`);
     return 2;
   } else if (bundle === undefined) {
     process.stderr.write("the bundle to run: --bundle <dir> or HARNESS_BUNDLE (nix build --print-out-paths)\n");
@@ -141,7 +142,10 @@ async function main(argv: string[]): Promise<number> {
   } else if (argv[0] === "instructions" && argv[1] === "compare" && argv[2] !== undefined && argv[3] !== undefined) {
     const { values } = parseArgs({ args: argv.slice(4), options: { bundle: { type: "string" } } });
     const bundle = values.bundle ?? process.env.HARNESS_BUNDLE;
-    if (bundle === undefined) {
+    if (notCurrent([argv[2], argv[3]]) !== undefined) {
+      process.stderr.write(`${notCurrent([argv[2], argv[3]])}\n`);
+      return 2;
+    } else if (bundle === undefined) {
       process.stderr.write("the bundle to run: --bundle <dir> or HARNESS_BUNDLE\n");
       return 2;
     } else {
@@ -179,20 +183,19 @@ async function instructionsCommand(argv: string[]): Promise<number> {
   const { positionals, values } = parseArgs({
     args: argv,
     allowPositionals: true,
-    options: { why: { type: "string" }, label: { type: "string" }, into: { type: "string" }, slug: { type: "string" }, since: { type: "string" } },
+    options: { slug: { type: "string" }, since: { type: "string" } },
   });
-  const [area, command, commit] = positionals;
+  const [area, command] = positionals;
   if (area !== "instructions") {
     process.stderr.write(`${USAGE}\n`);
     return 2;
   } else if (command === "check") {
-    const changed = changedArchives();
     const differ = currentSetsDiffer();
-    if (changed.length > 0 || differ.length > 0) {
-      process.stderr.write([...(changed.length > 0 ? [`changed after they were taken: ${changed.join(", ")}`] : []), ...differ].join("\n") + "\n");
+    if (differ.length > 0) {
+      process.stderr.write(`${differ.join("\n")}\n`);
       return 1;
     } else {
-      process.stdout.write("every archive is as it was taken; the current sets are alike\n");
+      process.stdout.write("the current sets are complete and alike\n");
       return 0;
     }
   } else if (command === "report") {
@@ -212,22 +215,6 @@ async function instructionsCommand(argv: string[]): Promise<number> {
       process.stdout.write("the current sets are the latest report's\n");
       return 0;
     }
-  } else if (command === "derive" && commit !== undefined && values.into !== undefined) {
-    process.stdout.write(`${deriveCurrent(commit, values.into)}\n`);
-    return 0;
-  } else if (values.why === undefined || values.why.trim() === "") {
-    process.stderr.write(`an archive says why it is taken: --why <text>\n${USAGE}\n`);
-    return 2;
-  } else if (command === "archive" && commit !== undefined) {
-    process.stdout.write(`${archiveCurrent(commit, values.why, values.label)}\n`);
-    return 0;
-  } else if (command === "derive" && commit !== undefined && values.label !== undefined) {
-    process.stdout.write(`${deriveArchive(commit, values.why, values.label)}\n`);
-    return 0;
-  } else if (command === "import" && commit !== undefined) {
-    const { file, filled } = await importCommit(commit, values.why, values.label);
-    process.stdout.write(`${file}\n${filled.length > 0 ? `taken from the current set when used: ${filled.join(", ")}\n` : ""}`);
-    return 0;
   } else {
     process.stderr.write(`${USAGE}\n`);
     return 2;

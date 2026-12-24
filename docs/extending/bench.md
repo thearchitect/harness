@@ -8,9 +8,9 @@ Its sources are `packages/bench/`; what it keeps is in `~/.harness/bench/` (neve
 ## Instruction sets
 
 What harness says to models is an instruction set in `packages/extension/src/instructions/`: the
-current ones (`current-fable`, `current-points`, `current-prose`) and the archives beside them
-(`docs/extending/prompt-style.md`). A session runs on any of them (the panel's SESSION tab); the
-bench runs a cell on the set it names.
+current ones (`current-fable`, `current-points`, `current-prose`, `docs/extending/prompt-style.md`).
+A session runs on any of them (the panel's SESSION tab); the bench runs a cell on the set it names,
+and names no other.
 
 ## Cases
 
@@ -56,7 +56,7 @@ results of runs on different versions of a case are not comparable.
 
 ```bash
 harness-bench run --case cases/browser/case.yaml --model anthropic/claude-opus-5-5:medium \
-  --model anthropic/claude-opus-5-6:medium --set current --set 2026-12-21-before-translation \
+  --model anthropic/claude-opus-5-6:medium --set current-fable --set current-points \
   [--repeats 5] [--seed 1] [--parallel 4] [--web] [--bundle <dir>] [--name <run>]
 ```
 
@@ -143,5 +143,5 @@ and its interpretation to a secret gist of the `gh` user.
 ## Comparing instruction sets by meaning
 
 `harness-bench instructions compare <a> <b>` gives every text that differs between two sets to the
-smart model (`roles/meaning.md`), which lists the differences of meaning alone: how a derived set
-(`instructions derive`) is checked to say what the set it comes from says.
+smart model (`roles/meaning.md`), which lists the differences of meaning alone: how a form is
+checked to say what the others say.

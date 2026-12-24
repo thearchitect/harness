@@ -134,8 +134,7 @@ what the model does not need instead.
 Each change keeps the meaning (above): a shared text once in `shared.yaml`, an instruction in every
 form, each in its own. The goldens of each set (`tests/fixtures/system-prompt.<set>.golden.md`,
 `tests/fixtures/tools.<set>.golden.json`) show its whole new text. A change of meaning of an
-instruction is compared between the forms (`harness-bench instructions compare <set> <set>`), and a
-large one also with the text before it (`harness-bench instructions compare <archive> <set>`,
+instruction is compared between the forms (`harness-bench instructions compare <set> <set>`,
 docs/extending/bench.md).
 
 Before a push that changes the current sets, their report is its own commit, the last before the
@@ -144,34 +143,11 @@ long run: `harness-bench instructions report --slug <slug>` writes
 text since `origin/master` — the shared ones once, each form's under its set — and the sets' hashes. The long run fails when the
 sets differ from the latest report (`harness-bench instructions reported`).
 
-## Archives
-
-A large change of the texts may be kept beside them as an archive of a set before it, so a session
-can still run on it and models can be compared on both: `instructions-<yyyy-mm-dd>[-<label>].yaml`
-in `packages/extension/src/instructions/`. An archive is taken only when the operator decides so,
-and never changed afterwards (its `meta.sha256` is the hash of its texts; `harness-bench
-instructions check` and the tests check it). What an archive lacks, a tool added after it, comes
-from the current set the session chose the archive with (the hub's last chosen current set, kept
-with the session's choice), and is named in the status line; a section of the prompt it lacks is
-not added.
+## Commands
 
 In the development shell:
 
-- `harness-bench instructions archive <set> --why <text> [--label <label>]`: a current set, under
-  today's date.
-- `harness-bench instructions import <commit> --why <text> [--label <label>]`: what a commit gave
-  the model, from that commit's own code (a commit before the instruction set too). It is proved
-  the commit's: laid onto today's code, every tool gets exactly the description, rules and schemas
-  that commit registered, and the MCP servers say what they said; otherwise nothing is written.
-- `harness-bench instructions derive <changes.yaml> --why <text> (--label <label> | --into <set>)`:
-  a set changed by a list — an archive for an experiment that parts one change from another, or a
-  current set's form made from an archive (the list may change nothing the forms share). The list names its base and, for each text it changes, the
-  path, the commit the change comes from, what it means and the whole new text (or `same_as: <set>`,
-  that set's text, or `remove: true`); the result differs from its base by those texts alone, or
-  nothing is written. `packages/bench/src/sets/translation-changes.yaml` holds the changes of
-  meaning the prompt's rewrite into plain points made: its archive,
-  `2026-12-21-before-translation-new-meaning`, stands between the sets before and after the
-  rewrite. `packages/bench/src/sets/current-prose.yaml` made `current-prose` from that archive, before the
-  sets shared their texts.
+- `harness-bench instructions check`: the sets complete and alike (the tests run it too).
+- `harness-bench instructions compare <set> <set>`: where two sets differ in meaning.
 - `harness-bench instructions report --slug <slug> [--since <rev>]`: the report of a push's changes
   of the current sets (Changing a text).

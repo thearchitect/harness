@@ -114,11 +114,11 @@ The same in the TUI and the app:
   here) opens a new session in it.
 - `ctrl+\` opens the harness panel on the right, on `madness`; `/panel <row>` on any row, a click
   on a line over the field that names one too. Its tabs ([keys](keys.md#the-panel)):
-  - HARNESS — MODE (madness — a switch that keeps the panel open; new sessions start with the last
-    choice) and SESSION (its name — a field that takes typing as soon as it is selected and names
-    the session as you type, no enter; its instructions — `current`, or `archive` with the
-    archive's name under it: enter chooses another set, [settings](settings.md#instruction-sets));
-  - HUB, the active session's hub (`/hub <name>` another) — lend browser (this machine's browser
+  - SESSION — MODE (madness — a switch that keeps the panel open; new sessions start with the last
+    choice), SESSION (its name — a field that takes typing as soon as it is selected and names
+    the session as you type, no enter) and INSTRUCTIONS (a radio row for each instruction set, the
+    session's on: enter chooses another, [settings](settings.md#instruction-sets));
+  - HUB, the active session's hub — lend browser (this machine's browser
     for that hub when it is another machine's, on until switched off:
     [browser.md](browser.md#a-session-on-another-machine); `local`, dim, for this machine's), keep
     awake (the hub's machine kept from idle sleep while one of its agents works, `held` while it

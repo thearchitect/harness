@@ -307,14 +307,14 @@ Makes a model the one new sessions start with (the hub's defaults.json, model: `
 
 ### `harness_instructions_set`
 
-Chooses the session's instruction set: recorded in it (an archive with the current set chosen last, its lacking texts' source), the session reloads after the run if one goes on; remembered for new sessions (the hub's defaults.json) as madness is, but by a subagent. → {}
+Chooses the session's instruction set: recorded in it, the session reloads after the run if one goes on; remembered for new sessions (the hub's defaults.json) as madness is, but by a subagent. → {}
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"harness_instructions_set"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
-| `name` | string | yes | a set of HarnessState.instructionSets: a current set or an archive |
+| `name` | string | yes | a set of HarnessState.instructionSets |
 
 ## Events
 

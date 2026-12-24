@@ -151,7 +151,7 @@ describe("what the bundle sends to models", { skip }, () => {
       const stand = await createStand({ bundle: bundle ?? "", mcpProbe: true });
       stands.push(stand);
       mkdirSync(dirname(stand.layout.defaults), { recursive: true });
-      writeFileSync(stand.layout.defaults, `${JSON.stringify({ version: 4, madness: false, instructions: set, instructionsBase: set })}\n`);
+      writeFileSync(stand.layout.defaults, `${JSON.stringify({ version: 3, madness: false, instructions: set })}\n`);
       writeFileSync(join(stand.project, "AGENTS.md"), "Project rule: run the local checks. The documents' rules: `docs/AGENTS.md`.\n");
       mkdirSync(join(stand.project, "docs"), { recursive: true });
       writeFileSync(join(stand.project, "docs", "AGENTS.md"), "Documents' rule: one sentence a line.\n");
