@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cells } from "./matrix.ts";
 
-const SPEC = { cases: ["browser", "update"], models: ["anthropic/claude-opus-5-5:medium", "anthropic/claude-opus-5-6:medium"], sets: ["a", "b", "c"], repeats: 5, seed: 7 };
+const SPEC = { cases: ["browser", "update"], models: ["anthropic/claude-opus-5-5:medium", "anthropic/claude-opus-5-6:medium"], sets: ["a", "b", "c"], languages: ["en", "ru"], repeats: 5, seed: 7 };
 
-test("every case × model × set × repeat once, each named so its directory says what it is", () => {
+test("every case × model × set × language × repeat once, each named so its directory says what it is", () => {
   const all = cells(SPEC);
-  assert.equal(all.length, 2 * 2 * 3 * 5);
+  assert.equal(all.length, 2 * 2 * 3 * 2 * 5);
   assert.equal(new Set(all.map((cell) => cell.id)).size, all.length);
-  assert.ok(all.some((cell) => cell.id === "browser--anthropic_claude-opus-5-5_medium--b--r3"));
+  assert.ok(all.some((cell) => cell.id === "browser--anthropic_claude-opus-5-5_medium--b--ru--r3" && cell.language === "ru"));
 });
 
 test("the seed decides the order: the same seed the same order, another seed another", () => {

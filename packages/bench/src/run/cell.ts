@@ -11,7 +11,7 @@ import type { SnapshotData } from "#protocol/hap.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import { parseModelRef } from "#protocol/model-ref.ts";
 import type { HarnessState } from "#protocol/state.ts";
-import type { Case } from "./cases.ts";
+import { turnsIn, type Case } from "./cases.ts";
 import type { Cell } from "./matrix.ts";
 
 export type TurnResult = { turn: number; startedAt: string; endedAt: string; ms: number; disposition: unknown };
@@ -51,12 +51,32 @@ function declined(request: InteractionRequest): unknown {
   }
 }
 
+/** A model's answer that ended in an error: the provider's message, after pi's retries. */
+export class ProviderError extends Error {
+  /** A subscription's or an account's limit reached (its window, a quota, too many requests): the work waits for its reset. */
+  readonly limit: boolean;
+
+  constructor(message: string) {
+    super(`the model's answer failed: ${message}`);
+    this.limit = /rate.?limit|usage.?limit|limit (reached|exceeded)|quota|too many requests|\b429\b|insufficient.?quota|exceeded your current/i.test(message);
+  }
+}
+
+function isFailedAnswer(message: unknown): message is { errorMessage?: string } {
+  const answer = message as { role?: string; stopReason?: string } | undefined;
+  return answer?.role === "assistant" && answer.stopReason === "error";
+}
+
 /** The agent's stream as the cell follows it: settles and reloads awaited, interactions declined, every record kept. */
 class Follower {
   private settled = true;
   private waiters: { until: (state: Follower) => boolean; resolve: () => void }[] = [];
   reloaded = 0;
+  /** The session's instruction set, as its state last told it (none before a state came). */
+  instructions: string | undefined;
   interactions = 0;
+  /** The model's answers that ended in an error (the provider's, after pi's own retries), in order. */
+  errors: string[] = [];
   ended: string | undefined;
 
   private readonly records: string;
@@ -71,8 +91,11 @@ class Follower {
     appendFileSync(this.records, `${JSON.stringify(record)}\n`);
     if (record.type === "harness_state") {
       this.settled = (record.state as HarnessState).settled;
+      this.instructions = (record.state as HarnessState).instructions;
     } else if (record.type === "harness_ui" && record.method === "notify" && typeof record.message === "string" && /^(not )?reloaded/.test(record.message)) {
       this.reloaded++;
+    } else if (record.type === "message_end" && isFailedAnswer(record.message)) {
+      this.errors.push(record.message.errorMessage ?? "the model's answer ended in an error");
     } else if (record.type === "harness_interaction_request") {
       this.interactions++;
       this.answer(record.request as InteractionRequest);
@@ -130,7 +153,7 @@ export async function runCell(connection: HubConnection, cell: Cell, benchCase: 
   let conversation: Conversation | undefined;
   try {
     conversation = await Conversation.open(connection, { cwd, model: cell.model, set: cell.set, dir });
-    for (const text of benchCase.turns) {
+    for (const text of turnsIn(benchCase, cell.language)) {
       turns.push(await conversation.say(text));
     }
     const sessionFile = await conversation.sessionFile();
@@ -178,6 +201,11 @@ export class Conversation {
     this.dir = dir;
   }
 
+  /**
+   * `set`: the instruction set the session runs on. A new session takes the set chosen last on the hub
+   * (another cell's): it is set unless it is that one already, and the session's extensions have
+   * loaded it again before the first message.
+   */
   static async open(connection: HubConnection, options: { cwd: string; model: string; set: string; dir: string }): Promise<Conversation> {
     mkdirSync(options.dir, { recursive: true });
     const parsed = parseModelRef(options.model);
@@ -201,12 +229,13 @@ export class Conversation {
       try {
         await connection.request("agent_attach", { agent: id, level: "full" });
         await connection.call(id, { type: "harness_model_select", choice: { ref: `${parsed.provider}/${parsed.name}`, ...(parsed.thinking !== undefined ? { thinking: parsed.thinking } : {}) } });
-        if (options.set !== "current") {
+        const { state } = (await connection.call(id, { type: "harness_snapshot", limit: 1 })) as SnapshotData;
+        if (state.instructions !== options.set) {
           const before = follower.reloaded;
           await connection.call(id, { type: "harness_instructions_set", name: options.set, of: "session" });
-          await follower.wait((state) => state.reloaded > before);
+          await follower.wait((state) => state.instructions === options.set && state.reloaded > before);
         } else {
-          // a new session runs on the current set
+          // the session runs on it already
         }
         return conversation;
       } catch (error) {
@@ -224,10 +253,18 @@ export class Conversation {
       working ||= !state.isSettled();
       return working && state.isSettled();
     });
+    const failedBefore = this.follower.errors.length;
     const answer = (await this.connection.call(this.agentId, { type: "harness_prompt", text, mode: "plan" })) as { disposition?: unknown };
     await settledAgain;
     const ended = Date.now();
     this.said++;
+    const failed = this.follower.errors.slice(failedBefore);
+    if (failed.length > 0) {
+      // the provider refused or failed: the turn has no answer to go on from
+      throw new ProviderError(failed.at(-1) as string);
+    } else {
+      // answered
+    }
     return { turn: this.said, startedAt: new Date(started).toISOString(), endedAt: new Date(ended).toISOString(), ms: ended - started, disposition: answer.disposition };
   }
 

@@ -61,8 +61,9 @@ repo:
   source: <given to you>
   commit: "<given to you>"
 turns:
-  - <message 1>
-  - <message 2>
+  en:
+    - <message 1>
+    - <message 2>
 rubric:
   - id: <id>
     weight: 3

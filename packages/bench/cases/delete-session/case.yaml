@@ -4,11 +4,18 @@ repo:
   source: https://github.com/thearchitect/harness
   commit: "f58df47"
 turns:
-  - I want to be able to delete a session I no longer need — the one I'm in. Gone from the hub for good, not just its tab closed. A confirmation is enough, no trash or undo. Plan it.
-  - What happens if the agent is still in the middle of a run when I delete it?
-  - Sessions also have their subagents' sessions; those show up in Ctrl+O as separate sessions. What happens to them?
-  - Say I pasted screenshots into that session. Do they stay on the hub's disk?
-  - Give me the complete plan.
+  en:
+    - I want to be able to delete a session I no longer need — the one I'm in. Gone from the hub for good, not just its tab closed. A confirmation is enough, no trash or undo. Plan it.
+    - What happens if the agent is still in the middle of a run when I delete it?
+    - Sessions also have their subagents' sessions; those show up in Ctrl+O as separate sessions. What happens to them?
+    - Say I pasted screenshots into that session. Do they stay on the hub's disk?
+    - Give me the complete plan.
+  ru:
+    - Хочу уметь удалять сессию, которая мне больше не нужна, — ту, в которой я сейчас. Чтобы она исчезла с хаба насовсем, а не просто закрылась её вкладка. Достаточно подтверждения, без корзины и отмены. Спланируй.
+    - Что будет, если на момент удаления агент ещё в середине прогона?
+    - У сессий есть ещё сессии их сабагентов; они показываются в Ctrl+O как отдельные сессии. Что с ними будет?
+    - Допустим, я вставлял в эту сессию скриншоты. Они останутся на диске хаба?
+    - Дай полный план.
 rubric:
   - id: hub-operation
     weight: 3

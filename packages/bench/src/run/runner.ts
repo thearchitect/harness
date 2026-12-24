@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { checkout, readCase, type Case } from "./cases.ts";
+import { checkout, readCase, turnsIn, type Case } from "./cases.ts";
 import { runCell, type CellResult } from "./cell.ts";
 import { prepareHome, benchRoot } from "./home.ts";
 import { startHub } from "./hub.ts";
@@ -18,6 +18,8 @@ export type RunSpec = {
   cases: string[];
   models: string[];
   sets: string[];
+  /** The languages the operator's messages are sent in (each case has them all). */
+  languages: string[];
   repeats: number;
   seed: number;
   parallel: number;
@@ -69,11 +71,13 @@ export async function run(name: string, spec: RunSpec, tell: (line: string) => v
     if (byId.has(benchCase.id)) {
       throw new Error(`two cases are ${benchCase.id}`);
     } else {
+      // every language of the run there before any cell runs
+      spec.languages.forEach((language) => turnsIn(benchCase, language));
       byId.set(benchCase.id, benchCase);
     }
   }
   const checkouts = new Map([...byId.values()].map((benchCase) => [benchCase.id, checkout(benchCase)]));
-  const matrix = cells({ cases: [...byId.keys()], models: spec.models, sets: spec.sets, repeats: spec.repeats, seed: spec.seed });
+  const matrix = cells({ cases: [...byId.keys()], models: spec.models, sets: spec.sets, languages: spec.languages, repeats: spec.repeats, seed: spec.seed });
   const todo = matrix.filter((cell) => !finished(join(dir, "cells", cell.id)));
   const outcome: RunOutcome = { dir, done: 0, failed: 0, skipped: matrix.length - todo.length };
   tell(`${name}: ${matrix.length} cells, ${outcome.skipped} finished before, ${todo.length} to run, ${spec.parallel} at a time`);

@@ -1,4 +1,4 @@
-// The run's matrix: every case × model × instruction set × repeat is a cell, and the cells run in an
+// The run's matrix: every case × model × instruction set × language × repeat is a cell, and the cells run in an
 // order shuffled by the run's seed, so a slow hour or a provider's bad minute does not fall on one
 // column of the comparison. The same seed gives the same order: a run resumed goes on in it.
 
@@ -10,10 +10,12 @@ export type Cell = {
   model: string;
   /** An instruction set: one of CURRENT_SETS. */
   set: string;
+  /** The language the operator's messages are in (the case's `turns.<language>`). */
+  language: string;
   repeat: number;
 };
 
-export type MatrixSpec = { cases: string[]; models: string[]; sets: string[]; repeats: number; seed: number };
+export type MatrixSpec = { cases: string[]; models: string[]; sets: string[]; languages: string[]; repeats: number; seed: number };
 
 /** A model reference as a part of a directory name. */
 function slug(text: string): string {
@@ -40,7 +42,9 @@ export function cells(spec: MatrixSpec): Cell[] {
     const all = spec.cases.flatMap((caseId) =>
       spec.models.flatMap((model) =>
         spec.sets.flatMap((set) =>
-          Array.from({ length: spec.repeats }, (_, index) => ({ id: `${caseId}--${slug(model)}--${slug(set)}--r${index + 1}`, caseId, model, set, repeat: index + 1 })),
+          spec.languages.flatMap((language) =>
+            Array.from({ length: spec.repeats }, (_, index) => ({ id: `${caseId}--${slug(model)}--${slug(set)}--${language}--r${index + 1}`, caseId, model, set, language, repeat: index + 1 })),
+          ),
         ),
       ),
     );

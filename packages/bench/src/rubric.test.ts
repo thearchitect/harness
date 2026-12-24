@@ -36,7 +36,7 @@ test("a rubric of 15 to 40 points and 3 to 8 traps whose quotes are the file's l
   const file = caseFile(15, 3, "  closeBrowser();\n  closeGateway();");
   const { rubric, problems } = readRubric(file, 3);
   assert.deepEqual(problems, []);
-  const benchCase: Case = { id: "x", title: "t", repo: { source: dir, commit }, turns: ["a", "b", "c"], file };
+  const benchCase: Case = { id: "x", title: "t", repo: { source: dir, commit }, turns: { en: ["a", "b", "c"] }, file };
   assert.deepEqual(wrongQuotes(rubric, benchCase, dir), []);
 });
 
@@ -46,6 +46,6 @@ test("a quote not in its file, too few points, a hint past the last message: eac
   const { rubric, problems } = readRubric(file, 1);
   assert.ok(problems.some((problem) => /15 to 40 items, not 14/.test(problem)));
   assert.ok(problems.some((problem) => /point-2.*hinted_at/.test(problem)));
-  const benchCase: Case = { id: "x", title: "t", repo: { source: dir, commit }, turns: ["a"], file };
+  const benchCase: Case = { id: "x", title: "t", repo: { source: dir, commit }, turns: { en: ["a"] }, file };
   assert.equal(wrongQuotes(rubric, benchCase, dir).length, 17);
 });

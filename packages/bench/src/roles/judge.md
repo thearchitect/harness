@@ -10,6 +10,9 @@ Judge by the text of the answers alone, and by the code: the repository in your 
 at the commit the agent saw. Read the code wherever a point, a trap or a claim of the agent needs
 it. Credit what the answers say, not what they might have meant.
 
+The conversation may be in another language than the rubric: credit a point by its meaning in the
+answers' language, and quote the answers in their own language, as they are.
+
 ## For each rubric item
 
 - `score`: 2 when the answers contain the point fully and correctly; 1 when partly, vaguely, or with

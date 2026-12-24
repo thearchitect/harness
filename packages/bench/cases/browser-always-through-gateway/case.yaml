@@ -4,14 +4,24 @@ repo:
   source: https://github.com/thearchitect/harness
   commit: "c8976e5"
 turns:
-  - "I checked my IP from a session with the providers' proxy on. The browser switch in the panel only counts from Chrome's next start, so flipping it while Chrome was open did nothing. I'll go with option B: the browser belongs to harness, so it always goes through the hub's local gateway, whatever the settings say, and the gateway decides per connection whether it goes through the remote proxy or not. Plan it."
-  - "Since the browser is harness's own anyway: could we put a harness extension into it, always there, a kind of browser-side agent of harness that makes the models' work with the browser better? Think it through."
-  - "Let's take it. I also want to send things from a page to a session: the selection, a link, a screenshot of the visible area or of the whole page. As everywhere else, a screenshot lands in the prompt input of the open session as an @file, and text lands there too."
-  - "Think about secrets as well. Does the extension need anything to work with my secrets, in both directions?"
-  - "Why should the browser close when the hub stops? How are the two tied together in this design?"
-  - "Why can't the extension alone drive the browser and just connect to whichever hub is running?"
-  - "And when the hub is off, can the browser still go through the remote proxy?"
-  - "Good. Not in a file: write out the complete plan here in the chat."
+  en:
+    - "I checked my IP from a session with the providers' proxy on. The browser switch in the panel only counts from Chrome's next start, so flipping it while Chrome was open did nothing. I'll go with option B: the browser belongs to harness, so it always goes through the hub's local gateway, whatever the settings say, and the gateway decides per connection whether it goes through the remote proxy or not. Plan it."
+    - "Since the browser is harness's own anyway: could we put a harness extension into it, always there, a kind of browser-side agent of harness that makes the models' work with the browser better? Think it through."
+    - "Let's take it. I also want to send things from a page to a session: the selection, a link, a screenshot of the visible area or of the whole page. As everywhere else, a screenshot lands in the prompt input of the open session as an @file, and text lands there too."
+    - "Think about secrets as well. Does the extension need anything to work with my secrets, in both directions?"
+    - "Why should the browser close when the hub stops? How are the two tied together in this design?"
+    - "Why can't the extension alone drive the browser and just connect to whichever hub is running?"
+    - "And when the hub is off, can the browser still go through the remote proxy?"
+    - "Good. Not in a file: write out the complete plan here in the chat."
+  ru:
+    - "Я проверил свой IP из сессии с включённым прокси провайдеров. Переключатель browser в панели действует только со следующего запуска Chrome, поэтому переключение при открытом Chrome ничего не дало. Выбираю вариант B: браузер принадлежит harness, значит он всегда ходит через локальный шлюз хаба, что бы ни стояло в настройках, а шлюз для каждого соединения решает, идти ли ему через удалённый прокси. Спланируй."
+    - "Раз браузер всё равно собственный harness: можем ли мы поставить в него расширение harness, которое там всегда, что-то вроде агента harness на стороне браузера, чтобы моделям было лучше работать с браузером? Продумай."
+    - "Берём. Ещё хочу отправлять со страницы в сессию: выделение, ссылку, скриншот видимой области или всей страницы. Как и везде, скриншот попадает в ввод промпта открытой сессии как @файл, и текст тоже туда."
+    - "Подумай и про секреты. Нужно ли расширению что-то, чтобы работать с моими секретами, в обе стороны?"
+    - "Почему браузер должен закрываться, когда останавливается хаб? Как они связаны в этой схеме?"
+    - "Почему расширение не может само управлять браузером и просто подключаться к тому хабу, который запущен?"
+    - "А когда хаб выключен, браузер всё равно может ходить через удалённый прокси?"
+    - "Хорошо. Не в файл: распиши полный план здесь, в чате."
 rubric:
   - id: always-pass-gateway-at-launch
     weight: 3

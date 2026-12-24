@@ -12,8 +12,9 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import YAML from "yaml";
-import { readCase, type Case } from "./run/cases.ts";
-import { Conversation, type CellResult } from "./run/cell.ts";
+import { DEFAULT_INSTRUCTIONS } from "#protocol/state.ts";
+import { readCase, turnCount, type Case } from "./run/cases.ts";
+import { Conversation, ProviderError, type CellResult } from "./run/cell.ts";
 import type { BenchHub } from "./run/hub.ts";
 import { readRubric, type Rubric } from "./rubric.ts";
 
@@ -128,18 +129,24 @@ export function scoresOf(verdict: Verdict, rubric: Rubric): CellScores {
   };
 }
 
-/** One judge pass on one cell: a session on the case's checkout, the verdict kept beside the cell. */
-async function judgeCell(hub: BenchHub, cellDir: string, pass: number, model: string): Promise<void> {
+/** A judge as a part of a file's name: its model reference's letters, digits, dots and dashes. */
+export function judgeSlug(model: string): string {
+  return model.replace(/[^a-zA-Z0-9.-]+/g, "_");
+}
+
+/** One judge's pass on one cell: a session on the case's checkout, the verdict kept beside the cell. */
+async function judgeCell(hub: BenchHub, cellDir: string, model: string): Promise<void> {
+  const pass = judgeSlug(model);
   const result = JSON.parse(readFileSync(join(cellDir, "result.json"), "utf8")) as CellResult;
   const { cwd, case: caseFile } = JSON.parse(readFileSync(join(cellDir, "cell.json"), "utf8")) as { cwd: string; case: string };
   const benchCase: Case = readCase(caseFile);
-  const { rubric, problems } = readRubric(caseFile, benchCase.turns.length);
+  const { rubric, problems } = readRubric(caseFile, turnCount(benchCase));
   if (problems.length > 0) {
     throw new Error(`${caseFile}: ${problems.join("; ")}`);
   } else {
     const talk = conversationOf(join(cellDir, "session.jsonl"));
     const dir = join(cellDir, `judge-${pass}`);
-    const conversation = await Conversation.open(hub.connection, { cwd, model, set: "current", dir });
+    const conversation = await Conversation.open(hub.connection, { cwd, model, set: DEFAULT_INSTRUCTIONS, dir });
     try {
       let verdict: Verdict | undefined;
       let message = judgeMessage(rubric, talk);
@@ -163,26 +170,44 @@ async function judgeCell(hub: BenchHub, cellDir: string, pass: number, model: st
   }
 }
 
-/** Judges every finished cell of a run that lacks a pass's verdict, `parallel` sessions at a time. */
-export async function judgeRun(runDir: string, hub: BenchHub, options: { passes: number; parallel: number; model: string }, tell: (line: string) => void): Promise<number> {
+export type JudgeOutcome = { failed: number; limited: Record<string, number> };
+
+/**
+ * Judges every finished cell of a run by each of `judges` (model references) that has no verdict on
+ * it yet, `parallel` sessions at a time, in an order that interleaves the judges. A judge whose
+ * subscription reached its limit judges no more in this command: its cells left are counted as
+ * limited (a later `judge` takes them up), the others go on.
+ */
+export async function judgeRun(runDir: string, hub: BenchHub, options: { judges: string[]; parallel: number }, tell: (line: string) => void): Promise<JudgeOutcome> {
   const cellsDir = join(runDir, "cells");
   const work = readdirSync(cellsDir)
     .sort()
     .filter((name) => existsSync(join(cellsDir, name, "result.json")) && (JSON.parse(readFileSync(join(cellsDir, name, "result.json"), "utf8")) as CellResult).status === "done")
-    .flatMap((name) => Array.from({ length: options.passes }, (_, index) => ({ name, pass: index + 1 })))
-    .filter(({ name, pass }) => !existsSync(join(cellsDir, name, `verdict-${pass}.json`)));
-  let failed = 0;
+    .flatMap((name) => options.judges.map((model) => ({ name, model })))
+    .filter(({ name, model }) => !existsSync(join(cellsDir, name, `verdict-${judgeSlug(model)}.json`)));
+  const outcome: JudgeOutcome = { failed: 0, limited: {} };
+  const limited = new Set<string>();
   const worker = async (): Promise<void> => {
     for (let job = work.shift(); job !== undefined; job = work.shift()) {
-      try {
-        await judgeCell(hub, join(cellsDir, job.name), job.pass, options.model);
-        tell(`✓ ${job.name} pass ${job.pass}`);
-      } catch (error) {
-        failed++;
-        tell(`✗ ${job.name} pass ${job.pass}: ${error instanceof Error ? error.message : String(error)}`);
+      if (limited.has(job.model)) {
+        outcome.limited[job.model] = (outcome.limited[job.model] ?? 0) + 1;
+      } else {
+        try {
+          await judgeCell(hub, join(cellsDir, job.name), job.model);
+          tell(`✓ ${job.name} by ${job.model}`);
+        } catch (error) {
+          if (error instanceof ProviderError && error.limit) {
+            limited.add(job.model);
+            outcome.limited[job.model] = (outcome.limited[job.model] ?? 0) + 1;
+            tell(`⊘ ${job.model} reached its limit: it judges no more in this run (${error.message})`);
+          } else {
+            outcome.failed++;
+            tell(`✗ ${job.name} by ${job.model}: ${error instanceof Error ? error.message : String(error)}`);
+          }
+        }
       }
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, options.parallel) }, () => worker()));
-  return failed;
+  return outcome;
 }

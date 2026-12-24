@@ -3,13 +3,13 @@
 //   harness-bench instructions check                                            the current sets complete and alike
 //   harness-bench instructions report --slug <slug> [--since <rev>]             the diff of the current sets since a revision, committed before a push
 //   harness-bench instructions reported                                         the current sets are the latest report's
-//   harness-bench run --case <case.yaml>… --model <ref>… --set <name>… [--repeats 5] [--seed 1]
+//   harness-bench run --case <case.yaml>… --model <ref>… --set <name>… --lang <en|ru>… [--repeats 5] [--seed 1]
 //                     [--parallel 4] [--web] [--bundle <dir>] [--name <run>]   the matrix, into ~/.harness/bench/runs/<run>
 //   harness-bench metrics <run>                                                 its finished cells measured: metrics.json, metrics.csv
 //   harness-bench case author --repo <path> --commit <sha> --out <case.yaml> [--from <conversation.md>] [--bundle <dir>]
 //   harness-bench case check <case.yaml>                                        its shape, its rubric, its quotes
-//   harness-bench judge <run> [--passes 2] [--parallel 4]                       every finished cell judged blind, twice
-//   harness-bench report <run> [--no-gist]                                      report.md, interpretation.md, a secret gist
+//   harness-bench judge <run> [--judge <ref>…] [--parallel 4]                   every finished cell judged blind, once by each judge
+//   harness-bench report <run> [--protocol <file>] [--no-gist]                  report.md, interpretation.md, a secret gist
 //   harness-bench instructions compare <a> <b> [--bundle <dir>]                 where two current sets differ in meaning, by the smart model
 //   harness-bench costs <run | dir>                                             what its sessions cost: costs.csv, each session's costs.json
 //
@@ -32,12 +32,12 @@ const USAGE = [
   "harness-bench instructions check",
   "harness-bench instructions report --slug <slug> [--since <rev>]",
   "harness-bench instructions reported",
-  "harness-bench run --case <case.yaml>… --model <ref>… --set <name>… [--repeats 5] [--seed 1] [--parallel 4] [--web] [--bundle <dir>] [--name <run>]",
+  "harness-bench run --case <case.yaml>… --model <ref>… --set <name>… --lang <en|ru>… [--repeats 5] [--seed 1] [--parallel 4] [--web] [--bundle <dir>] [--name <run>]",
   "harness-bench metrics <run>",
   "harness-bench case author --repo <path> --commit <sha> --out <case.yaml> [--from <conversation.md>] [--bundle <dir>]",
   "harness-bench case check <case.yaml>",
-  "harness-bench judge <run> [--passes 2] [--parallel 4]",
-  "harness-bench report <run> [--no-gist]",
+  "harness-bench judge <run> [--judge <ref>…] [--parallel 4]",
+  "harness-bench report <run> [--protocol <file>] [--no-gist]",
   "harness-bench instructions compare <a> <b> [--bundle <dir>]",
   "harness-bench costs <run | dir>",
 ].join("\n");
@@ -65,6 +65,7 @@ async function runCommand(argv: string[]): Promise<number> {
       case: { type: "string", multiple: true },
       model: { type: "string", multiple: true },
       set: { type: "string", multiple: true },
+      lang: { type: "string", multiple: true },
       repeats: { type: "string" },
       seed: { type: "string" },
       parallel: { type: "string" },
@@ -74,8 +75,8 @@ async function runCommand(argv: string[]): Promise<number> {
     },
   });
   const bundle = values.bundle ?? process.env.HARNESS_BUNDLE;
-  if (values.case === undefined || values.model === undefined || values.set === undefined) {
-    process.stderr.write(`a run names its cases, models and sets\n${USAGE}\n`);
+  if (values.case === undefined || values.model === undefined || values.set === undefined || values.lang === undefined) {
+    process.stderr.write(`a run names its cases, models, sets and languages\n${USAGE}\n`);
     return 2;
   } else if (notCurrent(values.set) !== undefined) {
     process.stderr.write(`${notCurrent(values.set)}\n`);
@@ -91,6 +92,7 @@ async function runCommand(argv: string[]): Promise<number> {
         cases: values.case,
         models: values.model,
         sets: values.set,
+        languages: values.lang,
         repeats: whole(values.repeats, 5, "repeats"),
         seed: whole(values.seed, 1, "seed"),
         parallel: whole(values.parallel, 4, "parallel"),
@@ -120,20 +122,25 @@ async function main(argv: string[]): Promise<number> {
   if (argv[0] === "run") {
     return runCommand(argv.slice(1));
   } else if (argv[0] === "judge" && argv[1] !== undefined) {
-    const { values } = parseArgs({ args: argv.slice(2), options: { passes: { type: "string" }, parallel: { type: "string" } } });
+    const { values } = parseArgs({ args: argv.slice(2), options: { judge: { type: "string", multiple: true }, parallel: { type: "string" } } });
     const dir = runDir(argv[1]);
     const { spec } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8")) as { spec: { bundle: string } };
-    const failed = await withHub(spec.bundle, join(dir, "judge-hub.log"), (hub) =>
-      judgeRun(dir, hub, { passes: whole(values.passes, 2, "passes"), parallel: whole(values.parallel, 4, "parallel"), model: ROLE_MODEL }, (line) => process.stdout.write(`${line}\n`)),
+    const judges = values.judge ?? [ROLE_MODEL];
+    const outcome = await withHub(spec.bundle, join(dir, "judge-hub.log"), (hub) =>
+      judgeRun(dir, hub, { judges, parallel: whole(values.parallel, 4, "parallel") }, (line) => process.stdout.write(`${line}\n`)),
     );
-    return failed > 0 ? 1 : 0;
+    for (const [model, count] of Object.entries(outcome.limited)) {
+      process.stdout.write(`${model}: ${count} cells not judged, its limit reached (a later judge takes them up)\n`);
+    }
+    return outcome.failed > 0 ? 1 : 0;
   } else if (argv[0] === "report" && argv[1] !== undefined) {
+    const { values } = parseArgs({ args: argv.slice(2), options: { "no-gist": { type: "boolean" }, protocol: { type: "string" } } });
     const dir = runDir(argv[1]);
     const { spec } = JSON.parse(readFileSync(join(dir, "run.json"), "utf8")) as { spec: { bundle: string } };
     process.stdout.write(`${measureRun(dir)} cells measured\n${writeReport(dir)}\n`);
-    process.stdout.write(`${await withHub(spec.bundle, join(dir, "report-hub.log"), (hub) => writeInterpretation(dir, hub, ROLE_MODEL))}\n`);
+    process.stdout.write(`${await withHub(spec.bundle, join(dir, "report-hub.log"), (hub) => writeInterpretation(dir, hub, ROLE_MODEL, values.protocol))}\n`);
     process.stdout.write(costsSummary(dir));
-    if (argv.includes("--no-gist")) {
+    if (values["no-gist"] === true) {
       return 0;
     } else {
       process.stdout.write(`${publish(dir)}\n`);

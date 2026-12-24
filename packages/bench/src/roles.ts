@@ -7,7 +7,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import YAML from "yaml";
 import { readInstructionSet } from "#extension/core/instruction-sets.ts";
-import { checkout, readCase } from "./run/cases.ts";
+import { DEFAULT_INSTRUCTIONS } from "#protocol/state.ts";
+import { checkout, readCase, turnCount } from "./run/cases.ts";
 import { Conversation } from "./run/cell.ts";
 import { benchRoot, prepareHome } from "./run/home.ts";
 import { startHub, type BenchHub } from "./run/hub.ts";
@@ -30,7 +31,7 @@ function yamlBlock(answer: string): string | undefined {
 function problemsOf(file: string): string[] {
   try {
     const benchCase = readCase(file);
-    const { rubric, problems } = readRubric(file, benchCase.turns.length);
+    const { rubric, problems } = readRubric(file, turnCount(benchCase));
     return [...problems, ...wrongQuotes(rubric, benchCase, checkout(benchCase))];
   } catch (error) {
     return [error instanceof Error ? error.message : String(error)];
@@ -57,11 +58,11 @@ export type AuthorOptions = {
 export async function authorCase(options: AuthorOptions, tell: (line: string) => void): Promise<{ file: string; problems: string[] }> {
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
   const dir = join(benchRoot(), "roles", `author-${stamp}`);
-  const cwd = checkout({ id: "author", title: "", repo: { source: options.source, commit: options.commit }, turns: ["-"], file: join(process.cwd(), "case.yaml") });
+  const cwd = checkout({ id: "author", title: "", repo: { source: options.source, commit: options.commit }, turns: { en: ["-"] }, file: join(process.cwd(), "case.yaml") });
   const base = options.from !== undefined ? `\n\n## The conversation to base the case on\n\n${readFileSync(options.from, "utf8")}` : "\n\n## The task\n\nPick it yourself: a change this repository plausibly needs next, large enough for a plan of a dozen decisions, under-specified as a real request.";
 
   return withHub(options.bundle, join(dir, "hub.log"), async (hub) => {
-    const conversation = await Conversation.open(hub.connection, { cwd, model: options.model ?? ROLE_MODEL, set: "current", dir });
+    const conversation = await Conversation.open(hub.connection, { cwd, model: options.model ?? ROLE_MODEL, set: DEFAULT_INSTRUCTIONS, dir });
     try {
       let message = `${roleText("author")}\n\n## Given\n\n- repo.source: ${options.source}\n- repo.commit: \"${options.commit}\"${base}`;
       let problems: string[] = [];
@@ -130,7 +131,7 @@ export async function compareSets(a: string, b: string, bundle: string): Promise
   const texts = differing.map((path) => `## ${path}\n\n### A\n\n${before.get(path) ?? "(none)"}\n\n### B\n\n${after.get(path) ?? "(none)"}`).join("\n\n");
   const dir = join(benchRoot(), "roles", `compare-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}`);
   return withHub(bundle, join(dir, "hub.log"), async (hub) => {
-    const conversation = await Conversation.open(hub.connection, { cwd: dir, model: ROLE_MODEL, set: "current", dir });
+    const conversation = await Conversation.open(hub.connection, { cwd: dir, model: ROLE_MODEL, set: DEFAULT_INSTRUCTIONS, dir });
     try {
       await conversation.say(`${roleText("meaning")}\n\nSet A is \`${a}\`, set B is \`${b}\`.\n\n${texts}`);
       const answer = await conversation.lastAnswer();
