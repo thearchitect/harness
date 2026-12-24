@@ -19,8 +19,22 @@ import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-age
 import type { TSchema } from "typebox";
 import YAML from "yaml";
 import { decode } from "#protocol/documents/document.ts";
-import { INSTRUCTIONS } from "#protocol/documents/kinds.ts";
-import { DEFAULT_INSTRUCTIONS, isCurrentSet, instructionSetFile, instructionsDir, instructionsHash, Instructions, readInstructionSet, useInstructions, type InstructionsValue } from "#extension/core/instruction-sets.ts";
+import { INSTRUCTIONS, INSTRUCTIONS_FORM } from "#protocol/documents/kinds.ts";
+import { FORMER_CURRENT } from "#protocol/state.ts";
+import {
+  DEFAULT_INSTRUCTIONS,
+  isCurrentSet,
+  instructionSetFile,
+  instructionsDir,
+  instructionsHash,
+  Instructions,
+  joinSet,
+  readInstructionSet,
+  readSharedTexts,
+  useInstructions,
+  type FormTexts,
+  type InstructionsValue,
+} from "#extension/core/instruction-sets.ts";
 import { namedPaths, schemaTexts } from "#extension/core/schema-texts.ts";
 import { derive, derivedMeta, readChanges } from "./derive.ts";
 
@@ -102,10 +116,15 @@ async function textsOf(root: string, today: ToolDefinition[]): Promise<{ value: 
   const load = loaderOf(root);
   const registered = await registeredTools(load);
   const mcp = await mcpDescriptions(load);
-  // the set of a commit: `current-points` of the current sets, `instructions.yaml` of the one before them
+  // the set of a commit: `current-points` (joined with shared.yaml once the sets share their texts),
+  // `instructions.yaml` of the one current set before them
   const sets = join(root, "packages", "extension", "src", "instructions");
-  const setFile = existsSync(join(sets, `instructions-${DEFAULT_INSTRUCTIONS}.yaml`)) ? join(sets, `instructions-${DEFAULT_INSTRUCTIONS}.yaml`) : join(sets, "instructions.yaml");
-  if (existsSync(setFile)) {
+  const points = join(sets, `instructions-${FORMER_CURRENT.now}.yaml`);
+  const setFile = existsSync(points) ? points : join(sets, "instructions.yaml");
+  if (existsSync(join(sets, "shared.yaml"))) {
+    // a commit of shared texts: its current-points is its form joined with them
+    return { value: readInstructionSet(FORMER_CURRENT.now, sets), registered, mcp };
+  } else if (existsSync(setFile)) {
     // a commit of the instruction set: its file is its texts
     const decoded = decode(INSTRUCTIONS, YAML.parse(readFileSync(setFile, "utf8")));
     if (!decoded.ok) {
@@ -356,21 +375,29 @@ export function deriveCurrent(changesFile: string, set: string): string {
     throw new Error(`${set} is not a current set`);
   } else {
     const { meta: _meta, ...value } = derive(readChanges(changesFile));
-    const file = instructionSetFile(set);
-    writeFileSync(file, currentText(value));
-    return file;
+    const shared = readSharedTexts();
+    const form = { prompt: { preamble: value.prompt.preamble, sections: Object.fromEntries(Object.entries(value.prompt.sections).filter(([name]) => !(name in shared.prompt.sections))) } };
+    // the set is its form and the shared texts: the list may change nothing else
+    const joined = joinSet(form, shared, changesFile);
+    if (!isDeepStrictEqual(JSON.parse(JSON.stringify(joined)), JSON.parse(JSON.stringify(value)))) {
+      throw new Error(`${changesFile}: the derived set differs from shared.yaml beyond the form (the preamble and the prompt's sections but the shared ones)`);
+    } else {
+      const file = instructionSetFile(set);
+      writeFileSync(file, formText(form));
+      return file;
+    }
   }
 }
 
-/** A current set's file: the default set's header (what each part is), then its texts. */
-function currentText(value: InstructionsValue): string {
+/** A current set's form file: the default set's header (what each part is), then its texts. */
+function formText(form: FormTexts): string {
   const lines = readFileSync(instructionSetFile(DEFAULT_INSTRUCTIONS), "utf8").split("\n");
   const end = lines.findIndex((line) => line !== "" && !line.startsWith("#"));
   const header = lines.slice(0, end).join("\n").trimEnd();
-  const text = `${header}\n\n${new YAML.Document(value).toString({ lineWidth: 0, blockQuote: "literal" })}`;
-  const back = decode(INSTRUCTIONS, YAML.parse(text));
-  if (!back.ok || !isDeepStrictEqual(back.value, value)) {
-    throw new Error("the set does not read back to the same texts");
+  const text = `${header}\n\n${new YAML.Document({ version: INSTRUCTIONS_FORM.version, ...form }).toString({ lineWidth: 0, blockQuote: "literal" })}`;
+  const back = decode(INSTRUCTIONS_FORM, YAML.parse(text));
+  if (!back.ok || !isDeepStrictEqual(back.value, form)) {
+    throw new Error("the form does not read back to the same texts");
   } else {
     return text;
   }

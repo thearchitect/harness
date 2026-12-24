@@ -33,6 +33,31 @@
       "skills": { "testing": { "SKILL.md": "---\nname: testing\n---\n" } }
     }
   },
+  "instructions-form": {
+    "0": { "prompt": { "preamble": "You are an engineer.", "sections": { "mode_policies": "Two modes." } } },
+    "1": { "version": 1, "prompt": { "preamble": "You are an engineer.", "sections": { "mode_policies": "Two modes." } } }
+  },
+  "instructions-shared": {
+    "0": {
+      "prompt": { "sections": { "ground_rules": "Words." }, "guidelines": {}, "skill_guidelines": {}, "lent_server": "" },
+      "tools": {},
+      "schemas": {},
+      "namespaces": {},
+      "mcp_servers": {},
+      "mcp_tools": {},
+      "skills": {}
+    },
+    "1": {
+      "version": 1,
+      "prompt": { "sections": { "ground_rules": "Words." }, "guidelines": { "output": "Keep output." }, "skill_guidelines": {}, "lent_server": "On {{MACHINE}}: {{DESCRIPTION}}" },
+      "tools": { "bash": { "description": "Run a command." } },
+      "schemas": {},
+      "namespaces": {},
+      "mcp_servers": {},
+      "mcp_tools": {},
+      "skills": {}
+    }
+  },
   "home": {
     "0": {},
     "1": { "version": 1, "layout": 1 }

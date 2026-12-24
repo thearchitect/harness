@@ -31,8 +31,8 @@ The development loop is local; CI is a second check, never the first.
   the checkout.
 - Before a push that changes the current instruction sets: their report,
   its own commit, the last before the long run (`harness-bench instructions
-  report --slug <slug>`: the diff of every changed text of every current set
-  since `origin/master`); the long run fails when the sets are not the
+  report --slug <slug>`: the diff of every changed text since
+  `origin/master`, the shared ones once, each form's under its set); the long run fails when the sets are not the
   latest report's.
 - Before a push: the long run on this machine, for its own system, and push
   only when it passes:
@@ -237,21 +237,26 @@ otherwise.
   (`packages/extension/src/instructions/`), never in code — but for answers
   and refusals: a tool and its schemas are declared without their texts and
   registered through `registerOwnTool`.
-- There are several current instruction sets: `current-points` and
-  `current-prose`. They are one set of meanings, each told in its own style,
-  and the operator chooses between them per session. Every change of a text
-  is made in every current set, in the same commit.
-- A text is written in the style of the set it goes into: its existing texts
-  are the reference. The new text takes their words, the shape of their
-  sentences and of their rules, the way they tell a condition, an exception,
-  a limit and a reason, so that it cannot be told from the texts around it.
-  Never one set's wording carried into another, never a style of one's own.
-  The skills are, for now, the same in every current set, word for word.
+- There are several current instruction sets: `current-fable` (the default),
+  `current-points` and `current-prose`. They are one set of meanings, and the
+  operator chooses between them per session. They differ only in their
+  instructions — the preamble and the prompt's sections but `ground_rules` —
+  each told in its own style (`instructions-current-<form>.yaml`); everything
+  else is one text for all, in `shared.yaml`, written in `current-points`'
+  style. Every change of an instruction is made in every form, in the same
+  commit.
+- A text is written in the style of the file it goes into: its existing
+  texts are the reference. The new text takes their words, the shape of
+  their sentences and of their rules, the way they tell a condition, an
+  exception, a limit and a reason, so that it cannot be told from the texts
+  around it. Never one form's wording carried into another, never a style of
+  one's own. A form changes how a rule is told, never what it says: every
+  condition, limit, exception, example and name of the rule stays.
   `docs/extending/prompt-style.md` names the styles and what all of them
-  keep; where it and a set's texts seem to differ, the texts win and the
-  guide is corrected.
-- The tests prove the current sets complete and alike: the same texts, the
-  values filled in, the tools named. That they mean the same is proved by
+  keep; where it and the texts seem to differ, the texts win and the guide
+  is corrected.
+- The tests prove the forms complete and alike: the same texts, the values
+  filled in, the tools named. That they mean the same is proved by
   `harness-bench instructions compare` after a change of meaning, before the
   push.
 - Archives (`instructions-<date>[-<label>].yaml`) are taken only at the

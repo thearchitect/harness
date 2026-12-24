@@ -1,9 +1,11 @@
-// The instruction sets: every text harness gives the model, in one file (docs/extending/prompt-style.md).
-// Not the project's instruction files (AGENTS.md and the like: core/instructions.ts).
-// instructions/instructions-<name>.yaml: the current sets (CURRENT_SETS: one set of meanings, each
-// told in its own form) and the archives (instructions-<yyyy-mm-dd>[-<label>].yaml), taken at the
-// operator's decision and never changed (their meta.sha256). All are the `instructions` document
-// (protocol/documents/kinds.ts), read here only.
+// The instruction sets: every text harness gives the model (docs/extending/prompt-style.md). Not the
+// project's instruction files (AGENTS.md and the like: core/instructions.ts). A current set
+// (CURRENT_SETS: one set of meanings, each told in its own form) is its form,
+// instructions/instructions-<form>.yaml (the preamble and the prompt's sections but ground_rules),
+// joined with the texts all of them share, instructions/shared.yaml. An archive
+// (instructions-<yyyy-mm-dd>[-<label>].yaml) is one whole file, taken at the operator's decision and
+// never changed (its meta.sha256). A set, joined or whole, is the `instructions` document
+// (protocol/documents/kinds.ts); the files are read here only.
 //
 // A current set is strict: a text the code asks for and the set lacks fails the agent's start. An
 // archive is strict to itself only: what it lacks (a tool added after it) is its base's, the current
@@ -16,7 +18,9 @@ import { join } from "node:path";
 import YAML from "yaml";
 import { appPath } from "#protocol/app-root.ts";
 import { decode, type DocumentValue } from "#protocol/documents/document.ts";
-import { INSTRUCTIONS } from "#protocol/documents/kinds.ts";
+import { INSTRUCTIONS, INSTRUCTIONS_FORM, INSTRUCTIONS_SHARED } from "#protocol/documents/kinds.ts";
+import type { DocumentDef } from "#protocol/documents/document.ts";
+import type { Static, TSchema } from "typebox";
 import { ENTRY_TYPES } from "#protocol/documents/entries.ts";
 import { CURRENT_SETS, DEFAULT_INSTRUCTIONS, FORMER_CURRENT, isCurrentSet } from "#protocol/state.ts";
 import { lastData, type StoredEntry } from "#protocol/stored-view.ts";
@@ -38,10 +42,18 @@ export function instructionsDir(): string {
   return appPath("packages", "extension", "src", "instructions");
 }
 
-/** A set's file in `dir`: a set's name is its file's without `instructions-` and `.yaml`. */
+/** A set's file in `dir` (a current set's form): a set's name is its file's without `instructions-` and `.yaml`. */
 export function instructionSetFile(name: string, dir = instructionsDir()): string {
   return join(dir, `instructions-${name}.yaml`);
 }
+
+/** The texts the current sets share, in `dir`. */
+export function sharedTextsFile(dir = instructionsDir()): string {
+  return join(dir, "shared.yaml");
+}
+
+export type SharedTexts = DocumentValue<typeof INSTRUCTIONS_SHARED>;
+export type FormTexts = DocumentValue<typeof INSTRUCTIONS_FORM>;
 
 /** The sets there are: the current ones in their order, then the archives, the oldest first. */
 export function instructionSetNames(dir = instructionsDir()): string[] {
@@ -52,24 +64,68 @@ export function instructionSetNames(dir = instructionsDir()): string[] {
   return [...CURRENT_SETS.filter((name) => names.includes(name)), ...archives];
 }
 
-/** A set's file as it decodes; any problem is the agent's start failing, saying which file and why. */
+/** A file of the sets as its document decodes; any problem is the agent's start failing, saying which file and why. */
+function readDocument<S extends TSchema>(def: DocumentDef<S>, file: string): Static<S> {
+  let raw: unknown;
+  try {
+    raw = YAML.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new Error(`harness: ${file}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const decoded = decode(def, raw);
+  if (decoded.ok) {
+    return decoded.value;
+  } else {
+    throw new Error(`harness: ${file}: ${decoded.detail}`);
+  }
+}
+
+/** The texts the current sets share. */
+export function readSharedTexts(dir = instructionsDir()): SharedTexts {
+  return readDocument(INSTRUCTIONS_SHARED, sharedTextsFile(dir));
+}
+
+/** A current set's own texts. */
+export function readForm(name: string, dir = instructionsDir()): FormTexts {
+  return readDocument(INSTRUCTIONS_FORM, instructionSetFile(name, dir));
+}
+
+/**
+ * A current set: its form joined with the shared texts (the prompt's sections the shared ones first,
+ * though the code orders them). A section both have is an error, naming it: one text, one place.
+ */
+export function joinSet(form: FormTexts, shared: SharedTexts, where: string): InstructionsValue {
+  const twice = Object.keys(form.prompt.sections).filter((name) => name in shared.prompt.sections);
+  if (twice.length > 0) {
+    throw new Error(`harness: ${where}: ${twice.map((name) => `prompt.sections.${name}`).join(", ")} in the form and in shared.yaml: a text is the form's or the shared one`);
+  } else {
+    return {
+      prompt: {
+        preamble: form.prompt.preamble,
+        sections: { ...shared.prompt.sections, ...form.prompt.sections },
+        guidelines: shared.prompt.guidelines,
+        skill_guidelines: shared.prompt.skill_guidelines,
+        lent_server: shared.prompt.lent_server,
+      },
+      tools: shared.tools,
+      schemas: shared.schemas,
+      namespaces: shared.namespaces,
+      mcp_servers: shared.mcp_servers,
+      mcp_tools: shared.mcp_tools,
+      skills: shared.skills,
+    };
+  }
+}
+
+/** A set as it decodes: a current one joined from its form and the shared texts, an archive whole. */
 export function readInstructionSet(name: string, dir = instructionsDir()): InstructionsValue {
   const file = instructionSetFile(name, dir);
   if (!existsSync(file)) {
     throw new Error(`harness: no instruction set ${name} (${instructionSetNames(dir).join(", ")})`);
+  } else if (isCurrentSet(name)) {
+    return joinSet(readForm(name, dir), readSharedTexts(dir), file);
   } else {
-    let raw: unknown;
-    try {
-      raw = YAML.parse(readFileSync(file, "utf8"));
-    } catch (error) {
-      throw new Error(`harness: ${file}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-    const decoded = decode(INSTRUCTIONS, raw);
-    if (decoded.ok) {
-      return decoded.value;
-    } else {
-      throw new Error(`harness: ${file}: ${decoded.detail}`);
-    }
+    return readDocument(INSTRUCTIONS, file);
   }
 }
 

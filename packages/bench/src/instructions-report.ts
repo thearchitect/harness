@@ -1,5 +1,5 @@
-// The report of a push's changes of the current instruction sets: the diff of every changed text of
-// every current set since a revision (origin/master by default), and the sets' hashes after them,
+// The report of a push's changes of the current instruction sets: the diff of every changed text —
+// the shared ones once, each form's under its set — since a revision (origin/master by default), and the sets' hashes after them,
 // written to packages/extension/src/instructions/changes/<yyyy-mm-dd>-<slug>.md and committed on its
 // own before the push. The long run fails when the sets are not the latest report's
 // (`harness-bench instructions reported`): no change of the texts goes out unreported.
@@ -9,10 +9,22 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import YAML from "yaml";
-import { decode } from "#protocol/documents/document.ts";
-import { INSTRUCTIONS } from "#protocol/documents/kinds.ts";
+import type { Static, TSchema } from "typebox";
+import { decode, type DocumentDef } from "#protocol/documents/document.ts";
+import { INSTRUCTIONS, INSTRUCTIONS_FORM, INSTRUCTIONS_SHARED } from "#protocol/documents/kinds.ts";
 import { CURRENT_SETS, FORMER_CURRENT } from "#protocol/state.ts";
-import { instructionsDir, instructionSetFile, instructionSetNames, instructionsHash, readInstructionSet, type InstructionsValue } from "#extension/core/instruction-sets.ts";
+import {
+  instructionsDir,
+  instructionSetFile,
+  instructionSetNames,
+  instructionsHash,
+  joinSet,
+  readInstructionSet,
+  readSharedTexts,
+  sharedTextsFile,
+  type InstructionsValue,
+  type SharedTexts,
+} from "#extension/core/instruction-sets.ts";
 import { textsByPath } from "./current-sets.ts";
 
 /** Where the reports are. */
@@ -30,27 +42,69 @@ export function currentHashes(dir = instructionsDir()): Record<string, string> {
   return Object.fromEntries(currentSets(dir).map((name) => [name, instructionsHash(readInstructionSet(name, dir))]));
 }
 
-/** A set as it was at a revision (`current-points` was `instructions.yaml` before the current sets); undefined when it was not there. */
-function setAt(root: string, revision: string, dir: string, name: string): InstructionsValue | undefined {
-  const files = [instructionSetFile(name, dir), ...(name === FORMER_CURRENT.now ? [join(dir, "instructions.yaml")] : [])];
-  for (const file of files) {
-    try {
-      const text = execFileSync("git", ["-C", root, "show", `${revision}:${relative(root, file)}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
-      const decoded = decode(INSTRUCTIONS, YAML.parse(text));
-      if (decoded.ok) {
-        return decoded.value;
-      } else {
-        throw new Error(`${revision}:${relative(root, file)}: ${decoded.detail}`);
-      }
-    } catch (error) {
-      if (error instanceof Error && error.message.startsWith(`${revision}:`)) {
-        throw error;
-      } else {
-        // not at that revision under this name
-      }
-    }
+/** A file as it was at a revision; undefined when it was not there. */
+function fileAt(root: string, revision: string, file: string): string | undefined {
+  try {
+    return execFileSync("git", ["-C", root, "show", `${revision}:${relative(root, file)}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
+  } catch {
+    return undefined; // not at that revision
   }
-  return undefined;
+}
+
+/** A file of a revision as its document decodes. */
+function decodedAt<S extends TSchema>(def: DocumentDef<S>, text: string, where: string): Static<S> {
+  const decoded = decode(def, YAML.parse(text));
+  if (decoded.ok) {
+    return decoded.value;
+  } else {
+    throw new Error(`${where}: ${decoded.detail}`);
+  }
+}
+
+/**
+ * A current set as it was at a revision: its form joined with shared.yaml, or its whole file before
+ * the sets shared their texts (`current-points` was `instructions.yaml` before there were several);
+ * undefined when it was not there.
+ */
+function setAt(root: string, revision: string, dir: string, name: string): InstructionsValue | undefined {
+  const own = fileAt(root, revision, instructionSetFile(name, dir));
+  const shared = fileAt(root, revision, sharedTextsFile(dir));
+  const former = name === FORMER_CURRENT.now ? fileAt(root, revision, join(dir, "instructions.yaml")) : undefined;
+  if (own !== undefined && shared !== undefined) {
+    return joinSet(decodedAt(INSTRUCTIONS_FORM, own, `${revision}:${name}`), decodedAt(INSTRUCTIONS_SHARED, shared, `${revision}:shared.yaml`), `${revision}:${name}`);
+  } else if (own !== undefined) {
+    const { meta: _meta, ...value } = decodedAt(INSTRUCTIONS, own, `${revision}:${name}`);
+    return value;
+  } else if (former !== undefined) {
+    const { meta: _meta, ...value } = decodedAt(INSTRUCTIONS, former, `${revision}:instructions.yaml`);
+    return value;
+  } else {
+    return undefined;
+  }
+}
+
+/** Whether a path is a form's own (the preamble and the sections the shared texts have not). */
+function formPath(path: string, shared: SharedTexts): boolean {
+  return path === "prompt.preamble" || (path.startsWith("prompt.sections.") && !(path.slice("prompt.sections.".length) in shared.prompt.sections));
+}
+
+/** The changed texts between two maps of texts, each a diff under its path. */
+function changes(was: Map<string, string>, now: Map<string, string>, paths: (path: string) => boolean): string[] {
+  return [...new Set([...was.keys(), ...now.keys()])]
+    .filter(paths)
+    .sort()
+    .flatMap((path) => {
+      const old = was.get(path);
+      const fresh = now.get(path);
+      if (old === fresh) {
+        return [];
+      } else {
+        const kind = old === undefined ? "added" : fresh === undefined ? "removed" : "changed";
+        const diff = textDiff(old ?? "", fresh ?? "");
+        const marks = fence(diff);
+        return [`### ${path} (${kind})\n\n${marks}diff\n${diff}\n${marks}`];
+      }
+    });
 }
 
 /** The unified diff of two texts (git's, without its file header). */
@@ -81,32 +135,32 @@ function fence(text: string): string {
   return marks;
 }
 
-/** The report's text: its head (the revision, the hashes), then each current set's changed texts. */
+/**
+ * The report's text: its head (the revision, the hashes), the shared texts' changes (against
+ * current-points' then: the shared texts are its), then each current set's: its form's, and a shared
+ * text whose change in it differs from current-points' (a set that had a text of its own then).
+ */
 export function reportText(root: string, since: string, dir = instructionsDir()): string {
   const revision = execFileSync("git", ["-C", root, "rev-parse", "--short", since], { encoding: "utf8" }).trim();
   const head = YAML.stringify({ since: `${since} (${revision})`, sets: currentHashes(dir) }).trimEnd();
   const parts = [`---\n${head}\n---`, `# The current instruction sets since ${since} (${revision})`];
+  const shared = readSharedTexts(dir);
+  const reference = setAt(root, since, dir, FORMER_CURRENT.now);
+  const referenceWas = reference !== undefined ? textsByPath(reference) : new Map<string, string>();
+  const sharedNow = textsByPath(readInstructionSet(FORMER_CURRENT.now, dir));
+  const sharedChanged = changes(referenceWas, sharedNow, (path) => !formPath(path, shared));
+  parts.push(sharedChanged.length > 0 ? `## shared.yaml\n\n${sharedChanged.join("\n\n")}` : "## shared.yaml\n\nNo text changed.");
   for (const name of currentSets(dir)) {
     const before = setAt(root, since, dir, name);
     const now = textsByPath(readInstructionSet(name, dir));
     if (before === undefined) {
-      parts.push(`## ${name}\n\nA new set: its ${now.size} texts are the commit's whole file (\`${relative(root, instructionSetFile(name, dir))}\`).`);
+      const form = [...now.keys()].filter((path) => formPath(path, shared));
+      parts.push(`## ${name}\n\nA new set: its form's ${form.length} texts are the commit's whole file (\`${relative(root, instructionSetFile(name, dir))}\`); the rest is shared.yaml.`);
     } else {
       const was = textsByPath(before);
-      const paths = [...new Set([...was.keys(), ...now.keys()])].sort();
-      const changed = paths.flatMap((path) => {
-        const old = was.get(path);
-        const fresh = now.get(path);
-        if (old === fresh) {
-          return [];
-        } else {
-          const kind = old === undefined ? "added" : fresh === undefined ? "removed" : "changed";
-          const diff = textDiff(old ?? "", fresh ?? "");
-          const marks = fence(diff);
-          return [`### ${path} (${kind})\n\n${marks}diff\n${diff}\n${marks}`];
-        }
-      });
-      parts.push(changed.length > 0 ? `## ${name}\n\n${changed.join("\n\n")}` : `## ${name}\n\nNo text changed.`);
+      // a shared text this set had its own way then: its change here, the others' told once above
+      const own = changes(was, now, (path) => formPath(path, shared) || was.get(path) !== referenceWas.get(path));
+      parts.push(own.length > 0 ? `## ${name}\n\n${own.join("\n\n")}` : `## ${name}\n\nNo text of its own changed.`);
     }
   }
   return `${parts.join("\n\n")}\n`;

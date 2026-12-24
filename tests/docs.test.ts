@@ -105,7 +105,7 @@ test("harness's own text names harness's paths and commands, never pi's as a pro
   const pi = [/~\/\.pi\b/, /(^|[\s`(])\.pi\//, /`pi (?:[a-z]|--?[a-z])/, /PI_CODING_AGENT_DIR/, /harness (?:auth|install|uninstall|config)\b/, /trust\.json|keybindings\.json/];
   const shipped = files(DOCS, ".md")
     .filter((path) => !path.includes("/reference/"))
-    .concat([join(ROOT, "README.md"), ...CURRENT_SETS.map((name) => join(ROOT, "packages", "extension", "src", "instructions", `instructions-${name}.yaml`))]);
+    .concat([join(ROOT, "README.md"), join(ROOT, "packages", "extension", "src", "instructions", "shared.yaml"), ...CURRENT_SETS.map((name) => join(ROOT, "packages", "extension", "src", "instructions", `instructions-${name}.yaml`))]);
   const found: string[] = [];
   for (const file of shipped) {
     readFileSync(file, "utf8")

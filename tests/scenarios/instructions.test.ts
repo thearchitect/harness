@@ -1,4 +1,4 @@
-// A session runs on an instruction set (packages/extension/src/instructions/): current-points unless
+// A session runs on an instruction set (packages/extension/src/instructions/): current-fable unless
 // chosen. The panel's SESSION tab lists every set, a radio row each: choosing one records it in the
 // session and reloads it (the model's next request has its prompt), and new sessions take it, as
 // with madness; an archive takes its lacking texts from the current set chosen last, kept with its
@@ -21,10 +21,11 @@ import { createStand, type Stand } from "#testkit/stand/stand.ts";
 const ARCHIVE = "2026-12-21-before-translation";
 const ARCHIVE_PREAMBLE = "inside pi, a coding agent harness";
 const CURRENT_PREAMBLE = "You work inside harness, with the tools listed in <tools>";
-const PROSE_PREAMBLE = "working on the operator's projects together with the operator, inside harness";
+const PROSE_PREAMBLE = "following the rules and policies of this prompt";
+const FABLE_PREAMBLE = "the rules of this prompt as your measure";
 
 /** The sets the panel lists, in its order. */
-const SETS = ["current-points", "current-prose", "2026-12-21-before-translation", "2026-12-21-before-translation-new-meaning", "2026-12-21-translated"];
+const SETS = ["current-fable", "current-points", "current-prose", "2026-12-21-before-translation", "2026-12-21-before-translation-new-meaning", "2026-12-21-translated"];
 
 const stands: Stand[] = [];
 const drivers: TuiDriver[] = [];
@@ -101,11 +102,11 @@ test("the panel's radio rows: a set chosen is recorded, the session reloads on i
   stands.push(stand);
   const store = viewStoreOf(memoryClientStore());
   const tui = await start(stand, store);
-  await tui.waitForText(() => model(tui)?.state?.instructions === "current-points");
-  assert.deepEqual(rows(tui), SETS.map((name) => [name, name === "current-points"]), "every set, the session's on");
+  await tui.waitForText(() => model(tui)?.state?.instructions === "current-fable");
+  assert.deepEqual(rows(tui), SETS.map((name) => [name, name === "current-fable"]), "every set, the session's on: the default");
 
   const before = await ask(stand, tui, "first");
-  assert.ok(before.includes(CURRENT_PREAMBLE) && !before.includes(ARCHIVE_PREAMBLE), "current-points' prompt");
+  assert.ok(before.includes(FABLE_PREAMBLE) && !before.includes(ARCHIVE_PREAMBLE), "current-fable's prompt");
 
   await tui.workbench.choosePanel("instructions:current-prose");
   await tui.waitForText(() => reloads(tui) === 1 && model(tui)?.state?.instructions === "current-prose");
@@ -116,7 +117,7 @@ test("the panel's radio rows: a set chosen is recorded, the session reloads on i
   await tui.workbench.choosePanel(`instructions:${ARCHIVE}`);
   await tui.waitForText(() => reloads(tui) === 2 && model(tui)?.state?.instructions === ARCHIVE);
   const archived = await ask(stand, tui, "third");
-  assert.ok(archived.includes(ARCHIVE_PREAMBLE) && !archived.includes(CURRENT_PREAMBLE), "the archive's prompt");
+  assert.ok(archived.includes(ARCHIVE_PREAMBLE) && !archived.includes(FABLE_PREAMBLE), "the archive's prompt");
   assert.match(model(tui)?.status["instructions"] ?? "", new RegExp(`^instructions: ${ARCHIVE} \\((on|with) current-prose`), "its lacking texts: the current set chosen last");
   assert.deepEqual(rows(tui), SETS.map((name) => [name, name === ARCHIVE]));
   assert.deepEqual(defaults(stand), { version: 4, madness: false, instructions: ARCHIVE, instructionsBase: "current-prose" }, "an archive keeps the current set chosen last");

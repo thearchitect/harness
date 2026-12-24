@@ -14,10 +14,10 @@ export type ModelRef = { ref: string; resolved: string };
  * (docs/extending/prompt-style.md), in the order the operator chooses among them. The archives
  * follow them.
  */
-export const CURRENT_SETS = ["current-points", "current-prose"] as const;
+export const CURRENT_SETS = ["current-fable", "current-points", "current-prose"] as const;
 
 /** The set new sessions take unless the operator chose another, and the one an archive takes its lacking texts from unless told. */
-export const DEFAULT_INSTRUCTIONS = "current-points";
+export const DEFAULT_INSTRUCTIONS = "current-fable";
 
 /** The one current set of earlier harnesses, `current`, is `current-points`: a session or a default naming it, or a session of theirs naming none, is on it. */
 export const FORMER_CURRENT = { name: "current", now: "current-points" } as const;

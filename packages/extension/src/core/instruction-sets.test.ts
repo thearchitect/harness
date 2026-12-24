@@ -19,7 +19,19 @@ import { registerProjectTree } from "../tools/project_tree.ts";
 import { registerSendFile } from "../tools/send_file.ts";
 import { BROWSER_TEXTS_ENV } from "#protocol/browsers.ts";
 import { bundledMcpServers } from "../deps.ts";
-import { CURRENT_SETS, DEFAULT_INSTRUCTIONS, fillValues, instructions, instructionSetFile, Instructions, instructionsStatus, readInstructionSet, sessionInstructions, useInstructions } from "./instruction-sets.ts";
+import {
+  CURRENT_SETS,
+  DEFAULT_INSTRUCTIONS,
+  fillValues,
+  instructions,
+  instructionSetFile,
+  Instructions,
+  instructionsStatus,
+  readInstructionSet,
+  sessionInstructions,
+  sharedTextsFile,
+  useInstructions,
+} from "./instruction-sets.ts";
 import { named, optional, schemaTexts, withSchemaTexts } from "./schema-texts.ts";
 
 /** Every tool harness's code registers, as pi would get it. */
@@ -122,7 +134,8 @@ test("a record of one current set: `current` is current-points, an archive took 
 });
 
 test("the status line: none for the default set; another current set by its name; an archive with its base", () => {
-  assert.equal(instructionsStatus(instructions("current-points")), undefined);
+  assert.equal(instructionsStatus(instructions("current-fable")), undefined);
+  assert.equal(instructionsStatus(instructions("current-points")), "instructions: current-points");
   assert.equal(instructionsStatus(instructions("current-prose")), "instructions: current-prose");
   assert.match(instructionsStatus(instructions("2026-12-21-translated", "current-prose")) ?? "", /^instructions: 2026-12-21-translated \((on|with) current-prose/);
 });
@@ -137,9 +150,10 @@ test("an archive takes what it lacks from its base and says so; its skills are l
   const run = join(dir, "run");
   const CURRENT = "current-prose";
   try {
-    const current = readFileSync(instructionSetFile(CURRENT), "utf8");
-    writeFileSync(join(dir, `instructions-${CURRENT}.yaml`), current);
-    const archive = YAML.parse(current) as { tools: Record<string, unknown>; skills: Record<string, unknown>; prompt: { preamble: string }; mcp_tools?: unknown };
+    // the current set as it is: its form and the shared texts
+    writeFileSync(join(dir, `instructions-${CURRENT}.yaml`), readFileSync(instructionSetFile(CURRENT), "utf8"));
+    writeFileSync(sharedTextsFile(dir), readFileSync(sharedTextsFile(), "utf8"));
+    const archive = structuredClone(readInstructionSet(CURRENT)) as unknown as { tools: Record<string, unknown>; skills: Record<string, unknown>; prompt: { preamble: string }; mcp_tools?: unknown };
     delete archive.tools["event_list"];
     delete archive.mcp_tools; // an archive from before the servers' tools had texts
     delete archive.skills["documents"];
@@ -165,7 +179,8 @@ test("an archive takes what it lacks from its base and says so; its skills are l
     // a set that does not decode fails, naming its file
     mkdirSync(join(dir, "bad"));
     writeFileSync(join(dir, "bad", `instructions-${CURRENT}.yaml`), "prompt: {}\n");
-    assert.throws(() => Instructions.load(CURRENT, CURRENT, join(dir, "bad")), /bad\/instructions-current-prose\.yaml: instructions/);
+    writeFileSync(sharedTextsFile(join(dir, "bad")), readFileSync(sharedTextsFile(), "utf8"));
+    assert.throws(() => Instructions.load(CURRENT, CURRENT, join(dir, "bad")), /bad\/instructions-current-prose\.yaml: instructions-form/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

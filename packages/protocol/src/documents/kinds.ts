@@ -277,7 +277,8 @@ const ToolTexts = Obj(
 );
 
 /**
- * packages/extension/src/instructions/instructions-<name>.yaml, the current sets and the archives:
+ * A whole instruction set: an archive's file (instructions-<yyyy-mm-dd>[-<label>].yaml), or a current
+ * set joined from its form and the shared texts (INSTRUCTIONS_FORM, INSTRUCTIONS_SHARED):
  * every text harness gives the model — the system prompt, its own tools' descriptions, their codemode
  * namespaces', the MCP servers' descriptions, the bundled skills' files. Shipped with the bundle, read only
  * (core/instructions.ts). An archive carries `meta`: where it was taken from, why, and the hash of the
@@ -313,4 +314,40 @@ export const INSTRUCTIONS = defineDocument({
   initial: () => ({ prompt: { preamble: "", sections: {}, guidelines: {}, skill_guidelines: {}, lent_server: "" }, tools: {}, schemas: {}, namespaces: {}, mcp_servers: {}, skills: {} }),
 });
 
-export const DOCUMENTS: readonly DocumentDef[] = [HOME, HUB_SETTINGS, WORKSPACE, DEVICES, PAIRINGS, DEFAULTS, MODEL_REFS, HUB_CONFIG, ROUTER_CONFIG, CLIENT_SETTINGS, WINDOW, REMOTES, TRANSCRIPT_CACHE, UPDATE_RUN, INSTRUCTIONS];
+/**
+ * packages/extension/src/instructions/instructions-current-<form>.yaml: what a current set tells in its
+ * own form — the preamble and the prompt's sections but ground_rules. Joined with INSTRUCTIONS_SHARED
+ * it is the set (core/instruction-sets.ts), an INSTRUCTIONS value. Shipped with the bundle, read only.
+ */
+export const INSTRUCTIONS_FORM = defineDocument({
+  kind: "instructions-form",
+  version: 1,
+  schema: Obj({ prompt: Obj({ preamble: Str(), sections: Texts }, { additionalProperties: false }) }, { additionalProperties: false }),
+  migrations: { 1: ADOPT },
+  initial: () => ({ prompt: { preamble: "", sections: {} } }),
+});
+
+/**
+ * packages/extension/src/instructions/shared.yaml: the texts every current set shares — all but each
+ * form's (INSTRUCTIONS_FORM). Shipped with the bundle, read only.
+ */
+export const INSTRUCTIONS_SHARED = defineDocument({
+  kind: "instructions-shared",
+  version: 1,
+  schema: Obj(
+    {
+      prompt: Obj({ sections: Texts, guidelines: Texts, skill_guidelines: Texts, lent_server: Str() }, { additionalProperties: false }),
+      tools: Type.Record(Str(), ToolTexts),
+      schemas: Type.Record(Str(), Texts),
+      namespaces: Type.Record(Str(), Obj({ description: Str(), instructions: Str() }, { additionalProperties: false })),
+      mcp_servers: Texts,
+      mcp_tools: Type.Record(Str(), Type.Record(Str(), Obj({ description: Str(), parameters: Opt(Texts) }, { additionalProperties: false }))),
+      skills: Type.Record(Str(), Texts),
+    },
+    { additionalProperties: false },
+  ),
+  migrations: { 1: ADOPT },
+  initial: () => ({ prompt: { sections: {}, guidelines: {}, skill_guidelines: {}, lent_server: "" }, tools: {}, schemas: {}, namespaces: {}, mcp_servers: {}, mcp_tools: {}, skills: {} }),
+});
+
+export const DOCUMENTS: readonly DocumentDef[] = [HOME, HUB_SETTINGS, WORKSPACE, DEVICES, PAIRINGS, DEFAULTS, MODEL_REFS, HUB_CONFIG, ROUTER_CONFIG, CLIENT_SETTINGS, WINDOW, REMOTES, TRANSCRIPT_CACHE, UPDATE_RUN, INSTRUCTIONS, INSTRUCTIONS_FORM, INSTRUCTIONS_SHARED];

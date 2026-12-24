@@ -126,15 +126,17 @@ the session's own level (shift+tab) stays the session's.
 
 Everything harness tells the model — its system prompt, its tools' descriptions, its bundled
 skills — is one instruction set ([prompt-style.md](../extending/prompt-style.md)): a current one
-(`current-points`, `current-prose`: the same meanings, each told in its own form), or an archive of
+(`current-fable`, `current-points`, `current-prose`: the same meanings, their instructions each
+told in its own form, their rules, tools' texts and skills one), or an archive of
 an earlier one kept beside them. A session runs on one set, as on one model: the panel's SESSION tab
 lists them all, a radio row each (`/panel instructions`); choosing one records it in the session,
 which reloads to take it (after the run, if one goes on), and new sessions take it too, as with
-madness (`defaults.json`: `instructions`, `current-points` when none). An archive takes what it
+madness (`defaults.json`: `instructions`, `current-fable` when none). An archive takes what it
 lacks — tools added after it — from the current set chosen last (`instructionsBase`), and the
 session keeps that with its choice. A session opened again keeps its set, its subagents work by it,
-and the status line names any set but `current-points` (an archive with its base). A session from
-before sets were recorded runs on `current-points`.
+and the status line names any set but `current-fable` (an archive with its base). A session from
+before sets were recorded, or recorded on the one current set of then (`current`), runs on
+`current-points`.
 
 The favorites of the model list (space there) are pi's `enabledModels` in
 `~/.harness/agent/settings.json`, or the project's `.harness/settings.json`, which wins and is not

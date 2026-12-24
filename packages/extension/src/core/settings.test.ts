@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
+import { DEFAULTS } from "#protocol/documents/kinds.ts";
 import { BUILTIN_DEFAULTS, DEFAULTS_FILE, defaultsFile, saveDefault, saveModelLevel } from "./settings.ts";
 
 describe("defaults of new sessions", () => {
@@ -64,7 +65,7 @@ describe("defaults of new sessions", () => {
     saveDefault(defaults, "madness", true);
     saveDefault(defaults, "model", "anthropic/opus:medium");
     saveDefault(defaults, "madness", false);
-    assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { version: 3, madness: false, model: "anthropic/opus:medium" });
+    assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { version: DEFAULTS.version, madness: false, model: "anthropic/opus:medium" });
     assert.deepEqual(readdirSync(dir).sort(), [DEFAULTS_FILE, `${DEFAULTS_FILE}.bak`]);
   });
 

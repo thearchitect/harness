@@ -8,7 +8,7 @@ Its sources are `packages/bench/`; what it keeps is in `~/.harness/bench/` (neve
 ## Instruction sets
 
 What harness says to models is an instruction set in `packages/extension/src/instructions/`: the
-current ones (`current-points`, `current-prose`) and the archives beside them
+current ones (`current-fable`, `current-points`, `current-prose`) and the archives beside them
 (`docs/extending/prompt-style.md`). A session runs on any of them (the panel's SESSION tab); the
 bench runs a cell on the set it names.
 

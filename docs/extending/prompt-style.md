@@ -8,18 +8,26 @@ schemas without their texts and lays a set's onto them (`core/tool-texts.ts`,
 
 ## Current sets
 
-There are several current sets: `current-points` and `current-prose`
-(`instructions-<name>.yaml`). They are one set of meanings, each told in its own form, and the
-operator chooses between them per session (the panel's SESSION tab). A text is written in the form
-of the set it goes into: the set's existing texts are the reference, and the new text cannot be told
-from the texts around it. One set's wording is never carried into another. Where this guide and a
-set's texts seem to differ, the texts win and the guide is corrected.
+There are several current sets: `current-fable` (the default), `current-points` and
+`current-prose`. They are one set of meanings, and the operator chooses between them per session
+(the panel's SESSION tab). They differ only in their instructions — the preamble and the prompt's
+sections but `ground_rules` — each told in its own form (`instructions-current-<form>.yaml`).
+Everything else is one text for all of them, in `shared.yaml`: `ground_rules`, the rules of
+`<rules>`, the tools' texts, schemas, namespaces, the MCP servers' texts and the skills.
 
-Every change of a text is made in every current set, in the same commit. The tests prove the sets
-complete and alike: every text the code asks for is in each, and the sets have the same texts, fill
-in the same values and name the same tools (`packages/bench/src/current-sets.ts`). That they mean the
-same is proved by `harness-bench instructions compare current-points <set>` after a change of
-meaning, before the push.
+A text is written in the form of the file it goes into: its existing texts are the reference, and
+the new text cannot be told from the texts around it. One form's wording is never carried into
+another. Where this guide and the texts seem to differ, the texts win and the guide is corrected.
+
+Every change of an instruction is made in every form, in the same commit. The tests prove the
+forms complete and alike: the same sections, filling in the same values and naming the same tools
+(`packages/bench/src/current-sets.ts`). That they mean the same is proved by `harness-bench
+instructions compare` between the forms after a change of meaning, before the push.
+
+## Shared texts
+
+`shared.yaml` is written in the points form's style (below): plain English at B1, rules as lists
+of points. A new rule, tool or skill goes there in that style.
 
 ## Two kinds of rules
 
@@ -67,6 +75,15 @@ The form never lowers the content. Whatever a set's form, every text keeps:
   first line, its points nested `  - `); each condition its own point; a reason, when it helps
   decide new cases, one sentence: `Why: …`.
 
+## The fable form (current-fable)
+
+- Language: the prose form's — one rule a whole sentence, its conditions, limits and exception
+  inside it, joined with `;` and `—`, the reason in the same breath, the thing itself the subject
+  rather than "you" in every line — with a figure now and then, where it is shorter than the plain
+  phrase and stands beside it, never in its place.
+- Structure: as the points form — a rule is a point of a list under a short heading, its cases
+  nested points.
+
 ## The prose form (current-prose)
 
 - Language: told, not listed — a paragraph per rule, walking from what is done to why, its
@@ -109,24 +126,22 @@ what the model does not need instead.
 ## What stays as it is
 
 - The paragraph "Write beautiful code — …" of `engineering_principles`: kept word for word, the
-  same in every current set.
-- The bundle's skills: for now the same in every current set, word for word (as `current-points`
-  has them).
+  same in every form.
 - Texts of other packages (magic-context's `<magic_context>`, pi's own parts): theirs.
 
 ## Changing a text
 
-Each change keeps the meaning (above) and is made in every current set, each in its own form. The
-goldens of each set (`tests/fixtures/system-prompt.<set>.golden.md`,
-`tests/fixtures/tools.<set>.golden.json`) show its whole new text. A change of meaning is compared
-between the current sets (`harness-bench instructions compare current-points <set>`), and a large
-one also with the text before it (`harness-bench instructions compare <archive> <set>`,
+Each change keeps the meaning (above): a shared text once in `shared.yaml`, an instruction in every
+form, each in its own. The goldens of each set (`tests/fixtures/system-prompt.<set>.golden.md`,
+`tests/fixtures/tools.<set>.golden.json`) show its whole new text. A change of meaning of an
+instruction is compared between the forms (`harness-bench instructions compare <set> <set>`), and a
+large one also with the text before it (`harness-bench instructions compare <archive> <set>`,
 docs/extending/bench.md).
 
 Before a push that changes the current sets, their report is its own commit, the last before the
 long run: `harness-bench instructions report --slug <slug>` writes
 `packages/extension/src/instructions/changes/<yyyy-mm-dd>-<slug>.md`, the diff of every changed
-text of every current set since `origin/master`, and the sets' hashes. The long run fails when the
+text since `origin/master` — the shared ones once, each form's under its set — and the sets' hashes. The long run fails when the
 sets differ from the latest report (`harness-bench instructions reported`).
 
 ## Archives
@@ -150,12 +165,13 @@ In the development shell:
   that commit registered, and the MCP servers say what they said; otherwise nothing is written.
 - `harness-bench instructions derive <changes.yaml> --why <text> (--label <label> | --into <set>)`:
   a set changed by a list — an archive for an experiment that parts one change from another, or a
-  current set made from an archive. The list names its base and, for each text it changes, the
+  current set's form made from an archive (the list may change nothing the forms share). The list names its base and, for each text it changes, the
   path, the commit the change comes from, what it means and the whole new text (or `same_as: <set>`,
   that set's text, or `remove: true`); the result differs from its base by those texts alone, or
   nothing is written. `packages/bench/src/sets/translation-changes.yaml` holds the changes of
   meaning the prompt's rewrite into plain points made: its archive,
   `2026-12-21-before-translation-new-meaning`, stands between the sets before and after the
-  rewrite. `packages/bench/src/sets/current-prose.yaml` made `current-prose` from that archive.
+  rewrite. `packages/bench/src/sets/current-prose.yaml` made `current-prose` from that archive, before the
+  sets shared their texts.
 - `harness-bench instructions report --slug <slug> [--since <rev>]`: the report of a push's changes
   of the current sets (Changing a text).
