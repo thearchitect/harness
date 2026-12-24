@@ -12,7 +12,8 @@
 //   host → { config: { remote?: { url, direct } } }   the way from now on (no remote: off)
 //          { exit: true }                             give way to a new one (exit 0: started again at once)
 //   proxy → { hello: { version } }, then { state: { configured, failure? } } at each change
-// Its stdin's end (the holder's: the browser ended) is its own. Its log: source `browser-proxy`, no
+// Once it listens on every port and its socket it writes `ready` on stdout: the holder starts Chrome
+// then (nix/browser-holder.c). Its stdin's end (the holder's: the browser ended) is its own. Its log: source `browser-proxy`, no
 // site's address in it.
 
 process.env.UV_THREADPOOL_SIZE ??= "64"; // names resolved for many sites at once (the pool is made at its first use)
@@ -97,6 +98,8 @@ async function main(): Promise<void> {
     await new Promise<void>((resolve) => control.listen(socketPath, resolve));
     chmodSync(socketPath, 0o600);
     log.log("info", "browser_proxy_start", { ports: ports.length });
+    // listening: the holder starts Chrome now (its first start's stdout; /dev/null at a start again)
+    process.stdout.write("ready\n");
 
     const end = async (code: number): Promise<void> => {
       control.close();

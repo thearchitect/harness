@@ -24,7 +24,11 @@
  *                   client that reached it finds every process file there
  *   chrome.stderr   what Chrome writes on stderr
  * and reads `proxy-command` (the proxy's argv, NUL-separated) each time it starts the proxy: no file,
- * no proxy. The proxy gets a pipe on stdin, closed when the browser ends; it is started again after
+ * no proxy. It starts the proxy before Chrome, and Chrome once the proxy listens: its first start's
+ * stdout is a pipe, on which it writes `ready` then (Chrome's first requests — the tabs it restores —
+ * find it listening); a proxy that ends first, or says nothing in 10 s, and Chrome starts all the
+ * same (its requests are refused, never sent past the proxy). The proxy gets a pipe on stdin, closed
+ * when the browser ends; it is started again after
  * it ended — at once when it ended by itself with 0 (asked to give way to a new one), after 1 s
  * doubling to 30 s otherwise (reset after a minute of running). When Chrome ends: the proxy is told
  * (stdin closed, SIGTERM) and waited for, the client closed, every file of the run directory removed
@@ -280,7 +284,19 @@ static time_t proxy_started = 0;
 static int proxy_delay = 0;
 static time_t proxy_due = 0;
 
-static void start_proxy(const char *dir) {
+/* How long Chrome waits for its proxy to listen, at most. */
+#define PROXY_READY_LIMIT_MS 10000
+
+/*
+ * Starts the proxy. `ready`: its first start's, before Chrome — its stdout a pipe whose reading end
+ * is returned there (-1 when no proxy started); else its stdout is /dev/null.
+ */
+static void start_proxy(const char *dir, int *ready) {
+  if (ready != NULL) {
+    *ready = -1;
+  } else {
+    /* a start again: nothing waits for it */
+  }
   char *path = joined(dir, "proxy-command");
   int fd = open(path, O_RDONLY | O_CLOEXEC);
   free(path);
@@ -312,27 +328,54 @@ static void start_proxy(const char *dir) {
       record("warn", "proxy_missing", "\"why\":\"proxy-command is empty\"");
     } else {
       int input[2];
+      int said[2] = {-1, -1};
       posix_spawnattr_t attributes;
       posix_spawn_file_actions_t actions;
       int failed;
       if (pipe(input) != 0) {
         record("error", "proxy_failed", "\"error\":\"pipe: %s\"", strerror(errno));
+      } else if (ready != NULL && pipe(said) != 0) {
+        record("error", "proxy_failed", "\"error\":\"pipe: %s\"", strerror(errno));
+        close(input[0]);
+        close(input[1]);
       } else if ((failed = spawn_attributes(&attributes, 0)) != 0) {
         record("error", "proxy_failed", "\"error\":\"attributes: %s\"", strerror(failed));
         close(input[0]);
         close(input[1]);
+        if (said[0] >= 0) {
+          close(said[0]);
+          close(said[1]);
+        } else {
+          /* no pipe for its word */
+        }
       } else {
         int reading = own(input[0]);
         int writing = own(input[1]);
+        int listening = said[0] >= 0 ? own(said[0]) : -1;
+        int saying = said[1] >= 0 ? own(said[1]) : -1;
         posix_spawn_file_actions_init(&actions);
         posix_spawn_file_actions_adddup2(&actions, reading, 0);
-        posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0);
+        if (saying >= 0) {
+          posix_spawn_file_actions_adddup2(&actions, saying, 1);
+        } else {
+          posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0);
+        }
         posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0);
         failed = posix_spawn(&proxy, argv[0], &actions, &attributes, argv, environ);
         posix_spawn_file_actions_destroy(&actions);
         posix_spawnattr_destroy(&attributes);
         close(reading);
+        if (saying >= 0) {
+          close(saying); /* the proxy's alone: its end closes the pipe */
+        } else {
+          /* its stdout is /dev/null */
+        }
         if (failed != 0) {
+          if (listening >= 0) {
+            close(listening);
+          } else {
+            /* nothing waits for it */
+          }
           char shown[1024];
           json_escape(argv[0], strlen(argv[0]), shown, sizeof shown);
           record("error", "proxy_failed", "\"command\":\"%s\",\"error\":\"%s\"", shown, strerror(failed));
@@ -344,11 +387,72 @@ static void start_proxy(const char *dir) {
           proxy_input = writing;
           proxy_started = time(NULL);
           record("info", "proxy_start", "\"proxy\":%d", (int)proxy);
+          if (ready != NULL) {
+            *ready = listening;
+          } else {
+            /* a start again: nothing waits for it */
+          }
         }
       }
     }
     free(argv);
     free(command.data);
+  }
+}
+
+/* Milliseconds of the monotonic clock. */
+static long long now_ms(void) {
+  struct timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+/*
+ * Before Chrome: the proxy's word that it listens (`ready` on the pipe), its end (the pipe closed),
+ * or PROXY_READY_LIMIT_MS; told, then Chrome starts whichever came. -1: no proxy started.
+ */
+static void wait_for_proxy(int ready) {
+  if (ready < 0) {
+    /* no proxy: Chrome at once */
+  } else {
+    record("info", "proxy_wait", "");
+    long long until = now_ms() + PROXY_READY_LIMIT_MS;
+    char said[64];
+    size_t length = 0;
+    const char *outcome = NULL;
+    while (outcome == NULL) {
+      long long left = until - now_ms();
+      struct pollfd fd = {.fd = ready, .events = POLLIN};
+      int got = left > 0 ? poll(&fd, 1, (int)left) : 0;
+      if (got < 0 && errno == EINTR) {
+        /* a signal: the main loop's, from its pipe */
+      } else if (got < 0) {
+        outcome = "poll";
+      } else if (got == 0) {
+        outcome = "limit";
+      } else {
+        ssize_t read_now = read(ready, said + length, sizeof said - 1 - length);
+        if (read_now <= 0) {
+          outcome = "exit";
+        } else {
+          length += (size_t)read_now;
+          said[length] = '\0';
+          if (strstr(said, "ready\n") != NULL) {
+            outcome = "ready";
+          } else if (length >= sizeof said - 1) {
+            outcome = "unknown";
+          } else {
+            /* more to come */
+          }
+        }
+      }
+    }
+    close(ready);
+    if (strcmp(outcome, "ready") == 0) {
+      record("info", "proxy_ready", "");
+    } else {
+      record("warn", "proxy_not_ready", "\"why\":\"%s\"", outcome);
+    }
   }
 }
 
@@ -626,6 +730,13 @@ int main(int argc, char **argv) {
       nonblocking(listener);
     }
 
+    /* the proxy first, Chrome once it listens: the tabs Chrome restores ask for their pages at once */
+    {
+      int ready;
+      start_proxy(dir, &ready);
+      wait_for_proxy(ready);
+    }
+
     if (pipe(in) != 0 || pipe(out) != 0) {
       record("error", "holder_failed", "\"error\":\"pipe: %s\"", strerror(errno));
       clear(dir);
@@ -678,8 +789,6 @@ int main(int argc, char **argv) {
     free(path);
     free(socket_path);
   }
-
-  start_proxy(dir);
 
   Buffer chrome_said = {0};
   Buffer for_client = {0};
@@ -741,7 +850,7 @@ int main(int argc, char **argv) {
 
     if (proxy == 0 && proxy_due > 0 && time(NULL) >= proxy_due && !ended) {
       proxy_due = 0;
-      start_proxy(dir);
+      start_proxy(dir, NULL);
     } else {
       /* running, or not due */
     }
