@@ -38,7 +38,8 @@ function sources(dir: string, wanted: (name: string) => boolean): string[] {
   });
 }
 
-const isTest = (name: string): boolean => name.endsWith(".test.ts");
+// a virtual machine's tests too (tests/vm/*.vm.ts: nix/vm-check.nix runs them)
+const isTest = (name: string): boolean => name.endsWith(".test.ts") || name.endsWith(".vm.ts");
 
 // the tests and what they wait through: the testkit's drivers, stands, fakes and captures
 test("tests and their testkit wait for conditions and events, never by time", () => {

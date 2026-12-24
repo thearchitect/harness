@@ -143,6 +143,13 @@
         // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           # The NixOS module in a VM: a hub and a node linked to it, as two users.
           module = import ./nix/module-test.nix { inherit pkgs self; };
+          # The machine's browser's calls (WebRTC) as their way is set: a machine with a network.
+          browser-webrtc = import ./nix/vm-check.nix {
+            inherit pkgs;
+            tests = self.checks.${pkgs.stdenv.hostPlatform.system}.tests;
+            name = "browser-webrtc";
+            file = "tests/vm/browser-webrtc.vm.ts";
+          };
         }
         // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
           # The template's configuration builds into an image.

@@ -5,6 +5,17 @@ unit tests (`packages/**/*.test.ts`), scenarios (`tests/**/*.test.ts`), the bund
 the gallery and the VM tests of the NixOS module and the Fly image. While working,
 `nix/check.sh [files…]` or `harness-test` run the same from the checkout.
 
+A test that wants what a build's sandbox has not — a network, an address besides the loopback (the
+browser's calls, WebRTC) — is a file of `tests/vm/` (`*.vm.ts`, outside the run's own files): on
+Linux a check runs it in a virtual machine with the run's sources and inputs (`nix/vm-check.nix`),
+`nix build .#checks.x86_64-linux.<name> -L`; from the checkout, `nix/check.sh tests/vm/<name>.vm.ts`
+on a machine with a network.
+
+A stand's machine's browser outlives its hub. A test file's process that ends with its stands not
+taken down ends their browsers too: stopped by a signal, it ends their holders itself; killed at
+once, the next process to make a stand ends them (each stand's root names its process, `owner`) and
+removes the home once nothing of it runs.
+
 ## Scenarios
 
 A scenario is a stand, its clients and named steps (`packages/testkit/src/scenario/scenario.ts`):

@@ -20,8 +20,23 @@
   bundle,
   claudeCode,
 }:
+let
+  # the inputs the development shell gives (flake.nix), and the bundle itself (the smoke tests); the
+  # virtual machines' checks run their tests with the same (nix/vm-check.nix)
+  testEnv = {
+    HARNESS_NPM_MODULES = "${bundle.passthru.npmTools}/node_modules";
+    HARNESS_APP_MODULES = "${bundle.passthru.appModules}/node_modules";
+    HARNESS_MANIFEST = "${bundle.passthru.manifest}";
+    HARNESS_APP_WEB = "${bundle.passthru.appWeb}";
+    HARNESS_BUNDLE = "${bundle}";
+    HARNESS_TEST_CLAUDE = "${claudeCode}/bin/claude";
+    HARNESS_XKB_SYMBOLS = "${xkeyboard_config}/share/X11/xkb/symbols";
+    HARNESS_KEYSYMDEF = "${xorgproto}/include/X11/keysymdef.h";
+  };
+in
 stdenvNoCC.mkDerivation {
   name = "harness-tests";
+  passthru = { inherit testEnv; };
   src = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
@@ -65,17 +80,9 @@ stdenvNoCC.mkDerivation {
     runHook preBuild
     export HOME=$TMPDIR/home
     mkdir -p $HOME
-    # the inputs the development shell gives (flake.nix), and the bundle itself (the smoke tests);
     # the build's sandbox is one Chrome's cannot nest in (it dies at launch): the browsers without theirs
-    if ! HARNESS_CHECK_INSIDE=1 \
-      HARNESS_NPM_MODULES=${bundle.passthru.npmTools}/node_modules \
-      HARNESS_APP_MODULES=${bundle.passthru.appModules}/node_modules \
-      HARNESS_MANIFEST=${bundle.passthru.manifest} \
-      HARNESS_APP_WEB=${bundle.passthru.appWeb} \
-      HARNESS_BUNDLE=${bundle} \
-      HARNESS_TEST_CLAUDE=${claudeCode}/bin/claude \
-      HARNESS_XKB_SYMBOLS=${xkeyboard_config}/share/X11/xkb/symbols \
-      HARNESS_KEYSYMDEF=${xorgproto}/include/X11/keysymdef.h \
+    if ! env HARNESS_CHECK_INSIDE=1 \
+      ${lib.concatStringsSep " " (lib.mapAttrsToList (name: value: "${name}=${value}") testEnv)} \
       HARNESS_BROWSER_SANDBOX=0 \
       bash nix/check.sh; then
       # each failed scenario's report and log into the build's log: the build directory goes with the
