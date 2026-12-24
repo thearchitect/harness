@@ -24,6 +24,7 @@ test("a port the system gave reads the same whatever it is", async () => {
   assert.deepEqual(await snapshotOf("http://127.0.0.1:35741"), await snapshotOf("http://127.0.0.1:64822"));
 });
 
-test("a span of time reads the same whatever its digits", async () => {
-  assert.deepEqual((await snapshotOf("Took 12.3s")).rows, (await snapshotOf("Took 0.4s")).rows);
+test("a span of time reads the same whatever its digits, its row's styles as wide as the screen", async () => {
+  assert.deepEqual(await snapshotOf("Took 12.3s / $0.000"), await snapshotOf("Took 0.4s / $0.000"));
+  assert.deepEqual(await snapshotOf("\u001b[2mTook 12.3s\u001b[0m"), await snapshotOf("\u001b[2mTook 0.4s\u001b[0m"));
 });

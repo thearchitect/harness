@@ -85,9 +85,24 @@ function normalizeCells(cells: Cell[][]): Cell[][] {
 /**
  * A row with its values of a changing form (`compared` placeholders) in one form: the cells of such
  * a value give way to its placeholder's, each in the style of the value's first cell, so the row's
- * text and its style runs compare whatever the value's width.
+ * text and its style runs compare whatever the value's width. The row keeps its width: a placeholder
+ * narrower than its value (`12.3s` as `0.0s`) leaves cells at its end, in the style of its last cell,
+ * as a wider one takes them.
  */
 function comparedRow(row: Cell[]): Cell[] {
+  const compared = comparedCells(row);
+  const last = row.at(-1);
+  if (last === undefined || compared.length === row.length) {
+    return compared;
+  } else if (compared.length < row.length) {
+    return [...compared, ...Array.from({ length: row.length - compared.length }, () => last)];
+  } else {
+    return compared.slice(0, row.length);
+  }
+}
+
+/** The row's cells with each value of a changing form as its placeholder's cells. */
+function comparedCells(row: Cell[]): Cell[] {
   return VOLATILE.reduce((current, [pattern, , compared]) => {
     if (compared === undefined) {
       return current; // a placeholder as wide as its value: the cells stay
