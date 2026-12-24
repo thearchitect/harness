@@ -227,6 +227,9 @@ describe("the server and the browser host", () => {
       // which a navigation rarely leaves Patchright's title() in the page's old context (Linux)
       await hub.request("browser_open", { url: "data:text/html,<title>theirs</title>" });
       await until(async () => / operator {2}theirs — /.test(text(await client.callTool("tabs", {}))), "the operator's tab loaded");
+      // and in front, as the browser's extension tells it: until it has told so, `active` is the tab in
+      // front before (Chrome's start page), told a moment earlier
+      await until(async () => text(await client.callTool("run", { tab: "active", script: "return await page.title();" })) === "theirs", "the operator's tab told in front");
       const tabs = text(await client.callTool("tabs", {}));
       assert.match(tabs, /yours/);
       assert.match(tabs, /operator/);

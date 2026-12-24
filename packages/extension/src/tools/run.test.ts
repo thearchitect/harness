@@ -4,7 +4,8 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -31,12 +32,25 @@ function run(command: string, options: Partial<RunOptions> = {}): { output: Comm
 }
 
 test("each stream goes to its own log, and both to the combined one in the order they came", async () => {
-  // the command goes on only once its last piece was received: the order is the one it wrote in
+  // the command goes on only once its last piece was received: the order is the one it wrote in. Each
+  // go answers one read of the command, once its piece came, and only for a piece the command waits
+  // after; written off the loop (a write to the pipe waits for its reader): a command that ended
+  // without reading leaves an open write that holds the file's end, which the watchdog tells
   const go = join(dir, "go");
   execFileSync("mkfifo", [go]);
-  let pieces = 0;
+  let received = "";
+  const waitsAfter = ["one\n", "two\n"];
   const { output, end } = run(`echo one; read _ < ${go}; echo two >&2; read _ < ${go}; echo three`, {
-    onData: () => (++pieces <= 2 ? writeFileSync(go, "\n") : undefined),
+    onData: (text) => {
+      received += text;
+      const next = waitsAfter[0];
+      if (next !== undefined && received.includes(next)) {
+        waitsAfter.shift();
+        void writeFile(go, "\n");
+      } else {
+        // a piece the command does not wait after
+      }
+    },
   });
   assert.equal((await end).exitCode, 0);
   assert.equal(readFileSync(output.logs.stdout, "utf8"), "one\nthree\n");

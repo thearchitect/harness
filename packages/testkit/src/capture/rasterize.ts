@@ -5,6 +5,7 @@
 
 import { readFileSync } from "node:fs";
 import type { Cell } from "../drivers/terminal.ts";
+import { watched } from "../watchdog.ts";
 
 /** The terminal's own colors where a cell has none: a dark terminal's, or a light one's (the light theme is for a light terminal). */
 export type TerminalColors = { fg: string; bg: string };
@@ -80,20 +81,34 @@ export function bundledBin(id: string): string | undefined {
   }
 }
 
-/** Draws HTML into a PNG with the bundle's browser; one browser per call (captures are rare). */
+/**
+ * Draws HTML into a PNG with the bundle's browser; one browser per call (captures are rare). Every
+ * step of the browser is a wait of the watchdog's, none with a deadline of its own: a browser that
+ * falls silent fails the capture, telling where.
+ */
 export async function screenshot(html: string): Promise<Buffer> {
   const executablePath = bundledBrowser();
   if (executablePath === undefined) {
-    throw new Error("no browser: screenshots need the bundle's (HARNESS_MANIFEST)");
+    throw new NoBrowserError();
   } else {
     const { chromium } = await import("playwright-core");
-    const browser = await chromium.launch({ executablePath, args: ["--no-sandbox", "--font-render-hinting=none", "--force-color-profile=srgb"] });
+    // the launch keeps Playwright's own bound: with `timeout: 0` the browser closes as its first page
+    // opens in a Linux build's sandbox (its screens' captures failed every time)
+    const browser = await watched(chromium.launch({ executablePath, args: ["--no-sandbox", "--font-render-hinting=none", "--force-color-profile=srgb"] }), "a capture's browser started");
     try {
-      const page = await browser.newPage({ deviceScaleFactor: 1 });
-      await page.setContent(html);
-      return await page.locator(".s").screenshot();
+      const page = await watched(browser.newPage({ deviceScaleFactor: 1 }), "a capture's page");
+      page.setDefaultTimeout(0);
+      await watched(page.setContent(html), "a capture's HTML set");
+      return await watched(page.locator(".s").screenshot(), "a capture shot");
     } finally {
-      await browser.close();
+      await watched(browser.close(), "a capture's browser closed");
     }
+  }
+}
+
+/** No browser here to draw with: a capture has its text alone. */
+export class NoBrowserError extends Error {
+  constructor() {
+    super("no browser: screenshots need the bundle's (HARNESS_MANIFEST)");
   }
 }

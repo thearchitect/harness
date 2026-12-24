@@ -19,7 +19,7 @@ import { SideStrip, type StripActions } from "#tui/columns.ts";
 import { getTheme } from "#tui/pi-internals.ts";
 import { appWebDir } from "#hub/endpoints/static.ts";
 import { startAppWindow } from "#hub/app-window.ts";
-import { bundledBrowser, gridHtml, screenshot } from "../capture/rasterize.ts";
+import { bundledBrowser, gridHtml, NoBrowserError, screenshot } from "../capture/rasterize.ts";
 import { VirtualTerminal } from "../drivers/terminal.ts";
 import { INTERACTIONS, ITEMS, HUBS, TABS } from "../fixtures/fixtures.ts";
 import { reportsRoot } from "../report/report.ts";
@@ -121,8 +121,9 @@ async function webGallery(): Promise<{ shoot(name: string): Promise<Buffer>; clo
     const app = await startAppWindow({ staticDir, open: () => Promise.reject(new Error("the gallery connects to no node")) });
     const origin = new URL(app.url).origin;
     const { chromium } = await import("playwright-core");
-    const browser = await chromium.launch({ executablePath, args: ["--no-sandbox", "--font-render-hinting=none", "--force-color-profile=srgb"] });
-    const page = await browser.newPage({ viewport: { width: 1000, height: 800 }, deviceScaleFactor: 1 });
+    // Playwright's own bound on the launch: without it the browser closes as its first page opens in a Linux build's sandbox (rasterize.ts)
+    const browser = await watched(chromium.launch({ executablePath, args: ["--no-sandbox", "--font-render-hinting=none", "--force-color-profile=srgb"] }), "the gallery's browser started");
+    const page = await watched(browser.newPage({ viewport: { width: 1000, height: 800 }, deviceScaleFactor: 1 }), "the gallery's page");
     page.setDefaultTimeout(0); // no deadline of the page's own: its waits are the watchdog's
     return {
       shoot: async (name) => {
@@ -132,7 +133,7 @@ async function webGallery(): Promise<{ shoot(name: string): Promise<Buffer>; clo
         return await watched(exhibit.screenshot(), `the gallery's ${name} shot`);
       },
       close: async () => {
-        await browser.close();
+        await watched(browser.close(), "the gallery's browser closed");
         app.close();
       },
     };
@@ -154,7 +155,14 @@ export async function runGallery(options: { filter?: string; compare?: string; d
     const text = `${terminal.text().join("\n")}\n`;
     writeFileSync(join(dir, `${exhibit.name}.txt`), text);
     writeFileSync(join(dir, `${exhibit.name}.ansi`), terminal.ansi);
-    const png = await screenshot(gridHtml(terminal.cells())).catch(() => undefined);
+    // no browser here: text and ANSI only; any other failure of the capture is the gallery's
+    const png = await screenshot(gridHtml(terminal.cells())).catch((error: unknown) => {
+      if (error instanceof NoBrowserError) {
+        return undefined;
+      } else {
+        throw error;
+      }
+    });
     if (png !== undefined) {
       writeFileSync(join(dir, `${exhibit.name}.png`), png);
     } else {
