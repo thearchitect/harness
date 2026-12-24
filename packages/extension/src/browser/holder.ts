@@ -27,10 +27,10 @@ import { writeAtomic } from "#store/atomic.ts";
 import { connect, type Socket } from "node:net";
 import { dirname, join } from "node:path";
 import { appPath } from "#protocol/app-root.ts";
-import { layoutOf } from "#protocol/layout.ts";
 import type { Runtime } from "./browser.ts";
 import { Chrome } from "./chrome.ts";
 import { enforce, launchArgs, seed } from "./profile-policy.ts";
+import { holderPlace, readPid, type HolderPlace } from "./holder-place.ts";
 import { prepareBrowserProxy } from "./proxy-link.ts";
 
 /** The holder's interface this harness speaks (nix/browser-holder.c HOLDER_VERSION). */
@@ -38,51 +38,10 @@ export const HOLDER_VERSION = "1";
 /** How long a holder just started may take to listen (a moment; a loaded machine, seconds). */
 const LISTEN_LIMIT_MS = 30_000;
 
-export type HolderPlace = {
-  dir: string;
-  socket: string;
-  holderPid: string;
-  chromePid: string;
-  version: string;
-  proxyCommand: string;
-  ports: string;
-  hubSession: string;
-  modelTabs: string;
-  /** The holder's log (protocol/log.ts, source `browser-holder`): a file a day. */
-  log: string;
-};
-
-export function holderPlace(home: string): HolderPlace {
-  const layout = layoutOf(home);
-  const dir = layout.browserRun;
-  return {
-    dir,
-    socket: join(dir, "holder.sock"),
-    holderPid: join(dir, "holder.pid"),
-    chromePid: join(dir, "chrome.pid"),
-    version: join(dir, "holder.version"),
-    proxyCommand: join(dir, "proxy-command"),
-    ports: join(dir, "ports"),
-    hubSession: join(dir, "hub-session"),
-    modelTabs: join(dir, "model-tabs"),
-    log: join(layout.log, "browser-holder"),
-  };
-}
-
 /** The holder to run: the stand's, the bundle's app's own copy, else the checkout's from the manifest. */
 export function holderExecutable(env: NodeJS.ProcessEnv, manifestHolder: string | undefined): string | undefined {
   const own = appPath("libexec", "harness-browser-holder");
   return env.HARNESS_BROWSER_HOLDER ?? (existsSync(own) ? own : manifestHolder);
-}
-
-/** A number of a file of the run directory, or undefined. */
-export function readPid(path: string): number | undefined {
-  try {
-    const pid = Number(readFileSync(path, "utf8").trim());
-    return Number.isInteger(pid) && pid > 0 ? pid : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 /**

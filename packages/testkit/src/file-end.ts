@@ -11,6 +11,10 @@ import { relative } from "node:path";
 import { after } from "node:test";
 import timers from "node:timers";
 import { descendantsTable, watchdog } from "./watchdog.ts";
+import { endStandsWithProcess } from "./stand/orphans.ts";
+
+// stopped by a signal, the file's process ends its stands' browsers, which outlive their hubs
+endStandsWithProcess();
 
 /** A test's own bound of silence for a file's end (file-end.test.ts: its fixtures end in a few ticks). */
 const ticks = Number(process.env.HARNESS_TEST_SILENT_TICKS ?? "");

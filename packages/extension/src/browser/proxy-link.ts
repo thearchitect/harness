@@ -15,7 +15,7 @@ import { connect, createServer, type Socket } from "node:net";
 import { entry } from "#protocol/app-root.ts";
 import { BROWSER_PROXY_VERSION, type BrowserProxyCommand, type BrowserProxyConfig, type BrowserProxyMessage, type BrowserProxyState } from "#protocol/browsers.ts";
 import { decodeRecord, encodeRecord, LineDecoder } from "#protocol/framing.ts";
-import type { HolderPlace } from "./holder.ts";
+import type { HolderPlace } from "./holder-place.ts";
 
 /** How many ports the browser's proxy listens on: Chrome keeps few connections to one proxy (F8 of the plan: 148), a script of the browser spreads hosts over them. */
 export const BROWSER_PROXY_PORTS = 8;

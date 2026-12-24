@@ -17,7 +17,8 @@ import type { LogRecord } from "#protocol/log.ts";
 import { bundledBin, bundledBrowser } from "#testkit/capture/rasterize.ts";
 import { until } from "#testkit/wait.ts";
 import { watched } from "#testkit/watchdog.ts";
-import { connectHolder, holderPlace, readPid, type HolderPlace } from "./holder.ts";
+import { connectHolder } from "./holder.ts";
+import { holderPlace, readPid, type HolderPlace } from "./holder-place.ts";
 
 const holder = bundledBin("browserHolder");
 const skip = holder === undefined ? "no holder of the development shell (HARNESS_MANIFEST)" : false;

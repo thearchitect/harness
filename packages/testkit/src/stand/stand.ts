@@ -19,7 +19,9 @@ import type { Server } from "node:net";
 import { readLogs } from "#hub/log-files.ts";
 import { watched, watchdog } from "../watchdog.ts";
 import { bundledBin, bundledBrowser } from "../capture/rasterize.ts";
-import { closeHeld, holderPlace, readPid } from "#extension/browser/holder.ts";
+import { closeHeld } from "#extension/browser/holder.ts";
+import { holderPlace, readPid } from "#extension/browser/holder-place.ts";
+import { disownHome, killHolder, ownHome, processAlive, STAND_DATA_DIR, STAND_ROOT_PREFIX, sweepOrphans } from "./orphans.ts";
 import { until } from "../wait.ts";
 
 const SCENARIO_MODEL_PATH = fileURLToPath(new URL("./scenario-model.ts", import.meta.url));
@@ -204,26 +206,6 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
   };
 }
 
-/** The pid of the stand's browser's holder, sent `signal`; undefined when none runs. */
-function killHolder(dataDir: string, signal: NodeJS.Signals): number | undefined {
-  const pid = readPid(holderPlace(dataDir).holderPid);
-  if (pid !== undefined && processAlive(pid)) {
-    process.kill(pid, signal);
-    return pid;
-  } else {
-    return undefined;
-  }
-}
-
-function processAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** How long a stand's root is (`<tmpdir>/hs-…-XXXXXX`) on every machine. */
 export const STAND_ROOT_WIDTH = 24;
 
@@ -241,8 +223,11 @@ if (tmpdir().length > STAND_ROOT_WIDTH - 10) {
 export function createStandHome(options: Pick<StandOptions, "server" | "claudeCommand" | "mcpProbe" | "tokensPerSecond" | "bashMaxS" | "systemProxy" | "projectFiles"> = {}): StandHome {
   // short: unix socket paths are limited to about 100 bytes; and of one width wherever the temporary
   // directory is: screens show the project's path, and compare between machines
-  const root = mkdtempSync(join(tmpdir(), `hs-${"-".repeat(STAND_ROOT_WIDTH - tmpdir().length - 10)}`));
-  const dataDir = join(root, "h");
+  // the homes of processes that ended without removing them go first: their browsers outlive them
+  sweepOrphans();
+  const root = mkdtempSync(join(tmpdir(), `${STAND_ROOT_PREFIX}${"-".repeat(STAND_ROOT_WIDTH - tmpdir().length - 10)}`));
+  ownHome(root);
+  const dataDir = join(root, STAND_DATA_DIR);
   const project = join(root, "project");
   // the agents' temp directory is scratch space in every mode: a sibling of the project, so the project is not inside it
   const agentTmp = join(root, "tmp");
@@ -392,6 +377,7 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
       letGo();
       // a browser's holder left running (a stand removed without its down): its end ends its Chrome
       killHolder(dataDir, "SIGKILL");
+      disownHome(root);
       rmSync(root, { recursive: true, force: true });
     },
   };

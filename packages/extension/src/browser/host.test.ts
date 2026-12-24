@@ -22,7 +22,8 @@ import { bundledBin } from "#testkit/capture/rasterize.ts";
 import { until } from "#testkit/wait.ts";
 import { watched } from "#testkit/watchdog.ts";
 import { Chrome, closeBrowser } from "./chrome.ts";
-import { connectHolder, holderPlace, readPid } from "./holder.ts";
+import { connectHolder } from "./holder.ts";
+import { holderPlace, readPid } from "./holder-place.ts";
 import { EXTENSION_ID } from "#protocol/browser-extension.ts";
 
 const manifest = process.env.HARNESS_MANIFEST;
