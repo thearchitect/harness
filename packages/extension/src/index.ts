@@ -60,6 +60,7 @@ import { registerAskUser } from "./tools/ask_user.ts";
 import { BashCalls, registerBuiltins, type BuiltinsDeps } from "./tools/builtins.ts";
 import { registerPackages } from "./packages/command.ts";
 import { registerDisplayFile } from "./tools/display_file.ts";
+import { registerAnswerLimit } from "./tools/answer-limit.ts";
 import { registerLsp } from "./tools/lsp/index.ts";
 import { registerProjectTree } from "./tools/project_tree.ts";
 import { registerSendFile } from "./tools/send_file.ts";
@@ -1104,6 +1105,8 @@ function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, builtins:
   registerAskSecret(pi, host.interactions);
   registerAskUser(pi, host.interactions);
   registerDisplayFile(pi);
+  // after ask_secret's masking: the file an answer is kept in holds it masked
+  registerAnswerLimit(pi);
 
   // laid out when the agent's library asks for them: a client that loads the extension for its
   // renderers alone (tui/presentation.ts) has no home to lay them out in
