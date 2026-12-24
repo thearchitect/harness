@@ -105,7 +105,9 @@ function holding(silence: number): string {
 after(() => {
   watchdog.ending((silence) => {
     process.exitCode = 1;
-    // the report reaches the runner before the process goes
-    process.stderr.write(`[watchdog] ${holding(silence)}\n`, () => process.exit(1));
+    // the report reaches the runner before the process goes; then the process goes at once, killed:
+    // process.exit waits for the loop's workers, and the one that holds it may be blocked in the
+    // system for good (an open of a pipe no one reads)
+    process.stderr.write(`[watchdog] ${holding(silence)}\n`, () => process.kill(process.pid, "SIGKILL"));
   });
 });

@@ -34,6 +34,13 @@ test("a file whose process a timer holds after its tests ends failed, the report
   assert.match(output, /a timer made at .*fixtures\/file-end\/leaky\.ts:6/, output);
 });
 
+test("a file whose process a request blocked in the system holds (a pipe's open) ends failed all the same, telling what holds it", async () => {
+  const { code, output } = await run("blocked.ts");
+  assert.notEqual(code, 0, output);
+  assert.match(output, /its process did not end/, output);
+  assert.match(output, /what holds it: .*FSReqPromise/, output);
+});
+
 test("a file that leaves nothing behind ends as it would, with no report", async () => {
   const { code, output } = await run("clean.ts");
   assert.equal(code, 0, output);
