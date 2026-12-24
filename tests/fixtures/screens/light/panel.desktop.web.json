@@ -29,9 +29,6 @@
   "  - button \"current-fable\": current-fable (•)",
   "  - button \"current-points\": current-points ( )",
   "  - button \"current-prose\": current-prose ( )",
-  "  - button \"2000-01-01-before-translation\": 2000-01-01-before-translation archive ( )",
-  "  - button \"2000-01-01-before-translation-new-meaning\": 2000-01-01-before-translation-new-meaning archive ( )",
-  "  - button \"2000-01-01-translated\": 2000-01-01-translated archive ( )",
   "  - text: ←→ tab · ↑↓ row · space apply esc close"
  ],
  "styles": [
@@ -202,12 +199,6 @@
   "( ) │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "current-prose │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "( ) │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "2000-01-01-before-translation │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "archive ( ) │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "2000-01-01-before-translation-new-meaning │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "archive ( ) │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "2000-01-01-translated │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "archive ( ) │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "←→ tab · ↑↓ row · space apply │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "esc close │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1"
  ],
