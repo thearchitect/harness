@@ -65,7 +65,8 @@ falls on no one column), `--parallel` at a time, through one hub of the bench's 
 `harness hub` (`--bundle`, else `HARNESS_BUNDLE`) on the home `~/.harness/bench/home`, which shares
 only the operator's credentials (its `auth.json` is a link to theirs). In that home:
 
-- no browser: the machine's browser is the operator's, never a run's;
+- no browser: the machine's browser is the operator's, never a run's; and no window of any kind
+  (`HARNESS_BROWSER_HEADLESS`, no system browser placed);
 - no Lightpanda unless `--web`: a run measures work on the repository, not the web's answers today;
 - none of the operator's MCP servers, settings or sessions;
 - no magic-context: its agents run with `HARNESS_SKIP_PACKAGES=@cortexkit/pi-magic-context` (the
@@ -75,6 +76,13 @@ only the operator's credentials (its `auth.json` is a link to theirs). In that h
   data is read or written;
 - `ask_user` and `ask_secret` are not declared: nobody answers in a run. An interaction the model
   opens all the same (a gate) is declined with a comment saying so, and counted.
+
+This is checked, not assumed (`packages/bench/src/run/isolation.ts`). The hub runs as a process
+group of its own: stopped, or the bench ended by a signal, the whole group ends. Each command that
+ran a hub (`run`, `judge`, the roles) then fails if a process of the bench's home still runs, if one
+showed a window while it ran (a browser not headless, a terminal: looked at every two seconds), or
+if one of its sessions shows in the operator's data (their hub's sessions, magic-context's store),
+naming what it found.
 
 A run's directory, `~/.harness/bench/runs/<run>/`:
 
