@@ -58,6 +58,16 @@ const CALLS: { name: string; args: Record<string, unknown>; title: string; web?:
     },
   },
   { name: "task_get", args: { id: "t1" }, title: "task_get" },
+  {
+    name: "event_get",
+    args: { id: "e1" },
+    title: "event_get",
+    // the event in a line: its id, its source, its task
+    async web(web) {
+      const yaml = web.page.getByRole("button", { name: "the task's YAML" }).last();
+      assert.match(await yaml.innerText(), /▸ e1 · task · t1/);
+    },
+  },
 ];
 
 /** A script of 15 lines making 10 nested calls, its output 20 lines. */

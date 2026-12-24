@@ -90,11 +90,15 @@ export const TASK_TOOLS: ReadonlySet<string> = new Set(["task_start", "task_list
 
 type TaskFacts = { id?: unknown; state?: unknown; result?: unknown; seconds?: unknown; facts?: { exitCode?: unknown; log?: unknown } };
 
-/** A task tool's result in one line: the task's id, state and result, its time and exit code; a list's count. */
+type EventFacts = { id?: unknown; source?: unknown; task?: { id?: unknown } };
+
+/** A task tool's result in one line: the task's id, state and result, its time and exit code; an event's id, source and task; a list's count. */
 export function taskSummary(details: unknown): string {
-  const value = (typeof details === "object" && details !== null ? details : {}) as { task?: TaskFacts; tasks?: unknown[]; events?: unknown[] };
+  const value = (typeof details === "object" && details !== null ? details : {}) as { task?: TaskFacts; event?: EventFacts; tasks?: unknown[]; events?: unknown[] };
   const task = value.task;
+  const event = value.event;
   const parts = [
+    ...(event !== undefined ? [str(event.id), str(event.source), str(event.task?.id)] : []),
     ...(task !== undefined
       ? [
           str(task.id),
