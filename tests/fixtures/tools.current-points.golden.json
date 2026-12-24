@@ -422,8 +422,24 @@
     }
   },
   {
+    "name": "event_get",
+    "description": "One event of the session's journal whole, with its task.\n\nCodemode: `tools.event_get(args)` resolves to `{ event: { id, at, source, text, facts?, task? } }`.",
+    "parameters": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "An event's id (e12)"
+        }
+      }
+    }
+  },
+  {
     "name": "event_list",
-    "description": "The session's journal in order: tasks' events and extensions'. `since`: from an event on (its id, e12, or an ISO time); `source`: task or an extension's name; `task`: a task's id.\n\nCodemode: `tools.event_list(args)` resolves to `{ events }`.",
+    "description": "The session's journal in order: tasks' events and extensions', a row each (its id, time, source and task). `since`: from an event on (its id, e12, or an ISO time); `source`: task or an extension's name; `task`: a task's id. event_get shows one whole.\n\nCodemode: `tools.event_list(args)` resolves to `{ events }`.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1003,6 +1019,22 @@
     }
   },
   {
+    "name": "task_get",
+    "description": "One task of the session whole, with its events.\n\nCodemode: `tools.task_get(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts }, events }`.",
+    "parameters": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "A task's id (t3)"
+        }
+      }
+    }
+  },
+  {
     "name": "task_handle_result_in_plan",
     "description": "The operator asked you not to act on a running task's result: its end is handled in PLAN — reported, not acted on — whatever mode it was started in.\n\nCodemode: `tools.task_handle_result_in_plan(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts } }`.",
     "parameters": {
@@ -1018,8 +1050,16 @@
     }
   },
   {
+    "name": "task_list",
+    "description": "The session's tasks, the newest first: a row each, its id, name and state. task_get shows one whole.\n\nCodemode: `tools.task_list(args)` resolves to `{ tasks }`.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
     "name": "task_output",
-    "description": "Read a command task's output, running or ended: `stream` combined (default), stdout or stderr; from a byte offset (`next` continues; a page of whole lines), the last lines (50 when nothing else is asked), or the lines matching a pattern. Its lines come as a terminal shows them (a progress line as it ended, no escape sequences); the logs keep them as written. A subagent's result is its report (task_status).",
+    "description": "Read a command task's output, running or ended: `stream` combined (default), stdout or stderr; from a byte offset (`next` continues; a page of whole lines), the last lines (50 when nothing else is asked), or the lines matching a pattern. Its lines come as a terminal shows them (a progress line as it ended, no escape sequences); the logs keep them as written. A subagent's result is its report (task_get).",
     "parameters": {
       "type": "object",
       "required": [
@@ -1171,19 +1211,6 @@
               "description": "Only when the operator asks for it: its transcript is drawn in this session's, and the call waits for its end"
             }
           }
-        }
-      }
-    }
-  },
-  {
-    "name": "task_status",
-    "description": "The session's tasks, the newest first; with `id`, that task and its events.\n\nCodemode: `tools.task_status(args)` resolves to `{ tasks?, task?: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts }, events? }`.",
-    "parameters": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "description": "A task's id (t3)"
         }
       }
     }
