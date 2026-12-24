@@ -92,8 +92,6 @@ export async function screenshot(html: string): Promise<Buffer> {
     throw new NoBrowserError();
   } else {
     const { chromium } = await import("playwright-core");
-    // the launch keeps Playwright's own bound: with `timeout: 0` the browser closes as its first page
-    // opens in a Linux build's sandbox (its screens' captures failed every time)
     const browser = await watched(chromium.launch({ executablePath, args: ["--no-sandbox", "--font-render-hinting=none", "--force-color-profile=srgb"] }), "a capture's browser started");
     try {
       const page = await watched(browser.newPage({ deviceScaleFactor: 1 }), "a capture's page");
