@@ -165,6 +165,9 @@ supports counts as absent. From a verdict, the cell's scores:
 `harness-bench report <run> [--protocol <file>] [--no-gist]` measures the cells and writes
 `report.md`:
 
+- a cell's judged measures are the mean of the judges that judged every cell: a judge that stopped
+  part way (its limit) judged some groups and not others, and its strictness would move those alone;
+  it shows in the judges' section and in its own directions;
 - the comparisons: for each factor with more than one value (models, sets, languages), every pair
   of its values, the other factors pooled, on every measure. Each case is a stratum of its own: the
   difference is the mean of the cases' differences, its p comes from labels permuted within each
@@ -174,7 +177,8 @@ supports counts as absent. From a verdict, the cell's scores:
   every judge finds the same direction; with q under 0.05 and the judges apart it is the judges';
 - the judges: each one's cells, plan and depth, how strict it is beside the others on the same
   cells; for each pair Cohen's κ over their item scores and the rank correlation of their plans; for
-  a judge that is one of the tested models, how much more it favours that model than the others do;
+  a judge that is one of the tested models, how much more it favours that model than the others do
+  on the same cells;
 - each case × model × set × language: every measure's mean with its 95% bootstrap interval;
 - the cost and the limits (above).
 

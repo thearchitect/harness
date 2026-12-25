@@ -145,12 +145,16 @@ function judgesSection(rows: CellRow[], judges: string[], pairs: Map<string, [nu
     if (own === undefined || models.length < 2) {
       // the judge is none of the tested models: nothing of its own to favour
     } else {
-      const gap = (who: string): number => {
-        const plans = (model: string): number[] => rows.filter((row) => row.cell.model === model && row.byJudge.has(who)).map((row) => row.byJudge.get(who)?.plan ?? 0);
-        return mean(plans(own)) - mean(models.filter((model) => model !== own).flatMap(plans));
+      // over the cells both judges judged, and only a judge that judged cells of every model
+      const plans = (who: string, model: string, by: string): number[] =>
+        rows.filter((row) => row.cell.model === model && row.byJudge.has(who) && row.byJudge.has(by)).map((row) => row.byJudge.get(who)?.plan ?? 0);
+      const gap = (who: string): number | undefined => {
+        const ownPlans = plans(who, own, judge);
+        const otherPlans = models.filter((model) => model !== own).flatMap((model) => plans(who, model, judge));
+        return ownPlans.length > 0 && otherPlans.length > 0 ? mean(ownPlans) - mean(otherPlans) : undefined;
       };
-      const others = judges.filter((other) => other !== judge);
-      favour.push(`- ${name(judge)}: its own model's plans over the others' ${gap(judge).toFixed(3)}; the other judges' ${others.length > 0 ? mean(others.map(gap)).toFixed(3) : "–"}`);
+      const others = judges.filter((other) => other !== judge).map(gap).filter((value): value is number => value !== undefined);
+      favour.push(`- ${name(judge)}: its own model's plans over the others' ${(gap(judge) ?? Number.NaN).toFixed(3)}; the other judges' on the same cells ${others.length > 0 ? mean(others).toFixed(3) : "– (none judged both models)"}`);
     }
   }
   return favour.length > 0 ? [...lines, "", "How a judge that is a tested model favours it:", "", ...favour] : lines;
@@ -159,11 +163,12 @@ function judgesSection(rows: CellRow[], judges: string[], pairs: Map<string, [nu
 /** report.md of a run. */
 export function writeReport(runDir: string): string {
   const { spec } = JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")) as { spec: { seed: number; bundle: string; repeats: number } };
-  const { rows, judges, pairs } = cellRows(runDir);
+  const { rows, judges, pairs, counted } = cellRows(runDir);
+  const partial = judges.filter((judge) => !counted.includes(judge));
   const lines = [
     `# Benchmark run ${runDir.split("/").at(-1)}`,
     "",
-    `Bundle \`${spec.bundle}\`, ${spec.repeats} repeats, seed ${spec.seed}. ${rows.length} cells judged, by ${judges.length} judges: ${judges.map((judge, index) => `J${index + 1} ${judge}`).join(", ")}. A cell's judged values are the mean of its judges'; the measures are described in docs/extending/bench.md.`,
+    `Bundle \`${spec.bundle}\`, ${spec.repeats} repeats, seed ${spec.seed}. ${rows.length} cells judged, by ${judges.length} judges: ${judges.map((judge, index) => `J${index + 1} ${judge}`).join(", ")}. A cell's judged values are the mean of the judges that judged every cell (${counted.map((judge) => `J${judges.indexOf(judge) + 1}`).join(", ")})${partial.length > 0 ? `; ${partial.map((judge) => `J${judges.indexOf(judge) + 1} judged ${rows.filter((row) => row.byJudge.has(judge)).length} cells and shows in the judges' section and its own directions alone`).join("; ")}` : ""}. The measures are described in docs/extending/bench.md.`,
     "",
     "## The comparisons",
     "",

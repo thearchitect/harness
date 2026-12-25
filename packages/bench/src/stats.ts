@@ -64,7 +64,7 @@ export function kappa(pairs: [number, number][]): number {
 type VerdictFile = { model: string; verdict: Verdict; scores: CellScores };
 
 /** Every judged cell of a run: its scores and each judge's, its mechanical metrics; and, by pair of judges, the pairs of their item scores (κ). */
-export function cellRows(runDir: string): { rows: CellRow[]; judges: string[]; pairs: Map<string, [number, number][]> } {
+export function cellRows(runDir: string): { rows: CellRow[]; judges: string[]; pairs: Map<string, [number, number][]>; counted: string[] } {
   const cellsDir = join(runDir, "cells");
   const rows: CellRow[] = [];
   const pairs = new Map<string, [number, number][]>();
@@ -115,7 +115,17 @@ export function cellRows(runDir: string): { rows: CellRow[]; judges: string[]; p
       });
     }
   }
-  return { rows, judges: [...judges].sort(), pairs };
+  // a cell's judged values are the mean of the judges that judged every cell: a judge that stopped
+  // part way (its limit) judged some groups and not others, and its strictness would move those alone
+  const whole = [...judges].filter((judge) => rows.every((row) => row.byJudge.has(judge)));
+  const counted = whole.length > 0 ? whole : [...judges];
+  for (const row of rows) {
+    const scores = counted.map((judge) => row.byJudge.get(judge)).filter((entry): entry is CellScores => entry !== undefined);
+    for (const measure of JUDGED) {
+      row.values[measure] = mean(scores.map((entry) => entry[measure]));
+    }
+  }
+  return { rows, judges: [...judges].sort(), pairs, counted: counted.sort() };
 }
 
 /** Two judges as a key, in their names' order. */

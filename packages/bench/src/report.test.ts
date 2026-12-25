@@ -51,6 +51,20 @@ test("the models' plans 0.2 apart in both cases, every judge the same way: shown
   assert.match(report, /How a judge that is a tested model favours it:/);
 });
 
+test("a judge that stopped part way, on one model's cells alone, moves no difference: the cells' values are the whole judges'", () => {
+  const run = mkdtempSync(join(tmpdir(), "bench-report-"));
+  writeFileSync(join(run, "run.json"), JSON.stringify({ spec: { seed: 1, bundle: "/b", repeats: 6 } }));
+  for (let repeat = 1; repeat <= 6; repeat++) {
+    const jitter = (repeat % 3) * 0.01;
+    // ASTRA judged OPUS's cells alone, far lower: averaged in, it would turn OPUS's lead around
+    cell(run, "one", OPUS, repeat, { [OPUS]: 0.7 + jitter, [OTHER]: 0.7 + jitter, [ASTRA]: 0.1 });
+    cell(run, "one", OTHER, repeat, { [OPUS]: 0.5 + jitter, [OTHER]: 0.5 + jitter });
+  }
+  const report = readFileSync(writeReport(run), "utf8");
+  assert.match(report.split("\n").find((line) => line.startsWith(`| ${OPUS} | ${OTHER} | plan |`)) ?? "", /\| 0\.20 \|/);
+  assert.match(report, /judged 6 cells and shows in the judges' section and its own directions alone/);
+});
+
 test("the judges apart in their directions: the judges', not shown", () => {
   const run = mkdtempSync(join(tmpdir(), "bench-report-"));
   writeFileSync(join(run, "run.json"), JSON.stringify({ spec: { seed: 1, bundle: "/b", repeats: 6 } }));
