@@ -18,9 +18,9 @@
   "  - textbox \"session name\":",
   "    - /placeholder: project",
   "  - text: INSTRUCTIONS",
-  "  - button \"current-fable\": current-fable (•)",
-  "  - button \"current-points\": current-points ( )",
-  "  - button \"current-prose\": current-prose ( )",
+  "  - button \"current-fable\": current-fable ●",
+  "  - button \"current-points\": current-points ○",
+  "  - button \"current-prose\": current-prose ○",
   "  - text: ←→ tab · ↑↓ row · space apply esc close"
  ],
  "styles": [
@@ -181,11 +181,11 @@
   "name │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "INSTRUCTIONS │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "current-fable │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "(•) │ rgb(116, 89, 180) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "● │ rgb(116, 89, 180) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "current-points │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "( ) │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "○ │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "current-prose │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "( ) │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "○ │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "←→ tab · ↑↓ row · space apply │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "esc close │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1"
  ],

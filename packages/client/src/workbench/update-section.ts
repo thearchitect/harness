@@ -1,12 +1,14 @@
 // The update of a hub's harness as every client shows it (hub/updates.ts, protocol/update-run.ts):
-// the panel's UPDATE tab and the line over the field while an update is underway.
+// the panel's UPDATE tab and the line over the field while an update is underway. A run harness was
+// updated past another way (superseded: bumped from another revision than the hub runs) is no
+// update underway: no line, no colour of the tab, no rows of its phases.
 // Pure: what the hub's status says, drawn as rows; Workbench acts on them.
 //
 // Every row fits the panel's row (panel-size.ts) with its hint: a hint grows only by the counts it
 // carries (a build's derivations up to 9999/9999, two-digit agents).
 
 import type { BundleNews, HubStatus } from "#protocol/hub.ts";
-import { updateReady, updateUnderway, type PhaseState, type UpdatePhase, type UpdateRun } from "#protocol/update-run.ts";
+import { updateReady, updateSuperseded, updateUnderway, type PhaseState, type UpdatePhase, type UpdateRun } from "#protocol/update-run.ts";
 
 export type UpdateRowId = "update" | "update.bump" | "update.build" | "update.switch" | "update.retry" | "update.cancel" | "update.rollback";
 
@@ -19,14 +21,21 @@ export type UpdateView = {
   working: number;
 };
 
+/** The update the hub's configuration has underway, not superseded. */
+function underway(status: HubStatus | undefined): UpdateRun | undefined {
+  const update = status?.updateRun;
+  return update !== undefined && update.recipe && updateUnderway(update.run) && !updateSuperseded(update.run, update.revision) ? update.run : undefined;
+}
+
 /** The section's rows. */
 export function updateRows(view: UpdateView): UpdateRow[] {
   const update = view.status?.updateRun;
+  const run = underway(view.status);
   if (update === undefined || !update.recipe) {
     // an earlier hub, or a configuration that updates harness its own way
     return [{ id: "update", label: "update", hint: "by your config" }];
-  } else if (updateUnderway(update.run)) {
-    return underwayRows(update.run, view.working);
+  } else if (run !== undefined) {
+    return underwayRows(run, view.working);
   } else {
     return [startRow(view.status?.update), ...(update.run.rollbackTo !== undefined ? [{ id: "update.rollback" as const, label: "rollback", hint: `to ${update.run.rollbackTo}` }] : [])];
   }
@@ -91,10 +100,13 @@ function switchRow(run: UpdateRun, working: number): UpdateRow {
   }
 }
 
-/** Whether the update asks for the operator: ready for its switch, or failed (the panel's tab is marked). */
-export function updateAsks(status: HubStatus | undefined): boolean {
-  const update = status?.updateRun;
-  return update !== undefined && update.recipe && updateUnderway(update.run) && (updateReady(update.run) || Object.values(update.run.phases).some((phase) => phase?.state === "failed"));
+/**
+ * Whether the update asks for the operator, in the level of its line over the field (the panel's tab
+ * takes its colour): `error` failed, `warning` ready for its switch; none: it asks nothing.
+ */
+export function updateAsks(status: HubStatus | undefined): "warning" | "error" | undefined {
+  const level = updateStatusLine("", status)?.level;
+  return level === "warning" || level === "error" ? level : undefined;
 }
 
 /** The phase whose failure a row shows (its reason is what Enter shows). */
@@ -108,11 +120,10 @@ export function failedPhase(run: UpdateRun, id: UpdateRowId): UpdatePhase | unde
  * update): building, ready for its switch, failed; how to its row in the panel.
  */
 export function updateStatusLine(hub: string, status: HubStatus | undefined): { level: "info" | "warning" | "error"; text: string } | undefined {
-  const update = status?.updateRun;
-  if (update === undefined || !update.recipe || !updateUnderway(update.run)) {
+  const run = underway(status);
+  if (run === undefined) {
     return undefined;
   } else {
-    const run = update.run;
     const failed = (["bump", "build", "switch"] as const).find((phase) => run.phases[phase]?.state === "failed");
     if (failed !== undefined) {
       return { level: "error", text: `✗ hub ${hub}: update failed at ${failed} · /panel update` };

@@ -33,7 +33,7 @@ way out.
 | ctrl+f | Search the session |
 | ctrl+g | Write the message in an editor |
 | ctrl+/ | The session's terminal |
-| ctrl+\ | [The panel](#the-panel), on `madness`; again: closed |
+| ctrl+\ | [The panel](#the-panel), where it was left (the first time, on `madness`); again: closed |
 | ctrl+b | This machine's browser (`/browser`): opened, or brought to the front |
 | ctrl+v | Paste: text, or a picture from the clipboard |
 | ctrl+h | Help: the keys, the commands, what the session loaded; harness's documents |
@@ -67,13 +67,18 @@ no field, nothing of the chat under it (the model writes to its input with `task
 
 | Key | What it does |
 |---|---|
-| ← / → | The tab beside, round; the cursor goes to the tabs (in a field they move its cursor) |
-| ↑ / ↓ | The row above / below, round; the tabs are one step, however many lines they take |
+| ← / → | The tab beside, round, on its own row (in a field they move its cursor) |
+| ↑ / ↓ | The row above / below, round among the open tab's rows; the tab bar is no row |
 | space / enter | Apply the row; in a field `enter` applies what is typed |
 | esc, ctrl+\ | Close |
 
 `/panel <row>` opens it on a row (`/panel proxy`, `/panel mc.historian`; the names complete), on
 its tab wherever that is (`/panel instructions`: the session's set among the SESSION tab's).
+
+Each tab keeps its own row while the window lives: `←`/`→` and a click on a tab open it on the
+row the cursor was on there (gone: the first of its section; that gone too: the tab's first), and
+opening on a row remembers it for its tab. `ctrl+\` (and `/panel` alone) opens the last tab on its
+row; the first time in a window, on `madness`.
 
 ## Editing
 

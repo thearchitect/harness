@@ -422,20 +422,39 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "the harness panel: the TUI's sections; the keyboard comes in on its rows, Space toggles and keeps it open, Esc closes",
+      name: "the harness panel: the TUI's sections; the keyboard comes in on its rows, each tab keeps its row, the tab bar is no row; Space toggles and keeps it open, Esc closes",
       async run({ clients: { web } }) {
         await web.page.keyboard.press("Control+Backslash");
         const panel = web.page.getByRole("menu", { name: "harness panel" });
         await panel.getByText("MODE", { exact: true }).waitFor();
         await panel.getByText("━━○ off").first().waitFor();
-        // → shows the tab beside, the keyboard on it; a click shows a tab too
-        await web.page.keyboard.press("ArrowRight");
         const tab = (name: string) => panel.getByRole("tab", { name, exact: true });
+        /** The row the keyboard is on (none: it is elsewhere, on a tab too). */
+        const focused = (): Promise<string | undefined> => web.page.evaluate(() => (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-panel-row]")?.dataset.panelRow);
+        const focusedOn = async (row: string): Promise<void> => {
+          await until(async () => (await focused()) === row, `the keyboard on ${row}`);
+        };
+        await focusedOn("madness");
+        // → shows the tab beside, the keyboard on its first row, never on the tabs
+        await web.page.keyboard.press("ArrowRight");
         await panel.getByText("NETWORK", { exact: true }).waitFor();
-        assert.equal(await tab("HUB").evaluate((node) => node === document.activeElement), true);
+        await until(async () => (await focused()) !== undefined, "the keyboard on a row of HUB");
+        assert.equal(await tab("HUB").evaluate((node) => node === document.activeElement), false, "the tab bar is no row");
+        // ↓ to the next row, ← and back →: each tab on its own row
+        const first = await focused();
+        await web.page.keyboard.press("ArrowDown");
+        await until(async () => (await focused()) !== first, "the keyboard on the next row");
+        const second = (await focused()) ?? "";
+        await web.page.keyboard.press("ArrowLeft");
+        await focusedOn("madness");
+        await web.page.keyboard.press("ArrowRight");
+        await focusedOn(second);
+        // a click shows a tab, on its row
         await tab("UPDATE").click();
         await panel.getByRole("button", { name: "dependencies" }).waitFor();
+        await focusedOn("dependencies");
         await tab("HUB").click();
+        await focusedOn(second);
         // MAGIC CONTEXT: every row there; a click on the dreamer's (it waits for memory) does nothing
         await panel.getByText("MAGIC CONTEXT", { exact: true }).waitFor();
         await panel.getByRole("button", { name: "historian" }).waitFor();
@@ -444,9 +463,14 @@ export const scenario = defineScenario({
         await panel.waitFor();
         await web.page.keyboard.press("Escape");
         await panel.waitFor({ state: "detached" });
+        // its key opens it again in the same place: HUB, the dreamer
         await web.page.keyboard.press("Control+Backslash");
+        await panel.getByText("MAGIC CONTEXT", { exact: true }).waitFor();
+        await focusedOn("mc.dreamer");
+        // ← to SESSION: its row, madness, has the focus
+        await web.page.keyboard.press("ArrowLeft");
         await panel.getByText("MODE", { exact: true }).waitFor();
-        // the first row (madness) has the focus
+        await focusedOn("madness");
         const madness = panel.getByRole("button", { name: "madness" });
         await web.page.keyboard.press("Space");
         await madness.getByText("●━━  on").waitFor();

@@ -117,8 +117,12 @@ The same in the TUI and the app:
   alone and leaves nothing when closed; its first message makes it one of your tabs everywhere.
 - `harness` reopens the window as it was (no tabs: the folder choice); `harness <dir>` (`.` for
   here) opens a new session in it.
-- `ctrl+\` opens the harness panel on the right, on `madness`; `/panel <row>` on any row, a click
-  on a line over the field that names one too. Its tabs ([keys](keys.md#the-panel)):
+- `ctrl+\` opens the harness panel on the right where it was left in this window: its last tab, on
+  that tab's row (the first time, on `madness`); `/panel <row>` on any row, a click on a line over
+  the field that names one too. Its tabs ([keys](keys.md#the-panel)), by `←`/`→` (but in a field)
+  and by a click, each on its own row: the one the cursor was on there (gone: the first of its
+  section; that gone too: the tab's first). The tab bar is no row: `↑`/`↓` go round the open
+  tab's rows.
   - SESSION — MODE (madness — a switch that keeps the panel open; new sessions start with the last
     choice), SESSION (its name — a field that takes typing as soon as it is selected and names
     the session as you type, no enter) and INSTRUCTIONS (a radio row for each instruction set, the
@@ -130,12 +134,14 @@ The same in the TUI and the app:
     does, dim `unavailable` where its machine cannot), logs, restart hub; PROVIDERS PROXY
     ([proxy.md](proxy.md)); NETWORK and DEVICES ([hub.md](hub.md)); MAGIC CONTEXT;
   - UPDATE — dependencies, the hub's update in its configuration: its phases, the switch red when
-    ready, cancel, rollback ([install.md](install.md#updating-harness)); the tab is marked `●`
-    while the update is ready or failed.
+    ready, cancel, rollback ([install.md](install.md#updating-harness)); the tab takes the colour
+    of the line over the field while the update waits for you: orange ready for its switch, red
+    failed.
 
   The panel is never narrower than 32 columns of its font, in every client, and no row is wider;
   what a value does not say (the way the proxy goes, why it fails) is under its row, whole. A hub's
-  field applies with `enter`; left without it, it has the hub's value again. A row that cannot
+  field applies with `enter`; left without it, it has the hub's value again. A radio row marks
+  the chosen `●`, the others `○`. A row that cannot
   change now is never hidden: it is dim, noted why (`no session`, `system`, `project`), and `enter`
   on it says more.
 - MAGIC CONTEXT sets magic-context in `~/.config/cortexkit/magic-context.jsonc` on the session's

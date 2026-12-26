@@ -35,7 +35,3 @@ test("every row takes exactly the width, whatever the tabs and the width", () =>
     }
   }
 });
-
-test("a mark takes a column of the padding: the cell keeps its width", () => {
-  assert.deepEqual(drawn([...labels("HARNESS", "HUB"), { text: "UPDATE", mark: true }], 29), [" HARNESS |   HUB   | UPDATE ●"]);
-});

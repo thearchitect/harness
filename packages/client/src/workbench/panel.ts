@@ -1,10 +1,14 @@
 // The harness panel's model (Ctrl+\), the same in every client: its tabs, their sections of rows,
-// where the keyboard is in it — on the tabs, or on a row — and how it moves. The clients draw it and
-// give it their keys; the rows are the workbench's (Workbench.panel), what they do too.
+// the row the keyboard is on and how it moves. The clients draw it and give it their keys; the rows
+// are the workbench's (Workbench.panel), what they do too.
+//
+// The tab bar is no row: ↑/↓ go round the open tab's rows, ←/→ (but in a field) and a click open the
+// tab beside or clicked. Each tab keeps its own row, the window's memory (never a file): a tab opens
+// on it — on the first row of its section when it is gone, on the tab's first row when that is gone
+// too — and Ctrl+\ opens the panel again on the last tab and its row (Workbench.toggleOverlay).
 //
 // The panel opens on any row by its id alone (PanelState.open): the tab is found by the row, so a
-// row moved to another tab keeps every way to it. The tabs are one step for ↑/↓, however many
-// rows their grid takes.
+// row moved to another tab keeps every way to it; the row is its tab's to remember from then.
 
 import type { UpdateRowId } from "./update-section.ts";
 
@@ -85,15 +89,21 @@ export type PanelItem = RowBase &
 
 export type PanelSection = { id: PanelSectionId; tab: PanelTab; title: string; items: PanelItem[] };
 
-/** Where the keyboard is: the tabs, or a row. */
-export type PanelCursor = "tabs" | PanelId;
+/** Where the keyboard is: a row of the open tab. */
+export type PanelCursor = PanelId;
 
-/** The panel as a client draws it: the tabs, the one open, its sections, the cursor. */
-export type PanelView = { tabs: { id: PanelTab; label: string; mark: boolean }[]; tab: PanelTab; cursor: PanelCursor; sections: PanelSection[] };
+/**
+ * A tab as a client draws it: `tone`, what of it waits for the operator, in the color of its line
+ * above the field (an update ready for its switch, or failed).
+ */
+export type PanelTabView = { id: PanelTab; label: string; tone?: "warning" | "error" };
 
-/** A radio row's mark, the same in every client. */
+/** The panel as a client draws it: the tabs, the one open, its sections, the cursor (none: the tab has no rows). */
+export type PanelView = { tabs: PanelTabView[]; tab: PanelTab; cursor: PanelCursor | undefined; sections: PanelSection[] };
+
+/** A radio row's mark, the same in every client: one glyph, the switches' circles. */
 export function radioMark(on: boolean): string {
-  return on ? "(•)" : "( )";
+  return on ? "●" : "○";
 }
 
 /** The section a row is in, whether the row is there now or not. */
@@ -122,54 +132,82 @@ export class PanelState {
   hub: string | undefined;
   /** What the last thing done to a row failed with, shown under it until the next. */
   problem: { id: PanelId; text: string } | undefined;
-  private at: PanelCursor = "madness";
+  /** Each tab's row, as the cursor last was there. */
+  private rows: Partial<Record<PanelTab, PanelId>> = {};
+  private opened = false;
 
-  /** Opens on a row: its tab, the cursor on it. False when the row is not there now: the first of its section is. */
+  /** Whether it was opened in this window: Ctrl+\ opens it again where it was. */
+  get remembered(): boolean {
+    return this.opened;
+  }
+
+  /** Opens on a row: its tab, the cursor on it, remembered for the tab. False when the row is not there now: the first of its section is, or the tab's first. */
   open(target: PanelId, sections: readonly PanelSection[]): boolean {
     const id = sectionOf(target);
     const section = sections.find((candidate) => candidate.id === id);
     this.problem = undefined;
-    this.at = target;
-    this.tab = section?.tab ?? this.tab;
+    this.opened = true;
+    if (section !== undefined) {
+      this.tab = section.tab;
+      this.rows[section.tab] = target;
+    } else {
+      // its section is not there now: the open tab stays, on its own row
+    }
     return section?.items.some((item) => item.id === target) === true;
   }
 
-  /** Where the cursor is among the rows there are now: a row gone leaves its section's first. */
-  cursor(sections: readonly PanelSection[]): PanelCursor {
+  /**
+   * Where the cursor is among the open tab's rows there are now: its remembered row; a row gone
+   * leaves its section's first, a section gone too the tab's first (none: the tab has no rows).
+   */
+  cursor(sections: readonly PanelSection[]): PanelCursor | undefined {
     const shown = sections.filter((section) => section.tab === this.tab);
-    const at = this.at;
-    if (at === "tabs" || shown.some((section) => section.items.some((item) => item.id === at))) {
+    const at = this.rows[this.tab];
+    if (at === undefined) {
+      return shown[0]?.items[0]?.id;
+    } else if (shown.some((section) => section.items.some((item) => item.id === at))) {
       return at;
     } else {
-      return shown.find((section) => section.id === sectionOf(at))?.items[0]?.id ?? "tabs";
+      return shown.find((section) => section.id === sectionOf(at))?.items[0]?.id ?? shown[0]?.items[0]?.id;
     }
   }
 
-  /** The cursor onto a row, or the tabs (the pointer, a client's focus). */
+  /** The cursor onto a row of the open tab (the pointer, a client's focus), remembered for it. */
   select(cursor: PanelCursor): void {
-    if (cursor !== this.at) {
-      this.at = cursor;
+    if (cursor !== this.rows[this.tab]) {
+      this.rows[this.tab] = cursor;
       this.problem = undefined;
     } else {
       // there already
     }
   }
 
-  /** ↑/↓: the tabs and the rows in one circle. */
+  /** ↑/↓: the open tab's rows in a circle. */
   move(delta: 1 | -1, sections: readonly PanelSection[]): void {
-    const stops: PanelCursor[] = ["tabs", ...sections.filter((section) => section.tab === this.tab).flatMap((section) => section.items.map((item) => item.id))];
-    const index = stops.indexOf(this.cursor(sections));
-    this.select(stops[(index + delta + stops.length) % stops.length] ?? "tabs");
+    const stops = sections.filter((section) => section.tab === this.tab).flatMap((section) => section.items.map((item) => item.id));
+    const at = this.cursor(sections);
+    const index = at !== undefined ? stops.indexOf(at) : -1;
+    const next = index === -1 ? stops[0] : stops[(index + delta + stops.length) % stops.length];
+    if (next !== undefined) {
+      this.select(next);
+    } else {
+      // a tab without rows: nowhere to go
+    }
   }
 
-  /** ←/→: the tab beside, in a circle; the cursor is on the tabs. */
+  /** ←/→: the tab beside, in a circle, on its own row. */
   turn(delta: 1 | -1): void {
     const index = PANEL_TABS.findIndex((tab) => tab.id === this.tab);
     this.show(PANEL_TABS[(index + delta + PANEL_TABS.length) % PANEL_TABS.length]?.id ?? this.tab);
   }
 
+  /** A tab opened (a click, ←/→): on its own row; what failed on the one left is not shown any more. */
   show(tab: PanelTab): void {
-    this.tab = tab;
-    this.select("tabs");
+    if (tab !== this.tab) {
+      this.tab = tab;
+      this.problem = undefined;
+    } else {
+      // open already
+    }
   }
 }

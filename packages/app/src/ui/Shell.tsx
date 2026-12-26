@@ -330,19 +330,15 @@ function PanelRow({ item, workbench, apply }: { item: PanelItem; workbench: Work
 
 /**
  * The panel's tabs, in the rows of the grid the TUI draws (panel-tabs.ts), each row's cells sharing its
- * width: the letters are the page's color on the theme's; the mark on the left while the keyboard is
- * on them.
+ * width: the letters are the page's color on the theme's — the open one's accent, bold; a tab waiting
+ * for the operator has its letters in its tone, open or not. The bar is no row: the keyboard never stays on it.
  */
 function PanelTabs({ view, workbench, columns }: { view: PanelView; workbench: Workbench; columns: number }) {
   const theme = useTheme();
   const cell = charWidth(theme.chrome);
-  const grid = tabGrid(view.tabs.map((tab) => ({ text: tab.label, mark: tab.mark })), columns);
+  const grid = tabGrid(view.tabs.map((tab) => ({ text: tab.label })), columns);
   return (
-    <View
-      accessibilityRole="tablist"
-      style={{ marginBottom: 12, paddingHorizontal: 6, borderLeftWidth: 2, borderColor: view.cursor === "tabs" ? theme.colors.accent : "transparent" }}
-      {...({ dataSet: { panelRow: "tabs" } } as object)}
-    >
+    <View accessibilityRole="tablist" style={{ marginBottom: 12, paddingHorizontal: 6, borderLeftWidth: 2, borderColor: "transparent" }}>
       {grid.map((row, index) => (
         <View key={index} style={{ flexDirection: "row", gap: cell, marginTop: index === 0 ? 0 : cell * 2 }}>
           {row.map(({ index: at }) => {
@@ -354,17 +350,13 @@ function PanelTabs({ view, workbench, columns }: { view: PanelView; workbench: W
                 accessibilityRole="tab"
                 accessibilityLabel={tab.label}
                 aria-selected={open}
+                focusable={false}
                 onPress={() => workbench.showPanelTab(tab.id)}
                 style={{ flex: 1, overflow: "hidden", backgroundColor: open ? theme.colors.accent : theme.colors.muted, outlineStyle: "none" as never }}
               >
-                <T bold={open} lines={1} style={{ color: theme.colors.pageBg, textAlign: "center" }}>
+                <T bold={open} lines={1} style={{ color: tab.tone !== undefined ? theme.colors[tab.tone] : theme.colors.pageBg, textAlign: "center" }}>
                   {tab.label}
                 </T>
-                {tab.mark ? (
-                  <T lines={1} style={{ color: theme.colors.pageBg, position: "absolute", right: 2 }}>
-                    ●
-                  </T>
-                ) : null}
               </Pressable>
             );
           })}
@@ -377,8 +369,8 @@ function PanelTabs({ view, workbench, columns }: { view: PanelView; workbench: W
 /**
  * The harness panel (Ctrl+\), as the TUI draws it: the tabs, the open one's sections and rows, the
  * cursor (Workbench.panelView); the accent border on the left. The keyboard is where the cursor is:
- * ↑/↓ move it, ←/→ show the tab beside, Space or Enter apply, Esc closes; a click applies a row or
- * shows a tab, the pointer lights a row. A toggle keeps it open, an action closes it.
+ * ↑/↓ go round the open tab's rows, ←/→ show the tab beside on its own row, Space or Enter apply,
+ * Esc closes; a click applies a row or shows a tab, the pointer lights a row. A toggle keeps it open, an action closes it.
  */
 function Panel({ workbench }: { workbench: Workbench }) {
   const theme = useTheme();
@@ -389,7 +381,7 @@ function Panel({ workbench }: { workbench: Workbench }) {
   usePanelKeys(ref, {
     move: (delta) => workbench.movePanel(delta),
     turn: (delta) => workbench.turnPanel(delta),
-    select: (cursor) => workbench.selectPanel(cursor as PanelView["cursor"]),
+    select: (cursor) => workbench.selectPanel(cursor as PanelId),
     close: () => workbench.closeOverlay("panel"),
     cursor: () => workbench.panelView().cursor,
   });

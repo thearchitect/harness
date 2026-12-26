@@ -16,6 +16,11 @@ import { ClientModel } from "#client/model/client-model.ts";
 import { PANEL_ROW_COLUMNS } from "#client/workbench/panel-size.ts";
 import type { PanelItem } from "#client/workbench/panel.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
+import { readLogs } from "#hub/log-files.ts";
+import { HubConnection } from "#client/connection.ts";
+import { inProcessTransport } from "#hub/endpoints/transports.ts";
+import { TuiDriver } from "#testkit/drivers/tui.ts";
+import { WebDriver } from "#testkit/drivers/web.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
 import { until } from "#testkit/wait.ts";
 
@@ -79,6 +84,47 @@ function fits(workbench: Workbench, state: string): void {
   }
 }
 
+/**
+ * A window's UPDATE tab's label in the colour of the line over its field while the update waits:
+ * the letters, in the TUI and the web alike.
+ */
+async function tabInLineColour(stand: Stand): Promise<void> {
+  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui", undefined, ["component-bridge"]), { cwd: stand.project });
+  try {
+    await tui.waitForText((text) => text.includes("update ready, harness bbbbbbb"));
+    tui.workbench.openPanel("update");
+    await tui.waitForText((text) => text.includes("UPDATE") && text.includes("switch"));
+    const lines = tui.text().split("\n");
+    const cells = tui.terminal.cells();
+    const at = (row: number, text: string): { fg: string | undefined } => ({ fg: cells[row]?.[(lines[row] ?? "").indexOf(text)]?.fg });
+    const told = lines.findIndex((line) => line.includes("● hub local: update ready"));
+    const bar = lines.findIndex((line) => line.includes("SESSION") && line.includes("UPDATE"));
+    const colour = at(told, "● hub local").fg;
+    assert.deepEqual(at(bar, "UPDATE"), { fg: colour }, "the tab in the line's colour");
+    assert.notEqual(at(bar, "HUB").fg, colour, "the other tabs in their own");
+    await tui.press("\x1b");
+  } finally {
+    tui.stop();
+  }
+  if (WebDriver.available() === undefined) {
+    const web = await WebDriver.start(async () => inProcessTransport(stand.hub), { width: 1280, height: 800 });
+    try {
+      const told = web.page.getByText(/update ready, harness bbbbbbb/).first();
+      await told.waitFor();
+      await told.click();
+      const tab = web.page.getByRole("tab", { name: "UPDATE", selected: true });
+      await tab.waitFor();
+      const colour = await told.evaluate((node) => getComputedStyle(node).color);
+      const label = tab.getByText("UPDATE", { exact: true });
+      assert.equal(await label.evaluate((node) => getComputedStyle(node).color), colour, "the web's tab label in the line's colour");
+    } finally {
+      await web.stop();
+    }
+  } else {
+    // no browser outside the bundle
+  }
+}
+
 const status = (workbench: Workbench): string[] => workbench.screen(120, { mode: "plan" }).zones.aboveEditor.status.map((line) => `${line.level}: ${line.text}`);
 
 test("UPDATE: bump and build in the background, the switch confirmed with its agents stopped, the rollback back to the lock it had", async () => {
@@ -109,10 +155,11 @@ test("UPDATE: bump and build in the background, the switch confirmed with its ag
   writeFileSync(join(dir, "release"), "");
   await until(() => shown(section(workbench)).includes("● switch | no agents working"), "the update is ready");
   assert.ok(status(workbench).includes("warning: ● hub local: update ready, harness bbbbbbb · /panel update"), status(workbench).join("\n"));
-  // ready, the tab is marked, and /panel update comes to the switch
+  // ready, the tab in the line's colour, and /panel update comes to the switch
   workbench.openPanel("update");
-  assert.deepEqual([workbench.panelView().cursor, workbench.panelView().tabs.find((tab) => tab.id === "update")?.mark], ["update.switch", true]);
+  assert.deepEqual([workbench.panelView().cursor, workbench.panelView().tabs.find((tab) => tab.id === "update")?.tone], ["update.switch", "warning"]);
   workbench.closeOverlay("panel");
+  await tabInLineColour(stand);
   assert.ok(!existsSync(join(dir, "switched")), "nothing applied before the switch");
   fits(workbench, "ready");
 
@@ -142,6 +189,34 @@ test("UPDATE: bump and build in the background, the switch confirmed with its ag
   assert.equal(readFileSync(join(dir, "switched"), "utf8"), "/nix/store/bbbbbbb-config\n/nix/store/aaaaaaa-config\n", logs.join("\n"));
   assert.equal(readFileSync(join(dir, "flake.lock"), "utf8"), lock("aaaaaaa1111"), "the lock as it was");
   await until(() => shown(section(workbench)).at(-1) === "update | up to date", "nothing to go back to from there");
+});
+
+test("a run harness was updated past: the hub removes it when it starts, nothing waits", async () => {
+  const { manifest } = configuration();
+  // bumped from aaaaaaa and built, waiting for its switch; harness was updated to ccccccc another way
+  const ready = { version: 1, from: "aaaaaaa", to: "bbbbbbb", built: "/nix/store/bbbbbbb-config", phases: { bump: { state: "done", at: 1 }, build: { state: "done", at: 1 } } };
+  const stand = await createStand({
+    hubFiles: { "update/state.json": JSON.stringify(ready) },
+    updates: { env: { ...process.env, HARNESS_UPDATE_CHECK: "off", HARNESS_MANIFEST: manifest }, manifest, revision: "ccccccc" },
+  });
+  stands.push(stand);
+  const client = new ClientModel();
+  clients.push(client);
+  await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
+  const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
+  await until(() => client.hubStatus("local")?.updateRun !== undefined, "the hub tells its update");
+
+  assert.ok(!existsSync(join(stand.layout.update, "state.json")), "its state removed");
+  const superseded = (): Record<string, unknown>[] => readLogs(stand.layout.log, { sources: ["hub"] }).filter((record) => record.event === "update_superseded");
+  await until(() => superseded().length > 0, "the hub logs the run it removed");
+  assert.deepEqual(
+    superseded()
+      .map((record) => [record.from, record.running]),
+    [["aaaaaaa", "ccccccc"]],
+  );
+  assert.deepEqual(shown(section(workbench)), ["dependencies | no session", "update | up to date"]);
+  assert.deepEqual(status(workbench).filter((line) => line.includes("update")), [], "nothing over the field");
+  assert.equal(workbench.panelView().tabs.find((tab) => tab.id === "update")?.tone, undefined, "the tab in no colour");
 });
 
 test("a hub whose configuration declares no update: the row says so, Enter tells how", async () => {

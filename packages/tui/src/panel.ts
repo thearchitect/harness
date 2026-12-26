@@ -1,11 +1,12 @@
 // The harness panel (Ctrl+\): a full-height overlay on the right quarter of the screen — its tabs as a
 // grid at the top (client/workbench/panel-tabs.ts), the open tab's sections of rows under them,
-// toggles as `●━━  on` / `━━○ off`, actions with a hint on the right, the border `┃`, the selected
-// row marked `▌` on the selection background, the keys at the bottom. Its tabs, rows and cursor are
-// the workbench's (Workbench.panelView), the same in every UI.
+// toggles as `●━━  on` / `━━○ off`, radios as `●` / `○`, actions with a hint on the right, the border
+// `┃`, the selected row marked `▌` on the selection background, the keys at the bottom. Its tabs, rows
+// and cursor are the workbench's (Workbench.panelView), the same in every UI. The tab bar is no row:
+// never selected; a tab waiting for the operator (UPDATE ready or failed) in its line's colour.
 //
-// Keys: ↑/↓ move among the rows and the tabs (one step, however many lines they take), ←/→ show the
-// tab beside, Space/Enter apply, Esc or Ctrl+\ close. The mouse: a click applies a row or shows a
+// Keys: ↑/↓ go round the open tab's rows, ←/→ show the tab beside on its own row (each tab keeps
+// its row), Space/Enter apply, Esc or Ctrl+\ close. The mouse: a click applies a row or shows a
 // tab, the pointer over a row selects it. In a field ←/→, Home/End and words move its cursor: a text
 // field (the session's name) applies as it is typed; a field of the hub's settings applies with Enter,
 // and left without it shows the hub's value again.
@@ -13,7 +14,7 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { cut } from "#extension/presentation/tui/cut.ts";
 import { getKeybindings, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component, type Focusable, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
-import { radioMark, type PanelCursor, type PanelId, type PanelItem, type PanelTab, type PanelView } from "#client/workbench/panel.ts";
+import { radioMark, type PanelCursor, type PanelId, type PanelTabView, type PanelItem, type PanelTab, type PanelView } from "#client/workbench/panel.ts";
 import { PANEL_MIN_COLUMNS } from "#client/workbench/panel-size.ts";
 import { tabGrid } from "#client/workbench/panel-tabs.ts";
 import { LineField } from "#extension/presentation/tui/line-field.ts";
@@ -81,7 +82,7 @@ export class HarnessPanel implements Component, Focusable {
     } else if (item !== undefined && (keys.matches(data, "tui.select.confirm") || matchesKey(data, "space"))) {
       this.options.apply(item.id);
     } else {
-      // on the tabs, or any other key: nothing here
+      // any other key: nothing here
     }
     this.options.tui.requestRender();
   }
@@ -154,7 +155,7 @@ export class HarnessPanel implements Component, Focusable {
   }
 
   /** Keeps every line of the selected row in sight, its section's title too when it is the first; the tabs show the top. */
-  private scrollTo(rows: Drawn[], cursor: PanelCursor, height: number): void {
+  private scrollTo(rows: Drawn[], cursor: PanelCursor | undefined, height: number): void {
     const first = rows.findIndex((row) => row.item?.id === cursor);
     if (first === -1) {
       this.scroll = 0;
@@ -166,19 +167,26 @@ export class HarnessPanel implements Component, Focusable {
     this.scroll = Math.min(this.scroll, Math.max(0, rows.length - height));
   }
 
-  /** The tabs' grid: the letters are the terminal's own background on the theme's color. */
+  /**
+   * The tabs' grid: the letters are the terminal's own background on the theme's color — the open
+   * one's accent, bold; a tab waiting for the operator has its letters in its tone, open or not.
+   */
   private tabs(view: PanelView, width: number): Drawn[] {
     const theme = this.options.theme();
-    const grid = tabGrid(view.tabs.map((tab) => ({ text: tab.label, mark: tab.mark })), Math.max(0, width - ROW_INDENT));
+    const grid = tabGrid(view.tabs.map((tab) => ({ text: tab.label })), Math.max(0, width - ROW_INDENT));
     return grid.flatMap((row, index): Drawn[] => {
       let from = ROW_INDENT;
       const cells = row.map((cell) => {
-        const at = { from, to: from + cell.text.length, tab: view.tabs[cell.index]?.id ?? view.tab };
+        const tab: PanelTabView | undefined = view.tabs[cell.index];
+        const at = { from, to: from + cell.text.length, tab: tab?.id ?? view.tab };
         from = at.to + 1;
-        return { ...at, text: at.tab === view.tab ? theme.bold(theme.inverse(theme.fg("accent", cell.text))) : theme.inverse(theme.fg("muted", cell.text)) };
+        const open = at.tab === view.tab;
+        // a tab waiting for the operator: its letters in its tone, on the terminal's own background
+        const text = tab?.tone !== undefined ? theme.fg(tab.tone, cell.text) : theme.inverse(theme.fg(open ? "accent" : "muted", cell.text));
+        return { ...at, text: open ? theme.bold(text) : text };
       });
-      const line = { line: this.frame(cells.map((cell) => cell.text).join(" "), width, view.cursor === "tabs", false), tabs: cells };
-      return index === 0 ? [line] : [{ line: this.frame("", width, view.cursor === "tabs", false) }, line];
+      const line = { line: this.frame(cells.map((cell) => cell.text).join(" "), width, false), tabs: cells };
+      return index === 0 ? [line] : [{ line: this.frame("", width, false) }, line];
     });
   }
 
@@ -261,15 +269,14 @@ export class HarnessPanel implements Component, Focusable {
 
   /**
    * Border and selection marker around a row's content, exactly `width` columns. No background of
-   * its own (the terminal's shows through, as under the chat); only the selected row is lit (the
-   * tabs, selected, are marked alone: their own backgrounds say which is open).
+   * its own (the terminal's shows through, as under the chat); only the selected row is lit.
    */
-  private frame(content: string, width: number, selected: boolean, lit = selected): string {
+  private frame(content: string, width: number, selected: boolean): string {
     const theme = this.options.theme();
     const border = theme.fg("borderAccent", "┃");
     const marker = selected ? theme.fg("accent", "▌") : " ";
     const inner = cut(`${marker} ${content}`, Math.max(0, width - 1));
     const padded = inner + " ".repeat(Math.max(0, width - 1 - visibleWidth(inner)));
-    return border + (lit ? theme.bg("selectedBg", padded) : padded);
+    return border + (selected ? theme.bg("selectedBg", padded) : padded);
   }
 }

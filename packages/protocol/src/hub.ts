@@ -311,9 +311,11 @@ export type HubStatus = {
   keepAwake?: { enabled: boolean; held: boolean; available: boolean; reason?: string };
   /**
    * Its update in its configuration: whether the configuration declares how (`recipe`), and the
-   * update's run as `harness update` keeps it (whoever started it). A hub of an earlier version tells none.
+   * update's run as `harness update` keeps it (whoever started it), and the revision the hub runs
+   * (`revision`: a run bumped from another is superseded, protocol/update-run.ts). A hub of an earlier
+   * version tells none.
    */
-  updateRun?: { recipe: boolean; run: UpdateRun };
+  updateRun?: { recipe: boolean; run: UpdateRun; revision?: string };
 };
 
 /**

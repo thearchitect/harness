@@ -11,14 +11,14 @@ import type { UpdateRun } from "#protocol/update-run.ts";
 import { PANEL_ROW_COLUMNS } from "./panel-size.ts";
 import { updateAsks, updateRows, updateStatusLine, type UpdateRow } from "./update-section.ts";
 
-const status = (run: UpdateRun | undefined, commits = 0, recipe = true): HubStatus =>
+const status = (run: UpdateRun | undefined, commits = 0, recipe = true, revision?: string): HubStatus =>
   ({
     network: {},
     devices: [],
     pairings: [],
     providerProxy: { enabled: false, credentials: false, source: "settings", webrtc: true },
     ...(commits > 0 ? { update: { installed: false, commits } } : {}),
-    ...(run !== undefined ? { updateRun: { recipe, run } } : {}),
+    ...(run !== undefined ? { updateRun: { recipe, run, ...(revision !== undefined ? { revision } : {}) } } : {}),
   }) as unknown as HubStatus;
 
 const shown = (rows: UpdateRow[]): string[] => rows.map((row) => `${row.label} | ${row.hint}${row.tone !== undefined ? ` (${row.tone})` : ""}${row.disabled === true ? " (disabled)" : ""}`);
@@ -95,8 +95,30 @@ test("the line over the field: building, ready, failed; none when nothing is und
   assert.equal(updateStatusLine("local", status(undefined)), undefined);
 });
 
-test("the panel's tab is marked while the update asks: ready, or failed", () => {
-  const asking = Object.keys(STATES).filter((name) => updateAsks(status(STATES[name]!)));
-  assert.deepEqual(asking, ["ready", "bumpFailed", "buildFailed", "switchFailed"]);
-  assert.equal(updateAsks(undefined), false);
+test("the panel's tab takes the colour of the line while the update asks: ready, or failed", () => {
+  const asking = Object.fromEntries(Object.keys(STATES).flatMap((name) => {
+    const level = updateAsks(status(STATES[name]!));
+    return level !== undefined ? [[name, level]] : [];
+  }));
+  assert.deepEqual(asking, { ready: "warning", bumpFailed: "error", buildFailed: "error", switchFailed: "error" });
+  for (const run of Object.values(STATES)) {
+    const line = updateStatusLine("local", status(run));
+    assert.equal(updateAsks(status(run)), line?.level === "info" ? undefined : line?.level);
+  }
+  assert.equal(updateAsks(undefined), undefined);
+});
+
+test("a run harness was updated past (bumped from another revision than the hub runs) waits no more", () => {
+  // the hub runs 88c218f; the run was bumped from 3bcab11 and waits for its switch
+  const superseded = status(STATES.ready!, 0, true, "88c218f");
+  assert.equal(updateAsks(superseded), undefined);
+  assert.equal(updateStatusLine("local", superseded), undefined);
+  assert.deepEqual(shown(updateRows({ status: superseded, working: 0 })), ["update | up to date"]);
+  assert.equal(updateAsks(status(STATES.buildFailed!, 0, true, "88c218f")), undefined);
+  // the hub on the revision it was bumped from (a full one too): it waits
+  assert.equal(updateAsks(status(STATES.ready!, 0, true, "3bcab11")), "warning");
+  assert.equal(updateAsks(status(STATES.ready!, 0, true, "3bcab11aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")), "warning");
+  // a process of it still runs, or the hub's revision is no commit (a build of a working tree): it waits as it is
+  assert.equal(updateStatusLine("local", status(STATES.building!, 0, true, "88c218f"))?.level, "info");
+  assert.equal(updateAsks(status(STATES.ready!, 0, true, "dev")), "warning");
 });

@@ -1,5 +1,6 @@
-// Where the panel's keyboard is: opening on a row finds its tab, ↑/↓ go round the rows and the tabs
-// (one step), ←/→ round the tabs; a row that went leaves its section's first.
+// Where the panel's keyboard is: opening on a row finds its tab, ↑/↓ go round the open tab's rows
+// (the tab bar is no row), ←/→ round the tabs, each on its own row; a row that went leaves its
+// section's first, a section that went the tab's first.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -40,31 +41,65 @@ test("a row not there: the first of its section", () => {
   assert.equal(state.cursor(sections()), "devices.add");
 });
 
-test("↑/↓: the tabs and the open tab's rows in one circle, the tabs one step", () => {
+test("↑/↓: the open tab's rows in a circle, no tab bar among them", () => {
   const all = sections();
   const state = new PanelState();
   state.open("madness", all);
-  const walked = Array.from({ length: 4 }, () => {
+  const walked = Array.from({ length: 3 }, () => {
     state.move(1, all);
     return state.cursor(all);
   });
-  assert.deepEqual(walked, ["name", "instructions", "tabs", "madness"]);
-  state.move(-1, all);
-  assert.equal(state.cursor(all), "tabs");
+  assert.deepEqual(walked, ["name", "instructions", "madness"]);
   state.move(-1, all);
   assert.equal(state.cursor(all), "instructions");
 });
 
-test("←/→: the tabs in a circle, the cursor on them", () => {
+test("←/→: the tabs in a circle, each on its own row; first opened, on its first", () => {
   const all = sections();
   const state = new PanelState();
-  state.open("madness", all);
+  state.open("name", all);
   const turned = [1, 1, 1, -1].map((delta) => {
     state.turn(delta as 1 | -1);
     return [state.tab, state.cursor(all)];
   });
-  assert.deepEqual(turned, [["hub", "tabs"], ["update", "tabs"], ["session", "tabs"], ["update", "tabs"]]);
+  assert.deepEqual(turned, [["hub", "lend.browser"], ["update", "dependencies"], ["session", "name"], ["update", "dependencies"]]);
 });
+
+test("each tab keeps its row: ←/→ and a click go back to it", () => {
+  const all = sections();
+  const state = new PanelState();
+  state.open("madness", all);
+  state.move(1, all);
+  state.turn(1);
+  state.move(1, all);
+  state.move(1, all);
+  assert.deepEqual([state.tab, state.cursor(all)], ["hub", "logs"]);
+  state.turn(-1);
+  assert.deepEqual([state.tab, state.cursor(all)], ["session", "name"]);
+  state.show("hub");
+  assert.deepEqual([state.tab, state.cursor(all)], ["hub", "logs"]);
+});
+
+test("opening on a row remembers it for its tab", () => {
+  const all = sections();
+  const state = new PanelState();
+  assert.equal(state.remembered, false);
+  state.open("madness", all);
+  state.open("proxy.address", all);
+  assert.equal(state.remembered, true);
+  state.show("session");
+  state.show("hub");
+  assert.equal(state.cursor(all), "proxy.address");
+});
+
+test("a remembered row gone: its section's first; its section gone too: the tab's first", () => {
+  const state = new PanelState();
+  state.open("device:phone", sections(["phone"]));
+  assert.equal(state.cursor(sections()), "devices.add");
+  const noDevices = sections(["phone"]).filter((section) => section.id !== "devices");
+  assert.equal(state.cursor(noDevices), "lend.browser");
+});
+
 
 test("what failed under a row goes as the cursor leaves it", () => {
   const all = sections();

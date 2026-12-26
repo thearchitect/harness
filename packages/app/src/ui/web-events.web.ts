@@ -81,11 +81,11 @@ export function useListKeys(ref: RefObject<unknown>, onEscape: () => void = focu
 }
 
 /** What the panel's keys do: its cursor is the workbench's (`cursor`, now), the focus follows it (focusPanel). */
-export type PanelKeys = { move: (delta: 1 | -1) => void; turn: (delta: 1 | -1) => void; select: (cursor: string) => void; close: () => void; cursor: () => string };
+export type PanelKeys = { move: (delta: 1 | -1) => void; turn: (delta: 1 | -1) => void; select: (cursor: string) => void; close: () => void; cursor: () => string | undefined };
 
 /**
- * The panel's keyboard: ↑/↓ move its cursor, ←/→ show the tab beside (in a field they are the
- * field's), Space and Enter press the focused row, Esc closes it. A focus that comes by itself (a
+ * The panel's keyboard: ↑/↓ move its cursor among the open tab's rows, ←/→ show the tab beside on
+ * its own row (in a field they are the field's), Space and Enter press the focused row, Esc closes it. A focus that comes by itself (a
  * click into a field, Tab) takes the cursor along. The focus moves with the key, not with the next
  * drawing: Enter pressed right after an arrow would else press the row left.
  */
@@ -151,10 +151,10 @@ export function usePanelKeys(ref: RefObject<unknown>, keys: PanelKeys): void {
   }, [ref]);
 }
 
-/** The keyboard onto the panel's cursor: a row (its field, when it is one), or the open tab. */
-export function focusPanel(panel: unknown, cursor: string): void {
+/** The keyboard onto the panel's cursor: a row (its field, when it is one); none, the panel's own space. */
+export function focusPanel(panel: unknown, cursor: string | undefined): void {
   const row = panel instanceof HTMLElement ? [...panel.querySelectorAll<HTMLElement>("[data-panel-row]")].find((each) => each.dataset.panelRow === cursor) : undefined;
-  row?.querySelector<HTMLElement>(cursor === "tabs" ? "[role=tab][aria-selected=true]" : "[data-list-row], [role=button]")?.focus();
+  row?.querySelector<HTMLElement>("[data-list-row], [role=button]")?.focus();
 }
 
 /**

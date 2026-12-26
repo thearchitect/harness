@@ -68,14 +68,14 @@ export function useDialogEscape(_onEscape: () => void): void {
   // nothing to listen to
 }
 
-export type PanelKeys = { move: (delta: 1 | -1) => void; turn: (delta: 1 | -1) => void; select: (cursor: string) => void; close: () => void; cursor: () => string };
+export type PanelKeys = { move: (delta: 1 | -1) => void; turn: (delta: 1 | -1) => void; select: (cursor: string) => void; close: () => void; cursor: () => string | undefined };
 
 /** Touch acts on the panel's rows and tabs themselves. */
 export function usePanelKeys(_ref: RefObject<unknown>, _keys: PanelKeys): void {
   // nothing to listen to
 }
 
-export function focusPanel(_panel: unknown, _cursor: string): void {
+export function focusPanel(_panel: unknown, _cursor: string | undefined): void {
   // no keyboard to place
 }
 

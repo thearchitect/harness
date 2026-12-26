@@ -62,6 +62,21 @@ export function updateReady(run: UpdateRun): boolean {
   return run.phases.bump?.state === "done" && run.phases.build?.state === "done" && run.phases.switch === undefined && run.running === undefined;
 }
 
+/**
+ * Whether an update was overtaken: harness was updated past it another way, so the revision the hub
+ * runs (`running`: a commit; anything else tells nothing) is not the one it was bumped from. Only an
+ * update that waits counts (nothing of it runs, not switched: a switch restarts the hub on its `to`).
+ * It waits for nothing then: its switch would take harness back; the hub removes it when it starts.
+ */
+export function updateSuperseded(run: UpdateRun, running: string | undefined): boolean {
+  if (running === undefined || !/^[0-9a-f]{7,40}$/.test(running) || run.from === undefined) {
+    return false;
+  } else {
+    const same = running.startsWith(run.from) || run.from.startsWith(running);
+    return !same && run.running === undefined && updateUnderway(run);
+  }
+}
+
 /** Whether an update was started and not ended (cancel and switch end it). */
 export function updateUnderway(run: UpdateRun): boolean {
   return run.running !== undefined || (run.phases.bump !== undefined && run.phases.switch?.state !== "done");

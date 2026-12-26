@@ -93,7 +93,16 @@ build is ready, asks first (the working agents it stops), stops the hub's agents
 in the window's own terminal when the hub is that window's machine's (`sudo` asks there), else by
 the hub apart from itself, where a password cannot be asked. Before the switch `cancel` puts the
 lock back; after it `rollback` builds and switches to the lock it had. The line over the field
-follows an update underway (building, ready, failed). Nothing updates by itself.
+follows an update underway (building, ready, failed), and the UPDATE tab takes its colour while it
+waits for you (ready, failed). Nothing updates by itself.
+
+An update harness was updated past another way (its configuration bumped and switched by hand, or
+by another tool) is superseded: it was bumped from another revision than the one the hub runs, so
+its switch would take harness back. It waits for nothing — no line over the field, no colour of
+the tab, no switch — and the hub removes its state when it starts, logging `update_superseded`
+with both revisions (`from`, `running`). An update one of whose processes still runs, a switched
+one (its rollback) and a hub whose version is no commit (a build of a working tree) are left as
+they are.
 
 Without a hub or a window: `harness update [status|run|prepare|bump|build|switch|cancel|rollback]`
 (`run`: all three). One update runs at a time, whoever started it; its state is

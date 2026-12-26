@@ -314,8 +314,9 @@ export class Hub {
     // what is new for this hub's own bundle: its clients tell the operator (hub_status `update`)
     const updateEnv = config.updates?.env ?? process.env;
     const manifest = config.updates?.manifest ?? updateEnv.HARNESS_MANIFEST;
+    const revision = config.updates?.revision ?? config.harnessVersion;
     this.updates = new UpdateWatch({
-      revision: config.updates?.revision ?? config.harnessVersion,
+      revision,
       manifest: manifest !== undefined && manifest !== "" ? manifest : undefined,
       env: updateEnv,
       fetch: config.updates?.fetch ?? fetch,
@@ -327,6 +328,7 @@ export class Hub {
     this.updateRuns = new HubUpdates({
       home: config.dataDir,
       manifest: manifest !== undefined && manifest !== "" ? manifest : undefined,
+      revision,
       env: { ...updateEnv, HARNESS_HOME: config.dataDir },
       ...(config.updates?.command !== undefined ? { command: config.updates.command } : {}),
       log: (event) => this.telemetry.log(event),

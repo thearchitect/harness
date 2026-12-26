@@ -1775,6 +1775,18 @@ export class Workbench {
     } else {
       // on its row
     }
+    this.showPanel();
+  }
+
+  /** Ctrl+\ after the panel was open in this window: the last tab, on its row, on the active session's hub. */
+  private reopenPanel(): void {
+    this.panelState.hub = undefined;
+    this.panelState.problem = undefined;
+    this.showPanel();
+  }
+
+  /** The panel over the window, its hub asked for what it does not tell by itself. */
+  private showPanel(): void {
     this.overlays = [...this.overlays.filter((overlay) => overlay !== "panel"), "panel"];
     const hub = this.panelHub();
     if (hub !== undefined && this.client.connections.has(hub)) {
@@ -1789,7 +1801,9 @@ export class Workbench {
   /** /panel <item>: on the item; without one, as the panel's key. */
   private openPanelNamed(name: string): void {
     const row = name === "" ? "madness" : panelRowNamed(name);
-    if (row === "instructions") {
+    if (name === "" && this.panelState.remembered) {
+      this.reopenPanel();
+    } else if (row === "instructions") {
       // on the session's set
       const tab = this.activeTab();
       const state = tab?.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id))?.state : undefined;
@@ -1805,31 +1819,31 @@ export class Workbench {
   panelView(): PanelView {
     const sections = this.panel();
     const hub = this.panelHub();
-    const asks = hub !== undefined && updateAsks(this.client.hubStatus(hub));
+    const asks = hub !== undefined ? updateAsks(this.client.hubStatus(hub)) : undefined;
     return {
-      tabs: PANEL_TABS.map((tab) => ({ ...tab, mark: tab.id === "update" && asks })),
+      tabs: PANEL_TABS.map((tab) => (tab.id === "update" && asks !== undefined ? { ...tab, tone: asks } : { ...tab })),
       tab: this.panelState.tab,
       cursor: this.panelState.cursor(sections),
       sections: sections.filter((section) => section.tab === this.panelState.tab),
     };
   }
 
-  /** ↑/↓ in the panel: the row beside, the tabs one step among them. */
+  /** ↑/↓ in the panel: the open tab's row beside. */
   movePanel(delta: 1 | -1): void {
     this.leaveRow(() => this.panelState.move(delta, this.panel()));
   }
 
-  /** ←/→ in the panel: the tab beside. */
+  /** ←/→ in the panel: the tab beside, on its own row. */
   turnPanel(delta: 1 | -1): void {
     this.leaveRow(() => this.panelState.turn(delta));
   }
 
-  /** A tab chosen by the pointer. */
+  /** A tab chosen by the pointer: on its own row. */
   showPanelTab(tab: PanelTab): void {
     this.leaveRow(() => this.panelState.show(tab));
   }
 
-  /** The cursor onto a row, or the tabs (the pointer over it, a client's focus). */
+  /** The cursor onto a row of the open tab (the pointer over it, a client's focus). */
   selectPanel(cursor: PanelCursor): void {
     if (cursor !== this.panelState.cursor(this.panel())) {
       this.leaveRow(() => this.panelState.select(cursor));
@@ -1857,6 +1871,8 @@ export class Workbench {
   toggleOverlay(kind: OverlayKind): void {
     if (this.overlays.includes(kind)) {
       this.closeOverlay(kind);
+    } else if (kind === "panel" && this.panelState.remembered) {
+      this.reopenPanel();
     } else if (kind === "panel") {
       this.openPanel("madness");
     } else {
