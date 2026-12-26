@@ -38,7 +38,10 @@ const ROLES: [string, Role[][], boolean][] = [
   ["( make; true )", [["work"], ["answer"], ["compound"]], false],
   ["make 2>/dev/null", [["work"]], true],
   ["make > out.log", [["work"]], false],
-  ["x=$(git log | wc -l)", [["work", "view"], ["work"]], true],
+  ["x=$(git log | wc -l)", [["work", "view"], ["compound"]], true],
+  ["f=$(rg x | head)", [["answer-one", "view"], ["compound"]], true],
+  ["x=1 make", [["work"]], false],
+  ["x=1 | cat", [["work", "view"]], true],
   ["for f in a b; do test -f $f; done", [["answer"], ["compound"]], false],
   ["f() { make; }; f", [["work"], ["compound"], ["work"]], false],
 ];

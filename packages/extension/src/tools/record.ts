@@ -134,6 +134,9 @@ function roleOf(stmt: Stmt, index: number, count: number): Role {
     return "answer";
   } else if (call === undefined && count === 1 && cmd?.Type !== "CallExpr") {
     return "compound"; // its status is its last inner command's, judged already
+  } else if (cmd?.Type === "CallExpr" && call === undefined && count === 1 && ((cmd.Assigns as unknown[] | undefined) ?? []).length > 0) {
+    // assignments only: the status is their last substitution's, recorded and judged inside; without substitutions it is 0
+    return "compound";
   } else if (call === undefined || call.name === undefined) {
     return "work";
   } else if (index > 0 && VIEWS.has(call.name)) {

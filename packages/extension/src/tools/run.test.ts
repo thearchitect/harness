@@ -129,6 +129,9 @@ const CASES: [command: string, ok: boolean, full: string[]][] = [
   ["{ echo out; echo err >&2; } 2>&1 | grep zz", true, ["out", "err"]],
   ["case x in x) ls /nonexistent-x;; esac; echo z", false, ["z"]],
   ['echo "it\'s" | bash -c \'cat; echo "q\'\\\'\'s"\'', true, ["it's"]],
+  ['f=$(grep zzz /etc/hosts); echo "[$f]"', true, ["[]"]],
+  ["echo a > a.txt; f=$(diff a.txt a.txt)", true, []],
+  ["f=$(ls /nonexistent-x)", false, []],
 ];
 
 const sorted = (text: string | undefined): string[] => (text ?? "").split("\n").filter((line) => line !== "").sort();
@@ -148,6 +151,12 @@ test("recorded, a command shows what it shows as it is, with the same $?; its fu
     const verdict = recorded.output.verdict(recordedEnd.exitCode);
     assert.equal(verdict.failed === undefined, ok, `${command}: the verdict ${JSON.stringify(verdict)}`);
   }
+});
+
+test("an assignment's failure is its substitution's: the failed command named is the one inside", async () => {
+  const { output, end } = await run("f=$(ls /nonexistent-x)");
+  const done = await end;
+  assert.equal(output.verdict(done.exitCode).failed?.command, "ls /nonexistent-x");
 });
 
 test("a command that filters shows its view: the lines its filters let through, in view.log, stamped; the full log beside it", async () => {
