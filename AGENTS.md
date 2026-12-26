@@ -67,8 +67,9 @@ The development loop is local; CI is a second check, never the first.
   (`docs/extending/testkit.md`).
 - Commits that arrive during the work (other agents', the operator's, local
   or on `origin`) are worked on top of: the work goes on in this checkout,
-  rebased onto them, never moved to a separate worktree; they are pushed with
-  it once the full local run passes.
+  rebased onto them, never moved to a separate worktree but for subagents'
+  tasks (Development by subagents); they are pushed with it once the full
+  local run passes.
 - A push made after the full local run is not followed by waiting for CI: the
   work goes on, and CI's result is looked at along the way, at the next
   natural pause.
@@ -93,6 +94,56 @@ without it; the build applies it to that version only, exactly, and fails on
 any other (`docs/architecture.md`, Patches). An update that fails it is
 looked at: the patch dropped if the release has the fix, made again
 otherwise.
+
+## Development by subagents
+
+The agent the operator plans with designs and plans with the operator; once
+the plan is wholly agreed, it orchestrates the implementation and the
+rollout through subagents (the operator's standing request to start them).
+
+- The orchestrator writes no code, tests, documents, golden files or
+  baselines, not one line: every change, a fix after acceptance or after a
+  red run included, is a subagent's.
+- A task is a file in the session workspace, `tasks/<NN>-<slug>.md`,
+  complete without the conversation: its goal and why; its decisions, every
+  one agreed, texts for the model word for word, no choice left open; where
+  (files, symbols); what is not its; the rules beyond this file; its checks,
+  exactly; its one commit and message; its report — the commit, what was
+  done for each decision, the checks with their logs, deviations, questions.
+  The subagent's prompt is the file's path.
+- One name ties a task together: its file, its subagent, its branch
+  `work/<NN>-<slug>` from the current master, its worktree
+  `<session workspace>/worktrees/<NN>-<slug>` (the subagent's cwd).
+  Branches stay local. The state is read from the tasks (`task_list`,
+  `task_get`) and git, never kept apart.
+- Tasks run in waves by the plan's dependencies and the files they share,
+  at most three at once, fewer where they meet. Golden files and baselines
+  are made again on the branch after a rebase, never merged by hand.
+- Implementation runs in madness, which the operator turns on.
+- Before the implementation starts, the orchestrator makes sure the plan
+  and every task file leave the operator nothing to answer: each open
+  decision is settled while planning. From then on the work never relies
+  on the operator: nobody asks them anything or waits for them (`ask_user`,
+  a question in a reply, a gate), as if they were away. The operator may
+  still write during the work; their messages steer it as always.
+- What the plan did not foresee is decided on the way, safely and in
+  keeping with the plan's intent and the architecture: a small decision
+  that keeps its task's intent by the subagent, named in its report among
+  the deviations and checked at acceptance; one that would change what the
+  task intends by the orchestrator, from the subagent's report with its
+  options, written into the task file before the work goes back. Every
+  decision made on the way is listed in the final report with its reason.
+- Acceptance: the report against the task file, decision by decision; the
+  diff where each decision lives, texts for the model word for word; the
+  task's checks run again by the orchestrator on the branch; the screens'
+  review read. Accepted: `git merge --ff-only` into master in the plan's
+  order (a branch behind master is rebased by its subagent). Not accepted:
+  back to the same subagent (its name), each difference named with the
+  task's point.
+- Then the long run, the Linux gate, the push and the rollout are the
+  orchestrator's; a red run goes back to the task it names.
+- Subagents run on the orchestrator's model unless the operator named
+  another while planning.
 
 ## Invariants
 
