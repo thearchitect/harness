@@ -188,11 +188,19 @@ test("the answer's block: the last lines within their count and characters; a li
 test("an abort stops the whole process group, children included", async () => {
   const controller = new AbortController();
   let child = 0;
+  let received = "";
   const { end } = await run("sleep 30 & echo $!; wait", {
     signal: controller.signal,
     onData: (text) => {
-      child = Number(text.trim());
-      controller.abort();
+      // the pid's whole line: output comes in pieces as the pipes give them
+      received += text;
+      const line = /^(\d+)\n/.exec(received);
+      if (line !== null && child === 0) {
+        child = Number(line[1]);
+        controller.abort();
+      } else {
+        // not the whole line yet, or aborted already
+      }
     },
   });
   const done = await end;
