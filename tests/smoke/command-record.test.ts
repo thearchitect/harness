@@ -32,7 +32,7 @@ describe("commands are recorded whole", { skip }, () => {
     stand.script([
       {
         toolCalls: [
-          { name: "bash", args: { command: 'seq 1 30 | rg "^2"; ls /nonexistent-x 2>/dev/null; echo "exit $?"', timeout: 600 } },
+          { name: "bash", args: { command: 'seq 1 30 | grep "^2"; ls /nonexistent-x 2>/dev/null; echo "exit $?"', timeout: 600 } },
           { name: "codemode", args: { code: 'const r = await tools.bash({ command: "printf \'{\\\\\\"a\\\\\\": 1}\\\\n\' | cat", timeout: 600 }); text(r.stdout);' } },
           { name: "task_start", args: { command: { command: "seq 1 5 | head -2", name: "head", timeout_s: 60, expect_s: 30 } } },
         ],

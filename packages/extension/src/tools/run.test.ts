@@ -95,7 +95,7 @@ test("each stream's exact bytes go to its own log, every line stamped to the com
  * its `$?` the same; the full log holds `full`; the verdict as said.
  */
 const CASES: [command: string, ok: boolean, full: string[]][] = [
-  ['seq 1 5 | rg 3; echo "exit $?"', true, ["1", "5", "3", "exit 0"]],
+  ['seq 1 5 | grep 3; echo "exit $?"', true, ["1", "5", "3", "exit 0"]],
   ["seq 1 100000 | head -2", true, ["1", "2"]],
   ["yes | head -1", true, ["y"]],
   ["false; echo done", true, ["done"]],
@@ -116,17 +116,17 @@ const CASES: [command: string, ok: boolean, full: string[]][] = [
   ["( [ -f /nonexistent-x ] ); echo after", true, ["after"]],
   ["[ -f /nonexistent-x ] && echo yes; echo next", true, ["next"]],
   ["command -v nonexistent-tool || echo none", true, ["none"]],
-  ["rg zzz-nomatch /etc/hosts", true, []],
-  ["printf 'a\\nb\\n' | rg -c zzz", true, ["a", "b"]],
+  ["grep zzz-nomatch /etc/hosts", true, []],
+  ["printf 'a\\nb\\n' | grep -c zzz", true, ["a", "b"]],
   ["seq 1 3 >/dev/null; echo ok", true, ["1", "2", "3", "ok"]],
   ["ls /nonexistent-x &>/dev/null; echo ok", false, ["ok"]],
   ["seq 1 3 > out.txt; cat out.txt | wc -l", true, ["1", "2", "3"]],
   ["exit 3", false, []],
   ["diff <(echo a) <(echo b)", true, []],
-  ["cat <<'EOF' | rg b\na\nb\nEOF", true, ["a", "b"]],
+  ["cat <<'EOF' | grep b\na\nb\nEOF", true, ["a", "b"]],
   ["x=1; while [ $x -lt 3 ]; do echo $x; x=$((x+1)); done", true, ["1", "2"]],
-  ["echo a | tee t.txt | rg a; cat t.txt", true, ["a"]],
-  ["{ echo out; echo err >&2; } 2>&1 | rg zz", true, ["out", "err"]],
+  ["echo a | tee t.txt | grep a; cat t.txt", true, ["a"]],
+  ["{ echo out; echo err >&2; } 2>&1 | grep zz", true, ["out", "err"]],
   ["case x in x) ls /nonexistent-x;; esac; echo z", false, ["z"]],
   ['echo "it\'s" | bash -c \'cat; echo "q\'\\\'\'s"\'', true, ["it's"]],
 ];
@@ -151,7 +151,7 @@ test("recorded, a command shows what it shows as it is, with the same $?; its fu
 });
 
 test("a command that filters shows its view: the lines its filters let through, in view.log, stamped; the full log beside it", async () => {
-  const { output, end } = await run("seq 1 30 | rg '^2'");
+  const { output, end } = await run("seq 1 30 | grep '^2'");
   await end;
   assert.deepEqual(unstamped(output.logs.view), ["2", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29"]);
   assert.equal(unstamped(output.logs.combined).length, 30);

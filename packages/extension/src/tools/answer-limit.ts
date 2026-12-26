@@ -39,8 +39,13 @@ export function limitedText(text: string, file: string): string {
   const lines = text.replace(/\n$/, "").split("\n");
   const headLines = takeLines(lines, EXCERPT_HEAD_LINES, EXCERPT_HEAD_BYTES, "start");
   const tailLines = takeLines(lines.slice(headLines.length), EXCERPT_TAIL_LINES, EXCERPT_TAIL_BYTES, "end");
+  // what is not shown: whole lines between the parts, and the rest of a line cut to fit its part
   const hidden = Math.max(0, lines.length - headLines.length - tailLines.length);
-  const gap = hidden > 0 ? `… ${hidden} ${hidden === 1 ? "line" : "lines"} not shown — the whole: ${file} …` : `… the whole: ${file} …`;
+  const hiddenBytes = Math.max(0, total.bytes - Buffer.byteLength([...headLines, ...tailLines].join("\n")));
+  const gap =
+    hidden > 0
+      ? `… ${hidden} ${hidden === 1 ? "line" : "lines"} (${taskSize(hiddenBytes)}) not shown — the whole: ${file} …`
+      : `… ${taskSize(hiddenBytes)} of a long line not shown — the whole: ${file} …`;
   return `${head}\n\n${[...headLines, gap, ...tailLines].join("\n")}`;
 }
 
