@@ -167,10 +167,44 @@ describe("what the bundle sends to models", { skip }, () => {
       goldens(set, getCurrentSystemPrompt(request.context.messages), getCurrentTools(request.context.messages), stand);
     });
   }
+
+  for (const set of CURRENT_SETS) {
+    test(`${set} with the language servers on: the lsp_* tools and their texts`, async () => {
+      const stand = await createStand({ bundle: bundle ?? "", mcpProbe: true });
+      stands.push(stand);
+      mkdirSync(dirname(stand.layout.defaults), { recursive: true });
+      writeFileSync(stand.layout.defaults, `${JSON.stringify({ version: 3, madness: false, instructions: set })}\n`);
+      writeFileSync(join(stand.project, "AGENTS.md"), "Project rule: run the local checks. The documents' rules: `docs/AGENTS.md`.\n");
+      mkdirSync(join(stand.project, "docs"), { recursive: true });
+      writeFileSync(join(stand.project, "docs", "AGENTS.md"), "Documents' rule: one sentence a line.\n");
+      stand.script([{ text: "done" }]);
+      const client = await stand.connect();
+      await client.request("settings_set", { key: "agents.lsp", value: true });
+      const { agent } = await client.request("agent_start", { cwd: stand.project });
+      await client.request("agent_attach", { agent: agent.id, level: "full" });
+      const end = nextRecord(client, agent.id, (record) => record.type === "agent_end");
+      await client.call(agent.id, { type: "harness_prompt", text: "check", mode: "build" });
+      await end;
+      const request = (stand.requests() as Request[]).find((candidate) => candidate.agent === "main");
+      assert.ok(request !== undefined, "the session's model got a request");
+      const prompt = getCurrentSystemPrompt(request.context.messages);
+      const tools = getCurrentTools(request.context.messages);
+      assert.ok(tools.some((tool) => tool.name === "lsp_refactor"), "lsp_refactor declared");
+      assert.match(section(prompt, "code_exploration"), /`lsp_references`/);
+      goldens(`${set}.lsp`, prompt, tools, stand);
+    });
+  }
 });
 
 /** A current set's golden files: the prompt, and the tools' names, descriptions and parameters. */
 function goldens(set: string, prompt: string, tools: ReturnType<typeof getCurrentTools>, stand: Stand): void {
+  if (!set.endsWith(".lsp")) {
+    // the language servers off (the default): not a word of them
+    assert.doesNotMatch(prompt, /lsp_|language server/, `${set}: the prompt without the language servers`);
+    assert.deepEqual(tools.filter((tool) => tool.name.startsWith("lsp_")).map((tool) => tool.name), [], `${set}: no lsp_* tool`);
+  } else {
+    // with them: their texts are in the golden files
+  }
   golden(`system-prompt.${set}.golden.md`, normalized(prompt, stand));
   golden(`tools.${set}.golden.json`, `${normalized(JSON.stringify(tools.map(({ name, description, parameters }) => ({ name, description, parameters })).sort((a, b) => a.name.localeCompare(b.name)), null, 2), stand)}\n`);
 }

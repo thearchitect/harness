@@ -47,7 +47,8 @@ import type { LimitedProvider, Limits, ProviderLimits } from "#protocol/limits.t
 /** The status line of the subscription's limits, and how often its countdown is drawn again. */
 const LIMITS_STATUS = "limits";
 const LIMITS_TICK_MS = 60_000;
-import { thinkingTitlesOn } from "#protocol/hub.ts";
+import { lspOn, thinkingTitlesOn } from "#protocol/hub.ts";
+import { piSettings } from "#store/pi-files.ts";
 import { sessionCost, storedState, type StoredEntry } from "#protocol/stored-view.ts";
 import { Commands } from "./tasks/command.ts";
 import { receiveExtensionEvents } from "./tasks/extensions.ts";
@@ -62,7 +63,7 @@ import { BashCalls, registerBuiltins, type BuiltinsDeps } from "./tools/builtins
 import { registerPackages } from "./packages/command.ts";
 import { registerDisplayFile } from "./tools/display_file.ts";
 import { registerAnswerLimit } from "./tools/answer-limit.ts";
-import { registerLsp } from "./tools/lsp/index.ts";
+import { isLspTool, registerLsp } from "./tools/lsp/index.ts";
 import { registerProjectTree } from "./tools/project_tree.ts";
 import { registerSendFile } from "./tools/send_file.ts";
 import { TASK_TOOLS, taskRenderers, taskToolRenderers } from "./presentation/task.ts";
@@ -828,7 +829,29 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       cycleStart = Date.now();
       baselineCost = sessionCost(ctx.sessionManager.getEntries());
       const workspaceRoot = await scratchWorkspaceRoot(ctx);
-      const { foreignCustomPrompt } = assembleSystemPrompt(event.systemPromptOptions, { activeTools: pi.getActiveTools(), workspaceRoot, addedTools: agentPackagesOf(readManifest()), skills: skillsOn(readManifest()) });
+      // the hub's switch, read at each run's start: the lsp_* tools are this run's while it is on
+      const lsp = lspOn(hubSettings.read());
+      {
+        const active = pi.getActiveTools();
+        const lspTools = pi.getAllTools().map((tool) => tool.name).filter(isLspTool);
+        if (lsp && active.filter(isLspTool).length < lspTools.length) {
+          pi.setActiveTools([...active.filter((name) => !isLspTool(name)), ...lspTools]);
+        } else if (!lsp && active.some(isLspTool)) {
+          pi.setActiveTools(active.filter((name) => !isLspTool(name)));
+        } else {
+          // as the switch says already
+        }
+      }
+      // the project's settings alone, never the global ones
+      const noBeautifulCode = (piSettings(ctx.cwd, layout.agent).getProjectSettings() as Record<string, unknown>)["noBeautifulCodeAnymore"] === true;
+      const { foreignCustomPrompt } = assembleSystemPrompt(event.systemPromptOptions, {
+        activeTools: pi.getActiveTools(),
+        workspaceRoot,
+        addedTools: agentPackagesOf(readManifest()),
+        skills: skillsOn(readManifest()),
+        lsp: pi.getActiveTools().some(isLspTool),
+        noBeautifulCode,
+      });
       if (foreignCustomPrompt) {
         ctx.ui.notify("[harness] SYSTEM.md (or another extension's customPrompt) appended after the harness preamble.", "info");
       } else {

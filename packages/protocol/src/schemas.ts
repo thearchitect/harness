@@ -181,7 +181,7 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     },
     "Stops the hub's agents, then the update is applied: harness, its hub and windows restart. → {}",
   ),
-  settings_get: Obj({}, "The hub's own settings (HUB_SETTING_KEYS: log.level, log.retentionDays, attachments.retentionDays, hub.keepAwake, agents.thinkingTitles). → { settings }"),
+  settings_get: Obj({}, "The hub's own settings (HUB_SETTING_KEYS: log.level, log.retentionDays, attachments.retentionDays, hub.keepAwake, agents.thinkingTitles, agents.lsp). → { settings }"),
   client_state_get: Obj(
     { file: Type.Union([Type.Literal("settings"), Type.Literal("window"), Type.Literal("remotes")], { description: "A file of the client's store" }) },
     "A file of the store of the web client on this connection, which the hub serves (one store per paired device; `local` for this machine's `harness app` window). → { value, revision }",
@@ -202,7 +202,7 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     },
     "Changes one of the hub's own settings; another key answers invalid_record. → { settings }",
   ),
-  hub_status: Obj({}, "The hub's status: its network access (settings, where they come from, whether it runs and why not), paired devices and pairing codes, the providers' proxy, keep awake, the update; what the last `hub` event told, under the same number (seq). → HubStatus"),
+  hub_status: Obj({}, "The hub's status: its network access (settings, where they come from, whether it runs and why not), paired devices and pairing codes, the providers' proxy, keep awake, the agents' language servers, the update; what the last `hub` event told, under the same number (seq). → HubStatus"),
   hub_network_set: Obj(
     {
       enabled: Opt(Type.Boolean()),

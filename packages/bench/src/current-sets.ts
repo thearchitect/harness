@@ -1,40 +1,22 @@
 // The current instruction sets are one set of meanings told in several forms (docs/extending/prompt-style.md):
-// each form tells the preamble and its sections its own way, everything else is shared.yaml, one text
-// for all. What a machine can prove of the forms holds: they have the same texts (paths), each text
-// fills in the same values ({{NAME}}) and names the same tools of harness's (the names with `_`: plain
-// words like `read` are told in each form's own way), and the paragraph kept word for word is the same
-// in each. That they mean the same is the smart model's (`harness-bench instructions compare`).
-// `harness-bench instructions check` and the tests run it.
+// each form tells the preamble, its sections and its referenced texts its own way, everything else is
+// shared.yaml, one text for all. What a machine can prove of the forms holds: they have the same texts
+// (paths), each text fills in the same values ({{NAME}}), references the same texts ({{prompt.<name>}})
+// and names the same tools of harness's (the names with `_`: plain words like `read` are told in each
+// form's own way); the texts the code includes by a run's facts are in every form, and every
+// referenced text is referenced. That they mean the same is the smart model's (`harness-bench
+// instructions compare`). `harness-bench instructions check` and the tests run it.
 
 import { isDeepStrictEqual } from "node:util";
-import { CURRENT_SETS, instructionsDir, readForm, readInstructionSet, type InstructionsValue } from "#extension/core/instruction-sets.ts";
+import { CURRENT_SETS, instructionsDir, readForm, readInstructionSet, referencedTexts, referencesOf, textsByPath, type FormTexts, type InstructionsValue } from "#extension/core/instruction-sets.ts";
 
-/** The paragraph of `engineering_principles` every set keeps word for word: from its first words to the end of its line. */
-const KEPT_PARAGRAPH = "Write beautiful code — ";
+/** The form's texts the code includes by a run's facts (core/prompt.ts): every form has them. */
+const FORM_KEYS = ["prompt.lsp_meaning", "prompt.lsp_refactoring"];
 
-/** A form's texts by their path (`prompt.sections.mode_policies`). */
-function formTexts(form: { prompt: { preamble: string; sections: Record<string, string> } }): Map<string, string> {
-  return new Map([["prompt.preamble", form.prompt.preamble], ...Object.entries(form.prompt.sections).map(([name, text]): [string, string] => [`prompt.sections.${name}`, text])]);
-}
-
-/** Every text of a set by its path (`tools.bash.description`). */
-export function textsByPath(texts: InstructionsValue): Map<string, string> {
-  const found = new Map<string, string>();
-  const walk = (node: unknown, path: string): void => {
-    if (typeof node === "string") {
-      found.set(path, node);
-    } else if (Array.isArray(node)) {
-      node.forEach((item, index) => walk(item, `${path}.${index}`));
-    } else if (typeof node === "object" && node !== null) {
-      for (const [key, child] of Object.entries(node)) {
-        walk(child, path === "" ? key : `${path}.${key}`);
-      }
-    } else {
-      // a number (the format's version): not a text
-    }
-  };
-  walk(texts, "");
-  return found;
+/** A form's texts by their path (`prompt.sections.mode_policies`, `prompt.lsp_meaning`). */
+function formTexts(form: FormTexts): Map<string, string> {
+  const own = Object.entries(form.prompt as Record<string, unknown>).flatMap(([name, text]): [string, string][] => (name !== "preamble" && typeof text === "string" ? [[`prompt.${name}`, text]] : []));
+  return new Map([["prompt.preamble", form.prompt.preamble], ...Object.entries(form.prompt.sections).map(([name, text]): [string, string] => [`prompt.sections.${name}`, text]), ...own]);
 }
 
 /** The values a text fills in, sorted. */
@@ -47,16 +29,10 @@ function toolsOf(text: string, names: readonly string[]): string[] {
   return names.filter((name) => new RegExp(`(^|[^A-Za-z0-9_])${name}([^A-Za-z0-9_]|$)`).test(text)).sort();
 }
 
-/** The kept paragraph of a set, or undefined when it has none. */
-function keptParagraph(value: InstructionsValue): string | undefined {
-  const text = value.prompt.sections["engineering_principles"] ?? "";
-  const start = text.indexOf(KEPT_PARAGRAPH);
-  if (start < 0) {
-    return undefined;
-  } else {
-    const end = text.indexOf("\n", start);
-    return text.slice(start, end < 0 ? text.length : end);
-  }
+/** The referenced texts of a set no text references. */
+function unreferenced(set: InstructionsValue): string[] {
+  const referenced = new Set([...textsByPath(set).values()].flatMap(referencesOf));
+  return Object.keys(referencedTexts(set)).filter((key) => !referenced.has(key));
 }
 
 /** Where the current sets of `dir` differ in what a machine proves: one line each, none when they are alike. */
@@ -70,6 +46,21 @@ export function currentSetsDiffer(dir = instructionsDir()): string[] {
     const reference = texts.get(first) as Map<string, string>;
     const tools = Object.keys((sets.get(first) as InstructionsValue).tools).filter((name) => name.includes("_"));
     const problems: string[] = [];
+    for (const name of names) {
+      const own = texts.get(name) as Map<string, string>;
+      const missing = FORM_KEYS.filter((key) => !own.has(key));
+      if (missing.length > 0) {
+        problems.push(`${name} lacks the texts the code includes by a run's facts: ${missing.join(", ")}`);
+      } else {
+        // every one
+      }
+      const unused = unreferenced(sets.get(name) as InstructionsValue);
+      if (unused.length > 0) {
+        problems.push(`${name}: no text references ${unused.join(", ")}`);
+      } else {
+        // every referenced text is used
+      }
+    }
     for (const name of others) {
       const own = texts.get(name) as Map<string, string>;
       const lacking = [...reference.keys()].filter((path) => !own.has(path));
@@ -94,17 +85,17 @@ export function currentSetsDiffer(dir = instructionsDir()): string[] {
           } else {
             // the same values
           }
+          if (!isDeepStrictEqual(referencesOf(text), referencesOf(theirs))) {
+            problems.push(`${name} ${path}: references ${referencesOf(text).join(", ") || "nothing"}, ${first} ${referencesOf(theirs).join(", ") || "nothing"}`);
+          } else {
+            // the same references, in the same order
+          }
           if (!isDeepStrictEqual(toolsOf(text, tools), toolsOf(theirs, tools))) {
             problems.push(`${name} ${path}: names the tools ${toolsOf(text, tools).join(", ") || "none"}, ${first} ${toolsOf(theirs, tools).join(", ") || "none"}`);
           } else {
             // the same tools
           }
         }
-      }
-      if (keptParagraph(sets.get(name) as InstructionsValue) !== keptParagraph(sets.get(first) as InstructionsValue)) {
-        problems.push(`${name}: engineering_principles' paragraph "${KEPT_PARAGRAPH}…" is not ${first}'s word for word`);
-      } else {
-        // kept
       }
     }
     return problems;

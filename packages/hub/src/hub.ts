@@ -33,7 +33,7 @@ import { HubNetwork, NETWORK_DEFAULTS, pairingLink, qrModules } from "./network.
 import { Workspace } from "./workspace.ts";
 import { Attachments, ATTACHMENTS_RETENTION_DAYS, readSessionText } from "./attachments.ts";
 import { listDocs, readDoc } from "./docs.ts";
-import { HUB_OPS, HUB_SETTING_KEYS } from "#protocol/hub.ts";
+import { HUB_OPS, HUB_SETTING_KEYS, lspOn } from "#protocol/hub.ts";
 import type { TabChange } from "#protocol/workspace-changes.ts";
 import { settingRevision } from "#protocol/settings.ts";
 import { isLogLevel, LOG_RETENTION_DAYS, type LogRecord } from "#protocol/log.ts";
@@ -378,6 +378,8 @@ export class Hub {
     void this.browsers.ifRunning({ op: "configure" }).catch((failure: unknown) => this.telemetry.log({ event: "browser_configure_failed", error: String(failure) }));
     this.tellProviderProxy();
     this.keepAwake.setEnabled(this.settings.read()["hub.keepAwake"] !== false);
+    // the agents read it at each run's start: the panel shows it
+    this.state.set("lsp", lspOn(this.settings.read()));
   }
 
   /** The idle marker: made when the hub may sleep (its time is that moment), removed when it may not. */

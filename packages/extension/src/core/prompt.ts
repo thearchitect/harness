@@ -10,7 +10,9 @@
  * (APPEND_SYSTEM.md), <project_context>, <skills> and <cwd>, and other
  * extensions keep contributing their own sections. A declared tool's rules in
  * <rules> are the set's when it gives them, else the tool's own
- * promptGuidelines.
+ * promptGuidelines. A line `{{prompt.<name>}}` of the set's texts references a
+ * text by its key (core/instruction-sets.ts): INCLUDED decides by the run's
+ * facts whether the run holds it.
  *
  * Limits of the pi 1.4 extension API, accepted by design:
  * - pi re-renders its own <tools>/<rules> before every turn; these are
@@ -30,7 +32,7 @@ import type { RunMode } from "#protocol/state.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { APP_ROOT } from "#protocol/app-root.ts";
-import { activeInstructions, type Instructions } from "./instruction-sets.ts";
+import { activeInstructions, withReferences, type Instructions } from "./instruction-sets.ts";
 
 /** The set's `prompt.sections`, rendered as <name> blocks in this order after <tools> and <rules>. */
 const SECTION_NAMES = ["ground_rules", "mode_policies", "engineering_principles", "code_exploration", "harness_docs"] as const;
@@ -125,9 +127,11 @@ function renderRules(
   set: Instructions,
   declaredTools: string[],
   toolGuidelines: Record<string, string[]>,
+  resolved: (text: string) => string,
   guidelines: string[],
 ): string {
-  const toolRules = declaredTools.flatMap((name) => set.toolGuidelines(name) ?? toolGuidelines[name] ?? []);
+  // the set's own rules may reference its texts; other extensions' are as they give them
+  const toolRules = declaredTools.flatMap((name) => set.toolGuidelines(name)?.map(resolved) ?? toolGuidelines[name] ?? []);
   const rules = new Set<string>();
   for (const rule of [...toolRules, ...guidelines]) {
     const normalized = rule.trim();
@@ -139,6 +143,25 @@ function renderRules(
   }
   return [...rules].map((rule) => `- ${rule}`).join("\n");
 }
+
+/** What a run decides of the prompt's referenced texts, computed at its start. */
+export type RunTexts = {
+  /** The project's settings switch "Write beautiful code" off (`noBeautifulCodeAnymore`). */
+  noBeautifulCode: boolean;
+  /** The lsp_* tools are active in this run (the hub's `agents.lsp`). */
+  lsp: boolean;
+};
+
+/**
+ * The texts referenced by key (`{{prompt.<name>}}`) that a run may leave out: whether it holds each.
+ * A key not here is always included.
+ */
+const INCLUDED: Record<string, (run: RunTexts) => boolean> = {
+  "prompt.beautiful_code": (run) => !run.noBeautifulCode,
+  "prompt.lsp_meaning": (run) => run.lsp,
+  "prompt.lsp_refactoring": (run) => run.lsp,
+  "prompt.lsp_file_edit": (run) => run.lsp,
+};
 
 /** The prompt's placeholders: paths. */
 function promptPlaceholders(workspaceRoot: string): Record<string, string> {
@@ -162,7 +185,7 @@ function fillPlaceholders(text: string, placeholders: Record<string, string>): s
  */
 export function assembleSystemPrompt(
   options: NormalizedBuildSystemPromptOptions,
-  run: { activeTools: string[]; workspaceRoot: string; addedTools?: readonly string[]; skills: readonly string[] },
+  run: { activeTools: string[]; workspaceRoot: string; addedTools?: readonly string[]; skills: readonly string[] } & RunTexts,
 ): { foreignCustomPrompt: boolean } {
   const foreignCustomPrompt = options.customPrompt?.trim() ?? "";
   // pi lists and rules only the declared tools; hidden ones reach the model through codemode.
@@ -170,24 +193,27 @@ export function assembleSystemPrompt(
   const placeholders = promptPlaceholders(run.workspaceRoot);
   const set = activeInstructions();
   const prompt = promptOf(set);
+  const referenced = set.referenced();
+  const resolved = (text: string): string => withReferences(text, referenced, (key) => INCLUDED[key]?.(run) ?? true);
+  const preamble = resolved(prompt.preamble);
 
   if (foreignCustomPrompt !== "") {
-    options.customPrompt = `${prompt.preamble}\n\n${foreignCustomPrompt}`;
+    options.customPrompt = `${preamble}\n\n${foreignCustomPrompt}`;
   } else {
-    options.customPrompt = prompt.preamble;
+    options.customPrompt = preamble;
   }
 
   // pi renders sections in key order: harness's own first, then other extensions' in the order they
   // came, whichever extension loaded first.
   const own: Record<string, string> = {
     tools: renderTools(declaredTools, options.toolSnippets),
-    rules: renderRules(set, declaredTools, options.toolGuidelines, [
-      ...prompt.guidelines,
+    rules: renderRules(set, declaredTools, options.toolGuidelines, resolved, [
+      ...prompt.guidelines.map(resolved),
       // a bundled skill's rule while the skill is on
-      ...Object.entries(prompt.skillGuidelines).flatMap(([skill, rule]) => (run.skills.includes(skill) ? [rule] : [])),
+      ...Object.entries(prompt.skillGuidelines).flatMap(([skill, rule]) => (run.skills.includes(skill) ? [resolved(rule)] : [])),
       ...options.promptGuidelines,
     ]),
-    ...Object.fromEntries(Object.entries(prompt.sections).map(([name, text]) => [name, fillPlaceholders(text, placeholders)])),
+    ...Object.fromEntries(Object.entries(prompt.sections).map(([name, text]) => [name, fillPlaceholders(resolved(text), placeholders)])),
     // the operator's packages for harness (nix `agentPackages`): named only when there are any
     ...((run.addedTools ?? []).length > 0 ? { operator_tools: `Tools the operator added to your PATH: ${(run.addedTools ?? []).join(", ")}.` } : {}),
   };

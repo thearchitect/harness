@@ -132,7 +132,9 @@ The same in the TUI and the app:
     [browser.md](browser.md#a-session-on-another-machine); `local`, dim, for this machine's), keep
     awake (the hub's machine kept from idle sleep while one of its agents works, `held` while it
     does, dim `unavailable` where its machine cannot), logs, restart hub; PROVIDERS PROXY
-    ([proxy.md](proxy.md)); NETWORK and DEVICES ([hub.md](hub.md)); MAGIC CONTEXT;
+    ([proxy.md](proxy.md)); NETWORK and DEVICES ([hub.md](hub.md)); MAGIC CONTEXT; ADVANCED —
+    `lsp`, the agents' language servers (the `lsp_*` tools), off until turned on, from each
+    session's next run ([settings.md](settings.md));
   - UPDATE — dependencies, the hub's update in its configuration: its phases, the switch red when
     ready, cancel, rollback ([install.md](install.md#updating-harness)); the tab takes the colour
     of the line over the field while the update waits for you: orange ready for its switch, red

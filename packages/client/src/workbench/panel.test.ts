@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PANEL_ROWS, panelRowNamed, PanelState, sectionOf, type PanelId, type PanelRowId, type PanelSection, type PanelSectionId, type PanelTab } from "./panel.ts";
 
-const TAB: Record<PanelSectionId, PanelTab> = { mode: "session", session: "session", instructions: "session", hub: "hub", proxy: "hub", network: "hub", devices: "hub", mc: "hub", update: "update" };
+const TAB: Record<PanelSectionId, PanelTab> = { mode: "session", session: "session", instructions: "session", hub: "hub", proxy: "hub", network: "hub", devices: "hub", mc: "hub", advanced: "hub", update: "update" };
 
 /** The panel's sections with every row known by name, and these devices. */
 function sections(devices: string[] = []): PanelSection[] {

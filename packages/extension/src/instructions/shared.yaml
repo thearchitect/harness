@@ -7,6 +7,9 @@
 #   prompt.guidelines      bullets of <rules>, in this order, after the declared tools' rules
 #   prompt.skill_guidelines  a bullet of <rules> while that bundled skill is on
 #   prompt.lent_server     what a server another machine lends says: {{MACHINE}}, {{DESCRIPTION}}
+#   prompt.<name>         any other: a text only referenced, by a line `{{prompt.<name>}}` of a
+#                          text of the prompt (a form's too); the code decides whether a run
+#                          includes it (core/prompt.ts)
 #   tools.<name>           harness's own tools: description, snippet (its line in <tools>), guidelines
 #                          (its bullets in <rules>), parameters and output (its schemas' descriptions
 #                          by path: core/schema-texts.ts); another's tool has only the guidelines
@@ -52,19 +55,19 @@ prompt:
     file_edit: |-
       Changing files:
         - A file is authored or generated. Authored: its content is the author's — code, configuration, documents, plans, notes. Generated: its content is a command's — its output, a diff, a dump, a download, a build.
-        - Create and change authored files only with `edit`, `write` and `lsp_refactor`: `edit` for a change to an existing file, `write` for a new file or a complete rewrite, `lsp_refactor` as the next point says.
-        - Use `lsp_refactor` to rename symbols, to move source files whose imports must follow (TypeScript/JavaScript, Go, Rust), to apply code actions, and for the edits that belong to them.
-        - Copy, move or rename any other existing file with `cp` or `mv`. Do not type it again through `write`.
+        - Create and change authored files only with the editing tools: `edit` for a change to an existing file, `write` for a new file or a complete rewrite.
+        {{prompt.lsp_file_edit}}
+        - Copy, move or rename files with `cp` or `mv`. Do not type them again through `write`.
         - Never put an authored file's content through bash: no heredocs, `echo` or `printf` into a file, `sed -i`, `perl -pi`, `tee`, Python or Node scripts, and no command's output written over or appended to an authored file (`>> .gitignore`, `jq … > config.json`).
         - A generated file is its command's to write: a redirect of its output (`git diff > change.patch`, `cmd > result.json`), a download (`curl -o`), formatters, code generators, package managers, builds, git operations.
         - Why: an authored change goes through the gates that ask the operator before a change, the operator's review and the diffs; a generated file is reproduced by its command, which the transcript shows.
         - If a change of authored files needs a script (for example, the same replacement in many files), ask the operator first.
     direct_edit: |-
       Edits in the transcript:
-        - Call `edit`, `write` and `lsp_refactor` directly, never inside `codemode`.
+        - Call the editing tools directly, never inside `codemode`.
         - Why: a direct call shows its diff in the transcript for the operator's review. Calls inside a codemode script are hidden in its collapsed output.
         - To change several files, make several `edit`/`write` calls in the same turn, not one script.
-        - The one exception: a script may `write` scratch files into the session workspace, such as an `lsp_refactor` plan.
+        - The one exception: a script may `write` scratch files into the session workspace, such as a plan.
     codemode_discovery: |-
       Tools in codemode:
         - Look up a tool that is not declared to you with `api(…)` inside `codemode`: give it a namespace, a tool's name, or `{ query, namespace }`. This loads no new declarations into your prompt.
@@ -161,6 +164,10 @@ prompt:
         - Changes to the OS or the operator's environment outside a project go through the operator's configuration repository, declaratively: installing software, settings of the system, the shell or applications.
         - Read the `system-config` skill before such a change. Never install or set anything by hand outside that repository.
   lent_server: "On the operator's machine {{MACHINE}}, where the operator works: prefer it. {{DESCRIPTION}}"
+  beautiful_code: |-
+    - Write beautiful code — code whose semantic and visual structure coincide. Every part expresses a complete thought; the essential is distinctly visible, the details are subordinate to it, and the sequence of actions reads naturally. Beauty here lies in the precision of names, the obviousness of control and data flow, the proportion of the parts and the cleanliness of composition: without crumpling, mechanical verbosity or artificial fragmentation. The form of the code must look deliberate, not accidental. By the layout alone one can see where a thought begins and ends, what depends on what, and which paths exist. Inside a function, each major logical block is separated from the next by a blank line.
+  lsp_file_edit: |-
+    - `lsp_refactor` is an editing tool too: rename symbols, move source files whose imports must follow (TypeScript/JavaScript, Go, Rust), apply code actions, and make the edits that belong to them with it.
 tools:
   bash:
     description: |-

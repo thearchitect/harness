@@ -118,8 +118,10 @@ export function registerLspTools(
       label: definition.label,
       parameters: definition.parameters,
       outputSchema: definition.outputSchema,
-      // declared to the model, so it weighs them next to read and rg; callable from scripts too
+      // declared to the model, so it weighs them next to read and rg; callable from scripts too;
+      // active only while the hub's `agents.lsp` is on (index.ts)
       exposure: "direct",
+      defaultActive: false,
       executionMode: "parallel",
       namespace: NAMESPACE,
       annotations: { readOnlyHint: true, openWorldHint: false },
@@ -270,8 +272,10 @@ export function registerLspTools(
       operations: Type.Optional(Type.Array(operationSchema, { minItems: 1 })),
       plan: Type.Optional(Type.String()),
     }),
-    // declared to the model, never callable from scripts: every change and its diff stay visible
+    // declared to the model, never callable from scripts: every change and its diff stay visible;
+    // active only while the hub's `agents.lsp` is on (index.ts)
     exposure: "model-only",
+    defaultActive: false,
     executionMode: "sequential",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     async execute(toolCallId, params, signal, onUpdate, ctx) {

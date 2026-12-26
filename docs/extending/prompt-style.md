@@ -20,9 +20,31 @@ the new text cannot be told from the texts around it. One form's wording is neve
 another. Where this guide and the texts seem to differ, the texts win and the guide is corrected.
 
 Every change of an instruction is made in every form, in the same commit. The tests prove the
-forms complete and alike: the same sections, filling in the same values and naming the same tools
-(`packages/bench/src/current-sets.ts`). That they mean the same is proved by `harness-bench
-instructions compare` between the forms after a change of meaning, before the push.
+forms complete and alike: the same sections, filling in the same values, referencing the same texts
+and naming the same tools (`packages/bench/src/current-sets.ts`).
+
+## Referenced texts
+
+A text the code includes or leaves out by a run's facts is referenced by its key, never written
+under a condition: there is no conditional template language.
+
+- A line that is only `{{<key>}}`, with any indentation, where the key has a dot
+  (`{{prompt.lsp_meaning}}`), references the text of the set (`shared.yaml` and the form joined) by
+  its full key. Included, the text replaces the line, every line of it given the line's
+  indentation; excluded, the line goes (and a blank line after it, when it stood alone between
+  blank lines). Upper-case names without a dot (`{{WORKSPACE_TMP}}`) are values, as before.
+- A referenced text is any text of `prompt` but the preamble, the sections, `guidelines`,
+  `skill_guidelines` and `lent_server`: in `shared.yaml` (one text for all) or in each form (told
+  in each form's own way, then present in every form). It carries its own list marker.
+- References stand in the texts the system prompt is made of: the preamble, the sections, the
+  rules of `<rules>` (a skill's too) and the tools' rules.
+- Whether a run includes a text the code decides: a table in `core/prompt.ts`, key to a condition
+  over the run's facts, computed at the start of every run; a key not in it is always included.
+  The texts of the language servers (`prompt.lsp_*`) are there while the `lsp_*` tools are active.
+- A set fails to read when a reference names a text that does not exist, or one output on its own
+  (a section, a rule, a tool's text); when a referenced text itself references another (one level
+  only); when a text is both in `shared.yaml` and in the form. A referenced text no text references
+  is unused: `current-sets` tells it.
 
 ## Shared texts
 
@@ -125,17 +147,16 @@ what the model does not need instead.
 
 ## What stays as it is
 
-- The paragraph "Write beautiful code — …" of `engineering_principles`: kept word for word, the
-  same in every form.
+- The paragraph "Write beautiful code — …" of `engineering_principles`: kept word for word, one
+  text for every form (`shared.yaml`, `prompt.beautiful_code`), referenced from each.
 - Texts of other packages (magic-context's `<magic_context>`, pi's own parts): theirs.
 
 ## Changing a text
 
 Each change keeps the meaning (above): a shared text once in `shared.yaml`, an instruction in every
 form, each in its own. The goldens of each set (`tests/fixtures/system-prompt.<set>.golden.md`,
-`tests/fixtures/tools.<set>.golden.json`) show its whole new text. A change of meaning of an
-instruction is compared between the forms (`harness-bench instructions compare <set> <set>`,
-docs/extending/bench.md).
+`tests/fixtures/tools.<set>.golden.json`) show its whole new text, with the language servers off and on
+(`….lsp.golden.*`).
 
 ## Commands
 

@@ -20,7 +20,7 @@ export const PANEL_TABS: readonly { id: PanelTab; label: string }[] = [
   { id: "update", label: "UPDATE" },
 ];
 
-export type PanelSectionId = "mode" | "session" | "instructions" | "hub" | "proxy" | "network" | "devices" | "mc" | "update";
+export type PanelSectionId = "mode" | "session" | "instructions" | "hub" | "proxy" | "network" | "devices" | "mc" | "advanced" | "update";
 
 /** An instruction set's row: `instructions:<set>`. */
 export const INSTRUCTIONS_ROW = "instructions:";
@@ -47,6 +47,7 @@ export const PANEL_ROWS = {
   "mc.historian": { section: "mc", description: "magic-context's historian model" },
   "mc.memory": { section: "mc", description: "magic-context's memory" },
   "mc.dreamer": { section: "mc", description: "magic-context's dreamer model" },
+  lsp: { section: "advanced", description: "The agents' language servers (the lsp_* tools), from each session's next run" },
   dependencies: { section: "update", description: "Versions of what harness runs" },
   update: { section: "update", description: "harness's update" },
 } as const satisfies Record<string, { section: PanelSectionId; description: string }>;

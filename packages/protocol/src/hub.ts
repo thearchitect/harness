@@ -20,11 +20,16 @@ export type ClientStateFile = "settings" | "window" | "remotes";
 export const CLIENT_STATE_FILES: readonly ClientStateFile[] = ["settings", "window", "remotes"];
 
 /** The settings that are the hub's own (`hub.network` has its own operation); a client's are its own store's. */
-export const HUB_SETTING_KEYS = ["log.level", "log.retentionDays", "attachments.retentionDays", "hub.keepAwake", "agents.thinkingTitles"] as const;
+export const HUB_SETTING_KEYS = ["log.level", "log.retentionDays", "attachments.retentionDays", "hub.keepAwake", "agents.thinkingTitles", "agents.lsp"] as const;
 
 /** Claude's thinking titles: on until turned off. */
 export function thinkingTitlesOn(settings: Record<string, unknown>): boolean {
   return settings["agents.thinkingTitles"] !== false;
+}
+
+/** The agents' language servers (the `lsp_*` tools): off until turned on. */
+export function lspOn(settings: Record<string, unknown>): boolean {
+  return settings["agents.lsp"] === true;
 }
 
 /** What the hub computes from an agent's stream for every client that follows it. */
@@ -309,6 +314,8 @@ export type HubStatus = {
   providerProxy: ProviderProxyStatus;
   /** The machine kept awake while the hub works (hub/keep-awake.ts): on, held now, available here (why not). */
   keepAwake?: { enabled: boolean; held: boolean; available: boolean; reason?: string };
+  /** Its agents' language servers (`agents.lsp`): on, from each session's next run. A hub of an earlier version tells none. */
+  lsp?: boolean;
   /**
    * Its update in its configuration: whether the configuration declares how (`recipe`), and the
    * update's run as `harness update` keeps it (whoever started it), and the revision the hub runs

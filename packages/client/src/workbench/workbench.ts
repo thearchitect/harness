@@ -1957,6 +1957,7 @@ export class Workbench {
       { id: "network", tab: "hub", title: "network", items: networkRows(status) },
       { id: "devices", tab: "hub", title: "devices", items: deviceRows(status, this.clock.now()) },
       this.magicContextSection(state !== undefined ? tab : undefined),
+      { id: "advanced", tab: "hub", title: "advanced", items: [this.lspRow()] },
       this.updateSection(state !== undefined),
     ];
     const problem = this.panelState.problem;
@@ -2359,6 +2360,17 @@ export class Workbench {
     }
   }
 
+  /** The panel hub's agents' language servers (`agents.lsp`): on or off, from each session's next run. */
+  private lspRow(): PanelItem {
+    const hub = this.panelHub();
+    const on = hub !== undefined ? this.client.hubStatus(hub)?.lsp : undefined;
+    if (on === undefined) {
+      return { kind: "toggle", id: "lsp", label: "lsp", tone: "success", on: false, disabled: true, note: "unknown", why: "its hub does not tell it" };
+    } else {
+      return { kind: "toggle", id: "lsp", label: "lsp", tone: "success", on };
+    }
+  }
+
   /** The panel's switch that lends this machine's browser to its hub (`browser-on-<machine>` there); on until switched off. */
   private lendBrowserRow(): PanelItem {
     const borrower = this.browserBorrower();
@@ -2453,6 +2465,14 @@ export class Workbench {
         await this.client.connection(hub).request("settings_set", { key: "hub.keepAwake", value: !status.enabled });
       } else {
         this.notify("info", "keep awake: this hub does not tell it");
+      }
+    } else if (value === "lsp") {
+      const hub = this.panelHub();
+      const on = hub !== undefined ? this.client.hubStatus(hub)?.lsp : undefined;
+      if (hub !== undefined && on !== undefined) {
+        await this.client.connection(hub).request("settings_set", { key: "agents.lsp", value: !on });
+      } else {
+        this.notify("info", "lsp: this hub does not tell it");
       }
     } else if (value === "lend.browser") {
       const borrower = this.browserBorrower();

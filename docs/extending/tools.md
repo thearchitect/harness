@@ -68,6 +68,17 @@ A tool that changes files asks `authorize(ctx, { tool, toolCallId, paths, lines 
 workspace, BUILD asks the operator with a `gate` interaction, madness allows all. `write` and `edit` are gated by the extension itself; `lsp_refactor`
 asks once for its whole plan.
 
+## Code intelligence is switched
+
+The `lsp_*` tools (`packages/extension/src/tools/lsp/`: the bundle's language servers behind
+`lsp_references`, `lsp_refactor` and the others, the codemode namespace `lsp`) are off by default:
+the hub's setting `agents.lsp`, the panel's HUB tab, ADVANCED, `lsp`
+([settings.md](../operations/settings.md)). An agent reads it at the start of every run and
+activates or removes the tools with `pi.setActiveTools`, so a switch counts from each session's next
+run; their rules and the prompt's texts of the language servers come and go with them
+([prompt-style.md](prompt-style.md#referenced-texts)). While it is off a script cannot call them
+and no language server starts.
+
 ## Commands are recorded whole
 
 `bash` keeps pi's name, parameters and rows but runs as command tasks run

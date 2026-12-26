@@ -457,7 +457,7 @@ Stops the hub's agents, then the update is applied: harness, its hub and windows
 
 ### `settings_get`
 
-The hub's own settings (HUB_SETTING_KEYS: log.level, log.retentionDays, attachments.retentionDays, hub.keepAwake, agents.thinkingTitles). → { settings }
+The hub's own settings (HUB_SETTING_KEYS: log.level, log.retentionDays, attachments.retentionDays, hub.keepAwake, agents.thinkingTitles, agents.lsp). → { settings }
 
 No fields.
 
@@ -491,7 +491,7 @@ Changes one of the hub's own settings; another key answers invalid_record. → {
 
 ### `hub_status`
 
-The hub's status: its network access (settings, where they come from, whether it runs and why not), paired devices and pairing codes, the providers' proxy, keep awake, the update; what the last `hub` event told, under the same number (seq). → HubStatus
+The hub's status: its network access (settings, where they come from, whether it runs and why not), paired devices and pairing codes, the providers' proxy, keep awake, the agents' language servers, the update; what the last `hub` event told, under the same number (seq). → HubStatus
 
 No fields.
 

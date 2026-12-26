@@ -13,8 +13,10 @@
  *   snapshot.ts   the files on disk and what changed since the last sync
  *   client.ts     JSON-RPC over LSP framing; the server process
  *
- * Servers start on the first call that needs them and stop with the pi
- * session (session_shutdown: reload, /new, /resume, exit).
+ * The tools are registered inactive: the agent activates them at a run's start
+ * while the hub's `agents.lsp` is on (index.ts). Servers start on the first
+ * call that needs them and stop with the pi session (session_shutdown: reload,
+ * /new, /resume, exit).
  */
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -27,6 +29,11 @@ export type { Authorize, ChangeAuthorization, ChangeRequest, IsScratch } from ".
 export type { Toolchain } from "./profile.ts";
 /** Directories of harness session workspaces: never part of a project. */
 export { AGENT_WORKSPACE_DIR } from "./snapshot.ts";
+
+/** One of the tools of code intelligence (`lsp_*`). */
+export function isLspTool(name: string): boolean {
+  return name.startsWith("lsp_");
+}
 
 export function registerLsp(
   pi: ExtensionAPI,

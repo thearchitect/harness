@@ -288,7 +288,8 @@ export const INSTRUCTIONS = defineDocument({
           skill_guidelines: Texts,
           lent_server: Str(),
         },
-        { additionalProperties: false },
+        // any other: a text only referenced by its key (`{{prompt.<name>}}`, core/instruction-sets.ts)
+        { additionalProperties: Str() },
       ),
       tools: Type.Record(Str(), ToolTexts),
       schemas: Type.Record(Str(), Texts),
@@ -306,13 +307,14 @@ export const INSTRUCTIONS = defineDocument({
 
 /**
  * packages/extension/src/instructions/instructions-current-<form>.yaml: what a current set tells in its
- * own form — the preamble and the prompt's sections but ground_rules. Joined with INSTRUCTIONS_SHARED
+ * own form — the preamble, the prompt's sections but ground_rules and its referenced texts. Joined with INSTRUCTIONS_SHARED
  * it is the set (core/instruction-sets.ts), an INSTRUCTIONS value. Shipped with the bundle, read only.
  */
 export const INSTRUCTIONS_FORM = defineDocument({
   kind: "instructions-form",
   version: 1,
-  schema: Obj({ prompt: Obj({ preamble: Str(), sections: Texts }, { additionalProperties: false }) }, { additionalProperties: false }),
+  // a text of `prompt` but the preamble and the sections: only referenced by its key (`{{prompt.<name>}}`)
+  schema: Obj({ prompt: Obj({ preamble: Str(), sections: Texts }, { additionalProperties: Str() }) }, { additionalProperties: false }),
   migrations: { 1: ADOPT },
   initial: () => ({ prompt: { preamble: "", sections: {} } }),
 });
@@ -326,7 +328,8 @@ export const INSTRUCTIONS_SHARED = defineDocument({
   version: 1,
   schema: Obj(
     {
-      prompt: Obj({ sections: Texts, guidelines: Texts, skill_guidelines: Texts, lent_server: Str() }, { additionalProperties: false }),
+      // a text of `prompt` but those named: only referenced by its key (`{{prompt.<name>}}`)
+      prompt: Obj({ sections: Texts, guidelines: Texts, skill_guidelines: Texts, lent_server: Str() }, { additionalProperties: Str() }),
       tools: Type.Record(Str(), ToolTexts),
       schemas: Type.Record(Str(), Texts),
       namespaces: Type.Record(Str(), Obj({ description: Str(), instructions: Str() }, { additionalProperties: false })),

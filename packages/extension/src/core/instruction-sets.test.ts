@@ -24,10 +24,14 @@ import {
   instructions,
   Instructions,
   instructionsStatus,
+  joinSet,
+  readForm,
   readInstructionSet,
+  readSharedTexts,
   sessionInstructions,
   sharedTextsFile,
   useInstructions,
+  withReferences,
 } from "./instruction-sets.ts";
 import { named, optional, schemaTexts, withSchemaTexts } from "./schema-texts.ts";
 
@@ -137,6 +141,43 @@ test("only the current sets are sets: another name fails, naming them", () => {
 test("a value a text names and the code does not give fails, saying where", () => {
   assert.equal(fillValues("at most {{N}} s", { N: 30 }, "tools.bash.description"), "at most 30 s");
   assert.throws(() => fillValues("at most {{N}} s", {}, "tools.bash.description"), /tools\.bash\.description: no value for \{\{N\}\}/);
+});
+
+test("a reference: an included text in its line, every line given the line's indentation; an excluded one, no line", () => {
+  const texts = { "prompt.rule": "- one\n  - under it\n", "prompt.paragraph": "A paragraph." };
+  const text = "- first\n  {{prompt.rule}}\n- last";
+  assert.equal(withReferences(text, texts, () => true), "- first\n  - one\n    - under it\n- last");
+  assert.equal(withReferences(text, texts, () => false), "- first\n- last");
+  // a paragraph of its own leaves no second blank line; values ({{NAME}}) are not references
+  const paragraphs = "# Title\n\n{{prompt.paragraph}}\n\nAt {{WORKSPACE_TMP}}.";
+  assert.equal(withReferences(paragraphs, texts, () => true), "# Title\n\nA paragraph.\n\nAt {{WORKSPACE_TMP}}.");
+  assert.equal(withReferences(paragraphs, texts, (key) => key !== "prompt.paragraph"), "# Title\n\nAt {{WORKSPACE_TMP}}.");
+});
+
+test("a set whose references do not resolve fails to read, saying which and why", () => {
+  const form = readForm(DEFAULT_INSTRUCTIONS);
+  const shared = readSharedTexts();
+  const referencing = (line: string): typeof form => ({
+    prompt: { ...form.prompt, sections: { ...form.prompt.sections, harness_docs: `${form.prompt.sections["harness_docs"] ?? ""}\n${line}\n` } },
+  });
+  assert.throws(() => joinSet(referencing("{{prompt.nothing}}"), shared, "here"), /here: prompt\.sections\.harness_docs references prompt\.nothing: no such text/);
+  assert.throws(() => joinSet(referencing("  {{prompt.sections.ground_rules}}"), shared, "here"), /references prompt\.sections\.ground_rules: a text output on its own is never referenced/);
+  assert.throws(() => joinSet(referencing("{{prompt.guidelines.file_edit}}"), shared, "here"), /references prompt\.guidelines\.file_edit: a text output on its own/);
+  assert.throws(() => joinSet(referencing("{{prompt.skill_guidelines.system-config}}"), shared, "here"), /references prompt\.skill_guidelines\.system-config: a text output on its own/);
+  assert.throws(() => joinSet(referencing("{{tools.bash.description}}"), shared, "here"), /references tools\.bash\.description: a text output on its own/);
+  assert.throws(() => joinSet(referencing("{{tools.bash}}"), shared, "here"), /references tools\.bash: a text output on its own/);
+  // one level only
+  assert.throws(
+    () => joinSet({ prompt: { ...form.prompt, lsp_meaning: "{{prompt.beautiful_code}}" } as typeof form.prompt }, shared, "here"),
+    /prompt\.lsp_meaning references prompt\.beautiful_code: a referenced text references nothing \(one level only\)/,
+  );
+  // only where the system prompt resolves it
+  assert.throws(
+    () => joinSet(form, { ...shared, tools: { ...shared.tools, bash: { ...shared.tools["bash"], description: "{{prompt.beautiful_code}}" } } }, "here"),
+    /tools\.bash\.description references prompt\.beautiful_code: only the system prompt's texts reference others/,
+  );
+  // a text in the form and in shared.yaml
+  assert.throws(() => joinSet({ prompt: { ...form.prompt, lsp_file_edit: "twice" } as typeof form.prompt }, shared, "here"), /prompt\.lsp_file_edit in the form and in shared\.yaml/);
 });
 
 test("a set's skills are laid out once, by their content; a set that does not decode fails, naming its file", () => {

@@ -109,6 +109,7 @@ key is refused).
 | `attachments.retentionDays` | Days after which a file handed to a session that no draft and no transcript names is removed (default 7). |
 | `hub.keepAwake` | The machine kept from idle sleep while one of the hub's agents works — a run, its events waited for, a command of its own with a result (a background process does not count) (default on; the panel's `keep awake`). macOS by `caffeinate`; Linux by `systemd-inhibit` where logind allows it, else unavailable (Fly, WSL, a container). A lid closed without an external display still sleeps a Mac. |
 | `agents.thinkingTitles` | Claude's thinking (the `anthropic` provider) shown as [titles](https://platform.claude.com/docs/en/build-with-claude/thinking/titles) — short lines on what it works on, sent while it thinks — in place of its summary, which Claude 5.6 sends only once the thinking is over (default on; `/settings`, `thinking titles`). It counts from each session's next request. What the model reads back of its thinking is the same either way. |
+| `agents.lsp` | The agents' language servers: the `lsp_*` tools (references, definitions, diagnostics, `lsp_refactor`) and the prompt's texts on them (default off; the panel's ADVANCED, `lsp`). It counts from each session's next run; while it is off no language server starts. |
 | `hub.network` | The hub's network access: `{ enabled, listen, proxy, url }` (default off, `127.0.0.1:8790`); the panel's NETWORK changes it (`hub_network_set`), a service's configuration overrides it ([hub.md](hub.md)). |
 
 ## Defaults of new sessions

@@ -54,6 +54,8 @@
   "  - text: anthropic/haiku:low → claude-haiku-5-5",
   "  - button \"memory\": memory ━━○ off",
   "  - button \"dreamer\": dreamer none",
+  "  - text: ADVANCED",
+  "  - button \"lsp\": lsp ━━○ off",
   "  - text: ←→ tab · ↑↓ row · space apply esc close"
  ],
  "styles": [
@@ -252,6 +254,9 @@
   "━━○ off │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "dreamer │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "none │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "ADVANCED │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "lsp │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "━━○ off │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "←→ tab · ↑↓ row · space apply │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "esc close │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1"
  ],

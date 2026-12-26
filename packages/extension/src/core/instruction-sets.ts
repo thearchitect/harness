@@ -81,21 +81,24 @@ export function readForm(name: string, dir = instructionsDir()): FormTexts {
 
 /**
  * A set: its form joined with the shared texts (the prompt's sections the shared ones first,
- * though the code orders them). A section both have is an error, naming it: one text, one place.
+ * though the code orders them). A section or a referenced text both have is an error, naming it: one
+ * text, one place. So is a reference the set cannot resolve (checkReferences).
  */
 export function joinSet(form: FormTexts, shared: SharedTexts, where: string): InstructionsValue {
-  const twice = Object.keys(form.prompt.sections).filter((name) => name in shared.prompt.sections);
+  const twice = [
+    ...Object.keys(form.prompt.sections)
+      .filter((name) => name in shared.prompt.sections)
+      .map((name) => `prompt.sections.${name}`),
+    ...Object.keys(form.prompt)
+      .filter((name) => name !== "sections" && name in shared.prompt)
+      .map((name) => `prompt.${name}`),
+  ];
   if (twice.length > 0) {
-    throw new Error(`harness: ${where}: ${twice.map((name) => `prompt.sections.${name}`).join(", ")} in the form and in shared.yaml: a text is the form's or the shared one`);
+    throw new Error(`harness: ${where}: ${twice.join(", ")} in the form and in shared.yaml: a text is the form's or the shared one`);
   } else {
-    return {
-      prompt: {
-        preamble: form.prompt.preamble,
-        sections: { ...shared.prompt.sections, ...form.prompt.sections },
-        guidelines: shared.prompt.guidelines,
-        skill_guidelines: shared.prompt.skill_guidelines,
-        lent_server: shared.prompt.lent_server,
-      },
+    const joined: InstructionsValue = {
+      // the referenced texts of both, with the shared ones' and the form's own
+      prompt: { ...shared.prompt, ...form.prompt, sections: { ...shared.prompt.sections, ...form.prompt.sections } },
       tools: shared.tools,
       schemas: shared.schemas,
       namespaces: shared.namespaces,
@@ -103,7 +106,118 @@ export function joinSet(form: FormTexts, shared: SharedTexts, where: string): In
       mcp_tools: shared.mcp_tools,
       skills: shared.skills,
     };
+    const problems = checkReferences(joined);
+    if (problems.length > 0) {
+      throw new Error(`harness: ${where}: ${problems.join("; ")}`);
+    } else {
+      return joined;
+    }
   }
+}
+
+/**
+ * A line that is a reference to a text of the set by its full key (`{{prompt.beautiful_code}}`), with
+ * any indentation: the key has a dot. Upper-case names without one are values (fillValues).
+ */
+const REFERENCE_LINE = /^([ \t]*)\{\{([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+)\}\}[ \t]*$/;
+
+/** The texts of `prompt` that are output on their own; any other of its texts is only referenced. */
+const PROMPT_OUTPUT: ReadonlySet<string> = new Set(["preamble", "sections", "guidelines", "skill_guidelines", "lent_server"]);
+
+/** The texts a reference may stand in: those the system prompt is made of (core/prompt.ts). */
+const REFERRING = /^(prompt\.preamble|prompt\.(sections|guidelines|skill_guidelines)\.[^.]+|tools\.[^.]+\.guidelines\.\d+)$/;
+
+/** The keys a text references, in order. */
+export function referencesOf(text: string): string[] {
+  return text.split("\n").flatMap((line) => {
+    const reference = REFERENCE_LINE.exec(line);
+    return reference !== null ? [reference[2] ?? ""] : [];
+  });
+}
+
+/** The texts only referenced, by their full key (`prompt.beautiful_code`). */
+export function referencedTexts(value: InstructionsValue): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(value.prompt as Record<string, unknown>).flatMap(([name, text]): [string, string][] =>
+      !PROMPT_OUTPUT.has(name) && typeof text === "string" ? [[`prompt.${name}`, text]] : [],
+    ),
+  );
+}
+
+/**
+ * What is wrong with a set's references, one line each: a reference names a text that does not
+ * exist, or one output on its own; a referenced text references another (one level only); a
+ * reference stands where nothing resolves it.
+ */
+function checkReferences(value: InstructionsValue): string[] {
+  const texts = textsByPath(value);
+  const referenced = referencedTexts(value);
+  return [...texts].flatMap(([path, text]) =>
+    referencesOf(text).flatMap((key) => {
+      if (path in referenced) {
+        return [`${path} references ${key}: a referenced text references nothing (one level only)`];
+      } else if (!REFERRING.test(path)) {
+        return [`${path} references ${key}: only the system prompt's texts reference others`];
+      } else if (key in referenced) {
+        return [];
+      } else if (texts.has(key) || [...texts.keys()].some((other) => other.startsWith(`${key}.`))) {
+        return [`${path} references ${key}: a text output on its own is never referenced`];
+      } else {
+        return [`${path} references ${key}: no such text`];
+      }
+    }),
+  );
+}
+
+/**
+ * A text with its references resolved: an included text in the reference's line, every line of it
+ * given the line's indentation; an excluded one removes the line (and the blank line after it, when
+ * it stood alone between blank lines: no paragraph is left twice apart).
+ */
+export function withReferences(text: string, texts: Record<string, string>, included: (key: string) => boolean): string {
+  const lines = text.split("\n");
+  const out: string[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    const reference = REFERENCE_LINE.exec(line);
+    if (reference === null) {
+      out.push(line);
+    } else {
+      const [, indentation = "", key = ""] = reference;
+      const referenced = texts[key];
+      if (referenced === undefined) {
+        throw new Error(`harness: no text ${key} to reference`);
+      } else if (included(key)) {
+        out.push(...referenced.replace(/\n+$/, "").split("\n").map((part) => (part === "" ? "" : `${indentation}${part}`)));
+      } else if ((out.length === 0 || out.at(-1) === "") && lines[index + 1] === "") {
+        // a paragraph of its own: the blank line after it goes too
+        index += 1;
+      } else {
+        // a line among others: only it goes
+      }
+    }
+  }
+  return out.join("\n");
+}
+
+/** Every text of a set by its path (`tools.bash.description`). */
+export function textsByPath(texts: InstructionsValue): Map<string, string> {
+  const found = new Map<string, string>();
+  const walk = (node: unknown, path: string): void => {
+    if (typeof node === "string") {
+      found.set(path, node);
+    } else if (Array.isArray(node)) {
+      node.forEach((item, index) => walk(item, `${path}.${index}`));
+    } else if (typeof node === "object" && node !== null) {
+      for (const [key, child] of Object.entries(node)) {
+        walk(child, path === "" ? key : `${path}.${key}`);
+      }
+    } else {
+      // a number (the format's version): not a text
+    }
+  };
+  walk(texts, "");
+  return found;
 }
 
 /** A set as it decodes: its form joined with the shared texts. */
@@ -173,6 +287,11 @@ export class Instructions {
 
   get prompt(): InstructionsValue["prompt"] {
     return this.own.prompt;
+  }
+
+  /** The texts only referenced (`{{prompt.<name>}}`), by their full key. */
+  referenced(): Record<string, string> {
+    return referencedTexts(this.own);
   }
 
   /** The rules a tool has in <rules>, when the set gives them (its own tools' and the replacements of others'). */

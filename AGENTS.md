@@ -306,9 +306,7 @@ part, never the operator's.
   keep; where it and the texts seem to differ, the texts win and the guide
   is corrected.
 - The tests prove the forms complete and alike: the same texts, the values
-  filled in, the tools named. That they mean the same is proved by
-  `harness-bench instructions compare` after a change of meaning, before the
-  push.
+  filled in, the tools named.
 
 ## Testing the product
 
