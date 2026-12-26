@@ -81,7 +81,9 @@ test("Ctrl+O lists the sessions of the chosen hub alone, without the hub's name 
     await workbench.act("tabs.open");
     const picker = workbench.picker;
     assert.equal(picker?.title, `Open a session on ${hub}`);
-    const labels = picker.items.map((item) => item.label);
+    // the hub's sessions come as its list answers: another machine's hub may answer after the picker opens
+    await until(() => (workbench.picker?.items.length ?? 0) > 0, `${hub}'s sessions in the picker`);
+    const labels = (workbench.picker?.items ?? []).map((item) => item.label);
     workbench.dismiss();
     return labels;
   };

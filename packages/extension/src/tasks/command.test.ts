@@ -131,7 +131,9 @@ describe("command tasks", () => {
     assert.equal(log, `log: ${join(runs, "run-1")}/combined.log · 102 lines`);
     assert.equal(blank, "");
     assert.equal(lines.length, 20);
-    assert.match(lines.at(-1) ?? "", /^\+\d{2}:\d{2}:\d{2}\.\d{3} after$/);
+    // the last lines, stamped: `after` among them (its order against ls's stderr is the two pipes')
+    assert.ok(lines.every((line) => /^\+\d{2}:\d{2}:\d{2}\.\d{3} /.test(line)), lines.join("\n"));
+    assert.ok(lines.some((line) => / after$/.test(line)), lines.join("\n"));
     assert.equal(ended.task.state, "failed", "its verdict: echo after the failure changes nothing");
     assert.equal(ended.task.facts.failedCommand, "ls /nonexistent-x");
   });
