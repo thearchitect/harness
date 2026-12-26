@@ -37,6 +37,12 @@ import { modelListing, setDefaultModel, setFavorite, setModelLevel } from "./fav
 
 type Output = (record: object) => void;
 
+/**
+ * pi's RPC commands harness accepts: a message while the model works is steering, the queue reaches
+ * the model whole (piSettings), so follow-up and the queue modes are unknown commands here.
+ */
+type PiCommand = Exclude<RpcCommand, { type: "follow_up" | "set_steering_mode" | "set_follow_up_mode" }>;
+
 /** What the operator does in a client (not its window's own business: reads, its size): that client is the one they work in. */
 const OPERATOR_ACTIONS: ReadonlySet<HapRequestType> = new Set<HapRequestType>([
   "harness_prompt",
@@ -326,7 +332,7 @@ export class HapServer {
       model: session.model !== undefined ? { provider: session.model.provider, id: session.model.id, contextWindow: session.model.contextWindow } : undefined,
       thinkingLevel: session.thinkingLevel,
       activity: session.isCompacting ? "compacting" : session.isIdle ? "idle" : "running",
-      queue: { steering: [...session.getSteeringMessages()], followUp: [...session.getFollowUpMessages()] },
+      queue: { steering: [...session.getSteeringMessages()] },
       usage: { costUsd: session.getSessionStats().cost, contextTokens: context?.tokens ?? undefined, contextPercent: context?.percent ?? undefined },
     };
   }
@@ -392,8 +398,8 @@ export class HapServer {
         this.output({ type: "harness_hub_answer", id, ok: false, error: error instanceof Error ? error.message : String(error) });
       }
     } else {
-      const command = record as unknown as RpcCommand;
-      this.log.info("command", { req: command.id, type: command.type, ...(command.type === "prompt" || command.type === "steer" || command.type === "follow_up" ? { text: (command as { message?: unknown }).message } : {}) });
+      const command = record as unknown as PiCommand;
+      this.log.info("command", { req: command.id, type: command.type, ...(command.type === "prompt" || command.type === "steer" ? { text: (command as { message?: unknown }).message } : {}) });
       try {
         const response = await this.handlePi(command);
         if (response !== undefined) {
@@ -582,13 +588,18 @@ export class HapServer {
   }
 
   /** pi's RPC commands, as pi's rpc mode handles them. */
-  private async handlePi(command: RpcCommand): Promise<object | undefined> {
+  private async handlePi(command: PiCommand): Promise<object | undefined> {
     const session = this.session;
     const id = command.id;
     const ok = (data?: unknown) => (data === undefined ? { id, type: "response", command: command.type, success: true } : { id, type: "response", command: command.type, success: true, data });
     const fail = (message: string) => ({ id, type: "response", command: command.type, success: false, error: message });
     switch (command.type) {
       case "prompt": {
+        if (command.streamingBehavior !== undefined && command.streamingBehavior !== "steer") {
+          return fail(`no follow-up in harness: a message while the model works is steering (streamingBehavior "steer"), not ${String(command.streamingBehavior)}`);
+        } else {
+          // steering, or no run to queue behind
+        }
         let preflight = false;
         void session
           .prompt(command.message, {
@@ -611,13 +622,11 @@ export class HapServer {
       }
       case "steer":
         return ok({ disposition: await session.steer(command.message, command.images, { source: "rpc" }) });
-      case "follow_up":
-        return ok({ disposition: await session.followUp(command.message, command.images, { source: "rpc" }) });
       case "abort":
         await session.abort();
         return ok();
       case "clear_queue":
-        return ok(session.clearQueue());
+        return ok({ steering: session.clearQueue().steering });
       case "new_session":
         return ok(await this.runtime.newSession(command.parentSession !== undefined ? { parentSession: command.parentSession } : undefined));
       case "get_state":
@@ -626,8 +635,6 @@ export class HapServer {
           thinkingLevel: session.thinkingLevel,
           isStreaming: session.isStreaming,
           isCompacting: session.isCompacting,
-          steeringMode: session.steeringMode,
-          followUpMode: session.followUpMode,
           sessionFile: session.sessionFile,
           sessionId: session.sessionId,
           sessionName: session.sessionName,
@@ -661,12 +668,6 @@ export class HapServer {
       }
       case "get_available_thinking_levels":
         return ok({ levels: session.getAvailableThinkingLevels() });
-      case "set_steering_mode":
-        session.setSteeringMode(command.mode);
-        return ok();
-      case "set_follow_up_mode":
-        session.setFollowUpMode(command.mode);
-        return ok();
       case "compact":
       case "set_auto_compaction":
         // pi's compaction is never harness's: magic-context keeps the context

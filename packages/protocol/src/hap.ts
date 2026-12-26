@@ -188,7 +188,8 @@ export type SessionView = {
   model?: { provider: string; id: string; contextWindow?: number };
   thinkingLevel: string;
   activity: AgentActivity;
-  queue: { steering: string[]; followUp: string[] };
+  /** The messages queued while the model works: they reach it together, in its next request. */
+  queue: { steering: string[] };
   usage: { costUsd: number; contextTokens?: number; contextPercent?: number };
 };
 

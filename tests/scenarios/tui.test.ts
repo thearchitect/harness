@@ -126,7 +126,7 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "settings: the theme is the user's setting; the message queues are the session's; no compaction (magic-context keeps the context)",
+      name: "settings: the theme is the user's setting; no queue modes (the queue reaches the model whole); no compaction (magic-context keeps the context)",
       async run({ clients: { tui } }) {
         const pick = async (label: string): Promise<void> => {
           const zone = tui.screen().zones.editor;
@@ -145,9 +145,7 @@ export const scenario = defineScenario({
         await tui.workbench.settingsPicker();
         const zone = tui.screen().zones.editor;
         assert.ok(zone.kind === "picker" && !zone.picker.items.some((item) => /compaction/.test(item.label)), "nothing of compaction");
-        await pick("steering messages: one-at-a-time");
-        await tui.workbench.settingsPicker();
-        await pick("steering messages: all");
+        assert.ok(zone.kind === "picker" && !zone.picker.items.some((item) => /steering|follow-up/.test(item.label)), "nothing of the queue's modes");
         // Claude's thinking titles: the hub's, on until turned off
         const titles = async (): Promise<unknown> => (await tui.client.connection(tui.workbench.hub() ?? "").request("settings_get", {})).settings["agents.thinkingTitles"];
         await tui.workbench.settingsPicker();

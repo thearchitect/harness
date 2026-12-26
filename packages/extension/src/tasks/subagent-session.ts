@@ -323,7 +323,7 @@ export class SubagentSession implements ChildFollower {
     return () => this.recordListeners.delete(listener);
   }
 
-  /** The agent's task (in its mode), a follow-up, or the operator's steering: the subagent's next message. */
+  /** The agent's task (in its mode), its next work, or the operator's steering: the subagent's next message. */
   async send(text: string, from: "agent" | "operator", mode: RunMode): Promise<void> {
     if (from === "agent") {
       this.ownMessages.push(text);

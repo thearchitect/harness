@@ -26,7 +26,8 @@ it by `nix/icons.nix` (`nix build .#icons`).
 ## Around the field
 
 The same in the TUI and the app. After the transcript a blank line, then, top to bottom: the
-messages queued for the run (`⤤ steer:`, `⤤ next:`); the run going on, in its mode's color — a
+messages queued for the run (`⤷ steer:`: they reach the model together, in its next request); the
+run going on, in its mode's color — a
 turning spinner and `PLANNING` in PLAN, `BUILDING` in BUILD; the window's own lines (fresh
 notices, a session starting or unavailable, other sessions waiting for you); the extensions'
 widgets, next to the field. Under the field three lines: the session's gate (`✻ you shall not

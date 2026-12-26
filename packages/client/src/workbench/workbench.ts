@@ -243,7 +243,8 @@ export type Zones = {
    * sessions waiting), the extensions' widgets next to the field.
    */
   aboveEditor: {
-    queue: { kind: "steer" | "next"; text: string }[];
+    /** The messages queued while the model works (steering): they reach it together, in its next request. */
+    queue: string[];
     queueHint: string;
     running: string | undefined;
     /** What changed of what the session loaded, until it reloads (a press reloads it). */
@@ -409,7 +410,7 @@ export const CLIENT_COMMANDS: { name: string; description: string }[] = [
   { name: "panel", description: "The panel, on a row of it (/panel proxy)" },
   { name: "tree", description: "Move to another point of the session's tree" },
   { name: "fork", description: "Copy this session into a folder you choose (its own first): its whole history in a new tab beside it" },
-  { name: "settings", description: "Theme, message queues, keys" },
+  { name: "settings", description: "Theme, keys, thinking titles" },
   { name: "cfg:keys", description: "Your keys for the actions and commands: press one on a row to set it" },
   { name: "browser", description: "This machine's browser: opened, or brought to the front" },
   { name: "bash", description: "Run a command yourself; the model sees it and its output" },
@@ -1410,31 +1411,18 @@ export class Workbench {
 
   /**
    * Settings as a list in the editor's place: the theme (the user's UI settings, shared by their
-   * clients), the session's queue behavior (pi's, on the session's hub) and its hub's thinking titles. Context is
-   * magic-context's: no compaction to switch.
+   * clients) and the hub's thinking titles. Context is magic-context's: no compaction to switch.
    */
   async settingsPicker(): Promise<void> {
     const tab = this.activeTab();
     const api = tab !== undefined ? this.client.connections.get(tab.hub) : undefined;
-    const agentId = tab?.agent?.id;
-    const state =
-      api !== undefined && agentId !== undefined
-        ? await api.call<{ steeringMode: string; followUpMode: string }>(agentId, { type: "get_state" })
-        : undefined;
     const titles = api !== undefined ? thinkingTitlesOn((await api.request("settings_get", {})).settings) : undefined;
     const theme = uiTheme(this.client.ui.values);
-    const toggle = (mode: string): string => (mode === "all" ? "one-at-a-time" : "all");
     const own = this.uiSettings();
     const items: PickerItem[] = [
       { value: "theme", label: `theme: ${theme}`, description: "this client" },
       { value: "keys", label: "keys…", description: "this client's keys for the actions (/cfg:keys)" },
       ...own.map((setting) => ({ value: `ui:${setting.value}`, label: setting.label, ...(setting.description !== undefined ? { description: setting.description } : {}) })),
-      ...(state !== undefined
-        ? [
-            { value: "steering", label: `steering messages: ${state.steeringMode}`, description: "delivered while the model works" },
-            { value: "followUp", label: `follow-up messages: ${state.followUpMode}`, description: "delivered when the run ends" },
-          ]
-        : []),
       ...(titles !== undefined ? [{ value: "thinkingTitles", label: `thinking titles: ${titles ? "on" : "off"}`, description: "Claude's: short titles live, in place of the summary; this hub's sessions" }] : []),
     ];
     this.openPicker({
@@ -1456,12 +1444,8 @@ export class Workbench {
         } else if (value === "thinkingTitles") {
           await api?.request("settings_set", { key: "agents.thinkingTitles", value: titles !== true });
           this.notify("info", `thinking titles: ${titles === true ? "off" : "on"}, from the next request`);
-        } else if (api === undefined || agentId === undefined || state === undefined) {
-          this.notify("warning", "no session");
-        } else if (value === "steering") {
-          await api.call(agentId, { type: "set_steering_mode", mode: toggle(state.steeringMode) });
         } else {
-          await api.call(agentId, { type: "set_follow_up_mode", mode: toggle(state.followUpMode) });
+          throw new Error(`no such setting: ${value}`);
         }
       },
     });
@@ -3294,7 +3278,7 @@ export class Workbench {
   }
 
   /**
-   * The session's queued messages (steering, then follow-ups) back into the field, before what is
+   * The session's queued messages back into the field, before what is
    * typed there, as pi's dequeue does; one the model took meanwhile stays in the transcript, not
    * here. Returns how many came back.
    */
@@ -3302,8 +3286,7 @@ export class Workbench {
     if (tab?.agent === undefined) {
       return 0; // no session: no queue
     } else {
-      const { steering, followUp } = await this.client.connection(tab.hub).call<{ steering: string[]; followUp: string[] }>(tab.agent.id, { type: "clear_queue" });
-      const queued = [...steering, ...followUp];
+      const { steering: queued } = await this.client.connection(tab.hub).call<{ steering: string[] }>(tab.agent.id, { type: "clear_queue" });
       if (queued.length === 0) {
         return 0;
       } else {

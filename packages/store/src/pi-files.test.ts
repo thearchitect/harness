@@ -1,6 +1,6 @@
 // pi's files: pi's SettingsManager on harness's storage writes atomically — a reader never sees half
 // a file while another process writes; pi's broken file gets its last good copy back before pi reads
-// it; a session of an earlier pi format is kept before pi rewrites it.
+// it; a session of an earlier pi format is kept before pi rewrites it; the queue modes are always `all`.
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -10,8 +10,21 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
-import { AtomicSettingsStorage, guardPiFiles } from "./pi-files.ts";
+import { AtomicSettingsStorage, guardPiFiles, piSettings } from "./pi-files.ts";
 import { guardSessionFile } from "./session-files.ts";
+
+test("pi's queue modes are `all` whatever its settings file says, after a reload too; the file is left as it is", async () => {
+  const agentDir = mkdtempSync(join(tmpdir(), "pi-"));
+  const cwd = mkdtempSync(join(tmpdir(), "cwd-"));
+  const file = JSON.stringify({ steeringMode: "one-at-a-time", followUpMode: "one-at-a-time" });
+  writeFileSync(join(agentDir, "settings.json"), file);
+  const settings = piSettings(cwd, agentDir);
+  assert.deepEqual([settings.getSteeringMode(), settings.getFollowUpMode()], ["all", "all"]);
+
+  await settings.reload();
+  assert.deepEqual([settings.getSteeringMode(), settings.getFollowUpMode()], ["all", "all"]);
+  assert.equal(readFileSync(join(agentDir, "settings.json"), "utf8"), file);
+});
 
 test("pi's settings through harness's storage: another process reading all along never sees half a file", async () => {
   const agentDir = mkdtempSync(join(tmpdir(), "pi-"));

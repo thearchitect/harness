@@ -9,7 +9,7 @@ const session = {
   cwd: "/p",
   thinkingLevel: "off",
   activity: "idle" as const,
-  queue: { steering: [], followUp: [] },
+  queue: { steering: [] },
   usage: { costUsd: 0 },
 };
 

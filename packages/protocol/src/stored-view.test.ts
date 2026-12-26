@@ -50,7 +50,7 @@ test("the view: model, level, name, cost, context tokens; idle; no context share
     model: { provider: "scenario", id: "probe-1" },
     thinkingLevel: "low",
     activity: "idle",
-    queue: { steering: [], followUp: [] },
+    queue: { steering: [] },
     usage: { costUsd: 0.75, contextTokens: 1200 },
   });
   assert.equal(sessionCost([]), 0);

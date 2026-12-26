@@ -1,9 +1,10 @@
 // Steering: the operator's message sent while the agent works reaches the model at the first chance,
 // whatever the run is doing — the model writing, a tool running, a script, a question to the
-// operator open, a task running, a task's end arriving, `/-` stopping a call, an image with it, two
+// operator open, a task running, a task's end arriving, `/-` stopping a call, an image with it, three
 // messages one after the other. In each case: the text comes in the first request to the model
-// after that chance, once, in the order sent; the client's queue is empty after; the session holds it
-// in its place.
+// after that chance, once, in the order sent — the messages queued meanwhile all together (pi's queue
+// modes are always `all` in harness); the client's queue is empty after; the session holds it in its
+// place.
 
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -65,19 +66,17 @@ function waitFor(file: string): string {
 }
 
 /**
- * The messages reached the model at the first chance, in the order sent: with pi's steering mode
- * `all`, the first request after `before` requests (those made until the chance) says them all; with
- * `one-at-a-time` (the default), one more each request, the first in the first. Each once, and once
- * in the history after; the client's queue is empty.
+ * The messages reached the model at the first chance, in the order sent: the first request after
+ * `before` requests (those made until the chance) says them all. Each once, and once in the history
+ * after; the client's queue is empty.
  */
-async function deliveredAt(stand: StandHome, model: AgentModel, before: number, texts: string[], mode: "all" | "one-at-a-time" = "one-at-a-time"): Promise<void> {
-  await until(model, () => !model.running && (model.session?.queue.steering.length ?? 0) === 0 && (model.session?.queue.followUp.length ?? 0) === 0, "the run over, the queue empty");
+async function deliveredAt(stand: StandHome, model: AgentModel, before: number, texts: string[]): Promise<void> {
+  await until(model, () => !model.running && (model.session?.queue.steering.length ?? 0) === 0, "the run over, the queue empty");
   const requests = mainRequests(stand);
-  texts.forEach((text, index) => {
-    const first = mode === "all" ? before : before + index;
-    assert.equal(told(requests[first - 1], text), 0, `"${text}" not before its chance`);
-    assert.equal(told(requests[first], text), 1, `"${text}" once in request ${first}, the first after its chance`);
-  });
+  for (const text of texts) {
+    assert.equal(told(requests[before - 1], text), 0, `"${text}" not before its chance`);
+    assert.equal(told(requests[before], text), 1, `"${text}" once in request ${before}, the first after its chance`);
+  }
   const last = requests.at(-1);
   const places = texts.map((text) => placeOf(last, text));
   assert.deepEqual([...places].sort((a, b) => a - b), places, `in the order sent (${places.join(", ")})`);
@@ -184,7 +183,7 @@ export const scenario = defineScenario({
         ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "start the job", mode: "build" });
         await until(main.model, () => !main.model.running && main.model.state.tasks.some((task) => task.name === "job" && task.state === "running"), "the job running");
-        stand.script([{ text: "thinking", until: "both came", on: "operator" }, { text: "read the end" }, { text: "read both" }]);
+        stand.script([{ text: "thinking", until: "both came", on: "operator" }, { text: "read both" }]);
         const before = mainRequests(stand).length;
         await raw.api.call(main.id, { type: "harness_prompt", text: "a question", mode: "build" });
         await until(main.model, () => main.model.running && mainRequests(stand).length === before + 1, "the run's request");
@@ -238,30 +237,29 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "two messages one after the other, one at a time (pi's default): each in turn, in the order sent",
+      name: "three messages while the model works: all three in the next request, in the order sent, no model turn between them",
       async run({ stand, clients: { raw } }) {
         const main = await session(raw, stand);
-        stand.script([{ text: "writing", until: "sent" }, { text: "read the first" }, { text: "read both" }]);
-        await raw.api.call(main.id, { type: "harness_prompt", text: "start", mode: "build" });
-        await until(main.model, () => main.model.running && mainRequests(stand).length === 1, "the turn in progress");
-        await raw.api.call(main.id, { type: "harness_prompt", text: "steer: first", mode: "build" });
-        await raw.api.call(main.id, { type: "harness_prompt", text: "steer: second", mode: "build" });
-        stand.open("sent");
-        await deliveredAt(stand, main.model, 1, ["steer: first", "steer: second"]);
-      },
-    },
-    {
-      name: "two messages one after the other, all at once: both in the next request, in the order sent",
-      async run({ stand, clients: { raw } }) {
-        const main = await session(raw, stand);
-        await raw.api.call(main.id, { type: "set_steering_mode", mode: "all" });
-        stand.script([{ text: "writing", until: "sent all" }, { text: "read both" }]);
+        stand.script([{ text: "writing", until: "sent all" }, { text: "read all three" }]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "start", mode: "build" });
         await until(main.model, () => main.model.running && mainRequests(stand).length === 1, "the turn in progress");
         await raw.api.call(main.id, { type: "harness_prompt", text: "steer: one", mode: "build" });
         await raw.api.call(main.id, { type: "harness_prompt", text: "steer: two", mode: "build" });
+        await raw.api.call(main.id, { type: "harness_prompt", text: "steer: three", mode: "build" });
+        await until(main.model, () => (main.model.session?.queue.steering.length ?? 0) === 3, "all three queued");
         stand.open("sent all");
-        await deliveredAt(stand, main.model, 1, ["steer: one", "steer: two"], "all");
+        await deliveredAt(stand, main.model, 1, ["steer: one", "steer: two", "steer: three"]);
+        assert.equal(mainRequests(stand).length, 2, "one request after the turn that was being written: no model turn between the messages");
+      },
+    },
+    {
+      name: "follow-up and the queue modes are not harness's: unknown commands, a prompt queued as a follow-up refused",
+      async run({ stand, clients: { raw } }) {
+        const main = await session(raw, stand);
+        for (const command of [{ type: "follow_up", message: "later" }, { type: "set_steering_mode", mode: "one-at-a-time" }, { type: "set_follow_up_mode", mode: "one-at-a-time" }]) {
+          await assert.rejects(raw.api.call(main.id, command), new RegExp(`Unknown command: ${command.type}`), command.type);
+        }
+        await assert.rejects(raw.api.call(main.id, { type: "prompt", message: "later", streamingBehavior: "followUp" }), /no follow-up in harness/, "a prompt queued as a follow-up");
       },
     },
   ],

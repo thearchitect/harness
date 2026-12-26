@@ -174,7 +174,7 @@ describe("a connection being set up while its hub's agents come and go", () => {
   });
 });
 
-const runningSession = { sessionId: "s", cwd: "/p", thinkingLevel: "off", activity: "running" as const, queue: { steering: [], followUp: [] }, usage: { costUsd: 0 } };
+const runningSession = { sessionId: "s", cwd: "/p", thinkingLevel: "off", activity: "running" as const, queue: { steering: [] }, usage: { costUsd: 0 } };
 
 /** The agent's state as of its record 10: a run on, one message. */
 function snapshot(): SnapshotData {

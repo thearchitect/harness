@@ -647,7 +647,7 @@ export function screenOf(w: WindowData, width: number, editor: { mode: RunMode }
     zones: {
       main,
       aboveEditor: {
-        queue: [...(queue?.steering ?? []).map((text) => ({ kind: "steer" as const, text })), ...(queue?.followUp ?? []).map((text) => ({ kind: "next" as const, text }))],
+        queue: [...(queue?.steering ?? [])],
         queueHint: `${w.keymap.hint("queue.edit")} edit`,
         running: !bare && agent?.running === true ? runningLabel(agent.state.mode) : undefined,
         changed: !bare && agent !== undefined ? changedLine(agent.state) : undefined,

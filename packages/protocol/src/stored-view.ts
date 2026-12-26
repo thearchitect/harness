@@ -100,7 +100,7 @@ export function storedSession(entries: readonly StoredEntry[], session: { sessio
     ...(model !== undefined ? { model: { provider: String(field(model, "provider")), id: String(field(model, "modelId")) } } : {}),
     thinkingLevel: typeof level === "string" ? level : "off",
     activity: "idle",
-    queue: { steering: [], followUp: [] },
+    queue: { steering: [] },
     usage: { costUsd: sessionCost(entries), ...(tokens !== undefined ? { contextTokens: tokens } : {}) },
   };
 }

@@ -365,7 +365,7 @@ export function EditorZoneView(props: {
         <ListRow label="Edit the queued messages" onPress={props.onEditQueue}>
           <View style={{ flexShrink: 1 }}>
             {props.aboveEditor.queue.map((queued, index) => (
-              <T key={index} color="dim" lines={1}>{`${queued.kind === "steer" ? "steer" : "next"} › ${queued.text}`}</T>
+              <T key={index} color="dim" lines={1}>{`steer › ${queued}`}</T>
             ))}
             <T color="dim" lines={1}>{props.aboveEditor.queueHint}</T>
           </View>

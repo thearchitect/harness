@@ -123,6 +123,7 @@ export function installKeybindings(keymap: Keymap = DEFAULT_KEYMAP): void {
       "app.clipboard.pasteImage": [],
       "app.thinking.toggle": [],
       "app.message.dequeue": [],
+      // pi's built-in follow-up key, off: harness has no follow-up (a message while the model works is steering)
       "app.message.followUp": [],
       "app.editor.external": [],
       // PgUp/PgDn are the policy's (the chat's transcript.pageUp/pageDown)
@@ -880,7 +881,7 @@ export class App {
     // a blank line between the transcript and what follows it; the queue and its hint, one control (a
     // click takes the messages back into the field); the run going on
     const blank = screen.zones.main.kind === "transcript" ? [""] : [];
-    const queue = above.queue.length > 0 ? [...above.queue.map((entry) => theme.fg("dim", ` ⤷ ${entry.kind === "steer" ? "steer" : "next"}: ${entry.text}`)), theme.fg("dim", `   ${above.queueHint}`)] : [];
+    const queue = above.queue.length > 0 ? [...above.queue.map((text) => theme.fg("dim", ` ⤷ steer: ${text}`)), theme.fg("dim", `   ${above.queueHint}`)] : [];
     const running = above.running !== undefined ? [modeColor(mode, theme.getColorMode(), ` ${spinnerFrame(Date.now())} ${above.running}`)] : [];
     // what changed of what the session loaded: it stays until a reload (a click reloads)
     const changed = above.changed !== undefined ? [theme.fg("warning", ` ${above.changed}`)] : [];

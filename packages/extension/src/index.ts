@@ -812,7 +812,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
           // the mode of the run this message starts: decided as it starts (before_agent_start)
           requestedMode = requested;
         } else {
-          // steering and follow-up messages continue the run in its mode
+          // steering continues the run in its mode
           pi.appendEntry<ModeEntryData>(ENTRY.mode, writeEntry(ENTRY_TYPES.mode, { mode: store.current.mode }));
         }
         return marked.text === event.text ? { action: "continue" } : { action: "transform", text: marked.text };
@@ -898,7 +898,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
         // the first event waiting for another mode starts its run now
         journal.runSettled();
       } else {
-        // a follow-up keeps the run going: the banner comes when it settles
+        // a message queued as it ended keeps the run going: the banner comes when it settles
       }
     });
 

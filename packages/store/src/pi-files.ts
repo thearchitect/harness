@@ -79,9 +79,19 @@ export class AtomicSettingsStorage {
   }
 }
 
-/** pi's settings (the agent's and the project's) as harness opens them: pi's manager on the atomic storage. */
+/**
+ * pi's settings (the agent's and the project's) as harness opens them: pi's manager on the atomic
+ * storage. Its queue modes are always `all`, whatever the files hold, after a reload too: the
+ * messages queued while the model works reach it together, in its next request (pi reads the modes
+ * through this manager only, when it creates a session and when it reloads). The files' keys are
+ * pi's and are left as they are; `followUpMode` only guards a foreign extension's follow-up.
+ */
 export function piSettings(cwd: string, agentDir: string): SettingsManager {
-  return SettingsManager.fromStorage(new AtomicSettingsStorage(resolve(cwd), resolve(agentDir)), { projectTrusted: true });
+  const settings = SettingsManager.fromStorage(new AtomicSettingsStorage(resolve(cwd), resolve(agentDir)), { projectTrusted: true });
+  // pi's constructor is private: the instance's own methods stand before its prototype's
+  settings.getSteeringMode = () => "all";
+  settings.getFollowUpMode = () => "all";
+  return settings;
 }
 
 /** pi's JSON files in its agent directory whose last good copy harness keeps. */
