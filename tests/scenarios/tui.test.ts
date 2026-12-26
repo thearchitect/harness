@@ -849,8 +849,17 @@ export const scenario = defineScenario({
         await tui.type("o");
         await tui.press("\r");
         await tui.waitForText(() => tui.screen().zones.editor.kind === "editor");
-        const auth = JSON.parse(readFileSync(join(stand.layout.agent, "auth.json"), "utf8")) as Record<string, { access?: string }>;
-        assert.equal(auth["probe-sso"]?.access, "probe-access");
+        // the step's answer closes the dialog before the login ends (the hub's log: the answer, then
+        // the login's end): its end is the credential on disk, whole
+        const authFile = join(stand.layout.agent, "auth.json");
+        await until(() => {
+          const text = existsSync(authFile) ? readFileSync(authFile, "utf8") : "";
+          try {
+            return (JSON.parse(text) as Record<string, { access?: string }>)["probe-sso"]?.access === "probe-access";
+          } catch {
+            return false; // not written whole yet
+          }
+        }, "the login's credential in auth.json");
       },
     },
     {
