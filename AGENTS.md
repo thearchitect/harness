@@ -97,20 +97,26 @@ otherwise.
 
 ## Development by subagents
 
-The agent the operator plans with designs and plans with the operator; once
-the plan is wholly agreed, it orchestrates the implementation and the
-rollout through subagents (the operator's standing request to start them).
+The agent the operator plans with designs and plans with the operator in
+PLAN; planning ends when the plan is agreed and checked to leave the
+operator nothing to answer, each open decision settled with them. The
+operator then switches the whole plan to BUILD, and from there the agent
+orchestrates its implementation and rollout through subagents alone (the
+operator's standing request to start them): the task files, the waves,
+the subagents, acceptance, the long run, the push and the rollout are its
+part, never the operator's.
 
 - The orchestrator writes no code, tests, documents, golden files or
   baselines, not one line: every change, a fix after acceptance or after a
   red run included, is a subagent's.
-- A task is a file in the session workspace, `tasks/<NN>-<slug>.md`,
-  complete without the conversation: its goal and why; its decisions, every
-  one agreed, texts for the model word for word, no choice left open; where
-  (files, symbols); what is not its; the rules beyond this file; its checks,
-  exactly; its one commit and message; its report — the commit, what was
-  done for each decision, the checks with their logs, deviations, questions.
-  The subagent's prompt is the file's path.
+- A task is a file the orchestrator writes in BUILD from the agreed plan,
+  in the session workspace, `tasks/<NN>-<slug>.md`, complete without the
+  conversation: its goal and why; its decisions, every one agreed, texts for
+  the model word for word, no choice left open; where (files, symbols); what
+  is not its; the rules beyond this file; its checks, exactly; its one
+  commit and message; its report — the commit, what was done for each
+  decision, the checks with their logs, deviations, questions. The
+  subagent's prompt is the file's path.
 - One name ties a task together: its file, its subagent, its branch
   `work/<NN>-<slug>` from the current master, its worktree
   `<session workspace>/worktrees/<NN>-<slug>` (the subagent's cwd).
@@ -120,12 +126,10 @@ rollout through subagents (the operator's standing request to start them).
   at most three at once, fewer where they meet. Golden files and baselines
   are made again on the branch after a rebase, never merged by hand.
 - Implementation runs in madness, which the operator turns on.
-- Before the implementation starts, the orchestrator makes sure the plan
-  and every task file leave the operator nothing to answer: each open
-  decision is settled while planning. From then on the work never relies
-  on the operator: nobody asks them anything or waits for them (`ask_user`,
-  a question in a reply, a gate), as if they were away. The operator may
-  still write during the work; their messages steer it as always.
+- From the switch to BUILD on, the work never relies on the operator:
+  nobody asks them anything or waits for them (`ask_user`, a question in a
+  reply, a gate), as if they were away. The operator may still write
+  during the work; their messages steer it as always.
 - What the plan did not foresee is decided on the way, safely and in
   keeping with the plan's intent and the architecture: a small decision
   that keeps its task's intent by the subagent, named in its report among
