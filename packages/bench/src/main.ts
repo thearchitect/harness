@@ -1,8 +1,6 @@
 // harness-bench — the development shell's tool for what harness gives models and how they work with it.
 //
 //   harness-bench instructions check                                            the current sets complete and alike
-//   harness-bench instructions report --slug <slug> [--since <rev>]             the diff of the current sets since a revision, committed before a push
-//   harness-bench instructions reported                                         the current sets are the latest report's
 //   harness-bench run --case <case.yaml>… --model <ref>… --set <name>… --lang <en|ru>… [--repeats 5] [--seed 1]
 //                     [--parallel 4] [--web] [--bundle <dir>] [--name <run>]   the matrix, into ~/.harness/bench/runs/<run>
 //   harness-bench metrics <run>                                                 its finished cells measured: metrics.json, metrics.csv
@@ -20,7 +18,6 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { CURRENT_SETS } from "#protocol/state.ts";
 import { currentSetsDiffer } from "./current-sets.ts";
-import { unreported, writeReport as writeInstructionsReport } from "./instructions-report.ts";
 import { add, writeCosts, type Tokens } from "./costs.ts";
 import { measureRun } from "./metrics.ts";
 import { judgeRun } from "./judge.ts";
@@ -30,8 +27,6 @@ import { run, runDir } from "./run/runner.ts";
 
 const USAGE = [
   "harness-bench instructions check",
-  "harness-bench instructions report --slug <slug> [--since <rev>]",
-  "harness-bench instructions reported",
   "harness-bench run --case <case.yaml>… --model <ref>… --set <name>… --lang <en|ru>… [--repeats 5] [--seed 1] [--parallel 4] [--web] [--bundle <dir>] [--name <run>]",
   "harness-bench metrics <run>",
   "harness-bench case author --repo <path> --commit <sha> --out <case.yaml> [--from <conversation.md>] [--bundle <dir>]",
@@ -187,11 +182,7 @@ async function main(argv: string[]): Promise<number> {
 }
 
 async function instructionsCommand(argv: string[]): Promise<number> {
-  const { positionals, values } = parseArgs({
-    args: argv,
-    allowPositionals: true,
-    options: { slug: { type: "string" }, since: { type: "string" } },
-  });
+  const { positionals } = parseArgs({ args: argv, allowPositionals: true });
   const [area, command] = positionals;
   if (area !== "instructions") {
     process.stderr.write(`${USAGE}\n`);
@@ -203,23 +194,6 @@ async function instructionsCommand(argv: string[]): Promise<number> {
       return 1;
     } else {
       process.stdout.write("the current sets are complete and alike\n");
-      return 0;
-    }
-  } else if (command === "report") {
-    if (values.slug === undefined || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(values.slug)) {
-      process.stderr.write(`a report is named by its slug, lowercase words joined by -: --slug <slug>\n${USAGE}\n`);
-      return 2;
-    } else {
-      process.stdout.write(`${writeInstructionsReport(values.slug, values.since ?? "origin/master")}\n`);
-      return 0;
-    }
-  } else if (command === "reported") {
-    const problem = unreported();
-    if (problem !== undefined) {
-      process.stderr.write(`${problem}\n`);
-      return 1;
-    } else {
-      process.stdout.write("the current sets are the latest report's\n");
       return 0;
     }
   } else {

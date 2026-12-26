@@ -137,17 +137,9 @@ form, each in its own. The goldens of each set (`tests/fixtures/system-prompt.<s
 instruction is compared between the forms (`harness-bench instructions compare <set> <set>`,
 docs/extending/bench.md).
 
-Before a push that changes the current sets, their report is its own commit, the last before the
-long run: `harness-bench instructions report --slug <slug>` writes
-`packages/extension/src/instructions/changes/<yyyy-mm-dd>-<slug>.md`, the diff of every changed
-text since `origin/master` — the shared ones once, each form's under its set — and the sets' hashes. The long run fails when the
-sets differ from the latest report (`harness-bench instructions reported`).
-
 ## Commands
 
 In the development shell:
 
 - `harness-bench instructions check`: the sets complete and alike (the tests run it too).
 - `harness-bench instructions compare <set> <set>`: where two sets differ in meaning.
-- `harness-bench instructions report --slug <slug> [--since <rev>]`: the report of a push's changes
-  of the current sets (Changing a text).

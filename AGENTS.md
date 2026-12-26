@@ -29,11 +29,6 @@ The development loop is local; CI is a second check, never the first.
 
 - Before a commit: the step's minimum above — the touched tests only, from
   the checkout.
-- Before a push that changes the current instruction sets: their report,
-  its own commit, the last before the long run (`harness-bench instructions
-  report --slug <slug>`: the diff of every changed text since
-  `origin/master`, the shared ones once, each form's under its set); the long run fails when the sets are not the
-  latest report's.
 - Before a push: the long run on this machine, for its own system, and push
   only when it passes:
 
