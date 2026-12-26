@@ -9,6 +9,7 @@ import type { HarnessState, Lane, RunMode } from "./state.ts";
 import type { ProtocolError } from "./errors.ts";
 import type { LogRecord } from "./log.ts";
 import type { ProviderGatePolicy } from "./provider-gate.ts";
+import type { LimitedProvider, Limits, ProviderLimits } from "./limits.ts";
 
 /** A pi RPC command, response, session event or extension_ui record. */
 export type PiRecord = { type: string; id?: string; [field: string]: unknown };
@@ -219,11 +220,19 @@ export type SnapshotData = {
 
 /**
  * Whether a record the agent writes belongs to its numbered stream: everything but answers
- * (harness_response, pi's response), its log and its hub frames. Each such record carries `seq`:
+ * (harness_response, pi's response), its log, its hub frames and what it tells its hub alone
+ * (harness_provider_gate, harness_limits_told). Each such record carries `seq`:
  * 1, 2, 3… within the agent's process (a new process, a new agent id, starts again).
  */
 export function isStreamRecord(record: { type?: unknown }): boolean {
-  return record.type !== "harness_response" && record.type !== "response" && record.type !== "harness_log" && record.type !== "harness_hub" && record.type !== "harness_provider_gate";
+  return (
+    record.type !== "harness_response" &&
+    record.type !== "response" &&
+    record.type !== "harness_log" &&
+    record.type !== "harness_hub" &&
+    record.type !== "harness_provider_gate" &&
+    record.type !== "harness_limits_told"
+  );
 }
 
 /** Records the agent emits besides pi's own. */
@@ -267,6 +276,8 @@ export type HubToAgentRecord =
   | ({ type: "harness_provider_gate"; change: number } & ProviderGatePolicy)
   /** The MCP servers other machines lend the hub's sessions now (whole, at the agent's start and at every change). */
   | { type: "harness_offers"; machines: { machine: string; servers: { name: string; description: string }[] }[] }
+  /** The latest limits of the hub's subscriptions, by provider (whole, at the agent's start and at every change; protocol/limits.ts). */
+  | { type: "harness_limits"; providers: ProviderLimits }
   /**
    * The hub's own questions about the session's secrets (tools/secrets.ts), for a browser's script the
    * agent runs: `get`, their values by name (a name the session has not: refused); `put`, a value the
@@ -284,6 +295,8 @@ export type AgentToHubRecord =
   | { type: "harness_hub"; frame: unknown }
   | { type: "harness_log"; records: LogRecord[] }
   | { type: "harness_provider_gate"; change: number }
+  /** A provider's answer told its subscription's limits, at `at` (epoch ms): the hub keeps the latest and tells every agent (harness_limits). */
+  | { type: "harness_limits_told"; provider: LimitedProvider; limits: Limits; at: number }
   /** The answer to the hub's own question (harness_secrets_get, harness_secret_take): the hub's alone, never sent on. */
   | ({ type: "harness_hub_answer"; id: string } & ({ ok: true; data: unknown } | { ok: false; error: string }));
 

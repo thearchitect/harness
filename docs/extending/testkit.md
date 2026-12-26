@@ -30,7 +30,9 @@ runScenario(scenario);
 ```
 
 The stand (`stand/stand.ts`) is a hub in a temporary home with agents on a scripted model
-(`stand.script([{ text }, { toolCalls }])`), optionally extra models (`stand.models([...])`) and a
+(`stand.script([{ text }, { toolCalls }])`), optionally extra models (`stand.models([...])`, or the
+stand's `models` for every agent; `<provider>/<id>` stands in for that provider's own, `anthropic/…`,
+`openai-codex/…`, playing the same turns; the stand's `model` is the one sessions start with) and a
 `ManualClock`. The claude-code provider runs the real Claude Code (`HARNESS_TEST_CLAUDE`: the
 release pinned in `nix/claude-code.json`, the development shell's and the checks') against an
 emulated Messages API (`fakes/anthropic-api.ts`), never Anthropic's: `stand.claude([{ text },

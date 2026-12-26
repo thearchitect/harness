@@ -5,8 +5,12 @@
 // Claude Code reads them), Codex in its response's headers over SSE (x-codex-{primary,secondary}-
 // {used-percent,window-minutes,reset-at}) and in a `codex.rate_limits` event of its stream over a
 // WebSocket (openai/codex codex-rs/codex-api/src/rate_limits.rs). An API key's answers tell none:
-// then there is nothing to show. The status line under the field shows what the last answer told,
-// until another model is chosen (its own answers tell its own; the model names the provider):
+// then there is nothing to show. A subscription's login is shared by all of a hub's agents, so its
+// limits are too: what an answer tells is shown at once and told to the hub (harness_limits_told),
+// which keeps the latest of each provider in memory and tells every agent (harness_limits); the
+// later answer wins. The status line under the field shows the limits of the session's model's
+// provider as soon as any session of the hub learned them (pi's `anthropic` and `openai-codex`;
+// `claude-code/…` models tell their own, which are not shared):
 //
 //   [47% 2h 30m] [38% 3d 4h]
 //   [12% 4h 10m] [61% 2d 15m] !
@@ -15,14 +19,7 @@
 // provider warns that a limit is near and `limited` when one is reached. A window whose reset has passed is not shown
 // until the next answer tells it again.
 
-/** A window of a limit: the share used (0–100), its length, when it resets (epoch ms; undefined: not told). */
-export type LimitWindow = { usedPercent: number; minutes: number | undefined; resetsAt: number | undefined };
-
-/** What a provider told last: its windows, short first, and whether it warns or refuses. */
-export type Limits = { windows: LimitWindow[]; state: "ok" | "near" | "limited" };
-
-/** The subscriptions told apart, by pi's provider id. */
-export type LimitedProvider = "anthropic" | "openai-codex";
+import { newerLimits, type LimitedProvider, type Limits, type LimitWindow, type ProviderLimits, type ToldLimits } from "#protocol/limits.ts";
 
 function header(headers: Record<string, string>, name: string): string | undefined {
   const found = Object.entries(headers).find(([key]) => key.toLowerCase() === name);
@@ -120,22 +117,45 @@ export function responseLimits(headers: Record<string, string>, now: number): { 
   return claude !== undefined ? { provider: "anthropic", limits: claude } : codex !== undefined ? { provider: "openai-codex", limits: codex } : undefined;
 }
 
-/** What the last answer of this agent told; forgotten when another model is chosen. */
+/** Whether a model's provider is a subscription whose limits are told (`claude-code` is not: its limits are its own). */
+function isLimitedProvider(provider: string | undefined): provider is LimitedProvider {
+  return provider === "anthropic" || provider === "openai-codex";
+}
+
+/** The latest limits of each subscription this agent knows: told by its own answers and by its hub (any agent's). */
 export class SubscriptionLimits {
-  private told: { provider: LimitedProvider; limits: Limits } | undefined;
+  private known: ProviderLimits = {};
 
-  /** An answer told its provider's limits. */
-  tell(provider: LimitedProvider, limits: Limits): void {
-    this.told = { provider, limits };
+  /** An answer told its provider's limits at `at` (epoch ms); false: older than the known ones, not taken. */
+  tell(provider: LimitedProvider, limits: Limits, at: number): boolean {
+    const told: ToldLimits = { limits, at };
+    if (newerLimits(told, this.known[provider])) {
+      this.known = { ...this.known, [provider]: told };
+      return true;
+    } else {
+      return false;
+    }
   }
 
-  /** Another model chosen: until it answers, nothing is told of its limits. */
-  forget(): void {
-    this.told = undefined;
+  /** The hub's limits (harness_limits) replace the known ones, but for those older than what this agent knows. */
+  take(providers: ProviderLimits): void {
+    for (const provider of ["anthropic", "openai-codex"] as const) {
+      const told = providers[provider];
+      if (told !== undefined) {
+        this.tell(provider, told.limits, told.at);
+      } else {
+        // the hub knows nothing of it: what this agent knows stays
+      }
+    }
   }
 
-  /** The status line at `now`; undefined: nothing to show. */
-  line(now: number): string | undefined {
-    return this.told !== undefined ? limitsLine(this.told.limits, now) : undefined;
+  /** The status line of the model's provider at `now`; undefined: nothing to show. */
+  line(provider: string | undefined, now: number): string | undefined {
+    if (!isLimitedProvider(provider)) {
+      return undefined;
+    } else {
+      const told = this.known[provider];
+      return told !== undefined ? limitsLine(told.limits, now) : undefined;
+    }
   }
 }

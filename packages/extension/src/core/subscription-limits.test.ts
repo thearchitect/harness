@@ -1,7 +1,9 @@
 // The subscription's limits (subscription-limits.ts): Claude's from its headers, Codex's from its
 // headers (SSE) and its stream's event (WebSocket), drawn as one compact line — each window as
 // `[share used, time to its reset]`, `!` when near, `limited` when reached; nothing from an
-// answer that tells no limits; a window whose reset has passed is not shown.
+// answer that tells no limits; a window whose reset has passed is not shown. What an agent knows is
+// a map by provider, its own answers' and its hub's: the line is the model's provider's, the later
+// told wins.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -60,11 +62,39 @@ test("a response's headers say whose limits they are", () => {
   assert.equal(responseLimits({}, NOW), undefined);
 });
 
-test("a window whose reset has passed is not shown; none left, no line; another model chosen, nothing until it answers", () => {
+const CLAUDE = claudeLimits({ "anthropic-ratelimit-unified-5h-utilization": "0.9", "anthropic-ratelimit-unified-5h-reset": at(10), "anthropic-ratelimit-unified-7d-utilization": "0.2", "anthropic-ratelimit-unified-7d-reset": at(3000) }) ?? assert.fail();
+const CODEX = codexHeaderLimits({ "x-codex-primary-used-percent": "12", "x-codex-primary-reset-at": at(250) }, NOW) ?? assert.fail();
+
+test("a window whose reset has passed is not shown; none left, no line", () => {
   const limits = new SubscriptionLimits();
-  limits.tell("anthropic", claudeLimits({ "anthropic-ratelimit-unified-5h-utilization": "0.9", "anthropic-ratelimit-unified-5h-reset": at(10), "anthropic-ratelimit-unified-7d-utilization": "0.2", "anthropic-ratelimit-unified-7d-reset": at(3000) }) ?? assert.fail());
-  assert.equal(limits.line(NOW + 11 * 60_000), "[20% 2d 1h]");
-  assert.equal(limits.line(NOW + 3001 * 60_000), undefined);
-  limits.forget();
-  assert.equal(limits.line(NOW), undefined, "another model: nothing told yet");
+  limits.tell("anthropic", CLAUDE, NOW);
+  assert.equal(limits.line("anthropic", NOW + 11 * 60_000), "[20% 2d 1h]");
+  assert.equal(limits.line("anthropic", NOW + 3001 * 60_000), undefined);
+});
+
+test("the line is the model's provider's: each provider its own, another model shows its provider's known limits at once, none of a provider not told or not a subscription's", () => {
+  const limits = new SubscriptionLimits();
+  limits.tell("anthropic", CLAUDE, NOW);
+  assert.equal(limits.line("anthropic", NOW), "[90% 10m] [20% 2d 2h]");
+  assert.equal(limits.line("openai-codex", NOW), undefined, "Codex: nothing told yet");
+  limits.tell("openai-codex", CODEX, NOW);
+  assert.equal(limits.line("openai-codex", NOW), "[12% 4h 10m]");
+  assert.equal(limits.line("anthropic", NOW), "[90% 10m] [20% 2d 2h]", "Claude's stay");
+  assert.equal(limits.line("claude-code", NOW), undefined);
+  assert.equal(limits.line(undefined, NOW), undefined);
+});
+
+test("the later told wins: an older answer is not taken; the hub's map replaces the known one but for what is older than the agent's own", () => {
+  const limits = new SubscriptionLimits();
+  assert.equal(limits.tell("anthropic", CLAUDE, NOW), true);
+  assert.equal(limits.tell("anthropic", CODEX, NOW - 1), false);
+  assert.equal(limits.line("anthropic", NOW), "[90% 10m] [20% 2d 2h]");
+  // the hub: an older Claude (not taken), a Codex this agent did not know (taken)
+  limits.take({ anthropic: { limits: CODEX, at: NOW - 1 }, "openai-codex": { limits: CODEX, at: NOW } });
+  assert.equal(limits.line("anthropic", NOW), "[90% 10m] [20% 2d 2h]");
+  assert.equal(limits.line("openai-codex", NOW), "[12% 4h 10m]");
+  // a later one from the hub (another agent's answer) replaces this agent's own
+  limits.take({ anthropic: { limits: CODEX, at: NOW + 1 } });
+  assert.equal(limits.line("anthropic", NOW), "[12% 4h 10m]");
+  assert.equal(limits.line("openai-codex", NOW), "[12% 4h 10m]", "a provider the hub's map does not name stays");
 });

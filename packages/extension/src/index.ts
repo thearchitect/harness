@@ -42,6 +42,7 @@ import { withThinkingTitles } from "./core/thinking-titles.ts";
 import { HUB_SETTINGS } from "#protocol/documents/kinds.ts";
 import { DocumentFile } from "#store/document-file.ts";
 import { codexEventLimits, responseLimits, SubscriptionLimits } from "./core/subscription-limits.ts";
+import type { LimitedProvider, Limits, ProviderLimits } from "#protocol/limits.ts";
 
 /** The status line of the subscription's limits, and how often its countdown is drawn again. */
 const LIMITS_STATUS = "limits";
@@ -112,6 +113,8 @@ export type HarnessController = {
   giveHistorian(connected: readonly string[]): void;
   /** "/-": steers the reason, then stops the long calls in flight; resolves to how many calls stopped. */
   interrupt(reason: string): Promise<number>;
+  /** The latest limits of the hub's subscriptions (the hub's harness_limits): the status line of the session's model's provider. */
+  subscriptionLimits(providers: ProviderLimits): void;
   /** The MCP servers other machines lend now (the hub's harness_offers): registered as `<server>@<machine>`. */
   mcpOffers(machines: { machine: string; servers: { name: string; description: string }[] }[]): void;
   /** What changed of what the session loaded (the agent watches it): shown above the editor until a reload. */
@@ -196,6 +199,31 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   });
   const layout = layoutOf(host.dataDir);
   let live: Live | undefined;
+  // the subscriptions' limits under the field: told by the providers' own answers, this agent's and,
+  // through the hub, every other agent's of the hub (core/subscription-limits.ts); they outlive a reload
+  const limits = new SubscriptionLimits();
+  // the time to each reset counts down between answers, while a session is on; the timer holds nothing open
+  let limitsTicker: NodeJS.Timeout | undefined;
+  /** Draws the limits of the session's model's provider, and counts down from now on. */
+  const showLimits = (ctx: ExtensionContext): void => {
+    ctx.ui.setStatus(LIMITS_STATUS, limits.line(ctx.model?.provider, Date.now()));
+    if (limitsTicker === undefined) {
+      limitsTicker = setInterval(() => (live?.ctx !== undefined ? showLimits(live.ctx) : undefined), LIMITS_TICK_MS);
+      limitsTicker.unref();
+    } else {
+      // counting down already
+    }
+  };
+  /** An answer of this agent told its provider's limits: shown at once, and told to the hub for every other agent. */
+  const tellLimits = (ctx: ExtensionContext, provider: LimitedProvider, told: Limits): void => {
+    const at = Date.now();
+    if (limits.tell(provider, told, at)) {
+      host.tellLimits(provider, told, at);
+      showLimits(ctx);
+    } else {
+      // the hub told later ones already
+    }
+  };
   // the defaults of new sessions: a problem of their file in this session's notifications
   const defaultsPath = defaultsFile(layout.defaults, (problem) => live?.ctx?.ui.notify(`harness: ${problemText(problem)}`, problem.problem === "newer" ? "warning" : "error"));
   // the hub's settings, only read here: their hub writes them, sets a broken file aside and tells its problems
@@ -445,6 +473,15 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       const stoppedOwn = interrupts.interruptAll(reason);
       const stoppedByPi = abortToolCalls(`Aborted by user. User-provided abort reason: ${reason}`, interrupts.ids());
       return stoppedOwn.length + stoppedByPi.length;
+    },
+
+    subscriptionLimits(providers) {
+      limits.take(providers);
+      if (live?.ctx !== undefined) {
+        showLimits(live.ctx);
+      } else {
+        // drawn when the session starts
+      }
     },
 
     mcpOffers(machines) {
@@ -724,26 +761,10 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       return titles ? withThinkingTitles(event.payload) : undefined;
     });
 
-    // the subscription's limits under the field: told by the provider's own answers (core/subscription-limits.ts)
-    const limits = new SubscriptionLimits();
-    let limitsCtx: ExtensionContext | undefined;
-    // the time to each reset counts down between answers, while a session is on; the timer holds nothing open
-    let limitsTicker: NodeJS.Timeout | undefined;
-    const showLimits = (ctx: ExtensionContext): void => {
-      limitsCtx = ctx;
-      ctx.ui.setStatus(LIMITS_STATUS, limits.line(Date.now()));
-      if (limitsTicker === undefined) {
-        limitsTicker = setInterval(() => (limitsCtx !== undefined ? showLimits(limitsCtx) : undefined), LIMITS_TICK_MS);
-        limitsTicker.unref();
-      } else {
-        // counting down already
-      }
-    };
     pi.on("after_provider_response", (event, ctx) => {
       const told = responseLimits(event.headers, Date.now());
       if (told !== undefined) {
-        limits.tell(told.provider, told.limits);
-        showLimits(ctx);
+        tellLimits(ctx, told.provider, told.limits);
       } else {
         // an answer that tells no limits: another provider, an API key
       }
@@ -751,21 +772,17 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     pi.on("provider_stream_event", (event, ctx) => {
       const told = codexEventLimits(event.data);
       if (told !== undefined) {
-        limits.tell("openai-codex", told);
-        showLimits(ctx);
+        tellLimits(ctx, "openai-codex", told);
       } else {
         // not Codex's limits
       }
     });
-    pi.on("model_select", (_event, ctx) => {
-      limits.forget();
-      showLimits(ctx);
-    });
+    // another model shows at once what is known of its provider's limits
+    pi.on("model_select", (_event, ctx) => showLimits(ctx));
     pi.on("session_start", (_event, ctx) => showLimits(ctx));
 
     pi.on("session_shutdown", async (event) => {
       live = undefined;
-      limitsCtx = undefined;
       clearInterval(limitsTicker);
       limitsTicker = undefined;
       offExtensionEvents();

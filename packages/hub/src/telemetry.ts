@@ -42,6 +42,8 @@ export type TelemetryEvent =
   /** An agent that started a session not its own, or one locked by another agent: stopped. */
   | { event: "agent_refused"; agent: string; session: string; error: string }
   | { event: "agent_unload"; agent: string }
+  /** An agent told limits the hub cannot read (harness_limits_told): not taken. */
+  | { event: "limits_told_invalid"; agent: string }
   /** A subagent's agent moved into the background: it outlives its caller. */
   | { event: "agent_background"; agent: string }
   | { event: "terminal_started"; session: string; cwd: string; pid: number }
@@ -92,7 +94,7 @@ export type TelemetryEvent =
   | { event: "logs_removed"; count: number };
 
 /** Events that tell of something going wrong. */
-const WARN = new Set(["loop_stall", "hub_stop_late", "hub_stop_failed", "refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale", "browser_profiles_unused", "app_failed", "callback_failed", "provider_proxy_failed"]);
+const WARN = new Set(["loop_stall", "hub_stop_late", "hub_stop_failed", "refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale", "browser_profiles_unused", "app_failed", "callback_failed", "provider_proxy_failed", "limits_told_invalid"]);
 /** Events that tell of something lost or refused: the operator acts. */
 const ERROR = new Set(["document_problem"]);
 

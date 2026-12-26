@@ -88,6 +88,16 @@ client that told its size last takes over. The other clients show the same lines
 hub now ([hub.md](hub.md#mcp-channels)); the agent registers each as `<server>-on-<machine>` and
 removes what is no longer lent.
 
+## Subscription limits
+
+A login to a subscription is shared by all of a hub's agents, and so are its limits. An answer that
+tells them (`packages/extension/src/core/subscription-limits.ts`) makes the agent write
+`harness_limits_told { provider, limits, at }` (`at`: the time of the answer), for the hub alone; the
+hub keeps the latest of each provider (`anthropic`, `openai-codex`) in memory, an older `at` not
+taken, and tells every agent `harness_limits { providers }` whole at its start and at every change;
+an agent takes each provider's unless it knows a later one itself. Neither is a record of the
+agent's stream; limits are not shared between hubs (`packages/protocol/src/limits.ts`).
+
 ## The way out
 
 An agent starts with the hub's gateway and what may go past it in its environment

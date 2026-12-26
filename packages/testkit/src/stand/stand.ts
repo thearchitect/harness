@@ -46,7 +46,7 @@ export type StandHome = {
   script(turns: ScriptedTurn[]): void;
   /** Opens a gate: the turns held `until` it answer. */
   open(gate: string): void;
-  /** Models of the scenario provider besides `scripted`, for agents started from now on. */
+  /** Models of the scenario provider besides `scripted` (`<provider>/<id>`: of that provider, scenario-model.ts), for agents started from now on. */
   models(ids: string[]): void;
   /**
    * Queues the next turns of the Messages API the stand's real Claude Code talks to (each streamed
@@ -87,6 +87,10 @@ export type StandOptions = {
   claudeCommand?: string;
   /** The agents' mcp.json configures the test MCP server `probe` (fakes/mcp-server.ts). */
   mcpProbe?: boolean;
+  /** Models of the scenario provider besides `scripted` (`<provider>/<id>`: of that provider) for every agent, the first included (`models()` later). */
+  models?: string[];
+  /** The model sessions start with (`<provider>/<id>`); `scenario/scripted` by default. */
+  model?: string;
   /** The scripted model writes this many tokens a second (a turn watched while it is written); at once by default. */
   tokensPerSecond?: number;
   /** The longest timeout a bash call may have (seconds): the product's 30 here; a day by default, so that a scripted command waiting for a step is never stopped by a slow machine's chance. */
@@ -220,7 +224,7 @@ if (tmpdir().length > STAND_ROOT_WIDTH - 10) {
   // short enough
 }
 
-export function createStandHome(options: Pick<StandOptions, "server" | "claudeCommand" | "mcpProbe" | "tokensPerSecond" | "bashMaxS" | "systemProxy" | "projectFiles"> = {}): StandHome {
+export function createStandHome(options: Pick<StandOptions, "server" | "claudeCommand" | "mcpProbe" | "tokensPerSecond" | "bashMaxS" | "systemProxy" | "projectFiles" | "models" | "model"> = {}): StandHome {
   // short: unix socket paths are limited to about 100 bytes; and of one width wherever the temporary
   // directory is: screens show the project's path, and compare between machines
   // the homes of processes that ended without removing them go first: their browsers outlive them
@@ -241,9 +245,11 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
   mkdirSync(agentTmp, { recursive: true });
   const agentHome = join(root, "home");
   mkdirSync(agentHome, { recursive: true });
-  writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ defaultProvider: "scenario", defaultModel: "scripted" }));
-  // a configured key: pi checks the provider's auth before every prompt
-  writeFileSync(join(agentDir, "auth.json"), JSON.stringify({ scenario: { type: "api_key", key: "scripted" } }), { mode: 0o600 });
+  {
+    const model = options.model ?? "scenario/scripted";
+    const slash = model.indexOf("/");
+    writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ defaultProvider: model.slice(0, slash), defaultModel: model.slice(slash + 1) }));
+  }
   if (options.mcpProbe === true) {
     writeFileSync(join(agentDir, "mcp.json"), JSON.stringify({ mcpServers: { probe: { description: "The test MCP server", command: process.execPath, args: [MCP_PROBE_PATH] } } }));
   } else {
@@ -252,6 +258,20 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
   const scenarioPath = join(root, "scenario.json");
   const requestsPath = join(root, "requests.jsonl");
   const modelsPath = join(root, "models.json");
+  /** The scripted model's models, and a configured key for each of their providers: pi checks the provider's auth before every prompt. */
+  const writeModels = (ids: string[]): void => {
+    writeFileSync(modelsPath, JSON.stringify(ids));
+    const authPath = join(agentDir, "auth.json");
+    const auth = existsSync(authPath) ? (JSON.parse(readFileSync(authPath, "utf8")) as Record<string, unknown>) : {};
+    const providers = ["scenario", ...ids.flatMap((id) => (id.indexOf("/") > 0 ? [id.slice(0, id.indexOf("/"))] : []))];
+    const missing = providers.filter((provider) => auth[provider] === undefined);
+    if (missing.length > 0) {
+      writeFileSync(authPath, JSON.stringify({ ...auth, ...Object.fromEntries(missing.map((provider) => [provider, { type: "api_key", key: "scripted" }])) }), { mode: 0o600 });
+    } else {
+      // every provider has its key already (a login a test made stays)
+    }
+  };
+  writeModels(options.models ?? []);
   writeFileSync(scenarioPath, "[]");
   // the real Claude Code against the emulated Messages API, its turns scripted with stand.claude()
   const claudeDir = join(root, "cc");
@@ -336,7 +356,7 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
     project,
     env,
     models(ids) {
-      writeFileSync(modelsPath, JSON.stringify(ids));
+      writeModels(ids);
     },
     claude(turns, state) {
       // Claude plays turns in order across calls: each call adds the next ones

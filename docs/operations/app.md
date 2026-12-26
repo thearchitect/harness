@@ -36,10 +36,14 @@ thinking, context and cost; the extensions' statuses (magic-context's `mc:`) and
 subscription's limits.
 
 The limits of a Claude or ChatGPT (Codex) subscription a session works on are told by the
-provider with each answer, and shown after the first one: `[47% 2h 30m] [38% 3d 4h]` — each
+provider with each answer: `[47% 2h 30m] [38% 3d 4h]` — each
 window, short first, the share of it used and the time until it resets; `!` at the end when the provider
 warns that a limit is near, `limited` when one is reached. Nothing is asked for them, and an API
-key's answers tell none. Another model chosen shows none until it answers.
+key's answers tell none. They are the subscription's, not the session's: the hub keeps the latest
+of each subscription (in memory, until it stops) and every session of the hub on it shows them,
+whichever session's answer told them — a new session from its first frame, another model chosen at
+once, its provider's; a window whose reset has passed is not shown until an answer tells it again.
+Sessions on `claude-code/…` models show none.
 
 A tool call shows while the model writes it: its arguments (a command, a file's content, a
 script) grow in its block as they arrive, before the call runs; while it runs it counts its time

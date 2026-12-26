@@ -6,7 +6,8 @@
 
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { codexEventLimits, responseLimits, type LimitedProvider, type Limits } from "#extension/core/subscription-limits.ts";
+import { codexEventLimits, responseLimits } from "#extension/core/subscription-limits.ts";
+import type { LimitedProvider, Limits } from "#protocol/limits.ts";
 
 export type Tokens = { input: number; output: number; cacheRead: number; cacheWrite: number; cost: number };
 

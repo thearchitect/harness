@@ -61,6 +61,8 @@ import { UpdateWatch } from "./update-check.ts";
 import { HubUpdates, type UpdateCommand } from "./updates.ts";
 import { relayCallback } from "./callback-relay.ts";
 import { McpChannels, type Offers } from "./mcp-channels.ts";
+import { SubscriptionLimitsStore } from "./subscription-limits.ts";
+import type { Limits, ProviderLimits } from "#protocol/limits.ts";
 
 /**
  * One client connection, whatever carries it. The hub is its user's alone: whoever reached it (a
@@ -209,6 +211,8 @@ export class Hub {
   private readonly browsers: Browsers;
   /** Channels to MCP servers: of this machine, or of machines clients lend. */
   private readonly mcp: McpChannels;
+  /** The latest limits of the hub's subscriptions, by provider: every agent's, in memory only (subscription-limits.ts). */
+  private readonly limits = new SubscriptionLimitsStore((providers) => this.tellLimits(providers));
 
   constructor(config: HubConfig) {
     this.config = config;
@@ -1409,6 +1413,8 @@ export class Hub {
       }
       // the MCP servers other machines lend now
       link.send({ type: "harness_offers", machines: this.mcp.offers() });
+      // the latest limits of the hub's subscriptions, whichever agent's answer told them
+      link.send({ type: "harness_limits", providers: this.limits.current() });
       // the policy it started with may have changed since
       void this.tellGatePolicy(entry);
       link.onExit((code, error) => {
@@ -1527,6 +1533,14 @@ export class Hub {
     } else if (record.type === "harness_provider_gate") {
       this.gateAnswered((change) => change === record.change);
       return;
+    } else if (record.type === "harness_limits_told") {
+      // a subscription's limits an answer told: every agent's (never sent on to clients)
+      if ((record.provider === "anthropic" || record.provider === "openai-codex") && typeof record.at === "number" && typeof record.limits === "object" && record.limits !== null) {
+        this.limits.tell(record.provider, record.limits as Limits, record.at);
+      } else {
+        this.telemetry.log({ event: "limits_told_invalid", agent: entry.info.id });
+      }
+      return;
     } else if (record.type === "harness_hub_answer") {
       // the answer to the hub's own question (askAgent): never sent on
       const asked = this.agentAsks.get(String(record.id));
@@ -1616,6 +1630,13 @@ export class Hub {
   private tellOffers(offers: Offers): void {
     for (const entry of this.agents.values()) {
       entry.link.send({ type: "harness_offers", machines: offers });
+    }
+  }
+
+  /** The latest limits of the hub's subscriptions: to every agent (its extension shows its model's provider's). */
+  private tellLimits(providers: ProviderLimits): void {
+    for (const entry of this.agents.values()) {
+      entry.link.send({ type: "harness_limits", providers });
     }
   }
 

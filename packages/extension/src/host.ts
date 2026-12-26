@@ -6,6 +6,7 @@
 import type { InteractionKind, InteractionMap } from "#protocol/interactions.ts";
 import type { HarnessState, SubagentLaunch } from "#protocol/state.ts";
 import type { Lane } from "#protocol/state.ts";
+import type { LimitedProvider, Limits } from "#protocol/limits.ts";
 
 export type AskOptions = {
   /** Closes the interaction (reason "cancelled") when aborted; the ask then resolves undefined. */
@@ -87,4 +88,6 @@ export interface ExtensionHost {
    * model's next request carries it) or, with no run, once the run it starts has begun.
    */
   steer(text: string): Promise<void>;
+  /** A provider's answer told its subscription's limits at `at` (epoch ms): for the hub, which tells every agent (harness_limits_told). */
+  tellLimits(provider: LimitedProvider, limits: Limits, at: number): void;
 }

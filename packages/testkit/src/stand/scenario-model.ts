@@ -4,7 +4,9 @@
 // the model receives is appended to HARNESS_TEST_REQUESTS (JSONL), for assertions on what the model
 // was told. A turn without a script left answers "(no scripted turn)" so a test fails visibly.
 // HARNESS_TEST_MODELS (a JSON array of ids, read when the agent starts) adds models to the
-// provider's catalog, for tests of model references.
+// provider's catalog, for tests of model references; an id `<provider>/<id>` registers the model
+// under that provider instead (`anthropic/…`, `openai-codex/…`: it stands in for pi's own, which the
+// stand never asks), playing the same turns.
 //
 // A turn belongs to an agent: `agent` is a subagent's name, or "main" (default) for a session's
 // own agent (a request's mode selector says which subagent it is). Each request plays the
@@ -129,47 +131,48 @@ export default function scenarioModel(pi: ExtensionAPI): void {
   const extra = modelsPath !== undefined && modelsPath !== "" && existsSync(modelsPath) ? (JSON.parse(readFileSync(modelsPath, "utf8")) as string[]) : [];
   // a stand's model writes as fast as asked: at once by default, slowly for a test that watches a turn being written
   const tokensPerSecond = Number(process.env.HARNESS_TEST_TOKENS_PER_SECOND ?? "");
-  const faux = fauxProvider({
-    provider: SCENARIO_PROVIDER,
-    models: [{ id: SCENARIO_MODEL }, ...extra.map((id) => ({ id, reasoning: true }))],
-    ...(Number.isFinite(tokensPerSecond) && tokensPerSecond > 0 ? { tokensPerSecond, tokenSize: { min: 1, max: 2 } } : {}),
-  });
-  faux.setResponses(
-    Array.from({ length: 1000 }, () => async (context: { messages: Message[] }) => {
-      const me = role(context);
-      if (requestsPath !== undefined && requestsPath !== "") {
-        appendFileSync(requestsPath, `${JSON.stringify({ agent: me, context })}\n`);
+  // the models of each provider: the scenario's own, and those an id names another provider of
+  const catalog = new Map<string, string[]>([[SCENARIO_PROVIDER, [SCENARIO_MODEL]]]);
+  for (const entry of extra) {
+    const slash = entry.indexOf("/");
+    const [provider, id] = slash > 0 ? [entry.slice(0, slash), entry.slice(slash + 1)] : [SCENARIO_PROVIDER, entry];
+    catalog.set(provider, [...(catalog.get(provider) ?? []), id]);
+  }
+  // the turns of every provider's models, in one order
+  const respond = async (context: { messages: Message[] }) => {
+    const me = role(context);
+    if (requestsPath !== undefined && requestsPath !== "") {
+      appendFileSync(requestsPath, `${JSON.stringify({ agent: me, context })}\n`);
+    } else {
+      // requests are not recorded
+    }
+    const turn = nextTurn(me, startedByEvent(context) ? "event" : "operator");
+    if (turn === undefined) {
+      return fauxAssistantMessage("(no scripted turn)");
+    } else {
+      if (turn.until !== undefined && scenarioPath !== undefined) {
+        await opened(gatePath(scenarioPath, turn.until));
       } else {
-        // requests are not recorded
+        // answers at once
       }
-      const turn = nextTurn(me, startedByEvent(context) ? "event" : "operator");
-      if (turn === undefined) {
-        return fauxAssistantMessage("(no scripted turn)");
-      } else {
-        if (turn.until !== undefined && scenarioPath !== undefined) {
-          await opened(gatePath(scenarioPath, turn.until));
-        } else {
-          // answers at once
-        }
-        // what the provider tells around its message: its response's headers, raw events of its stream
-        told = { headers: turn.headers, events: turn.events };
-        // its message's end held until its gate opens (the stream below)
-        pausing = turn.pause !== undefined && scenarioPath !== undefined ? gatePath(scenarioPath, turn.pause) : undefined;
-        mulling = turn.mulling !== undefined && scenarioPath !== undefined ? gatePath(scenarioPath, turn.mulling) : undefined;
-        const firstCall = turn.toolCalls?.[0];
-        writing =
-          turn.writing !== undefined && scenarioPath !== undefined && firstCall !== undefined
-            ? { gate: gatePath(scenarioPath, turn.writing), half: JSON.stringify(firstCall.args).length / 2, written: 0 }
-            : undefined;
-        const blocks: FauxContentBlock[] = [
-          ...(turn.thinking !== undefined ? [fauxThinking(turn.thinking)] : []),
-          ...(turn.text !== undefined ? [fauxText(turn.text)] : []),
-          ...(turn.toolCalls ?? []).map((call) => fauxToolCall(call.name, call.args as Parameters<typeof fauxToolCall>[1])),
-        ];
-        return fauxAssistantMessage(blocks, { stopReason: (turn.toolCalls ?? []).length > 0 ? "toolUse" : "stop" });
-      }
-    }),
-  );
+      // what the provider tells around its message: its response's headers, raw events of its stream
+      told = { headers: turn.headers, events: turn.events };
+      // its message's end held until its gate opens (the stream below)
+      pausing = turn.pause !== undefined && scenarioPath !== undefined ? gatePath(scenarioPath, turn.pause) : undefined;
+      mulling = turn.mulling !== undefined && scenarioPath !== undefined ? gatePath(scenarioPath, turn.mulling) : undefined;
+      const firstCall = turn.toolCalls?.[0];
+      writing =
+        turn.writing !== undefined && scenarioPath !== undefined && firstCall !== undefined
+          ? { gate: gatePath(scenarioPath, turn.writing), half: JSON.stringify(firstCall.args).length / 2, written: 0 }
+          : undefined;
+      const blocks: FauxContentBlock[] = [
+        ...(turn.thinking !== undefined ? [fauxThinking(turn.thinking)] : []),
+        ...(turn.text !== undefined ? [fauxText(turn.text)] : []),
+        ...(turn.toolCalls ?? []).map((call) => fauxToolCall(call.name, call.args as Parameters<typeof fauxToolCall>[1])),
+      ];
+      return fauxAssistantMessage(blocks, { stopReason: (turn.toolCalls ?? []).length > 0 ? "toolUse" : "stop" });
+    }
+  };
   // the faux provider's streams, a turn's end held while its `pause` gate is closed
   const held = (inner: AssistantMessageEventStream, model: Parameters<Provider["stream"]>[0], options: Parameters<Provider["stream"]>[2]): AssistantMessageEventStream => {
     const outer = createAssistantMessageEventStream();
@@ -218,13 +221,21 @@ export default function scenarioModel(pi: ExtensionAPI): void {
     })();
     return outer;
   };
-  const provider: Provider = {
-    ...faux.provider,
-    getModels: () => faux.provider.getModels(),
-    stream: (model, context, options) => held(faux.provider.stream(model, context, options), model, options),
-    streamSimple: (model, context, options) => held(faux.provider.streamSimple(model, context, options), model, options),
-  };
-  pi.registerProvider(provider);
+  for (const [name, ids] of catalog) {
+    const faux = fauxProvider({
+      provider: name,
+      models: ids.map((id) => (id === SCENARIO_MODEL && name === SCENARIO_PROVIDER ? { id } : { id, reasoning: true })),
+      ...(Number.isFinite(tokensPerSecond) && tokensPerSecond > 0 ? { tokensPerSecond, tokenSize: { min: 1, max: 2 } } : {}),
+    });
+    faux.setResponses(Array.from({ length: 1000 }, () => respond));
+    const provider: Provider = {
+      ...faux.provider,
+      getModels: () => faux.provider.getModels(),
+      stream: (model, context, options) => held(faux.provider.stream(model, context, options), model, options),
+      streamSimple: (model, context, options) => held(faux.provider.streamSimple(model, context, options), model, options),
+    };
+    pi.registerProvider(provider);
+  }
 }
 
 /** The gate of the turn being written whose end is held (ScriptedTurn.pause). */

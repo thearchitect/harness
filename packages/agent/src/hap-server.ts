@@ -18,6 +18,7 @@ import { applyGatePolicy } from "#extension/core/provider-gate.ts";
 import { sessionSecrets } from "#extension/tools/secrets.ts";
 import { JUNIOR_MODELS } from "#extension/magic-context/historian-choice.ts";
 import type { HarnessController } from "#extension/index.ts";
+import type { ProviderLimits } from "#protocol/limits.ts";
 import type { InteractionHub } from "./interactions.ts";
 import { login, loginProviders } from "./login.ts";
 import { ensureTheme, createUiContext } from "./ui-context.ts";
@@ -373,6 +374,9 @@ export class HapServer {
     } else if (record.type === "harness_offers") {
       // the MCP servers other machines lend this session now
       this.controller.mcpOffers((record.machines ?? []) as { machine: string; servers: { name: string; description: string }[] }[]);
+    } else if (record.type === "harness_limits") {
+      // the latest limits of the hub's subscriptions, whoever's answer told them
+      this.controller.subscriptionLimits((record.providers ?? {}) as ProviderLimits);
     } else if (record.type === "harness_secrets_get" || record.type === "harness_secret_take") {
       // the hub's own question about the session's secrets: answered to it alone, the values never logged
       const id = String(record.id);
