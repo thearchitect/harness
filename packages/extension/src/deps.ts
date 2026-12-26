@@ -21,7 +21,7 @@ import { BROWSER_TEXTS_ENV } from "#protocol/browsers.ts";
 import { THROUGH_GATE_ENV } from "#protocol/provider-gate.ts";
 import { activeInstructions } from "./core/instruction-sets.ts";
 
-type BinId = "lightpanda" | "tsgo" | "gopls" | "rust-analyzer" | "shfmt" | "playwright-mcp" | "chrome-devtools-mcp" | "node" | "browser" | "cage";
+type BinId = "lightpanda" | "tsgo" | "gopls" | "rust-analyzer" | "shfmt" | "tee" | "playwright-mcp" | "chrome-devtools-mcp" | "node" | "browser" | "cage";
 
 export type Manifest = {
   harness: string;

@@ -18,7 +18,7 @@ import { interruptedError, type Interrupts } from "../core/interrupts.ts";
 import { named, optional } from "../core/schema-texts.ts";
 import { registerOwnTool } from "../core/tool-texts.ts";
 import { toYaml } from "../core/yaml.ts";
-import { commandEnv, commandLogDir } from "../tools/run.ts";
+import { commandEnv, commandLogDir, prepareRun } from "../tools/run.ts";
 import { shellLaunch } from "../tools/shell.ts";
 import type { Commands } from "./command.ts";
 import type { BashCalls } from "../tools/builtins.ts";
@@ -164,6 +164,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           name: Type.Optional(Type.String()),
           watch: Type.Optional(Type.Array(Type.String())),
           timeout_s: Type.Union([Type.Number({ minimum: 1 }), Type.Null()]),
+          expect_s: Type.Union([Type.Number({ minimum: 1 }), Type.Null()]),
         }),
       ),
       subagent: Type.Optional(
@@ -185,18 +186,23 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
       const resultMode = deps.mode();
       if ((params.command === undefined) === (params.subagent === undefined)) {
         throw new Error("task_start takes exactly one of `command` and `subagent`");
+      } else if (params.command !== undefined && typeof params.command.timeout_s === "number" && typeof params.command.expect_s !== "number") {
+        throw new Error("command.expect_s: how long the work should take, in seconds — a task with a result (a timeout_s) has one");
       } else if (params.command !== undefined) {
         const workspace = await scratchWorkspaceRoot(ctx);
+        const shell = shellLaunch(ctx.cwd, deps.agentDir);
         const task = commands.start({
           command: params.command.command,
           cwd: resolve(ctx.cwd, params.command.cwd ?? "."),
-          shell: shellLaunch(ctx.cwd, deps.agentDir),
+          shell,
+          prepared: await prepareRun(params.command.command, shell),
           ...(params.command.name !== undefined ? { name: params.command.name } : {}),
           resultMode,
           env: commandEnv(ctx, deps.agentDir),
           logDir: commandLogDir(workspace, "tasks", toolCallId),
           watch: (params.command.watch ?? []).map(regex),
           ...(typeof params.command.timeout_s === "number" ? { timeoutMs: params.command.timeout_s * 1000 } : {}),
+          ...(typeof params.command.timeout_s === "number" && typeof params.command.expect_s === "number" ? { expectMs: params.command.expect_s * 1000 } : {}),
         });
         return result({ task: taskView(task) });
       } else if (deps.subagent) {
@@ -348,7 +354,6 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     label: "Task output",
     parameters: Type.Object({
       id: Type.String(),
-      stream: Type.Optional(Type.Union([Type.Literal("combined"), Type.Literal("stdout"), Type.Literal("stderr")])),
       offset: Type.Optional(Type.Number()),
       tail_lines: Type.Optional(Type.Number()),
       grep: Type.Optional(Type.String()),
@@ -359,17 +364,19 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
       if (task.kind !== "command") {
         throw new Error(`${task.id} is a subagent's task: its result is its report (task_get { id: "${task.id}" })`);
       } else {
-        const stream = params.stream ?? "combined";
-        const path = stream === "combined" ? task.facts.log : stream === "stdout" ? task.facts.stdoutLog : task.facts.stderrLog;
-        if (path === undefined) {
-          throw new Error(`${task.id} kept only its combined log: read it with stream "combined"`);
+        // the block its events tell, as it is now; asked for lines, they come from its whole log
+        const block = commands.has(task.id) ? commands.block(task.id) : (journal.list({ task: task.id }).at(-1)?.text ?? `${task.id}: ${task.state}`);
+        if (params.offset === undefined && params.tail_lines === undefined && params.grep === undefined) {
+          return { content: [{ type: "text", text: block }], details: { id: task.id } as { id: string; next?: number } };
         } else {
-          const read = await readLog(path, {
+          const read = await readLog(task.facts.log, {
             offset: params.offset,
-            tailLines: params.offset === undefined ? (params.tail_lines ?? (params.grep === undefined ? 50 : undefined)) : undefined,
+            tailLines: params.offset === undefined ? params.tail_lines : undefined,
             grep: params.grep !== undefined ? regex(params.grep) : undefined,
           });
-          return { content: [{ type: "text", text: `${read.text}\n[${stream}: ${path} · next offset: ${read.next}]` }], details: { id: task.id, stream, next: read.next } };
+          const head = block.split("\n\n")[0] ?? block;
+          const text = `${head}\nread: ${params.grep !== undefined ? `the lines matching ${params.grep}` : params.offset !== undefined ? `from offset ${params.offset}` : `the last ${params.tail_lines} lines`} · next offset: ${read.next}\n\n${read.text}`;
+          return { content: [{ type: "text", text }], details: { id: task.id, next: read.next } };
         }
       }
     },

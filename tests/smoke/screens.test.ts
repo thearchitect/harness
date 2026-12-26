@@ -122,7 +122,7 @@ const STATES: State[] = [
       await tui.submit();
       await tui.waitForText((text) => text.includes("reviewed") && agentsSettled(text));
       home.script([
-        { toolCalls: [{ name: "task_start", args: { command: { name: "build", command: "printf 'compiled 3 files\\nall checks pass\\n' && \\\n  echo 'a second line of the command'", timeout_s: 60 } } }], on: "operator" },
+        { toolCalls: [{ name: "task_start", args: { command: { name: "build", command: "printf 'compiled 3 files\\nall checks pass\\n' && \\\n  echo 'a second line of the command'", timeout_s: 60, expect_s: 60 } } }], on: "operator" },
         { text: "started the build", on: "operator" },
         // the build's end, handled in the mode it was started in
         { text: "the build passed", on: "event" },

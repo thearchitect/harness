@@ -47,7 +47,7 @@
   installShellFiles,
   gopls,
   rust-analyzer,
-  # The shell parser of the check that refuses commands cutting their output (tools/output-cut.ts).
+  # The shell parser of the commands' recording (tools/record.ts).
   shfmt,
   pnpm,
   ripgrep,
@@ -555,16 +555,30 @@ let
     grep -q '^name: git-review$' $out/git-review/SKILL.md
   '';
 
-  # shfmt's syntax tree is a contract of tools/output-cut.ts: operators as their text ("|", ">").
-  # A shfmt that encodes them otherwise (3.13 and before: numbers) fails the build, never the check.
+  # shfmt's syntax tree is a contract of tools/record.ts: operators as their text ("|", ">"), and a
+  # tree it changed printed back (--from-json). A shfmt that does otherwise (3.13 and before encode
+  # operators as numbers) fails the build, never a command.
   shfmtChecked = runCommand "shfmt-format-checked-${shfmt.version}" { } ''
     tree=$(printf 'a | b > f' | ${lib.getExe shfmt} --to-json -ln bash)
-    if printf '%s' "$tree" | grep -Eq '"Op": ?"\|"' && printf '%s' "$tree" | grep -Eq '"Op": ?">"'; then
+    printed=$(printf '%s' "$tree" | ${lib.getExe shfmt} --from-json -ln bash)
+    if printf '%s' "$tree" | grep -Eq '"Op": ?"\|"' && printf '%s' "$tree" | grep -Eq '"Op": ?">"' && [ "$printed" = 'a | b >f' ]; then
       mkdir -p $out/bin
       ln -s ${lib.getExe shfmt} $out/bin/shfmt
     else
-      echo "shfmt ${shfmt.version} encodes operators in a format tools/output-cut.ts does not read:" >&2
-      printf '%s\n' "$tree" >&2
+      echo "shfmt ${shfmt.version} encodes operators, or prints a tree back, otherwise than tools/record.ts reads:" >&2
+      printf '%s\n%s\n' "$tree" "$printed" >&2
+      exit 1
+    fi
+  '';
+
+  # The tap of a recorded command's pipes (tools/record.ts): GNU tee, which writes to a file it opens
+  # by its path (/dev/fd/N); its GNU options and messages are what the recording relies on.
+  teeChecked = runCommand "tee-gnu-checked-${coreutils.version}" { } ''
+    if ${coreutils}/bin/tee --version | grep -q 'GNU coreutils'; then
+      mkdir -p $out/bin
+      ln -s ${coreutils}/bin/tee $out/bin/tee
+    else
+      echo "${coreutils}/bin/tee is not GNU tee" >&2
       exit 1
     fi
   '';
@@ -677,6 +691,7 @@ let
         inherit tsgo;
         gopls = lib.getExe gopls;
         shfmt = "${shfmtChecked}/bin/shfmt";
+        tee = "${teeChecked}/bin/tee";
         rust-analyzer = lib.getExe rust-analyzer;
         playwright-mcp = "${nodeModules}/.bin/playwright-mcp";
         chrome-devtools-mcp = "${nodeModules}/.bin/chrome-devtools-mcp";

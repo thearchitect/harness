@@ -43,7 +43,9 @@ export function taskHeading(task: CommandTask, now: number): TaskHeading {
       { label: "Directory", value: task.facts.cwd },
       { label: "Started", value: clockTime(task.startedAt, now) },
       { label: running ? "Running" : "Ended", value: running ? `for ${took}` : `${clockTime(task.endedAt ?? now, now)} · after ${took}` },
+      ...(task.facts.expectS !== undefined ? [{ label: "Expected", value: taskDuration(task.facts.expectS * 1000) }] : []),
       { label: "Result", value: taskResult(task) },
+      ...(task.facts.failedCommand !== undefined ? [{ label: "Failed", value: task.facts.failedCommand }] : []),
       { label: "Result in", value: task.resultMode.toUpperCase() },
       { label: "Output", value: `${taskSize(task.facts.outputBytes)} · ${lines}` },
       // a task's logs: their directory (stdout.log, stderr.log, combined.log); one of an earlier format kept one file

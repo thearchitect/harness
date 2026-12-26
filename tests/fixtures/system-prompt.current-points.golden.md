@@ -130,11 +130,12 @@ You are powered by the model scripted (provider: scenario).
 - Tasks:
   - A task is a command or a subagent, started with task_start. Each task ends with an event. You get each event once.
   - A command with a result (a build, tests, an install, a deploy) gets `timeout_s`: the longest it may take. It is stopped after that. Choose it from what the work needs, with room for a slow machine.
-  - A background process (a server, a watcher) gets `timeout_s: null`. It runs until it is stopped.
+  - It also gets `expect_s`: how long its work should take. When it runs longer, an event says so, with its latest lines and how long it has been quiet; decide then whether to wait or stop it. Another follows each time the time doubles.
+  - A background process (a server, a watcher) gets `timeout_s: null` and `expect_s: null`. It runs until it is stopped.
   - Give every command a short `name`: the operator sees it in the list of tasks.
   - Start a task your next step does not need, and go on with your work. Start several tasks at once when they do not depend on each other.
   - When your next step needs a task's result, end the run. The task's end starts a new run.
-  - While a task runs, you may read its output with `task_output`. Do not check it in a loop: its end comes to you by itself.
+  - While a task runs, `task_output` gives the block its end will give, as it is now. Do not check it in a loop: its end comes to you by itself.
   - `task_list` lists the tasks, one row each. `task_get` shows one task whole, with its events.
   - `event_list` lists the journal's events, extensions' events too, one row each. `event_get` shows one event whole.
   - `task_send` writes to a running task. `task_stop` stops one.
@@ -219,16 +220,15 @@ if (hits.status === "fulfilled") {
   - Calls passed together to `Promise.all` or `Promise.allSettled` run at the same time. Only `tools.bash`, `tools.write` and `tools.edit` wait for one another.
   - A call that needs the effect of another call (reading a file a command creates, checking what a command changed) comes after it, with its own `await`. Never put the two in the same `Promise.all`.
 - Command output:
-  - Run commands as they are. Every bash call and command task saves its whole output to stdout.log, stderr.log and combined.log.
-  - The answer gives the exit status, the size of each stream (stdout, stderr, combined), the directory of the call's logs, and the output: all of it when it is short; otherwise its first 20 and last 80 lines and how many lines in between are not shown.
-  - To see more, read the log: `rg`, `read` with offset/limit, `jq`, `task_output`.
-  - Allowed: reading part of a file (`head -50 file`, `sed -n 10,20p file`); trimming inside `$(…)` to compute a value; `<(…)` to feed one command's output to another; `$?`; `2>&1`; a pipe into a command that keeps every line (`| rg`, `| jq`, `| sort`, `| wc -l`).
-  - Not allowed, because it trims or hides the command's output: `| head`, `| tail`, `| sed -n`, `| cut`, `| awk 'NR…'`; output sent to a file or /dev/null (`>`, `>>`, `2>`, `&>`); `tee`. Such a command is refused and does not run.
-  - Why: the line you need is often in the part you would cut, and `2>/dev/null` hides exactly the error.
-  - A file a command should produce is written by the command itself, with its own option (`-o file`, `--output file`), not by a redirect.
+  - harness runs your command as written, in bash, and records it whole: the status of every command in it, and its whole output — what your pipes filter and what goes to /dev/null included. Your filters and redirects shape only what you are shown.
+  - You get back the same block from bash, a task's end and task_output: the verdict (and which command failed), the last 20 lines of what the command showed (at most 4000 characters), and the path of the whole log, always.
+  - The log: combined.log has everything in order, each line stamped with the time since the command started (`+HH:MM:SS.mmm `); stdout.log and stderr.log keep the program's exact output. A time is when harness received the line: a program that buffers its output shows lines in bursts.
+  - The verdict counts every command that ran: the command fails when any command in it failed, and nothing after it changes that (`; echo …`, `|| true`, `if …`, `exit 0`, `set +o pipefail`). An answer is no failure: a test (`[ … ]`, `test`), `command -v`, a search that found nothing (status 1), a difference found (status 1).
+  - Why: the log is the evidence — from it you find the cause of a failure without running again, and the operator reads the same log in the task's output; the verdict is what you and the operator rely on.
+  - So filter as you like to see what matters, and read the log for more.
 - Long work:
   - bash is for quick commands only: its timeout is required, and at most 30 seconds.
-  - Start anything that may take longer with task_start: builds, test suites, installs, deploys, network calls that may hang, servers, watchers. Give it a name and timeout_s: a number for a task with a result, null for a process that runs until stopped.
+  - Start anything that may take longer with task_start: builds, test suites, installs, deploys, network calls that may hang, servers, watchers. Give it a name, timeout_s and expect_s: numbers for a task with a result, null for a process that runs until stopped.
   - Why: the operator sees a task and can stop it, and you go on with your work meanwhile.
   - Do not start background processes from bash (`&`, `nohup`).
   - When your next step needs a task's result, end the run: the task's end starts a new run.

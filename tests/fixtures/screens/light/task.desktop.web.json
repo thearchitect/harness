@@ -14,9 +14,9 @@
   "- slider \"Resize the strip\"",
   "- text: ✓ build · t3 done (exit 0) after 0s",
   "- button \"Stop\" [disabled]",
-  "- text: Command printf 'compiled 3 files\\nall checks pass\\n' && \\ echo 'a second line of the command' Directory ~~~~~~~~~~~~~~~~~~~~~~~~/project Started 00:00:00 Ended 00:00:00 · after 0s Result done (exit 0) Result in PLAN Output 62 B · 0 lines Logs ~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx/",
+  "- text: Command printf 'compiled 3 files\\nall checks pass\\n' && \\ echo 'a second line of the command' Directory ~~~~~~~~~~~~~~~~~~~~~~~~/project Started 00:00:00 Ended 00:00:00 · after 0s Expected 0m 0s Result done (exit 0) Result in PLAN Output 62 B · 0 lines Logs ~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-xx-xx--xx-xx--xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx/tasks/xxxxxxxxxxxxx-xxxxxxxx/",
   "- button \"copy\"",
-  "- text: ↑↓ pgup pgdn scroll · esc back compiled 3 files all checks pass a second line of the command"
+  "- text: ↑↓ pgup pgdn scroll · esc back +00:00:00.000 compiled 3 files +00:00:00.000 all checks pass +00:00:00.000 a second line of the command"
  ],
  "styles": [
   "default │ rgb(59, 63, 65) │ rgb(223, 231, 236) │ 400 │ normal │ none │ 1",
@@ -41,6 +41,8 @@
   "00:00:00 │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "Ended │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "00:00:00 · after 0s │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "Expected │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "0m 0s │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "Result │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "done (exit 0) │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "Result in │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
@@ -51,14 +53,19 @@
   "~~~~~~~~~~~~~~~~~~~~~~~~/project/.agent-workspace-tmp/xxxx-x │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "copy │ rgb(59, 63, 65) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
   "↑↓ pgup pgdn scroll · esc back │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
-  "compiled 3 files all checks pass a second line of the comman │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1"
+  "+00:00:00.000 │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "compiled 3 files │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "+00:00:00.000 │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "all checks pass │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "+00:00:00.000 │ rgb(135, 144, 149) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1",
+  "a second line of the command │ rgb(103, 113, 118) │ rgb(239, 238, 238) │ 400 │ normal │ none │ 1"
  ],
  "regions": [
   "strip │ 0,0 264×800",
   "hubs │ 0,0 263×68",
   "session items │ 0,557 263×243",
   "Resize the strip │ 260,0 8×800",
-  "task heading │ 264,0 1016×400",
-  "task output │ 264,401 1016×399"
+  "task heading │ 264,0 1016×432",
+  "task output │ 264,433 1016×367"
  ]
 }

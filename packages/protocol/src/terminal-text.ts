@@ -11,6 +11,29 @@
 const ESC = "\u001B";
 const TAB_STOP = 8;
 
+/** The time stamp a line of a command's full log starts with (`+HH:MM:SS.mmm `): since the command started. */
+export const OUTPUT_STAMP = /^\+\d{2,}:\d{2}:\d{2}\.\d{3} /;
+
+/**
+ * A stamped log (a command's combined.log, view.log) as a terminal's lines would show it: each line
+ * played on its own, after its stamp — the stamp is harness's, not the process's, so a CR returns to
+ * the line's own start and its tabs count from there.
+ */
+export function stampedTerminalText(raw: string): string {
+  if (!/[\u0000-\u0009\u000B-\u001F\u007F\u009B]/.test(raw)) {
+    return raw; // nothing a terminal would act on
+  } else {
+    return raw
+      .split("\n")
+      .map((line, index, lines) => {
+        const stamp = OUTPUT_STAMP.exec(line)?.[0] ?? "";
+        const own = line.slice(stamp.length);
+        return `${stamp}${playLine(index === lines.length - 1 ? withoutUnfinished(own) : own)}`;
+      })
+      .join("\n");
+  }
+}
+
 /** The text a terminal would show of `raw`, line by line. */
 export function terminalText(raw: string): string {
   if (!/[\u0000-\u0009\u000B-\u001F\u007F\u009B]/.test(raw)) {

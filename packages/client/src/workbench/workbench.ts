@@ -41,7 +41,7 @@ import type { CallbackResponse } from "#protocol/callback.ts";
 import type { TaskHeading } from "./task-view.ts";
 import { failedPhase, updateAsks, updateRows, type UpdateRowId } from "./update-section.ts";
 import { taskLabel, type CommandTask, type SubagentTask } from "#protocol/tasks.ts";
-import { terminalText } from "#protocol/terminal-text.ts";
+import { stampedTerminalText } from "#protocol/terminal-text.ts";
 import { startingMatch, type Matcher } from "./search.ts";
 import {
   activeTabOf,
@@ -1531,7 +1531,7 @@ export class Workbench {
           // an offset past ours: what lay between is no longer kept, the text starts again there
           const text = (output.offset === known.next ? known.text : "") + output.text;
           const kept = text.length > TASK_OUTPUT_KEPT ? keptLines(text.slice(text.length - TASK_OUTPUT_KEPT)) : text;
-          this.taskOutputs.set(target.key, { text: kept, shown: terminalText(kept), next: output.next });
+          this.taskOutputs.set(target.key, { text: kept, shown: stampedTerminalText(kept), next: output.next });
           this.client.changed();
         } else {
           // nothing new

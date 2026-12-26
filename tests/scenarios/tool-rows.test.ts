@@ -34,7 +34,7 @@ const CALLS: { name: string; args: Record<string, unknown>; title: string; web?:
   { name: "ls", args: { path: "src" }, title: "ls src" },
   {
     name: "task_start",
-    args: { command: { command: "echo started", timeout_s: 30 } },
+    args: { command: { command: "echo started", timeout_s: 30, expect_s: 30 } },
     title: "task_start echo started · ≤ 30s",
     // its facts in a line; its YAML once clicked
     async web(web) {

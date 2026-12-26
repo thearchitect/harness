@@ -68,39 +68,61 @@ A tool that changes files asks `authorize(ctx, { tool, toolCallId, paths, lines 
 workspace, BUILD asks the operator with a `gate` interaction, madness allows all. `write` and `edit` are gated by the extension itself; `lsp_refactor`
 asks once for its whole plan.
 
-## Commands keep their output
+## Commands are recorded whole
 
 `bash` keeps pi's name, parameters and rows but runs as command tasks run
 (`packages/extension/src/tools/run.ts`: the session's shell with `pipefail`, its own process
-group, the session's environment and secrets). Each call's output goes whole into a directory of
-its own, `<session workspace>/bash/<time>-<call>/`: `stdout.log`, `stderr.log` and `combined.log`
-(both streams in the order they came). The answer (`tools/command-result.ts`, the same for a
-command task's end) gives the status and time, each stream's size and the directory, plus the
-output: whole when the combined output is at most 100 lines and 12 KB, else its first 20 and last
-80 lines (2.5 KB and 9.5 KB at most; a line longer than its part is cut with `…`) and between them a
-line saying how many lines are not shown and where the whole is. Nothing is left out silently: a
-model that sees both ends and the count has no reason to trim the output itself. The output read — the answer, the row, a task's
+group, the session's environment and secrets), recorded (`tools/record.ts`). A command runs as
+written; nothing is refused for what it does with its output or its statuses. Its text is parsed by
+the bundle's `shfmt` (mvdan/sh: its syntax tree as JSON; its format, and its printing a changed tree
+back, are checked when the bundle builds), changed, printed back and run by bash:
+
+- every pipeline is wrapped in `{ P; __h_rec <id> $? ["${PIPESTATUS[@]}"]; }`, which writes its
+  commands' statuses to a channel of records and gives back the same `$?`: the command's own logic
+  is untouched — in a condition, after `&&`/`||`, in a loop, a function, `$(…)`, `<(…)`, and in the
+  literal of `bash -c '…'`/`sh -c '…'` wherever it stands among a command's words
+  (`nix develop --command bash -c '…'`);
+- before every command after a pipe, GNU `tee` (the bundle's) copies what flows into it to the full
+  log; the pipeline's last command, when it prints to the command's own output, prints into the
+  view's channel;
+- output sent to `/dev/null` goes to the full log instead, out of the view. Output sent to a file
+  stays the file's.
+
+The channels come to the shell as fds 3…6 and move to 90…93 before the command (the tap through a
+pipe: tee opens it by its path, which a socket cannot be on Linux). The verdict is decided from the
+records, outside the shell: the command failed when any command in it failed, whatever came after
+(`; echo`, `|| true`, `exit 0`, `set +o pipefail`); an answer is no failure — a test (`[`, `[[`,
+`test`, `(( ))`), `command -v`, `type`, `read`, `true`/`false`, status 1 of a search or a comparison
+(`rg`, `grep`, `diff`, `cmp`, `git --quiet`/`--exit-code`), a filter's status after a pipe, SIGPIPE
+ahead of a filter that stopped reading; a compound command decides only what no record from inside
+it explains, the shell's exit only what no record explains (`exit 3`, `set -e`). Not recorded, and
+their status their own: a script file, another machine (`ssh h '…'`), a session whose shell is not
+bash, a text the parser does not take (the shell tells its error) — the answer says so.
+
+Each call's output goes whole into a directory of its own, `<session workspace>/bash/<time>-<call>/`
+(a task's: `tasks/`), line by line as it comes: `stdout.log` and `stderr.log` the program's exact
+bytes; `combined.log` everything in the order it came, each line stamped with the time since the
+command started (`+HH:MM:SS.mmm `, the time harness received it: a program that buffers its output
+shows lines in bursts, and Python is told not to: `PYTHONUNBUFFERED=1`); `view.log`, for a command
+that filters or hides output, what it showed, stamped. A line that has not ended is written after a
+second's quiet. The answer (`tools/command-result.ts`) is one block wherever a command is told — a
+`bash` answer, a task's end, its event past its expected time, `task_output`: the head (status and
+time), the command that failed, the whole log's path and lines always (and the view's), then the
+last 20 lines of what the command showed, at most 4000 characters (a line too long keeps its stamp
+and its end). The output read — the answer, the row, a task's
 view, `task_output` — is what a terminal's lines would show (`packages/protocol/src/terminal-text.ts`:
 a carriage return writes the line over, erase in line erases, tabs become spaces, other escape
 sequences and control characters show nothing): drawn raw, a progress line's carriage return
 would take the cursor out of its place on the screen. The logs keep the output as it was written,
-and scripts' `stdout`/`stderr` too. Scripts get `exit_code`, `logs`, `sizes` and
-`stdout`/`stderr` whole up to 1 MB each. The operator's row draws the result's details
-(`DETAIL_TYPES.bash`): the output when it fits, else its latest lines and where the whole waits. These deviate from pi's bash, whose answer is the last
-2000 lines or 50 KB of one merged stream.
+and scripts' `stdout`/`stderr` too: what the command showed, exactly as printed. Scripts get
+`exit_code` (the verdict's), `failed`, `logs`, `sizes` and `stdout`/`stderr` whole up to 1 MB each.
+The operator's row draws the result's details (`DETAIL_TYPES.bash`): the lines the model is shown
+and where the whole log is. These deviate from pi's bash, whose answer is the last 2000 lines or
+50 KB of one merged stream.
 
-A `bash` call or command task that would lose part of its output is refused before it runs
-(`tools/output-cut.ts`, from the `tool_call` hook, so codemode's `tools.bash` and Claude's calls
-are checked alike): a cutter after a pipe (`head`, `tail`, `cut`, `sed -n`, `awk` reading `NR`)
-outside `$(…)`/`<(…)`, output sent into a file or `/dev/null`, `tee` (`$?` loses nothing: it is
-allowed). The refusal names each part, what it does and what to do instead. The command is parsed
-by the bundle's `shfmt` (mvdan/sh), so quoting, substitutions and heredocs are the grammar's (its
-syntax tree's format is checked when the bundle builds: a `shfmt` that writes it otherwise fails the
-build);
-what other programs run (`ssh h '…'`, `bash -c '…'`) is a string to it. A command it cannot parse
-runs (the shell tells its error), and a session whose shell is neither bash nor sh is not checked.
-The refusal starts with `blocked (output cut): nothing ran.` and shows each part found as it is
-written, what it does to the output and what to do instead.
+A command task with a result has `expect_s`, how long its work should take: past it, and each time
+the time doubles, an event tells its block with how long it has been quiet (or how many lines the
+last five minutes brought) — a hang and a loop that prints alike, by the model's own estimate.
 
 ## Where an extension lives
 

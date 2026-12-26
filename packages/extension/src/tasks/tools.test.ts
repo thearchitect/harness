@@ -86,7 +86,7 @@ function setup(options: { subagent?: boolean; agentDir?: string; mode?: "plan" |
   /** A command started and its end told. */
   const run = async (command: Record<string, unknown>): Promise<Result> => {
     const told = nextSent();
-    const started = await call("task_start", { command: { timeout_s: 60, ...command } });
+    const started = await call("task_start", { command: { timeout_s: 60, expect_s: 60, ...command } });
     await told;
     return started;
   };
@@ -97,7 +97,7 @@ test("a task's end is handled in the mode of the run that started it: idle, it s
   for (const mode of ["plan", "build"] as const) {
     const { sent, entries, call, nextSent } = setup({ mode });
     const told = nextSent();
-    const started = await call("task_start", { command: { command: "exit 0", timeout_s: 60 } });
+    const started = await call("task_start", { command: { command: "exit 0", timeout_s: 60, expect_s: 60 } });
     assert.equal((started.structuredContent?.task as { resultMode?: unknown }).resultMode, mode);
     await told;
     assert.deepEqual(sent, [{ customType: EVENT_MESSAGE_TYPE, options: { triggerTurn: true } }], mode);
@@ -112,7 +112,7 @@ test("task_start takes no notify; a subagent's task names its mode, any of the t
 
 test("task_handle_result_in_plan: a running task's end is handled in PLAN; once more, it says so; an ended or unknown task is an error", async () => {
   const { sent, entries, call, nextSent } = setup({ mode: "build" });
-  await call("task_start", { command: { command: "read line", name: "held", timeout_s: null } });
+  await call("task_start", { command: { command: "read line", name: "held", timeout_s: null, expect_s: null } });
   const lowered = await call("task_handle_result_in_plan", { id: "t1" });
   assert.equal((lowered.structuredContent?.task as { resultMode?: unknown }).resultMode, "plan");
   const again = await call("task_handle_result_in_plan", { id: "t1" });
@@ -128,7 +128,7 @@ test("task_handle_result_in_plan: a running task's end is handled in PLAN; once 
 
 test("task_start answers at once with the task; its end comes once, as an event; a command says its timeout", async () => {
   const { sent, entries, tools, run } = setup();
-  const result = await run({ command: "echo done; exit 4", timeout_s: 90 });
+  const result = await run({ command: "echo done; exit 4", timeout_s: 90, expect_s: 90 });
   assert.equal((result.structuredContent?.task as { state?: unknown }).state, "running");
   assert.equal(((result.structuredContent?.task as { facts?: { timeoutS?: unknown } }).facts)?.timeoutS, 90);
   assert.match(result.content[0]?.text ?? "", /^task:\n {2}id: t1\n/, "the model reads the same object as YAML");

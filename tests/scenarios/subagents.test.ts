@@ -71,7 +71,7 @@ function lastSelector(requests: unknown[]): string {
 }
 
 /** A command task that runs until it is stopped. */
-const held = (name: string) => ({ name: "task_start", args: { command: { command: "sleep 600", name, timeout_s: null } } });
+const held = (name: string) => ({ name: "task_start", args: { command: { command: "sleep 600", name, timeout_s: null, expect_s: null } } });
 
 /** The id of the session's task of that name. */
 function taskId(model: AgentModel, name: string): string {
@@ -232,7 +232,7 @@ export const scenario = defineScenario({
         stand.script([
           { toolCalls: [subagent("waiter", "Build it and report.")] },
           { text: "delegated the build" },
-          { agent: "waiter", toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "slow build", timeout_s: 600 } } }] },
+          { agent: "waiter", toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "slow build", timeout_s: 600, expect_s: 600 } } }] },
           // it ends its run, waiting for its command, as the rules say
           { agent: "waiter", text: "waiting for the slow build" },
           { agent: "waiter", text: "the build ended: the whole report", on: "event" },
@@ -270,8 +270,8 @@ export const scenario = defineScenario({
           {
             agent: "keeper",
             toolCalls: [
-              { name: "task_start", args: { command: { command: "sleep 600", name: "kept build", timeout_s: 600 } } },
-              { name: "task_start", args: { command: { command: "sleep 600", name: "kept server", timeout_s: null } } },
+              { name: "task_start", args: { command: { command: "sleep 600", name: "kept build", timeout_s: 600, expect_s: 600 } } },
+              { name: "task_start", args: { command: { command: "sleep 600", name: "kept server", timeout_s: null, expect_s: null } } },
             ],
           },
           { agent: "keeper", text: "keeping them" },
@@ -399,7 +399,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw }, memo }) {
         const main = memo.main as { id: string; model: AgentModel };
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "long one", timeout_s: 1 } } }] },
+          { toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "long one", timeout_s: 1, expect_s: 600 } } }] },
           { text: "started it" },
           { text: "noted the timeout", on: "event" },
         ]);
@@ -549,7 +549,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw }, memo }) {
         const main = memo.main as { id: string; model: AgentModel; info: AgentInfo };
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { subagent: { name: "later", prompt: "Report later.", cwd: ".", mode: "build" } } }, { name: "task_start", args: { command: { command: "sleep 600", name: "server", timeout_s: null } } }] },
+          { toolCalls: [{ name: "task_start", args: { subagent: { name: "later", prompt: "Report later.", cwd: ".", mode: "build" } } }, { name: "task_start", args: { command: { command: "sleep 600", name: "server", timeout_s: null, expect_s: null } } }] },
           { text: "started them" },
           { agent: "later", text: "background report", until: "agent closed" },
           { text: "read the report" },

@@ -83,7 +83,7 @@ describe("hub and agent", () => {
   test("an agent closed with a command running exits with 0, and its last records — the command stopped — reach the client before its exit", async () => {
     const stand = await createStand();
     stands.push(stand);
-    stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "server", timeout_s: null } } }] }, { text: "started" }]);
+    stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "server", timeout_s: null, expect_s: null } } }] }, { text: "started" }]);
     const client = await stand.connect();
     const { agent } = await client.request("agent_start", { cwd: stand.project });
     await client.request("agent_attach", { agent: agent.id, level: "full" });

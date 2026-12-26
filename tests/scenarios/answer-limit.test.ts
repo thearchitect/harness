@@ -30,7 +30,7 @@ test("an answer over 2000 lines: the model gets its start, its end and the file 
   // held: its end would start a run of its own
   const command = ["sleep 600", ...Array.from({ length: 2500 }, (_, index) => `# line ${index} x`)].join("\n");
   stand.script([
-    { toolCalls: [{ name: "task_start", args: { command: { command, name: "long", timeout_s: null } } }] },
+    { toolCalls: [{ name: "task_start", args: { command: { command, name: "long", timeout_s: null, expect_s: null } } }] },
     { toolCalls: [{ name: "task_list", args: {} }] },
     { text: "done" },
   ]);

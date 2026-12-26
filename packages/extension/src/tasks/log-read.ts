@@ -1,14 +1,17 @@
 // task_output's reading of a command's log on disk, running or ended: a page from a byte offset,
-// the last lines, or the lines matching a pattern. A page holds whole lines, at most the size of
-// an answer's output (tools/command-result.ts) unless one line alone is longer: lines are never
-// cut. Logs of any size are read in blocks, never whole. What is read comes as a terminal's lines
-// would show it (terminal-text.ts), and a pattern matches those lines; offsets are the log's bytes.
+// the last lines, or the lines matching a pattern. A page holds whole lines, at most PAGE_MAX_BYTES
+// unless one line alone is longer: lines are never cut. Logs of any size are read in blocks, never
+// whole. What is read comes as a terminal's lines would show it (terminal-text.ts); a pattern
+// matches those lines after their time stamp (tools/run.ts `stampOf`): `^` is the line's own start;
+// offsets are the log's bytes.
 
 import { createReadStream } from "node:fs";
 import { open, stat } from "node:fs/promises";
 import { createInterface } from "node:readline";
-import { terminalText } from "#protocol/terminal-text.ts";
-import { RESULT_MAX_BYTES } from "../tools/command-result.ts";
+import { OUTPUT_STAMP, stampedTerminalText } from "#protocol/terminal-text.ts";
+
+/** The most a page from an offset holds (one line alone may be longer). */
+export const PAGE_MAX_BYTES = 12 * 1024;
 
 export type LogQuery = { offset?: number; tailLines?: number; grep?: RegExp };
 
@@ -22,15 +25,15 @@ export async function readLog(path: string, query: LogQuery): Promise<LogPage> {
   const size = (await stat(path)).size;
   if (query.offset !== undefined) {
     const read = await page(path, Math.max(0, Math.min(query.offset, size)), size);
-    return { text: filterLines(terminalText(read.text), query.grep), next: read.next };
+    return { text: filterLines(stampedTerminalText(read.text), query.grep), next: read.next };
   } else if (query.grep !== undefined) {
     return { text: (await matchingLines(path, size, query.grep, query.tailLines)).join("\n"), next: size };
   } else {
-    return { text: terminalText(await lastLines(path, size, query.tailLines)), next: size };
+    return { text: stampedTerminalText(await lastLines(path, size, query.tailLines)), next: size };
   }
 }
 
-/** Whole lines from `from`: up to RESULT_MAX_BYTES, or the one line that starts there when it is longer. */
+/** Whole lines from `from`: up to PAGE_MAX_BYTES, or the one line that starts there when it is longer. */
 async function page(path: string, from: number, size: number): Promise<LogPage> {
   const file = await open(path, "r");
   const readAt = async (at: number, length: number): Promise<Buffer> => {
@@ -39,7 +42,7 @@ async function page(path: string, from: number, size: number): Promise<LogPage> 
     return block.subarray(0, bytesRead);
   };
   try {
-    const head = await readAt(from, Math.min(RESULT_MAX_BYTES, size - from));
+    const head = await readAt(from, Math.min(PAGE_MAX_BYTES, size - from));
     const lastNewline = head.lastIndexOf(NEWLINE);
     if (from + head.length >= size) {
       return { text: head.toString("utf8"), next: from + head.length }; // the rest of the log fits
@@ -113,8 +116,8 @@ async function matchingLines(path: string, size: number, grep: RegExp, count: nu
   }
 
   function collect(raw: string): void {
-    const line = terminalText(raw);
-    if (grep.test(line)) {
+    const line = stampedTerminalText(raw);
+    if (grep.test(unstamped(line))) {
       matches.push(line);
       if (count !== undefined && matches.length > count) {
         matches.shift();
@@ -128,5 +131,10 @@ async function matchingLines(path: string, size: number, grep: RegExp, count: nu
 }
 
 function filterLines(text: string, grep: RegExp | undefined): string {
-  return grep === undefined ? text : text.split("\n").filter((line) => grep.test(line)).join("\n");
+  return grep === undefined ? text : text.split("\n").filter((line) => grep.test(unstamped(line))).join("\n");
+}
+
+/** A line without its time stamp, the line's own text. */
+function unstamped(line: string): string {
+  return line.replace(OUTPUT_STAMP, "");
 }

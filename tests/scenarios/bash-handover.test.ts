@@ -32,6 +32,11 @@ function until(model: AgentModel, condition: () => boolean, what: string): Promi
   }, what).finally(stop);
 }
 
+/** A command's full log without its lines' time stamps: what the command printed. */
+function unstamped(log: string): string {
+  return log.replace(/^\+\d{2}:\d{2}:\d{2}\.\d{3} /gm, "");
+}
+
 function textOf(content: unknown): string {
   return typeof content === "string" ? content : Array.isArray(content) ? (content as { type?: string; text?: string; content?: unknown }[]).map((block) => block.text ?? textOf(block.content)).join("") : "";
 }
@@ -139,7 +144,7 @@ export const operator = defineScenario({
         await until(main.model, () => says(main.model, "its end came") && !main.model.running, "its end handled");
         const ended = taskOf(main.model, command);
         assert.equal(ended?.state, "done");
-        assert.equal(readFileSync(String(ended?.facts.log), "utf8"), "before\nafter\n", "its output whole, before and after the move");
+        assert.equal(unstamped(readFileSync(String(ended?.facts.log), "utf8")), "before\nafter\n", "its output whole, before and after the move");
         assert.equal(said(stand, `${task?.id} moved from bash: done`), 1, "its end told once");
       },
     },
@@ -164,7 +169,7 @@ export const operator = defineScenario({
 
         writeFileSync(go, "");
         await until(main.model, () => says(main.model, "its end came") && !main.model.running, "its end handled");
-        assert.equal(readFileSync(String(taskOf(main.model, command)?.facts.log), "utf8"), "before\nafter\n");
+        assert.equal(unstamped(readFileSync(String(taskOf(main.model, command)?.facts.log), "utf8")), "before\nafter\n");
       },
     },
     {

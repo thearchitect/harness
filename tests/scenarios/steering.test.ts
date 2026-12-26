@@ -159,7 +159,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw } }) {
         const main = await session(raw, stand);
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "server", timeout_s: null } } }], on: "operator" },
+          { toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "server", timeout_s: null, expect_s: null } } }], on: "operator" },
           { text: "started", on: "operator" },
           { text: "read it", on: "operator" },
           { text: "the server stopped", on: "event" },
@@ -179,7 +179,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw } }) {
         const main = await session(raw, stand);
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "job", timeout_s: null } } }], on: "operator" },
+          { toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "job", timeout_s: null, expect_s: null } } }], on: "operator" },
           { text: "started", on: "operator" },
         ]);
         await raw.api.call(main.id, { type: "harness_prompt", text: "start the job", mode: "build" });

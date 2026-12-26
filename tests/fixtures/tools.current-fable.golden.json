@@ -136,7 +136,7 @@
   },
   {
     "name": "bash",
-    "description": "Run a quick command in the session's shell and wait for it.\n- timeout is required, at most 30 seconds; the command is stopped when it reaches it. Anything that may take longer: start it with task_start.\n- The whole output is saved to stdout.log, stderr.log and combined.log, in a directory of the call's own. The answer gives the exit status, the size of each stream, that directory, and the output: all of it when short; otherwise the first 20 and last 80 lines and how many lines are not shown.\n- Write the command as it is: no `| head`, `| tail`, `| sed -n`, `| cut`, `| awk 'NR…'`, no output sent to a file or /dev/null (`>`, `>>`, `2>`, `&>`), no `tee`. Such commands are refused without running; read more from the logs instead.\n- Allowed: reading part of a file (`head -50 file`, `sed -n 10,20p file`), trimming inside `$(…)`, `<(…)`, `$?`, `2>&1`, a pipe into a command that keeps every line (`| rg`, `| jq`, `| sort`, `| wc -l`).\n\nCodemode: `tools.bash(args)` resolves to `{ exit_code, wall_time_seconds, logs, sizes, stdout?, stderr? } | { task, logs }`.",
+    "description": "Run a quick command in the session's shell and wait for it.\n- timeout is required, at most 30 seconds; the command is stopped when it reaches it. Anything that may take longer: start it with task_start.\n- Write the command as you need it: your filters and redirects shape only what you are shown; the whole output and the status of every command in it are recorded.\n- The answer: the verdict (and which command failed), the last 20 lines of what the command showed (at most 4000 characters), and the path of the whole log (combined.log, each line stamped with its time), always.\n- The verdict counts every command that ran: nothing after a failure (`; echo …`, `|| true`, `exit 0`) changes it.\n\nCodemode: `tools.bash(args)` resolves to `{ exit_code, failed?, wall_time_seconds, logs, sizes, stdout?, stderr? } | { task, logs }`.",
     "parameters": {
       "type": "object",
       "required": [
@@ -1059,7 +1059,7 @@
   },
   {
     "name": "task_output",
-    "description": "Read a command task's output, running or ended: `stream` combined (default), stdout or stderr; from a byte offset (`next` continues; a page of whole lines), the last lines (50 when nothing else is asked), or the lines matching a pattern. Its lines come as a terminal shows them (a progress line as it ended, no escape sequences); the logs keep them as written. A subagent's result is its report (task_get).",
+    "description": "A command task's block, running or ended: the same as its events give (the verdict or its state, the last lines of what it showed, its whole log). Asked for lines, they come from its whole log, stamped: from a byte offset (`next` continues; a page of whole lines), the last lines, or the lines matching a pattern (matched after the stamp). Its lines come as a terminal shows them (a progress line as it ended, no escape sequences). A subagent's result is its report (task_get).",
     "parameters": {
       "type": "object",
       "required": [
@@ -1068,22 +1068,6 @@
       "properties": {
         "id": {
           "type": "string"
-        },
-        "stream": {
-          "anyOf": [
-            {
-              "type": "string",
-              "const": "combined"
-            },
-            {
-              "type": "string",
-              "const": "stdout"
-            },
-            {
-              "type": "string",
-              "const": "stderr"
-            }
-          ]
         },
         "offset": {
           "type": "number",
@@ -1120,7 +1104,7 @@
   },
   {
     "name": "task_start",
-    "description": "Start a task: `command` (a shell command in its own process group with the session's environment and secrets; its output goes into a directory of its own, like bash's: `stdout.log`, `stderr.log`, `combined.log`; its end event gives the exit status, each stream's size, the logs and the output: all of it when short, otherwise its first 20 and last 80 lines and how many are not shown) or `subagent` (a task for a named subagent: a session like yours, on the same hub, that sees nothing of this conversation). Exactly one of the two. Returns the task at once (a subagent in the `foreground`: after its end); its end comes as an event.\n\nCodemode: `tools.task_start(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts }, ended?, event?: { id, at, source, text, facts?, task? } }`.",
+    "description": "Start a task: `command` (a shell command in its own process group with the session's environment and secrets, recorded as bash's: its whole output in a directory of its own; its end event gives the same block as bash's answer: the verdict, the last lines of what it showed, the path of its whole log) or `subagent` (a task for a named subagent: a session like yours, on the same hub, that sees nothing of this conversation). Exactly one of the two. Returns the task at once (a subagent in the `foreground`: after its end); its end comes as an event.\n\nCodemode: `tools.task_start(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts }, ended?, event?: { id, at, source, text, facts?, task? } }`.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -1128,7 +1112,8 @@
           "type": "object",
           "required": [
             "command",
-            "timeout_s"
+            "timeout_s",
+            "expect_s"
           ],
           "properties": {
             "command": {
@@ -1161,6 +1146,18 @@
                 }
               ],
               "description": "A number for a task with a result (a build, tests, a deploy, an install): it runs no longer than this, then it is stopped and its end comes as an event. null for a background process (a server, a watcher) that runs until it is stopped."
+            },
+            "expect_s": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How long its work should take, in seconds: past it, and each time the time doubles, an event says it runs longer than expected. null for a background process."
             }
           }
         },

@@ -37,7 +37,7 @@ test("a running task's time goes on by the workbench's tick, not by the hub's re
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false, clock });
   await workbench.newTab("local", stand.project);
 
-  stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "long one", timeout_s: null } } }] }, { text: "started" }, { text: "noted the stop", on: "event" }]);
+  stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "sleep 600", name: "long one", timeout_s: null, expect_s: null } } }] }, { text: "started" }, { text: "noted the stop", on: "event" }]);
   await workbench.prompt("start it", "build");
   const taskRow = (): string | undefined => workbench.screen(120, { mode: "build" }).items.find((item) => item.label === "long one")?.detail;
   let seen = "";

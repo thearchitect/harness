@@ -55,7 +55,14 @@ export type CommandFacts = {
   stderrLog?: string;
   stderrBytes?: number;
   stderrLines?: number;
+  /** What the command showed when it filtered its output (stamped): beside `log`, the whole. */
+  viewLog?: string;
+  /** Its verdict's status: the status of the command in it that failed, else the shell's exit. */
   exitCode?: number;
+  /** The command in it that failed, as written (its verdict). */
+  failedCommand?: string;
+  /** How long its work was expected to take, in seconds: past it an event says so. */
+  expectS?: number;
   /** The signal that ended it, when one did. */
   signal?: string;
   /** Its timeout, in seconds: stopped when it is over (a task with a result); none for a background process. */

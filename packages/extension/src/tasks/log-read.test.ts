@@ -6,8 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { RESULT_MAX_BYTES } from "../tools/command-result.ts";
-import { readLog } from "./log-read.ts";
+import { PAGE_MAX_BYTES, readLog } from "./log-read.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "log-read-test-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -24,7 +23,7 @@ test("pages from an offset hold whole lines, and the next offset continues after
   const read: string[] = [];
   let offset = 0;
   for (let page = await readLog(path, { offset }); page.text !== ""; page = await readLog(path, { offset })) {
-    assert.ok(Buffer.byteLength(page.text) <= RESULT_MAX_BYTES);
+    assert.ok(Buffer.byteLength(page.text) <= PAGE_MAX_BYTES);
     assert.ok(page.text.endsWith("\n"), "a page ends with a whole line");
     read.push(page.text);
     offset = page.next;
@@ -33,7 +32,7 @@ test("pages from an offset hold whole lines, and the next offset continues after
 });
 
 test("a line longer than a page comes whole", async () => {
-  const long = "x".repeat(RESULT_MAX_BYTES * 3);
+  const long = "x".repeat(PAGE_MAX_BYTES * 3);
   const path = log("long.log", `${long}\nafter\n`);
   const first = await readLog(path, { offset: 0 });
   assert.equal(first.text, `${long}\n`);
@@ -48,4 +47,10 @@ test("the last lines, with or without a final newline; the lines that match, all
   assert.equal((await readLog(path, { grep: /^n9999\d$/ })).text, Array.from({ length: 10 }, (_, index) => `n9999${index}`).join("\n"));
   assert.equal((await readLog(path, { grep: /^n9999\d$/, tailLines: 2 })).text, "n99998\nn99999");
   assert.equal((await readLog(log("empty.log", ""), { grep: /x/ })).text, "");
+});
+
+test("a pattern matches a stamped line after its stamp: `^` is the line's own start; the line comes stamped", async () => {
+  const path = log("stamped.log", "+00:00:01.250 ok build\n+00:01:02.003 FAIL a_test\n+00:01:02.010 not FAIL\n");
+  assert.equal((await readLog(path, { grep: /^FAIL/ })).text, "+00:01:02.003 FAIL a_test");
+  assert.equal((await readLog(path, { offset: 0, grep: /^ok/ })).text, "+00:00:01.250 ok build");
 });

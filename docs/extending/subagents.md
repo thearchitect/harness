@@ -11,9 +11,9 @@ report, it starts no subagents of its own.
 ## Tasks
 
 A session's **tasks** are the work it runs on its own: a **command** (a shell command in its
-process group, in the session's shell — the settings' shell and prefix, with `pipefail` — its
-output kept whole in `<session workspace>/tasks/<time>-<call>/` as `stdout.log`, `stderr.log` and
-`combined.log`, as bash's is: [tools.md](tools.md#commands-keep-their-output)) or a
+process group, in the session's shell — the settings' shell and prefix, with `pipefail` —
+recorded whole in `<session workspace>/tasks/<time>-<call>/`, its verdict over every command in it,
+as bash's is: [tools.md](tools.md#commands-are-recorded-whole)) or a
 **subagent**'s task. They are numbered in one sequence (`t1`, `t2`, …) and listed together in the
 session's items: what lives long first — live subagents, then live background processes (commands
 started with `timeout_s: null`, glyph `≈`) — then the rest, the newest first within each; a
@@ -91,13 +91,13 @@ pi.events.emit("harness:event", { source: "quake-alerts", text: "M6.1 near Tokyo
 
 | Tool | What it does |
 |---|---|
-| `task_start` | starts a task and answers at once: exactly one of `command: { command, timeout_s, cwd?, name?, watch? }` (`timeout_s` a number or `null`) and `subagent: { name, prompt, cwd, mode, fork?, model?, foreground? }`; its end is handled in the mode of the run that starts it |
+| `task_start` | starts a task and answers at once: exactly one of `command: { command, timeout_s, expect_s, cwd?, name?, watch? }` (`timeout_s` and `expect_s` numbers, or `null` for a background process) and `subagent: { name, prompt, cwd, mode, fork?, model?, foreground? }`; its end is handled in the mode of the run that starts it |
 | `task_handle_result_in_plan` | a running task's end is handled in PLAN (the operator asked not to act on it) |
 | `task_list` | the tasks, the newest first, a row each: `id`, `name`, `state` |
 | `task_get` | one task whole by its `id`, with its events |
 | `task_send` | a command's stdin as given; a subagent's next message |
 | `task_stop` | stops a command's process group, or a subagent's work: its run and all its tasks |
-| `task_output` | a command's log, running or ended: `stream` (`combined`, `stdout`, `stderr`), a page of whole lines from a byte `offset`, the last lines, or the lines matching `grep` |
+| `task_output` | a command's block, running or ended, as its events tell it; asked for lines, from its whole log, stamped: a page of whole lines from a byte `offset`, the last lines, or the lines matching `grep` (after the stamp) |
 | `event_list` | the journal in order, a row each (`id`, `at`, `source`, `task`): `since` (an event's id or a time), `source`, `task` |
 | `event_get` | one event whole by its `id` |
 

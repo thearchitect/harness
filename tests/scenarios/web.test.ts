@@ -494,12 +494,15 @@ export const scenario = defineScenario({
     {
       name: "a command's view has no chat bottom: no field, no footer; Esc goes back to the session and its field",
       async run({ stand, clients: { web } }) {
-        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "echo task-view-output", timeout_s: 30 } } }] }, { text: "started" }]);
+        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "echo task-view-output", timeout_s: 30, expect_s: 30 } } }] }, { text: "started" }]);
         await web.type("start it");
         await web.submit();
         await web.waitForScreen((screen) => !screen.working && screen.items.some((item) => item.kind === "task" && item.glyph === "✓"));
         await web.page.getByRole("list", { name: "session items" }).getByRole("button", { name: /echo task-view-output/ }).click();
-        await web.page.getByText("task-view-output", { exact: true }).waitFor();
+        // its line, after its time stamp, in the output's own region
+        const output = web.page.getByLabel("task output");
+        await output.getByText(/task-view-output/).waitFor();
+        assert.match((await output.textContent()) ?? "", /\+\d{2}:\d{2}:\d{2}\.\d{3} task-view-output/);
         await web.waitForScreen((screen) => screen.editor === "none" && screen.input === "task");
         assert.equal(await web.page.getByRole("textbox", { name: "Message" }).count(), 0, "no field");
         assert.equal(await web.page.getByText(/you shall not pass/).count(), 0, "no footer");
@@ -512,13 +515,17 @@ export const scenario = defineScenario({
       name: "a command's view shows its output as a terminal's lines would: a progress line written over, no escapes",
       async run({ stand, clients: { web } }) {
         const command = "printf 'fetch 10%%\\rfetch 100%%\\n\\033[33mWARN\\033[0m colored\\n'";
-        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command, timeout_s: 30 } } }] }, { text: "started" }]);
+        stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command, timeout_s: 30, expect_s: 30 } } }] }, { text: "started" }]);
         await web.type("start the printf");
         await web.submit();
         await web.waitForScreen((screen) => !screen.working && screen.items.some((item) => item.kind === "task" && item.label.startsWith("printf") && item.glyph === "✓"));
         await web.page.getByRole("list", { name: "session items" }).getByRole("button", { name: /printf/ }).click();
-        // the output whole, as one text: the progress as it ended, no escape (the command's own line names them all)
-        await web.page.getByText("fetch 100% WARN colored", { exact: true }).waitFor();
+        // the output whole, each line after its stamp: the progress as it ended, no escape
+        const output = web.page.getByLabel("task output");
+        await output.getByText(/WARN colored/).waitFor();
+        const shown = (await output.textContent()) ?? "";
+        assert.match(shown, /\+[\d:.]+ fetch 100%\n\+[\d:.]+ WARN colored/);
+        assert.ok(!/fetch 10%[^0]|\u001B/.test(shown), JSON.stringify(shown));
         await web.page.keyboard.press("Escape");
         await web.waitForScreen((screen) => screen.editor === "editor");
       },
@@ -528,8 +535,8 @@ export const scenario = defineScenario({
       async run({ stand, clients: { web } }) {
         const long = `echo ${"a-rather-long-argument ".repeat(6).trim()}`;
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { command: { command: long, timeout_s: 30 } } }] },
-          { toolCalls: [{ name: "task_start", args: { command: { command: "exit 3", timeout_s: 30 } } }] },
+          { toolCalls: [{ name: "task_start", args: { command: { command: long, timeout_s: 30, expect_s: 30 } } }] },
+          { toolCalls: [{ name: "task_start", args: { command: { command: "exit 3", timeout_s: 30, expect_s: 30 } } }] },
           { text: "both started" },
         ]);
         await web.type("start two tasks");

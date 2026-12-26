@@ -1,17 +1,19 @@
 // Command tasks: shell commands the model (or the operator, by stopping or writing to them)
 // controls. Each runs as bash's commands do (tools/run.ts: the session's shell with pipefail, its
-// own process group, the session's environment and secrets); its output goes whole to a directory
-// of its own, `<session workspace>/tasks/<time>-<call>/` (stdout.log, stderr.log, combined.log),
-// and through a bounded in-memory tail for waits, patterns and the operator's view. The executor
-// lives as long as the agent process (a reload keeps it). A command's end and its watched lines are
-// events of the journal; the end tells what a bash call's answer tells (tools/command-result.ts).
+// own process group, the session's environment and secrets, recorded: tools/record.ts); its output
+// goes whole to a directory of its own, `<session workspace>/tasks/<time>-<call>/`, and its stamped
+// lines through a bounded in-memory tail for waits, patterns and the operator's view. The executor
+// lives as long as the agent process (a reload keeps it). A command's end, its watched lines and its
+// running past the time it was expected to take (1×, 2×, 4×) are events of the journal; each tells
+// the block a bash call's answer tells (tools/command-result.ts), as task_output does.
 
 import type { ChildProcess } from "node:child_process";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import type { RunMode } from "#protocol/state.ts";
 import { taskLabel, taskResult, type CommandTask, type HarnessEvent, type TaskStopper } from "#protocol/tasks.ts";
-import { commandResultText, commandSeconds } from "../tools/command-result.ts";
-import { CommandOutput, EXIT_QUIET_MS, killGroup, spawnShell, STOP_GRACE_MS, type OpenLog, type OutputStream, type Spawner } from "../tools/run.ts";
+import { commandBlockText, commandSeconds } from "../tools/command-result.ts";
+import type { Prepared } from "../tools/record.ts";
+import { channelsOf, CommandOutput, EXIT_QUIET_MS, killGroup, RECENT_MS, spawnShell, STOP_GRACE_MS, type Channel, type OpenLog, type Spawner } from "../tools/run.ts";
 import type { ShellLaunch } from "../tools/shell.ts";
 import type { Journal } from "./journal.ts";
 import type { TaskEntryData } from "#protocol/entry-types.ts";
@@ -43,10 +45,10 @@ type Proc = {
   task: CommandTask;
   process: ChildProcess;
   output: CommandOutput;
+  /** The full log's latest lines, stamped. */
   tail: string;
   /** Characters dropped from the front of `tail`. */
   tailStart: number;
-  partialLine: string;
   watchers: RegExp[];
   /** Told at each piece of output and at the end (the session's end waits for it). */
   listeners: Set<() => void>;
@@ -55,6 +57,8 @@ type Proc = {
   timeoutTimer?: unknown;
   /** After the shell's exit, the look again at its group while its pipes stay open. */
   groupTimer?: unknown;
+  /** The next look at whether it runs past the time it was expected to take. */
+  expectTimer?: unknown;
   /** Pieces of output read so far (draining after the group ended: drain). */
   received: number;
   /** The event of its end, once told. */
@@ -75,6 +79,10 @@ export type StartOptions = {
   watch?: RegExp[];
   /** A task with a result: stopped when this is over (its end tells so); none: a background process, until stopped. */
   timeoutMs?: number;
+  /** How long its work is expected to take: past it (1×, 2×, 4×) an event says so. */
+  expectMs?: number;
+  /** How it runs (tools/record.ts). */
+  prepared: Prepared;
 };
 
 /** A command a bash call ran and the operator moved still running (tools/run.ts `Handed`), to run on as a task. */
@@ -109,8 +117,8 @@ export class Commands {
   }
 
   start(options: StartOptions): CommandTask {
-    const output = new CommandOutput(options.logDir, this.openLog);
-    const child = this.spawner(options.command, { cwd: options.cwd, env: options.env, shell: options.shell });
+    const output = new CommandOutput(options.logDir, options.prepared, { ...(this.openLog !== undefined ? { openLog: this.openLog } : {}), clock: this.clock });
+    const child = this.spawner(options.command, { cwd: options.cwd, env: options.env, shell: options.shell, prepared: options.prepared });
     const name = options.name?.trim();
     return this.run({
       command: options.command,
@@ -118,8 +126,9 @@ export class Commands {
       ...(name !== undefined && name !== "" ? { name } : {}),
       child,
       output,
-      startedAt: this.clock.now(),
+      startedAt: output.startedAt,
       timeoutMs: options.timeoutMs,
+      expectMs: options.expectMs,
       resultMode: options.resultMode,
       watch: options.watch ?? [],
       tail: "",
@@ -133,10 +142,10 @@ export class Commands {
    * when they want (as the model may).
    */
   adopt(options: AdoptOptions): CommandTask {
-    return this.run({ ...options, name: "moved from bash", watch: [], timeoutMs: undefined });
+    return this.run({ ...options, name: "moved from bash", watch: [], timeoutMs: undefined, expectMs: undefined });
   }
 
-  private run(options: Omit<AdoptOptions, "tail"> & { name?: string; watch: RegExp[]; tail: string; timeoutMs: number | undefined }): CommandTask {
+  private run(options: Omit<AdoptOptions, "tail"> & { name?: string; watch: RegExp[]; tail: string; timeoutMs: number | undefined; expectMs: number | undefined }): CommandTask {
     const id = this.book.nextId();
     const { child, output } = options;
     const sizes = output.sizes();
@@ -161,23 +170,33 @@ export class Commands {
           stderrLog: output.logs.stderr,
           stderrBytes: sizes.stderr.bytes,
           stderrLines: sizes.stderr.lines,
+          ...(output.filters ? { viewLog: output.logs.view } : {}),
           ...(options.timeoutMs !== undefined ? { timeoutS: Math.round(options.timeoutMs / 1000) } : {}),
+          ...(options.expectMs !== undefined ? { expectS: Math.round(options.expectMs / 1000) } : {}),
         },
       },
       process: child,
       output,
-      tail: options.tail,
-      // the view starts with the call's latest output: the characters before it are counted as dropped
+      // a call handed over: the view starts with its latest output, the characters before it counted as dropped
+      tail: options.tail === "" || options.tail.endsWith("\n") ? options.tail : `${options.tail}\n`,
       tailStart: Math.max(0, sizes.combined.bytes - Buffer.byteLength(options.tail)),
-      partialLine: options.tail.slice(options.tail.lastIndexOf("\n") + 1),
       watchers: [...options.watch],
       listeners: new Set(),
       received: 0,
     };
     this.procs.set(id, proc);
 
-    child.stdout?.on("data", (chunk: Buffer) => this.receive(proc, "stdout", chunk));
-    child.stderr?.on("data", (chunk: Buffer) => this.receive(proc, "stderr", chunk));
+    for (const [channel, stream] of channelsOf(child)) {
+      stream.on("data", (chunk: Buffer) => this.receive(proc, channel, chunk));
+    }
+    // the full log's lines, stamped: the operator's view and the watched patterns
+    output.onLine((line) => {
+      if (line.channel !== "view") {
+        this.line(proc, line.stamped, line.text);
+      } else {
+        // the model's view: its lines are in the full log already, before its filter
+      }
+    });
     child.on("error", (error) => {
       this.receive(proc, "stderr", Buffer.from(`\n[harness] the command could not run: ${error.message}\n`));
       this.finish(proc, undefined, undefined);
@@ -188,6 +207,18 @@ export class Commands {
       proc.timeoutTimer = this.clock.setTimeout(() => this.stop(id, "timeout"), options.timeoutMs);
     } else {
       // a background process: until it is stopped
+    }
+    if (options.expectMs !== undefined) {
+      const expectMs = options.expectMs;
+      const look = (times: number): void => {
+        proc.expectTimer = this.clock.setTimeout(() => {
+          this.overrun(proc, expectMs);
+          look(times * 2);
+        }, expectMs * times - (this.clock.now() - proc.task.startedAt));
+      };
+      look(1);
+    } else {
+      // no time expected: no event before its end
     }
     this.book.record(proc.task);
     return proc.task;
@@ -226,8 +257,9 @@ export class Commands {
           } else if (proc.received !== seen) {
             this.drain(proc, exitCode, signal, proc.received); // more came: quiet again
           } else {
-            proc.process.stdout?.destroy();
-            proc.process.stderr?.destroy();
+            for (const [, stream] of channelsOf(proc.process)) {
+              stream.destroy();
+            }
             this.finish(proc, exitCode, signal);
           }
         }),
@@ -240,10 +272,14 @@ export class Commands {
     return this.procs.has(id);
   }
 
-  private receive(proc: Proc, stream: OutputStream, chunk: Buffer): void {
-    const text = chunk.toString("utf8");
+  private receive(proc: Proc, channel: Channel, chunk: Buffer): void {
     proc.received += 1;
-    proc.output.write(stream, chunk);
+    proc.output.write(channel, chunk);
+    this.shown(proc);
+  }
+
+  /** The task's sizes as they are now, shown. */
+  private shown(proc: Proc): void {
     const sizes = proc.output.sizes();
     proc.task = {
       ...proc.task,
@@ -257,7 +293,15 @@ export class Commands {
         stderrLines: sizes.stderr.lines,
       },
     };
-    proc.tail += text;
+    this.book.show(proc.task);
+    for (const listener of proc.listeners) {
+      listener();
+    }
+  }
+
+  /** A line of the full log: into the operator's view, against the watched patterns. */
+  private line(proc: Proc, stamped: string, text: string): void {
+    proc.tail += `${stamped}\n`;
     if (proc.tail.length > TAIL_BYTES) {
       const drop = proc.tail.length - TAIL_BYTES;
       proc.tail = proc.tail.slice(drop);
@@ -266,21 +310,39 @@ export class Commands {
       // the tail still fits
     }
 
-    const lines = (proc.partialLine + text).split("\n");
-    proc.partialLine = lines.pop() ?? "";
-    for (const line of lines) {
-      for (const pattern of [...proc.watchers]) {
-        if (pattern.test(line)) {
-          proc.watchers = proc.watchers.filter((candidate) => candidate !== pattern);
-          this.journal.emit({ source: "task", text: `${proc.task.id} ${taskLabel(proc.task)} printed a watched line: ${line}`, facts: { pattern: pattern.source, line }, task: proc.task, mode: proc.task.resultMode });
-        } else {
-          // no match on this line
-        }
+    for (const pattern of [...proc.watchers]) {
+      if (pattern.test(text)) {
+        proc.watchers = proc.watchers.filter((candidate) => candidate !== pattern);
+        this.journal.emit({ source: "task", text: `${proc.task.id} ${taskLabel(proc.task)} printed a watched line: ${stamped}`, facts: { pattern: pattern.source, line: text }, task: proc.task, mode: proc.task.resultMode });
+      } else {
+        // no match on this line
       }
     }
-    this.book.show(proc.task);
-    for (const listener of proc.listeners) {
-      listener();
+  }
+
+  /** It runs past the time it was expected to take: an event with its block, how quiet it is. */
+  private overrun(proc: Proc, expectMs: number): void {
+    if (proc.task.endedAt !== undefined || proc.task.state !== "running") {
+      return; // ended, or being stopped
+    } else {
+      const now = this.clock.now();
+      const quiet = now - proc.output.lastLineAt;
+      const note = quiet >= RECENT_MS ? `silent for ${commandSeconds(quiet)}` : `the last ${RECENT_MS / 60_000} min: ${proc.output.recentLineCount(now)} lines; the last line ${commandSeconds(quiet)} ago`;
+      const head = `${proc.task.id} ${taskLabel(proc.task)}: running past its expected ${commandSeconds(expectMs)} · ${commandSeconds(now - proc.task.startedAt)}`;
+      const block = { ...proc.output.block(head, undefined), notes: [note] };
+      this.journal.emit({ source: "task", text: commandBlockText(block), facts: { expectS: Math.round(expectMs / 1000), quietS: Math.round(quiet / 1000) }, task: proc.task, mode: proc.task.resultMode });
+    }
+  }
+
+  /** What the model is told of the task now (task_output): the block of its end, or of it running. */
+  block(id: string): string {
+    const proc = this.require(id);
+    if (proc.endEvent !== undefined) {
+      return proc.endEvent.text;
+    } else {
+      const now = this.clock.now();
+      const head = `${proc.task.id} ${taskLabel(proc.task)}: ${proc.task.state} · ${commandSeconds(now - proc.task.startedAt)}`;
+      return commandBlockText(proc.output.block(head, undefined));
     }
   }
 
@@ -303,19 +365,35 @@ export class Commands {
       } else {
         // no timeout of its own
       }
-      const state = proc.task.state === "stopped" ? "stopped" : exitCode === 0 ? "done" : "failed";
-      proc.task = {
-        ...proc.task,
-        state,
-        endedAt: this.clock.now(),
-        facts: { ...proc.task.facts, ...(exitCode !== undefined ? { exitCode } : {}), ...(signal !== undefined ? { signal } : {}) },
-      };
+      if (proc.expectTimer !== undefined) {
+        this.clock.clearTimeout(proc.expectTimer);
+      } else {
+        // no time expected
+      }
+      proc.task = { ...proc.task, endedAt: this.clock.now() };
       // the end is told once its logs are whole on disk (closed, also when they could not be
-      // written): whoever reads them after the end has all of it, and nothing of the command writes after
+      // written): whoever reads them after the end has all of it, nothing of the command writes
+      // after, and every record of its statuses is in: its verdict (tools/record.ts)
       void proc.output.close().then(() => {
+        const verdict = proc.output.verdict(exitCode);
+        const failed = signal !== undefined || exitCode === undefined || verdict.failed !== undefined;
+        const state = proc.task.state === "stopped" ? "stopped" : failed ? "failed" : "done";
+        const sizes = proc.output.sizes();
+        proc.task = {
+          ...proc.task,
+          state,
+          facts: {
+            ...proc.task.facts,
+            outputBytes: sizes.combined.bytes,
+            outputLines: sizes.combined.lines,
+            ...(verdict.exitCode !== undefined ? { exitCode: verdict.exitCode } : {}),
+            ...(verdict.failed !== undefined ? { failedCommand: verdict.failed.command } : {}),
+            ...(signal !== undefined ? { signal } : {}),
+          },
+        };
         this.book.record(proc.task);
         const head = `${proc.task.id} ${taskLabel(proc.task)}: ${taskResult(proc.task, "you")} · ${commandSeconds((proc.task.endedAt ?? proc.task.startedAt) - proc.task.startedAt)}`;
-        const text = commandResultText(head, proc.output.sizes(), proc.output.logs, proc.output.shown());
+        const text = commandBlockText(proc.output.block(head, state === "failed" && signal === undefined ? verdict.failed : undefined));
         // stopped with its subagent's work by the agent that gave it: nobody waits for its end
         proc.endEvent = this.journal.emit({ source: "task", text, task: proc.task, mode: proc.task.resultMode }, proc.task.stoppedBy === "agent" ? { tellNobody: true } : {});
         for (const listener of proc.listeners) {

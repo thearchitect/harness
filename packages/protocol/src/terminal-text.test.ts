@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { terminalText } from "./terminal-text.ts";
+import { stampedTerminalText, terminalText } from "./terminal-text.ts";
 
 test("plain text and its line ends are as they were", () => {
   assert.equal(terminalText("one\ntwo\n"), "one\ntwo\n");
@@ -14,6 +14,12 @@ test("a carriage return takes the cursor to the line's start: what follows write
   assert.equal(terminalText("progress 10%\rprogress 100%\n"), "progress 100%\n");
   assert.equal(terminalText("downloading\rdone\n"), "doneloading\n", "only what is written over changes, as on a terminal");
   assert.equal(terminalText("windows\r\nline\r\n"), "windows\nline\n");
+});
+
+test("a stamped log: each line played after its stamp — a CR returns to the line's own start, a tab counts from it; a line without a stamp as it is", () => {
+  assert.equal(stampedTerminalText("+00:00:00.008 fetch 10%\rfetch 100%\n"), "+00:00:00.008 fetch 100%\n");
+  assert.equal(stampedTerminalText("+00:00:00.008 a\ttab\n"), "+00:00:00.008 a       tab\n");
+  assert.equal(stampedTerminalText("+00:00:01.000 plain\nno stamp\r!\n"), "+00:00:01.000 plain\n!o stamp\n");
 });
 
 test("nix's status line written over and erased: the row shows what a terminal does, the screen around it untouched", () => {

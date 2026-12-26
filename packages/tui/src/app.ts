@@ -38,6 +38,7 @@ import { subagentHeading, type EditorZone, type OverlayKind, type Screen, type S
 import type { ScrollAnchor, TabView } from "#client/workbench/view-state.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import { modeOfText } from "#protocol/modes.ts";
+import { OUTPUT_STAMP } from "#protocol/terminal-text.ts";
 import { IdleWatch, IDLE_MARKS_ENV } from "./idle.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { uiTheme } from "#protocol/ui-theme.ts";
@@ -734,7 +735,11 @@ export class App {
         this.taskHeading.heading = main.heading;
         this.mainHeading.show(this.taskHeading);
         this.swapMain(this.taskOutput);
-        this.taskOutput.lines = main.output.split("\n").map((line) => ` ${line}`);
+        // a line's time stamp (the full log's) recedes; the line stands out
+        this.taskOutput.lines = main.output.split("\n").map((line) => {
+          const stamp = OUTPUT_STAMP.exec(line)?.[0];
+          return stamp !== undefined ? ` ${getTheme().fg("dim", stamp)}${line.slice(stamp.length)}` : ` ${line}`;
+        });
         break;
       }
       case "subagent": {

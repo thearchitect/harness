@@ -11,6 +11,9 @@ import { after, describe, test } from "node:test";
 import type { Clock } from "#protocol/clock.ts";
 import type { RunMode } from "#protocol/state.ts";
 import { taskResult, type CommandTask, type HarnessEvent, type Task } from "#protocol/tasks.ts";
+import { OUTPUT_STAMP } from "#protocol/terminal-text.ts";
+import type { Prepared } from "../tools/record.ts";
+import { prepareRun } from "../tools/run.ts";
 import { shellLaunch, type ShellLaunch } from "../tools/shell.ts";
 import { Commands, type OpenLog } from "./command.ts";
 import type { Journal } from "./journal.ts";
@@ -64,9 +67,10 @@ function setup(clock?: Clock, openLog?: OpenLog) {
   const commands = new Commands({ book, journal, ...(clock !== undefined ? { clock } : {}), ...(openLog !== undefined ? { openLog } : {}) });
   let n = 0;
   const runs = mkdtempSync(join(dir, "runs-"));
-  const start = (command: string, options: { watch?: RegExp[]; shell?: ShellLaunch; resultMode?: RunMode; name?: string; timeoutMs?: number } = {}): CommandTask =>
+  const start = (command: string, options: { watch?: RegExp[]; shell?: ShellLaunch; resultMode?: RunMode; name?: string; timeoutMs?: number; expectMs?: number; prepared?: Prepared } = {}): CommandTask =>
     commands.start({
       command,
+      prepared: options.prepared ?? { command, plain: "a test's: as it is" },
       cwd: dir,
       shell: options.shell ?? shellLaunch(dir, dir),
       resultMode: options.resultMode ?? "build",
@@ -75,6 +79,7 @@ function setup(clock?: Clock, openLog?: OpenLog) {
       ...(options.watch !== undefined ? { watch: options.watch } : {}),
       ...(options.name !== undefined ? { name: options.name } : {}),
       ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+      ...(options.expectMs !== undefined ? { expectMs: options.expectMs } : {}),
     });
   /** The task at its end, with the event that told it. */
   const end = async (id: string): Promise<{ task: CommandTask; event: HarnessEvent }> => {
@@ -85,9 +90,11 @@ function setup(clock?: Clock, openLog?: OpenLog) {
   const lineOf = async (id: string, pattern: RegExp): Promise<string> => {
     let line: string | undefined;
     await until(() => {
+      // the view's lines are stamped: the line's own text is matched and given
       line = commands
         .output(id, {})
         .text.split("\n")
+        .map((candidate) => candidate.replace(OUTPUT_STAMP, ""))
         .find((candidate) => pattern.test(candidate));
       return line !== undefined;
     }, `a line ${pattern.source} of ${id}`);
@@ -104,30 +111,47 @@ describe("command tasks", () => {
     assert.equal(ended.task.state, "failed");
     assert.equal(ended.task.facts.exitCode, 3);
     assert.equal(ended.event.task?.id, task.id);
-    assert.match(commands.output(task.id, { tailLines: 10 }).text, /one\ntwo/);
-    assert.equal(readFileSync(task.facts.log, "utf8"), "one\ntwo\n", "the end is told once the logs are whole");
+    assert.match(commands.output(task.id, { tailLines: 10 }).text, /^\+\d{2}:\d{2}:\d{2}\.\d{3} one\n\+\d{2}:\d{2}:\d{2}\.\d{3} two$/m, "the operator's view: the full log's lines, stamped");
+    assert.equal(readFileSync(task.facts.log, "utf8").replace(/^\+[\d:.]+ /gm, ""), "one\ntwo\n", "the end is told once the logs are whole");
     assert.equal(readFileSync(task.facts.stdoutLog ?? "", "utf8"), "one\n");
     assert.equal(readFileSync(task.facts.stderrLog ?? "", "utf8"), "two\n");
     assert.deepEqual(told.map(({ delivery }) => delivery), ["told in build"]);
     assert.equal(published.at(-1)?.[0]?.state, "failed");
   });
 
-  test("its end tells what a bash call's answer tells: the status, the streams' sizes, the logs, and the output: whole when small, else its first and last lines", async () => {
+  test("its end tells a bash call's block: the verdict, the command that failed, the log always, the last lines of what it showed, stamped", async () => {
     const { start, end, runs } = setup();
-    const small = start("seq 1 100", { name: "count" });
-    const smallText = (await end(small.id)).event.text;
-    const [head, sizes, logs, blank, ...output] = smallText.split("\n");
-    assert.match(head ?? "", new RegExp(`^${small.id} count: done \\(exit 0\\) · \\d+\\.\\d s$`));
-    assert.equal(sizes, "stdout 100 lines, 292 B · stderr 0 lines · combined 100 lines, 292 B");
-    assert.equal(logs, `logs: ${join(runs, "run-1")}/{stdout,stderr,combined}.log`);
+    const shell = shellLaunch(dir, dir);
+    const command = "seq 1 100; ls /nonexistent-x; echo after";
+    const task = start(command, { name: "count", prepared: await prepareRun(command, shell) });
+    const ended = await end(task.id);
+    const [head, failed, log, blank, ...lines] = ended.event.text.split("\n");
+    assert.match(head ?? "", new RegExp(`^${task.id} count: failed \\(exit \\d\\) · \\d+\\.\\d s$`));
+    assert.match(failed ?? "", /^failed: ls \/nonexistent-x → exit \d$/);
+    assert.equal(log, `log: ${join(runs, "run-1")}/combined.log · 102 lines`);
     assert.equal(blank, "");
-    assert.equal(output.join("\n"), Array.from({ length: 100 }, (_, index) => String(index + 1)).join("\n") + "\n");
+    assert.equal(lines.length, 20);
+    assert.match(lines.at(-1) ?? "", /^\+\d{2}:\d{2}:\d{2}\.\d{3} after$/);
+    assert.equal(ended.task.state, "failed", "its verdict: echo after the failure changes nothing");
+    assert.equal(ended.task.facts.failedCommand, "ls /nonexistent-x");
+  });
 
-    const large = start("seq 1 101");
-    const largeEnd = await end(large.id);
-    assert.match(largeEnd.event.text, new RegExp(`\\n\\n1\\n[^]*\\n20\\n… 1 line \\(3 B\\) not shown — the whole output: ${join(runs, "run-2")}/combined\\.log …\\n22\\n[^]*\\n101$`));
-    assert.doesNotMatch(largeEnd.event.text, /^21$/m, "the line between not shown");
-    assert.equal(largeEnd.task.facts.stdoutLines, 101);
+  test("past the time it was expected to take, and each time that doubles, an event tells its block and how quiet it is; none after its end", async () => {
+    const clock = manualClock();
+    const { commands, told, start, end, lineOf } = setup(clock);
+    const task = start("echo started; sleep 30", { expectMs: 1000 }); // no timeout: this clock fires every timer at once
+    assert.equal(task.facts.expectS, 1);
+    await lineOf(task.id, /started/);
+    clock.fire();
+    const overrun = told.find(({ event }) => /running past its expected 1\.0 s/.test(event.text));
+    assert.ok(overrun !== undefined, JSON.stringify(told.map(({ event }) => event.text)));
+    assert.match(overrun.event.text, /\n\+\d{2}:\d{2}:\d{2}\.\d{3} started$/);
+    assert.match(overrun.event.text, /the last 5 min: 1 lines|silent for/);
+    commands.stop(task.id, "model");
+    await end(task.id);
+    const after = told.length;
+    clock.fire();
+    assert.equal(told.length, after, "no event after its end");
   });
 
   test("its state: exit 0 is done, another exit failed, a stop stopped (by whom, by which signal)", async () => {
@@ -209,7 +233,7 @@ describe("command tasks", () => {
     writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ shellCommandPrefix: "export GREETING=prefixed" }));
     const task = start("echo $GREETING | cat", { shell: shellLaunch(dir, agentDir) });
     assert.equal((await end(task.id)).task.state, "done");
-    assert.match(commands.output(task.id, { tailLines: 10 }).text, /^prefixed$/m);
+    assert.match(commands.output(task.id, { tailLines: 10 }).text, /^\+[\d:.]+ prefixed$/m);
   });
 
   test("a log that could not be written, closed before the command's end: the end is told all the same", async () => {
@@ -293,7 +317,11 @@ describe("command tasks", () => {
     assert.equal(ended.facts.outputBytes, 13);
     assert.equal(ended.facts.outputLines, 3);
     assert.equal(ended.facts.exitCode, 0);
-    assert.deepEqual(commands.output(task.id, { offset: 4, limit: 3 }), { text: "two", offset: 4, next: 7, dropped: false });
+    // the view's lines are stamped: `two`'s line, from its stamp, by its offset
+    const whole = commands.output(task.id, {}).text;
+    const at = whole.indexOf(" two\n") - 13;
+    assert.match(whole.slice(at), /^\+\d{2}:\d{2}:\d{2}\.\d{3} two\n/);
+    assert.deepEqual(commands.output(task.id, { offset: at, limit: 17 }), { text: whole.slice(at, at + 17), offset: at, next: at + 17, dropped: false });
   });
 
   test("tasks are numbered in one sequence; an unknown id is an error that says where to look", () => {

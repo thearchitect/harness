@@ -1,9 +1,10 @@
-// bash runs in the session's shell (shell.ts): a pipeline fails when any of its commands fails, so
-// a failure behind a filter never passes for success. Its output goes whole into a directory of
-// its own (stdout.log, stderr.log, combined.log); the answer brings it when it is small, else its
-// first and last lines and how much is not shown; scripts get each stream whole. bash is for quick
-// commands: a timeout over 30 seconds is refused; the operator's /background moves a running call
-// to a task without a timeout.
+// bash runs in the session's shell (shell.ts), recorded (record.ts): it fails when any command in it
+// fails, so a failure behind a filter or a `; echo` never passes for success. Its output goes whole
+// into a directory of its own (stdout.log and stderr.log exact, combined.log stamped); the answer is
+// the command's block (command-result.ts): its head, what failed, the log always, the last lines of
+// what it showed; scripts get each stream as it showed it. bash is for quick commands: a timeout
+// over 30 seconds is refused; the operator's /background moves a running call to a task without a
+// timeout.
 
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -25,7 +26,7 @@ type Result = {
   isError?: boolean;
   content: { type: string; text: string }[];
   details: { shown: string; fullOutputPath?: string };
-  structuredContent: { exit_code: number; logs: { dir: string; stdout: string; stderr: string; combined: string }; sizes: Record<string, { bytes: number; lines: number }>; stdout?: string; stderr?: string };
+  structuredContent: { exit_code: number; failed?: { command: string; status: number }; logs: { dir: string; stdout: string; stderr: string; combined: string }; sizes: Record<string, { bytes: number; lines: number }>; stdout?: string; stderr?: string };
 };
 
 type Tool = { name: string; execute(toolCallId: string, params: Record<string, unknown>, signal: AbortSignal | undefined, onUpdate: undefined, ctx: ExtensionContext): Promise<Result> };
@@ -51,11 +52,22 @@ function bash(parts = { commands: new Commands({ book: new TaskBook(() => undefi
 
 const text = (result: Result): string => result.content.map((block) => block.text).join("\n");
 
-test("bash: a pipeline fails when any of its commands fails", async () => {
+/** A stamped line's own text. */
+const STAMP = /^\+\d{2}:\d{2}:\d{2}\.\d{3} /;
+const unstamped = (lines: string): string[] => lines.split("\n").filter((line) => line !== "").map((line) => line.replace(STAMP, ""));
+
+test("bash: it fails when any command in it fails, behind a filter or before an echo; the answer names the command", async () => {
   const run = bash();
-  const failed = await run("false | cat");
+  // `false` is an answer, not a failure: a command that fails is one that could not do its work
+  const failed = await run("ls /nonexistent-x | cat");
   assert.equal(failed.isError, true);
-  assert.equal(failed.structuredContent.exit_code, 1);
+  assert.equal(failed.structuredContent.exit_code, failed.structuredContent.failed?.status);
+  assert.equal(failed.structuredContent.failed?.command, "ls /nonexistent-x");
+  assert.match(text(failed), /^failed \(exit \d\) · \d+\.\d s\nfailed: ls \/nonexistent-x → exit \d\n/);
+
+  const masked = await run("ls /nonexistent-x; echo done");
+  assert.equal(masked.isError, true, "an echo after it does not hide it");
+  assert.equal(masked.structuredContent.failed?.command, "ls /nonexistent-x");
 
   const passed = await run("echo ok | cat");
   assert.equal(passed.isError, undefined);
@@ -63,41 +75,43 @@ test("bash: a pipeline fails when any of its commands fails", async () => {
 });
 
 // the order of the combined log across the two pipes is run.test.ts's (it waits for each piece)
-test("bash: each stream into its own log and both into the combined one; a small output comes in the answer", async () => {
+test("bash: each stream's exact bytes into its own log, both stamped into the combined one; the answer: its block", async () => {
   const run = bash();
   const result = await run("echo one; echo two >&2; echo three; exit 3");
   assert.equal(result.isError, true);
   const logs = result.structuredContent.logs;
   assert.equal(readFileSync(logs.stdout, "utf8"), "one\nthree\n");
   assert.equal(readFileSync(logs.stderr, "utf8"), "two\n");
-  const sorted = (lines: string): string[] => lines.split("\n").filter((line) => line !== "").sort();
-  assert.deepEqual(sorted(readFileSync(logs.combined, "utf8")), ["one", "three", "two"]);
+  const combined = readFileSync(logs.combined, "utf8");
+  assert.ok(combined.split("\n").filter((line) => line !== "").every((line) => STAMP.test(line)), "every line stamped");
+  assert.deepEqual(unstamped(combined).sort(), ["one", "three", "two"]);
   assert.equal(result.structuredContent.stdout, "one\nthree\n");
   assert.equal(result.structuredContent.stderr, "two\n");
-  const [head, sizes, where, blank, ...output] = text(result).split("\n");
-  assert.match(head ?? "", /^exit 3 · \d+\.\d s$/);
-  assert.equal(sizes, "stdout 2 lines, 10 B · stderr 1 line, 4 B · combined 3 lines, 14 B");
-  assert.equal(where, `logs: ${logs.dir}/{stdout,stderr,combined}.log`);
+  const [head, why, where, blank, ...output] = text(result).split("\n");
+  assert.match(head ?? "", /^failed \(exit 3\) · \d+\.\d s$/);
+  assert.equal(why, "failed: (the shell) → exit 3", "no command failed: the shell's own exit decides");
+  assert.equal(where, `log: ${logs.combined} · 3 lines`);
   assert.equal(blank, "");
-  assert.deepEqual(sorted(output.join("\n")), ["one", "three", "two"]);
-  assert.match(result.details.shown, /\n\nexit 3 · \d+\.\d s$/, "the operator's row: the output and a failure's status");
+  assert.deepEqual(unstamped(output.join("\n")).sort(), ["one", "three", "two"]);
+  assert.match(result.details.shown, /\n\nfailed \(exit 3\) · \d+\.\d s$/, "the operator's row: the lines and a failure's status");
+  assert.deepEqual(result.details.shown.split("\n\n")[0]?.split("\n").sort(), ["one", "three", "two"], "the lines as printed, without their stamps");
+  assert.equal(result.details.fullOutputPath, undefined, "the row holds the whole output: no word of the log");
 });
 
-test("bash: an output over 100 lines or 12 KB comes as its first 20 and last 80 lines, with how much is not shown and where it is whole", async () => {
+test("bash: the answer gives the last 20 lines of what the command showed, and its log whole", async () => {
   const run = bash();
   const lines = await run("seq 1 101");
   const combined = lines.structuredContent.logs.combined;
-  const numbers = (from: number, to: number): string[] => Array.from({ length: to - from + 1 }, (_, index) => String(from + index));
-  assert.equal(text(lines).split("\n\n")[1], [...numbers(1, 20), `… 1 line (3 B) not shown — the whole output: ${combined} …`, ...numbers(22, 101)].join("\n"));
-  assert.equal(readFileSync(combined, "utf8").split("\n").length, 102);
-  // the operator's row: the latest lines, and where the whole waits
-  assert.equal(lines.details.shown, Array.from({ length: 20 }, (_, index) => String(82 + index)).join("\n"));
-  assert.equal(lines.details.fullOutputPath, lines.structuredContent.logs.combined);
-
-  const long = await run("printf '%*s\\n' 13000 x");
-  assert.match(text(long), /\n\n {2556}…\n… [\d.]+ KB of a long line not shown — the whole output: /, "a line longer than its part: its start, cut");
-  assert.equal(long.structuredContent.sizes.combined?.lines, 1);
-  assert.equal(long.structuredContent.stdout?.length, 13001, "scripts get the stream whole");
+  const [head, where, blank, ...output] = text(lines).split("\n");
+  assert.match(head ?? "", /^done \(exit 0\) · \d+\.\d s$/);
+  assert.equal(where, `log: ${combined} · 101 lines`);
+  assert.equal(blank, "");
+  assert.deepEqual(unstamped(output.join("\n")), Array.from({ length: 20 }, (_, index) => String(82 + index)));
+  assert.equal(unstamped(readFileSync(combined, "utf8")).length, 101);
+  // the operator's row: the same lines, and where the whole waits
+  assert.equal(lines.details.shown, unstamped(output.join("\n")).join("\n"));
+  assert.equal(lines.details.fullOutputPath, combined, "more than the row holds: where the whole is");
+  assert.equal(lines.structuredContent.stdout?.split("\n").length, 102, "scripts get the stream whole");
 });
 
 /** bash with its tasks and calls at hand, and a gate file its commands wait for. */
@@ -141,8 +155,8 @@ test("bash: a call the operator moves runs on as a task without a timeout, nothi
   const end = await watched(commands.ended(id), "the task's end");
   assert.equal(end.task?.state, "done");
   assert.equal(end.mode, "plan", "handled in the mode of the run that called bash");
-  assert.equal(readFileSync(handed.logs.combined, "utf8"), "before\nafter\n", "its output whole, before and after");
-  assert.match(end.text, /before\nafter/);
+  assert.deepEqual(unstamped(readFileSync(handed.logs.combined, "utf8")), ["before", "after"], "its output whole, before and after");
+  assert.match(end.text, /before\n\+[\d:.]+ after/);
 });
 
 test("bash: a call that ended is not handed over; with no call running, nothing is", async () => {
@@ -156,7 +170,8 @@ test("bash: a command over its timeout is stopped, its group with it; the answer
   const run = bash();
   await assert.rejects(run("echo started; sleep 30", 1), (error: Error) => {
     assert.match(error.message, /^timed out after 1 s · \d+\.\d s\nStopped at its timeout \(1 s\)\. If it needs longer, start it with task_start\.\n/);
-    assert.match(error.message, /\n\nstarted\n?$/);
+    // its lines: what it printed (and bash's own word of the stopped command, if it said one)
+    assert.match(error.message, /\n\n\+[\d:.]+ started(\n|$)/);
     return true;
   });
 });

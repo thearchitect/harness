@@ -5,7 +5,8 @@
 // the session.
 
 import * as Clipboard from "expo-clipboard";
-import { useEffect, useRef, type ComponentRef } from "react";
+import { Fragment, useEffect, useRef, type ComponentRef } from "react";
+import { OUTPUT_STAMP } from "#protocol/terminal-text.ts";
 import { Platform, ScrollView, View } from "react-native";
 import type { MainZone, Workbench } from "#client/workbench/workbench.ts";
 import { useTheme } from "../theme/theme.tsx";
@@ -122,7 +123,17 @@ export function TaskView(props: { main: Extract<MainZone, { kind: "task" }>; wor
         onContentSizeChange={() => (atEnd.current ? output.current?.scrollToEnd({ animated: false }) : undefined)}
       >
         <T zone="chat" color="toolOutput" selectable>
-          {main.output}
+          {main.output.split("\n").map((line, index) => {
+            // a line's time stamp (the full log's) recedes; the line stands out
+            const stamp = OUTPUT_STAMP.exec(line)?.[0];
+            return (
+              <Fragment key={index}>
+                {index > 0 ? "\n" : ""}
+                {stamp !== undefined ? <T color="dim">{stamp}</T> : null}
+                {stamp !== undefined ? line.slice(stamp.length) : line}
+              </Fragment>
+            );
+          })}
         </T>
       </Scrollable>
     </View>
