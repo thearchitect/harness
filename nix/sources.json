@@ -1,18 +1,18 @@
 {
   "lightpanda": {
-    "version": "1.0.10",
+    "version": "1.0.11",
     "assets": {
       "x86_64-linux": {
-        "url": "https://github.com/lightpanda-io/browser/releases/download/1.0.10/lightpanda-x86_64-linux",
-        "hash": "sha256-crLQK53t29Fo6a717ldjb9AWWFQT0m9tWEbUiUQ0PoI="
+        "url": "https://github.com/lightpanda-io/browser/releases/download/1.0.11/lightpanda-x86_64-linux",
+        "hash": "sha256-hzRmKHGSnFZlFnCkzjgtWgjoqnAdtc/zM//4KWoewSA="
       },
       "aarch64-linux": {
-        "url": "https://github.com/lightpanda-io/browser/releases/download/1.0.10/lightpanda-aarch64-linux",
-        "hash": "sha256-PkgyTynoiU43eU8y1habj1ppu77aR0Q4n4UR8M5sEmA="
+        "url": "https://github.com/lightpanda-io/browser/releases/download/1.0.11/lightpanda-aarch64-linux",
+        "hash": "sha256-iw9Hl/ip+QvPqOdre/BWAzld8oLNn9Fx3w1SKnkt5D4="
       },
       "aarch64-darwin": {
-        "url": "https://github.com/lightpanda-io/browser/releases/download/1.0.10/lightpanda-aarch64-macos",
-        "hash": "sha256-udXJ7YRz9G526G+r6Py12LThYxHPwwC0VeOdIISd2y4="
+        "url": "https://github.com/lightpanda-io/browser/releases/download/1.0.11/lightpanda-aarch64-macos",
+        "hash": "sha256-Crz86SjaqC1/9yNTUavFs/T+kG9c56h9N2XM7R4BylM="
       }
     }
   }
