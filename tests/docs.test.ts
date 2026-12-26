@@ -128,10 +128,10 @@ test("the prompt's documentation paths exist", () => {
   assert.ok(existsSync(join(paths.piDocs, "extensions.md")));
 });
 
-test("shipped text is English (the one exception: operator phrases quoted in the prompt)", () => {
-  const exceptions = ["«запиши план»", "«зафиксируй»"];
+test("shipped text is English (the exceptions: operator phrases quoted in the prompt; the operator's messages of a bench case in each of its languages, and their example)", () => {
+  const exceptions = ["«запиши план»", "«зафиксируй»", "Первое сообщение…", "Второе…"];
   const sources = files(join(ROOT, "packages"), "")
-    .filter((path) => /\.(ts|yaml|md)$/.test(path) && !path.endsWith(".test.ts") && !path.includes("/testdata/") && !path.includes("/fixtures/"))
+    .filter((path) => /\.(ts|yaml|md)$/.test(path) && !path.endsWith(".test.ts") && !path.includes("/testdata/") && !path.includes("/fixtures/") && !path.includes("/bench/cases/"))
     .concat(files(DOCS, ".md"), [join(ROOT, "README.md")]);
   const found: string[] = [];
   for (const file of sources) {
