@@ -323,7 +323,10 @@ let
     p.openpyxl
     p.python-pptx
     p.pypdf
-    p.pdfplumber
+    # without its own tests: they pull pandas-stubs, whose tests pull tables, and tables 3.11.1
+    # fails its own (blosc2, HDF5) in nixpkgs cdaea04; none of them is pdfplumber's at run time.
+    # Goes when nixpkgs builds tables again; tests/smoke/documents.test.ts reads PDFs with it.
+    (p.pdfplumber.overridePythonAttrs { doCheck = false; })
     p.weasyprint
   ]);
   documentsPython = writeShellScriptBin "harness-python" ''
