@@ -28,3 +28,9 @@ test("a span of time reads the same whatever its digits, its row's styles as wid
   assert.deepEqual(await snapshotOf("Took 12.3s / $0.000"), await snapshotOf("Took 0.4s / $0.000"));
   assert.deepEqual(await snapshotOf("\u001b[2mTook 12.3s\u001b[0m"), await snapshotOf("\u001b[2mTook 0.4s\u001b[0m"));
 });
+
+test("a run's time cut short by a narrow column reads the same whatever its digits", async () => {
+  assert.deepEqual(await snapshotOf("│ Took 0│ next"), await snapshotOf("│ Took 1│ next"));
+  assert.deepEqual(await snapshotOf("\u001b[2mTook 0\u001b[0m│"), await snapshotOf("\u001b[2mTook 1\u001b[0m│"));
+  assert.deepEqual(await snapshotOf("Took 12.│"), await snapshotOf("Took 0.4│"));
+});

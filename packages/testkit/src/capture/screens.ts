@@ -52,6 +52,9 @@ const VOLATILE: [RegExp, (match: string) => string, ((match: string) => string)?
   // spans of time: a loaded machine makes `0.4s` a `12.3s`, so compared as one form (never the end of
   // an id cut short: `…-29d`)
   [/(?<![\w-])\d+(\.\d+)?(ms|s|m|h|d)\b/g, (span) => span.replace(/\d/g, "0"), (span) => span.replace(/\d+/g, "0")],
+  // a run's time cut short by a narrow column before its unit (`Took 1`, `Took 12.`, `Took 0.4`): compared
+  // as one form (a whole one is a span of time above)
+  [/(?<=\bTook )\d+(\.\d*)?(?![\d.]|ms|s|m|h|d)/g, (span) => span.replace(/\d/g, "0"), () => "0"],
   // a task's duration: in its YAML, in its end event's line (`· 0.2 s`)
   [/\bseconds: \d+/g, (span) => span.replace(/\d/g, "0"), (span) => span.replace(/\d+/g, "0")],
   [/\b\d+\.\d+ s\b/g, (span) => span.replace(/\d/g, "0"), (span) => span.replace(/\d+/g, "0")],
