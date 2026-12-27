@@ -165,6 +165,32 @@ const STATES: State[] = [
     shows: "the table ends here",
     leave: undefined,
   },
+  // the sessions in two blocks: two new sessions that answered, the last moved down into a block of
+  // its own (ctrl+shift+↓ on the very last); the window back on the first session, as the web is
+  {
+    name: "blocks",
+    async setup(tui, home) {
+      for (const name of ["second", "third"]) {
+        await tui.act("tabs.new");
+        await tui.waitForText((text) => text.includes("folder ⇒"));
+        // the recent folder under `folder ⇒`: the project's
+        await tui.key("down");
+        await tui.key("enter");
+        await tui.waitForText((text) => !text.includes("folder ⇒"));
+        home.script([{ text: `the ${name} answered` }]);
+        await tui.type(`the ${name} one`);
+        await tui.submit();
+        await tui.waitForText((text) => text.includes(`the ${name} answered`) && agentsSettled(text));
+      }
+      await tui.act("tabs.moveDown");
+      // the strip's separator: a rule across the sessions' block, besides the two between its blocks
+      await tui.waitForText((text) => text.split("\n").filter((line) => line.startsWith("────────")).length === 3);
+      await tui.act("tabs.prev");
+      await tui.act("tabs.prev");
+    },
+    shows: "the table ends here",
+    leave: undefined,
+  },
 ];
 
 /** A row's label as the TUI draws it: the cell of its first letter. */

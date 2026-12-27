@@ -3,7 +3,7 @@
 // fixtures are the same data the TUI gallery draws.
 
 import { View } from "react-native";
-import { INTERACTIONS, ITEMS, HUBS, TABS } from "#testkit/fixtures/fixtures.ts";
+import { INTERACTIONS, ITEMS, HUBS, SESSION_ROWS } from "#testkit/fixtures/fixtures.ts";
 import { useTheme } from "../theme/theme.tsx";
 import { InteractionBlock } from "./Interactions.tsx";
 import { T } from "./primitives.tsx";
@@ -19,7 +19,7 @@ function exhibit(name: string) {
       body: (
         <View>
           <HubsStrip hubs={HUBS} chosen="laptop" onChoose={() => undefined} onAdd={() => undefined} />
-          <TabsStrip tabs={TABS} active={1} onGoto={() => undefined} onNew={() => undefined} />
+          <TabsStrip rows={SESSION_ROWS} active={1} onGoto={() => undefined} onNew={() => undefined} />
           <ItemsStrip items={ITEMS} selected="t2" onSelect={() => undefined} />
         </View>
       ),
@@ -30,7 +30,7 @@ function exhibit(name: string) {
       body: (
         <View>
           <HubsStrip hubs={[{ name: "default", label: "inprocess", glyph: "" }]} chosen="default" onChoose={() => undefined} onAdd={() => undefined} />
-          <TabsStrip tabs={[]} active={-1} placing onGoto={() => undefined} onNew={() => undefined} />
+          <TabsStrip rows={[]} active={-1} placing onGoto={() => undefined} onNew={() => undefined} />
         </View>
       ),
     };

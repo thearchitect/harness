@@ -7,6 +7,7 @@ import { after, describe, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
 import { createStand, nextRecord, type Stand } from "#testkit/stand/stand.ts";
 import { until } from "#testkit/wait.ts";
+import { tabsOfEntries } from "#protocol/workspace-changes.ts";
 
 describe("clients at the same time", () => {
   const stands: Stand[] = [];
@@ -50,11 +51,11 @@ describe("clients at the same time", () => {
     }
     const all = ["s0-0", "s0-1", "s0-2", "s1-0", "s1-1", "s1-2"];
     const observer = await stand.connect();
-    const ids = async (): Promise<string[]> => (await observer.request("workspace_get", {})).tabs.map((record) => record.sessionId).sort();
+    const ids = async (): Promise<string[]> => tabsOfEntries((await observer.request("workspace_get", {})).entries).map((record) => record.sessionId).sort();
     await until(async () => (await ids()).length === all.length, "both clients' tabs on the hub");
     assert.deepEqual(await ids(), all);
     for (const client of clients) {
-      await until(() => (client.workspaces.get("local")?.tabs.length ?? 0) === all.length, "each client shows both clients' tabs");
+      await until(() => tabsOfEntries(client.workspaces.get("local")?.entries ?? []).length === all.length, "each client shows both clients' tabs");
     }
     for (const client of clients) {
       client.dispose();

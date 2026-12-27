@@ -4,6 +4,7 @@
 
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { tabsOfEntries } from "#protocol/workspace-changes.ts";
 import type { HubConnection } from "#client/connection.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
 import { TuiDriver } from "#testkit/drivers/tui.ts";
@@ -114,7 +115,7 @@ test("a session the window starts with shows at once: its agent starts behind it
   await until(() => tui.workbench.activeTab()?.agent !== undefined, "its agent runs");
   assert.equal(tui.workbench.activeTab()?.agent?.sessionId, tab.sessionId);
   await until(
-    () => tui.client.workspaces.get(tui.client.home ?? "")?.tabs.some((record) => record.sessionId === tab.sessionId && record.draft?.text === "typed while it starts") === true,
+    () => tabsOfEntries(tui.client.workspaces.get(tui.client.home ?? "")?.entries ?? []).some((record) => record.sessionId === tab.sessionId && record.draft?.text === "typed while it starts"),
     "the draft at its hub once the agent runs",
   );
 });

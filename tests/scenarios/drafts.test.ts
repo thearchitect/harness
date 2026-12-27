@@ -12,12 +12,13 @@ import { WebDriver } from "#testkit/drivers/web.ts";
 import type { TuiDriver } from "#testkit/drivers/tui.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
 import { until } from "#testkit/wait.ts";
+import { tabsOfEntries } from "#protocol/workspace-changes.ts";
 
 const unavailable = WebDriver.available();
 
 /** The hub's draft of the shared session, once it is `text`. */
 async function hubDraft(tui: TuiDriver, sessionId: string, text: string): Promise<void> {
-  await until(async () => (await tui.client.homeRequest("workspace_get", {})).tabs.find((tab) => tab.sessionId === sessionId)?.draft?.text === text, `the hub's draft is ${JSON.stringify(text)}`);
+  await until(async () => tabsOfEntries((await tui.client.homeRequest("workspace_get", {})).entries).find((tab) => tab.sessionId === sessionId)?.draft?.text === text, `the hub's draft is ${JSON.stringify(text)}`);
 }
 
 /** The TUI's field once it holds `text`. */

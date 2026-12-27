@@ -38,6 +38,8 @@ export type TelemetryEvent =
   | { event: "agent_start"; agent: string; session: string; cwd: string; requested?: string }
   /** A stored session forked into another folder (session_fork). */
   | { event: "session_fork"; from: string; session: string; cwd: string }
+  /** A session joined the workspace: its agent told to write its file now (harness_keep). */
+  | { event: "session_keep"; agent: string; session: string }
   | { event: "agent_exit"; agent: string; code: number | null; error?: string }
   /** An agent that started a session not its own, or one locked by another agent: stopped. */
   | { event: "agent_refused"; agent: string; session: string; error: string }

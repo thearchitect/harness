@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { tabsOfEntries } from "#protocol/workspace-changes.ts";
 import { HubConnection } from "#client/connection.ts";
 import { memoryClientStore } from "#client/settings/client-settings.ts";
 import { inProcessTransport } from "#hub/endpoints/transports.ts";
@@ -48,7 +49,7 @@ test("the hub's workspace cut in the middle: its last good copy back, the broken
   assert.equal(stand.hub.status().problems?.[0]?.restored, "backup", JSON.stringify(stand.hub.status().problems));
   // the window's notification (other notices may follow it on the screen: its log has it)
   await tui.told(/^hub local: workspace\.json: its last good copy restored/);
-  assert.ok(tui.client.workspaces.get(tui.client.home ?? "")?.tabs.some((candidate) => candidate.draft?.text === "kept draft"), "the tab and its draft back");
+  assert.ok(tabsOfEntries(tui.client.workspaces.get(tui.client.home ?? "")?.entries ?? []).some((candidate) => candidate.draft?.text === "kept draft"), "the tab and its draft back");
   assert.ok(readdirSync(stand.layout.hub).some((name) => name.startsWith("workspace.json.corrupt-")), "the broken file kept");
   assert.equal(stand.hub.status().problems?.[0]?.problem, "unparsable", "in the hub's status for every client");
 });

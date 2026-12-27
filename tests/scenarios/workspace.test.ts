@@ -2,10 +2,13 @@
 // draft typed in one window is the other's too (not over the one being typed in); wiped back, the
 // session is its window's again; after a restart a tab with a draft and no message comes back as a
 // new session in its folder with the draft, and a tab whose session file is gone is removed and
-// said so — no `starting…` forever.
+// said so — no `starting…` forever. Blocks of sessions: a new session moved out of a new one's place
+// joins the hub's sessions (its file written at once), moved back it is its window's again; a new
+// block by Ctrl+Shift+↓ on the very last, moving across a separator, an emptied block gone; a moved
+// and a named new session come back after a restart.
 
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -15,6 +18,8 @@ import { TuiDriver } from "#testkit/drivers/tui.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
 import { tuiClientStore } from "#tui/client-store.ts";
 import { viewStoreOf } from "#client/settings/stores.ts";
+import { tabsOfEntries } from "#protocol/workspace-changes.ts";
+import { until } from "#testkit/wait.ts";
 
 async function closeAgents(stand: Stand): Promise<void> {
   const connection = await stand.connect();
@@ -47,7 +52,7 @@ test("drafts are the hub's: shared by windows, joining and leaving the workspace
   };
   const first = await start();
   const hub = first.client.home ?? "";
-  const shared = (tui: TuiDriver) => tui.client.workspaces.get(hub)?.tabs ?? [];
+  const shared = (tui: TuiDriver) => tabsOfEntries(tui.client.workspaces.get(hub)?.entries ?? []);
 
   // a new session: the first window's alone
   const fresh = first.workbench.activeTab();
@@ -127,7 +132,7 @@ test("a tab without an agent shows its tasks, its mode and its footer from its f
   };
   const first = await start();
   const hub = first.client.home ?? "";
-  const shared = (tui: TuiDriver) => tui.client.workspaces.get(hub)?.tabs ?? [];
+  const shared = (tui: TuiDriver) => tabsOfEntries(tui.client.workspaces.get(hub)?.entries ?? []);
 
   // a session that built and ran a task; then another one, the active one
   stand.script([{ toolCalls: [{ name: "task_start", args: { command: { command: "echo stored", timeout_s: 60, expect_s: 60 } } }], on: "operator" }, { text: "started it", on: "operator" }]);
@@ -173,4 +178,116 @@ test("a tab without an agent shows its tasks, its mode and its footer from its f
   await third.told("its session file is gone, the tab was removed");
   assert.ok(!shared(third).some((candidate) => candidate.sessionId === built.sessionId));
   assert.ok(shared(third).some((candidate) => candidate.sessionId === other.sessionId), "the other tab stays");
+});
+
+test("blocks of sessions: a new session moved and kept, a new block by key, moving across a separator, an emptied block gone, all as they were after a restart", async () => {
+  const stand = await createStand();
+  stands.push(stand);
+  const start = async (): Promise<TuiDriver> => {
+    const driver = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui", undefined, ["component-bridge"]), {
+      cwd: stand.project,
+      viewStore: viewStoreOf(tuiClientStore(mkdtempSync(join(tmpdir(), "ws-")))),
+    });
+    drivers.push(driver);
+    return driver;
+  };
+  const first = await start();
+  const hub = first.client.home ?? "";
+  const shared = (tui: TuiDriver) => tabsOfEntries(tui.client.workspaces.get(hub)?.entries ?? []).map((tab) => tab.sessionId);
+  const names = new Map<string, string>();
+  /** The strip's rows of the hub's sessions, by name: a separator as `|`, a session not named here `new`. */
+  const order = (tui: TuiDriver): string =>
+    tui
+      .screen()
+      .sessions.map((row) => (row.kind === "separator" ? "|" : (names.get(row.tab.sessionId) ?? "new")))
+      .join(" ");
+  /** The strip's full-width rules: the two between its three blocks, and a separator's. */
+  const rules = (text: string): number => text.split("\n").filter((line) => /^─{8,}/.test(line)).length;
+  const show = async (tui: TuiDriver, name: string): Promise<void> => {
+    const tab = tui.workbench.tabs().find((candidate) => names.get(candidate.sessionId) === name);
+    assert.ok(tab !== undefined, `the tab of ${name}`);
+    await tui.workbench.activate(tab.index);
+    await tui.settle();
+  };
+
+  // a: a session with a message; b: a new one, the window's own at the end of the first block
+  stand.script([{ text: "answered a" }]);
+  const a = first.workbench.activeTab();
+  assert.ok(a !== undefined);
+  names.set(a.sessionId, "a");
+  await first.type("hello a");
+  await first.submit();
+  await first.waitForText((text) => text.includes("answered a"));
+  await first.waitForText(() => shared(first).includes(a.sessionId));
+  const b = await first.workbench.newTab(hub, stand.project);
+  assert.ok(b !== undefined);
+  names.set(b.sessionId, "b");
+  assert.equal(order(first), "a b");
+  assert.deepEqual(shared(first), [a.sessionId], "a new session: the window's own");
+
+  // ctrl+shift+↓ on the very last: a block of its own; it joins the hub's sessions, its file written at once
+  await first.press("\x1b[1;6B");
+  await first.waitForText(() => order(first) === "a | b");
+  assert.deepEqual(shared(first), [a.sessionId, b.sessionId]);
+  const file = first.workbench.tabs().find((tab) => tab.sessionId === b.sessionId)?.agent?.sessionFile;
+  await until(() => file !== undefined && existsSync(file), "the moved session's file");
+  await first.waitForText((text) => rules(text) === 3);
+  assert.equal(first.screen().tabs[first.screen().active]?.sessionId, b.sessionId, "the separator is never the session shown");
+  // down again, alone in the last block: nothing
+  await first.act("tabs.moveDown");
+  assert.equal(order(first), "a | b");
+
+  // up: the end of the first block, its block emptied and gone; nothing else of its own, it is the window's again
+  await first.act("tabs.moveUp");
+  await first.waitForText(() => order(first) === "a b" && rules(first.text()) === 2);
+  assert.deepEqual(shared(first), [a.sessionId], "back where a new session is: the window's own");
+  // up again: first, among the hub's
+  await first.act("tabs.moveUp");
+  await first.waitForText(() => order(first) === "b a");
+  assert.deepEqual(shared(first), [b.sessionId, a.sessionId]);
+  await first.act("tabs.moveUp");
+  assert.equal(order(first), "b a", "up from the very first: nothing, never round");
+
+  // c: a new session, named: it joins at the end of the first block
+  const c = await first.workbench.newTab(hub, stand.project);
+  assert.ok(c !== undefined);
+  names.set(c.sessionId, "c");
+  assert.equal(order(first), "b a c");
+  first.workbench.editSessionName("named c");
+  await first.workbench.commitSessionName();
+  await first.waitForText(() => shared(first).includes(c.sessionId));
+  assert.equal(order(first), "b a c");
+
+  // c down: a block of its own; a down across the separator: first in c's block; up again: last above it
+  await first.act("tabs.moveDown");
+  await first.waitForText(() => order(first) === "b a | c");
+  await show(first, "a");
+  await first.act("tabs.moveDown");
+  await first.waitForText(() => order(first) === "b | a c");
+  await first.act("tabs.moveUp");
+  await first.waitForText(() => order(first) === "b a | c");
+  // c up out of its block: the block emptied goes; named, it stays the hub's at the end of the first block
+  await show(first, "c");
+  await first.act("tabs.moveUp");
+  await first.waitForText(() => order(first) === "b a c");
+  assert.deepEqual(shared(first), [b.sessionId, a.sessionId, c.sessionId]);
+  assert.ok(
+    first.client.workspaces.get(hub)?.entries.every((entry) => entry.kind === "session"),
+    "no separator left",
+  );
+  await first.act("tabs.moveDown");
+  await first.waitForText(() => order(first) === "b a | c");
+
+  // after a restart: the moved b and the named c are there, the same sessions, in their blocks
+  first.stop();
+  await closeAgents(stand);
+  const second = await start();
+  await second.waitForText(() => order(second) === "b a | c");
+  for (const name of ["b", "c"]) {
+    await show(second, name);
+    await second.waitForText(() => second.workbench.activeTab()?.agent !== undefined);
+    const tab = second.workbench.activeTab();
+    assert.equal(names.get(tab?.agent?.sessionId ?? ""), name, `${name}: its own session, started from its file`);
+  }
+  assert.equal(second.workbench.activeTab()?.title, "named c");
 });

@@ -126,7 +126,10 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     { id: Str("The file's id in browser_sent"), session: Str("The session's id") },
     "A file the machine's browser sent, put with a session's attachments on this hub. → { path }",
   ),
-  workspace_get: Obj({}, "The user's workspace on this hub: its tabs (session, file, directory, seen, draft) in order, its revision, and the sessions whose draft is open in a prompt editor. → { revision, tabs, editing }"),
+  workspace_get: Obj(
+    {},
+    "The user's workspace on this hub: its entries in order — tabs (kind session: session, file, directory, seen, draft) and the separators between their blocks (kind separator: id) —, its revision, and the sessions whose draft is open in a prompt editor. → { revision, entries, editing }",
+  ),
   workspace_change: Obj(
     {
       changes: Type.Array(
@@ -135,21 +138,25 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
           Type.Object({ kind: Type.Literal("close"), sessionId: Str() }),
           Type.Object({ kind: Type.Literal("replace"), sessionId: Str(), tab: TAB_REF }),
           Type.Object({ kind: Type.Literal("move"), sessionId: Str(), after: Type.Union([Str(), Type.Null()]) }),
+          Type.Object({ kind: Type.Literal("separate"), id: Str(), before: Str() }),
           Type.Object({ kind: Type.Literal("seen"), sessionId: Str(), seen: Type.Number() }),
         ]),
-        { description: "The changes in order (workspace-changes.ts): open (after a session id, null first, absent last), close, replace, move (after), seen (the larger wins)" },
+        {
+          description:
+            "The changes in order (workspace-changes.ts): open (after an entry's id, null first, absent the end of the first block), close, replace, move (after an entry's id: after a separator, first in its block), separate (a new separator of this id before a session: a new block from it), seen (the larger wins); after each, a separator at the start or the end goes, and of two in a row the upper stays",
+        },
       ),
     },
-    "Changes the tabs as meant: defined on any state, never a conflict; a change of nothing writes nothing. → { revision, tabs, editing }",
+    "Changes the tabs and their blocks as meant: defined on any state, never a conflict; a change of nothing writes nothing. → { revision, entries, editing }",
   ),
   workspace_draft_set: Obj(
     {
       tab: Any("{ sessionId, sessionFile, cwd }"),
       text: Str("The message being written"),
       base: Str("The draft's text this one was made from: another text on the hub now is refused (conflict)"),
-      keep: Type.Boolean({ description: "The session differs from a new one besides its draft (a message, a name)" }),
+      keep: Type.Boolean({ description: "The session differs from a new one besides its draft (a message, a name, a place other than the end of the first block)" }),
     },
-    "A session's draft, written over the text it was made from (another text there: conflict; open in a prompt editor: draft_locked): the session joins the tabs when it differs from a new one, and leaves them when it does not and has no message on disk. → { revision, tabs, editing }",
+    "A session's draft, written over the text it was made from (another text there: conflict; open in a prompt editor: draft_locked): the session joins the tabs (at the end of the first block) when it differs from a new one, and leaves them when it does not and has no message on disk. → { revision, entries, editing }",
   ),
   transcribe: Obj({ base64: Str("The recording"), mime: Str("Its type, e.g. audio/webm") }, "Speech to text on the hub with its user's OpenAI login (gpt-4o-transcribe). → { text }"),
   logs_tail: Obj({ lines: Opt(Type.Integer({ minimum: 1, maximum: 2000 })) }, "The last day's log of every source (the hub, its agents, the clients), merged by time, newest last, as lines. → { lines }"),
@@ -444,7 +451,10 @@ export const HUB_EVENT_SCHEMAS = {
     "What the operator sent from the machine's browser, to the window they work in only.",
   ),
   hub: Obj({ ev: Type.Literal("hub"), status: Any("HubStatus") }, "The hub's status changed, whatever of it and whoever changed it: the whole of it, under its next number (seq: the greater is newer)."),
-  workspace: Obj({ ev: Type.Literal("workspace"), workspace: Any("{ revision, tabs, editing }") }, "The workspace changed: a tab opened, moved, closed, seen; a draft written; a prompt editor opened or closed."),
+  workspace: Obj(
+    { ev: Type.Literal("workspace"), workspace: Any("{ revision, entries, editing }") },
+    "The workspace changed: a tab opened, moved, closed, seen; a block made or gone; a draft written; a prompt editor opened or closed.",
+  ),
 } as const;
 
 export const HAP_EVENT_SCHEMAS = {

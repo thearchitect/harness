@@ -21,9 +21,9 @@ function setup(): { dir: string; path: string; problems: DocumentProblem[]; file
 
 test("no file: the initial state; a write: the current format, the earlier content its last good copy", () => {
   const { path, file } = setup();
-  assert.deepEqual(file.read(), { revision: 0, tabs: [] });
-  file.write({ revision: 1, tabs: [] });
-  assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { version: 1, revision: 1, tabs: [] });
+  assert.deepEqual(file.read(), { revision: 0, entries: [] });
+  file.write({ revision: 1, entries: [] });
+  assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { version: 2, revision: 1, entries: [] });
   file.update((current) => ({ ...current, revision: current.revision + 1 }));
   assert.equal(file.read().revision, 2);
   assert.equal((JSON.parse(readFileSync(`${path}.bak`, "utf8")) as { revision: number }).revision, 1);
@@ -32,16 +32,19 @@ test("no file: the initial state; a write: the current format, the earlier conte
 test("an earlier format: migrated, written in the current one, the earlier file kept", () => {
   const { path, file } = setup();
   writeFileSync(path, JSON.stringify({ revision: 5, tabs: [{ sessionId: "a", sessionFile: "/a", cwd: "/" }, { cwd: "/" }] }));
-  assert.deepEqual(file.read().tabs.map((tab) => tab.sessionId), ["a"]);
-  assert.equal((JSON.parse(readFileSync(path, "utf8")) as { version: number }).version, 1);
+  assert.deepEqual(
+    file.read().entries.map((entry) => (entry.kind === "session" ? entry.sessionId : "|")),
+    ["a"],
+  );
+  assert.equal((JSON.parse(readFileSync(path, "utf8")) as { version: number }).version, 2);
   assert.equal((JSON.parse(readFileSync(`${path}.v0.bak`, "utf8")) as { tabs: unknown[] }).tabs.length, 2);
 });
 
 test("a broken file: set aside, its last good copy restored and told; without one, its initial state", () => {
   const { dir, path, problems, file } = setup();
-  file.write({ revision: 7, tabs: [] });
-  file.write({ revision: 8, tabs: [] });
-  writeFileSync(path, '{"version":1,"revision":8,"ta'); // cut in the middle
+  file.write({ revision: 7, entries: [] });
+  file.write({ revision: 8, entries: [] });
+  writeFileSync(path, '{"version":2,"revision":8,"en'); // cut in the middle
   assert.equal(file.read().revision, 7, "the last good copy");
   assert.equal(problems[0]?.problem, "unparsable");
   assert.equal(problems[0]?.restored, "backup");
@@ -51,7 +54,7 @@ test("a broken file: set aside, its last good copy restored and told; without on
 
   const other = setup();
   writeFileSync(other.path, JSON.stringify({ version: 1, revision: "x", tabs: [] }));
-  assert.deepEqual(other.file.read(), { revision: 0, tabs: [] });
+  assert.deepEqual(other.file.read(), { revision: 0, entries: [] });
   assert.equal(other.problems[0]?.problem, "invalid");
   assert.equal(other.problems[0]?.restored, "initial");
   assert.ok(readdirSync(dir).some((name) => name.startsWith("workspace.json.corrupt-")));
@@ -64,7 +67,7 @@ test("a newer format: read-only, told once, never written over", () => {
   file.read();
   assert.equal(problems.length, 1);
   assert.equal(problems[0]?.problem, "newer");
-  assert.throws(() => file.write({ revision: 2, tabs: [] }), DocumentReadOnly);
+  assert.throws(() => file.write({ revision: 2, entries: [] }), DocumentReadOnly);
   assert.equal((JSON.parse(readFileSync(path, "utf8")) as { version: number }).version, 99);
 });
 

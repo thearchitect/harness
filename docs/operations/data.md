@@ -10,7 +10,7 @@ format, what happens to a broken file, and how to check a home (`harness doctor`
 |---|---|---|
 | The home's layout | `~/.harness/home.json` | harness (`home`) |
 | The hub's settings | `~/.harness/hub/settings.json` | harness (`hub-settings`) |
-| Open tabs, their order and drafts | `~/.harness/hub/workspace.json` | harness (`workspace`) |
+| Open tabs, their order, blocks and drafts | `~/.harness/hub/workspace.json` | harness (`workspace`) |
 | Paired devices, pairing codes | `~/.harness/hub/devices.json`, `pairings.json` | harness (`devices`, `pairings`) |
 | What new sessions start with | `~/.harness/hub/defaults.json` | harness (`defaults`) |
 | magic-context's model references | `~/.harness/hub/model-refs.json` | harness (`model-refs`) |

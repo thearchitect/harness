@@ -8,8 +8,8 @@ export type RowEvents = {
   title?: string;
   onContextMenu?: (x: number, y: number) => void;
   onMiddleClick?: () => void;
-  /** Reordering: this row's place, and what to do when another row is dropped on it. */
-  drag?: { index: number; onDrop: (from: number) => void };
+  /** Reordering: this row's place when it is dragged (none: it is not, only dropped onto), and what to do when another row is dropped on it. */
+  drag?: { index?: number; onDrop: (from: number) => void };
 };
 
 const DRAG_TYPE = "application/x-harness-row";
@@ -412,7 +412,7 @@ export function useRowEvents(ref: RefObject<unknown>, events: RowEvents): void {
           // dropped on itself, or not a row
         }
       };
-      node.draggable = drag !== undefined;
+      node.draggable = drag?.index !== undefined;
       node.addEventListener("contextmenu", contextmenu);
       node.addEventListener("auxclick", auxclick);
       node.addEventListener("dragstart", dragstart);

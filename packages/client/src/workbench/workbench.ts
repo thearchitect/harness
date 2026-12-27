@@ -13,9 +13,9 @@ import type { TreeRow } from "#protocol/tree.ts";
 import { modeOfText } from "#protocol/modes.ts";
 import { uiTheme } from "#protocol/ui-theme.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
-import type { BrowserItem, BundleNews, WorkspaceData } from "#protocol/hub.ts";
+import type { BrowserItem, BundleNews, WorkspaceData, WorkspaceEntry } from "#protocol/hub.ts";
 import { pastesAsFile } from "../input/paste.ts";
-import type { TabRef } from "#protocol/workspace-changes.ts";
+import { applyTabChanges, firstBlockEnd, tabsOfEntries, type TabChange, type TabRef } from "#protocol/workspace-changes.ts";
 import { problemText } from "#protocol/documents/document.ts";
 import { RequestError } from "../connection.ts";
 import { CURRENT_SETS, type HarnessState, type RunMode } from "#protocol/state.ts";
@@ -58,10 +58,11 @@ import {
   searchStart,
   shownHubOf,
   shownTask,
-  tabRecords,
+  placedOf,
   tabsOf,
   taskOwner,
   wantedAgents,
+  type Placed,
   type SearchState,
   type Shown,
   type TaskTarget,
@@ -275,8 +276,10 @@ export type Screen = {
   /** The strip's three blocks: the hubs, the chosen hub's sessions, the active session's items. */
   hubs: HubRow[];
   hub: string | undefined;
-  /** The chosen hub's tabs (each with its index among all tabs); `active` indexes these. */
+  /** The chosen hub's tabs (each with its index among all tabs), in the strip's order; `active` indexes these. */
   tabs: Tab[];
+  /** The strip's rows of the chosen hub's sessions: its tabs, and the separators between their blocks (never selected). */
+  sessions: SessionRow[];
   active: number;
   /** A new session being placed on this node: its row in the sessions block. */
   newSession: string | undefined;
@@ -433,6 +436,24 @@ function tabRef(record: TabRecord): TabRef {
 /** What names a tab: its session on its hub. */
 export type TabKey = { hub: string; sessionId: string };
 
+/** A row of a hub's sessions in the strip: a tab, or a separator between two blocks (a row nothing selects). */
+export type SessionRow = { kind: "tab"; tab: Tab } | { kind: "separator"; id: string };
+
+/** Where a tab is dropped in the strip: onto a session (its place), onto a separator (first in the block below), below the list (a new block at the end). */
+export type DropTarget = { kind: "tab"; tab: TabKey } | { kind: "separator"; id: string } | { kind: "end" };
+
+/** A new separator's id: random, as the client's other ids. */
+function separatorId(): string {
+  return `sep-${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/** Whether a session is where a new one is: last in its hub's first block, or not among the hub's entries (a window's own). */
+function atNewPlace(sessionId: string, entries: readonly WorkspaceEntry[]): boolean {
+  const last = entries[firstBlockEnd(entries) - 1];
+  const shared = entries.some((entry) => entry.kind === "session" && entry.sessionId === sessionId);
+  return !shared || (last?.kind === "session" && last.sessionId === sessionId);
+}
+
 /** What is kept of a cut output: from its first whole line (a cut line could start inside an escape sequence). */
 function keptLines(text: string): string {
   const newline = text.indexOf("\n");
@@ -551,7 +572,7 @@ export class Workbench {
     this.clock = options.clock ?? systemClock;
     this.draftSync = new Drafts({
       hubText: (key) => {
-        const shared = this.client.workspaces.get(key.hub)?.tabs.find((candidate) => candidate.sessionId === key.sessionId);
+        const shared = tabsOfEntries(this.client.workspaces.get(key.hub)?.entries ?? []).find((candidate) => candidate.sessionId === key.sessionId);
         return shared !== undefined ? (shared.draft?.text ?? "") : undefined;
       },
       editing: (key) => this.client.workspaces.get(key.hub)?.editing.includes(key.sessionId) === true,
@@ -3457,11 +3478,17 @@ export class Workbench {
   }
 
   /**
-   * Whether a session differs from a new one besides its draft: a message in its transcript, or a
-   * name. (A new session takes the current defaults of model, thinking and modes: changing them there
-   * changes the defaults, so they never tell it apart.)
+   * Whether a session differs from a new one besides its draft: a message in its transcript, a name,
+   * or a place other than a new one's (the end of its hub's first block). (A new session takes the
+   * current defaults of model, thinking and modes: changing them there changes the defaults, so they
+   * never tell it apart.)
    */
   private differs(tab: TabKey & { agent: HubAgent | undefined }): boolean {
+    return this.marked(tab) || !atNewPlace(tab.sessionId, this.client.workspaces.get(tab.hub)?.entries ?? []);
+  }
+
+  /** Whether a session has a message in its transcript, or a name. */
+  private marked(tab: TabKey & { agent: HubAgent | undefined }): boolean {
     const model = tab.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : undefined;
     const named = (model?.session?.sessionName ?? tab.agent?.name ?? "") !== "";
     return named || talked(model);
@@ -3496,7 +3523,7 @@ export class Workbench {
       }
       try {
         const workspace = await api.request("workspace_draft_set", { tab: { sessionId: tab.sessionId, sessionFile: file, cwd: tab.cwd }, text, base, keep });
-        const shared = workspace.tabs.some((candidate) => candidate.sessionId === tab.sessionId);
+        const shared = tabsOfEntries(workspace.entries).some((candidate) => candidate.sessionId === tab.sessionId);
         this.client.log.info("draft_saved", { hub: tab.hub, session: tab.sessionId, chars: text.length, shared });
         // joined: every client has it; left: this window's own again — before the workspace is
         // applied, so the tab is never missing from the window between the two
@@ -3512,7 +3539,7 @@ export class Workbench {
             // the hub went before it told what won: written again when it is back, and refused with it then
             return "offline";
           } else {
-            this.drafts = workspace.tabs.some((candidate) => candidate.sessionId === tab.sessionId) ? this.drafts.filter((draft) => !sameTab(draft, record)) : this.drafts;
+            this.drafts = tabsOfEntries(workspace.entries).some((candidate) => candidate.sessionId === tab.sessionId) ? this.drafts.filter((draft) => !sameTab(draft, record)) : this.drafts;
             this.client.applyWorkspace(tab.hub, workspace);
             return error.code === "conflict" ? "conflict" : "locked";
           }
@@ -3731,31 +3758,128 @@ export class Workbench {
     }
   }
 
-  /** Moves a session one place up or down among its hub's (Ctrl+Shift+↑/↓). */
+  /**
+   * Moves a session one place up or down among its hub's (Ctrl+Shift+↑/↓), a separator counting as a
+   * place: down from the last of a block, first in the next one; up from the first of a block, last
+   * in the one above; down from the very last, a block of its own (alone in the last block already:
+   * nothing); up from the very first, nothing. Never round.
+   */
   async moveTabBy(tab: Tab, delta: -1 | 1): Promise<void> {
-    const tabs = this.hubTabs();
-    const at = tabs.findIndex((candidate) => sameTab(candidate, tab));
-    const neighbour = at >= 0 ? tabs[at + delta] : undefined;
-    if (neighbour !== undefined && !tab.draft && !neighbour.draft) {
-      await this.moveTab(tab.index, neighbour.index);
+    const rows = placedOf(this.client, tab.hub, this.drafts);
+    const at = rows.findIndex((row) => row.kind === "tab" && sameTab(row.record, tab));
+    const above = rows[at - 1];
+    if (at === -1) {
+      return; // not among its hub's
+    } else if (delta === 1 && at === rows.length - 1) {
+      if (above === undefined || above.kind === "separator") {
+        // alone in the last block: no block below to make
+      } else {
+        const made = separatorId();
+        this.placeTab(tab, [...rows.slice(0, at), { kind: "separator", id: made }, ...rows.slice(at)], made);
+      }
+    } else if (delta === -1 && at === 0) {
+      // the very first: nothing above
     } else {
-      // at the edge, or a window's own session (not among the hub's tabs yet)
+      this.placeTab(tab, movedRow(rows, at, at + delta));
     }
   }
 
-  /** Moves a tab (indexes among all tabs) to another place among its hub's. */
-  async moveTab(from: number, to: number): Promise<void> {
-    const records = tabRecords(this.client);
-    const moved = records[from];
-    const target = records[to];
-    if (moved !== undefined && target !== undefined && target.hub === moved.hub) {
-      // to the target's place: after it going down, after the one before it going up
-      const hubRecords = records.filter((record) => record.hub === moved.hub);
-      const place = hubRecords.findIndex((record) => sameTab(record, target));
-      const after = from < to ? target.sessionId : (hubRecords.filter((record) => !sameTab(record, moved))[place - 1]?.sessionId ?? null);
-      this.client.changeTabs(moved.hub, { kind: "move", sessionId: moved.sessionId, after });
+  /**
+   * A tab dropped in the strip (the web's and the app's drag): onto a session, in its place; onto a
+   * separator, first in the block below it; below the list, a new block at the end.
+   */
+  async dropTab(key: TabKey, target: DropTarget): Promise<void> {
+    const tab = this.tabs().find((candidate) => sameTab(candidate, key));
+    const rows = tab !== undefined ? placedOf(this.client, tab.hub, this.drafts) : [];
+    const at = rows.findIndex((row) => row.kind === "tab" && sameTab(row.record, key));
+    const dropped = rows[at];
+    const rest = rows.filter((_row, index) => index !== at);
+    if (tab === undefined || dropped === undefined) {
+      return; // no such tab (closed meanwhile)
     } else {
-      // no such tab, or another hub's place
+      switch (target.kind) {
+        case "tab": {
+          const to = rows.findIndex((row) => row.kind === "tab" && sameTab(row.record, target.tab));
+          if (to === -1 || to === at) {
+            // onto itself, or a session of another hub
+          } else {
+            this.placeTab(tab, movedRow(rows, at, to));
+          }
+          break;
+        }
+        case "separator": {
+          const below = rest.findIndex((row) => row.kind === "separator" && row.id === target.id);
+          if (below === -1) {
+            // a separator gone meanwhile
+          } else {
+            this.placeTab(tab, [...rest.slice(0, below + 1), dropped, ...rest.slice(below + 1)]);
+          }
+          break;
+        }
+        case "end": {
+          const made = separatorId();
+          this.placeTab(tab, [...rest, { kind: "separator", id: made }, dropped], made);
+          break;
+        }
+        default:
+          throw new Error(`unknown drop target: ${JSON.stringify(target satisfies never)}`);
+      }
     }
   }
+
+  /**
+   * A tab put where `rows` (its hub's, rearranged) have it: after the entry of its hub's list nearest
+   * above it (a window's own session joins the list there), the separator made for it (`made`)
+   * before it. Where a new session is (the end of the first block), with nothing else telling it
+   * from one, it is the window's own (again), in its order among them.
+   */
+  private placeTab(tab: Tab, rows: readonly Placed[], made?: string): void {
+    const workspace = this.client.workspaces.get(tab.hub);
+    const at = rows.findIndex((row) => row.kind === "tab" && sameTab(row.record, tab));
+    if (workspace === undefined || at === -1) {
+      this.notify("warning", `the sessions of ${tab.hub} do not move: its workspace is not here yet`);
+    } else {
+      const above = rows
+        .slice(0, at)
+        .reverse()
+        .find((row) => (row.kind === "separator" ? row.id !== made : !row.own));
+      const after = above === undefined ? null : above.kind === "separator" ? above.id : above.record.sessionId;
+      const placed: TabChange = tab.draft
+        ? { kind: "open", tab: tabRef({ ...tab, sessionFile: tab.agent?.sessionFile ?? tab.sessionFile }), after }
+        : { kind: "move", sessionId: tab.sessionId, after };
+      const changes: TabChange[] = made !== undefined ? [placed, { kind: "separate", id: made, before: tab.sessionId }] : [placed];
+      const own = rows.flatMap((row) => (row.kind === "tab" && (row.own || sameTab(row.record, tab)) ? [row.record] : []));
+      if (atNewPlace(tab.sessionId, applyTabChanges(workspace.entries, changes)) && this.isNew(tab)) {
+        // a new session's place, and nothing else tells it from one: the window's own
+        this.drafts = [...this.drafts.filter((draft) => !own.some((record) => sameTab(record, draft))), ...own];
+        if (tab.draft) {
+          // its own already: only its order among them
+        } else {
+          this.client.changeTabs(tab.hub, { kind: "close", sessionId: tab.sessionId });
+        }
+        this.client.changed();
+      } else {
+        // the hub's list has it there: joined, if it was the window's own
+        this.client.changeTabs(tab.hub, ...changes);
+        this.drafts = this.drafts.filter((draft) => !sameTab(draft, tab));
+        this.client.changed();
+      }
+    }
+  }
+
+  /**
+   * Whether a session is as a new one but for its place: no message, no name, no draft. A session of
+   * the hub's whose transcript this window has not loaded is never taken for one.
+   */
+  private isNew(tab: Tab): boolean {
+    const loaded = tab.agent !== undefined && this.client.full.has(agentKey(tab.hub, tab.agent.id));
+    return (tab.draft || loaded) && !this.marked(tab) && this.draftText(tab) === "";
+  }
+}
+
+/** The rows with the one at `from` moved to `to` (the others keep their order). */
+function movedRow(rows: readonly Placed[], from: number, to: number): Placed[] {
+  const row = rows[from];
+  const rest = rows.filter((_row, index) => index !== from);
+  return row === undefined ? [...rows] : [...rest.slice(0, to), row, ...rest.slice(to)];
 }

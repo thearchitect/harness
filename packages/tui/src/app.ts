@@ -639,6 +639,7 @@ export class App {
       hubs: screen.hubs,
       hub: screen.hub,
       tabs: screen.tabs,
+      sessions: screen.sessions,
       active: screen.active,
       newSession: screen.newSession !== undefined,
       items: screen.items,
@@ -1392,6 +1393,8 @@ export class App {
       case "new":
         await this.workbench.act("tabs.new");
         break;
+      case "separator":
+        break; // a separator opens nothing (the strip never offers it)
       case "item": {
         const tab = this.workbench.activeTab();
         if (tab !== undefined) {

@@ -88,11 +88,24 @@ The same in the TUI and the app:
 - The strip on the left has three blocks, without titles: the hubs (this machine's first —
   `inprocess` in the window that holds it — then other machines' ones, `+ add` to pair a hub; one
   glyph each: `⊘` offline, `◆` a session waits for you, `●` something works), the chosen hub's
-  sessions (`+ new` last) and the active session's items (`agent`, the session's own, first in its mode's color,
+  sessions (in blocks, `+ new` last) and the active session's items (`agent`, the session's own, first in its mode's color,
   fixed, then its tasks in one list that scrolls under it: live subagents, then live background
   processes, then the rest, the newest first within each; commands by name, subagents as
   `@name`). Choosing a hub shows its sessions and opens its last active one; new sessions start
   there and the panel's HUB and UPDATE act on it.
+- The sessions are in blocks, divided by a separator: a `─` row in the border's color that scrolls
+  with the list and that nothing selects (`ctrl+↑`/`↓`, a click and the pointer pass it by). A
+  new session (`+ new`, `ctrl+n`) and one opened (`ctrl+o`) go to the end of the first block.
+  `ctrl+shift+↓`/`↑` move the session one place, a separator counting as one: down from the last
+  of a block it goes first into the next, up from the first of a block last into the one above;
+  down from the very last it makes a new block of its own (alone in the last block already:
+  nothing); up from the very first, nothing; moving never goes round. A block emptied (its last
+  session moved away or closed) vanishes and those below move up. Blocks are the hub's, the same
+  for every client of yours.
+- A new session is the window's own while it is one: no message, no name, no draft, at the end of
+  the first block. Moved elsewhere or named, it joins the hub's sessions — every client has it,
+  and it is kept across restarts; moved back to the end of the first block with nothing else of
+  its own, it is the window's own again.
 - The rows' marks, one scheme everywhere: the glyph's shape says what happens (`●` works, `◆`
   waits for you, `✓` ended well, `✗` failed, `≈` a background process lives, `⊘` unavailable,
   `◌` connecting); its color whether it needs you (`warning`, `error`, `success`: yes; `accent`:
@@ -106,7 +119,7 @@ The same in the TUI and the app:
 - The strip takes no keyboard: global keys reach its rows ([keys.md](keys.md#global)) —
   `ctrl+↑`/`↓` the sessions, `ctrl+shift+↑`/`↓` move the session, `ctrl+pgup`/`pgdn` its tasks
   and subagents, `ctrl+shift+pgup`/`pgdn` the hubs. A click opens a row, the middle button closes a
-  tab, the pointer lights a row up; a session's row drags to another place. On a screen too narrow
+  tab, the pointer lights a row up; a session's row drags to another place (the app). On a screen too narrow
   for it the app's `Sessions` button brings it over the screen.
 - `ctrl+n` (or `+ new`) chooses the new session's folder in the chat zone, by typing alone: the
   folders of recent sessions (newest first) under `folder ⇒`, which browses the hub's folders.
@@ -225,8 +238,10 @@ editor); when the editor exits, the file's text is the draft — on the hub, so 
   file, its path in the message); a browser that keeps the clipboard says so.
 - Notifications (off by default, `/settings`) when a session starts waiting or finishes and the
   window is not in front.
-- The strip's width changes by dragging its edge (`ui.panes`); tabs reorder by dragging
-  (for every client of yours), close with the middle button, and have a context menu (right
+- The strip's width changes by dragging its edge (`ui.panes`); tabs reorder by dragging (for
+  every client of yours): dropped onto a session, it takes its place; onto a separator, it goes
+  first into the block below; onto `+ new`, below the list, it makes a new block at the end. Tabs
+  close with the middle button, and have a context menu (right
   click; a long press on touch): close, stop the run, copy the id. Items have one too (stop a
   task, copy the id); hovering a row shows its hub, directory and state.
 - Changes show as removed and added lines, side by side on a wide window; images enlarge on a

@@ -7,7 +7,7 @@ export type RowEvents = {
   title?: string;
   onContextMenu?: (x: number, y: number) => void;
   onMiddleClick?: () => void;
-  drag?: { index: number; onDrop: (from: number) => void };
+  drag?: { index?: number; onDrop: (from: number) => void };
 };
 
 /** A phone tells a view's height by its onLayout, after the frame: nothing to read before it. */

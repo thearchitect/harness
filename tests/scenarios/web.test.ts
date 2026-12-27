@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
+import { tabsOfEntries } from "#protocol/workspace-changes.ts";
 import { WebDriver } from "#testkit/drivers/web.ts";
 import { png } from "#testkit/fixtures/png.ts";
 import { readLogs } from "#hub/log-files.ts";
@@ -27,7 +28,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { web, tui } }) {
         // the TUI's session has its agent: whether it joins the workspace is decided; the hub's workspace is the source
         await until(() => tui.workbench.activeTab()?.agent !== undefined, "the TUI's new session has its agent");
-        assert.deepEqual((await tui.client.homeRequest("workspace_get", {})).tabs, [], "a session without a message stays in its window");
+        assert.deepEqual((await tui.client.homeRequest("workspace_get", {})).entries, [], "a session without a message stays in its window");
         assert.equal((await web.screen()).tabs.length, 0);
         stand.script([{ text: "hello from the tui" }]);
         await tui.type("hello");
@@ -392,7 +393,7 @@ export const scenario = defineScenario({
         await web.submit();
         await web.see(web.page.getByText("in sub"));
         // the session runs in the chosen folder, among the user's tabs
-        await until(async () => (await tui.client.homeRequest("workspace_get", {})).tabs.some((tab) => tab.cwd === join(stand.project, "sub")), "the session in sub among the user's tabs");
+        await until(async () => tabsOfEntries((await tui.client.homeRequest("workspace_get", {})).entries).some((tab) => tab.cwd === join(stand.project, "sub")), "the session in sub among the user's tabs");
         const titles = (await web.screen()).tabs.map((tab) => tab.title);
         const strip = web.page.getByRole("tablist", { name: "sessions" });
         const rows = strip.getByRole("button").filter({ hasNotText: "+ new" });
@@ -413,6 +414,19 @@ export const scenario = defineScenario({
         // a click on a row opens it
         await rows.nth(1).click();
         await web.waitForScreen((screen) => screen.active === 1);
+
+        // dropped below the list (onto `+ new`): a block of its own at the end, for every client
+        const kinds = (sessions: { kind: string }[]): string => sessions.map((row) => row.kind).join(" ");
+        assert.equal(titles.length, 2);
+        await rows.nth(0).dragTo(strip.getByRole("button", { name: "New session" }));
+        await web.waitForScreen((screen) => kinds(screen.sessions) === "tab separator tab" && screen.tabs[1]?.title === titles.at(-1));
+        await until(() => kinds(tui.screen().sessions) === "tab separator tab", "the TUI has the new block");
+        const separator = strip.getByLabel("separator");
+        await separator.waitFor();
+        // dropped onto the separator: first in the block below it; the block above, emptied, goes
+        await rows.nth(0).dragTo(separator);
+        await web.waitForScreen((screen) => kinds(screen.sessions) === "tab tab" && screen.tabs[1]?.title === titles.at(-1));
+        await until(() => kinds(tui.screen().sessions) === "tab tab", "the TUI has the block gone");
 
         await rows.nth(0).click({ button: "right" });
         const menu = web.page.getByRole("menu");
@@ -764,7 +778,7 @@ export const scenario = defineScenario({
 
         // kept at the hub (the drafts go there a moment after typing); the page opened again
         await until(async () => {
-          const drafts = (await tui.client.homeRequest("workspace_get", {})).tabs.map((tab) => tab.draft?.text);
+          const drafts = tabsOfEntries((await tui.client.homeRequest("workspace_get", {})).entries).map((tab) => tab.draft?.text);
           return drafts.includes("draft of the first") && drafts.includes("draft of the last");
         }, "both drafts kept at the hub");
         await web.page.reload();

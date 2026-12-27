@@ -1,4 +1,4 @@
-// The tabs of a hub's clients under anything that may happen between them, in any order: changes made
+// The entries (tabs and separators) of a hub's clients under anything that may happen between them, in any order: changes made
 // here and in another window, answers and events held on their way, connections lost with a write
 // applied or not, a hub started again from an older copy of its workspace. Whatever came, once
 // everything on its way arrived the window shows what the hub has, and nothing waits. Each run is made
@@ -6,13 +6,14 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { WorkspaceData, WorkspaceTab } from "#protocol/hub.ts";
+import type { WorkspaceData, WorkspaceEntry } from "#protocol/hub.ts";
 import { applyTabChanges, type TabChange } from "#protocol/workspace-changes.ts";
 import { WorkspaceSync } from "./workspace-sync.ts";
 
 const RUNS = 300;
 const STEPS = 60;
 const IDS = ["a", "b", "c", "d", "e"];
+const SEPARATORS = ["x1", "x2"];
 
 const ref = (id: string) => ({ sessionId: id, sessionFile: `/s/${id}.jsonl`, cwd: "/p" });
 const settle = () => new Promise<void>((done) => setImmediate(done));
@@ -30,7 +31,7 @@ function random(seed: number): (below: number) => number {
 
 /** A hub and its one wire to the client: what it sends arrives in order, when the test lets it. */
 class FakeHub {
-  state: WorkspaceData = { revision: 1, tabs: IDS.slice(0, 3).map((id): WorkspaceTab => ref(id)), editing: [] };
+  state: WorkspaceData = { revision: 1, entries: IDS.slice(0, 3).map((id): WorkspaceEntry => ({ kind: "session", ...ref(id) })), editing: [] };
   private saved: WorkspaceData = this.state;
   online = false;
   /** On the way to the hub, and from it. */
@@ -68,9 +69,9 @@ class FakeHub {
 
   /** Changes applied on the hub, whoever made them: told to the client by an event. */
   apply(changes: TabChange[]): void {
-    const tabs = applyTabChanges(this.state.tabs, changes);
-    if (tabs !== this.state.tabs) {
-      this.state = { ...this.state, revision: this.state.revision + 1, tabs: [...tabs] };
+    const entries = applyTabChanges(this.state.entries, changes);
+    if (entries !== this.state.entries) {
+      this.state = { ...this.state, revision: this.state.revision + 1, entries: [...entries] };
       const told = this.state;
       this.outbound.push(() => this.sync.confirm("h", told));
     } else {
@@ -128,14 +129,17 @@ class FakeHub {
 
 function changeOf(below: (count: number) => number): TabChange {
   const id = IDS[below(IDS.length)] ?? "a";
-  const other = IDS[below(IDS.length)] ?? "b";
-  switch (below(4)) {
+  const anchors = [...IDS, ...SEPARATORS];
+  const other = anchors[below(anchors.length)] ?? "b";
+  switch (below(5)) {
     case 0:
       return { kind: "open", tab: ref(id), ...(below(2) === 0 ? { after: other } : {}) };
     case 1:
       return { kind: "close", sessionId: id };
     case 2:
       return { kind: "move", sessionId: id, after: below(3) === 0 || id === other ? null : other };
+    case 3:
+      return { kind: "separate", id: SEPARATORS[below(SEPARATORS.length)] ?? "x1", before: id };
     default:
       return { kind: "seen", sessionId: id, seen: 1 + below(50) };
   }
@@ -198,6 +202,6 @@ test("whatever is lost, late or restored, the window ends showing what its hub h
       await settle();
     }
     assert.equal(hub.sync.pending("h"), 0, `seed ${seed}: something waits forever\n${steps.join("\n")}`);
-    assert.deepEqual(hub.sync.views.get("h")?.tabs, hub.state.tabs, `seed ${seed}: the window shows another state than its hub's\n${steps.join("\n")}`);
+    assert.deepEqual(hub.sync.views.get("h")?.entries, hub.state.entries, `seed ${seed}: the window shows another state than its hub's\n${steps.join("\n")}`);
   }
 });

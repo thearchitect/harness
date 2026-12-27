@@ -43,7 +43,7 @@ test("client settings of format 1: an action's one key becomes its own keys' lis
 test("the formats before versions: a workspace's tab without its session goes, a list becomes its document", () => {
   const workspace = decode(WORKSPACE, { tabs: [{ sessionId: "a", sessionFile: "/a", cwd: "/" }, { cwd: "/" }] });
   assert.ok(workspace.ok);
-  assert.deepEqual(workspace.value, { revision: 0, tabs: [{ sessionId: "a", sessionFile: "/a", cwd: "/" }] });
+  assert.deepEqual(workspace.value, { revision: 0, entries: [{ kind: "session", sessionId: "a", sessionFile: "/a", cwd: "/" }] });
   const remotes = decode(REMOTES, [{ name: "w", ssh: "w" }]);
   assert.ok(remotes.ok);
   assert.deepEqual(remotes.value, { remotes: [{ name: "w", ssh: "w" }] });
@@ -52,11 +52,19 @@ test("the formats before versions: a workspace's tab without its session goes, a
   assert.deepEqual(window.value, { tabs: {} }, "an earlier window's view starts anew");
 });
 
+test("a workspace of format 1: its tabs become sessions' entries in their order, with no separator", () => {
+  const tab = { sessionId: "a", sessionFile: "/a", cwd: "/", seen: 5, draft: { text: "next", at: 4 } };
+  const workspace = decode(WORKSPACE, { version: 1, revision: 9, tabs: [tab, { sessionId: "b", sessionFile: "/b", cwd: "/" }] });
+  assert.ok(workspace.ok);
+  assert.equal(workspace.from, 1);
+  assert.deepEqual(workspace.value, { revision: 9, entries: [{ kind: "session", ...tab }, { kind: "session", sessionId: "b", sessionFile: "/b", cwd: "/" }] });
+});
+
 test("a newer format is not read; a value of the wrong shape says what and where", () => {
-  const newer = decode(WORKSPACE, { version: WORKSPACE.version + 1, revision: 1, tabs: [] });
+  const newer = decode(WORKSPACE, { version: WORKSPACE.version + 1, revision: 1, entries: [] });
   assert.equal(newer.ok, false);
   assert.equal(newer.ok ? "" : newer.problem, "newer");
-  const wrong = decode(WORKSPACE, { version: 1, revision: "x", tabs: [] });
+  const wrong = decode(WORKSPACE, { version: WORKSPACE.version, revision: "x", entries: [] });
   assert.equal(wrong.ok, false);
   assert.match(wrong.ok ? "" : wrong.detail, /revision/);
   const notObject = decode(WORKSPACE, "text");

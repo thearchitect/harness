@@ -3,7 +3,7 @@
 // the TUI gallery draws them with TUI components, the app's gallery with its own.
 
 import type { InteractionRequest } from "#protocol/interactions.ts";
-import type { Item, HubRow, Tab } from "#client/workbench/workbench.ts";
+import type { Item, HubRow, SessionRow, Tab } from "#client/workbench/workbench.ts";
 
 const at = 1_700_000_000_000;
 
@@ -127,6 +127,9 @@ export const TABS: Tab[] = [
   summary("idle", { glyph: "⊘", title: "offline-box", hub: "nas", unavailable: "hub nas is offline" }),
   summary("idle", { glyph: " ", title: "a very long session name that will not fit into the strip at all" }),
 ];
+
+/** The sessions block's rows: the tabs in two blocks, a separator after the second. */
+export const SESSION_ROWS: SessionRow[] = TABS.flatMap((tab, index): SessionRow[] => (index === 2 ? [{ kind: "separator", id: "sep-gallery" }, { kind: "tab", tab }] : [{ kind: "tab", tab }]));
 
 /** The hubs block: this window's own hub, one with a session waiting, one offline. */
 export const HUBS: HubRow[] = [

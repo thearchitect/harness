@@ -1,5 +1,6 @@
-// The workspace: a session joins with a draft or when it differs otherwise, leaves when wiped back to
-// a new one without a message on disk; tabs change as a client means them (never a conflict; a
+// The workspace: a session joins with a draft or when it differs otherwise — at the end of the first
+// block, its file written then (joined) —, leaves when wiped back to a new one without a message on
+// disk (a file with no conversation is none); tabs change as a client means them (never a conflict; a
 // change of nothing writes nothing and tells no one; held in memory, read from disk once); a draft
 // is written over the text it was made from, never over another, and not while a prompt editor has
 // it; a tab's session can be replaced, its draft going along. Attachments: kept by content, removed
@@ -10,28 +11,57 @@ import { mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import type { WorkspaceData } from "#protocol/hub.ts";
+import { tabsOfEntries } from "#protocol/workspace-changes.ts";
 import { Attachments } from "./attachments.ts";
 import { Workspace } from "./workspace.ts";
+
+const tabsOf = (data: WorkspaceData) => tabsOfEntries(data.entries);
+const session = <T extends object>(tab: T) => ({ kind: "session" as const, ...tab });
 
 /** The files of these tests are whole: nothing to tell. */
 const untold = (): never => assert.fail("no document problem expected");
 
 test("a session joins the workspace with a draft or a difference, and leaves wiped back to a new one", () => {
   const dir = mkdtempSync(join(tmpdir(), "ws-"));
-  const workspace = new Workspace(dir, untold);
+  const joins: string[][] = [];
+  const workspace = new Workspace(dir, untold, (sessionIds) => joins.push(sessionIds));
   const events: number[] = [];
   workspace.onChange((data) => events.push(data.revision));
   const tab = { sessionId: "s1", sessionFile: join(dir, "s1.jsonl"), cwd: "/p" };
 
-  assert.deepEqual(workspace.setDraft(tab, "", "", false, 1).tabs, [], "a new session stays its window's");
+  assert.deepEqual(tabsOf(workspace.setDraft(tab, "", "", false, 1)), [], "a new session stays its window's");
   const joined = workspace.setDraft(tab, "hello", "", false, 2);
-  assert.deepEqual(joined.tabs, [{ ...tab, draft: { text: "hello", at: 2 } }]);
+  assert.deepEqual(joined.entries, [session({ ...tab, draft: { text: "hello", at: 2 } })]);
   assert.deepEqual(joined.editing, []);
-  assert.deepEqual(workspace.setDraft(tab, "", "hello", false, 3).tabs, [], "wiped back: it leaves");
-  assert.deepEqual(workspace.setDraft(tab, "", "", true, 4).tabs, [tab], "a message or a name keeps it");
-  writeFileSync(tab.sessionFile, "{}\n");
-  assert.deepEqual(workspace.setDraft(tab, "", "", false, 5).tabs, [tab], "a session on disk stays");
-  assert.deepEqual(events, [1, 2, 3]);
+  assert.deepEqual(tabsOf(workspace.setDraft(tab, "", "hello", false, 3)), [], "wiped back: it leaves");
+  assert.deepEqual(workspace.setDraft(tab, "", "", true, 4).entries, [session(tab)], "a message, a name or another place keeps it");
+  writeFileSync(tab.sessionFile, `${JSON.stringify({ type: "session", id: "s1" })}\n${JSON.stringify({ type: "session_info", name: "n" })}\n`);
+  assert.deepEqual(tabsOf(workspace.setDraft(tab, "", "", false, 5)), [], "a file with no conversation (written when it joined) is no message: it leaves");
+  workspace.setDraft(tab, "", "", true, 6);
+  writeFileSync(tab.sessionFile, `${JSON.stringify({ type: "message", message: { role: "user", content: "hi" } })}\n`, { flag: "a" });
+  assert.deepEqual(workspace.setDraft(tab, "", "", false, 7).entries, [session(tab)], "a session with a message on disk stays");
+  assert.deepEqual(events, [1, 2, 3, 4, 5]);
+  assert.deepEqual(joins, [["s1"], ["s1"], ["s1"]], "told each time it joined");
+});
+
+test("a session joins at the end of the first block; a change that opens one tells it joined, one that moves it does not", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ws-"));
+  const joins: string[][] = [];
+  const workspace = new Workspace(dir, untold, (sessionIds) => joins.push(sessionIds));
+  const ref = (id: string) => ({ sessionId: id, sessionFile: join(dir, `${id}.jsonl`), cwd: "/p" });
+  workspace.change([
+    { kind: "open", tab: ref("a") },
+    { kind: "open", tab: ref("b") },
+    { kind: "separate", id: "x1", before: "b" },
+  ]);
+  const drafted = workspace.setDraft(ref("c"), "typed", "", false, 1);
+  assert.deepEqual(
+    drafted.entries.map((entry) => (entry.kind === "session" ? entry.sessionId : "|")),
+    ["a", "c", "|", "b"],
+  );
+  workspace.change([{ kind: "move", sessionId: "c", after: "x1" }]);
+  assert.deepEqual(joins, [["a", "b"], ["c"]]);
 });
 
 test("a draft is written over the text it was made from: another one there is a conflict, never overwritten", () => {
@@ -40,8 +70,8 @@ test("a draft is written over the text it was made from: another one there is a 
   const tab = { sessionId: "s1", sessionFile: join(dir, "s1.jsonl"), cwd: "/p" };
   workspace.setDraft(tab, "from A", "", true, 1);
   assert.throws(() => workspace.setDraft(tab, "from B", "", true, 2), (error: unknown) => error instanceof Error && "code" in error && error.code === "conflict", "B wrote over the text before A's");
-  assert.equal(workspace.read().tabs[0]?.draft?.text, "from A", "A's stays");
-  assert.equal(workspace.setDraft(tab, "from A, then B", "from A", true, 3).tabs[0]?.draft?.text, "from A, then B", "over A's: written");
+  assert.equal(tabsOf(workspace.read())[0]?.draft?.text, "from A", "A's stays");
+  assert.equal(tabsOf(workspace.setDraft(tab, "from A, then B", "from A", true, 3))[0]?.draft?.text, "from A, then B", "over A's: written");
 });
 
 test("a draft in a prompt editor: no client writes it; the editor's text is the draft when it closes, and every listener hears both", () => {
@@ -54,11 +84,11 @@ test("a draft in a prompt editor: no client writes it; the editor's text is the 
   assert.deepEqual(workspace.lock("s1").editing, ["s1"]);
   assert.throws(() => workspace.setDraft(tab, "typed more", "typed", true, 2), (error: unknown) => error instanceof Error && "code" in error && error.code === "draft_locked");
   const closed = workspace.unlock("s1", "edited", 3);
-  assert.deepEqual([closed.tabs[0]?.draft?.text, closed.editing], ["edited", []]);
+  assert.deepEqual([tabsOf(closed)[0]?.draft?.text, closed.editing], ["edited", []]);
   assert.deepEqual(workspace.lock("s1").editing, ["s1"]);
   assert.deepEqual(workspace.unlock("s1", "edited", 4).editing, [], "closed with the same text: told all the same");
   assert.deepEqual(workspace.lock("own").editing, ["own"], "a window's own session");
-  assert.deepEqual(workspace.unlock("own", "its text", 5).tabs.length, 1, "its text stays its window's");
+  assert.deepEqual(workspace.unlock("own", "its text", 5).entries.length, 1, "its text stays its window's");
   assert.deepEqual(heard, [[], ["s1"], [], ["s1"], [], ["own"], []]);
 });
 
@@ -75,7 +105,7 @@ test("tabs change as meant: drafts stay, a change of nothing writes and tells no
     { kind: "seen", sessionId: "b", seen: 9 },
   ]);
   assert.deepEqual(
-    swapped.tabs.map((tab) => [tab.sessionId, tab.draft?.text, tab.seen]),
+    tabsOf(swapped).map((tab) => [tab.sessionId, tab.draft?.text, tab.seen]),
     [
       ["b", "draft b", 9],
       ["a", "draft a", 9],
@@ -92,7 +122,7 @@ test("tabs change as meant: drafts stay, a change of nothing writes and tells no
   assert.deepEqual(told, [1, 2, 3], "and no one told");
 
   assert.deepEqual(
-    new Workspace(dir, untold).read().tabs.map((tab) => [tab.sessionId, tab.seen]),
+    tabsOf(new Workspace(dir, untold).read()).map((tab) => [tab.sessionId, tab.seen]),
     [
       ["b", 9],
       ["a", 9],
@@ -100,7 +130,7 @@ test("tabs change as meant: drafts stay, a change of nothing writes and tells no
     "read again from disk: what was written",
   );
   const renamed = workspace.sessionFileOf("a", "/x/a2");
-  assert.deepEqual(renamed?.tabs[1], { sessionId: "a", sessionFile: "/x/a2", cwd: "/p", seen: 9, draft: { text: "draft a", at: 1 } });
+  assert.deepEqual(renamed?.entries[1], { kind: "session", sessionId: "a", sessionFile: "/x/a2", cwd: "/p", seen: 9, draft: { text: "draft a", at: 1 } });
   assert.equal(workspace.sessionFileOf("a", "/x/a2"), undefined, "named already");
   assert.equal(workspace.sessionFileOf("zz", "/x/zz"), undefined, "no such tab");
 });

@@ -23,7 +23,7 @@ way out.
 | ctrl+o | Open a session of this hub |
 | ctrl+d | Close what is shown: the tab (its agent keeps running); on a task's view, stop the task — a command gets SIGTERM, and a second ctrl+d while it still runs kills it (SIGKILL); a subagent stops with its tasks |
 | ctrl+↓ / ctrl+↑ | Next / previous session |
-| ctrl+shift+↓ / ↑ | Move the session down / up among its hub's |
+| ctrl+shift+↓ / ↑ | Move the session down / up among its hub's, a separator counting as a place: past the edge of its block into the next one; down from the very last, a new block of its own; never round |
 | ctrl+pgdn / ctrl+pgup | Next / previous task or subagent of the session |
 | ctrl+shift+pgdn / pgup | Next / previous hub, round, offline ones skipped (its last session opens) |
 | ctrl+l | Choose the model |

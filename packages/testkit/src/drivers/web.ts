@@ -18,6 +18,8 @@ export type WebDriverOptions = { width?: number; height?: number };
 /** What the page publishes of its workbench (App.tsx, `window.__harnessScreen`). */
 export type WebScreen = {
   tabs: { title: string; glyph: string; node: string }[];
+  /** The strip's rows of the hub's sessions (Screen.sessions): a tab by its title, a separator. */
+  sessions: ({ kind: "tab"; title: string } | { kind: "separator" })[];
   active: number;
   items: { label: string; glyph: string; kind: string }[];
   editor: string;

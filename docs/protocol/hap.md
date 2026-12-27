@@ -98,6 +98,14 @@ taken, and tells every agent `harness_limits { providers }` whole at its start a
 an agent takes each provider's unless it knows a later one itself. Neither is a record of the
 agent's stream; limits are not shared between hubs (`packages/protocol/src/limits.ts`).
 
+## A session kept
+
+`harness_keep` tells an agent that its session joined its hub's workspace: the agent writes the
+session's file now, conversation or not, with pi's own header and entries, and pi appends to it from
+then on; a file written already stays as it is (`packages/agent/src/keep-session.ts`; a deviation from
+pi's rule, [architecture](../architecture.md)). The hub sends it when a session joins, or, for a new
+session that joined while its agent started, when the agent registers.
+
 ## The way out
 
 An agent starts with the hub's gateway and what may go past it in its environment

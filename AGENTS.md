@@ -177,7 +177,8 @@ part, never the operator's.
   `~/.harness/client/`, the phone app in its own files, the web client at the
   hub that served it, per device.
 - A session is empty while its state equals its initial state (no entries,
-  empty draft, no attachments, no name, initial model and modes); what decides
+  empty draft, no attachments, no name, initial model and modes, its place at
+  the end of the first block); what decides
   is the comparison, not the history of actions. An empty session belongs to
   its window alone and leaves nothing behind; a changed one joins the workspace
   with its draft.

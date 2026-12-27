@@ -10,7 +10,7 @@ import type { AgentModel } from "#client/model/agent-model.ts";
 import { radioMark, type PanelId, type PanelItem, type PanelNote, type PanelView } from "#client/workbench/panel.ts";
 import { PANEL_MIN_COLUMNS } from "#client/workbench/panel-size.ts";
 import { tabGrid } from "#client/workbench/panel-tabs.ts";
-import { subagentHeading, type Item, type HubRow, type Screen, type StatusLine, type Tab, type Workbench } from "#client/workbench/workbench.ts";
+import { subagentHeading, type Item, type HubRow, type Screen, type SessionRow, type StatusLine, type Workbench } from "#client/workbench/workbench.ts";
 import { MODE_COLOR_HEX } from "#protocol/modes.ts";
 import { charWidth, fontOf, lineHeight, useTheme, type FontZone, type Token } from "../theme/theme.tsx";
 import { EditorZoneView } from "./EditorZone.tsx";
@@ -23,7 +23,7 @@ import { Button, EndCell, FixedCell, FlexCell, GlyphMark, ListRow, T } from "./p
 import { TaskView } from "./TaskView.tsx";
 import { Transcript } from "./Transcript.tsx";
 import { documentLinks, ImageOverlay } from "./DisplayView.tsx";
-import { focusMessage, focusPanel, useFocusWithin, useListKeys, usePanelKeys } from "./web-events";
+import { focusMessage, focusPanel, useFocusWithin, useListKeys, usePanelKeys, useRowEvents } from "./web-events";
 
 /** The strip: the hubs block as tall as its rows, then the sessions (two thirds) and the items (a third), divided by rules; each of the two scrolls by itself. */
 function Strip({ screen, workbench, onMenu }: { screen: Screen; workbench: Workbench; onMenu: (menu: Menu) => void }) {
@@ -77,19 +77,37 @@ function Tabs({ screen, workbench, onMenu }: { screen: Screen; workbench: Workbe
     });
   };
   const at = (index: number): number => screen.tabs[index]?.index ?? index;
+  const drop = (from: number, target: StripDrop): void => {
+    const tab = screen.tabs[from];
+    const onto = target.kind === "tab" ? screen.tabs[target.index] : undefined;
+    if (tab === undefined) {
+      // not a session's row
+    } else if (target.kind === "tab") {
+      if (onto !== undefined) {
+        void workbench.dropTab(tab, { kind: "tab", tab: onto });
+      } else {
+        // no such row
+      }
+    } else {
+      void workbench.dropTab(tab, target);
+    }
+  };
   return (
     <TabsStrip
-      tabs={screen.tabs}
+      rows={screen.sessions}
       active={screen.active}
       placing={screen.newSession !== undefined}
       onGoto={(index) => void workbench.gotoTab(at(index))}
       onNew={() => void workbench.act("tabs.new")}
       onMenu={menuOf}
-      onMove={(from, to) => void workbench.moveTab(at(from), at(to))}
+      onDrop={drop}
       onClose={(index) => void workbench.closeTab(at(index))}
     />
   );
 }
+
+/** Where a session's row is dropped: onto a session's (its index among the tabs), onto a separator, or below the list (`+ new`). */
+export type StripDrop = { kind: "tab"; index: number } | { kind: "separator"; id: string } | { kind: "end" };
 
 /** A context menu: where the pointer (or the long press) was, the row's actions. */
 export type Menu = { x: number; y: number; items: { label: string; run: () => void }[] };
@@ -117,33 +135,44 @@ function MenuView({ menu, onClose }: { menu: Menu; onClose: () => void }) {
   );
 }
 
-/** The sessions block: one row per open session of the chosen hub, the glyph first; `+ new` last. */
+/**
+ * The sessions block: one row per open session of the chosen hub, the glyph first, their blocks
+ * divided by separators (a rule in the border's color that nothing selects); `+ new` last. Indexes
+ * are the sessions' among the tabs (the rows' tabs in order).
+ */
 export function TabsStrip({
-  tabs,
+  rows,
   active,
   placing = false,
   onGoto,
   onNew,
   onMenu,
-  onMove,
+  onDrop,
   onClose,
 }: {
-  tabs: Tab[];
+  rows: SessionRow[];
   active: number;
   /** A new session is being placed: its row stands for it. */
   placing?: boolean;
   onGoto: (index: number) => void;
   onNew: () => void;
   onMenu?: (index: number, x: number, y: number) => void;
-  onMove?: (from: number, to: number) => void;
+  /** A session's row (its index) dropped onto another row. */
+  onDrop?: (from: number, target: StripDrop) => void;
   onClose?: (index: number) => void;
 }) {
   const ref = useRef<ComponentRef<typeof View>>(null);
   useListKeys(ref, focusMessage);
+  const tabs = rows.flatMap((row) => (row.kind === "tab" ? [row.tab] : []));
   return (
     <View ref={ref} accessibilityRole="tablist" accessibilityLabel="sessions" style={{ paddingVertical: 4 }}>
-      {tabs.map((tab: Tab, index) => {
-        return (
+      {rows.map((row) => {
+        if (row.kind === "separator") {
+          return <SeparatorRow key={`separator/${row.id}`} {...(onDrop !== undefined ? { onDrop: (from: number) => onDrop(from, row) } : {})} />;
+        } else {
+          const tab = row.tab;
+          const index = tabs.indexOf(tab);
+          return (
           <View key={`${tab.hub}/${tab.sessionId}`}>
             <ListRow
               label={`${tab.title}${tab.unavailable !== undefined ? ` (${tab.unavailable})` : ""}`}
@@ -157,20 +186,33 @@ export function TabsStrip({
                 title: `${tab.hub}:${tab.cwd}${tab.unavailable !== undefined ? ` — ${tab.unavailable}` : ""}`,
                 ...(onMenu !== undefined ? { onContextMenu: (x: number, y: number) => onMenu(index, x, y) } : {}),
                 ...(onClose !== undefined ? { onMiddleClick: () => onClose(index) } : {}),
-                ...(onMove !== undefined ? { drag: { index, onDrop: (from: number) => onMove(from, index) } } : {}),
+                ...(onDrop !== undefined ? { drag: { index, onDrop: (from: number) => onDrop(from, { kind: "tab", index }) } } : {}),
               }}
             >
               <GlyphMark glyph={tab.glyph} />
               <FlexCell style={{ color: MODE_COLOR_HEX[tab.mode] }}>{tab.title}</FlexCell>
             </ListRow>
           </View>
-        );
+          );
+        }
       })}
-      <ListRow label="New session" selected={placing} onPress={onNew}>
+      <ListRow label="New session" selected={placing} onPress={onNew} {...(onDrop !== undefined ? { events: { drag: { onDrop: (from: number) => onDrop(from, { kind: "end" }) } } } : {})}>
         <T color={placing ? "accent" : "muted"} lines={1}>
           {placing ? "› new session" : "+ new"}
         </T>
       </ListRow>
+    </View>
+  );
+}
+
+/** A separator between two blocks of sessions: a rule in the border's color, a row's height; nothing selects it, a session dropped onto it goes first in the block below. */
+function SeparatorRow({ onDrop }: { onDrop?: (from: number) => void }) {
+  const theme = useTheme();
+  const ref = useRef<ComponentRef<typeof View>>(null);
+  useRowEvents(ref, onDrop !== undefined ? { drag: { onDrop } } : {});
+  return (
+    <View ref={ref} accessibilityRole="none" accessibilityLabel="separator" style={{ minHeight: 22, justifyContent: "center", paddingHorizontal: 6 }}>
+      <View style={{ height: 1, backgroundColor: theme.colors.border }} />
     </View>
   );
 }

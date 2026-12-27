@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { readLogs } from "#hub/log-files.ts";
 import { CLIENT_COMMANDS } from "#client/workbench/workbench.ts";
+import { tabsOfEntries } from "#protocol/workspace-changes.ts";
 import { until, untilValue } from "#testkit/wait.ts";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -792,7 +793,7 @@ export const scenario = defineScenario({
     {
       name: "a new session: Ctrl+N chooses its folder in the chat zone by typing alone; the tab is the window's until its first message; Esc cancels",
       async run({ stand, clients: { tui } }) {
-        const shared = (): { sessionId: string }[] => tui.client.workspaces.get(tui.client.home ?? "")?.tabs ?? [];
+        const shared = (): { sessionId: string }[] => tabsOfEntries(tui.client.workspaces.get(tui.client.home ?? "")?.entries ?? []);
         await tui.press("\x0e"); // Ctrl+N
         await tui.waitForText((screen) => screen.includes("folder ⇒") && screen.includes("new session"));
         assert.equal(tui.screen().input, "newSession");

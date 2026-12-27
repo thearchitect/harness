@@ -10,6 +10,7 @@ import type { TuiDriver } from "#testkit/drivers/tui.ts";
 import { WebDriver } from "#testkit/drivers/web.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
 import { until } from "#testkit/wait.ts";
+import { tabsOfEntries } from "#protocol/workspace-changes.ts";
 
 const unavailable = WebDriver.available();
 
@@ -60,8 +61,8 @@ function keptAs(field: string, text: string | undefined): void {
 /** Waits until the hub keeps `text` as the session's draft (drafts go to the hub a moment after typing). */
 async function hubDraft(tui: TuiDriver, sessionId: string, text: string): Promise<void> {
   await until(async () => {
-    const { tabs } = await tui.client.homeRequest("workspace_get", {});
-    return tabs.find((tab) => tab.sessionId === sessionId)?.draft?.text === text;
+    const { entries } = await tui.client.homeRequest("workspace_get", {});
+    return tabsOfEntries(entries).find((tab) => tab.sessionId === sessionId)?.draft?.text === text;
   }, `the hub's draft of ${sessionId} is ${JSON.stringify(text)}`);
 }
 

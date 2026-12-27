@@ -74,7 +74,16 @@
         { "sessionId": "01a2318e-31a8-7470-9e71-f4e47e33ea79", "sessionFile": "/home/u/.harness/hub/sessions/--home-u-q--/s.jsonl", "cwd": "/home/u/q" }
       ]
     },
-    "1": { "version": 1, "revision": 3, "tabs": [{ "sessionId": "s1", "sessionFile": "/s1.jsonl", "cwd": "/p" }] }
+    "1": { "version": 1, "revision": 3, "tabs": [{ "sessionId": "s1", "sessionFile": "/s1.jsonl", "cwd": "/p" }] },
+    "2": {
+      "version": 2,
+      "revision": 7,
+      "entries": [
+        { "kind": "session", "sessionId": "s1", "sessionFile": "/s1.jsonl", "cwd": "/p", "seen": 1796391756335 },
+        { "kind": "separator", "id": "k3v9x2m1q0" },
+        { "kind": "session", "sessionId": "s2", "sessionFile": "/s2.jsonl", "cwd": "/p", "draft": { "text": "next", "at": 1796391756335 } }
+      ]
+    }
   },
   "devices": {
     "0": [{ "name": "phone", "tokenHash": "3f2a", "created": 1796391756335, "lastSeen": 1796391756335, "address": "10.0.0.2" }],

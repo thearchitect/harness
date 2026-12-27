@@ -39,6 +39,7 @@ export const HUB_SETTINGS = defineDocument({
 });
 
 const WorkspaceTab = Obj({
+  kind: Type.Literal("session"),
   sessionId: Str(),
   sessionFile: Str(),
   cwd: Str(),
@@ -46,19 +47,26 @@ const WorkspaceTab = Obj({
   draft: Opt(Obj({ text: Str(), at: Num() })),
 });
 
-/** hub/workspace.json: the open tabs, their order, drafts and what was seen, with its revision. */
+const WorkspaceSeparator = Obj({ kind: Type.Literal("separator"), id: Str() });
+
+/**
+ * hub/workspace.json: the open tabs and the separators between their blocks, in order; drafts and
+ * what was seen, with its revision. Format 2: entries — tabs and separators — in place of tabs.
+ */
 export const WORKSPACE = defineDocument({
   kind: "workspace",
-  version: 1,
-  schema: Obj({ revision: Num(), tabs: Type.Array(WorkspaceTab) }),
+  version: 2,
+  schema: Obj({ revision: Num(), entries: Type.Array(Type.Union([WorkspaceTab, WorkspaceSeparator])) }),
   // the formats before versions: a tab without its session was skipped, a missing revision was 0
   migrations: {
     1: (previous) => ({
       revision: typeof previous.revision === "number" ? previous.revision : 0,
       tabs: Array.isArray(previous.tabs) ? previous.tabs.filter((tab) => typeof record(tab).sessionId === "string") : [],
     }),
+    // every tab a session's entry, in its order; no separators
+    2: ({ tabs, ...rest }) => ({ ...rest, entries: Array.isArray(tabs) ? tabs.map((tab) => ({ kind: "session", ...record(tab) })) : [] }),
   },
-  initial: () => ({ revision: 0, tabs: [] }),
+  initial: () => ({ revision: 0, entries: [] }),
 });
 
 /** hub/devices.json: the paired devices, by name, with their tokens' hashes. */

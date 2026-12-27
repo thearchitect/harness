@@ -280,6 +280,11 @@ export type HubToAgentRecord =
   /** The latest limits of the hub's subscriptions, by provider (whole, at the agent's start and at every change; protocol/limits.ts). */
   | { type: "harness_limits"; providers: ProviderLimits }
   /**
+   * The session joined its hub's workspace: its file is written now, conversation or not (pi writes
+   * one only with a conversation; docs/architecture.md, Deviations); one written already stays as it is.
+   */
+  | { type: "harness_keep" }
+  /**
    * The hub's own questions about the session's secrets (tools/secrets.ts), for a browser's script the
    * agent runs: `get`, their values by name (a name the session has not: refused); `put`, a value the
    * script took, kept under the name or, taken already, the next free one (`_2`, `_3`…). The agent

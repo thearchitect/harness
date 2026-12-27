@@ -15,6 +15,7 @@ import { ClientModel } from "#client/model/client-model.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
 import { until } from "#testkit/wait.ts";
+import { tabsOfEntries } from "#protocol/workspace-changes.ts";
 
 const stands: Stand[] = [];
 const clients: ClientModel[] = [];
@@ -83,14 +84,14 @@ test("a finished session shown in two windows is seen once; their drawing writes
 
   // seen up to its last activity, by the window showing it
   const lastActivity = (): number => first.client.agents.get(agentKey)?.summary.lastActivity ?? 0;
-  const seen = (client: ClientModel): number => client.workspaces.get("local")?.tabs.find((each) => each.sessionId === sessionId)?.seen ?? 0;
+  const seen = (client: ClientModel): number => tabsOfEntries(client.workspaces.get("local")?.entries ?? []).find((each) => each.sessionId === sessionId)?.seen ?? 0;
   await until(() => lastActivity() > 0 && seen(first.client) >= lastActivity() && first.client.workspacePending("local") === 0, "the session seen, the hub has it");
   const observer = await stand.connect();
   const revision = (await observer.request("workspace_get", {})).revision;
 
   // a second window opens on it: it is seen already, nothing to write
   const second = await window(stand);
-  await until(() => second.client.workspaces.get("local")?.tabs.some((each) => each.sessionId === sessionId) === true, "the second window has the tab");
+  await until(() => tabsOfEntries(second.client.workspaces.get("local")?.entries ?? []).some((each) => each.sessionId === sessionId), "the second window has the tab");
   await second.workbench.activate(second.workbench.tabs().findIndex((each) => each.sessionId === sessionId));
   await until(() => second.workbench.activeTab()?.agent !== undefined, "the second window shows the session");
 

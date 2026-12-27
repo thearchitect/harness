@@ -1,4 +1,4 @@
-// A client's copy of its hubs' workspaces, and its changes of their tabs. Each hub's workspace has
+// A client's copy of its hubs' workspaces, and its changes of their entries (tabs and separators). Each hub's workspace has
 // its confirmed copy — the newest revision an answer or an event of this connection brought (copy.ts:
 // a hub that came back with an older workspace is shown as it is) — and an outbox of the changes made here (outbox.ts: one write in
 // flight, the rest as the next). What the client shows is the confirmed copy with the pending
@@ -6,8 +6,8 @@
 // the hub's answer, applying the same changes, shows the same. A change that changes nothing in
 // what is shown is not made: a reaction repeated (a tab seen again) costs nothing.
 
-import type { WorkspaceData, WorkspaceTab } from "#protocol/hub.ts";
-import { applyTabChanges, sameTabs, type TabChange } from "#protocol/workspace-changes.ts";
+import type { WorkspaceData, WorkspaceEntry } from "#protocol/hub.ts";
+import { applyTabChanges, sameEntries, type TabChange } from "#protocol/workspace-changes.ts";
 import type { RequestError } from "../connection.ts";
 import { Copy } from "./copy.ts";
 import { Outbox } from "./outbox.ts";
@@ -60,22 +60,22 @@ export class WorkspaceSync {
     return known;
   }
 
-  /** Changes a hub's tabs: shown at once, written in order. Nothing to change: nothing is sent. */
+  /** Changes a hub's entries: shown at once, written in order. Nothing to change: nothing is sent. */
   change(hub: string, ...changes: TabChange[]): void {
     const known = this.hubs.get(hub);
     const shown = this.views.get(hub);
     if (known === undefined || shown === undefined) {
       throw new Error(`no workspace of hub ${hub} yet`);
     } else {
-      let tabs: readonly WorkspaceTab[] = shown.tabs;
+      let entries: readonly WorkspaceEntry[] = shown.entries;
       let meant = 0;
       for (const change of changes) {
-        const next = applyTabChanges(tabs, [change]);
-        if (sameTabs(next, tabs)) {
+        const next = applyTabChanges(entries, [change]);
+        if (sameEntries(next, entries)) {
           // changes nothing of what is shown: not sent
         } else {
           known.outbox.push(change);
-          tabs = next;
+          entries = next;
           meant += 1;
         }
       }
@@ -103,12 +103,12 @@ export class WorkspaceSync {
     if (known === undefined || confirmed === undefined) {
       return; // not known yet
     } else {
-      const tabs = applyTabChanges(confirmed.tabs, known.outbox.pending());
+      const entries = applyTabChanges(confirmed.entries, known.outbox.pending());
       const before = this.views.get(hub);
-      if (before !== undefined && before.revision === confirmed.revision && before.editing === confirmed.editing && sameTabs(before.tabs, tabs)) {
+      if (before !== undefined && before.revision === confirmed.revision && before.editing === confirmed.editing && sameEntries(before.entries, entries)) {
         return; // the same
       } else {
-        this.views.set(hub, { ...confirmed, tabs: [...tabs] });
+        this.views.set(hub, { ...confirmed, entries: [...entries] });
         this.options.changed();
       }
     }

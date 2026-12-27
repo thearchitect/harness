@@ -34,7 +34,7 @@ import { Workspace } from "./workspace.ts";
 import { Attachments, ATTACHMENTS_RETENTION_DAYS, readSessionText } from "./attachments.ts";
 import { listDocs, readDoc } from "./docs.ts";
 import { HUB_OPS, HUB_SETTING_KEYS, lspOn } from "#protocol/hub.ts";
-import type { TabChange } from "#protocol/workspace-changes.ts";
+import { changeSubject, tabsOfEntries, type TabChange } from "#protocol/workspace-changes.ts";
 import { settingRevision } from "#protocol/settings.ts";
 import { isLogLevel, LOG_RETENTION_DAYS, type LogRecord } from "#protocol/log.ts";
 import { summarize } from "./telemetry.ts";
@@ -247,7 +247,7 @@ export class Hub {
     this.tellDevices();
     this.network = new HubNetwork(this, this.auth, config.network, (network) => this.state.set("network", network));
     this.clientStates = new ClientStates(config.dataDir, report);
-    this.workspace = new Workspace(config.dataDir, report);
+    this.workspace = new Workspace(config.dataDir, report, (sessionIds) => this.keepSessions(sessionIds));
     this.workspace.onChange((workspace) => this.broadcast({ ev: "workspace", workspace }));
     this.attachments = new Attachments(config.dataDir);
     const childEnv = { ...process.env, HARNESS_HOME: config.dataDir, ...config.agentEnv };
@@ -415,7 +415,7 @@ export class Hub {
 
   private async sweepAttachments(): Promise<void> {
     const days = this.settings.read()["attachments.retentionDays"];
-    const drafts = this.workspace.read().tabs.flatMap((tab) => (tab.draft !== undefined ? [tab.draft.text] : []));
+    const drafts = tabsOfEntries(this.workspace.read().entries).flatMap((tab) => (tab.draft !== undefined ? [tab.draft.text] : []));
     const sessions = new Map((await listSessions(this.sessionIndex, this.config.dataDir).catch(() => [])).map((session) => [session.id, session.path]));
     const removed = await this.attachments
       .sweep(typeof days === "number" && days > 0 ? days : ATTACHMENTS_RETENTION_DAYS, this.clock.now(), drafts, (session) => readSessionText(sessions.get(session)))
@@ -802,7 +802,7 @@ export class Hub {
         op === "logs_put"
           ? { records: (args as { records?: unknown[] }).records?.length ?? 0 }
           : op === "workspace_change"
-            ? { changes: ((args as { changes?: TabChange[] }).changes ?? []).map((change) => `${change.kind} ${change.kind === "open" ? change.tab.sessionId : change.sessionId}`) }
+            ? { changes: ((args as { changes?: TabChange[] }).changes ?? []).map((change) => `${change.kind} ${changeSubject(change)}`) }
             : summarize(args);
       try {
         const data = await this.operate(connection, id, op, (args ?? {}) as never);
@@ -1146,7 +1146,7 @@ export class Hub {
     if (this.terminals.editing(session)) {
       return this.terminals.openEditor(connection, session, cwd, cols, rows, command, file, () => undefined);
     } else {
-      const shared = this.workspace.read().tabs.find((candidate) => candidate.sessionId === session);
+      const shared = this.workspace.tab(session);
       const opened = shared !== undefined ? (shared.draft?.text ?? "") : text;
       await mkdir(dirname(file), { recursive: true });
       await writeFile(file, opened, { mode: 0o600 });
@@ -1230,6 +1230,23 @@ export class Hub {
     this.unloadTimer = this.clock.setTimeout(() => {
       void this.unloadIdle().finally(() => (this.closing ? undefined : this.scheduleUnload()));
     }, UNLOAD_CHECK_MS);
+  }
+
+  /**
+   * Sessions that joined the workspace get their files at once: each one's agent writes it,
+   * conversation or not (pi writes a file only with one: docs/architecture.md, Deviations). A
+   * session whose agent is starting is told when it registers; one with no agent has its file, or
+   * starts with its own id when it opens.
+   */
+  private keepSessions(sessionIds: readonly string[]): void {
+    for (const entry of this.agents.values()) {
+      if (sessionIds.includes(entry.info.sessionId)) {
+        this.telemetry.log({ event: "session_keep", agent: entry.info.id, session: entry.info.sessionId });
+        entry.link.send({ type: "harness_keep" });
+      } else {
+        // another session's agent
+      }
+    }
   }
 
   /**
@@ -1374,6 +1391,13 @@ export class Hub {
         this.workspace.sessionFileOf(newId, session.sessionFile);
       } else {
         // a stored session's file, or a session no tab names yet
+      }
+      if (newId !== undefined && this.workspace.tab(newId) !== undefined) {
+        // a new session the workspace has already (it joined while its agent started): its file is written now
+        this.telemetry.log({ event: "session_keep", agent: id, session: newId });
+        link.send({ type: "harness_keep" });
+      } else {
+        // a stored session (its file is), or one that is its window's alone
       }
       summary.apply(hello, this.clock.now());
       const entry: AgentEntry = {

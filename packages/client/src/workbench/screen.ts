@@ -9,6 +9,7 @@ import type { AgentInfo, AgentSummary, BundleNews, HubStatus, WorkspaceData } fr
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import type { HarnessState, RunMode } from "#protocol/state.ts";
 import { isBackground, taskEnded, taskLabel, type Task } from "#protocol/tasks.ts";
+import { firstBlockEnd } from "#protocol/workspace-changes.ts";
 import type { Keymap } from "../input/policy.ts";
 import type { AgentModel, TranscriptItem } from "../model/agent-model.ts";
 import { agentKey, hubUnavailable, type HubAgent, type HubState } from "../model/client-model.ts";
@@ -22,7 +23,7 @@ import { taskHeading } from "./task-view.ts";
 import { proxyProblem } from "./hub-section.ts";
 import { updateStatusLine } from "./update-section.ts";
 import { DEFAULT_VIEW, type ScrollAnchor, type TabView } from "./view-state.ts";
-import type { EditorZone, Glyph, HubRow, Item, KeyHint, MainZone, OverlayKind, Picker, Screen, SearchRead, SearchView, SearchZone, ShownImage, StatusLine, Tab, TabKey, TabRecord } from "./workbench.ts";
+import type { EditorZone, Glyph, HubRow, Item, KeyHint, MainZone, OverlayKind, Picker, Screen, SearchRead, SearchView, SearchZone, SessionRow, ShownImage, StatusLine, Tab, TabKey, TabRecord } from "./workbench.ts";
 
 /** Screen widths (columns; the app converts them to `ch`) below which a strip hides behind an overlay. */
 export const LEFT_STRIP_MIN = 72;
@@ -128,12 +129,35 @@ function viewOf(w: WindowData, tab: TabKey): TabView {
 
 /* ----- tabs ----- */
 
-/** The workspace tabs of every hub the client knows, the home hub's first, as records naming their hub. */
-export function tabRecords(client: Pick<ClientData, "workspaces" | "home">): TabRecord[] {
-  const hubs = [...client.workspaces.keys()].sort((a, b) => (a === client.home ? -1 : b === client.home ? 1 : 0));
-  return hubs.flatMap((hub) =>
-    (client.workspaces.get(hub)?.tabs ?? []).map((tab): TabRecord => ({ hub, sessionId: tab.sessionId, sessionFile: tab.sessionFile, cwd: tab.cwd, ...(tab.seen !== undefined ? { seen: tab.seen } : {}) })),
-  );
+/**
+ * A hub's sessions as the window places them: its workspace's entries — tabs and the separators
+ * between their blocks — with the window's own sessions (`own`: not among the hub's yet) at the end
+ * of the first block, where a new session is.
+ */
+export type Placed = { kind: "tab"; record: TabRecord; own: boolean } | { kind: "separator"; id: string };
+
+export function placedOf(client: Pick<ClientData, "workspaces">, hub: string, own: readonly TabRecord[]): Placed[] {
+  const entries = client.workspaces.get(hub)?.entries ?? [];
+  const shared = entries.map((entry): Placed => {
+    if (entry.kind === "separator") {
+      return { kind: "separator", id: entry.id };
+    } else {
+      const record: TabRecord = { hub, sessionId: entry.sessionId, sessionFile: entry.sessionFile, cwd: entry.cwd, ...(entry.seen !== undefined ? { seen: entry.seen } : {}) };
+      return { kind: "tab", record, own: false };
+    }
+  });
+  const mine = own
+    .filter((record) => record.hub === hub && !entries.some((entry) => entry.kind === "session" && entry.sessionId === record.sessionId))
+    .map((record): Placed => ({ kind: "tab", record, own: true }));
+  const end = firstBlockEnd(entries);
+  return [...shared.slice(0, end), ...mine, ...shared.slice(end)];
+}
+
+/** The hubs of the window's tabs in order: those the client knows, the home hub's first; then those only the window's own sessions name. */
+function tabHubs(client: Pick<ClientData, "workspaces" | "home">, own: readonly TabRecord[]): string[] {
+  const known = [...client.workspaces.keys()].sort((a, b) => (a === client.home ? -1 : b === client.home ? 1 : 0));
+  const more = own.map((record) => record.hub).filter((hub, index, all) => !known.includes(hub) && all.indexOf(hub) === index);
+  return [...known, ...more];
 }
 
 export function glyphOf(summary: AgentSummary | undefined, seen: number | undefined, unavailable: string | undefined): Glyph {
@@ -170,11 +194,10 @@ function tabTitle(client: ClientData, record: TabRecord, agent: AgentInfo | unde
   return title ?? agent?.name ?? stored ?? client.listedName(record.hub, file) ?? record.cwd.split("/").pop() ?? record.sessionId.slice(0, 8);
 }
 
-/** The window's tabs: every hub's, then its own sessions. */
+/** The window's tabs, hub by hub in the strip's order: each hub's, its own sessions at the end of its first block. */
 export function tabsOf(client: ClientData, own: readonly TabRecord[]): Tab[] {
-  const shared = tabRecords(client);
-  const drafts = own.filter((draft) => !shared.some((record) => sameTab(record, draft)));
-  return [...shared, ...drafts].map((record, index) => {
+  const placed = tabHubs(client, own).flatMap((hub) => placedOf(client, hub, own).flatMap((entry) => (entry.kind === "tab" ? [entry] : [])));
+  return placed.map(({ record, own: mine }, index) => {
     const agent = [...client.agents.values()].find((candidate) => candidate.hub === record.hub && candidate.sessionId === record.sessionId);
     const unavailable = client.connections.has(record.hub) ? undefined : hubUnavailable(record.hub, client.hubs.get(record.hub));
     // a subagent that waits for the operator makes its session wait too
@@ -187,9 +210,23 @@ export function tabsOf(client: ClientData, own: readonly TabRecord[]): Tab[] {
       mode: agent?.summary.mode ?? "plan",
       unavailable,
       index,
-      draft: index >= shared.length,
+      draft: mine,
     };
   });
+}
+
+/** The strip's rows of a hub's sessions: its tabs (of `tabs`, the window's) and the separators between their blocks. */
+export function sessionRowsOf(client: Pick<ClientData, "workspaces">, own: readonly TabRecord[], tabs: readonly Tab[], hub: string | undefined): SessionRow[] {
+  return hub === undefined
+    ? []
+    : placedOf(client, hub, own).flatMap((entry): SessionRow[] => {
+        if (entry.kind === "separator") {
+          return [entry];
+        } else {
+          const tab = tabs.find((candidate) => sameTab(candidate, entry.record));
+          return tab !== undefined ? [{ kind: "tab", tab }] : [];
+        }
+      });
 }
 
 /** The tab of the session shown; undefined while a folder's choice is, or nothing yet. */
@@ -638,6 +675,7 @@ export function screenOf(w: WindowData, width: number, editor: { mode: RunMode }
     hubs: hubRowsOf(client, w.holdsHome),
     hub,
     tabs: hubTabs,
+    sessions: sessionRowsOf(client, w.own, hubTabs, hub),
     active: tab !== undefined ? hubTabs.indexOf(tab) : -1,
     newSession: choice?.hub,
     tab,

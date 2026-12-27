@@ -16,6 +16,7 @@ import type { WebDriver } from "#testkit/drivers/web.ts";
 import { WebDriver as Web } from "#testkit/drivers/web.ts";
 import { createStandHome, type StandHome } from "#testkit/stand/stand.ts";
 import { until } from "#testkit/wait.ts";
+import { tabsOfEntries } from "#protocol/workspace-changes.ts";
 
 const bundle = process.env.HARNESS_BUNDLE;
 const skip = bundle === undefined || bundle === "" ? "HARNESS_BUNDLE is not set (nix/check.nix sets it)" : (Web.available() ?? false);
@@ -24,7 +25,7 @@ const skip = bundle === undefined || bundle === "" ? "HARNESS_BUNDLE is not set 
 async function sharedTabs(tui: ProductTui): Promise<{ sessionId: string; draft?: { text: string } }[]> {
   const hub = await tui.hub();
   try {
-    return (await hub.request("workspace_get", {})).tabs;
+    return tabsOfEntries((await hub.request("workspace_get", {})).entries);
   } finally {
     hub.close();
   }
@@ -150,7 +151,7 @@ describe("the golden path", { skip }, () => {
     const hub = await again.hub();
     const { sessions } = await hub.request("sessions_list", {});
     const answered = [...sessions].sort((a, b) => b.modified - a.modified)[0];
-    const { tabs } = await hub.request("workspace_get", {});
+    const tabs = tabsOfEntries((await hub.request("workspace_get", {})).entries);
     hub.close();
     const index = tabs.findIndex((tab) => tab.sessionId === answered?.id);
     assert.ok(index >= 0, "the session that answered is a tab of the workspace");

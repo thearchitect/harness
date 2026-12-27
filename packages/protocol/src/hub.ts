@@ -143,9 +143,9 @@ export type HubOps = {
   browser_item_get: { args: { id: string }; result: { name: string; mime: string; base64: string } };
   /** A file the machine's browser sent, put with a session's attachments on this hub: its path. */
   browser_item_attach: { args: { id: string; session: string }; result: { path: string } };
-  /** The user's workspace on this hub: its tabs and their drafts. */
+  /** The user's workspace on this hub: its tabs, their separators and drafts. */
   workspace_get: { args: Record<string, never>; result: WorkspaceData };
-  /** Changes of the tabs as a client means them (workspace-changes.ts): defined on any state, never a conflict; a change of nothing writes nothing. */
+  /** Changes of the tabs and their blocks as a client means them (workspace-changes.ts): defined on any state, never a conflict; a change of nothing writes nothing. */
   workspace_change: { args: { changes: TabChange[] }; result: WorkspaceData };
   /**
    * A session's draft, made from `base` (the text it was written over: another text there now is a
@@ -282,10 +282,16 @@ export type McpServerOffer = { name: string; description: string };
 export type DeviceInfo = { name: string; created: number; lastSeen?: number; address?: string };
 
 /** A tab of the workspace: its session, what of it was seen (ms), the message being written there. */
-export type WorkspaceTab = { sessionId: string; sessionFile: string; cwd: string; seen?: number; draft?: { text: string; at: number } };
+export type WorkspaceTab = { kind: "session"; sessionId: string; sessionFile: string; cwd: string; seen?: number; draft?: { text: string; at: number } };
 
-/** The workspace: its tabs, its revision, and the sessions whose draft is open in a prompt editor now (the hub's, not kept). */
-export type WorkspaceData = { revision: number; tabs: WorkspaceTab[]; editing: string[] };
+/** A separator of the workspace's sessions: a block is the sessions between two neighbouring ones. */
+export type WorkspaceSeparator = { kind: "separator"; id: string };
+
+/** An entry of the workspace's list: a session's tab, or a separator. */
+export type WorkspaceEntry = WorkspaceTab | WorkspaceSeparator;
+
+/** The workspace: its entries in order, its revision, and the sessions whose draft is open in a prompt editor now (the hub's, not kept). */
+export type WorkspaceData = { revision: number; entries: WorkspaceEntry[]; editing: string[] };
 
 /** A pairing code made in the last PAIRING_TTL_MS: open, or `used` by the device it paired. */
 export type PairingInfo = { id: string; expires: number; name?: string; used?: string };
@@ -445,7 +451,7 @@ export type HubEvent =
   | { ev: "editor_closed"; session: string; text: string }
   /** The network access or the devices changed (one paired, connected, was revoked). */
   | { ev: "hub"; status: HubStatus }
-  /** The workspace changed: a tab opened, moved, closed, seen; a draft written. */
+  /** The workspace changed: a tab opened, moved, closed, seen; a block made or gone; a draft written. */
   | { ev: "workspace"; workspace: WorkspaceData }
   /** This window is (or is no longer) the one the operator works in (client_active). */
   | { ev: "client_active"; active: boolean }

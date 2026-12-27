@@ -7,18 +7,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { WorkspaceData, WorkspaceTab } from "#protocol/hub.ts";
-import { applyTabChanges, type TabChange } from "#protocol/workspace-changes.ts";
+import { applyTabChanges, tabsOfEntries, type TabChange } from "#protocol/workspace-changes.ts";
 import { RequestError } from "../connection.ts";
 import { WorkspaceSync } from "./workspace-sync.ts";
 
-const tab = (id: string, rest: Partial<WorkspaceTab> = {}): WorkspaceTab => ({ sessionId: id, sessionFile: `/s/${id}.jsonl`, cwd: "/p", ...rest });
+const tab = (id: string, rest: Partial<WorkspaceTab> = {}): WorkspaceTab => ({ kind: "session", sessionId: id, sessionFile: `/s/${id}.jsonl`, cwd: "/p", ...rest });
 const ref = (id: string) => ({ sessionId: id, sessionFile: `/s/${id}.jsonl`, cwd: "/p" });
-const ids = (sync: WorkspaceSync): string[] => (sync.views.get("h")?.tabs ?? []).map((each) => each.sessionId);
+const ids = (sync: WorkspaceSync): string[] => tabsOfEntries(sync.views.get("h")?.entries ?? []).map((each) => each.sessionId);
 const settle = () => new Promise<void>((done) => setImmediate(done));
 
 /** A hub by hand: it applies each write when the test answers it, by the same rules. */
 function fakeHub(initial: WorkspaceTab[]) {
-  let state: WorkspaceData = { revision: 1, tabs: initial, editing: [] };
+  let state: WorkspaceData = { revision: 1, entries: initial, editing: [] };
   const writes: { changes: TabChange[]; answer: () => void; refuse: (error: unknown) => void }[] = [];
   return {
     get state() {
@@ -27,7 +27,7 @@ function fakeHub(initial: WorkspaceTab[]) {
     writes,
     /** Another client's change, applied on the hub (its event comes as the test says). */
     apply(changes: TabChange[]): WorkspaceData {
-      state = { ...state, revision: state.revision + 1, tabs: [...applyTabChanges(state.tabs, changes)] };
+      state = { ...state, revision: state.revision + 1, entries: [...applyTabChanges(state.entries, changes)] };
       return state;
     },
     send(_hub: string, changes: TabChange[]): Promise<WorkspaceData> {
@@ -92,7 +92,7 @@ test("another client's change in the middle of a write: both shown, nothing to r
   hub.writes[0]?.answer();
   await settle();
   assert.deepEqual(ids(sync), ["b"]);
-  assert.deepEqual(hub.state.tabs.map((each) => each.sessionId), ["b"], "the hub has the same");
+  assert.deepEqual(tabsOfEntries(hub.state.entries).map((each) => each.sessionId), ["b"], "the hub has the same");
 });
 
 test("an older revision never takes back a newer one", () => {
@@ -126,5 +126,5 @@ test("a write the connection lost is shown still and goes again when it is back"
   assert.equal(hub.writes.length, 2);
   hub.writes[1]?.answer();
   await settle();
-  assert.deepEqual(hub.state.tabs.map((each) => each.sessionId), ["a", "b"]);
+  assert.deepEqual(tabsOfEntries(hub.state.entries).map((each) => each.sessionId), ["a", "b"]);
 });

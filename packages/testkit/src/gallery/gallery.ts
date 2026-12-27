@@ -21,7 +21,7 @@ import { appWebDir } from "#hub/endpoints/static.ts";
 import { startAppWindow } from "#hub/app-window.ts";
 import { bundledBrowser, gridHtml, NoBrowserError, screenshot } from "../capture/rasterize.ts";
 import { VirtualTerminal } from "../drivers/terminal.ts";
-import { INTERACTIONS, ITEMS, HUBS, TABS } from "../fixtures/fixtures.ts";
+import { INTERACTIONS, ITEMS, HUBS, SESSION_ROWS, TABS } from "../fixtures/fixtures.ts";
 import { reportsRoot } from "../report/report.ts";
 import { until } from "../wait.ts";
 import { watched } from "../watchdog.ts";
@@ -69,7 +69,7 @@ export function exhibits(): Exhibit[] {
       width: 18,
       component: () => {
         const strip = new SideStrip(theme, () => 24, STRIP_INERT);
-        strip.content = { hubs: HUBS, hub: "laptop", tabs: TABS, active: 1, newSession: false, items: ITEMS, selected: "t2", mode: "build" };
+        strip.content = { hubs: HUBS, hub: "laptop", tabs: TABS, sessions: SESSION_ROWS, active: 1, newSession: false, items: ITEMS, selected: "t2", mode: "build" };
         return strip;
       },
     },
@@ -78,7 +78,7 @@ export function exhibits(): Exhibit[] {
       width: 18,
       component: () => {
         const strip = new SideStrip(theme, () => 12, STRIP_INERT);
-        strip.content = { hubs: [{ name: "default", label: "inprocess", glyph: "" }], hub: "default", tabs: [], active: -1, newSession: true, items: [], selected: "session", mode: "plan" };
+        strip.content = { hubs: [{ name: "default", label: "inprocess", glyph: "" }], hub: "default", tabs: [], sessions: [], active: -1, newSession: true, items: [], selected: "session", mode: "plan" };
         return strip;
       },
     },

@@ -32,6 +32,7 @@ import { inventory } from "./inventory.ts";
 import { INVENTORY_ENTRY, nextInventoryEntry, type InventoryEntryData } from "#protocol/inventory.ts";
 import { customData, ENTRY_TYPES, isCustom, writeEntry } from "#protocol/documents/entries.ts";
 import { ResourceWatch } from "./resource-watch.ts";
+import { keepSession } from "./keep-session.ts";
 import { treeRows, type TreeEntry } from "#protocol/tree.ts";
 import { modelListing, setDefaultModel, setFavorite, setModelLevel } from "./favorites.ts";
 
@@ -383,6 +384,14 @@ export class HapServer {
     } else if (record.type === "harness_limits") {
       // the latest limits of the hub's subscriptions, whoever's answer told them
       this.controller.subscriptionLimits((record.providers ?? {}) as ProviderLimits);
+    } else if (record.type === "harness_keep") {
+      // the session joined its hub's workspace: its file now, conversation or not (keep-session.ts)
+      try {
+        const kept = keepSession(this.session.sessionManager);
+        this.log.info("session_keep", { kept, file: this.session.sessionManager.getSessionFile() });
+      } catch (error) {
+        this.log.error("session_keep_failed", { file: this.session.sessionManager.getSessionFile(), error: error instanceof Error ? error.message : String(error) });
+      }
     } else if (record.type === "harness_secrets_get" || record.type === "harness_secret_take") {
       // the hub's own question about the session's secrets: answered to it alone, the values never logged
       const id = String(record.id);

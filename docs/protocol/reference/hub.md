@@ -4,7 +4,7 @@
 
 Frames between a client and a hub, one JSON object per line ([behavior](../hub.md)).
 
-Protocol version: 15.
+Protocol version: 16.
 
 ## Client frames
 
@@ -328,28 +328,28 @@ A file the machine's browser sent, put with a session's attachments on this hub.
 
 ### `workspace_get`
 
-The user's workspace on this hub: its tabs (session, file, directory, seen, draft) in order, its revision, and the sessions whose draft is open in a prompt editor. → { revision, tabs, editing }
+The user's workspace on this hub: its entries in order — tabs (kind session: session, file, directory, seen, draft) and the separators between their blocks (kind separator: id) —, its revision, and the sessions whose draft is open in a prompt editor. → { revision, entries, editing }
 
 No fields.
 
 ### `workspace_change`
 
-Changes the tabs as meant: defined on any state, never a conflict; a change of nothing writes nothing. → { revision, tabs, editing }
+Changes the tabs and their blocks as meant: defined on any state, never a conflict; a change of nothing writes nothing. → { revision, entries, editing }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `changes` | { kind, tab, after } \| { kind, sessionId } \| { kind, sessionId, tab } \| { kind, sessionId, after } \| { kind, sessionId, seen }[] | yes | The changes in order (workspace-changes.ts): open (after a session id, null first, absent last), close, replace, move (after), seen (the larger wins) |
+| `changes` | { kind, tab, after } \| { kind, sessionId } \| { kind, sessionId, tab } \| { kind, sessionId, after } \| { kind, id, before } \| { kind, sessionId, seen }[] | yes | The changes in order (workspace-changes.ts): open (after an entry's id, null first, absent the end of the first block), close, replace, move (after an entry's id: after a separator, first in its block), separate (a new separator of this id before a session: a new block from it), seen (the larger wins); after each, a separator at the start or the end goes, and of two in a row the upper stays |
 
 ### `workspace_draft_set`
 
-A session's draft, written over the text it was made from (another text there: conflict; open in a prompt editor: draft_locked): the session joins the tabs when it differs from a new one, and leaves them when it does not and has no message on disk. → { revision, tabs, editing }
+A session's draft, written over the text it was made from (another text there: conflict; open in a prompt editor: draft_locked): the session joins the tabs (at the end of the first block) when it differs from a new one, and leaves them when it does not and has no message on disk. → { revision, entries, editing }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `tab` | any | yes | { sessionId, sessionFile, cwd } |
 | `text` | string | yes | The message being written |
 | `base` | string | yes | The draft's text this one was made from: another text on the hub now is refused (conflict) |
-| `keep` | boolean | yes | The session differs from a new one besides its draft (a message, a name) |
+| `keep` | boolean | yes | The session differs from a new one besides its draft (a message, a name, a place other than the end of the first block) |
 
 ### `transcribe`
 
@@ -695,9 +695,9 @@ The hub's status changed, whatever of it and whoever changed it: the whole of it
 
 ### `workspace`
 
-The workspace changed: a tab opened, moved, closed, seen; a draft written; a prompt editor opened or closed.
+The workspace changed: a tab opened, moved, closed, seen; a block made or gone; a draft written; a prompt editor opened or closed.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `ev` | `"workspace"` | yes |  |
-| `workspace` | any | yes | { revision, tabs, editing } |
+| `workspace` | any | yes | { revision, entries, editing } |

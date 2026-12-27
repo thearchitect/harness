@@ -176,6 +176,16 @@ watches those files (`packages/agent/src/resource-watch.ts`) and runs `/reload` 
 one: idle, at once; during a run the instructions' new text reaches the model at its next step,
 each text once, and one reload follows the run.
 
+A deviation from pi's semantics: a session's file before its conversation. pi writes a session's
+file only once it has a user's or an assistant's message (`SessionManager._hasConversation`); a
+session with only a name, or a place of its own in the strip, would be lost on a restart, its tab
+naming a file that never was. When a session joins its hub's workspace (a draft, a name, moved out
+of a new session's place), the hub tells its agent (`harness_keep`), and the agent writes its file
+at once with pi's own header and entries, then has pi read it back (`setSessionFile`), which appends
+to it from then on as to any file (`packages/agent/src/keep-session.ts`, its test). A file without a
+conversation is no message: such a session wiped back to a new one leaves the workspace all the
+same (`packages/hub/src/workspace.ts`).
+
 ## Packages
 
 ```
