@@ -7,6 +7,12 @@ import type { InteractionKind, InteractionMap } from "#protocol/interactions.ts"
 import type { HarnessState, SubagentLaunch } from "#protocol/state.ts";
 import type { Lane } from "#protocol/state.ts";
 import type { LimitedProvider, Limits } from "#protocol/limits.ts";
+import type { AgentSettingGroup, HubOp, HubOps } from "#protocol/hub.ts";
+
+/** The agent's own operations on its hub (the agent is a client of it). */
+export interface HubRequests {
+  request<K extends HubOp>(op: K, args: HubOps[K]["args"]): Promise<HubOps[K]["result"]>;
+}
 
 export type AskOptions = {
   /** Closes the interaction (reason "cancelled") when aborted; the ask then resolves undefined. */
@@ -81,6 +87,10 @@ export interface ExtensionHost {
   readonly dataDir: string;
   /** Agents of subagents, started through the hub. */
   readonly children: ChildAgents;
+  /** The agent's own operations on its hub: the hub's settings, its session's client's, telling what it wrote. */
+  readonly hub: HubRequests;
+  /** This agent wrote settings of a group it writes itself: the hub tells every client and agent (settings_changed); a failure is logged. */
+  settingsChanged(group: AgentSettingGroup, keys: string[]): void;
   /** This agent's own launch when it runs as a subagent. */
   readonly subagent: SubagentLaunch | undefined;
   /**

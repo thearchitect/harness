@@ -36,6 +36,11 @@ Resolve relative paths against the skill's directory (parent of SKILL.md). Use a
     <location><stand>/h/run/skills/<hash>/system-config/SKILL.md</location>
   </skill>
   <skill>
+    <name>harness-settings</name>
+    <description>Read before you read or change a setting of harness — the hub&apos;s, the defaults of new sessions, the agents&apos;, magic-context&apos;s, the interface&apos;s. It opens the harness_settings tools for this run.</description>
+    <location><stand>/h/run/skills/<hash>/harness-settings/SKILL.md</location>
+  </skill>
+  <skill>
     <name>browser</name>
     <description>Work in a real browser — the operator&apos;s browser or a session&apos;s own profile. Read when the operator asks you to work in a browser; never use one on your own initiative.</description>
     <location><stand>/h/run/skills/<hash>/browser/SKILL.md</location>
@@ -248,6 +253,8 @@ if (hits.status === "fulfilled") {
   - Your thinking is not addressed to the operator: think in whatever language helps you best.
   - Code, identifiers and file contents keep their own language. Code comments use the language the codebase's comments already use. Commit messages are always in English.
 - When you work with files, name each file by its path, clearly.
+- harness's settings:
+  - When the operator asks you to change a setting of harness (the hub, the defaults of new sessions, the agents, magic-context, the interface), read the `harness-settings` skill first. It opens the `harness_settings` tools.
 - The operator's system:
   - Changes to the OS or the operator's environment outside a project go through the operator's configuration repository, declaratively: installing software, settings of the system, the shell or applications.
   - Read the `system-config` skill before such a change. Never install or set anything by hand outside that repository.

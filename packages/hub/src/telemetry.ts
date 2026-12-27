@@ -84,6 +84,12 @@ export type TelemetryEvent =
   | { event: "browser_adopt_failed"; error: string }
   /** The window the operator works in now: what the browser sends goes to it. */
   | { event: "client_active"; connection: string }
+  /** The hub asked a client for its interface settings, for an agent of a session whose operator's message came from it. */
+  | { event: "client_ask"; connection: string; agent: string; op: string }
+  /** An agent's tool changed the hub's own settings: each change's outcome. */
+  | { event: "settings_applied"; connection: string; outcomes: string[] }
+  /** An agent wrote settings of a group it writes itself: every client and agent told. */
+  | { event: "settings_changed"; connection: string; group: string; keys: string[] }
   /** The operator sent from the browser: to the window they work in (`window`), or nowhere; never what. */
   | { event: "browser_sent"; window: boolean; items: number; kinds?: string[] }
   /** The machine's browser's way could not be given to its host. */

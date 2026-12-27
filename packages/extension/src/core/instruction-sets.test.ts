@@ -15,6 +15,8 @@ import { registerDisplayFile } from "../tools/display_file.ts";
 import { registerLspTools } from "../tools/lsp/tool_lsp.ts";
 import { registerProjectTree } from "../tools/project_tree.ts";
 import { registerSendFile } from "../tools/send_file.ts";
+import { settingsTools } from "../tools/settings.ts";
+import { registerOwnTool } from "./tool-texts.ts";
 import { BROWSER_TEXTS_ENV } from "#protocol/browsers.ts";
 import { bundledMcpServers } from "../deps.ts";
 import {
@@ -48,6 +50,9 @@ function registered(): ToolDefinition[] {
   registerSendFile(pi);
   registerAskSecret(pi, {} as never);
   registerDisplayFile(pi);
+  for (const tool of settingsTools({} as never)) {
+    registerOwnTool(pi, tool);
+  }
   return tools;
 }
 

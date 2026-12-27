@@ -159,6 +159,9 @@ prompt:
         - Code, identifiers and file contents keep their own language. Code comments use the language the codebase's comments already use. Commit messages are always in English.
     file_paths: When you work with files, name each file by its path, clearly.
   skill_guidelines:
+    harness-settings: |-
+      harness's settings:
+        - When the operator asks you to change a setting of harness (the hub, the defaults of new sessions, the agents, magic-context, the interface), read the `harness-settings` skill first. It opens the `harness_settings` tools.
     system-config: |-
       The operator's system:
         - Changes to the OS or the operator's environment outside a project go through the operator's configuration repository, declaratively: installing software, settings of the system, the shell or applications.
@@ -380,6 +383,41 @@ tools:
           - Use `read` for a file you reason about or change, with `offset`/`limit` for a part of a large one.
           - Use `rg` to find where something is. A bash command that shows part of a file (`head -50 file`, `sed -n 10,20p file`) is allowed too.
           - Do not `cat` a whole file: `read` shows it with line numbers, and handles large files and images.
+  settings_list:
+    description: "harness's settings, a row each: key, group (hub, defaults, agents, magic-context, client), value (a secret's masked; none: unset), revision, default, description, byHand. `group` and `query` (in the key or the description) narrow the list. A group whose owner cannot be asked (the client of the operator's last message gone) is listed in `unavailable` with why, its rows without values."
+    parameters:
+      group: Only this group's settings
+      query: Only the settings whose key or description holds this text
+    output:
+      rows: The settings, a row each
+      rows[].value: "Its value now (a secret's masked); absent: unset, its default holds"
+      rows[].revision: The revision of that value; a change carries it as ifRevision
+      rows[].byHand: "Changed by hand only: settings_set refuses it"
+      unavailable: The groups whose values could not be read, with why
+  settings_get:
+    description: "The rows of the named settings, as settings_list gives them. A key of several groups (log.level: hub and client) gives a row of each, unless `group` names one."
+    parameters:
+      keys: The settings' keys
+      group: Only this group's
+    output:
+      rows: The settings, a row each
+      rows[].value: "Its value now (a secret's masked); absent: unset, its default holds"
+      rows[].revision: The revision of that value; a change carries it as ifRevision
+      rows[].byHand: "Changed by hand only: settings_set refuses it"
+      unavailable: The groups whose values could not be read, with why
+  settings_set:
+    description: "Change settings, each by its owner over the value it was read at: an outcome per change, the others applied whatever one's. `applied`: written (a client's: in the client of the operator's last message, named). `conflict`: changed meanwhile, nothing written; the value now comes with it. `refused`: nothing written, with why (by hand only, not a value of the setting, an unknown key, the client gone). In PLAN the whole call is refused: the change is made in BUILD. Only on the operator's explicit request and agreement (the harness-settings skill)."
+    parameters:
+      changes: The changes, each of one setting
+      changes[].key: The setting's key
+      changes[].group: "Its group, where the key is in several (log.level: hub or client)"
+      changes[].value: "Its new value; absent: removed, its default holds again"
+      changes[].ifRevision: The revision of the value the change was made from (settings_list, settings_get)
+    output:
+      outcomes: An outcome per change, in their order
+      outcomes[].client: "applied in a client's store: that client"
+      outcomes[].value: "applied: the value now; conflict: the value changed meanwhile"
+      outcomes[].reason: "refused: why"
   ask_user:
     guidelines:
       - |-
@@ -420,6 +458,12 @@ schemas:
   symbol_occurrence:
     "": Which occurrence of the identifier on the line (1-based), when it occurs more than once
 namespaces:
+  harness_settings:
+    description: "harness's settings — the hub's, the defaults of new sessions, the agents', magic-context's, the interface's: read and changed by their owners. Only on the operator's explicit request (the harness-settings skill)"
+    instructions: |-
+      Every setting is a row of settings_list: its key, group, value, revision, default and description; a secret's value is masked, a byHand setting is changed by the operator only.
+      A change names the revision of the value it was made from: a value changed meanwhile answers conflict with the value now, and nothing of it is written.
+      A client's setting is read from and changed in the client of the operator's last message; with that client gone, it has no values and every change is refused.
   lsp:
     description: "Language servers for TypeScript/JavaScript (TypeScript 7), Go (gopls) and Rust (rust-analyzer) over the whole repository: definitions, references, implementations, hierarchies, symbols, hover, diagnostics, code actions"
     instructions: |-
@@ -659,6 +703,45 @@ skills:
       - Files the operator hands you (pasted, dropped, picked) arrive in
         `~/.harness/hub/attachments/<session>/`; their paths are in the message as `@path`.
       - Send results with `send_file` (one file; zip several files or a folder first).
+  harness-settings:
+    SKILL.md: |
+      ---
+      name: harness-settings
+      description: Read before you read or change a setting of harness — the hub's, the defaults of new sessions, the agents', magic-context's, the interface's. It opens the harness_settings tools for this run.
+      ---
+
+      # harness's settings
+
+      The `harness_settings` tools (codemode) read and change harness's settings by their owners.
+      Reading this file whole opens them for this run; the next run reads it again.
+
+      ## Groups
+
+      - `hub`: the hub's own (its log, retention, keep awake, thinking titles, its network access).
+      - `defaults`: what new sessions start with (their model, the levels of the model lists, the instruction set).
+      - `agents`: the agents' library settings (retries, timeouts, favorites, packages, skills).
+      - `magic-context`: its historian's model, memory, its dreamer's model.
+      - `client`: the interface of the client the operator's last message came from (theme, fonts, keys); that client applies it.
+
+      ## The rules
+
+      1. Settings change only on the operator's explicit request in the chat. Never change one on your
+         own initiative, nor as a step of other work.
+      2. Read first: `settings_list` (a group, a query) or `settings_get` (the keys). The value and
+         revision you change from are the ones you read.
+      3. Show the operator the change before it is made, a line each: `<group> <key>: <before> →
+         <after>`. For `client`, say that the client of their message applies it.
+      4. Call `settings_set` only after the operator's explicit agreement in the chat, and only with
+         what they agreed: the same keys, the same values.
+      5. In PLAN, reach the agreement only. The change is made in BUILD, without asking again.
+      6. `conflict`: the setting changed meanwhile. Show the operator its value now and agree again
+         before another change.
+      7. `byHand` settings, and secrets, are the operator's to change: tell them where. `madness`: the
+         `/madness` command or the panel. A secret: its keeper program (the providers' proxy: the
+         panel's PROXY, `harness hub proxy on --stdin`), its value through `ask_secret` when the work
+         needs it.
+      8. Report each outcome as `settings_set` gave it: `applied`, `conflict` with the value now,
+         `refused` with why.
   system-config:
     SKILL.md: |
       ---

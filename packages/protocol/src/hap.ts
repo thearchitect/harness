@@ -279,6 +279,8 @@ export type HubToAgentRecord =
   | { type: "harness_offers"; machines: { machine: string; servers: { name: string; description: string }[] }[] }
   /** The latest limits of the hub's subscriptions, by provider (whole, at the agent's start and at every change; protocol/limits.ts). */
   | { type: "harness_limits"; providers: ProviderLimits }
+  /** Settings an agent writes itself changed (any agent's, the panel's through one): each agent takes them again (the library's reloaded). */
+  | { type: "harness_settings"; group: "defaults" | "agents" | "magic-context"; keys: string[] }
   /**
    * The session joined its hub's workspace: its file is written now, conversation or not (pi writes
    * one only with a conversation; docs/architecture.md, Deviations); one written already stays as it is.

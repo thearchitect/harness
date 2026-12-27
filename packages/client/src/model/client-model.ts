@@ -3,7 +3,7 @@
 // recently visited ones; the rest at summary level). Isomorphic: no Node API.
 
 import { SNAPSHOT_ENTRIES, type HapRecord, type SnapshotData } from "#protocol/hap.ts";
-import type { AgentInfo, AgentSummary, BrowserItem, HubEvent, HubOp, HubOps, HubStatus, SessionListItem, WorkspaceData } from "#protocol/hub.ts";
+import type { AgentInfo, AgentSummary, BrowserItem, ClientAsk, HubEvent, HubOp, HubOps, HubStatus, SessionListItem, WorkspaceData } from "#protocol/hub.ts";
 
 /** An agent as this client knows it: its hub's account of it, and which of this client's hubs it is. */
 export type HubAgent = AgentInfo & { hub: string };
@@ -324,6 +324,21 @@ export class ClientModel {
     }
     connection.onEvent((event) => this.onEvent(name, event));
     connection.onHap((agent, record) => this.onHap(name, agent, record));
+    // the hub's asks of this client: its interface settings, for the agent of the operator's message here
+    connection.answerAsks(async (asked) => {
+      const ask = asked as ClientAsk;
+      switch (ask.op) {
+        case "client_settings_get":
+          return { values: { ...this.ui.values } } as never;
+        case "client_settings_apply": {
+          const outcomes = await this.ui.change(ask.changes);
+          this.log.info("client_settings_applied", { hub: name, outcomes: outcomes.map((outcome) => `${outcome.key} ${outcome.outcome}`) });
+          return { outcomes } as never;
+        }
+        default:
+          throw new Error(`unknown ask ${JSON.stringify(ask satisfies never)}`);
+      }
+    });
     connection.onClose((reason) => {
       if (this.connections.get(name)?.connection === connection) {
         this.dropNode(name, reason);
@@ -555,6 +570,9 @@ export class ClientModel {
       case "workspace":
         this.workspaceSync.confirm(node, event.workspace);
         return; // it tells when what is shown changed
+      case "settings":
+        this.onSettingsChanged?.(node, event.group, event.keys);
+        break;
       default:
         break; // an event of a newer node
     }
@@ -606,6 +624,8 @@ export class ClientModel {
   onClientActive: ((hub: string, active: boolean) => void) | undefined;
   /** Who takes what the operator sent from a hub's machine's browser (the workbench). */
   onBrowserSent: ((hub: string, items: BrowserItem[]) => void) | undefined;
+  /** Who hears that settings an agent writes itself changed on a hub (the workbench: what shows them reads them again). */
+  onSettingsChanged: ((hub: string, group: string, keys: string[]) => void) | undefined;
   /** Who hears that a session's prompt editor closed with the draft's text (the workbench). */
   onEditorClosed: ((hub: string, session: string, text: string) => void) | undefined;
   /** Where the problems of a hub's or this client's files go (store/document-file.ts): the window's notifications. */

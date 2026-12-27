@@ -10,6 +10,8 @@ import type { HapRecord, SnapshotData } from "./hap.ts";
 import type { LogRecord } from "./log.ts";
 import type { RunMode, SubagentLaunch } from "./state.ts";
 import type { UpdateRun } from "./update-run.ts";
+import type { SettingChange, SettingOutcome } from "./settings.ts";
+import type { SettingGroup } from "./settings-catalog.ts";
 import type { TabChange } from "./workspace-changes.ts";
 
 /** How much of an agent a client follows: the whole stream, or its summary only. */
@@ -19,18 +21,20 @@ export type AttachLevel = "full" | "summary";
 export type ClientStateFile = "settings" | "window" | "remotes";
 export const CLIENT_STATE_FILES: readonly ClientStateFile[] = ["settings", "window", "remotes"];
 
-/** The settings that are the hub's own (`hub.network` has its own operation); a client's are its own store's. */
-export const HUB_SETTING_KEYS = ["log.level", "log.retentionDays", "attachments.retentionDays", "hub.keepAwake", "agents.thinkingTitles", "agents.lsp"] as const;
+/** The groups of settings an agent writes in its own process, which it tells the hub of (settings_changed). */
+export type AgentSettingGroup = Extract<SettingGroup, "defaults" | "agents" | "magic-context">;
 
-/** Claude's thinking titles: on until turned off. */
-export function thinkingTitlesOn(settings: Record<string, unknown>): boolean {
-  return settings["agents.thinkingTitles"] !== false;
-}
+/**
+ * What the hub asks a client (an `ask` frame), answered with an `answer` frame of the same id: the
+ * values of its interface settings, or changes of them applied to its store over the current values.
+ */
+export type ClientAsk = { op: "client_settings_get" } | { op: "client_settings_apply"; changes: SettingChange[] };
 
-/** The agents' language servers (the `lsp_*` tools): off until turned on. */
-export function lspOn(settings: Record<string, unknown>): boolean {
-  return settings["agents.lsp"] === true;
-}
+/** The answers of a client to a ClientAsk, by its op. */
+export type ClientAnswers = {
+  client_settings_get: { values: Record<string, unknown> };
+  client_settings_apply: { outcomes: SettingOutcome[] };
+};
 
 /** What the hub computes from an agent's stream for every client that follows it. */
 export type AgentSummary = {
@@ -158,10 +162,24 @@ export type HubOps = {
   transcribe: { args: { base64: string; mime: string }; result: { text: string } };
   /** The hub's event log, newest last. */
   logs_tail: { args: { lines?: number }; result: { lines: string[] } };
-  /** The hub's own settings (HUB_SETTING_KEYS). */
+  /** The hub's own settings (the catalog's `hub` group, settings-catalog.ts), a secret's masked. */
   settings_get: { args: Record<string, never>; result: { settings: Record<string, unknown> } };
   /** `ifRevision`: the revision (settingRevision) of the value the change was made from; another one is a `conflict`. */
   settings_set: { args: { key: string; value: unknown; ifRevision?: string }; result: { settings: Record<string, unknown> } };
+  /**
+   * Changes of the hub's own settings an agent's tool makes (`hub.network` among them), each over
+   * the value of its `ifRevision`: an outcome per change, the rest applied whatever one's outcome.
+   */
+  settings_apply: { args: { changes: SettingChange[] }; result: { outcomes: SettingOutcome[] } };
+  /** An agent wrote settings of a group it writes itself: every client (`settings`) and every agent (harness_settings) is told. */
+  settings_changed: { args: { group: AgentSettingGroup; keys: string[] }; result: Record<string, never> };
+  /**
+   * An agent's session's client (the one its operator's last message came from): its interface
+   * settings (`client`, the client as the model is told of it); that client gone, `not_found`.
+   */
+  session_client_settings_get: { args: Record<string, never>; result: { client: string; values: Record<string, unknown> } };
+  /** Changes of them, applied by that client to its store over the current values; that client gone, `not_found`. */
+  session_client_settings_set: { args: { changes: SettingChange[] }; result: { client: string; outcomes: SettingOutcome[] } };
   /** A file of the store of the web client on this connection (the hub serves it): its value and revision. */
   client_state_get: { args: { file: ClientStateFile }; result: { value: unknown; revision: string } };
   /** Writes it; `ifRevision` another than the current one is a `conflict`. */
@@ -329,6 +347,8 @@ export type HubStatus = {
    * version tells none.
    */
   updateRun?: { recipe: boolean; run: UpdateRun; revision?: string };
+  /** The hub's own settings as settings_get gives them, whoever changed them. A hub of an earlier version tells none. */
+  settings?: Record<string, unknown>;
 };
 
 /**
@@ -410,6 +430,10 @@ export const HUB_OPS: readonly HubOp[] = [
   "logs_tail",
   "settings_get",
   "settings_set",
+  "settings_apply",
+  "settings_changed",
+  "session_client_settings_get",
+  "session_client_settings_set",
   "client_state_get",
   "client_state_set",
   "theme_get",
@@ -456,7 +480,9 @@ export type HubEvent =
   /** This window is (or is no longer) the one the operator works in (client_active). */
   | { ev: "client_active"; active: boolean }
   /** What the operator sent from the machine's browser, to the window they work in: into the session it shows. */
-  | { ev: "browser_sent"; items: BrowserItem[] };
+  | { ev: "browser_sent"; items: BrowserItem[] }
+  /** Settings an agent writes itself changed (settings_changed): what shows them reads them again. */
+  | { ev: "settings"; group: AgentSettingGroup; keys: string[] };
 
 /**
  * A thing the operator sends from the machine's browser to a session: a text (a selection), an
@@ -481,7 +507,10 @@ export type ClientFrame =
   /** A message of a channel (channel_open's, or one the hub opened with chan_open). */
   | { k: "chan"; id: string; data: string }
   /** The client's side of a channel ends, after its last message; `error` says why it could not go on. */
-  | { k: "chan_end"; id: string; error?: string };
+  | { k: "chan_end"; id: string; error?: string }
+  /** The answer to the hub's `ask` of the same id. */
+  | { k: "answer"; id: string; ok: true; data: unknown }
+  | { k: "answer"; id: string; ok: false; error: string };
 
 /** What carries a client's frames to a hub: a unix socket, SSH, a WebSocket, an in-process hub. */
 export interface Transport {
@@ -503,4 +532,6 @@ export type HubFrame =
   /** A message of a channel. */
   | { k: "chan"; id: string; data: string }
   /** The hub's side of a channel ends, after its last message; `error` says why. */
-  | { k: "chan_end"; id: string; error?: string };
+  | { k: "chan_end"; id: string; error?: string }
+  /** The hub asks the client something of its own (ClientAsk); the client answers with an `answer` frame. */
+  | { k: "ask"; id: string; ask: ClientAsk };

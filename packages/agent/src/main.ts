@@ -17,6 +17,7 @@ import { openChannel, stderrNow } from "./channel.ts";
 import { HapOutput } from "./hap-output.ts";
 import { decodeRecord, LineDecoder } from "#protocol/framing.ts";
 import type { HapEvent } from "#protocol/hap.ts";
+import type { AgentSettingGroup } from "#protocol/hub.ts";
 import { AGENT_DIR_ENV, layoutOf } from "#protocol/layout.ts";
 import { errorFields } from "#protocol/log.ts";
 import { agentLogger } from "./agent-log.ts";
@@ -86,12 +87,17 @@ async function main(): Promise<void> {
 
   const hub = new InteractionHub(emit, log);
   const children = new HubChildren((frame) => write({ type: "harness_hub", frame }));
+  // settings this agent wrote of a group it writes itself: the hub tells every client and agent
+  const settingsChanged = (group: AgentSettingGroup, keys: string[]): void =>
+    void children.request("settings_changed", { group, keys }).catch((error: unknown) => log.warn("settings_changed_failed", { group, keys, ...errorFields(error) }));
   const { factory, controller } = createHarnessExtension({
     interactions: hub,
     publishState: (state: HarnessState) => emit({ type: "harness_state", state }),
     publishLane: (lane, record, key) => emit({ type: "harness_lane", lane, record, ...(key !== undefined ? { key } : {}) }),
     dataDir: home,
     children,
+    hub: children,
+    settingsChanged,
     subagent,
     // for the hub alone: it keeps the latest of each subscription and tells every agent (harness_limits)
     tellLimits: (provider, limits, at) => write({ type: "harness_limits_told", provider, limits, at }),
@@ -146,7 +152,7 @@ async function main(): Promise<void> {
     ...(bundle.skipped.length > 0 ? { skippedPackages: bundle.skipped } : {}),
   });
 
-  server = new HapServer({ runtime, controller, hub, harnessVersion: bundle.version, output: write, streamSeq: () => output.seq, onNodeFrame: (frame) => children.receive(frame), log, agentDir: layout.agent });
+  server = new HapServer({ runtime, controller, hub, harnessVersion: bundle.version, output: write, streamSeq: () => output.seq, onNodeFrame: (frame) => children.receive(frame), log, agentDir: layout.agent, settingsChanged });
   await server.start();
   for (const event of pending.splice(0)) {
     server.emit(event);

@@ -28,7 +28,7 @@ import { deviceRows, networkRows, PROXY_WITH_CREDENTIALS, proxyRows } from "./hu
 import { hasCredentials } from "#protocol/provider-gate.ts";
 import { INSTRUCTIONS_ROW, PANEL_ROWS, PANEL_TABS, panelRowNamed, PanelState, sectionOf, type PanelCursor, type PanelId, type PanelItem, type PanelNote, type PanelSection, type PanelTab, type PanelView } from "./panel.ts";
 import { KeysDialog } from "./keys-dialog.ts";
-import { thinkingTitlesOn } from "#protocol/hub.ts";
+import { thinkingTitlesOn } from "#protocol/settings-catalog.ts";
 import { lentTo, OFFER_SETTING, offerSetting } from "../model/mcp-lending.ts";
 import type { TerminalModel } from "../model/terminal-model.ts";
 import { Pursuit } from "../model/pursuit.ts";
@@ -634,6 +634,7 @@ export class Workbench {
     client.onEditorClosed = (hub, session, text) => this.editorClosed(hub, session, text);
     client.onClientActive = (hub, active) => (active ? undefined : this.activeOn.delete(hub));
     client.onBrowserSent = (hub, items) => void this.browserSent(hub, items);
+    client.onSettingsChanged = (hub, group) => this.settingsChanged(hub, group);
     client.onTerminalFailed = (reason) => this.notify("error", `terminal: ${reason}`);
     client.onWorkspaceRefused = (hub, reason) => this.notify("warning", `hub ${hub} did not take the change of its tabs: ${reason}`);
     client.onDocumentProblem((hub, problem) => this.notify(problem.problem === "newer" ? "warning" : "error", `${hub !== undefined ? `hub ${hub}: ` : ""}${problemText(problem)}`));
@@ -779,6 +780,7 @@ export class Workbench {
    * the changes they make themselves end; what may fail is attempted once (pursuit.ts).
    */
   private react(): void {
+    this.refreshSettings();
     this.joinTalked();
     this.followDrafts();
     this.followShown();
@@ -1437,19 +1439,15 @@ export class Workbench {
   async settingsPicker(): Promise<void> {
     const tab = this.activeTab();
     const api = tab !== undefined ? this.client.connections.get(tab.hub) : undefined;
-    const titles = api !== undefined ? thinkingTitlesOn((await api.request("settings_get", {})).settings) : undefined;
-    const theme = uiTheme(this.client.ui.values);
     const own = this.uiSettings();
-    const items: PickerItem[] = [
-      { value: "theme", label: `theme: ${theme}`, description: "this client" },
-      { value: "keys", label: "keys…", description: "this client's keys for the actions (/cfg:keys)" },
-      ...own.map((setting) => ({ value: `ui:${setting.value}`, label: setting.label, ...(setting.description !== undefined ? { description: setting.description } : {}) })),
-      ...(titles !== undefined ? [{ value: "thinkingTitles", label: `thinking titles: ${titles ? "on" : "off"}`, description: "Claude's: short titles live, in place of the summary; this hub's sessions" }] : []),
-    ];
+    const titles = (): boolean | undefined => {
+      const settings = tab !== undefined ? this.client.hubStatus(tab.hub)?.settings : undefined;
+      return settings !== undefined ? thinkingTitlesOn(settings) : undefined;
+    };
     this.openPicker({
       id: "settings",
       title: "Settings",
-      items,
+      items: this.settingsItems(own, titles()),
       choose: async (value) => {
         if (value === "keys") {
           this.openKeysDialog();
@@ -1463,13 +1461,43 @@ export class Workbench {
         } else if (value.startsWith("ui:")) {
           await own.find((setting) => `ui:${setting.value}` === value)?.choose();
         } else if (value === "thinkingTitles") {
-          await api?.request("settings_set", { key: "agents.thinkingTitles", value: titles !== true });
-          this.notify("info", `thinking titles: ${titles === true ? "off" : "on"}, from the next request`);
+          const on = titles();
+          await api?.request("settings_set", { key: "agents.thinkingTitles", value: on !== true });
+          this.notify("info", `thinking titles: ${on === true ? "off" : "on"}, from the next request`);
         } else {
           throw new Error(`no such setting: ${value}`);
         }
       },
     });
+  }
+
+  /** The rows of /settings as the settings are now: drawn again at every change of them, whoever made it (refreshSettings). */
+  private settingsItems(own: UiSetting[], titles: boolean | undefined): PickerItem[] {
+    const theme = uiTheme(this.client.ui.values);
+    return [
+      { value: "theme", label: `theme: ${theme}`, description: "this client" },
+      { value: "keys", label: "keys…", description: "this client's keys for the actions (/cfg:keys)" },
+      ...own.map((setting) => ({ value: `ui:${setting.value}`, label: setting.label, ...(setting.description !== undefined ? { description: setting.description } : {}) })),
+      ...(titles !== undefined ? [{ value: "thinkingTitles", label: `thinking titles: ${titles ? "on" : "off"}`, description: "Claude's: short titles live, in place of the summary; this hub's sessions" }] : []),
+    ];
+  }
+
+  /** /settings open: its rows follow the settings (the hub's status, this client's store), whoever changed them. */
+  private refreshSettings(): void {
+    const picker = this.picker;
+    const tab = this.activeTab();
+    if (picker?.id !== "settings") {
+      return; // not open
+    } else {
+      const settings = tab !== undefined ? this.client.hubStatus(tab.hub)?.settings : undefined;
+      const items = this.settingsItems(this.uiSettings(), settings !== undefined ? thinkingTitlesOn(settings) : undefined);
+      if (JSON.stringify(items) !== JSON.stringify(picker.items)) {
+        this.picker = { ...picker, items };
+        this.client.changed();
+      } else {
+        // as drawn
+      }
+    }
   }
 
   /**
@@ -2112,6 +2140,21 @@ export class Workbench {
         this.client.log.warn("magic_context_get_failed", { hub: tab.hub, session: tab.sessionId, error: error instanceof Error ? error.message : String(error) });
       }
       this.client.changed();
+    }
+  }
+
+  /** Settings an agent wrote changed on a hub: what the panel shows of them is asked again (magic-context's, of every session there). */
+  private settingsChanged(hub: string, group: string): void {
+    if (group === "magic-context") {
+      for (const key of [...this.magicContext.keys()]) {
+        if (key.startsWith(`${hub}/`)) {
+          this.magicContext.delete(key);
+        } else {
+          // another hub's sessions
+        }
+      }
+    } else {
+      // the defaults and the library's settings: the panel reads them as it opens a list of them
     }
   }
 

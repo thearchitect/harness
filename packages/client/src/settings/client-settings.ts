@@ -6,7 +6,15 @@
 
 import type { DocumentProblem } from "#protocol/documents/document.ts";
 import type { ClientStateFile } from "#protocol/hub.ts";
+import { settingEntry, settingProblem } from "#protocol/settings-catalog.ts";
+import { settingRevision, type SettingChange, type SettingOutcome } from "#protocol/settings.ts";
 import { loadClientFile, readClientFile, updateClientFile } from "./client-documents.ts";
+
+/** Why a value is not one of a client's setting (settings-catalog.ts); undefined when it is. */
+function clientSettingProblem(key: string, value: unknown): string | undefined {
+  const entry = settingEntry("client", key);
+  return entry === undefined ? `${key} is not an interface setting` : settingProblem(entry, key, value);
+}
 
 export type ClientFile = ClientStateFile;
 
@@ -67,6 +75,15 @@ export class ClientSettings {
 
   /** Sets several keys at once (undefined removes one), one write of the file as it is now. */
   async setMany(entries: Record<string, unknown>): Promise<void> {
+    const problems = Object.entries(entries).flatMap(([key, value]) => {
+      const problem = clientSettingProblem(key, value);
+      return problem !== undefined ? [problem] : [];
+    });
+    if (problems.length > 0) {
+      throw new Error(problems.join("; "));
+    } else {
+      // every value one of its setting's
+    }
     this.values = await updateClientFile(this.store, "settings", (current) => {
       const changed = { ...current };
       for (const [key, value] of Object.entries(entries)) {
@@ -79,6 +96,37 @@ export class ClientSettings {
       return changed;
     });
     this.emit();
+  }
+
+  /**
+   * Changes another asked for (the agent of the operator's message, through the hub): each over the
+   * value of its revision, in one write of the file as it is now — a value changed meanwhile is a
+   * conflict, one not of its setting refused; the rest applied.
+   */
+  async change(changes: readonly SettingChange[]): Promise<SettingOutcome[]> {
+    let outcomes: SettingOutcome[] = [];
+    this.values = await updateClientFile(this.store, "settings", (current) => {
+      const changed = { ...current };
+      outcomes = changes.map((change): SettingOutcome => {
+        const problem = clientSettingProblem(change.key, change.value);
+        const now = changed[change.key];
+        if (problem !== undefined) {
+          return { key: change.key, group: "client", outcome: "refused", reason: problem };
+        } else if (settingRevision(now) !== change.ifRevision) {
+          return { key: change.key, group: "client", outcome: "conflict", value: now, revision: settingRevision(now) };
+        } else {
+          if (change.value === undefined) {
+            delete changed[change.key];
+          } else {
+            changed[change.key] = change.value;
+          }
+          return { key: change.key, group: "client", outcome: "applied", value: change.value, revision: settingRevision(change.value) };
+        }
+      });
+      return changed;
+    });
+    this.emit();
+    return outcomes;
   }
 
   onChange(listener: () => void): () => void {

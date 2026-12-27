@@ -54,7 +54,25 @@ export const FRAME_SCHEMAS = {
     { k: Type.Literal("chan_end"), id: Str("The channel"), error: Opt(Str("Why this side could not go on")) },
     "This side of a channel ends, after its last message; the other side ends its own.",
   ),
+  answer: Obj(
+    {
+      k: Type.Literal("answer"),
+      id: Str("The ask's id"),
+      ok: Type.Boolean(),
+      data: Opt(Any("client_settings_get: { values }; client_settings_apply: { outcomes }")),
+      error: Opt(Str("Why the client could not")),
+    },
+    "The answer to the hub's ask of the same id.",
+  ),
 } as const;
+
+/** A change of a setting, made from the value of its revision. */
+const SettingChangeSchema = Type.Object({
+  key: Str("The setting's key (settings-catalog.ts)"),
+  group: Opt(Str("Its group, where the key is in several")),
+  value: Any("Its new value; absent removes it"),
+  ifRevision: Str("The revision (settings.ts settingRevision) of the value this change was made from: another current one is a conflict"),
+});
 
 const McpOffer = Type.Object({ name: Str(), description: Str() });
 
@@ -188,7 +206,26 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     },
     "Stops the hub's agents, then the update is applied: harness, its hub and windows restart. → {}",
   ),
-  settings_get: Obj({}, "The hub's own settings (HUB_SETTING_KEYS: log.level, log.retentionDays, attachments.retentionDays, hub.keepAwake, agents.thinkingTitles, agents.lsp). → { settings }"),
+  settings_get: Obj({}, "The hub's own settings (the catalog's hub group: settings-catalog.ts), a secret's masked. → { settings }"),
+  settings_apply: Obj(
+    { changes: Type.Array(SettingChangeSchema, { description: "Changes of the hub's group, hub.network among them" }) },
+    "Changes of the hub's own settings an agent's tool makes, each over the value of its revision: an outcome per change (applied, conflict with the value now, refused with why), the others applied whatever one's. → { outcomes }",
+  ),
+  settings_changed: Obj(
+    {
+      group: Type.Union([Type.Literal("defaults"), Type.Literal("agents"), Type.Literal("magic-context")], { description: "The group the agent wrote" }),
+      keys: Type.Array(Str(), { description: "The keys it wrote" }),
+    },
+    "An agent wrote settings of a group it writes itself: every client gets the settings event, every agent harness_settings. → {}",
+  ),
+  session_client_settings_get: Obj(
+    {},
+    "For an agent's connection only: the interface settings of the client its session's operator's last message came from, asked of that client (client_settings_get); gone, not_found. → { client, values }",
+  ),
+  session_client_settings_set: Obj(
+    { changes: Type.Array(SettingChangeSchema, { description: "Changes of the client group" }) },
+    "For an agent's connection only: changes of that client's interface settings, applied by it over the current values (client_settings_apply); gone, not_found. → { client, outcomes }",
+  ),
   client_state_get: Obj(
     { file: Type.Union([Type.Literal("settings"), Type.Literal("window"), Type.Literal("remotes")], { description: "A file of the client's store" }) },
     "A file of the store of the web client on this connection, which the hub serves (one store per paired device; `local` for this machine's `harness app` window). → { value, revision }",
@@ -414,6 +451,14 @@ export const HUB_FRAME_SCHEMAS = {
   ),
   chan: Obj({ k: Type.Literal("chan"), id: Str(), data: Str("One message") }, "A message of a channel."),
   chan_end: Obj({ k: Type.Literal("chan_end"), id: Str(), error: Opt(Str("Why")) }, "The hub's side of a channel ends, after its last message."),
+  ask: Obj(
+    {
+      k: Type.Literal("ask"),
+      id: Str("The answer frame carries it back"),
+      ask: Any("{ op: client_settings_get } | { op: client_settings_apply, changes: [{ key, value, ifRevision }] }"),
+    },
+    "The hub asks a client something of its own: its interface settings (client_settings_get → { values }), or changes of them applied to its store over the current values (client_settings_apply → { outcomes }); answered with an answer frame.",
+  ),
 } as const;
 
 export const HUB_EVENT_SCHEMAS = {
@@ -455,6 +500,10 @@ export const HUB_EVENT_SCHEMAS = {
     { ev: Type.Literal("workspace"), workspace: Any("{ revision, entries, editing }") },
     "The workspace changed: a tab opened, moved, closed, seen; a block made or gone; a draft written; a prompt editor opened or closed.",
   ),
+  settings: Obj(
+    { ev: Type.Literal("settings"), group: Str("defaults, agents or magic-context"), keys: Type.Array(Str()) },
+    "Settings an agent writes itself changed (settings_changed): what shows them reads them again.",
+  ),
 } as const;
 
 export const HAP_EVENT_SCHEMAS = {
@@ -494,7 +543,7 @@ function check(schema: TSchema, value: unknown, what: string): Checked {
 /** A client frame, and for a request also its operation's arguments. */
 export function checkClientFrame(frame: unknown): Checked {
   const k = (frame as { k?: unknown } | null)?.k;
-  if (k !== "hello" && k !== "req" && k !== "hap" && k !== "chan" && k !== "chan_end") {
+  if (k !== "hello" && k !== "req" && k !== "hap" && k !== "chan" && k !== "chan_end" && k !== "answer") {
     return { ok: false, error: `unknown frame ${JSON.stringify(k)}` };
   } else {
     const shape = check(FRAME_SCHEMAS[k], frame, `${k} frame`);

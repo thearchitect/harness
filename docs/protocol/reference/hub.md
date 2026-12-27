@@ -61,6 +61,18 @@ This side of a channel ends, after its last message; the other side ends its own
 | `id` | string | yes | The channel |
 | `error` | string |  | Why this side could not go on |
 
+### `answer`
+
+The answer to the hub's ask of the same id.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `k` | `"answer"` | yes |  |
+| `id` | string | yes | The ask's id |
+| `ok` | boolean | yes |  |
+| `data` | any |  | client_settings_get: { values }; client_settings_apply: { outcomes } |
+| `error` | string |  | Why the client could not |
+
 ## Hub frames
 
 ### `welcome`
@@ -148,6 +160,16 @@ The hub's side of a channel ends, after its last message.
 | `k` | `"chan_end"` | yes |  |
 | `id` | string | yes |  |
 | `error` | string |  | Why |
+
+### `ask`
+
+The hub asks a client something of its own: its interface settings (client_settings_get → { values }), or changes of them applied to its store over the current values (client_settings_apply → { outcomes }); answered with an answer frame.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `k` | `"ask"` | yes |  |
+| `id` | string | yes | The answer frame carries it back |
+| `ask` | any | yes | { op: client_settings_get } \| { op: client_settings_apply, changes: [{ key, value, ifRevision }] } |
 
 ## Operations
 
@@ -457,9 +479,40 @@ Stops the hub's agents, then the update is applied: harness, its hub and windows
 
 ### `settings_get`
 
-The hub's own settings (HUB_SETTING_KEYS: log.level, log.retentionDays, attachments.retentionDays, hub.keepAwake, agents.thinkingTitles, agents.lsp). → { settings }
+The hub's own settings (the catalog's hub group: settings-catalog.ts), a secret's masked. → { settings }
 
 No fields.
+
+### `settings_apply`
+
+Changes of the hub's own settings an agent's tool makes, each over the value of its revision: an outcome per change (applied, conflict with the value now, refused with why), the others applied whatever one's. → { outcomes }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `changes` | { key, group, value, ifRevision }[] | yes | Changes of the hub's group, hub.network among them |
+
+### `settings_changed`
+
+An agent wrote settings of a group it writes itself: every client gets the settings event, every agent harness_settings. → {}
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `group` | `"defaults"` \| `"agents"` \| `"magic-context"` | yes | The group the agent wrote |
+| `keys` | string[] | yes | The keys it wrote |
+
+### `session_client_settings_get`
+
+For an agent's connection only: the interface settings of the client its session's operator's last message came from, asked of that client (client_settings_get); gone, not_found. → { client, values }
+
+No fields.
+
+### `session_client_settings_set`
+
+For an agent's connection only: changes of that client's interface settings, applied by it over the current values (client_settings_apply); gone, not_found. → { client, outcomes }
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `changes` | { key, group, value, ifRevision }[] | yes | Changes of the client group |
 
 ### `client_state_get`
 
@@ -701,3 +754,13 @@ The workspace changed: a tab opened, moved, closed, seen; a block made or gone; 
 |---|---|---|---|
 | `ev` | `"workspace"` | yes |  |
 | `workspace` | any | yes | { revision, entries, editing } |
+
+### `settings`
+
+Settings an agent writes itself changed (settings_changed): what shows them reads them again.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `ev` | `"settings"` | yes |  |
+| `group` | string | yes | defaults, agents or magic-context |
+| `keys` | string[] | yes |  |

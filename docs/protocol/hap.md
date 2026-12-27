@@ -106,6 +106,16 @@ then on; a file written already stays as it is (`packages/agent/src/keep-session
 pi's rule, [architecture](../architecture.md)). The hub sends it when a session joins, or, for a new
 session that joined while its agent started, when the agent registers.
 
+## Settings
+
+An agent writes the defaults, the library's settings and magic-context's itself (its tools, the
+panel's requests, the model lists); after a write it tells its hub through its own connection
+(`settings_changed { group, keys }`), and the hub tells every agent `harness_settings { group, keys }`
+(each takes the library's settings again) and every client the event `settings`. The hub's own and
+a client's are written by their owners: an agent asks the hub (`settings_apply`) and, for the client
+its session's operator's last message came from, the hub asks that client (`ask` frames:
+`client_settings_get`, `client_settings_apply`; [settings.md](../operations/settings.md#settings-from-the-agent)).
+
 ## The way out
 
 An agent starts with the hub's gateway and what may go past it in its environment

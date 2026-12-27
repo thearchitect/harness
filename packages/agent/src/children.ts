@@ -4,7 +4,7 @@
 
 import { HubConnection } from "#client/connection.ts";
 import type { SnapshotData } from "#protocol/hap.ts";
-import type { HubFrame, Transport } from "#protocol/hub.ts";
+import type { HubFrame, HubOp, HubOps, Transport } from "#protocol/hub.ts";
 import { Replica, type Sequenced } from "#protocol/replica.ts";
 import type { ChildAgent, ChildAgents, ChildFollower, ChildLaunch, ChildRecord } from "#extension/host.ts";
 
@@ -58,6 +58,11 @@ export class HubChildren implements ChildAgents {
       onClose: () => () => undefined, // the connection lives as long as this agent
       close: () => undefined,
     };
+  }
+
+  /** An operation of this agent's own on its hub (its settings: settings-tools of the extension). */
+  async request<K extends HubOp>(op: K, args: HubOps[K]["args"]): Promise<HubOps[K]["result"]> {
+    return (await this.connect()).request(op, args);
   }
 
   async start(launch: ChildLaunch, follower: ChildFollower): Promise<ChildAgent> {

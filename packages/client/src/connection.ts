@@ -4,7 +4,7 @@
 
 import type { ProtocolError } from "#protocol/errors.ts";
 import type { HapRecord } from "#protocol/hap.ts";
-import type { ClientCapability, ClientFrame, HubEvent, HubFrame, HubOp, HubOps, Transport } from "#protocol/hub.ts";
+import type { ClientAnswers, ClientAsk, ClientCapability, ClientFrame, HubEvent, HubFrame, HubOp, HubOps, Transport } from "#protocol/hub.ts";
 import { PROTOCOL_VERSION } from "#protocol/version.ts";
 
 export type { Transport };
@@ -33,6 +33,8 @@ export class HubConnection {
   private readonly hapListeners = new Set<(agent: string, record: HapRecord) => void>();
   private readonly closeListeners = new Set<(reason: string) => void>();
   private readonly channelListeners = new Set<(frame: ChannelFrame) => void>();
+  /** Who answers the hub's asks of this client (its interface settings); none: each is answered that this client keeps none. */
+  private asked: (<K extends ClientAsk["op"]>(ask: Extract<ClientAsk, { op: K }>) => Promise<ClientAnswers[K]>) | undefined;
   private counter = 0;
   /** Unique among connections: a request's id is one in the client's, the hub's and the agent's logs. */
   private readonly tag = Math.random().toString(36).slice(2, 8);
@@ -129,9 +131,22 @@ export class HubConnection {
           listener(frame);
         }
         break;
+      case "ask": {
+        const answer = this.asked !== undefined ? this.asked(frame.ask) : Promise.reject(new Error("this client keeps no interface settings"));
+        answer.then(
+          (data) => this.transport.send({ k: "answer", id: frame.id, ok: true, data }),
+          (error: unknown) => this.transport.send({ k: "answer", id: frame.id, ok: false, error: error instanceof Error ? error.message : String(error) }),
+        );
+        break;
+      }
       default:
         break; // a frame of a newer protocol: ignored
     }
+  }
+
+  /** Who answers the hub's asks of this client from now on. */
+  answerAsks(answer: <K extends ClientAsk["op"]>(ask: Extract<ClientAsk, { op: K }>) => Promise<ClientAnswers[K]>): void {
+    this.asked = answer;
   }
 
   /** The frames of channels: one the hub asks this client to open (chan_open), messages, ends. */

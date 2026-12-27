@@ -33,7 +33,9 @@ import { HubNetwork, NETWORK_DEFAULTS, pairingLink, qrModules } from "./network.
 import { Workspace } from "./workspace.ts";
 import { Attachments, ATTACHMENTS_RETENTION_DAYS, readSessionText } from "./attachments.ts";
 import { listDocs, readDoc } from "./docs.ts";
-import { HUB_OPS, HUB_SETTING_KEYS, lspOn } from "#protocol/hub.ts";
+import { HUB_OPS, type ClientAnswers, type ClientAsk } from "#protocol/hub.ts";
+import { groupSettings, groupsOf, hubSettingKey, lspOn, settingEntry, settingProblem, shownSetting } from "#protocol/settings-catalog.ts";
+import type { SettingChange, SettingOutcome } from "#protocol/settings.ts";
 import { changeSubject, tabsOfEntries, type TabChange } from "#protocol/workspace-changes.ts";
 import { settingRevision } from "#protocol/settings.ts";
 import { isLogLevel, LOG_RETENTION_DAYS, type LogRecord } from "#protocol/log.ts";
@@ -189,7 +191,12 @@ export class Hub {
   /** Each agent's own client connection to the hub (for its subagents), by agent id. */
   private readonly agentConnections = new Map<string, Connection>();
   private readonly agentReceivers = new Map<string, (frame: ClientFrame) => void>();
-  private readonly connections = new Map<string, { connection: Connection; welcomed: boolean; capabilities: Set<string> }>();
+  private readonly connections = new Map<string, { connection: Connection; welcomed: boolean; capabilities: Set<string>; client?: string }>();
+  /** Each session's client the operator's last message came from (its connection's id): the client of its agent's interface settings. */
+  private readonly promptClients = new Map<string, string>();
+  /** The hub's asks of clients (ClientAsk) waiting for their answers, by id, with the connection asked. */
+  private readonly clientAsks = new Map<string, { connection: string; waiter: PromiseWithResolvers<unknown> }>();
+  private clientAskCount = 0;
   private readonly locks: SessionLocks;
   /** What the hub read of the session files, read again only when one changed. */
   private readonly sessionIndex: SessionIndex;
@@ -346,6 +353,9 @@ export class Hub {
     // the settings applied the same way as the hub starts and at each change of them
     this.applySettings();
     this.settings.onChange(() => this.applySettings());
+    // the settings themselves, to every client whoever changed them
+    this.state.set("settings", this.shownSettings());
+    this.settings.onChange(() => this.state.set("settings", this.shownSettings()));
     this.scheduleSweep(0);
     // the machine's browser its holder kept running while no hub was there: taken at once
     if (existsSync(join(layoutOf(config.dataDir).browserRun, "holder.sock"))) {
@@ -380,6 +390,70 @@ export class Hub {
     this.keepAwake.setEnabled(this.settings.read()["hub.keepAwake"] !== false);
     // the agents read it at each run's start: the panel shows it
     this.state.set("lsp", lspOn(this.settings.read()));
+  }
+
+  /** The hub's own settings as clients see them: a secret's masked. */
+  private shownSettings(): Record<string, unknown> {
+    const shown: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(this.settings.read())) {
+      const entry = settingEntry("hub", key);
+      shown[key] = entry !== undefined ? shownSetting(entry, value) : value;
+    }
+    return shown;
+  }
+
+  /**
+   * One change of the hub's own settings from an agent's tool, over the value of its revision: the
+   * network access through its own path (refused when the service's configuration sets it).
+   */
+  private async applySetting(change: SettingChange): Promise<SettingOutcome> {
+    const entry = settingEntry("hub", change.key);
+    const current = this.settings.read()[change.key];
+    const problem = entry !== undefined ? settingProblem(entry, change.key, change.value) : undefined;
+    if (entry === undefined) {
+      return { key: change.key, group: undefined, outcome: "refused", reason: `${change.key} is not a setting of the hub (${groupSettings("hub").map((each) => each.key).join(", ")})` };
+    } else if (entry.byHand === true) {
+      return { key: change.key, group: "hub", outcome: "refused", reason: "changed by hand only" };
+    } else if (problem !== undefined) {
+      return { key: change.key, group: "hub", outcome: "refused", reason: problem };
+    } else if (settingRevision(current) !== change.ifRevision) {
+      return { key: change.key, group: "hub", outcome: "conflict", value: current, revision: settingRevision(current) };
+    } else if (change.key === "hub.network" && this.network.settings().source === "service") {
+      return { key: change.key, group: "hub", outcome: "refused", reason: "the service's configuration sets the network access: change it there" };
+    } else if (change.key === "hub.network") {
+      this.settings.set(change.key, change.value);
+      await this.network.apply();
+      return { key: change.key, group: "hub", outcome: "applied", value: change.value, revision: settingRevision(change.value) };
+    } else {
+      this.settings.set(change.key, change.value);
+      return { key: change.key, group: "hub", outcome: "applied", value: change.value, revision: settingRevision(change.value) };
+    }
+  }
+
+  /**
+   * Asks the client of an agent's session (its operator's last message came from it) something of
+   * its own; that client gone, not_found with why, never another client.
+   */
+  private async askSessionClient<K extends ClientAsk["op"]>(agent: string | undefined, ask: Extract<ClientAsk, { op: K }>): Promise<{ client: string; answer: ClientAnswers[K] }> {
+    const entry = agent !== undefined ? this.agents.get(agent) : undefined;
+    const id = entry !== undefined ? this.promptClients.get(entry.info.sessionId) : undefined;
+    const target = id !== undefined ? this.connections.get(id) : undefined;
+    if (entry === undefined) {
+      throw new HarnessError("forbidden", "only an agent asks its session's client");
+    } else if (id === undefined) {
+      throw new HarnessError("not_found", "no message of the operator came to this session from a client since its agent started");
+    } else if (target === undefined || !target.welcomed) {
+      throw new HarnessError("not_found", "the client the operator's last message came from is gone");
+    } else {
+      const client = target.connection.device ?? `local ${target.client ?? "client"}`;
+      this.clientAskCount += 1;
+      const askId = `ask.${this.clientAskCount}`;
+      const waiter = Promise.withResolvers<unknown>();
+      this.clientAsks.set(askId, { connection: id, waiter });
+      this.telemetry.log({ event: "client_ask", connection: id, agent: entry.info.id, op: ask.op });
+      target.connection.send({ k: "ask", id: askId, ask });
+      return { client, answer: (await waiter.promise) as ClientAnswers[K] };
+    }
   }
 
   /** The idle marker: made when the hub may sleep (its time is that moment), removed when it may not. */
@@ -696,6 +770,14 @@ export class Hub {
 
   disconnect(connection: Connection): void {
     this.connections.delete(connection.id);
+    for (const [id, asked] of [...this.clientAsks]) {
+      if (asked.connection === connection.id) {
+        this.clientAsks.delete(id);
+        asked.waiter.reject(new HarnessError("not_found", "the client the operator's last message came from is gone"));
+      } else {
+        // another client's ask
+      }
+    }
     if (this.activeClient === connection.id) {
       this.activeClient = undefined; // no window the operator works in, until one says it is
     } else {
@@ -745,6 +827,7 @@ export class Hub {
       } else {
         state.welcomed = true;
         state.capabilities = new Set(frame.capabilities ?? []);
+        state.client = frame.client;
         this.telemetry.log({ event: "connect", connection: connection.id, client: frame.client, ...(connection.device !== undefined ? { device: connection.device } : {}) });
         const account = this.config.account ?? { user: userInfo().username, hostname: hostname() };
         connection.send({ k: "welcome", protocol: PROTOCOL_VERSION, harness: this.config.harnessVersion, hub: this.config.name, host: this.config.host ?? "service", pid: process.pid, ...account });
@@ -766,6 +849,19 @@ export class Hub {
         case "chan_end":
           this.mcp.end(connection, frame.id, frame.error);
           break;
+        case "answer": {
+          const asked = this.clientAsks.get(frame.id);
+          if (asked === undefined || asked.connection !== connection.id) {
+            // an answer nobody waits for (its asker gone)
+          } else if (frame.ok) {
+            this.clientAsks.delete(frame.id);
+            asked.waiter.resolve(frame.data);
+          } else {
+            this.clientAsks.delete(frame.id);
+            asked.waiter.reject(new HarnessError("agent_failed", `the client could not: ${frame.error}`));
+          }
+          break;
+        }
         default:
           connection.send({ k: "res", id: "", ok: false, error: { code: "invalid_record", message: `unknown frame ${String((frame satisfies never as { k: string }).k)}` } });
       }
@@ -963,18 +1059,52 @@ export class Hub {
       }
       case "settings_get": {
         // the providers' proxy is told by hub_status, its token never
-        const { ["agents.proxy"]: _proxy, ...settings } = this.settings.read();
-        return { settings } as HubOps[K]["result"];
+        return { settings: this.shownSettings() } as HubOps[K]["result"];
       }
       case "settings_set": {
         const { key, value, ifRevision } = args as HubOps["settings_set"]["args"];
-        if (!(HUB_SETTING_KEYS as readonly string[]).includes(key)) {
-          throw new HarnessError("invalid_record", `${key} is not a setting of the hub (its own: ${HUB_SETTING_KEYS.join(", ")}); a client's interface settings are its own`);
+        const entry = settingEntry("hub", key);
+        const problem = entry !== undefined ? settingProblem(entry, key, value ?? undefined) : undefined;
+        if (entry === undefined || !hubSettingKey(key)) {
+          throw new HarnessError(
+            "invalid_record",
+            `${key} is not a setting settings_set changes (the hub's: ${groupSettings("hub").filter((each) => hubSettingKey(each.key)).map((each) => each.key).join(", ")})${groupsOf(key).includes("client") ? "; a client's interface settings are its own" : ""}`,
+          );
+        } else if (problem !== undefined) {
+          throw new HarnessError("invalid_record", problem);
         } else if (ifRevision !== undefined && settingRevision(this.settings.read()[key]) !== ifRevision) {
           throw new HarnessError("conflict", `${key} changed meanwhile: apply the change to its current value`);
         } else {
-          return { settings: this.settings.set(key, value) } as HubOps[K]["result"];
+          this.settings.set(key, value ?? undefined);
+          return { settings: this.shownSettings() } as HubOps[K]["result"];
         }
+      }
+      case "settings_apply": {
+        const { changes } = args as HubOps["settings_apply"]["args"];
+        const outcomes: SettingOutcome[] = [];
+        for (const change of changes) {
+          outcomes.push(await this.applySetting(change));
+        }
+        this.telemetry.log({ event: "settings_applied", connection: connection.id, outcomes: outcomes.map((outcome) => `${outcome.key} ${outcome.outcome}`) });
+        return { outcomes } as HubOps[K]["result"];
+      }
+      case "settings_changed": {
+        const { group, keys } = args as HubOps["settings_changed"]["args"];
+        this.telemetry.log({ event: "settings_changed", connection: connection.id, group, keys });
+        this.broadcast({ ev: "settings", group, keys });
+        for (const entry of this.agents.values()) {
+          entry.link.send({ type: "harness_settings", group, keys });
+        }
+        return {} as HubOps[K]["result"];
+      }
+      case "session_client_settings_get": {
+        const { client, answer } = await this.askSessionClient(connection.agent, { op: "client_settings_get" });
+        return { client, values: answer.values } as HubOps[K]["result"];
+      }
+      case "session_client_settings_set": {
+        const { changes } = args as HubOps["session_client_settings_set"]["args"];
+        const { client, answer } = await this.askSessionClient(connection.agent, { op: "client_settings_apply", changes });
+        return { client, outcomes: answer.outcomes } as HubOps[K]["result"];
       }
       case "transcribe": {
         const { base64, mime } = args as HubOps["transcribe"]["args"];
@@ -1506,6 +1636,12 @@ export class Hub {
     if (entry === undefined) {
       connection.send({ k: "hap", agent: agentId, rec: { type: "harness_response", id: String(record.id ?? ""), ok: false, error: { code: "not_found", message: `no agent ${agentId}` } } });
     } else {
+      if (record.type === "harness_prompt" && connection.agent === undefined) {
+        // the operator's message: its client is the session's (the client of its agent's interface settings)
+        this.promptClients.set(entry.info.sessionId, connection.id);
+      } else {
+        // not the operator's message, or a parent agent's to its subagent
+      }
       if (forwarded !== undefined && record.id !== undefined) {
         entry.requests.set(forwarded, { connection, id: record.id });
         entry.link.send({ ...record, id: forwarded, client: connection.id });

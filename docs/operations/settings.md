@@ -78,39 +78,42 @@ window's state, its other hubs with their credentials. One store per client:
 
 A client's own (its store); one set of keys for every client, each drawing those it has.
 
-| Key | Meaning |
-|---|---|
-| `ui.theme` | The theme (a built-in name or a file in `~/.harness/agent/themes/`); without it `dark`. `system` follows the terminal's colors. |
-| `ui.font.chat`, `ui.font.chrome` | The app's fonts of its two zones: `{ family, size }`, family `jetbrains-mono`, `iosevka-term`, `terminus` or `system`; unset, Terminus 22, 16 on a window too narrow for the strip at 22 ([app.md](app.md)). |
-| `ui.panes` | The app's strip width: `{ left }` in pixels; unset, 20 columns of the interface's font (bounds 12 to 46). |
-| `ui.notifications` | The app's notifications when a session waits (default off). |
-| `ui.codeBlockIndent` | The indent of code blocks in the transcript (the library's default). |
-| `ui.outputPad` | 0 or 1: the padding of tool output (default 1). |
-| `ui.images.show`, `ui.images.widthCells` | Images in a terminal, and how wide (the library's defaults). |
-| `ui.mermaid` | Mermaid blocks: `off`, `final`, `streaming` (the library's default). |
-| `ui.scrollOff.vertical`, `ui.scrollOff.horizontal` | How far a field's cursor stays from its edges while the text goes on: lines in the chat's field (2), characters in single-line fields (10); at the text's ends the cursor comes to the edge. |
-| `ui.prefetch` | What the client loads ahead in the background, whole, so a session opens at once: `all` (default: the window's tabs, then every stored session of its hubs' lists, newest first), `tabs` (the window's tabs only), `off`. A session shown is read nearest to where its window looks first; what was read is kept in the client's copy (`client/cache/`, a browser's IndexedDB), from which a window opened again shows it, its hub asked only for what came since. |
-| `ui.transcript.cacheBlocks` | How many transcript blocks (entries) keep their drawn components in the TUI; past it the least recently drawn ones let them go and are made again when seen. Default: no limit. |
-| `mcp.offerTo` | The MCP servers of this machine each other hub's sessions may use through this client (`{ "<hub>": ["browser"] }`; a hub it does not name may use `browser`, one with `[]` none): they get them as `<server>-on-<machine>`, their calls run here; the panel's switch **lend browser** switches `browser` ([browser.md](browser.md#a-session-on-another-machine)). |
-| `keys./<command>` | A command's keys (`"keys./skill:web-research": ["w"]`, `"keys./panel proxy": ["y"]` for a row of the panel), each taken with ctrl and with alt: the command runs without other arguments in the active session; `/cfg:keys` sets them ([keys.md](keys.md#your-own-keys-cfgkeys)). An action's own key comes first: a command's key that an action has already is left out and the status line says why. |
-| `keys.<action>` | A global action's own keys besides its default (`"keys.tabs.new": ["t", "shift+k"]`), each taken with ctrl and with alt; `/cfg:keys` sets them ([keys.md](keys.md#your-own-keys-cfgkeys)). The actions are those of [keys.md](keys.md#global) (`harness keys --list` gives their ids). An own key that is another action's default takes it (that default is struck); one the dialog would not set, one another action has already, or one naming no action, is left out and the status line says why. |
-| `log.level` | What the client's log writes from: `error`, `warn`, `info` (default), `debug` (also the TUI's raw key bytes). |
-| `log.retentionDays` | Days the client's own copy of its log is kept (default 3). |
+| Key | Default | Meaning |
+|---|---|---|
+| `ui.theme` | `dark` | The theme (a built-in name or a file in `~/.harness/agent/themes/`). `system` follows the terminal's colors. |
+| `ui.font.chat`, `ui.font.chrome` | — | The app's fonts of its two zones: `{ family, size }`, family `jetbrains-mono`, `iosevka-term`, `terminus` or `system`; unset, Terminus 22, 16 on a window too narrow for the strip at 22 ([app.md](app.md)). |
+| `ui.panes` | — | The app's strip width: `{ left }` in pixels; unset, 20 columns of the interface's font (bounds 12 to 46). |
+| `ui.notifications` | `false` | The app's notifications when a session waits. |
+| `ui.codeBlockIndent` | — | The indent of code blocks in the transcript (unset: the library's default). |
+| `ui.outputPad` | `1` | 0 or 1: the padding of tool output. |
+| `ui.images.show`, `ui.images.widthCells` | — | Images in a terminal, and how wide (unset: the library's defaults). |
+| `ui.mermaid` | — | Mermaid blocks: `off`, `final`, `streaming` (unset: the library's default). |
+| `ui.scrollOff.vertical` | `2` | How far the chat field's cursor stays from its edges while the text goes on, in lines; at the text's ends the cursor comes to the edge. |
+| `ui.scrollOff.horizontal` | `10` | The same for single-line fields, in characters. |
+| `ui.prefetch` | `all` | What the client loads ahead in the background, whole, so a session opens at once: `all` (the window's tabs, then every stored session of its hubs' lists, newest first), `tabs` (the window's tabs only), `off`. A session shown is read nearest to where its window looks first; what was read is kept in the client's copy (`client/cache/`, a browser's IndexedDB), from which a window opened again shows it, its hub asked only for what came since. |
+| `ui.transcript.cacheBlocks` | — | How many transcript blocks (entries) keep their drawn components in the TUI; past it the least recently drawn ones let them go and are made again when seen. Unset: no limit. |
+| `mcp.offerTo` | — | The MCP servers of this machine each other hub's sessions may use through this client (`{ "<hub>": ["browser"] }`; a hub it does not name may use `browser`, one with `[]` none): they get them as `<server>-on-<machine>`, their calls run here; the panel's switch **lend browser** switches `browser` ([browser.md](browser.md#a-session-on-another-machine)). |
+| `keys./<command>` | — | A command's keys (`"keys./skill:web-research": ["w"]`, `"keys./panel proxy": ["y"]` for a row of the panel), each taken with ctrl and with alt: the command runs without other arguments in the active session; `/cfg:keys` sets them ([keys.md](keys.md#your-own-keys-cfgkeys)). An action's own key comes first: a command's key that an action has already is left out and the status line says why. |
+| `keys.<action>` | — | A global action's own keys besides its default (`"keys.tabs.new": ["t", "shift+k"]`), each taken with ctrl and with alt; `/cfg:keys` sets them ([keys.md](keys.md#your-own-keys-cfgkeys)). The actions are those of [keys.md](keys.md#global) (`harness keys --list` gives their ids). An own key that is another action's default takes it (that default is struck); one the dialog would not set, one another action has already, or one naming no action, is left out and the status line says why. |
+| `log.level` | `info` | What the client's log writes from: `error`, `warn`, `info`, `debug` (also the TUI's raw key bytes). |
+| `log.retentionDays` | `3` | Days the client's own copy of its log is kept. |
 
 ## The hub's settings
 
 The hub's own, in `hub/settings.json`: `settings_get` reads them, `settings_set` changes one (another
-key is refused).
+key is refused); the hub's status (`hub_status`, the `hub` event) carries them, so every window shows
+a change at once, whoever made it.
 
-| Key | Meaning |
-|---|---|
-| `log.level` | What the hub's and its agents' log writes from: `error`, `warn`, `info` (default), `debug` (also streaming events' types) ([hub.md](hub.md#logs)). |
-| `log.retentionDays` | Days the hub's log is kept (default 3). |
-| `attachments.retentionDays` | Days after which a file handed to a session that no draft and no transcript names is removed (default 7). |
-| `hub.keepAwake` | The machine kept from idle sleep while one of the hub's agents works — a run, its events waited for, a command of its own with a result (a background process does not count) (default on; the panel's `keep awake`). macOS by `caffeinate`; Linux by `systemd-inhibit` where logind allows it, else unavailable (Fly, WSL, a container). A lid closed without an external display still sleeps a Mac. |
-| `agents.thinkingTitles` | Claude's thinking (the `anthropic` provider) shown as [titles](https://platform.claude.com/docs/en/build-with-claude/thinking/titles) — short lines on what it works on, sent while it thinks — in place of its summary, which Claude 5.6 sends only once the thinking is over (default on; `/settings`, `thinking titles`). It counts from each session's next request. What the model reads back of its thinking is the same either way. |
-| `agents.lsp` | The agents' language servers: the `lsp_*` tools (references, definitions, diagnostics, `lsp_refactor`) and the prompt's texts on them (default off; the panel's ADVANCED, `lsp`). It counts from each session's next run; while it is off no language server starts. |
-| `hub.network` | The hub's network access: `{ enabled, listen, proxy, url }` (default off, `127.0.0.1:8790`); the panel's NETWORK changes it (`hub_network_set`), a service's configuration overrides it ([hub.md](hub.md)). |
+| Key | Default | Meaning |
+|---|---|---|
+| `log.level` | `info` | What the hub's and its agents' log writes from: `error`, `warn`, `info`, `debug` (also streaming events' types) ([hub.md](hub.md#logs)). |
+| `log.retentionDays` | `3` | Days the hub's log is kept. |
+| `attachments.retentionDays` | `7` | Days after which a file handed to a session that no draft and no transcript names is removed. |
+| `hub.keepAwake` | `true` | The machine kept from idle sleep while one of the hub's agents works — a run, its events waited for, a command of its own with a result (a background process does not count) (the panel's `keep awake`). macOS by `caffeinate`; Linux by `systemd-inhibit` where logind allows it, else unavailable (Fly, WSL, a container). A lid closed without an external display still sleeps a Mac. |
+| `agents.thinkingTitles` | `true` | Claude's thinking (the `anthropic` provider) shown as [titles](https://platform.claude.com/docs/en/build-with-claude/thinking/titles) — short lines on what it works on, sent while it thinks — in place of its summary, which Claude 5.6 sends only once the thinking is over (`/settings`, `thinking titles`). It counts from each session's next request. What the model reads back of its thinking is the same either way. |
+| `agents.lsp` | `false` | The agents' language servers: the `lsp_*` tools (references, definitions, diagnostics, `lsp_refactor`) and the prompt's texts on them (the panel's ADVANCED, `lsp`). It counts from each session's next run; while it is off no language server starts. |
+| `hub.network` | `{"enabled":false,"listen":"127.0.0.1:8790","proxy":false}` | The hub's network access: `{ enabled, listen, proxy, url }`; the panel's NETWORK changes it (`hub_network_set`), a service's configuration overrides it ([hub.md](hub.md)). |
+| `agents.proxy` | — | The proxy the agents reach their model providers through, its credentials inside ([proxy.md](proxy.md)): a secret, changed by hand only — the panel's PROXY, `harness hub proxy` (`hub_provider_proxy_set`). |
 
 ## Defaults of new sessions
 
@@ -122,6 +125,13 @@ records its own values in its entries. It also keeps the thinking level each
 model was last set to in a model list (`modelLevels`, by `provider/family` or `provider/id`): ←/→
 on a row keep it at once, a favorite's pinned level with it, and the lists open each model at it;
 the session's own level (shift+tab) stays the session's.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `madness` | `false` | Changes without gates in new sessions: the last choice of `/madness` (by hand only). |
+| `model` | — | The model new sessions start with: a family's reference or an exact model, with its thinking level (`provider/family[:level]`). |
+| `modelLevels` | — | The thinking level each model is chosen at in the model lists, by `provider/family` or `provider/id`. |
+| `instructions` | `current-fable` | The instruction set new sessions take (below). |
 
 ## Instruction sets
 
@@ -139,3 +149,65 @@ but `current-fable`. A session or a default naming a set this harness has not ru
 The favorites of the model list (space there) are pi's `enabledModels` in
 `~/.harness/agent/settings.json`, or the project's `.harness/settings.json`, which wins and is not
 changed from the list.
+
+## The agents' settings
+
+`~/.harness/agent/settings.json` is the agents' library's ([its reference](../../pi/coding-agent/docs/settings.md)),
+written by the agents under the library's lock on the file; a project's `.harness/settings.json`
+wins over it. These are the keys harness uses; the library's others are its terminal interface's
+(harness has its own: a client's settings above), its compaction's (magic-context keeps the context),
+or its own records. A change of one, from the model list or the agent, is taken by every agent of
+the hub at once.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `defaultThinkingLevel` | `medium` | Startup thinking level. |
+| `modelThinkingLevels` | — | Per-model startup thinking levels keyed by exact `provider/modelId`. |
+| `thinkingBudgets` | — | Token budgets for the `minimal`, `low`, `medium` and `high` thinking levels. |
+| `enabledModels` | — | The favorites of the model list: model patterns. |
+| `notices` | — | Notices in the transcript: `{ cacheMisses, cacheWarming, compactionCosts, reasoningDrops }`. |
+| `cacheWarming` | `idle` | Keep eligible provider prompt caches warm during runs (`streaming`) and up to 30 minutes between them (`idle`), or `off`. |
+| `defaultTools` | — | The library's tools enabled at startup; `+name` adds one, `-name` removes one. |
+| `codemode` | — | How `codemode` presents the tools: `{ mode: on \| only, inlineBudget }`. |
+| `transport` | `auto` | Preferred transport for providers that support several: `auto`, `sse`, `websocket`, `websocket-cached`. |
+| `httpIdleTimeoutMs` | `300000` | HTTP header and body idle timeout in milliseconds; `0` or `disabled` turns it off. |
+| `websocketConnectTimeoutMs` | `15000` | WebSocket connection timeout in milliseconds; `0` or `disabled` turns it off. |
+| `retry` | — | Automatic retry of transient failures: `{ enabled, maxRetries, baseDelayMs, maxAgentDelayMs, provider: { timeoutMs, maxRetries, maxRetryDelayMs } }`. |
+| `images` | — | Images sent to models: `{ autoResize, blockImages }`. |
+| `warnings` | — | `{ anthropicExtraUsage }`: a warning when Anthropic subscription authentication may use paid extra usage. |
+| `shellPath` | — | Custom shell executable path (a leading `~` allowed). |
+| `shellCommandPrefix` | — | Prefix prepended to every shell command. |
+| `npmCommand` | — | Command and arguments for npm package lookup and installation. |
+| `packages` | `[]` | npm, git or local packages (`/packages`). |
+| `extensions` | `[]` | Extension files or directories. |
+| `skills` | `[]` | Skill files or directories. |
+| `prompts` | `[]` | Prompt-template files or directories. |
+| `themes` | `[]` | Theme files or directories. |
+| `enableSkillCommands` | `true` | Skills as `/skill:name` commands. |
+
+## magic-context's settings
+
+The panel's MAGIC CONTEXT, in the user's `~/.config/cortexkit/magic-context.jsonc` (its comments
+kept); a key a project's `.cortexkit/magic-context.jsonc` sets is the project's and is not changed
+here. A change is taken by every window's panel at once.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `historian` | — | The model that compresses old history: a reference or an exact model (`provider/model[:level]`). |
+| `memory` | `false` | The project's memory, kept by the dreamer. |
+| `dreamer` | — | The model that keeps the memory (with memory on only). |
+
+## Settings from the agent
+
+The operator may ask the agent to change a setting in the chat. Every setting of the tables above
+is listed by one catalog (`packages/protocol/src/settings-catalog.ts`); the agent reads its skill
+`harness-settings` first, which opens its `harness_settings` tools for that run: it reads the
+settings, shows the change as `key: before → after`, and makes it only after the operator agreed in
+the chat — in PLAN it only agrees, the change waits for BUILD. Each change is made by the setting's
+owner over the value the agent read: one changed meanwhile is a conflict and nothing is written. The
+interface's settings are changed by the client the operator's last message came from; with that
+client gone, they are not changed at all. A change shows at once in every window and every session.
+
+By hand only, never from the agent: `madness` (`/madness`, the panel) and every secret (the
+providers' proxy, `agents.proxy`: the panel's PROXY or `harness hub proxy on --stdin`; a secret a
+session needs comes through `ask_secret`). Subagents never change settings.

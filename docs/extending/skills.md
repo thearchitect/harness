@@ -9,7 +9,7 @@ Where harness takes them from, in this order of precedence:
 2. The user: `~/.harness/agent/skills/`.
 3. The bundle: the instruction set's skills (`skills` of a set in
    `packages/extension/src/instructions/`, the same in every current set: `web-research`, `testing`,
-   `system-config`, `browser`; `documents` when the bundled documents tools are installed,
+   `system-config`, `browser`, `harness-settings` (not a subagent's); `documents` when the bundled documents tools are installed,
    `server` on a shared server's hub) and the skills of bundled tools (the manifest's `skills`:
    `cage`, `git-review`). A skill of the set is its files, kept in that one file: an agent lays them
    out at its start under `~/.harness/run/skills/<hash of their content>/<skill>/` and gives pi
@@ -20,6 +20,13 @@ A bundled skill is turned off by the package: `.override { skills = { system-con
 out, and a rule of the prompt that comes with it (`prompt.skill_guidelines` of the instruction set) goes with it. A name the bundle has not fails the
 evaluation. The remote image turns `system-config` off: its users' machines are not configured
 from a server.
+
+A skill may open tools (`packages/extension/src/core/skill-tools.ts`): tools too dangerous to be
+reachable before their rules are read. They are registered unreachable; a successful `read` of the
+skill's `SKILL.md` whole (no offset, no limit) in a run opens them, with their own exposure, and the
+run's end closes them again (the skill's text may leave the context later). An agent the tools are
+not for (a subagent) never opens them. `harness-settings` opens the `harness_settings` tools
+([settings.md](../operations/settings.md#settings-from-the-agent)).
 
 A new or changed skill is picked up when an agent starts (a new session, or a session opened
 again); in a running session a skill it loaded reloads by itself when its file changes (after the

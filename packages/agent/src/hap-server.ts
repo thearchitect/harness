@@ -9,6 +9,7 @@ import { readdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { byCodePoint } from "#protocol/order.ts";
 import type { ForwardedRequest, HapEvent, HapRequest, HapRequestType, SessionView, SnapshotData } from "#protocol/hap.ts";
+import type { AgentSettingGroup } from "#protocol/hub.ts";
 import { isHapRequest } from "#protocol/hap.ts";
 import { checkHapRequest } from "#protocol/schemas.ts";
 import { PROTOCOL_VERSION } from "#protocol/version.ts";
@@ -69,6 +70,8 @@ export type HapServerOptions = {
   log: Logger;
   /** pi's agent directory (its settings and instructions are the session's too). */
   agentDir: string;
+  /** Settings of a group the agent writes itself were written here (the panel's, the model lists'): the hub tells everyone. */
+  settingsChanged(group: AgentSettingGroup, keys: string[]): void;
 };
 
 export class HapServer {
@@ -89,6 +92,7 @@ export class HapServer {
   /** What changed of what the session loaded: shown until it reloads. */
   private readonly resources: ResourceWatch;
   private readonly agentDir: string;
+  private readonly settingsChanged: (group: AgentSettingGroup, keys: string[]) => void;
   /** harness_prompt requests in their order of arrival (each one taken before the next sets its mode). */
   private prompts: Promise<unknown> = Promise.resolve();
 
@@ -105,6 +109,7 @@ export class HapServer {
     this.streamSeq = options.streamSeq;
     this.bridge = new ComponentBridge((event) => this.emit(event), getTheme);
     this.agentDir = options.agentDir;
+    this.settingsChanged = options.settingsChanged;
     this.resources = new ResourceWatch((changed) => {
       this.controller.resourcesChanged(changed);
       if (changed.length > 0) {
@@ -381,6 +386,14 @@ export class HapServer {
     } else if (record.type === "harness_offers") {
       // the MCP servers other machines lend this session now
       this.controller.mcpOffers((record.machines ?? []) as { machine: string; servers: { name: string; description: string }[] }[]);
+    } else if (record.type === "harness_settings") {
+      // settings some agent wrote: the library's taken again here (the defaults and magic-context's are read at each use)
+      this.log.info("settings_changed", { group: record.group, keys: record.keys });
+      if (record.group === "agents") {
+        void this.session.settingsManager.reload().catch((error: unknown) => this.log.warn("settings_reload_failed", { error: error instanceof Error ? error.message : String(error) }));
+      } else {
+        // read from their files at each use
+      }
     } else if (record.type === "harness_limits") {
       // the latest limits of the hub's subscriptions, whoever's answer told them
       this.controller.subscriptionLimits((record.providers ?? {}) as ProviderLimits);
@@ -540,16 +553,23 @@ export class HapServer {
       }
       case "harness_mc_get":
         return this.controller.mcGet();
-      case "harness_mc_set":
-        return this.controller.mcSet(request.setting);
+      case "harness_mc_set": {
+        const view = this.controller.mcSet(request.setting);
+        this.settingsChanged("magic-context", [request.setting.key]);
+        return view;
+      }
       case "harness_model_select": {
         const selected = await this.controller.selectModel(request.choice);
         this.emit({ type: "harness_session", session: this.view() });
         return selected;
       }
-      case "harness_favorite":
-        return setFavorite(this.session, this.controller, request.choice, request.on);
+      case "harness_favorite": {
+        const listing = await setFavorite(this.session, this.controller, request.choice, request.on);
+        this.settingsChanged("agents", ["enabledModels"]);
+        return listing;
+      }
       case "harness_model_level":
+        // the defaults' write tells itself (the extension's controller)
         return setModelLevel(this.session, this.controller, request.choice);
       case "harness_model_default":
         return setDefaultModel(this.session, this.controller, request.choice);

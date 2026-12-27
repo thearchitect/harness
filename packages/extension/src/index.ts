@@ -47,8 +47,7 @@ import type { LimitedProvider, Limits, ProviderLimits } from "#protocol/limits.t
 /** The status line of the subscription's limits, and how often its countdown is drawn again. */
 const LIMITS_STATUS = "limits";
 const LIMITS_TICK_MS = 60_000;
-import { lspOn, thinkingTitlesOn } from "#protocol/hub.ts";
-import { piSettings } from "#store/pi-files.ts";
+import { lspOn, thinkingTitlesOn } from "#protocol/settings-catalog.ts";
 import { sessionCost, storedState, type StoredEntry } from "#protocol/stored-view.ts";
 import { Commands } from "./tasks/command.ts";
 import { receiveExtensionEvents } from "./tasks/extensions.ts";
@@ -66,8 +65,14 @@ import { registerAnswerLimit } from "./tools/answer-limit.ts";
 import { isLspTool, registerLsp } from "./tools/lsp/index.ts";
 import { registerProjectTree } from "./tools/project_tree.ts";
 import { registerSendFile } from "./tools/send_file.ts";
+import { SettingsOwners, settingsTools } from "./tools/settings.ts";
+import { registerSkillTools } from "./core/skill-tools.ts";
+import { AtomicSettingsStorage, piSettings } from "#store/pi-files.ts";
 import { TASK_TOOLS, taskRenderers, taskToolRenderers } from "./presentation/task.ts";
 import { taskEnded, type TaskStopper } from "#protocol/tasks.ts";
+
+/** The skill that opens the harness_settings tools (core/skill-tools.ts). */
+const SETTINGS_SKILL = "harness-settings";
 
 /** The status line of a session on another instruction set than the default one. */
 const INSTRUCTIONS_STATUS = "instructions";
@@ -284,6 +289,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   function rememberModel(pattern: string): void {
     try {
       saveDefault(defaultsPath, "model", pattern);
+      host.settingsChanged("defaults", ["model"]);
     } catch (error) {
       live?.ctx?.ui.notify(`harness: model not saved for new sessions: ${error instanceof Error ? error.message : String(error)}`, "error");
     }
@@ -292,6 +298,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   function rememberDefault<K extends keyof Defaults>(key: K, value: Defaults[K]): void {
     try {
       saveDefault(defaultsPath, key, value);
+      host.settingsChanged("defaults", [key]);
     } catch (error) {
       live?.ctx?.ui.notify(`harness: ${key} not saved for new sessions: ${error instanceof Error ? error.message : String(error)}`, "error");
     }
@@ -416,6 +423,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     setModelLevel(model, level) {
       if (launch === undefined) {
         saveModelLevel(defaultsPath, model, level);
+        host.settingsChanged("defaults", ["modelLevels"]);
       } else {
         throw new Error("a subagent's session keeps no model levels: they are the user's");
       }
@@ -642,6 +650,27 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     // a reload registers again what machines lend now (the registry is the new extension's)
     lent.clear();
     lend(pi);
+    // harness's settings from the agent, on the operator's request: the harness-settings skill opens the tools
+    const settingsOwners = new SettingsOwners({
+      hub: host.hub,
+      settingsChanged: (group, keys) => host.settingsChanged(group, keys),
+      mode: () => store.current.mode,
+      defaults: defaultsPath,
+      hubSettings,
+      library: new AtomicSettingsStorage(process.cwd(), layout.agent),
+      mc,
+      instructionSets: CURRENT_SETS,
+    });
+    let settingsSkill: { path: string | undefined } | undefined;
+    registerSkillTools(pi, {
+      skill: SETTINGS_SKILL,
+      path: () => {
+        settingsSkill ??= { path: skillsOn(readManifest(), launch !== undefined).includes(SETTINGS_SKILL) ? activeInstructions().skillPaths(layout.run)[SETTINGS_SKILL] : undefined };
+        return settingsSkill.path;
+      },
+      allowed: launch === undefined,
+      tools: settingsTools(settingsOwners),
+    });
     registerTaskTools(pi, {
       book,
       journal,
@@ -848,7 +877,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
         activeTools: pi.getActiveTools(),
         workspaceRoot,
         addedTools: agentPackagesOf(readManifest()),
-        skills: skillsOn(readManifest()),
+        skills: skillsOn(readManifest(), launch !== undefined),
         lsp: pi.getActiveTools().some(isLspTool),
         noBeautifulCode,
       });
@@ -1053,9 +1082,17 @@ function claudeBridgeCommand(): string[] {
  * tools (the manifest's, files of the bundle); none the package turned off (nix `skills`: the
  * manifest's disabledSkills).
  */
-function skillNamesOf(bundle: ReturnType<typeof readManifest>): { own: string[]; generated: Record<string, string> } {
+function skillNamesOf(bundle: ReturnType<typeof readManifest>, subagent: boolean): { own: string[]; generated: Record<string, string> } {
   const disabled = new Set("manifest" in bundle ? (bundle.manifest.disabledSkills ?? []) : []);
-  const own = ["web-research", "testing", "system-config", ...(process.env.HARNESS_SERVER === "1" ? ["server"] : []), ...bundledSkills(bundle)];
+  const own = [
+    "web-research",
+    "testing",
+    "system-config",
+    // only the agent the operator talks to changes settings: a subagent never gets the skill or its tools
+    ...(subagent ? [] : [SETTINGS_SKILL]),
+    ...(process.env.HARNESS_SERVER === "1" ? ["server"] : []),
+    ...bundledSkills(bundle),
+  ];
   const generated = "manifest" in bundle ? bundle.manifest.skills : {};
   return {
     own: own.filter((name) => !disabled.has(name)),
@@ -1064,14 +1101,14 @@ function skillNamesOf(bundle: ReturnType<typeof readManifest>): { own: string[];
 }
 
 /** The names of the skills on: the prompt's rules of the bundled skills follow them. */
-function skillsOn(bundle: ReturnType<typeof readManifest>): string[] {
-  const { own, generated } = skillNamesOf(bundle);
+function skillsOn(bundle: ReturnType<typeof readManifest>, subagent: boolean): string[] {
+  const { own, generated } = skillNamesOf(bundle, subagent);
   return [...own, ...Object.keys(generated)];
 }
 
 /** The SKILL.md files pi loads: the instruction set's laid out under `runDir`, then the generated ones. */
-function skillPathsOf(bundle: ReturnType<typeof readManifest>, runDir: string): string[] {
-  const { own, generated } = skillNamesOf(bundle);
+function skillPathsOf(bundle: ReturnType<typeof readManifest>, runDir: string, subagent: boolean): string[] {
+  const { own, generated } = skillNamesOf(bundle, subagent);
   const laidOut = activeInstructions().skillPaths(runDir);
   return [
     ...own.map((name) => {
@@ -1110,7 +1147,7 @@ function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, builtins:
 
   // laid out when the agent's library asks for them: a client that loads the extension for its
   // renderers alone (tui/presentation.ts) has no home to lay them out in
-  pi.on("resources_discover", () => ({ skillPaths: skillPathsOf(bundle, layoutOf(host.dataDir).run) }));
+  pi.on("resources_discover", () => ({ skillPaths: skillPathsOf(bundle, layoutOf(host.dataDir).run, host.subagent !== undefined) }));
 }
 
 /** A subagent's state: its agent's madness; it never reads or writes the user's defaults. */
