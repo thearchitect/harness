@@ -7,6 +7,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { encode } from "#protocol/documents/document.ts";
+import { WORKSPACE } from "#protocol/documents/kinds.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { doctor } from "./doctor.ts";
 
@@ -21,7 +23,7 @@ function home(): string {
 
 test("a whole home: no errors", () => {
   const dir = home();
-  writeFileSync(layoutOf(dir).workspace, JSON.stringify({ version: 1, revision: 1, tabs: [] }));
+  writeFileSync(layoutOf(dir).workspace, JSON.stringify(encode(WORKSPACE, { revision: 1, entries: [] })));
   assert.deepEqual(
     doctor(dir, undefined, false).filter((finding) => finding.level !== "ok"),
     [],
@@ -31,8 +33,8 @@ test("a whole home: no errors", () => {
 test("a broken document: an error; --fix restores its last good copy", () => {
   const dir = home();
   const path = layoutOf(dir).workspace;
-  writeFileSync(`${path}.bak`, JSON.stringify({ version: 1, revision: 3, tabs: [] }));
-  writeFileSync(path, '{"version":1,"rev');
+  writeFileSync(`${path}.bak`, JSON.stringify(encode(WORKSPACE, { revision: 3, entries: [] })));
+  writeFileSync(path, `{"version":${WORKSPACE.version},"rev`);
   assert.ok(doctor(dir, undefined, false).some((finding) => finding.path === path && finding.level === "error"));
   const fixed = doctor(dir, undefined, true).find((finding) => finding.path === path);
   assert.equal(fixed?.fixed, "its last good copy restored");

@@ -1,11 +1,26 @@
 // pi's session files: pi appends to them and rewrites one in place only to migrate an earlier format
 // of its own (its session header's `version`). Before a session of an earlier format is opened, its
 // file is kept as it was (`<file>.v<N>.bak`): a crash in the middle of pi's rewrite loses nothing.
+// A session kept before its conversation (agent/keep-session.ts) has its first file written here:
+// pi's own lines, whole, atomically — never over a file that is there.
 
 import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
 import { CURRENT_SESSION_VERSION } from "@earendil-works/pi-coding-agent";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
-import { copyAtomic } from "./atomic.ts";
+import { copyAtomic, writeAtomic } from "./atomic.ts";
+
+/**
+ * A session's first file, of pi's entries as pi writes them (one JSON line each), written whole and
+ * atomically; false when a file is there already (pi's or kept before), which stays as it is.
+ */
+export function writeFirstSessionFile(path: string, entries: readonly unknown[]): boolean {
+  if (existsSync(path)) {
+    return false; // written already
+  } else {
+    writeAtomic(path, entries.map((entry) => `${JSON.stringify(entry)}\n`).join(""));
+    return true;
+  }
+}
 
 /** The header of a session file: its first line, parsed; undefined when it has none. */
 export function sessionHeader(path: string): { version?: unknown; id?: unknown; type?: unknown; cwd?: unknown } | undefined {

@@ -25,7 +25,7 @@ function fakeHub() {
       if (sent.k === "hello") {
         queueMicrotask(() => deliver?.({ k: "welcome", protocol: PROTOCOL_VERSION, harness: "test", hub: "h", host: {} as never, pid: 1, user: "u", hostname: "host" }));
       } else if (sent.k === "req" && (sent.op === "workspace_get" || sent.op === "hub_status" || sent.op === "agents_list")) {
-        const data = sent.op === "workspace_get" ? { revision: 0, tabs: [] } : sent.op === "hub_status" ? { network: { enabled: false }, devices: [] } : { agents: [] };
+        const data = sent.op === "workspace_get" ? { revision: 0, entries: [], editing: [] } : sent.op === "hub_status" ? { network: { enabled: false }, devices: [] } : { agents: [] };
         queueMicrotask(() => deliver?.({ k: "res", id: sent.id ?? "", ok: true, data }));
       } else {
         others.push(sent);
@@ -119,7 +119,7 @@ function listingHub(respond: (op: string, args: unknown, tell: (...frames: HubFr
   return { open, opened: () => opened, closed: () => closed };
 }
 
-const startUp = (op: string): unknown => (op === "workspace_get" ? { revision: 1, tabs: [], editing: [] } : op === "hub_status" ? { network: { enabled: false }, devices: [], pairings: [], seq: 1 } : {});
+const startUp = (op: string): unknown => (op === "workspace_get" ? { revision: 1, entries: [], editing: [] } : op === "hub_status" ? { network: { enabled: false }, devices: [], pairings: [], seq: 1 } : {});
 const listed = (id: string) => ({ id, sessionId: `s-${id}`, cwd: "/p", startedAt: 0, summary: { status: "idle", mode: "plan", waiting: 0, tasks: { running: 0 }, lastActivity: 0, seq: 1 } });
 
 describe("a connection being set up while its hub's agents come and go", () => {
