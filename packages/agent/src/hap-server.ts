@@ -444,6 +444,11 @@ export class HapServer {
         const session = this.session;
         const name = /^\/(\S+)/.exec(request.text)?.[1];
         if (name !== undefined && session.extensionRunner.getRegisteredCommands().some((command) => command.invocationName === name)) {
+          if (request.machine !== undefined) {
+            this.controller.setOperatorMachine(request.machine);
+          } else {
+            // no machine told: the session's stays
+          }
           // an extension's command runs at once, as in pi, and may stay open (a dialog): the session takes messages meanwhile
           this.runCommand(request.text);
           return { disposition: "handled" };
@@ -457,6 +462,12 @@ export class HapServer {
                 this.controller.setNextMode(request.mode);
               } else {
                 // no mode named: the text decides (a leading "!" asks for BUILD)
+              }
+              // the machine taken with its message, as its mode: the one before it keeps its own
+              if (request.machine !== undefined) {
+                this.controller.setOperatorMachine(request.machine);
+              } else {
+                // no machine told: the session's stays
               }
               let preflight = false;
               void session

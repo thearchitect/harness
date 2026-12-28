@@ -18,5 +18,5 @@ test("two TUI windows of a machine: one's change of a setting reaches the other"
   // the watchers keep no process alive: the open wait does (watchdog.ts)
   await watched(seen, "the other window sees the change");
   await second.set("ui.font.chat", { family: "terminus", size: 14 });
-  assert.deepEqual(await tuiClientStore(home).read("settings"), { version: 3, "ui.theme": "light", "ui.font.chat": { family: "terminus", size: 14 } }, "in the document's current format");
+  assert.deepEqual(await tuiClientStore(home).read("settings"), { version: 4, "ui.theme": "light", "ui.font.chat": { family: "terminus", size: 14 } }, "in the document's current format");
 });

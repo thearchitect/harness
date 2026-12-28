@@ -1,27 +1,34 @@
 // This machine's MCP servers lent to another hub's sessions, through this client (docs/architecture.md).
-// The client's home hub is this machine's; to every other hub it is connected to it lends the servers
-// the operator allowed for that hub (`mcp.offerTo` of the client's settings: hub → server names) —
-// `mcp_offer`, told again when the allowance or the connections change. A hub that wants a channel to
-// one of them asks (chan_open); the client opens it on its home hub (channel_open) and passes the
-// messages both ways. A side that ends ends the other; a hub that goes ends its channels.
+// The client's home hub is this machine's and lists its servers (HubStatus.mcpServers, kept as the
+// user's mcp.json changes); to every other hub it is connected to it lends every one that can be
+// lent but those the operator withheld from that hub (`mcp.withheldFrom` of the client's settings:
+// hub → server names) — `mcp_offer`, told again when the list, the setting or the connections
+// change. A hub that wants a channel to one of them asks (chan_open); the client opens it on its
+// home hub (channel_open) and passes the messages both ways. A side that ends ends the other; a hub
+// that goes ends its channels.
 
 import type { ChannelFrame, HubConnection } from "../connection.ts";
-import type { McpServerOffer } from "#protocol/hub.ts";
+import type { McpServerListing, McpServerOffer } from "#protocol/hub.ts";
 
-/** The client's setting: which of this machine's MCP servers each hub may use. */
-export const OFFER_SETTING = "mcp.offerTo";
+/** The client's setting: which of this machine's MCP servers each hub may not use. */
+export const WITHHELD_SETTING = "mcp.withheldFrom";
 
-/** What the setting says of each hub: hub → server names; a hub it does not name has the default (lentTo). */
-export type OfferSetting = Record<string, string[]>;
+/** What the setting says of each hub: hub → the server names withheld from it; a hub it does not name has every one. */
+export type WithheldSetting = Record<string, string[]>;
 
-export function offerSetting(ui: { get(key: string): unknown }): OfferSetting {
-  const value = ui.get(OFFER_SETTING);
-  return typeof value === "object" && value !== null ? (value as OfferSetting) : {};
+export function withheldSetting(ui: { get(key: string): unknown }): WithheldSetting {
+  const value = ui.get(WITHHELD_SETTING);
+  return typeof value === "object" && value !== null ? (value as WithheldSetting) : {};
 }
 
-/** The servers lent to a hub: as the setting names them, the browser alone where it does not name the hub. */
-export function lentTo(setting: OfferSetting, hub: string): string[] {
-  return setting[hub] ?? ["browser"];
+/**
+ * The servers lent to a hub: every one of this machine that can be lent (its machine's
+ * configuration says: `lend: false`, a server reached by its URL, one turned off there never are)
+ * but those withheld from that hub.
+ */
+export function lentTo(setting: WithheldSetting, hub: string, servers: readonly McpServerListing[]): string[] {
+  const withheld = setting[hub] ?? [];
+  return servers.filter((server) => server.lend === "yes" && !withheld.includes(server.name)).map((server) => server.name);
 }
 
 /** What lending needs of the client model. */
@@ -29,7 +36,9 @@ export type LendingClient = {
   /** The client's home hub: this machine's. */
   home(): string | undefined;
   connections: ReadonlyMap<string, { connection: HubConnection }>;
-  offerTo(): OfferSetting;
+  /** This machine's servers, as its hub lists them (none before its status came). */
+  homeServers(): readonly McpServerListing[] | undefined;
+  withheld(): WithheldSetting;
   warn(event: string, fields: Record<string, unknown>): void;
 };
 
@@ -42,8 +51,8 @@ export class McpLending {
   private readonly offered = new WeakMap<HubConnection, string>();
   /** Connections whose channel frames are listened to. */
   private readonly listened = new WeakSet<HubConnection>();
-  /** This machine's servers, as the home connection told them. */
-  private servers: { connection: HubConnection; list: Promise<McpServerOffer[]> } | undefined;
+  /** The home hub's connection whose channel frames this client listens to (its channels' other side). */
+  private homeListened: HubConnection | undefined;
   private readonly relays = new Set<Relay>();
 
   constructor(client: LendingClient) {
@@ -53,21 +62,25 @@ export class McpLending {
   /** The connections or the allowance changed: every borrower offered what it may use now. */
   sync(): void {
     const home = this.homeConnection();
+    const servers = this.client.homeServers();
+    if (home !== undefined) {
+      this.listen(home);
+      this.homeListened = home;
+    } else {
+      // no home hub now: nothing to lend
+    }
     for (const [name, api] of this.client.connections) {
       const connection = api.connection;
       if (name === this.client.home() || connection.closed) {
         continue; // the lender itself, or gone
+      } else if (home === undefined || servers === undefined) {
+        this.listen(connection);
+        this.offer(connection, "", []);
       } else {
         this.listen(connection);
-        const allowed = lentTo(this.client.offerTo(), name);
-        if (home === undefined) {
-          this.offer(connection, "", []);
-        } else {
-          void this.serversOf(home).then(
-            (servers) => this.offer(connection, home.welcome?.machine ?? "", servers.filter((server) => allowed.includes(server.name))),
-            (error: unknown) => this.client.warn("mcp_servers_failed", { error: String(error) }),
-          );
-        }
+        const lent = lentTo(this.client.withheld(), name, servers);
+        const offered = servers.filter((server) => lent.includes(server.name)).map(({ name: server, description }): McpServerOffer => ({ name: server, description }));
+        this.offer(connection, home.welcome?.machine ?? "", offered);
       }
     }
   }
@@ -76,16 +89,6 @@ export class McpLending {
     const name = this.client.home();
     const home = name !== undefined ? this.client.connections.get(name)?.connection : undefined;
     return home !== undefined && !home.closed ? home : undefined;
-  }
-
-  private serversOf(home: HubConnection): Promise<McpServerOffer[]> {
-    if (this.servers?.connection !== home) {
-      this.listen(home);
-      this.servers = { connection: home, list: home.request("mcp_servers_list", {}).then((answer) => answer.servers) };
-    } else {
-      // asked of this connection already
-    }
-    return this.servers.list;
   }
 
   private offer(connection: HubConnection, machine: string, servers: McpServerOffer[]): void {
@@ -110,7 +113,7 @@ export class McpLending {
         for (const relay of [...this.relays]) {
           if (relay.borrower === connection) {
             this.endLocal(relay);
-          } else if (connection === this.servers?.connection && relay.local !== undefined) {
+          } else if (connection === this.homeListened && relay.local !== undefined) {
             this.endBorrower(relay, "this machine's hub is not reachable: it stopped");
           } else {
             // another connection's channel
@@ -176,7 +179,7 @@ export class McpLending {
 
   /** A channel by the id one side knows it by: the borrower's, or the home hub's. */
   private relayOf(connection: HubConnection, id: string): Relay | undefined {
-    return [...this.relays].find((relay) => (relay.borrower === connection && relay.id === id) || (connection === this.servers?.connection && relay.local === id));
+    return [...this.relays].find((relay) => (relay.borrower === connection && relay.id === id) || (connection === this.homeListened && relay.local === id));
   }
 
   /** The borrower ended: the home hub's side ends too. */

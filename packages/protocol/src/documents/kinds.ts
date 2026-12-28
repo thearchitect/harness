@@ -204,16 +204,28 @@ export const ROUTER_CONFIG = defineDocument({
  * A client's interface settings (`settings` of its store): flat dotted keys ("ui.theme"). Format 2:
  * an action's own keys (`keys.<action>`) are a list, kept beside its default; format 1 held one key
  * in the default's place, which becomes the list's one. Format 3: the strip's keyboard focus
- * (`strip.tabs`) is gone, and its own keys with it.
+ * (`strip.tabs`) is gone, and its own keys with it. Format 4: what the client lends each hub is
+ * kept as what it withholds (`mcp.withheldFrom`, so a new server is lent at once); `mcp.offerTo`, the
+ * servers allowed, whose default was the browser alone, becomes the browser withheld where it was not
+ * allowed.
  */
 export const CLIENT_SETTINGS = defineDocument({
   kind: "client-settings",
-  version: 3,
+  version: 4,
   schema: Type.Record(Str(), Unknown()),
   migrations: {
     1: ADOPT,
     2: (previous) => Object.fromEntries(Object.entries(previous).map(([key, value]) => [key, key.startsWith("keys.") && typeof value === "string" ? [value] : value])),
     3: (previous) => Object.fromEntries(Object.entries(previous).filter(([key]) => key !== "keys.strip.tabs")),
+    4: (previous) => {
+      const { "mcp.offerTo": offerTo, ...rest } = previous;
+      if (typeof offerTo !== "object" || offerTo === null) {
+        return rest; // nothing set: every server is lent
+      } else {
+        const withheld = Object.entries(offerTo as Record<string, unknown>).flatMap(([hub, servers]) => (Array.isArray(servers) && !servers.includes("browser") ? [[hub, ["browser"]]] : []));
+        return withheld.length > 0 ? { ...rest, "mcp.withheldFrom": Object.fromEntries(withheld) } : rest;
+      }
+    },
   },
   initial: () => ({}),
 });

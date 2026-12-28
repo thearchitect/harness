@@ -21,6 +21,12 @@ import { BROWSER_TEXTS_ENV } from "#protocol/browsers.ts";
 import { THROUGH_GATE_ENV } from "#protocol/provider-gate.ts";
 import { activeInstructions } from "./core/instruction-sets.ts";
 
+/**
+ * An MCP server's configuration in harness: pi's, and `lend: false` — never lent to another hub's
+ * sessions (its machine decides; in a user's mcp.json entry too, where pi keeps the field unread).
+ */
+export type HarnessMcpServerConfig = McpServerConfig & { lend?: false };
+
 type BinId = "lightpanda" | "tsgo" | "gopls" | "rust-analyzer" | "shfmt" | "tee" | "playwright-mcp" | "chrome-devtools-mcp" | "node" | "browser" | "cage";
 
 export type Manifest = {
@@ -133,8 +139,12 @@ export function lspToolchain(manifest: Manifest): { toolchain: Toolchain } | { p
  * model what it needs of them. So no tool of the bundle's servers is declared: codemode. Tools we
  * cannot use are hidden, so scripts never find them. The servers that attach to the user's own browser are registered disabled by the
  * extension (enabled in /mcp where the agent runs on the user's machine).
+ *
+ * Lending: a window lends its machine's servers to the other hubs it reaches, every one but those
+ * with `lend: false` — lightpanda (every machine has its own) and the servers on the user's own
+ * browser (the machine's `browser` is the one lent).
  */
-export function bundledMcpServers(manifest: Pick<Manifest, "bin" | "bundled">): Record<string, McpServerConfig> {
+export function bundledMcpServers(manifest: Pick<Manifest, "bin" | "bundled">): Record<string, HarnessMcpServerConfig> {
   return { lightpanda: lightpandaServer(manifest.bin), browser: browserServer(manifest.bin), ...userBrowserServers(manifest.bin), ...desktopServer(manifest) };
 }
 
@@ -167,8 +177,9 @@ function desktopServer(manifest: Pick<Manifest, "bin" | "bundled">): Record<stri
   }
 }
 
-function lightpandaServer(bin: Manifest["bin"]): McpServerConfig {
+function lightpandaServer(bin: Manifest["bin"]): HarnessMcpServerConfig {
   return {
+    lend: false,
     description: activeInstructions().mcpServer("lightpanda"),
     command: bin.lightpanda,
     args: ["mcp"],
@@ -211,13 +222,14 @@ function browserServer(bin: Manifest["bin"]): McpServerConfig {
 }
 
 /** The servers that attach to the user's own running browser. */
-function userBrowserServers(bin: Manifest["bin"]): Record<string, McpServerConfig> {
+function userBrowserServers(bin: Manifest["bin"]): Record<string, HarnessMcpServerConfig> {
   // HARNESS_BROWSER (executable) and HARNESS_BROWSER_USER_DATA_DIR (profile) are host settings;
   // without them the servers use their defaults (Chrome's standard locations).
   const browser = process.env.HARNESS_BROWSER;
   const userDataDir = process.env.HARNESS_BROWSER_USER_DATA_DIR;
   return {
     playwright: {
+      lend: false,
       description: activeInstructions().mcpServer("playwright"),
       command: bin["playwright-mcp"],
       args: ["--extension"],
@@ -226,6 +238,7 @@ function userBrowserServers(bin: Manifest["bin"]): Record<string, McpServerConfi
       exposure: "codemode",
     },
     "chromium-devtools": {
+      lend: false,
       description: activeInstructions().mcpServer("chromium-devtools"),
       command: bin["chrome-devtools-mcp"],
       args: [

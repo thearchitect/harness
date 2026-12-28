@@ -141,12 +141,15 @@ The same in the TUI and the app:
     choice), SESSION (its name — a field that takes typing as soon as it is selected and names
     the session as you type, no enter) and INSTRUCTIONS (a radio row for each instruction set, the
     session's on: enter chooses another, [settings](settings.md#instruction-sets));
-  - HUB, the active session's hub — lend browser (this machine's browser
-    for that hub when it is another machine's, on until switched off:
-    [browser.md](browser.md#a-session-on-another-machine); `local`, dim, for this machine's), keep
-    awake (the hub's machine kept from idle sleep while one of its agents works, `held` while it
-    does, dim `unavailable` where its machine cannot), logs, restart hub; PROVIDERS PROXY
-    ([proxy.md](proxy.md)); NETWORK and DEVICES ([hub.md](hub.md)); MAGIC CONTEXT; PERMISSIONS, only
+  - HUB, the active session's hub — keep awake (the hub's machine kept from idle sleep while one of
+    its agents works, `held` while it does, dim `unavailable` where its machine cannot), logs,
+    restart hub; LENDING — a row for each MCP server of this machine, by its name (the browser, the
+    desktop, your `mcp.json`'s): lent to that hub when it is another machine's, every one on until
+    switched off, a new one at once ([browser.md](browser.md#a-session-on-another-machine)); dim
+    with why: `local` every row of this machine's own hub, `never lent` a server with `lend: false`
+    or reached by its URL, `off here` one turned off on this machine; `nothing to lend` when it has
+    none; PROVIDERS PROXY ([proxy.md](proxy.md)); NETWORK and DEVICES ([hub.md](hub.md)); MAGIC
+    CONTEXT; PERMISSIONS, only
     when the hub runs on macOS — Harness.app's there, a row each, its state on the right: `✓ granted`
     green, `✗ denied` red, `✗ not granted` orange, `· not asked` and `? unknown` dim, why under it;
     `enter` asks for it on the hub's machine, macOS's question or its System Settings pane

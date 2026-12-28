@@ -25,8 +25,8 @@ export function modeColor(mode: RunMode, colorMode: ColorMode, text: string): st
   return `${palette[mode]}${text}\x1b[39m`;
 }
 
-/** A run's mode, and what started it when no message of the operator's did (`BUILD · t5`). */
-export type ModeEntryData = { mode: RunMode; cause?: RunCause };
+/** A run's mode, what started it when no message of the operator's did (`BUILD · t5`), and the machine the operator wrote from. */
+export type ModeEntryData = { mode: RunMode; cause?: RunCause; machine?: string };
 
 export type FinishedEntryData = {
   mode: RunMode;

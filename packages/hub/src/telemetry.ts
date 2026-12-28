@@ -105,6 +105,8 @@ export type TelemetryEvent =
   /** The machine's browser's way could not be given to its host. */
   | { event: "browser_configure_failed"; error: string }
   | { event: "mcp_offer"; connection: string; machine: string; servers: string[] }
+  | { event: "mcp_servers"; servers: string[] }
+  | { event: "mcp_servers_failed"; error: string }
   | { event: "channel_open"; channel: string; server: string; caller: string; pid?: number; machine?: string; lender?: string }
   /** A browser's way back from a sign-in on this machine, passed on by a window elsewhere (callback-relay.ts); never the query. */
   | { event: "callback_relayed"; port: number; path: string; status: number }

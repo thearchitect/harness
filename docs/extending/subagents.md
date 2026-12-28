@@ -66,6 +66,8 @@ needs a task's result — the end wakes it. A command says what it is: a task wi
 Events wait in order; a run of any mode takes, as it starts, every waiting event of its mode. A run
 an event starts opens with its selector naming it: `<active-mode mode="build" result-of="t5" />`,
 `<active-mode mode="plan" event-of="quake-alerts" />`, and its mode chip says it (`BUILD · t5`).
+Every selector names the machine the operator writes from once it is known (`machine="<user>@<host>"`,
+after the role: the session's last, an event's run too; a subagent's, its agent's operator's).
 An event the session recorded to be told whose message it does not hold (its agent ended first)
 is told when the session opens again.
 

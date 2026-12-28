@@ -91,8 +91,13 @@ Settings are `packages/protocol/src/permissions.ts`'s. A test stand gives the st
 ### MCP servers across machines
 
 A hub's sessions can use an MCP server of another machine — the operator's browser for a session on
-a server — through a client connected to both: the window lends its home hub's bundled servers that
-the operator allowed for a hub (`mcp.offerTo`) to that hub (`mcp_offer`); the hub tells its agents
+a server — through a client connected to both: the window lends its home hub's servers (the bundle's
+and the user's `mcp.json`'s, as that hub lists them: `HubStatus.mcpServers`) to every other hub it
+reaches but those the operator withheld from it (`mcp.withheldFrom`) or that its machine never lends
+(`lend: false`, a server reached by its URL, one turned off there) (`mcp_offer`). The hub keeps what
+is lent by each window's connection: a machine lends what any of its windows lends, a second window
+takes nothing from the first, and a channel goes through any window of the machine that lends the
+server (the server runs on the machine's hub; a window only relays). The hub tells its agents
 (`harness_offers`), whose extension registers each as `<server>-on-<machine>` (`<machine>`: the home
 hub's `<user>@<short host>`, `packages/protocol/src/machine.ts`), run by the bridge
 (`harness mcp bridge`, `packages/cli/src/mcp-bridge.ts`). The bridge opens a channel at its hub
@@ -100,9 +105,19 @@ hub's `<user>@<short host>`, `packages/protocol/src/machine.ts`), run by the bri
 where the server runs for the caller (`HARNESS_CALLER`); the server's JSON-RPC passes through, not
 read (`chan`), and a side that ends ends the other (`chan_end`). This is the one place a hub asks a
 client for something: a deviation from "a client asks, a hub answers" that only the operator's
-allowance opens, and only while the window is there — a closed window makes its machine unreachable,
-its servers' calls fail with why, and the bridge opens a channel again at the next call (giving the
-new server the client's `initialize` first) when the window is back.
+allowance opens, and only while a window of the machine is there — a window that closes ends the
+calls it carried with why (another window to call through again, or the machine gone) before the
+agents are told; with the machine's last window its servers leave the sessions (only codemode's
+section changes: the declared tools and the prompt's start stay), a call in flight getting its
+reason first (the extension takes a server away once the tool calls running end); the bridge opens a
+channel again at the next call (giving the new server the client's `initialize` first).
+
+The agent knows the machine the operator writes from: the hub sets `machine` on each operator's
+message (`harness_prompt`) to its connection's machine, and the agent's selector of each run names
+it (`<active-mode mode="build" machine="<user>@<host>" />`; a run an event starts, the session's last
+known machine, kept in its mode entries; a subagent's, its agent's operator's). Only the latest
+selector harness puts counts, so the machine cannot be given by anything else. The prompt's
+`{{HUB_MACHINE}}` is the hub's own machine (`HARNESS_MACHINE`).
 
 ### Sign-ins through the client
 

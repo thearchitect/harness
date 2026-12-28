@@ -19,7 +19,8 @@ export type ImageAttachment = { type: "image"; data: string; mimeType: string };
 /** Requests a client sends to the agent; each gets one harness_response with the same id. */
 export type HapRequest =
   | { type: "harness_snapshot"; id: string; limit: number }
-  | { type: "harness_prompt"; id: string; text: string; mode?: RunMode; images?: ImageAttachment[] }
+  /** `machine`: the operator's machine, set by the hub (from an agent: that agent's operator's). */
+  | { type: "harness_prompt"; id: string; text: string; mode?: RunMode; images?: ImageAttachment[]; machine?: string }
   /** `model`: a model reference (model-ref.ts) the session selects and follows. */
   | { type: "harness_set"; id: string; madness?: boolean; model?: string }
   | { type: "harness_interrupt"; id: string; reason: string }

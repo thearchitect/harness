@@ -190,13 +190,24 @@ export class HarnessPanel implements Component, Focusable {
     });
   }
 
-  /** A row's lines: its own, a long value under its label, then what it adds to them (why, which way). */
+  /**
+   * A row's lines: its own, a long value under its label, then what it adds to them (why, which
+   * way). A note its row has no room for is drawn whole under it, never cut.
+   */
   private itemLines(item: PanelItem, selected: boolean, width: number): Drawn[] {
     const theme = this.options.theme();
     const contentWidth = Math.max(0, width - ROW_INDENT - 1);
     const below = item.kind === "field" && item.below === true ? [this.frame(`  ${this.fieldText(item, selected, Math.max(1, contentWidth - 2))}`, width, selected)] : [];
     const under = (item.under ?? []).flatMap((note) => wrapTextWithAnsi(note.text, Math.max(1, contentWidth - 2)).map((line) => this.frame(`  ${theme.fg(note.tone ?? "dim", line)}`, width, selected)));
-    return [this.itemLine(item, selected, width), ...below, ...under].map((line) => ({ line, item }));
+    const own = this.itemLine(item, selected, width);
+    let lines: string[];
+    if (own.cut && item.note !== undefined && item.kind !== "field") {
+      const note = wrapTextWithAnsi(item.note, Math.max(1, contentWidth - 2)).map((line) => this.frame(`  ${theme.fg("dim", line)}`, width, selected));
+      lines = [this.itemLine({ ...item, note: undefined }, selected, width).line, ...note];
+    } else {
+      lines = [own.line];
+    }
+    return [...lines, ...below, ...under].map((line) => ({ line, item }));
   }
 
   /** A field's text in `room` columns: the field itself while it is the selected row, else its value. */
@@ -218,7 +229,8 @@ export class HarnessPanel implements Component, Focusable {
     }
   }
 
-  private itemLine(item: PanelItem, selected: boolean, width: number): string {
+  /** A row's own line, and whether its value was cut to fit it. */
+  private itemLine(item: PanelItem, selected: boolean, width: number): { line: string; cut: boolean } {
     const theme = this.options.theme();
     const contentWidth = Math.max(0, width - ROW_INDENT - 1);
     // a row that cannot change now is dim, all of it, and says whose it is where that is why
@@ -267,7 +279,7 @@ export class HarnessPanel implements Component, Focusable {
     const shown = visibleWidth(value) <= room ? value : room >= 2 ? truncateToWidth(value, room, "…") : "";
     const gap = contentWidth - visibleWidth(item.label) - visibleWidth(shown);
     const content = gap >= 1 ? `${label}${" ".repeat(gap)}${shown}` : cut(label, contentWidth);
-    return this.frame(content, width, selected);
+    return { line: this.frame(content, width, selected), cut: shown !== value };
   }
 
   /**

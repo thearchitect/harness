@@ -6,15 +6,19 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PANEL_ROWS, panelRowNamed, PanelState, sectionOf, type PanelId, type PanelRowId, type PanelSection, type PanelSectionId, type PanelTab } from "./panel.ts";
 
-const TAB: Record<PanelSectionId, PanelTab> = { mode: "session", session: "session", instructions: "session", hub: "hub", proxy: "hub", network: "hub", devices: "hub", mc: "hub", permissions: "hub", advanced: "hub", update: "update" };
+const TAB: Record<PanelSectionId, PanelTab> = { mode: "session", session: "session", instructions: "session", hub: "hub", lending: "hub", proxy: "hub", network: "hub", devices: "hub", mc: "hub", permissions: "hub", advanced: "hub", update: "update" };
 
-/** The panel's sections with every row known by name, and these devices. */
+/** The panel's sections with every row known by name, these devices, and the servers lent `browser` and `desktop`. */
 function sections(devices: string[] = []): PanelSection[] {
   return (Object.keys(TAB) as PanelSectionId[]).map((id) => ({
     id,
     tab: TAB[id],
     title: id,
-    items: [...(id === "devices" ? devices.map((name): PanelId => `device:${name}`) : []), ...(Object.keys(PANEL_ROWS) as PanelRowId[]).filter((row) => PANEL_ROWS[row].section === id)].map((row) => ({
+    items: [
+      ...(id === "devices" ? devices.map((name): PanelId => `device:${name}`) : []),
+      ...(id === "lending" ? (["lend.browser", "lend.desktop"] as const) : []),
+      ...(Object.keys(PANEL_ROWS) as PanelRowId[]).filter((row) => PANEL_ROWS[row].section === id),
+    ].map((row) => ({
       kind: "action" as const,
       id: row,
       label: row,
@@ -62,7 +66,7 @@ test("←/→: the tabs in a circle, each on its own row; first opened, on its f
     state.turn(delta as 1 | -1);
     return [state.tab, state.cursor(all)];
   });
-  assert.deepEqual(turned, [["hub", "lend.browser"], ["update", "dependencies"], ["session", "name"], ["update", "dependencies"]]);
+  assert.deepEqual(turned, [["hub", "keep.awake"], ["update", "dependencies"], ["session", "name"], ["update", "dependencies"]]);
 });
 
 test("each tab keeps its row: ←/→ and a click go back to it", () => {
@@ -73,11 +77,11 @@ test("each tab keeps its row: ←/→ and a click go back to it", () => {
   state.turn(1);
   state.move(1, all);
   state.move(1, all);
-  assert.deepEqual([state.tab, state.cursor(all)], ["hub", "logs"]);
+  assert.deepEqual([state.tab, state.cursor(all)], ["hub", "restart"]);
   state.turn(-1);
   assert.deepEqual([state.tab, state.cursor(all)], ["session", "name"]);
   state.show("hub");
-  assert.deepEqual([state.tab, state.cursor(all)], ["hub", "logs"]);
+  assert.deepEqual([state.tab, state.cursor(all)], ["hub", "restart"]);
 });
 
 test("opening on a row remembers it for its tab", () => {
@@ -97,7 +101,18 @@ test("a remembered row gone: its section's first; its section gone too: the tab'
   state.open("device:phone", sections(["phone"]));
   assert.equal(state.cursor(sections()), "devices.add");
   const noDevices = sections(["phone"]).filter((section) => section.id !== "devices");
-  assert.equal(state.cursor(noDevices), "lend.browser");
+  assert.equal(state.cursor(noDevices), "keep.awake");
+});
+
+test("a server's row of LENDING: in its section by its prefix, opened by its name", () => {
+  assert.equal(sectionOf("lend.telegram"), "lending");
+  assert.equal(panelRowNamed("lend.browser"), "lend.browser");
+  assert.equal(panelRowNamed("lend.no such"), undefined);
+  const state = new PanelState();
+  assert.ok(state.open("lend.desktop", sections()));
+  assert.deepEqual([state.tab, state.cursor(sections())], ["hub", "lend.desktop"]);
+  // a server gone from the machine: the section's first
+  assert.equal(state.cursor(sections().map((section) => (section.id === "lending" ? { ...section, items: section.items.filter((item) => item.id !== "lend.desktop") } : section))), "lend.browser");
 });
 
 

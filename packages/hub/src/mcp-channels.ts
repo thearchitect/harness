@@ -1,15 +1,19 @@
 // MCP servers across machines (docs/architecture.md): channels whose messages are an MCP server's
 // JSON-RPC, passed through without being read.
 //
-// - A channel to a server of this machine: the hub starts one of its bundled servers with
-//   HARNESS_CALLER (through the extension's launcher, extension/mcp-launch.ts: the hub does not
-//   import the extension), its stdout's lines are the channel's messages, the messages its stdin's.
-// - A channel to a server of a machine a client lends (mcp_offer): the hub asks that client
-//   (chan_open); the client opens it on its own hub and passes the messages both ways.
+// - A channel to a server of this machine: the hub starts one of the servers its windows may lend
+//   (the bundle's and the user's mcp.json's, listed by the extension's launcher,
+//   extension/mcp-launch.ts: the hub does not import the extension) with HARNESS_CALLER; its
+//   stdout's lines are the channel's messages, the messages its stdin's. The list is kept as the
+//   user's mcp.json changes, and told to the clients (HubStatus.mcpServers).
+// - A channel to a server of a machine a client lends (mcp_offer): the hub asks a window of that
+//   machine that lends it (chan_open); the window opens it on its own hub and passes the messages
+//   both ways. What a machine lends is what its windows lend, each window by its connection: one
+//   that goes takes nothing from another; the machine's servers leave the sessions with its last.
 //
 // A side ends its channel after its last message (chan_end); the other ends its own. A connection
-// that goes ends its channels: a lender's with "the machine is not reachable", the server of a
-// local channel stops.
+// that goes ends its channels: a lender's with why (its machine gone, or another window to call
+// through again) before the sessions are told what is lent now; the server of a local channel stops.
 //
 // The one message read on the way: a lent `browser`'s `run` that names the session's secrets. The
 // values live with the agent, on this hub: they are put into the call's `_meta` on its way out
@@ -18,12 +22,13 @@
 
 import { SECRET_VALUES_META, SECRETS_TAKEN_META } from "#protocol/browser-secrets.ts";
 
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { mkdirSync, watch, type FSWatcher } from "node:fs";
 import type { Connection } from "./hub.ts";
 import type { TelemetryEvent } from "./telemetry.ts";
 import { HarnessError } from "#protocol/errors.ts";
 import { LineDecoder } from "#protocol/framing.ts";
-import type { McpServerOffer } from "#protocol/hub.ts";
+import type { McpServerListing, McpServerOffer } from "#protocol/hub.ts";
 import { entry } from "#protocol/app-root.ts";
 import { PROVIDER_GATE_ENV } from "#protocol/provider-gate.ts";
 
@@ -33,7 +38,7 @@ export type Offers = { machine: string; servers: McpServerOffer[] }[];
 /** A relayed channel's way for the session's secrets: its caller's, and the calls that carry them. */
 type SecretWay = { caller: string; calls: Set<string | number>; toLender: Promise<void>; toAsker: Promise<void> };
 
-type Channel = { asker: Connection } & ({ kind: "local"; process: ChildProcess } | { kind: "relay"; lender: Connection; machine: string; secrets?: SecretWay });
+type Channel = { asker: Connection } & ({ kind: "local"; process: ChildProcess } | { kind: "relay"; lender: Connection; machine: string; server: string; secrets?: SecretWay });
 
 /** A JSON-RPC message of a channel, or undefined when it is not one. */
 function parse(data: string): JsonRpc | undefined {
@@ -60,56 +65,151 @@ export class McpChannels {
   private readonly env: Record<string, string | undefined>;
   private readonly offered: (offers: Offers) => void;
   private readonly log: (event: TelemetryEvent) => void;
-  /**
-   * What each machine lends, by machine: through its window's connection, or none while the window is
-   * closed — still lent (the sessions keep the servers; a call says the machine is not reachable)
-   * until the operator withdraws it.
-   */
-  private readonly lenders = new Map<string, { connection: Connection | undefined; servers: McpServerOffer[] }>();
+  /** What each window lends, by its connection: its machine (its home hub's, as mcp_offer names it) and the servers. */
+  private readonly lenders = new Map<Connection, { machine: string; servers: McpServerOffer[] }>();
+  /** What the sessions were last told is lent (the offers' text), so a change is told once. */
+  private told = "[]";
   private readonly channels = new Map<string, Channel>();
   private counter = 0;
-  /** This machine's servers, asked of the launcher once. */
-  private known: McpServerOffer[] | undefined;
+  /** The user's agent directory, whose mcp.json names the user's servers. */
+  private readonly agentDir: string;
+  /** This machine's servers as the launcher last listed them (none before its first answer). */
+  private known: McpServerListing[] | undefined;
+  private readonly listed: (servers: McpServerListing[]) => void;
+  /** The launcher listing them now, and whether the file changed meanwhile (listed again after it). */
+  private listing: ChildProcess | undefined;
+  private again = false;
+  private watcher: FSWatcher | undefined;
+  private closed = false;
 
   /** The gateway's address, for a server that goes out for the model (the launcher gives it to those alone). */
   private readonly gate: () => string;
 
   private readonly secrets: CallerSecrets;
 
-  constructor(options: { env: Record<string, string | undefined>; gate: () => string; offered: (offers: Offers) => void; log: (event: TelemetryEvent) => void; secrets: CallerSecrets }) {
+  constructor(options: {
+    env: Record<string, string | undefined>;
+    agentDir: string;
+    gate: () => string;
+    offered: (offers: Offers) => void;
+    listed: (servers: McpServerListing[]) => void;
+    log: (event: TelemetryEvent) => void;
+    secrets: CallerSecrets;
+  }) {
     this.secrets = options.secrets;
     this.env = options.env;
+    this.agentDir = options.agentDir;
     this.gate = options.gate;
     this.offered = options.offered;
+    this.listed = options.listed;
     this.log = options.log;
   }
 
-  /** The servers this machine lends (its bundled ones). */
-  servers(): McpServerOffer[] {
-    this.known ??= JSON.parse(execFileSync(process.execPath, [LAUNCHER, "--list"], { env: this.env, encoding: "utf8" })) as McpServerOffer[];
-    return this.known;
+  /** Lists this machine's servers now, and again whenever the user's mcp.json changes. */
+  start(): void {
+    mkdirSync(this.agentDir, { recursive: true, mode: 0o700 });
+    // a write of the file may come as several events, or as one without its name: each lists anew, one at a time
+    this.watcher = watch(this.agentDir, (_event, name) => {
+      if (name === null || name === "mcp.json") {
+        this.list();
+      } else {
+        // another file of the directory
+      }
+    });
+    this.list();
   }
 
+  private list(): void {
+    if (this.closed) {
+      return; // the hub stops
+    } else if (this.listing !== undefined) {
+      this.again = true;
+    } else {
+      this.listing = execFile(process.execPath, [LAUNCHER, "--list"], { env: this.env, encoding: "utf8" }, (error, stdout) => {
+        this.listing = undefined;
+        if (this.closed) {
+          return; // the hub stopped meanwhile
+        } else if (error !== null) {
+          this.log({ event: "mcp_servers_failed", error: error.message });
+        } else {
+          const servers = JSON.parse(stdout) as McpServerListing[];
+          if (JSON.stringify(servers) !== JSON.stringify(this.known)) {
+            this.known = servers;
+            this.log({ event: "mcp_servers", servers: servers.map((server) => server.name) });
+            this.listed(servers);
+          } else {
+            // as they were
+          }
+        }
+        if (this.again) {
+          this.again = false;
+          this.list();
+        } else {
+          // nothing changed since
+        }
+      });
+    }
+  }
+
+  /** The servers of this machine its windows may lend, as last listed. */
+  servers(): McpServerListing[] {
+    return this.known ?? [];
+  }
+
+  /** What machines lend now, by machine: every server some window of the machine lends. */
   offers(): Offers {
-    return [...this.lenders].map(([machine, lender]) => ({ machine, servers: lender.servers }));
+    const machines = new Map<string, Map<string, McpServerOffer>>();
+    for (const { machine, servers } of this.lenders.values()) {
+      const lent = machines.get(machine) ?? new Map<string, McpServerOffer>();
+      for (const server of servers) {
+        if (!lent.has(server.name)) {
+          lent.set(server.name, server);
+        } else {
+          // lent by another window of the machine already
+        }
+      }
+      machines.set(machine, lent);
+    }
+    return [...machines].map(([machine, lent]) => ({ machine, servers: [...lent.values()] }));
   }
 
+  /** A window's offer: its own, replacing its earlier one; none withdraws what it lent. */
   offer(connection: Connection, machine: string, servers: McpServerOffer[]): void {
     if (servers.length === 0) {
-      this.lenders.delete(machine);
+      this.lenders.delete(connection);
     } else {
-      this.lenders.set(machine, { connection, servers });
+      this.lenders.set(connection, { machine, servers });
     }
     this.log({ event: "mcp_offer", connection: connection.id, machine, servers: servers.map((server) => server.name) });
-    this.offered(this.offers());
+    this.tell();
+  }
+
+  /** What is lent now, to the sessions, when it changed. */
+  private tell(): void {
+    const offers = this.offers();
+    const text = JSON.stringify(offers);
+    if (text !== this.told) {
+      this.told = text;
+      this.offered(offers);
+    } else {
+      // the same servers of the same machines
+    }
+  }
+
+  /** Whether a window of the machine lends the server now. */
+  private lent(machine: string, server: string): boolean {
+    return [...this.lenders.values()].some((lender) => lender.machine === machine && lender.servers.some((candidate) => candidate.name === server));
   }
 
   open(asker: Connection, machine: string | undefined, server: string, caller: string): string {
     this.counter += 1;
     const id = `c${this.counter}`;
     if (machine === undefined) {
-      if (!this.servers().some((candidate) => candidate.name === server)) {
+      const listed = this.servers().find((candidate) => candidate.name === server);
+      if (listed === undefined) {
         throw new HarnessError("not_found", `no MCP server ${server} on this machine (${this.servers().map((candidate) => candidate.name).join(", ")})`);
+      } else if (listed.lend !== "yes") {
+        throw new HarnessError("forbidden", `the MCP server ${server} is never lent from this machine`);
       } else {
         const child = spawn(process.execPath, [LAUNCHER, server], { env: { ...this.env, HARNESS_CALLER: caller, [PROVIDER_GATE_ENV]: this.gate() }, stdio: ["pipe", "pipe", "inherit"] });
         const channel: Channel = { asker, kind: "local", process: child };
@@ -140,15 +240,15 @@ export class McpChannels {
         return id;
       }
     } else {
-      const offer = this.lenders.get(machine);
-      const lender = offer?.connection;
-      if (offer === undefined || !offer.servers.some((candidate) => candidate.name === server)) {
-        throw new HarnessError("not_found", `the machine ${machine} lends no ${server}`);
+      const windows = [...this.lenders].filter(([, lender]) => lender.machine === machine);
+      const lender = windows.find(([, candidate]) => candidate.servers.some((offered) => offered.name === server))?.[0];
+      if (windows.length === 0) {
+        throw new HarnessError("not_found", `the machine ${machine} is not reachable: no window of it is open`);
       } else if (lender === undefined) {
-        throw new HarnessError("not_found", `the machine ${machine} is not reachable: its window closed`);
+        throw new HarnessError("not_found", `the machine ${machine} lends no ${server}`);
       } else {
         const secrets = server === "browser" ? { caller, calls: new Set<string | number>(), toLender: Promise.resolve(), toAsker: Promise.resolve() } : undefined;
-        this.channels.set(id, { asker, kind: "relay", lender, machine, ...(secrets !== undefined ? { secrets } : {}) });
+        this.channels.set(id, { asker, kind: "relay", lender, machine, server, ...(secrets !== undefined ? { secrets } : {}) });
         lender.send({ k: "chan_open", id, server, caller });
         this.log({ event: "channel_open", channel: id, server, caller, machine, lender: lender.id });
         return id;
@@ -241,27 +341,33 @@ export class McpChannels {
     }
   }
 
-  /** A connection went: what it lent stays lent but unreachable; the channels it asked for or carried end. */
+  /**
+   * A connection went: the channels it asked for or carried end (a carried one's calls told why),
+   * then what it lent is lent no more — the sessions told after their calls' refusals went.
+   */
   disconnect(connection: Connection): void {
-    for (const lender of this.lenders.values()) {
-      if (lender.connection === connection) {
-        lender.connection = undefined;
-      } else {
-        // another machine's window
-      }
-    }
+    const lent = this.lenders.delete(connection);
     for (const [id, channel] of [...this.channels]) {
       if (channel.asker === connection) {
         this.end(connection, id, undefined);
       } else if (channel.kind === "relay" && channel.lender === connection) {
-        this.end(connection, id, `the machine ${channel.machine} is not reachable: its window closed`);
+        const why = this.lent(channel.machine, channel.server) ? `the window of ${channel.machine} that carried this call closed: call it again` : `the machine ${channel.machine} is not reachable: its window closed`;
+        this.end(connection, id, why);
       } else {
         // another connection's
       }
     }
+    if (lent) {
+      this.tell();
+    } else {
+      // it lent nothing
+    }
   }
 
   close(): void {
+    this.closed = true;
+    this.watcher?.close();
+    this.listing?.kill("SIGTERM");
     for (const channel of this.channels.values()) {
       if (channel.kind === "local") {
         channel.process.kill("SIGTERM");

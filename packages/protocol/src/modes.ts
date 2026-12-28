@@ -46,13 +46,27 @@ function causeAttribute(cause: RunCause | undefined): string {
   }
 }
 
-/** The selector message that opens each run: the system prompt applies the named mode policy, a subagent's role with it, and what started the run. */
-export function modeSelector(mode: RunMode, role: SessionRole, cause?: RunCause): string {
+/** The operator's machine as the selector names it: ` machine="user@host"` (its value escaped), nothing while it is unknown. */
+function machineAttribute(machine: string | undefined): string {
+  if (machine === undefined) {
+    return "";
+  } else {
+    const escaped = machine.replace(/[&"<>]/g, (character) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[character] ?? character);
+    return ` machine="${escaped}"`;
+  }
+}
+
+/**
+ * The selector message that opens each run: the system prompt applies the named mode policy, a
+ * subagent's role with it, the machine the operator writes from (a subagent's: its agent's
+ * operator's), and what started the run.
+ */
+export function modeSelector(mode: RunMode, role: SessionRole, cause?: RunCause, machine?: string): string {
   switch (role.kind) {
     case "agent":
-      return `<active-mode mode="${mode}"${causeAttribute(cause)} />`;
+      return `<active-mode mode="${mode}"${machineAttribute(machine)}${causeAttribute(cause)} />`;
     case "subagent":
-      return `<active-mode mode="${mode}" role="subagent" name="${role.name}"${causeAttribute(cause)} />`;
+      return `<active-mode mode="${mode}" role="subagent" name="${role.name}"${machineAttribute(machine)}${causeAttribute(cause)} />`;
     default:
       throw new Error(`unknown session role: ${JSON.stringify(role satisfies never)}`);
   }

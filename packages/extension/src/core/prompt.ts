@@ -30,8 +30,10 @@
 import { formatSkillsForPrompt, getDocsPath, type NormalizedBuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
 import type { RunMode } from "#protocol/state.ts";
 import { existsSync } from "node:fs";
+import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import { APP_ROOT } from "#protocol/app-root.ts";
+import { machineName } from "#protocol/machine.ts";
 import { activeInstructions, withReferences, type Instructions } from "./instruction-sets.ts";
 
 /** The set's `prompt.sections`, rendered as <name> blocks in this order after <tools> and <rules>. */
@@ -163,11 +165,21 @@ const INCLUDED: Record<string, (run: RunTexts) => boolean> = {
   "prompt.lsp_file_edit": (run) => run.lsp,
 };
 
-/** The prompt's placeholders: paths. */
+/**
+ * The hub's machine (`user@host`): the hub tells its agents (HARNESS_MACHINE); outside a hub, this
+ * process's own, by the same rule.
+ */
+function hubMachine(): string {
+  const told = process.env.HARNESS_MACHINE;
+  return told !== undefined && told !== "" ? told : machineName(userInfo().username, hostname());
+}
+
+/** The prompt's placeholders: paths, and the hub's machine. */
 function promptPlaceholders(workspaceRoot: string): Record<string, string> {
   const paths = documentationPaths();
   return {
     "{{WORKSPACE_TMP}}": workspaceRoot,
+    "{{HUB_MACHINE}}": hubMachine(),
     "{{HARNESS_DOCS}}": paths.docs,
     "{{HARNESS_SRC}}": paths.src,
     "{{PI_DOCS}}": paths.piDocs,

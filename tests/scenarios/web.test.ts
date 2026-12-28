@@ -178,7 +178,7 @@ export const scenario = defineScenario({
         const port = stand.hub.network.address()?.port;
         await local.request("hub_network_set", { url: `http://127.0.0.1:${port ?? 0}` });
         const field = web.page.getByRole("textbox", { name: "Message" });
-        await field.fill("/panel lend.browser");
+        await field.fill("/panel keep.awake");
         await web.submit();
         const panel = web.page.getByRole("menu", { name: "harness panel" });
         await panel.getByRole("button", { name: "access", exact: true }).getByText("●━━  on").waitFor();

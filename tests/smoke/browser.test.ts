@@ -1,13 +1,12 @@
 // A browser of this machine for a session of another hub, through the window that lends it (on the
 // bundle: its browser host, its browser MCP server, the bridge): the window's machine (L) lends its
-// `browser` to hub R (`mcp.offerTo`); R's agent gets `browser-on-<machine>` and runs a script — in L's
-// browser host, on L's `default`. The window gone from R, the server stays and says the machine is not
-// reachable.
+// `browser` to hub R (every server that can be lent is, by default); R's agent gets
+// `browser-on-<machine>` and runs a script — in L's browser host, on L's `default`. The machine's last
+// window gone from R, its servers leave R's sessions.
 
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
-import { OFFER_SETTING } from "#client/model/mcp-lending.ts";
 import { ClientSettings } from "#client/settings/client-settings.ts";
 import { readLogs } from "#hub/log-files.ts";
 import { createStand, nextRecord, type Stand } from "#testkit/stand/stand.ts";
@@ -22,7 +21,7 @@ after(async () => {
 });
 
 describe("browsers across machines", { skip: bundle === undefined ? "needs a bundle: HARNESS_BUNDLE=$(nix build --print-out-paths)" : false }, () => {
-  test("a session of hub R runs a script in the browser of the window's machine; the window gone, the machine is not reachable", async () => {
+  test("a session of hub R runs a script in the browser of the window's machine; the window gone, the server is gone", async () => {
     const lender = await createStand({ bundle: bundle ?? "", name: "laptop" });
     const borrower = await createStand({ bundle: bundle ?? "", name: "remote" });
     stands.push(lender, borrower);
@@ -30,13 +29,12 @@ describe("browsers across machines", { skip: bundle === undefined ? "needs a bun
     await borrower.connect("unix");
     await lender.connect("unix");
 
-    // the window: this machine's hub at home, R besides; R may use this machine's browser
+    // the window: this machine's hub at home, R besides; R may use this machine's browser (as every server, by default)
     const window = new ClientModel(new ClientSettings());
     await window.addConnection(await lender.connect(), { home: true, name: "local" });
     const toRemote = await borrower.connect();
     await window.addConnection(toRemote, { home: false, name: "remote" });
-    await window.ui.set(OFFER_SETTING, { remote: ["browser"] });
-    await until(() => readLogs(borrower.layout.log, { sources: ["hub"] }).some((record) => record.event === "mcp_offer" && JSON.stringify(record.servers) === '["browser"]'), "R knows what the machine lends");
+    await until(() => readLogs(borrower.layout.log, { sources: ["hub"] }).some((record) => record.event === "mcp_offer" && Array.isArray(record.servers) && record.servers.includes("browser")), "R knows what the machine lends");
 
     const call = { name: "codemode", args: { code: 'const r = await tools.mcp__browser_on_alice_harness__run({ url: "data:text/html,<title>lent</title>", script: "return await page.title();" }); text(r.content[0].text);' } };
     borrower.script([{ toolCalls: [call] }, { text: "ran" }, { toolCalls: [call] }, { text: "tried" }]);
@@ -64,11 +62,13 @@ describe("browsers across machines", { skip: bundle === undefined ? "needs a bun
       "the lender's hub ran its browser server for R's agent",
     );
 
-    // the window leaves R: the server stays, its calls say why they cannot go
+    // the machine's one window leaves R: its servers leave R's sessions, a call finds none
     toRemote.close();
     const tried = nextRecord(client, agent.id, (record) => record.type === "tool_execution_end" && (record as { toolName?: string }).toolName === "codemode");
     await client.call(agent.id, { type: "harness_prompt", text: "again", mode: "build" });
-    assert.match(JSON.stringify((await tried).result), /the machine alice@harness is not reachable: its window closed/);
+    const again = JSON.stringify((await tried).result);
+    assert.doesNotMatch(again, /lent/, "no page of the lender's browser");
+    assert.match(again, /mcp__browser_on_alice_harness__run/, "the tool is not there");
     window.dispose();
   });
 
@@ -82,8 +82,7 @@ describe("browsers across machines", { skip: bundle === undefined ? "needs a bun
     const window = new ClientModel(new ClientSettings());
     await window.addConnection(await lender.connect(), { home: true, name: "local" });
     await window.addConnection(await borrower.connect(), { home: false, name: "remote" });
-    await window.ui.set(OFFER_SETTING, { remote: ["browser"] });
-    await until(() => readLogs(borrower.layout.log, { sources: ["hub"] }).some((record) => record.event === "mcp_offer" && JSON.stringify(record.servers) === '["browser"]'), "R knows what the machine lends");
+    await until(() => readLogs(borrower.layout.log, { sources: ["hub"] }).some((record) => record.event === "mcp_offer" && Array.isArray(record.servers) && record.servers.includes("browser")), "R knows what the machine lends");
 
     const page = 'data:text/html,<input id="password"><input id="code" value="lent-code-777">';
     const script = 'await secrets.fill("#password", "SITE_PASSWORD"); await secrets.take("#code", "PAGE_CODE"); return await page.inputValue("#password");';

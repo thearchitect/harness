@@ -270,8 +270,6 @@ export type HubOps = {
   browser_open: { args: { url?: string }; result: Record<string, never> };
   /** A model's call on the machine's browser: a script, a tab shown, the tabs (the browser MCP server's). */
   browser_call: { args: BrowserCallArgs; result: { content: BrowserContent[]; secretsTaken?: Record<string, string> } };
-  /** The MCP servers this machine can lend another hub's sessions (its bundled ones). */
-  mcp_servers_list: { args: Record<string, never>; result: { servers: McpServerOffer[] } };
   /** A client lends the MCP servers of its machine (named `machine`) to this hub's sessions; none withdraws. */
   mcp_offer: { args: { machine: string; servers: McpServerOffer[] }; result: Record<string, never> };
   /**
@@ -317,6 +315,16 @@ export type BrowserCallArgs = {
 
 /** An MCP server a machine lends: its name there and what it does. */
 export type McpServerOffer = { name: string; description: string };
+
+/**
+ * Whether a server of a machine can be lent, as its machine's configuration says: `yes`; `never`
+ * (`lend: false`); `address` (a server reached by its URL, not through a window); `off` (turned
+ * off on that machine: `enabled: false`).
+ */
+export type McpLend = "yes" | "never" | "address" | "off";
+
+/** An MCP server of the hub's machine, for its windows to lend: the bundle's, then the user's mcp.json's. */
+export type McpServerListing = McpServerOffer & { lend: McpLend };
 
 export type DeviceInfo = { name: string; created: number; lastSeen?: number; address?: string };
 
@@ -374,6 +382,8 @@ export type HubStatus = {
   settings?: Record<string, unknown>;
   /** The macOS permissions of the hub's machine: present only when the hub runs on macOS. */
   permissions?: PermissionState[];
+  /** The MCP servers of the hub's machine its windows may lend other hubs, kept as the user's mcp.json changes. A hub of an earlier version tells none. */
+  mcpServers?: McpServerListing[];
 };
 
 /**
@@ -494,7 +504,6 @@ export const HUB_OPS: readonly HubOp[] = [
   "device_revoke",
   "browser_open",
   "browser_call",
-  "mcp_servers_list",
   "mcp_offer",
   "channel_open",
   "callback_relay",

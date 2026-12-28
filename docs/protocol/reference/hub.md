@@ -546,7 +546,7 @@ Changes one of the hub's own settings; another key answers invalid_record. → {
 
 ### `hub_status`
 
-The hub's status: its network access (settings, where they come from, whether it runs and why not), paired devices and pairing codes, the providers' proxy, keep awake, the agents' language servers, the store of secrets, the update; what the last `hub` event told, under the same number (seq). → HubStatus
+The hub's status: its network access (settings, where they come from, whether it runs and why not), paired devices and pairing codes, the providers' proxy, keep awake, the agents' language servers, the store of secrets, the MCP servers its windows may lend, the update; what the last `hub` event told, under the same number (seq). → HubStatus
 
 No fields.
 
@@ -641,12 +641,6 @@ A model's call on the machine's browser (the browser MCP server's): run a script
 | `script` | string |  | run: the body of an async function of page and context |
 | `secrets` | string[] |  | run: the session's secrets the script fills in or takes, by name |
 | `secretValues` | object |  | Their values, from a caller of another hub (a lent browser's); masked in every log |
-
-### `mcp_servers_list`
-
-The MCP servers this machine can lend another hub's sessions (its bundled ones). → { servers }
-
-No fields.
 
 ### `mcp_offer`
 

@@ -343,8 +343,10 @@ export class Hub {
     this.gateReady = this.providerGate.start();
     this.mcp = new McpChannels({
       env: childEnv,
+      agentDir: layoutOf(config.dataDir).agent,
       gate: () => this.providerGate.address(),
       offered: (offers) => this.tellOffers(offers),
+      listed: (servers) => this.state.set("mcpServers", servers),
       log: (event) => this.telemetry.log(event),
       // a lent browser's script's secrets: its caller's agent's, on this hub
       secrets: {
@@ -352,6 +354,8 @@ export class Hub {
         take: async (caller, name, value) => ((await this.askAgent(this.ownAgent(caller), { type: "harness_secret_take", name, value })) as { name: string }).name,
       },
     });
+    // the servers this machine's windows may lend, kept as the user's mcp.json changes
+    this.mcp.start();
     // what is new for this hub's own bundle: its clients tell the operator (hub_status `update`)
     const updateEnv = config.updates?.env ?? process.env;
     const manifest = config.updates?.manifest ?? updateEnv.HARNESS_MANIFEST;
@@ -1469,8 +1473,6 @@ export class Hub {
       }
       case "browser_call":
         return (await this.browserCall(args as HubOps["browser_call"]["args"])) as HubOps[K]["result"];
-      case "mcp_servers_list":
-        return { servers: this.mcp.servers() } as HubOps[K]["result"];
       case "mcp_offer": {
         const { machine, servers } = args as HubOps["mcp_offer"]["args"];
         this.mcp.offer(connection, machine, servers);
@@ -1701,6 +1703,8 @@ export class Hub {
           HARNESS_HOME: this.config.dataDir,
           HARNESS_LOG_LEVEL: this.telemetry.level(),
           HARNESS_CALLER: `${this.config.name}/${id}`,
+          // the hub's machine, which the agent's prompt names ({{HUB_MACHINE}})
+          HARNESS_MACHINE: this.machine,
           [PROVIDER_GATE_ENV]: this.providerGate.address(),
           [PROVIDER_GATE_POLICY_ENV]: JSON.stringify(this.gatePolicy),
           // the store of secrets: `harness secret` of the agent's commands and of pi's `!cmd` finds it
@@ -1881,17 +1885,23 @@ export class Hub {
     if (entry === undefined) {
       connection.send({ k: "hap", agent: agentId, rec: { type: "harness_response", id: String(record.id ?? ""), ok: false, error: { code: "not_found", message: `no agent ${agentId}` } } });
     } else {
+      let passed: AgentRecord;
       if (record.type === "harness_prompt" && connection.agent === undefined) {
-        // the operator's message: its client is the session's (the client of its agent's interface settings)
+        // the operator's message: its client is the session's (the client of its agent's interface
+        // settings), its machine the one the operator writes from — the hub's word, never the client's
         this.promptClients.set(entry.info.sessionId, connection.id);
+        const machine = this.connectionMachine(connection.id);
+        const { machine: _told, ...rest } = record;
+        passed = { ...rest, ...(machine !== undefined ? { machine } : {}) };
       } else {
-        // not the operator's message, or a parent agent's to its subagent
+        // not the operator's message, or a parent agent's to its subagent (its operator's machine, as that agent knows it)
+        passed = record;
       }
       if (forwarded !== undefined && record.id !== undefined) {
         entry.requests.set(forwarded, { connection, id: record.id });
-        entry.link.send({ ...record, id: forwarded, client: connection.id });
+        entry.link.send({ ...passed, id: forwarded, client: connection.id });
       } else {
-        entry.link.send({ ...record, client: connection.id });
+        entry.link.send({ ...passed, client: connection.id });
       }
     }
   }

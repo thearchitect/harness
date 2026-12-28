@@ -323,8 +323,8 @@ export class SubagentSession implements ChildFollower {
     return () => this.recordListeners.delete(listener);
   }
 
-  /** The agent's task (in its mode), its next work, or the operator's steering: the subagent's next message. */
-  async send(text: string, from: "agent" | "operator", mode: RunMode): Promise<void> {
+  /** The agent's task (in its mode), its next work, or the operator's steering: the subagent's next message, with the machine the agent's operator writes from. */
+  async send(text: string, from: "agent" | "operator", mode: RunMode, machine?: string): Promise<void> {
     if (from === "agent") {
       this.ownMessages.push(text);
       if (!this.working) {
@@ -337,7 +337,7 @@ export class SubagentSession implements ChildFollower {
     } else {
       // the operator's steering shows as an operator event when the child takes it
     }
-    await this.child.call({ type: "harness_prompt", text, mode });
+    await this.child.call({ type: "harness_prompt", text, mode, ...(machine !== undefined ? { machine } : {}) });
   }
 
   /** Its runs take this model reference from now on. */

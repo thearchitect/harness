@@ -36,6 +36,8 @@ export type ProductOptions = {
   kitty?: boolean;
   /** The session terminal's shell: /bin/sh by default. */
   shell?: string;
+  /** The account its hub tells, `<user>@<host>`: alice@harness by default; another machine's window names its own. */
+  account?: string;
 };
 
 /** Where the product's agents look: the stand's scripted model, no user configuration. */
@@ -52,7 +54,7 @@ function productEnv(options: ProductOptions): Record<string, string> {
     COLORTERM: "truecolor",
     SHELL: options.shell ?? "/bin/sh",
     HARNESS_UPDATE_CHECK: "off",
-    HARNESS_ACCOUNT: "alice@harness",
+    HARNESS_ACCOUNT: options.account ?? "alice@harness",
     // the window marks when it is idle (tui/idle.ts): the driver waits for that, never for time
     [IDLE_MARKS_ENV]: "1",
   };
@@ -308,6 +310,19 @@ export class ProductTui {
     }
     await watched(this.exited, "the window's process to end after SIGTERM");
   }
+}
+
+/**
+ * Another machine, for the screens of a remote hub: a window of the bundle on a home of its own
+ * under another account (its hub held by it), its network on a loopback port, and a device of
+ * `home` paired with that hub by `harness connect` — kept in that home's remotes as `name`, for a
+ * window started there after it. The one way of the screens to another machine's hub.
+ */
+export async function pairedMachine(options: { bundle: string; home: StandHome; far: StandHome; account: string; name: string; shell?: string }): Promise<ProductTui> {
+  const window = await ProductTui.start({ bundle: options.bundle, home: options.far, account: options.account, ...(options.shell !== undefined ? { shell: options.shell } : {}) });
+  const { link } = await window.pairingLink(options.name);
+  await run(join(options.bundle, "bin/harness"), ["connect", link, "--name", options.name], { env: productEnv({ bundle: options.bundle, home: options.home }), cwd: options.home.project });
+  return window;
 }
 
 function freePort(): Promise<number> {

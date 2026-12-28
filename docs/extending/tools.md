@@ -155,6 +155,25 @@ the platform the tool runs on.
 - Linux: the session's AT-SPI accessibility bus; on Wayland its clipboard needs `wl-copy` and
   `wl-paste`.
 
+## MCP servers lent to other hubs
+
+A window lends this machine's MCP servers — the bundle's (`bundledMcpServers`,
+`packages/extension/src/deps.ts`) and the user's of `~/.harness/agent/mcp.json` — to the other hubs
+it reaches, where the sessions get them as `<server>-on-<machine>` (operations/browser.md). A server's
+configuration in harness takes one field beyond pi's: `lend: false`, never lent — in
+`bundledMcpServers` (`lightpanda`, `playwright`, `chromium-devtools`) or in an `mcp.json` entry
+(pi keeps the field unread):
+
+```json
+{ "mcpServers": { "mail": { "command": "mail-mcp", "lend": false } } }
+```
+
+The server's machine decides: another hub never sees its configuration. A server reached by its URL
+is never lent either (another hub reaches it itself), nor one with `enabled: false`. A lent server
+runs on its machine's hub (`packages/extension/src/mcp-launch.ts`), its command, arguments and
+environment's values read as pi reads them, its folder the home. The panel's LENDING shows every
+server, the ones that cannot be lent dim with why.
+
 ## Where an extension lives
 
 - In the bundle: added to `packages/extension/src/` (harness's own) or as a pi package in

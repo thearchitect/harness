@@ -247,7 +247,7 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     },
     "Changes one of the hub's own settings; another key answers invalid_record. → { settings }",
   ),
-  hub_status: Obj({}, "The hub's status: its network access (settings, where they come from, whether it runs and why not), paired devices and pairing codes, the providers' proxy, keep awake, the agents' language servers, the store of secrets, the update; what the last `hub` event told, under the same number (seq). → HubStatus"),
+  hub_status: Obj({}, "The hub's status: its network access (settings, where they come from, whether it runs and why not), paired devices and pairing codes, the providers' proxy, keep awake, the agents' language servers, the store of secrets, the MCP servers its windows may lend, the update; what the last `hub` event told, under the same number (seq). → HubStatus"),
   hub_network_set: Obj(
     {
       enabled: Opt(Type.Boolean()),
@@ -301,7 +301,6 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     },
     "A model's call on the machine's browser (the browser MCP server's): run a script, show a tab, list the tabs. A caller of this hub's own gets its secrets' values from its agent, and what the script took is kept there ($NAME taken); another hub's caller brings them and gets them back. → { content, secretsTaken? }",
   ),
-  mcp_servers_list: Obj({}, "The MCP servers this machine can lend another hub's sessions (its bundled ones). → { servers }"),
   mcp_offer: Obj(
     { machine: Str("The lending machine: <user>@<host> (protocol/machine.ts), its home hub's welcome machine"), servers: Type.Array(McpOffer, { description: "What it lends; none withdraws" }) },
     "A client lends its machine's MCP servers to this hub's sessions (as <server>-on-<machine>) while it is connected. → {}",
@@ -340,7 +339,12 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
   ),
   harness_prompt: Request(
     "harness_prompt",
-    { text: Str("The message"), mode: Opt(Mode), images: Opt(Type.Array(Image, { description: "Attached images" })) },
+    {
+      text: Str("The message"),
+      mode: Opt(Mode),
+      images: Opt(Type.Array(Image, { description: "Attached images" })),
+      machine: Opt(Str("Set by the hub as it passes the request on: the machine of the operator's connection it came from; from an agent (its subagent's work), that agent's own operator's machine")),
+    },
     "A message in an explicit mode; steers when a run is on. Answered after pi's preflight with { disposition }.",
   ),
   harness_set: Request(

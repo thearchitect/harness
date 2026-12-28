@@ -69,7 +69,8 @@ export const ENTRY_TYPES = {
   // the session's instruction set from here on (none: the set new sessions take)
   instructions: defineEntry({ type: "harness-instructions", version: 1, schema: Obj({ name: Str() }), migrations: { 1: ADOPT } }),
   // v2: `cause`, what started a run no message of the operator's did ({ task } or { event }); v3: no SIMPLE
-  mode: defineEntry({ type: "harness-mode", version: 3, schema: Obj({ mode: Str(), cause: Opt(Type.Unknown()) }), migrations: { 1: ADOPT, 2: ADOPT, 3: NO_SIMPLE_MODE } }),
+  // v4: `machine`, the machine the operator wrote from (the run's selector names it)
+  mode: defineEntry({ type: "harness-mode", version: 4, schema: Obj({ mode: Str(), cause: Opt(Type.Unknown()), machine: Opt(Str()) }), migrations: { 1: ADOPT, 2: ADOPT, 3: NO_SIMPLE_MODE, 4: ADOPT } }),
   // v2: no SIMPLE
   finished: defineEntry({ type: "harness-finished", version: 2, schema: Obj({ mode: Str() }), migrations: { 1: ADOPT, 2: NO_SIMPLE_MODE } }),
   systemPrompt: defineEntry({ type: "harness-system-prompt", version: 1, schema: Obj({ text: Str(), model: Str() }), migrations: { 1: ADOPT } }),

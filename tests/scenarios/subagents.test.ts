@@ -456,7 +456,7 @@ export const scenario = defineScenario({
         const id = taskId(main.model, "deploy");
         await raw.api.call(main.id, { type: "harness_task_stop", taskId: id });
         await until(main.model, () => says(main.model, "assistant", "deployed: going on with the plan") && !main.model.running, "its end handled");
-        assert.equal(lastSelector(stand.requests()), `<active-mode mode="build" result-of="${id}" />`);
+        assert.equal(lastSelector(stand.requests()), `<active-mode mode="build" machine="alice@harness" result-of="${id}" />`, "the machine the operator wrote from last");
       },
     },
     {
@@ -485,7 +485,7 @@ export const scenario = defineScenario({
         const answered = order.findIndex((text) => text.includes("still thinking in plan"));
         const told = order.findIndex((text) => text.includes(`${id} build-all`));
         assert.ok(answered >= 0 && told > answered, "the end is told after the plan run, not in it");
-        assert.equal(lastSelector(stand.requests()), `<active-mode mode="build" result-of="${id}" />`);
+        assert.equal(lastSelector(stand.requests()), `<active-mode mode="build" machine="alice@harness" result-of="${id}" />`);
       },
     },
     {
@@ -504,8 +504,8 @@ export const scenario = defineScenario({
         stand.open("handed over");
         await until(main.model, () => says(main.model, "assistant", "reviewing the implementation") && !main.model.running);
         const requests = stand.requests() as { agent: string }[];
-        assert.match(JSON.stringify(requests.filter((request) => request.agent === "implementer").at(-1)), /<active-mode mode=\\"build\\" role=\\"subagent\\" name=\\"implementer\\"/, "the subagent works in BUILD");
-        assert.equal(lastSelector(stand.requests()), `<active-mode mode="plan" result-of="${taskId(main.model, "implementer")}" />`, "its end in the mode it was started in");
+        assert.match(JSON.stringify(requests.filter((request) => request.agent === "implementer").at(-1)), /<active-mode mode=\\"build\\" role=\\"subagent\\" name=\\"implementer\\" machine=\\"alice@harness\\"/, "the subagent works in BUILD, from its agent's operator's machine");
+        assert.equal(lastSelector(stand.requests()), `<active-mode mode="plan" machine="alice@harness" result-of="${taskId(main.model, "implementer")}" />`, "its end in the mode it was started in");
       },
     },
     {
@@ -529,7 +529,7 @@ export const scenario = defineScenario({
         assert.equal(main.model.state.tasks.find((task) => task.id === id)?.resultMode, "plan");
         await raw.api.call(main.id, { type: "harness_task_stop", taskId: id });
         await until(main.model, () => says(main.model, "assistant", "migrated: reporting, not acting") && !main.model.running);
-        assert.equal(lastSelector(stand.requests()), `<active-mode mode="plan" result-of="${id}" />`);
+        assert.equal(lastSelector(stand.requests()), `<active-mode mode="plan" machine="alice@harness" result-of="${id}" />`);
       },
     },
     {
@@ -541,7 +541,7 @@ export const scenario = defineScenario({
         await until(main.model, () => says(main.model, "assistant", "planning") && !main.model.running);
         await raw.api.call(main.id, { type: "harness_prompt", text: "/evacuate", mode: "plan" });
         await until(main.model, () => says(main.model, "assistant", "evacuating the servers") && !main.model.running);
-        assert.equal(lastSelector(stand.requests()), '<active-mode mode="build" event-of="quake-orders" />');
+        assert.equal(lastSelector(stand.requests()), '<active-mode mode="build" machine="alice@harness" event-of="quake-orders" />');
       },
     },
     {

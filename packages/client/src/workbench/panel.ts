@@ -20,10 +20,13 @@ export const PANEL_TABS: readonly { id: PanelTab; label: string }[] = [
   { id: "update", label: "UPDATE" },
 ];
 
-export type PanelSectionId = "mode" | "session" | "instructions" | "hub" | "proxy" | "network" | "devices" | "mc" | "permissions" | "advanced" | "update";
+export type PanelSectionId = "mode" | "session" | "instructions" | "hub" | "lending" | "proxy" | "network" | "devices" | "mc" | "permissions" | "advanced" | "update";
 
 /** A row of the macOS permissions of the hub's machine: `permissions.<service>`, `permissions.automation[.<bundle id>]` (protocol/permissions.ts). */
 export const PERMISSIONS_ROW = "permissions.";
+
+/** A row of LENDING: `lend.<server>`, a server of the window's machine. */
+export const LEND_ROW = "lend.";
 
 /** An instruction set's row: `instructions:<set>`. */
 export const INSTRUCTIONS_ROW = "instructions:";
@@ -33,7 +36,6 @@ export const PANEL_ROWS = {
   madness: { section: "mode", description: "Madness: no gate asks" },
   name: { section: "session", description: "The session's name" },
   instructions: { section: "instructions", description: "The session's instruction set, remembered for new sessions" },
-  "lend.browser": { section: "hub", description: "Lend this machine's browser to the hub" },
   "keep.awake": { section: "hub", description: "Keep the hub's machine awake while an agent works" },
   logs: { section: "hub", description: "The hub's log" },
   restart: { section: "hub", description: "Restart the hub" },
@@ -58,8 +60,8 @@ export const PANEL_ROWS = {
 
 export type PanelRowId = keyof typeof PANEL_ROWS;
 
-/** A row of a list: a paired device, by its name; a host of the proxy's direct list; an instruction set; a permission. */
-export type PanelId = PanelRowId | UpdateRowId | `device:${string}` | `direct:${string}` | `${typeof INSTRUCTIONS_ROW}${string}` | `${typeof PERMISSIONS_ROW}${string}`;
+/** A row of a list: a paired device, by its name; a host of the proxy's direct list; an instruction set; a permission; a server lent. */
+export type PanelId = PanelRowId | UpdateRowId | `device:${string}` | `direct:${string}` | `${typeof INSTRUCTIONS_ROW}${string}` | `${typeof PERMISSIONS_ROW}${string}` | `${typeof LEND_ROW}${string}`;
 
 /** A line under a row: what its value does not say (which way, why it fails), wrapped whole. */
 export type PanelNote = { text: string; tone?: "error" | "warning" };
@@ -125,12 +127,14 @@ export function sectionOf(id: PanelId): PanelSectionId {
     return "instructions";
   } else if (id.startsWith(PERMISSIONS_ROW)) {
     return "permissions";
+  } else if (id.startsWith(LEND_ROW)) {
+    return "lending";
   } else {
     return PANEL_ROWS[id as PanelRowId].section;
   }
 }
 
-/** The row `/panel <item>` names; the update's rows and the permissions' by their own names too. */
+/** The row `/panel <item>` names; the update's rows, the permissions' and a server's of LENDING (`lend.browser`) by their own names too. */
 export function panelRowNamed(name: string): PanelId | undefined {
   if (Object.hasOwn(PANEL_ROWS, name)) {
     return name as PanelRowId;
@@ -138,6 +142,8 @@ export function panelRowNamed(name: string): PanelId | undefined {
     return name as UpdateRowId;
   } else if (name.startsWith(PERMISSIONS_ROW) && name.length > PERMISSIONS_ROW.length) {
     return name as `${typeof PERMISSIONS_ROW}${string}`;
+  } else if (/^lend\.[A-Za-z0-9_-]+$/.test(name)) {
+    return name as `${typeof LEND_ROW}${string}`;
   } else {
     return undefined;
   }

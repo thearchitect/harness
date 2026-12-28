@@ -49,7 +49,7 @@ import type { LimitedProvider, Limits, ProviderLimits } from "#protocol/limits.t
 const LIMITS_STATUS = "limits";
 const LIMITS_TICK_MS = 60_000;
 import { lspOn, thinkingTitlesOn } from "#protocol/settings-catalog.ts";
-import { sessionCost, storedState, type StoredEntry } from "#protocol/stored-view.ts";
+import { lastData, sessionCost, storedState, type StoredEntry } from "#protocol/stored-view.ts";
 import { Commands } from "./tasks/command.ts";
 import { receiveExtensionEvents } from "./tasks/extensions.ts";
 import { Journal, runModeOf } from "./tasks/journal.ts";
@@ -85,6 +85,8 @@ const DISABLED_MCP_SERVERS = new Set(["playwright", "chromium-devtools"]);
 export type HarnessController = {
   /** The mode of the next prompt a client sends (harness_prompt names it explicitly). */
   setNextMode(mode: RunMode): void;
+  /** The machine the operator's message came from (harness_prompt's, the hub's word): the session's from now on, named by the selectors of its runs. */
+  setOperatorMachine(machine: string): void;
   set(change: { madness?: boolean }): void;
   /** Selects the model a reference (plan 6.2) names now; the session follows the reference. */
   setModelRef(ref: string): Promise<{ resolved: string }>;
@@ -122,7 +124,7 @@ export type HarnessController = {
   interrupt(reason: string): Promise<number>;
   /** The latest limits of the hub's subscriptions (the hub's harness_limits): the status line of the session's model's provider. */
   subscriptionLimits(providers: ProviderLimits): void;
-  /** The MCP servers other machines lend now (the hub's harness_offers): registered as `<server>@<machine>`. */
+  /** The MCP servers other machines lend now (the hub's harness_offers): registered as `<server>-on-<machine>`. */
   mcpOffers(machines: { machine: string; servers: { name: string; description: string }[] }[]): void;
   /** What changed of what the session loaded (the agent watches it): shown above the editor until a reload. */
   resourcesChanged(changed: ChangedResource[]): void;
@@ -158,6 +160,13 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   // what other machines lend this session (harness_offers), and what of it is registered
   let offers: { machine: string; servers: { name: string; description: string }[] }[] = [];
   const lent = new Set<string>();
+  // the tool calls running now: a lent server that goes leaves when they ended (a call in flight gets its refusal's reason, not pi's closing)
+  let toolsRunning = 0;
+  /**
+   * The machine the operator writes from (the last operator's message's, as the hub told it; a
+   * subagent's: its agent's operator's): the selector of every run names it, an event's run too.
+   */
+  let operatorMachine: string | undefined;
   // the instructions' text the model was sent during the run a reload waits for, by file
   const sentInstructions = new Map<string, string | undefined>();
   const interrupts = new Interrupts();
@@ -201,6 +210,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     mode: () => store.current.mode,
     children: host.children,
     madness: () => store.current.madness,
+    operatorMachine: () => operatorMachine,
     publishLane: ({ lane, record, key }) => host.publishLane(lane, record, key),
     sessionsDir: layoutOf(host.dataDir).sessions,
   });
@@ -323,6 +333,10 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   const controller: HarnessController = {
     setNextMode(mode) {
       nextMode = mode;
+    },
+
+    setOperatorMachine(machine) {
+      operatorMachine = machine;
     },
 
     set(change) {
@@ -598,7 +612,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   /**
    * The MCP servers other machines lend this session (the hub's harness_offers), registered as
    * `<server>-on-<machine>` (pi's server names: letters, digits, `-`, `_`): each the bridge
-   * (cli/mcp-bridge.ts) to that machine's server. What is no longer lent goes.
+   * (cli/mcp-bridge.ts) to that machine's server. What is lent comes at once; what is no longer
+   * lent goes once the tool calls running now ended (lend again at their end).
    */
   const lend = (pi: ExtensionAPI): void => {
     const wanted = new Map(
@@ -617,11 +632,13 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       ),
     );
     for (const name of [...lent]) {
-      if (!wanted.has(name)) {
+      if (wanted.has(name)) {
+        // still lent
+      } else if (toolsRunning > 0) {
+        // a call in flight may be its: it ends with the reason its machine's hub tells, then the server goes
+      } else {
         pi.unregisterMcpServer(name);
         lent.delete(name);
-      } else {
-        // still lent
       }
     }
     for (const [name, config] of wanted) {
@@ -665,7 +682,25 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     registerExtensionParts(pi, host, { interrupts, agentDir: layout.agent, commands, mode: () => store.current.mode, calls: bashCalls }, authorizeWithComment);
     // a reload registers again what machines lend now (the registry is the new extension's)
     lent.clear();
+    toolsRunning = 0;
     lend(pi);
+    pi.on("tool_execution_start", () => {
+      toolsRunning += 1;
+    });
+    pi.on("tool_execution_end", () => {
+      toolsRunning = Math.max(0, toolsRunning - 1);
+      if (toolsRunning === 0) {
+        // what went while they ran leaves now
+        lend(pi);
+      } else {
+        // others still run
+      }
+    });
+    // a run's end ends its calls, however they ended
+    pi.on("agent_end", () => {
+      toolsRunning = 0;
+      lend(pi);
+    });
     // harness's settings from the agent, on the operator's request: the harness-settings skill opens the tools
     const settingsOwners = new SettingsOwners({
       hub: host.hub,
@@ -728,6 +763,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       gateComments.clear();
       interrupts.clear();
       store.reset(launch !== undefined ? restoreChildState(store.current, launch) : restoreState(pi, ctx, defaultsPath, store.current));
+      // the machine the operator wrote from last, as the session's records keep it (a run an event starts names it)
+      operatorMachine = lastData<ModeEntryData>(ctx.sessionManager.getBranch(), ENTRY_TYPES.mode)?.machine ?? operatorMachine;
       recordSubagent(pi, ctx);
       recordInstructions(pi, ctx);
       book.attach(pi);
@@ -860,7 +897,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
           requestedMode = requested;
         } else {
           // steering continues the run in its mode
-          pi.appendEntry<ModeEntryData>(ENTRY.mode, writeEntry(ENTRY_TYPES.mode, { mode: store.current.mode }));
+          pi.appendEntry<ModeEntryData>(ENTRY.mode, writeEntry(ENTRY_TYPES.mode, { mode: store.current.mode, ...(operatorMachine !== undefined ? { machine: operatorMachine } : {}) }));
         }
         return marked.text === event.text ? { action: "continue" } : { action: "transform", text: marked.text };
       }
@@ -871,7 +908,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       const run = runModeOf(event, requestedMode ?? store.current.mode);
       requestedMode = undefined;
       store.update({ mode: run.mode });
-      pi.appendEntry<ModeEntryData>(ENTRY.mode, writeEntry(ENTRY_TYPES.mode, { mode: run.mode, ...(run.cause !== undefined ? { cause: run.cause } : {}) }));
+      const machine = operatorMachine !== undefined ? { machine: operatorMachine } : {};
+      pi.appendEntry<ModeEntryData>(ENTRY.mode, writeEntry(ENTRY_TYPES.mode, { mode: run.mode, ...(run.cause !== undefined ? { cause: run.cause } : {}), ...machine }));
       cycleStart = Date.now();
       baselineCost = sessionCost(ctx.sessionManager.getEntries());
       const workspaceRoot = await scratchWorkspaceRoot(ctx);
@@ -906,9 +944,9 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       return {
         message: {
           customType: ENTRY.modeSelector,
-          content: modeSelector(store.current.mode, launch !== undefined ? { kind: "subagent", name: launch.name } : { kind: "agent" }, run.cause),
+          content: modeSelector(store.current.mode, launch !== undefined ? { kind: "subagent", name: launch.name } : { kind: "agent" }, run.cause, operatorMachine),
           display: false,
-          details: { mode: store.current.mode, ...(run.cause !== undefined ? { cause: run.cause } : {}) } satisfies ModeEntryData,
+          details: { mode: store.current.mode, ...(run.cause !== undefined ? { cause: run.cause } : {}), ...machine } satisfies ModeEntryData,
         },
       };
     });
@@ -1140,7 +1178,8 @@ function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, builtins:
   const { interrupts } = builtins;
   const bundle = readManifest();
   if ("manifest" in bundle) {
-    for (const [name, config] of Object.entries(bundledMcpServers(bundle.manifest))) {
+    for (const [name, { lend: _lend, ...config }] of Object.entries(bundledMcpServers(bundle.manifest))) {
+      // whether it is lent is its machine's hub's to know (mcp-launch.ts), not pi's
       pi.registerMcpServer(name, { ...config, enabled: !DISABLED_MCP_SERVERS.has(name) });
     }
   } else {

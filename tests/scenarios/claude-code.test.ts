@@ -274,7 +274,7 @@ export const scenario = defineScenario({
         assert.ok(start !== undefined && start.argv.includes("--fork-session") && start.argv.some((arg) => arg.startsWith("--resume-session-at=")) && start.argv.some((arg) => arg.startsWith("--resume-drops-turn=")), JSON.stringify(start?.argv.slice(-5)));
         const request = stand.claudeRequests().at(-1);
         assert.ok(stand.claudeRequests().length > from + 1);
-        assert.match(lastSaid(request), /^retry me\n<active-mode mode="build" \/>$/, "the prompt with its mode, nothing else");
+        assert.match(lastSaid(request), /^retry me\n<active-mode mode="build" machine="alice@harness" \/>$/, "the prompt with its mode and the operator's machine, nothing else");
         assert.ok(texts(request, "assistant").includes("seen"), "the turn before as Claude's own");
         assert.equal(texts(request, "user").filter((text) => text === "retry me").length, 1, "the failed attempt cut off");
         assert.doesNotMatch(JSON.stringify(request), /"Continue\."/);

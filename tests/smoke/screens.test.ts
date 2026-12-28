@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { GLOBAL_ACTIONS, type GlobalActionId } from "#client/input/actions.ts";
 import { ScreenBook } from "#testkit/capture/screens.ts";
 import { DARK_TERMINAL, LIGHT_TERMINAL } from "#testkit/capture/rasterize.ts";
-import { ProductTui } from "#testkit/drivers/product.ts";
+import { pairedMachine, ProductTui } from "#testkit/drivers/product.ts";
 import type { Cell } from "#testkit/drivers/terminal.ts";
 import type { Page } from "playwright-core";
 import { WebDriver } from "#testkit/drivers/web.ts";
@@ -431,6 +431,39 @@ describe("the product's screens", { skip, concurrency: 2 }, () => {
         } else {
           // nothing to leave
         }
+      }
+
+      // LENDING on another machine's hub (the TUI's alone: a browser reaches the hub that served it):
+      // that machine's window holds its hub, this home's device paired with it; a window of this
+      // machine started after it has it, on its session there
+      {
+        const farHome = createStandHome();
+        homes.push(farHome);
+        const far = await pairedMachine({ bundle: bundle ?? "", home, far: farHome, account: "bob@remote", name: "remote", shell: plainShell(farHome) });
+        tuis.push(far);
+        farHome.script([{ text: "the remote session answered" }]);
+        await far.type("a session on the remote machine");
+        await far.submit();
+        await far.waitForText((text) => text.includes("the remote session answered"));
+        const window = await ProductTui.start({ bundle: bundle ?? "", home, columns: 120, rows: 40, shell: plainShell(home) });
+        tuis.push(window);
+        // the remote hub (its glyph gone: connected), and its last session there
+        await window.waitForText((text) => /^\s+remote\s+│/m.test(text));
+        await window.act("hubs.next");
+        await window.waitForText((text) => text.includes("the remote session answered"));
+        await window.type("/panel lend.browser");
+        await window.submit();
+        await window.waitForText((text) => text.includes("HUB · REMOTE") && text.includes("LENDING"));
+        await window.waitForCells(tuiRowsAlike);
+        for (const size of TERMINALS) {
+          await window.resize(size.columns, size.rows);
+          await window.waitForText((text) => text.includes("LENDING"));
+          await window.waitForCells(tuiRowsAlike);
+          await window.settle();
+          await book.tui(`panel-hub-remote.${size.name}`, window.cells());
+        }
+        await window.stop();
+        await far.stop();
       }
 
       const sheet = book.sheet(`harness screens, ${theme}`);

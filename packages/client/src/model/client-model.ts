@@ -14,7 +14,7 @@ import { AgentModel } from "./agent-model.ts";
 import { TranscriptSource, type SessionCache, type TranscriptCache } from "./transcript-source.ts";
 import { storedSession, storedState, type StoredEntry } from "#protocol/stored-view.ts";
 import { TerminalModel } from "./terminal-model.ts";
-import { McpLending, offerSetting } from "./mcp-lending.ts";
+import { McpLending, withheldSetting } from "./mcp-lending.ts";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import { ClientSettings } from "../settings/client-settings.ts";
 import { Copy } from "./copy.ts";
@@ -99,10 +99,11 @@ export class ClientModel {
     this.lending = new McpLending({
       home: () => this.home,
       connections: this.connections,
-      offerTo: () => offerSetting(this.ui),
+      homeServers: () => (this.home !== undefined ? this.hubStatus(this.home)?.mcpServers : undefined),
+      withheld: () => withheldSetting(this.ui),
       warn: (event, fields) => this.log.warn(event, fields),
     });
-    // the connections and the client's settings change here: what this machine lends follows
+    // the connections, their hubs' status and the client's settings change here: what this machine lends follows
     this.onChange(() => this.lending.sync());
   }
 

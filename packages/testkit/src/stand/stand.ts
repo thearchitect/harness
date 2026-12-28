@@ -78,7 +78,8 @@ export type StandHome = {
 
 export type Stand = StandHome & {
   hub: Hub;
-  connect(via?: "inproc" | "unix"): Promise<HubConnection>;
+  /** A client of the hub: in its process (its own machine's), or on its socket naming its machine (`machine`: another's window). */
+  connect(via?: "inproc" | "unix", options?: { machine?: string }): Promise<HubConnection>;
   /** The hub stopped (its agents, its browser host), the stand's files kept until `down()`. */
   stop(): Promise<void>;
   down(): Promise<void>;
@@ -86,6 +87,8 @@ export type Stand = StandHome & {
 
 export type StandOptions = {
   name?: string;
+  /** The hub's account, its machine `<user>@<host>`: alice@harness by default; another machine's stand names its own. */
+  account?: { user: string; hostname: string };
   /** A built bundle (its directory): agents run its sources with its manifest — packages, MCP servers, tools. */
   bundle?: string;
   /** The hub's clock (summaries, idle unloading, backoff); the system's by default. */
@@ -152,7 +155,7 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
     dataDir: home.dataDir,
     harnessVersion: "test",
     // the same on every machine: screens compare between them
-    account: { user: "alice", hostname: "harness" },
+    account: options.account ?? { user: "alice", hostname: "harness" },
     agentCommand: options.bundle !== undefined ? [process.execPath, join(options.bundle, "share/harness/src/dist/agent.js")] : undefined,
     agentEnv: {
       ...home.env,
@@ -200,12 +203,12 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
   return {
     ...home,
     hub,
-    async connect(via = "inproc") {
+    async connect(via = "inproc", options = {}) {
       let connection: HubConnection;
       if (via === "unix") {
         const path = socketPath(home.dataDir);
         server ??= await listenUnix(hub, path);
-        connection = await HubConnection.open(await unixTransport(path), { client: "test", machine: hub.machine });
+        connection = await HubConnection.open(await unixTransport(path), { client: "test", machine: options.machine ?? hub.machine });
       } else {
         connection = await HubConnection.open(inProcessTransport(hub), { client: "test" });
       }

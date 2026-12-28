@@ -1,5 +1,5 @@
 // `harness mcp bridge <machine> <server>`: an MCP server of another machine as a stdio MCP server of
-// this one (docs/architecture.md). The agent's extension registers it as `<server>@<machine>` for the
+// this one (docs/architecture.md). The agent's extension registers it as `<server>-on-<machine>` for the
 // machines clients lend (harness_offers). Its messages go through a channel of this machine's hub
 // (channel_open, HARNESS_HOME's socket, for HARNESS_CALLER) to the client that lends the machine,
 // and on to that machine's hub and its server — passed through, never read but for what follows.
@@ -113,7 +113,7 @@ export class McpBridge {
         this.fromServer(channel, frame.data);
       } else if (frame.k === "chan_end") {
         off();
-        this.ended(channel, frame.error ?? `the MCP server ${this.server}@${this.machine} ended`);
+        this.ended(channel, frame.error ?? `the MCP server ${this.server} of ${this.machine} ended`);
       } else {
         // chan_open is for lenders, not for this bridge
       }

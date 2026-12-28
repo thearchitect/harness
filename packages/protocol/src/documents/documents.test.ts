@@ -52,6 +52,15 @@ test("client settings of format 1: an action's one key becomes its own keys' lis
   assert.equal(settings.value["ui.theme"], "dark");
 });
 
+test("client settings of format 3: the servers each hub was allowed become those withheld from it, the old default the browser alone", () => {
+  const settings = decode(CLIENT_SETTINGS, { version: 3, "mcp.offerTo": { far: [], near: ["browser"], other: ["lightpanda"] }, "ui.theme": "dark" });
+  assert.ok(settings.ok);
+  assert.deepEqual(settings.value, { "ui.theme": "dark", "mcp.withheldFrom": { far: ["browser"], other: ["browser"] } });
+  const none = decode(CLIENT_SETTINGS, { version: 3, "mcp.offerTo": { near: ["browser"] } });
+  assert.ok(none.ok);
+  assert.deepEqual(none.value, {});
+});
+
 test("the formats before versions: a workspace's tab without its session goes, a list becomes its document", () => {
   const workspace = decode(WORKSPACE, { tabs: [{ sessionId: "a", sessionFile: "/a", cwd: "/" }, { cwd: "/" }] });
   assert.ok(workspace.ok);

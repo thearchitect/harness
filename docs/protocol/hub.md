@@ -108,14 +108,22 @@ a session's own `profile`.
 
 ## MCP channels
 
-A client lends its home hub's MCP servers to another hub: `mcp_offer { machine, servers }` (an empty
-list withdraws them; what a closed connection lent stays lent, unreachable, until withdrawn). A
-channel to a server: `channel_open { server, caller }` runs one of this hub's bundled servers for
-the caller; `channel_open { machine, server, caller }` reaches one a client lends — the hub sends that
-client `chan_open { id, server, caller }`. Then `chan { id, data }` frames carry the server's JSON-RPC
-both ways, a line each, passed through; `chan_end { id, error? }` ends it after the sender's last
-message, and the other side ends its own. A connection that closes ends its channels; a lender's end
-with "the machine is not reachable". `mcp_servers_list` names this hub's bundled servers.
+A client lends its home hub's MCP servers to another hub: `mcp_offer { machine, servers }`, its own
+offer by its connection (an empty list withdraws it). What a machine lends is what its windows lend:
+a second window takes nothing from the first, and the machine's servers leave the sessions with its
+last window. A channel to a server: `channel_open { server, caller }` runs one of this hub's servers
+its windows may lend for the caller; `channel_open { machine, server, caller }` reaches one a client
+lends — the hub sends a window of that machine that lends it `chan_open { id, server, caller }`. Then
+`chan { id, data }` frames carry the server's JSON-RPC both ways, a line each, passed through;
+`chan_end { id, error? }` ends it after the sender's last message, and the other side ends its own.
+A connection that closes ends its channels; a lender's end with why (another window of the machine
+to call through again, or the machine not reachable) before the sessions are told what is lent now.
+The servers this hub's windows may lend — the bundle's and the user's `mcp.json`'s, each with whether
+it can be lent — are its status's `mcpServers`, kept as the file changes.
+
+The operator's message to an agent (`harness_prompt`) carries the machine it came from: the hub sets
+`machine` to its connection's (a client's word is never taken); an agent's message to its subagent
+carries that agent's operator's machine. The agent names it in the selector of each run.
 
 ## Sign-ins' ways back
 

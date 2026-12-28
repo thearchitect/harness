@@ -73,6 +73,8 @@ export type SubagentsDeps = {
   journal: Journal;
   children: ChildAgents;
   madness: () => boolean;
+  /** The machine this agent's operator writes from (none while unknown): its subagents' selectors name it. */
+  operatorMachine?: () => string | undefined;
   publishLane: LanePublish;
   /** The hub's sessions directory (a fork's session goes into its directory's there). */
   sessionsDir: string;
@@ -241,7 +243,7 @@ export class Subagents {
       const prompt = run.prompt;
       run.prompt = undefined;
       try {
-        await run.session.send(prompt, "agent", run.task.facts.mode);
+        await run.session.send(prompt, "agent", run.task.facts.mode, this.deps.operatorMachine?.());
       } catch (error) {
         // its subagent never took it: the task ends here, its waits with it
         const message = error instanceof Error ? error.message : String(error);
@@ -381,7 +383,7 @@ export class Subagents {
     if (run === undefined || run.task.endedAt !== undefined) {
       throw new Error(`${id} is not a running subagent task: give @${run?.task.name ?? "name"} its next work with task_start`);
     } else {
-      await run.session.send(text, from, run.task.facts.mode);
+      await run.session.send(text, from, run.task.facts.mode, this.deps.operatorMachine?.());
     }
   }
 

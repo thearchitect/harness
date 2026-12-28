@@ -179,13 +179,15 @@ dialog open (alert, confirm) does not answer until you answer it: the model is t
 A session on another hub (a workstation, a server) can work in this machine's browser, through your
 window: that hub's sessions get a server `browser-on-<machine>` (`<machine>`: `<user>@<short host>`
 of this machine, `@` and dots as `-`) — this machine's browser — and
-their scripts run here, in this machine's browser host. It works while the window is connected to
-both hubs; with the window closed, its calls say the machine is not reachable.
+their scripts run here, in this machine's browser host. It works while a window of this machine is
+connected to both hubs; when the last one closes, the server leaves that hub's sessions (a call in
+flight says the machine is not reachable).
 
 It is on for every hub you connect to until you switch it off: the panel's HUB tab of that hub,
-**lend browser** (`/panel lend.browser`). While it is on, the agents of that hub can work in the
-browser you are logged in with, so switch it off for a hub that is not yours.
+LENDING, the row **browser** (`/panel lend.browser`). While it is on, the agents of that hub can work
+in the browser you are logged in with, so switch it off for a hub that is not yours.
 
-The switch is this client's setting `mcp.offerTo` ([settings.md](settings.md)): the MCP servers of
-this machine each hub may use (`{ "<hub>": ["browser"] }`, `[]` for none); the other bundled servers (`lightpanda`,
-`playwright`, `chromium-devtools`) can be lent the same way.
+The other servers of this machine are lent the same way, each its own row of LENDING: `desktop`,
+the servers of your `~/.harness/agent/mcp.json`. The switches are this client's setting
+`mcp.withheldFrom` ([settings.md](settings.md)); a server with `lend: false` is never lent
+(`lightpanda`, `playwright`, `chromium-devtools`: [tools.md](../extending/tools.md)).

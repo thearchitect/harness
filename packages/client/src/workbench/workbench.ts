@@ -27,10 +27,10 @@ import { HubDialog, type HubDialogScreen } from "./hub-dialog.ts";
 import { deviceRows, networkRows, permissionRows, PROXY_WITH_CREDENTIALS, proxyRows, secretsRow } from "./hub-section.ts";
 import { permissionRowId, requestWay } from "#protocol/permissions.ts";
 import { hasCredentials } from "#protocol/provider-gate.ts";
-import { INSTRUCTIONS_ROW, PANEL_ROWS, PERMISSIONS_ROW, PANEL_TABS, panelRowNamed, PanelState, sectionOf, type PanelCursor, type PanelId, type PanelItem, type PanelNote, type PanelSection, type PanelTab, type PanelView } from "./panel.ts";
+import { INSTRUCTIONS_ROW, LEND_ROW, PANEL_ROWS, PERMISSIONS_ROW, PANEL_TABS, panelRowNamed, PanelState, sectionOf, type PanelCursor, type PanelId, type PanelItem, type PanelNote, type PanelSection, type PanelTab, type PanelView } from "./panel.ts";
 import { KeysDialog } from "./keys-dialog.ts";
 import { thinkingTitlesOn } from "#protocol/settings-catalog.ts";
-import { lentTo, OFFER_SETTING, offerSetting } from "../model/mcp-lending.ts";
+import { lentTo, WITHHELD_SETTING, withheldSetting } from "../model/mcp-lending.ts";
 import type { TerminalModel } from "../model/terminal-model.ts";
 import { Pursuit } from "../model/pursuit.ts";
 import { Prefetch, PREFETCH_RECHECK_MS, prefetchMode, type PrefetchTarget } from "../model/prefetch.ts";
@@ -2018,12 +2018,12 @@ export class Workbench {
         tab: "hub",
         title: `hub · ${hub ?? "no hub"}`,
         items: [
-          this.lendBrowserRow(),
           this.keepAwakeRow(),
           { kind: "action", id: "logs", label: "logs", hint: "hub events" },
           { kind: "action", id: "restart", label: "restart hub", hint: "stops agents" },
         ],
       },
+      this.lendingSection(),
       { id: "proxy", tab: "hub", title: "providers proxy", items: proxyRows(status) },
       { id: "network", tab: "hub", title: "network", items: networkRows(status) },
       { id: "devices", tab: "hub", title: "devices", items: deviceRows(status, this.clock.now()) },
@@ -2456,11 +2456,53 @@ export class Workbench {
     }
   }
 
-  /** The panel's hub when it is another machine's than the window's: the one this machine's browser may be lent to. */
-  private browserBorrower(): string | undefined {
-    const home = this.client.home !== undefined && this.client.connections.has(this.client.home) ? this.client.home : undefined;
+  /** The window's own machine's hub, while it is connected. */
+  private homeHub(): string | undefined {
+    return this.client.home !== undefined && this.client.connections.has(this.client.home) ? this.client.home : undefined;
+  }
+
+  /** The panel's hub when it is another machine's than the window's: the one this machine's servers may be lent to. */
+  private lendingBorrower(): string | undefined {
+    const home = this.homeHub();
     const hub = this.panelHub();
     return home !== undefined && hub !== undefined && hub !== home ? hub : undefined;
+  }
+
+  /**
+   * LENDING: a row per MCP server of the window's machine (as its hub lists them), labelled by its
+   * name alone (the section says what it is, a locked row's note shows whole), on while it is lent
+   * to the panel's hub (`lend.<server>`). Nothing hidden: on the window's own machine's hub every
+   * row is locked (`local`), a server its machine never lends is locked everywhere, with why; a
+   * machine with none says so.
+   */
+  private lendingSection(): PanelSection {
+    const home = this.homeHub();
+    const servers = home !== undefined ? (this.client.hubStatus(home)?.mcpServers ?? []) : [];
+    const borrower = this.lendingBorrower();
+    const lent = borrower !== undefined ? lentTo(withheldSetting(this.client.ui), borrower, servers) : [];
+    const items: PanelItem[] =
+      servers.length === 0
+        ? [{ kind: "value", id: LEND_ROW, label: "nothing to lend", value: "", disabled: true, why: "this machine has no MCP server to lend" }]
+        : servers.map((server): PanelItem => {
+            const row = { kind: "toggle", id: `${LEND_ROW}${server.name}`, label: server.name, tone: "success" } as const;
+            if (borrower === undefined) {
+              return { ...row, on: false, disabled: true, note: "local", why: "this hub is this machine's: its servers are its own" };
+            } else {
+              switch (server.lend) {
+                case "yes":
+                  return { ...row, on: lent.includes(server.name) };
+                case "never":
+                  return { ...row, on: false, disabled: true, note: "never lent", why: "its configuration on this machine never lends it (lend: false)" };
+                case "address":
+                  return { ...row, on: false, disabled: true, note: "never lent", why: "reached by its address, not through a window" };
+                case "off":
+                  return { ...row, on: false, disabled: true, note: "off here", why: "turned off on this machine (enabled: false)" };
+                default:
+                  throw new Error(`unknown lending of ${server.name}: ${String(server.lend satisfies never)}`);
+              }
+            }
+          });
+    return { id: "lending", tab: "hub", title: "lending", items };
   }
 
   /** The panel hub's keep-awake (hub/keep-awake.ts): on or off; held now; unavailable on its machine. */
@@ -2485,15 +2527,6 @@ export class Workbench {
     } else {
       return { kind: "toggle", id: "lsp", label: "lsp", tone: "success", on };
     }
-  }
-
-  /** The panel's switch that lends this machine's browser to its hub (`browser-on-<machine>` there); on until switched off. */
-  private lendBrowserRow(): PanelItem {
-    const borrower = this.browserBorrower();
-    return borrower !== undefined
-      ? { kind: "toggle", id: "lend.browser", label: "lend browser", tone: "success", on: lentTo(offerSetting(this.client.ui), borrower).includes("browser") }
-      : // the hub is this machine's: its browser is its own
-        { kind: "toggle", id: "lend.browser", label: "lend browser", tone: "success", on: false, disabled: true, note: "local", why: "this hub is this machine's: the browser is its own" };
   }
 
   /** /cfg:keys in the editor's place: the actions' keys, the client's own set by a press. */
@@ -2592,14 +2625,16 @@ export class Workbench {
       } else {
         this.notify("info", "lsp: this hub does not tell it");
       }
-    } else if (value === "lend.browser") {
-      const borrower = this.browserBorrower();
+    } else if (value.startsWith(LEND_ROW)) {
+      // a server of this machine lent to the panel's hub, or withheld from it from now on
+      const server = value.slice(LEND_ROW.length);
+      const borrower = this.lendingBorrower();
       if (borrower !== undefined) {
-        const current = offerSetting(this.client.ui);
-        const lent = lentTo(current, borrower);
-        await this.client.ui.set(OFFER_SETTING, { ...current, [borrower]: lent.includes("browser") ? lent.filter((server) => server !== "browser") : [...lent, "browser"] });
+        const current = withheldSetting(this.client.ui);
+        const withheld = current[borrower] ?? [];
+        await this.client.ui.set(WITHHELD_SETTING, { ...current, [borrower]: withheld.includes(server) ? withheld.filter((name) => name !== server) : [...withheld, server] });
       } else {
-        this.notify("info", "the session runs on this machine: its browser is the session's own");
+        this.notify("info", "this hub is this machine's: its servers are its own");
       }
     } else if (value === "restart") {
       const hub = this.panelHub();

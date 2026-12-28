@@ -282,10 +282,10 @@ export const scenario = defineScenario({
           assert.deepEqual([tui.screen().zones.overlays, cursor()], [["panel"], row]);
         };
         assert.ok(!CLIENT_COMMANDS.some((command) => command.name === "hub"), "/hub is no command: the panel's HUB tab is");
-        await tui.type("/panel lend.browser");
+        await tui.type("/panel keep.awake");
         await tui.submit();
         await tui.waitForText((screen) => screen.includes(`HUB · ${(tui.client.home ?? "").toUpperCase()}`) && screen.includes("PROVIDERS PROXY") && screen.includes("←→ tab"));
-        assert.equal(cursor(), "lend.browser");
+        assert.equal(cursor(), "keep.awake");
         await tui.press("\x1b");
         // an address with credentials is refused, why under its field; nothing reaches the hub
         await open("proxy.address");
