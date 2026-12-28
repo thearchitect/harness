@@ -63,7 +63,8 @@
   },
   "hub-settings": {
     "0": { "log.level": "debug", "log.retentionDays": 3, "attachments.retentionDays": 7, "hub.network": { "enabled": false, "listen": "127.0.0.1:8790", "proxy": false } },
-    "1": { "version": 1, "log.level": "info" }
+    "1": { "version": 1, "log.level": "info", "agents.proxy": { "enabled": true, "url": "themakers-proxy+https://proxy.example.workers.dev", "token": "the-token" } },
+    "2": { "version": 2, "log.level": "info", "agents.proxy": { "enabled": true, "url": "themakers-proxy+https://proxy.example.workers.dev", "secret": true } }
   },
   "workspace": {
     "0": {
@@ -107,7 +108,8 @@
     "0": { "network": { "enabled": true, "listen": "127.0.0.1:8791", "proxy": true, "url": "https://h.example" }, "route": "artem", "idleMarker": "/data/idle/artem", "server": true },
     "1": { "version": 1 },
     "2": { "version": 2, "providerProxy": { "file": "/run/credentials/harness-alice.service/provider-proxy" } },
-    "3": { "version": 3, "providerProxy": { "file": "/run/credentials/harness-alice.service/provider-proxy", "enabled": false } }
+    "3": { "version": 3, "providerProxy": { "file": "/run/credentials/harness-alice.service/provider-proxy", "enabled": false } },
+    "4": { "version": 4, "providerProxy": { "file": "/run/credentials/harness-alice.service/provider-proxy", "enabled": false }, "secrets": { "root": "~/dotfiles/harness-secrets" } }
   },
   "router-config": {
     "0": { "listen": "0.0.0.0:8080", "proxy": true, "routes": { "artem": "127.0.0.1:8791" }, "sleep": { "minutes": 15, "markers": { "artem": "/data/idle/artem" } } },

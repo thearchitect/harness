@@ -1,16 +1,19 @@
 // `harness doctor`: the state of what harness keeps (docs/operations/data.md) — every document of
 // the home by its format, the broken files set aside and the last good copies beside them, pi's
 // files, the sessions' files (their header and pi's format, a line cut short, an entry whose parent
-// is not there, harness's entries of a format this harness does not read), the locks left over;
-// with `--project <dir>` the project's files harness reads; on macOS harness's signing of
-// Harness.app (macos/: its modes, its keychain opening with its password). `--fix` restores a
-// document from its last good copy, removes locks of processes that are gone and puts the signing's
-// modes right; sessions are only told of. Read-only otherwise: nothing is migrated or rewritten by a
-// look.
+// is not there, harness's entries of a format this harness does not read), the locks left over, the
+// store of secrets (secretsFindings); with `--project <dir>` the project's files harness reads; on
+// macOS harness's signing of Harness.app (macos/: its modes, its keychain opening with its
+// password). `--fix` restores a document from its last good copy, removes locks of processes that
+// are gone, puts the signing's modes right and makes the store of secrets ready; sessions are only
+// told of. Read-only otherwise: nothing is migrated or rewritten by a look.
 
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { SecretsStore } from "#hub/secrets.ts";
+import { harnessSecretOf, parseSecretRef } from "#protocol/secrets.ts";
+import { commandSecretsRoot, tellHub } from "./secret.ts";
 import { parseArgs } from "node:util";
 import { decode, type DocumentDef } from "#protocol/documents/document.ts";
 import { ENTRY_TYPES, readEntry, type EntryDef } from "#protocol/documents/entries.ts";
@@ -20,7 +23,8 @@ import { copyAtomic } from "#store/atomic.ts";
 import { PI_FILES } from "#store/pi-files.ts";
 import { CURRENT_SESSION_VERSION } from "@earendil-works/pi-coding-agent";
 
-export type Finding = { level: "ok" | "warning" | "error"; path: string; what: string; fixed?: string };
+/** A finding: `info` is told without being wrong (shown, never counted). */
+export type Finding = { level: "ok" | "info" | "warning" | "error"; path: string; what: string; fixed?: string };
 
 /** A document's state: its format, or what is wrong with it; its set-aside files. */
 function checkDocument(def: DocumentDef, path: string, fix: boolean): Finding[] {
@@ -262,9 +266,79 @@ function checkProject(project: string): Finding[] {
   });
 }
 
-export function doctorCommand(home: string, args: string[]): void {
+/**
+ * The store of secrets (hub/secrets.ts): made, this machine's key among its recipients, every file
+ * readable here and encrypted for every key, no plaintext copy, nothing outside harness's sections
+ * or its contract. `fix` makes it ready (its key added) and removes the plaintext copies cage holds
+ * encrypted already; `defaultRoot`: it is in the harness home, where it can be the user's git's.
+ */
+export function secretsFindings(store: SecretsStore, defaultRoot: boolean, fix: boolean): Finding[] {
+  const cage = join(store.root, ".cage");
+  const found: Finding[] = [];
+  try {
+    const before = store.look();
+    const fixed = fix && before.state !== "ready" ? store.initialize() : undefined;
+    const look = fixed !== undefined ? store.look() : before;
+    const made = fixed !== undefined && look.state === "ready" ? { fixed: fixed.added !== undefined ? `this machine's key added (${fixed.added})` : "made" } : {};
+    if (!look.made) {
+      found.push({ level: "warning", path: cage, what: "no store of secrets yet (the hub makes it at its start; --fix makes it now)" });
+    } else if (look.state === "no-key") {
+      found.push({ level: "warning", path: cage, what: `the store of secrets has no key of this machine: ${look.reason ?? ""}; cage takes CAGE_SSH_IDENTITY or an id_* key of ~/.ssh without a passphrase, and --fix adds it` });
+    } else if (look.state === "failed") {
+      found.push({ level: "error", path: cage, what: `the store of secrets: ${look.reason ?? "failed"}` });
+    } else {
+      found.push({ level: "ok", path: cage, what: "the store of secrets: this machine's key among its recipients", ...made });
+    }
+    if (defaultRoot) {
+      found.push({ level: "info", path: cage, what: "the store of secrets can live in your own git: secrets.root in the hub's configuration (docs/operations/install.md)" });
+    } else {
+      // the user's own place
+    }
+    const files = store.files();
+    for (const file of files) {
+      const parsed = parseSecretRef(file.ref);
+      if ("problem" in parsed) {
+        found.push({ level: "warning", path: cage, what: `${file.ref}: outside harness's sections (harness:, mcp:, user:): move it, or to the project's cage` });
+      } else if (parsed.section === "harness" && harnessSecretOf(parsed.name) === undefined) {
+        found.push({ level: "warning", path: cage, what: `${file.ref}: not a secret of harness's own; the operator's own goes to user:<name>.env` });
+      } else {
+        // in its section
+      }
+      if (!file.readable) {
+        found.push({ level: "warning", path: cage, what: `${file.ref}: not readable on this machine: on a machine that reads it, harness secret reencrypt, then bring its .cage/store here (git)` });
+      } else if (file.recipientsStale) {
+        found.push({ level: "warning", path: cage, what: `${file.ref}: encrypted before a key joined the store: harness secret reencrypt` });
+      } else {
+        // readable here, for every key
+      }
+    }
+    for (const path of store.plaintext()) {
+      const dir = basename(dirname(path));
+      const ref = dir === "secrets" ? basename(path) : `${dir}:${basename(path)}`;
+      const encrypted = files.find((file) => file.ref === ref)?.state === "in-sync";
+      if (fix && encrypted) {
+        rmSync(path, { force: true });
+        found.push({ level: "warning", path, what: "a plaintext copy of a secret (cage reads the store)", fixed: "removed" });
+      } else {
+        found.push({ level: "warning", path, what: `a plaintext copy of a secret (cage reads the store)${encrypted ? "; --fix removes it" : ": not encrypted as it is (cage encrypt, or harness secret set)"}` });
+      }
+    }
+  } catch (error) {
+    found.push({ level: "error", path: cage, what: `the store of secrets: ${error instanceof Error ? error.message : String(error)}` });
+  }
+  return found;
+}
+
+export async function doctorCommand(home: string, args: string[]): Promise<void> {
   const { values } = parseArgs({ args, options: { project: { type: "string" }, fix: { type: "boolean" }, json: { type: "boolean" }, all: { type: "boolean" } }, strict: true });
-  const findings = doctor(home, values.project, values.fix === true);
+  const root = await commandSecretsRoot(home);
+  const findings = [...doctor(home, values.project, values.fix === true), ...secretsFindings(new SecretsStore({ root, env: process.env }), root === home, values.fix === true)];
+  if (values.fix === true) {
+    // the running hub takes what was fixed (its key, the proxy's secret)
+    await tellHub(home);
+  } else {
+    // a look changes nothing
+  }
   const shown = values.all === true ? findings : findings.filter((finding) => finding.level !== "ok");
   for (const finding of shown) {
     process.stdout.write(values.json === true ? `${JSON.stringify(finding)}\n` : `${finding.level.padEnd(7)} ${finding.path}: ${finding.what}${finding.fixed !== undefined ? ` — ${finding.fixed}` : ""}\n`);

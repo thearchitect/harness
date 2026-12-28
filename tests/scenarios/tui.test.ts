@@ -376,13 +376,17 @@ export const scenario = defineScenario({
         assert.deepEqual(at(), ["session", "madness"]);
         await tui.press("\x1b[C");
         assert.deepEqual(at(), ["hub", "mc.dreamer"]);
-        // ↓ to its last section, ADVANCED; ↓ goes round the tab's rows alone: from its last to its first, ↑ back
+        // ↓ to its last section, ADVANCED (lsp, then the store of secrets, read-only); ↓ goes round the tab's rows alone: from its last to its first, ↑ back
         await tui.press("\x1b[B");
         assert.deepEqual(at(), ["hub", "lsp"]);
         await tui.waitForText((screen) => screen.includes("ADVANCED"));
+        await tui.press("\x1b[B");
+        assert.deepEqual(at(), ["hub", "secrets"]);
         const first = tui.workbench.panel().find((section) => section.tab === "hub")?.items[0]?.id;
         await tui.press("\x1b[B");
         assert.deepEqual(at(), ["hub", first]);
+        await tui.press("\x1b[A");
+        assert.deepEqual(at(), ["hub", "secrets"]);
         await tui.press("\x1b[A");
         assert.deepEqual(at(), ["hub", "lsp"]);
         await tui.press("\x1b[A");

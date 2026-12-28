@@ -546,7 +546,7 @@ Changes one of the hub's own settings; another key answers invalid_record. → {
 
 ### `hub_status`
 
-The hub's status: its network access (settings, where they come from, whether it runs and why not), paired devices and pairing codes, the providers' proxy, keep awake, the agents' language servers, the update; what the last `hub` event told, under the same number (seq). → HubStatus
+The hub's status: its network access (settings, where they come from, whether it runs and why not), paired devices and pairing codes, the providers' proxy, keep awake, the agents' language servers, the store of secrets, the update; what the last `hub` event told, under the same number (seq). → HubStatus
 
 No fields.
 
@@ -587,6 +587,12 @@ Asks macOS for a permission of the hub's machine; unsupported until the hub impl
 |---|---|---|---|
 | `service` | string | yes | The permission: FullDiskAccess, AppManagement, Accessibility, PostEvent, ScreenCapture, ListenEvent, DeveloperTool, Camera, Microphone, Contacts, Calendars, Reminders, Photos, Bluetooth, LocalNetwork, Automation |
 | `target` | string |  | The bundle id of an Automation target |
+
+### `secrets_check`
+
+Looks at the user's store of secrets again: made when missing, this machine's key added to its recipients, the proxy's credentials moved into it once it has a key, the secrets the hub holds read again. → HubStatus
+
+No fields.
 
 ### `device_pair`
 

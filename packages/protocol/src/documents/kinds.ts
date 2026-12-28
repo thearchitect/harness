@@ -4,6 +4,7 @@
 // docs/operations/data.md.
 
 import { Type } from "typebox";
+import { withToken } from "../provider-gate.ts";
 import { ADOPT, defineDocument, type DocumentDef } from "./document.ts";
 
 const Obj = Type.Object;
@@ -29,12 +30,30 @@ export const HOME = defineDocument({
   initial: () => ({ layout: 0 }),
 });
 
-/** hub/settings.json: the hub's own settings, flat dotted keys ("log.level"). */
+/**
+ * hub/settings.json: the hub's own settings, flat dotted keys ("log.level"). Format 2: the providers'
+ * proxy (`agents.proxy`) is one address — an earlier harness's themakers token beside it joins it as
+ * its user — and `secret` marks an address whose credentials are in harness's store of secrets
+ * (`harness:proxy.env`; the hub moves them there once the store has this machine's key).
+ */
 export const HUB_SETTINGS = defineDocument({
   kind: "hub-settings",
-  version: 1,
+  version: 2,
   schema: Type.Record(Str(), Unknown()),
-  migrations: { 1: ADOPT },
+  migrations: {
+    1: ADOPT,
+    2: (previous) => {
+      const proxy = record(previous["agents.proxy"]);
+      const { token, ...rest } = proxy;
+      if (previous["agents.proxy"] === undefined || typeof token !== "string" || token === "") {
+        return previous;
+      } else if (typeof rest.url === "string" && rest.url !== "") {
+        return { ...previous, "agents.proxy": { ...rest, url: withToken(rest.url, token) } };
+      } else {
+        return { ...previous, "agents.proxy": rest }; // a token without its address says nothing
+      }
+    },
+  },
   initial: () => ({}),
 });
 
@@ -132,12 +151,14 @@ const NetworkSettings = Obj({ enabled: Bool(), listen: Str(), proxy: Bool(), url
  * or the hub's HARNESS_PROVIDER_PROXY); format 1's `url` and `tokenFile` cannot become it without
  * reading the secret, so such a configuration is refused, saying what to write instead. Format 3:
  * the system's proxy is declared, and off unless `enabled` (the operator switches it in the panel's HUB tab); a
- * format 2 one was always in use, so it reads as enabled.
+ * format 2 one was always in use, so it reads as enabled. Format 4: `secrets.root`, where the user's
+ * store of secrets is (an absolute path or `~/…`; ~/.harness when none).
  */
 export const HUB_CONFIG = defineDocument({
   kind: "hub-config",
-  version: 3,
+  version: 4,
   schema: Obj({
+    secrets: Opt(Obj({ root: Opt(Type.String({ pattern: "^(/|~/)" })) })),
     network: Opt(Type.Partial(NetworkSettings)),
     route: Opt(Str()),
     idleMarker: Opt(Str()),
@@ -160,6 +181,7 @@ export const HUB_CONFIG = defineDocument({
       const proxy = previous.providerProxy as Record<string, unknown> | undefined;
       return proxy !== undefined ? { ...previous, providerProxy: { ...proxy, enabled: true } } : previous;
     },
+    4: ADOPT,
   },
   initial: () => ({}),
 });

@@ -207,6 +207,60 @@ in
 
 Upgrade: `nix flake update harness` and a rebuild; roll back to the previous generation.
 
+## Secrets
+
+Secrets that outlive a session — the providers' proxy's credentials, an MCP server's key, your own
+tokens — live in your store of secrets: a cage (the bundle has
+cage; `cage skill` describes it) at one root per user, shared by all your machines. Its root is the hub's configuration's
+`secrets.root` (`~/.harness/hub/config.json` or the service's `--config`, absolute or `~/…`; the
+NixOS module's `services.harness.hubs.<name>.secrets.root`), else `~/.harness`. In it, `.cage/`:
+`cage.yaml` and `store/` (the ciphertext) are meant for your own git (your dotfiles: one store for
+every machine), cage keeps the rest out of git (its `.gitignore`). harness never commits.
+
+It is kept by purpose, a section each:
+
+| Section | What | Written by |
+|---|---|---|
+| `harness:` | harness's own: `harness:proxy.env` (`HARNESS_PROVIDER_PROXY`), `harness:telegram-app.env` (`TELEGRAM_API_ID`, `TELEGRAM_API_HASH`), `harness:telegram.<machine>.env` (`TELEGRAM_SESSION_STRING`, each machine its own) | harness's commands only |
+| `mcp:` | a server's of `~/.harness/agent/mcp.json`, a file per server: `mcp:<server>.env` | you, `harness secret set` |
+| `user:` | your own, for work beyond one project: `user:<name>.env` | you, `harness secret set` |
+
+A project's secret never goes there: it lives in the project's own cage. A server's secret is in the
+cage of the place that declares the server; a person's is `user:`.
+
+```bash
+printf '%s' "$TOKEN" | harness secret set mcp:github.env GITHUB_TOKEN --stdin   # a value from stdin, never an argument
+harness secret run user:deploy.env - ./deploy.sh                               # a command with the variables (its output masked)
+harness secret get mcp:github.env:GITHUB_TOKEN                                 # the value on stdout
+harness secret list                                                            # references and variables' names
+harness secret reencrypt                                                       # for a new machine's key
+```
+
+`get` is for pi's `!command` in an `mcp.json`, which runs it when the server starts:
+`"env": { "GITHUB_TOKEN": "!harness secret get mcp:github.env:GITHUB_TOKEN" }` (a stdio server's
+`env`, an HTTP server's `headers`). `set` adds the file to its section in `cage.yaml`, encrypts it
+and removes the plaintext copy: cage reads the store.
+
+The key is yours: harness creates and chooses none. cage finds it — `CAGE_SSH_IDENTITY` when set,
+else an `id_*` key of `~/.ssh` without a passphrase. The hub, at its start, `harness __apps` and
+`harness doctor --fix` make the store when it is missing and add this machine's key to the
+recipients' group `owner` in `cage.yaml` (keys you added there stay). Without a usable key the store
+waits without a recipient: the hub logs `secrets_no_identity`, and `harness doctor` and the panel
+(HUB → ADVANCED, `secrets`) say why; the next start adds the key once there is one.
+
+A new machine (the store came through git): its start adds its key to `owner`; it reads the store
+once a machine that already reads it runs `harness secret reencrypt` and that change comes back
+through git. Until then `harness doctor` names what is not readable and what to run where.
+
+What it protects: the key lies on the machine next to the ciphertext, so a secret is protected as a
+0600 file of yours is. What it gives: one mechanism with the remote image's per-user secrets, an
+agent that uses a secret (`harness secret run`) never sees its value, and moving to a new machine or
+keeping a copy goes through your own recipients and your git.
+
+Not in it: a system's deployment secrets — the NixOS service's proxy credential
+(`providerProxy.file`), the remote image's per-user envs — and the signing password of the Harness
+app, which must work at the first switch, before any store.
+
 ## From an earlier install
 
 harness in the Nix profile (an earlier `install.sh`, `nix profile add`): run the installer, which

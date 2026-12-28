@@ -11,7 +11,8 @@ import { until } from "#testkit/wait.ts";
 import { watched } from "#testkit/watchdog.ts";
 import { systemProxy } from "#protocol/system-proxy.ts";
 import { shownProxyUrl } from "#protocol/system-proxy.ts";
-import { proxyKind, socketOwner, themakersAddress, withToken } from "./dial.ts";
+import { withToken } from "#protocol/provider-gate.ts";
+import { proxyKind, socketOwner, themakersAddress } from "./dial.ts";
 import { Gateway, type GatewayEvent } from "./gateway.ts";
 
 /** A provider standing in: echoes what it gets, counts who connected. */

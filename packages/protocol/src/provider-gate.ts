@@ -33,6 +33,11 @@ export function gateEnvironment(address: string): Record<string, string> {
  */
 export const PROVIDER_PROXY_ENV = "HARNESS_PROVIDER_PROXY";
 
+/** An address with a token as its user (a themakers proxy's), unless it has credentials already. */
+export function withToken(url: string, token: string): string {
+  return /^[a-z][a-z0-9+.-]*:\/\/[^@/]*@/i.test(url) ? url : url.replace(/^([a-z][a-z0-9+.-]*:\/\/)/i, `$1${encodeURIComponent(token)}@`);
+}
+
 /** Whether a proxy's address carries credentials (a user, a password, a themakers proxy's token). */
 export function hasCredentials(url: string): boolean {
   try {

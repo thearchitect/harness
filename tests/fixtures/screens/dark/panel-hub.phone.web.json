@@ -48,7 +48,8 @@
   "  - button \"dreamer\": dreamer none",
   "  - text: ADVANCED",
   "  - button \"lsp\": lsp ━━○ off",
-  "  - text: ←→ tab · ↑↓ row · space apply esc close"
+  "  - button \"secrets\": secrets no key",
+  "  - text: no id_* key in ~/.ssh ←→ tab · ↑↓ row · space apply esc close"
  ],
  "styles": [
   "Sessions │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
@@ -250,6 +251,9 @@
   "ADVANCED │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "lsp │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "━━○ off │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "secrets │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "no key │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "no id_* key in ~/.ssh │ rgb(205, 154, 34) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "←→ tab · ↑↓ row · space apply │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
   "esc close │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1"
  ],

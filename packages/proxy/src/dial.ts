@@ -27,11 +27,6 @@ export type Via = "direct" | "system-http" | "system-socks5" | "socks5" | "http"
 /** The way to one target: how it is named in the log, and the dial. */
 export type Route = { via: Via; dial: Dial };
 
-/** An address with a token as its user (a themakers proxy's), unless it has credentials already. */
-export function withToken(url: string, token: string): string {
-  return /^[a-z][a-z0-9+.-]*:\/\/[^@/]*@/i.test(url) ? url : url.replace(/^([a-z][a-z0-9+.-]*:\/\/)/i, `$1${encodeURIComponent(token)}@`);
-}
-
 /** A themakers proxy's address as its client takes it: the deployment's https:// address, and the token its user holds. */
 export function themakersAddress(url: string): { url: string; token?: string } {
   const parsed = new URL(url.replace(/^themakers-proxy\+/i, ""));

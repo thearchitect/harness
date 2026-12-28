@@ -85,6 +85,12 @@ let
           default = null;
           description = "The proxy the hub's agents reach their model providers through (docs/operations/proxy.md).";
         };
+        secrets.root = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          example = "/home/alice/dotfiles/harness-secrets";
+          description = "The user's store of secrets (a cage: `.cage/cage.yaml` and `.cage/store/` for the user's own git), absolute or `~/…`; ~/.harness when null (docs/operations/install.md).";
+        };
       };
     };
   configFile =
@@ -92,7 +98,7 @@ let
     pkgs.writeText "harness-hub-${user}.json" (
       builtins.toJSON (
         # the format of hub-config (packages/protocol/src/documents/kinds.ts)
-        { version = 3; }
+        { version = 4; }
         // lib.optionalAttrs (hub.listen != null) {
           network = {
             inherit (hub) listen proxy;
@@ -104,6 +110,11 @@ let
             inherit (hub.providerProxy) file;
             enabled = hub.providerProxy.enable;
             inherit (hub.providerProxy) direct;
+          };
+        }
+        // lib.optionalAttrs (hub.secrets.root != null) {
+          secrets = {
+            inherit (hub.secrets) root;
           };
         }
       )

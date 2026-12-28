@@ -23,5 +23,7 @@ gets from the system — its PATH (the wrappers, the user's and the system's pro
 with the service running, that user's harness windows connect to it instead of holding one. The
 `harness` command is installed for `harness hub device …`. `services.harness.package` is the
 harness the hubs run: a configured one (`.override { bundled = …; agentPackages = …; }`,
-[install.md](install.md)) gives its tools and packages to the services' agents. The module's VM test
+[install.md](install.md)) gives its tools and packages to the services' agents. `secrets.root` puts
+the user's store of secrets in a place of the user's own (`"~/dotfiles/harness-secrets"`: his git;
+[install.md](install.md#secrets)), else it is `~/.harness/.cage`. The module's VM test
 (`nix/module-test.nix`) runs two users' hubs and pairs a device with one.

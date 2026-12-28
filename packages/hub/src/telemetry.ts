@@ -77,6 +77,12 @@ export type TelemetryEvent =
   /** macOS: harness's signing of Harness.app made, or failing to be made or used (no Harness.app placed then). */
   | { event: "app_signing"; outcome: "made" }
   | { event: "app_signing_failed"; error: string }
+  /** The store of secrets (hub/secrets.ts): this machine's key added to it, none found (once a start), failing; the proxy's credentials moved into it, unreadable. */
+  | { event: "secrets_key_added"; root: string; key: string }
+  | { event: "secrets_no_identity"; root: string; reason: string }
+  | { event: "secrets_init_failed"; root: string; error: string }
+  | { event: "proxy_secret_moved"; ref: string }
+  | { event: "proxy_secret_failed"; ref: string; error: string }
   /** The providers' gateway (proxy/gateway.ts): a connection, a failure of its way, a change of mode; never a token or password. */
   | GatewayEvent
   /** What is new for the hub's bundle, checked at its start and every hour (update-check.ts). */
@@ -106,7 +112,7 @@ export type TelemetryEvent =
   | { event: "logs_removed"; count: number };
 
 /** Events that tell of something going wrong. */
-const WARN = new Set(["loop_stall", "hub_stop_late", "hub_stop_failed", "refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale", "browser_profiles_unused", "app_failed", "app_signing_failed", "callback_failed", "provider_proxy_failed", "limits_told_invalid"]);
+const WARN = new Set(["loop_stall", "hub_stop_late", "hub_stop_failed", "refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale", "browser_profiles_unused", "app_failed", "app_signing_failed", "secrets_no_identity", "secrets_init_failed", "proxy_secret_failed", "callback_failed", "provider_proxy_failed", "limits_told_invalid"]);
 /** Events that tell of something lost or refused: the operator acts. */
 const ERROR = new Set(["document_problem"]);
 

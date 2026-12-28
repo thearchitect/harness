@@ -7,6 +7,7 @@ import { HUB_CONFIG } from "#protocol/documents/kinds.ts";
 import type { NetworkSettings } from "#protocol/hub.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { DocumentFile } from "#store/document-file.ts";
+import { rootPath } from "./secrets.ts";
 
 export type HubFileConfig = {
   /**
@@ -33,7 +34,31 @@ export type HubFileConfig = {
    * `direct`: hosts that go past it (protocol/direct-hosts.ts), beside the operator's own list.
    */
   providerProxy?: { file?: string; enabled?: boolean; direct?: string[] };
+  /**
+   * The user's store of secrets (hub/secrets.ts): `root`, absolute or `~/…`, its directory — the
+   * user's own git (his dotfiles), one store for all his machines; ~/.harness when none.
+   */
+  secrets?: { root?: string };
 };
+
+/** The store of secrets' root a configuration names, as a path; the harness home when it names none. */
+export function secretsRootOf(home: string, config: HubFileConfig): string {
+  const root = config.secrets?.root;
+  return root !== undefined ? rootPath(root) : home;
+}
+
+/**
+ * The store's root of the hub a window holds: its configuration's when it has one
+ * (~/.harness/hub/config.json); a configuration that does not read leaves the harness home (the
+ * service, which runs on it, says why).
+ */
+export function heldHubSecretsRoot(home: string): string {
+  try {
+    return secretsRootOf(home, readHubConfig(home));
+  } catch {
+    return home;
+  }
+}
 
 /** `path`: an explicit file (the NixOS module's); otherwise ~/.harness/hub/config.json. */
 export function readHubConfig(home: string, path?: string): HubFileConfig {

@@ -135,3 +135,18 @@ export function guardPiFiles(agentDir: string, report: (problem: DocumentProblem
     }
   }
 }
+
+/** The servers of an mcp.json (none when it is not there; its problem when it does not read). */
+export function mcpServersOf(path: string, problems: string[]): string[] {
+  if (!existsSync(path)) {
+    return [];
+  } else {
+    try {
+      const config = JSON.parse(readFileSync(path, "utf8")) as { mcpServers?: Record<string, unknown> };
+      return Object.keys(config.mcpServers ?? {});
+    } catch (error) {
+      problems.push(`${path}: ${error instanceof Error ? error.message : String(error)}`);
+      return [];
+    }
+  }
+}

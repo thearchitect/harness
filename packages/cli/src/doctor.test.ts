@@ -2,6 +2,7 @@
 // its last good copy; a session's cut line, an orphan entry and harness's entry of a newer format are
 // told; a lock of a process that is gone is removed by --fix; harness's signing (macOS): its modes
 // told and set by --fix, a keychain that does not open with its password, one file without the other.
+// The store of secrets: its key, a plaintext copy, said and fixed.
 
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -11,7 +12,9 @@ import { test } from "node:test";
 import { encode } from "#protocol/documents/document.ts";
 import { WORKSPACE } from "#protocol/documents/kinds.ts";
 import { layoutOf } from "#protocol/layout.ts";
-import { checkSigning, doctor } from "./doctor.ts";
+import { SecretsStore } from "#hub/secrets.ts";
+import { writeSshKey } from "#testkit/stand/stand.ts";
+import { checkSigning, doctor, secretsFindings } from "./doctor.ts";
 
 function home(): string {
   const dir = mkdtempSync(join(tmpdir(), "doctor-"));
@@ -91,4 +94,27 @@ test("harness's signing: none made, nothing told; modes told and set by --fix; a
   // a keychain that is none (or one its password does not open)
   writeFileSync(layout.signingKeychain, "not a keychain", { mode: 0o600 });
   assert.ok(checkSigning(dir, false).some((finding) => finding.path === layout.signingKeychain && finding.level === "error" && /does not open/.test(finding.what)));
+});
+
+test("the store of secrets: no store, no key, a plaintext copy, a file outside the sections; --fix makes it ready and removes the copy", () => {
+  const dir = home();
+  const userHome = join(dir, "user");
+  mkdirSync(userHome, { recursive: true });
+  const store = new SecretsStore({ root: dir, env: { ...process.env, HOME: userHome, CAGE_SSH_IDENTITY: "" } });
+  const cage = join(dir, ".cage");
+  const at = (fix: boolean): string[] => secretsFindings(store, true, fix).map((finding) => `${finding.level} ${finding.what}${finding.fixed !== undefined ? ` — ${finding.fixed}` : ""}`);
+
+  assert.deepEqual(at(false), ["warning no store of secrets yet (the hub makes it at its start; --fix makes it now)", "info the store of secrets can live in your own git: secrets.root in the hub's configuration (docs/operations/install.md)"]);
+  assert.match(at(true)[0] ?? "", /^warning the store of secrets has no key of this machine: no id_\* key in ~\/\.ssh/);
+  assert.ok(existsSync(join(cage, "cage.yaml")), "made");
+
+  writeSshKey(userHome);
+  assert.match(at(true)[0] ?? "", /^ok the store of secrets: this machine's key among its recipients — this machine's key added \(ssh-ed25519 /);
+  store.set("user:token.env", "TOKEN", "the-token");
+  mkdirSync(join(cage, "user"), { recursive: true });
+  writeFileSync(join(cage, "user", "token.env"), "TOKEN=the-token\n");
+  assert.ok(at(false).includes("warning a plaintext copy of a secret (cage reads the store); --fix removes it"), at(false).join("\n"));
+  assert.ok(at(true).includes("warning a plaintext copy of a secret (cage reads the store) — removed"));
+  assert.ok(!existsSync(join(cage, "user", "token.env")));
+  assert.deepEqual(at(false), ["ok the store of secrets: this machine's key among its recipients", "info the store of secrets can live in your own git: secrets.root in the hub's configuration (docs/operations/install.md)"]);
 });

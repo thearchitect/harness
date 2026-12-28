@@ -33,6 +33,7 @@ import { layoutOf } from "#protocol/layout.ts";
 import { hasCredentials } from "#protocol/provider-gate.ts";
 import { existsSync } from "node:fs";
 import { addRemote, readRemotes, updateRemotes } from "./remotes.ts";
+import { secretsStep } from "./secret.ts";
 
 /** A problem of a file a command reads: the command's error output. */
 export function toldOnStderr(problem: DocumentProblem): void {
@@ -85,7 +86,7 @@ export async function qrTerminal(text: string): Promise<string> {
 }
 
 /** The running hub of this machine, for its commands. */
-async function localHub(home: string): Promise<HubConnection> {
+export async function localHub(home: string): Promise<HubConnection> {
   const path = socketPath(home);
   if (!(await socketAlive(path))) {
     throw new Error(`no hub runs for ${process.env.USER ?? "this user"}@${hostname()} (start the service, or open harness)`);
@@ -156,9 +157,18 @@ export async function browserAdmin(home: string, args: string[]): Promise<void> 
  * `harness __apps` (an install, harness-setup): harness's signing (macOS), the Harness app and the
  * system's browser of harness placed among the system's apps and current, the app's kitty
  * configuration linked (hub/apps.ts), as the hub does at its start; a line each step, a failure the
- * command's.
+ * command's. Its last step, whatever the chain came to: the user's store of secrets made ready
+ * (secret.ts).
  */
-export async function appsCommand(): Promise<void> {
+export async function appsCommand(home: string): Promise<void> {
+  try {
+    await placeApps();
+  } finally {
+    await secretsStep(home);
+  }
+}
+
+async function placeApps(): Promise<void> {
   const outcomes = await ensureApps(browserAppPlace());
   const failed: string[] = [];
   for (const [step, outcome] of [
@@ -213,7 +223,7 @@ function printDirect({ providerProxy }: HubStatus): void {
   print("loopback and private networks always go past the providers' proxy");
 }
 
-async function readStdin(): Promise<string> {
+export async function readStdin(): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const chunk of process.stdin) {
     chunks.push(chunk as Buffer);

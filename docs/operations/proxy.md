@@ -159,9 +159,15 @@ harness hub proxy off
 or in the panel, HUB → PROVIDERS PROXY (`/panel proxy`): `proxy` switches it, `address` takes an
 address without credentials (`enter` applies it). A proxy is one address, its credentials inside it: the user and password of SOCKS5
 and HTTP, a themakers proxy's token as its user. An address with credentials is given only by
-`--stdin` (never an argument, which the process list shows; never typed on a screen); the hub keeps
-it in its settings (`~/.harness/hub/settings.json`, `agents.proxy`, mode 0600) and tells clients
-only the address without them and that it has some. The addresses:
+`--stdin` (never an argument, which the process list shows; never typed on a screen). The hub keeps
+its credentials in your store of secrets (`harness:proxy.env`, `HARNESS_PROVIDER_PROXY`:
+[install.md](install.md#secrets)) once a key of this machine opens it: its settings
+(`~/.harness/hub/settings.json`, `agents.proxy`) keep the address without them, marked `secret`,
+and the hub reads the whole address from the store at its start and at each change. A store without
+this machine's key leaves the whole address in the settings (mode 0600); the hub moves it into the
+store by itself once the store has the key (at its start, or `harness doctor --fix`). An address
+without credentials, or none, takes what the store kept of the proxy out of it. Clients are told only
+the address without credentials and that it has some. The addresses:
 
 | Scheme | Proxy |
 |---|---|
@@ -200,14 +206,15 @@ user's, and the panel shows the address read-only (`system`). Declared, it is of
 user's switch wins over `enabled` — a proxy that refuses is one switch from off, never a dead end:
 
 ```json
-{ "version": 3, "providerProxy": { "file": "/run/credentials/harness-alice.service/provider-proxy", "enabled": false, "direct": ["*.infra.example.com"] } }
+{ "version": 4, "providerProxy": { "file": "/run/credentials/harness-alice.service/provider-proxy", "enabled": false, "direct": ["*.infra.example.com"] } }
 ```
 
 The address is a secret (its credentials inside). `file` is a dotenv file —
 `HARNESS_PROVIDER_PROXY=themakers-proxy+https://<token>@<deployment>`, a systemd credential's
 format — read by the hub itself; without `file` (`"providerProxy": {}`) the address comes from the
 hub's `HARNESS_PROVIDER_PROXY` (e.g. `cage run … harness hub`). Either way it is the hub's alone:
-no agent, command or browser gets it. The NixOS module:
+no agent, command or browser gets it; it is the system's deployment secret, never kept in the
+user's store of secrets. The NixOS module:
 `services.harness.hubs.<name>.providerProxy.file`, `.enable` (default off) and `.direct`. `direct` is
 a list of what goes past the proxy (above), beside the user's own. A configuration of
 format 2 had its proxy always in use: it reads as `enabled`. One of an earlier harness

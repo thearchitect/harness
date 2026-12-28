@@ -73,7 +73,7 @@ test("today's files without a version: taken as they are, written in the current
   await tui.client.ui.set("ui.theme", "light");
   assert.equal(stand.hub.settings.read()["log.level"], "debug");
   await stand.hub.settings.set("log.retentionDays", 5);
-  assert.deepEqual(JSON.parse(readFileSync(stand.layout.hubSettings, "utf8")), { version: 1, "log.level": "debug", "log.retentionDays": 5 });
+  assert.deepEqual(JSON.parse(readFileSync(stand.layout.hubSettings, "utf8")), { version: 2, "log.level": "debug", "log.retentionDays": 5 });
   assert.ok(existsSync(`${stand.layout.hubSettings}.v0.bak`));
   const clientSettings = JSON.parse(readFileSync(join(home, "client", "settings.json"), "utf8")) as { version?: number };
   assert.equal(clientSettings.version, 3);

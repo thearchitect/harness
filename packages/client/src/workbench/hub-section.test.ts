@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { HubStatus } from "#protocol/hub.ts";
-import { deviceRows, networkRows, providerProxyState, proxyRows } from "./hub-section.ts";
+import { deviceRows, networkRows, providerProxyState, proxyRows, secretsRow } from "./hub-section.ts";
 import type { PanelItem } from "./panel.ts";
 import { PANEL_ROW_COLUMNS } from "./panel-size.ts";
 
@@ -28,6 +28,18 @@ function shown(item: PanelItem | undefined): string {
 
 /** The proxy's switch and address (its direct list has a test of its own). */
 const proxy = (given: Partial<HubStatus["providerProxy"]>): string[] => proxyRows(status({ proxy: given })).slice(0, 2).map(shown);
+
+test("ADVANCED's secrets: read-only; the root when this machine's key opens it, else why not in the warning tone", () => {
+  const row = (secrets: HubStatus["secrets"]): PanelItem => secretsRow({ ...status(), ...(secrets !== undefined ? { secrets } : {}) });
+  assert.equal(shown(row({ root: "~/dotfiles/secrets", state: "ready" })), "secrets: ~/dotfiles/secrets");
+  const none = row({ root: "~/.harness", state: "no-key", reason: "no id_* key in ~/.ssh" });
+  assert.equal(shown(none), "secrets: no key · no id_* key in ~/.ssh");
+  assert.equal(none.under?.[0]?.tone, "warning");
+  assert.equal(shown(row({ root: "~/.harness", state: "failed", reason: "cage: not found" })), "secrets: failed · cage: not found");
+  assert.equal(shown(row(undefined)), "secrets: unknown");
+  assert.equal(none.disabled, true);
+  assert.match(none.why ?? "", /secrets\.root/);
+});
 
 test("the browser's switch says when the running browser's own proxy has no way, or fails", () => {
   const browser = (given: Partial<HubStatus["providerProxy"]>): string => shown(proxyRows(status({ proxy: given }))[2]);

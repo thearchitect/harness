@@ -247,7 +247,7 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     },
     "Changes one of the hub's own settings; another key answers invalid_record. → { settings }",
   ),
-  hub_status: Obj({}, "The hub's status: its network access (settings, where they come from, whether it runs and why not), paired devices and pairing codes, the providers' proxy, keep awake, the agents' language servers, the update; what the last `hub` event told, under the same number (seq). → HubStatus"),
+  hub_status: Obj({}, "The hub's status: its network access (settings, where they come from, whether it runs and why not), paired devices and pairing codes, the providers' proxy, keep awake, the agents' language servers, the store of secrets, the update; what the last `hub` event told, under the same number (seq). → HubStatus"),
   hub_network_set: Obj(
     {
       enabled: Opt(Type.Boolean()),
@@ -276,6 +276,10 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
       target: Opt(Str("The bundle id of an Automation target")),
     },
     "Asks macOS for a permission of the hub's machine; unsupported until the hub implements them. → HubStatus",
+  ),
+  secrets_check: Obj(
+    {},
+    "Looks at the user's store of secrets again: made when missing, this machine's key added to its recipients, the proxy's credentials moved into it once it has a key, the secrets the hub holds read again. → HubStatus",
   ),
   device_pair: Obj({ name: Opt(Str("The device's name; else the one it gives when it pairs")) }, "A one-time code for a new device, for ten minutes. → { id, code, expires, link? }"),
   device_rename: Obj({ name: Str(), to: Str() }, "Renames a paired device. → HubStatus"),

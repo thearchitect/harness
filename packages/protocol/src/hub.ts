@@ -12,6 +12,7 @@ import type { RunMode, SubagentLaunch } from "./state.ts";
 import type { UpdateRun } from "./update-run.ts";
 import type { SettingChange, SettingOutcome } from "./settings.ts";
 import type { SettingGroup } from "./settings-catalog.ts";
+import type { SecretsStatus } from "./secrets.ts";
 import type { TabChange } from "./workspace-changes.ts";
 
 /** How much of an agent a client follows: the whole stream, or its summary only. */
@@ -239,6 +240,12 @@ export type HubOps = {
   /** Asks macOS for a permission of the hub's machine (`target`: the bundle id of an Automation target). */
   permissions_request: { args: { service: string; target?: string }; result: HubStatus };
   /**
+   * The store of secrets looked at again (hub/secrets.ts): made when missing, this machine's key added
+   * to its recipients, the proxy's credentials moved into it once it has a key, the secrets the hub
+   * holds read again (`harness secret set` and `reencrypt` ask it, and `harness doctor --fix`).
+   */
+  secrets_check: { args: Record<string, never>; result: HubStatus };
+  /**
    * A one-time code for a new device (`name`: its name, else the one it gives); `link` when the hub
    * knows its address, and its QR code: `size`×`size` modules, row by row, "1" dark.
    */
@@ -344,6 +351,8 @@ export type HubStatus = {
   keepAwake?: { enabled: boolean; held: boolean; available: boolean; reason?: string };
   /** Its agents' language servers (`agents.lsp`): on, from each session's next run. A hub of an earlier version tells none. */
   lsp?: boolean;
+  /** The user's store of secrets (docs/operations/install.md): its root, whether this machine's key opens it. A hub of an earlier version tells none. */
+  secrets?: SecretsStatus;
   /**
    * Its update in its configuration: whether the configuration declares how (`recipe`), and the
    * update's run as `harness update` keeps it (whoever started it), and the revision the hub runs
@@ -467,6 +476,7 @@ export const HUB_OPS: readonly HubOp[] = [
   "hub_provider_proxy_set",
   "permissions_check",
   "permissions_request",
+  "secrets_check",
   "device_pair",
   "device_rename",
   "device_revoke",

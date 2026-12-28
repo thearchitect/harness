@@ -28,7 +28,7 @@ import { parseArgs } from "node:util";
 import { sessionDirectory } from "./args.ts";
 import { HubConnection } from "#client/connection.ts";
 import { wsTransport } from "#client/ws-transport.ts";
-import { readHubConfig } from "#hub/config.ts";
+import { heldHubSecretsRoot, readHubConfig, secretsRootOf } from "#hub/config.ts";
 import { AGENT_DIR_ENV, layoutOf } from "#protocol/layout.ts";
 import { directEntry } from "#protocol/direct-hosts.ts";
 import { PROVIDER_PROXY_ENV } from "#protocol/provider-gate.ts";
@@ -50,6 +50,7 @@ import { completeCommand, completionScript } from "./complete.ts";
 import { mcpBridge } from "./mcp-bridge.ts";
 import { claudeBridge } from "./claude-bridge.ts";
 import { keysCommand } from "./keys.ts";
+import { secretCommand } from "./secret.ts";
 import { installSystemProxy } from "./system-proxy.ts";
 import { canExecUpdate, execUpdate, updateLines } from "./update.ts";
 import { updateCommand } from "./update/command.ts";
@@ -166,6 +167,8 @@ async function runHub(args: string[]): Promise<void> {
     // behind the machine's router (several users' hubs): its name, and whether it may sleep
     ...(config.route !== undefined ? { route: config.route } : {}),
     ...(config.idleMarker !== undefined ? { idleMarker: config.idleMarker } : {}),
+    // the user's store of secrets: the configuration's root, else the harness home
+    secrets: { root: secretsRootOf(home, config) },
     // hub_restart: a service exits with a failure code; its supervisor (systemd, s6) starts it again
     restart: () => stop(EXIT_RESTART),
   });
@@ -282,7 +285,7 @@ async function runApp(): Promise<void> {
       home,
       name: DEFAULT_HUB,
       harnessVersion: harnessVersion(),
-      hub: hubAccount(),
+      hub: { ...hubAccount(), secrets: { root: heldHubSecretsRoot(home) } },
       // the hub failed: this process ends, its agents and terminals with it (local.ts)
       onLost: (reason) => {
         process.stderr.write(`harness app: the hub this window held failed (${reason})\n`);
@@ -336,7 +339,7 @@ async function runTui(args: string[]): Promise<void> {
     home,
     name: DEFAULT_HUB,
     harnessVersion: harnessVersion(),
-    hub: hubAccount(),
+    hub: { ...hubAccount(), secrets: { root: heldHubSecretsRoot(home) } },
     // the hub failed: this process ends, its agents and terminals with it (local.ts)
     onLost: (reason) => void lost(reason),
   });
@@ -500,6 +503,10 @@ async function main(): Promise<void> {
     case "keys":
       await keysCommand(harnessHome(), rest);
       break;
+    case "secret":
+      await openHome(harnessHome());
+      await secretCommand(harnessHome(), rest);
+      break;
     case "browser":
       await browserAdmin(harnessHome(), rest);
       break;
@@ -519,10 +526,10 @@ async function main(): Promise<void> {
     case "__apps":
       // the home first: the signing lives in it (macos/)
       await openHome(harnessHome());
-      await appsCommand();
+      await appsCommand(harnessHome());
       break;
     case "doctor":
-      doctorCommand(harnessHome(), rest);
+      await doctorCommand(harnessHome(), rest);
       break;
     case "update":
       await updateCommand(harnessHome(), rest);

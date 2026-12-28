@@ -3,6 +3,7 @@
 ```
 ~/.harness/
   .gitignore            # "*"
+  .cage/                # your store of secrets when the hub's configuration names no secrets.root (install.md#secrets)
   agent/                # the agent library's (HARNESS_CODING_AGENT_DIR)
     settings.json       #   the agents' settings (models, retry, packages; written by agents)
     auth.json           #   provider credentials
@@ -113,7 +114,19 @@ a change at once, whoever made it.
 | `agents.thinkingTitles` | `true` | Claude's thinking (the `anthropic` provider) shown as [titles](https://platform.claude.com/docs/en/build-with-claude/thinking/titles) — short lines on what it works on, sent while it thinks — in place of its summary, which Claude 5.6 sends only once the thinking is over (`/settings`, `thinking titles`). It counts from each session's next request. What the model reads back of its thinking is the same either way. |
 | `agents.lsp` | `false` | The agents' language servers: the `lsp_*` tools (references, definitions, diagnostics, `lsp_refactor`) and the prompt's texts on them (the panel's ADVANCED, `lsp`). It counts from each session's next run; while it is off no language server starts. |
 | `hub.network` | `{"enabled":false,"listen":"127.0.0.1:8790","proxy":false}` | The hub's network access: `{ enabled, listen, proxy, url }`; the panel's NETWORK changes it (`hub_network_set`), a service's configuration overrides it ([hub.md](hub.md)). |
-| `agents.proxy` | — | The proxy the agents reach their model providers through, its credentials inside ([proxy.md](proxy.md)): a secret, changed by hand only — the panel's PROXY, `harness hub proxy` (`hub_provider_proxy_set`). |
+| `agents.proxy` | — | The proxy the agents reach their model providers through, its credentials inside ([proxy.md](proxy.md)): a secret, changed by hand only — the panel's PROXY, `harness hub proxy` (`hub_provider_proxy_set`). With `secret`, its credentials are in the store of secrets (`harness:proxy.env`) and its `url` is without them. |
+
+The hub's configuration (`hub/config.json`, or the service's `--config`; written by you or your
+system, never by harness) names where your store of secrets is:
+
+```json
+{ "version": 4, "secrets": { "root": "~/dotfiles/harness-secrets" } }
+```
+
+`secrets.root` is absolute or `~/…`, a directory of your own git; without it the store is in
+`~/.harness` ([install.md](install.md#secrets)). A window that holds the hub reads it from
+`hub/config.json` too. The panel's HUB → ADVANCED shows it (`secrets`: the root, or `no key` and
+why), read-only.
 
 ## Defaults of new sessions
 

@@ -143,6 +143,23 @@ function since(now: number, at: number): string {
   return minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} h ago` : `${Math.floor(minutes / 1440)} days ago`;
 }
 
+/**
+ * ADVANCED's `secrets`: the hub's store of secrets, which no row changes (the hub's configuration
+ * and the user's keys do) — its root when this machine's key opens it, else `no key` or `failed`
+ * with the reason under it in the warning tone; `unknown` from a hub that does not tell it.
+ */
+export function secretsRow(status: Readonly<HubStatus> | undefined): PanelItem {
+  const secrets = status?.secrets;
+  const row = { kind: "value" as const, id: "secrets" as const, label: "secrets", disabled: true, why: "the store of secrets is set by the hub's configuration (secrets.root) and your keys" };
+  if (secrets === undefined) {
+    return { ...row, value: "unknown" };
+  } else if (secrets.state === "ready") {
+    return { ...row, value: secrets.root };
+  } else {
+    return { ...row, value: secrets.state === "no-key" ? "no key" : "failed", under: [{ text: secrets.reason ?? "", tone: "warning" }] };
+  }
+}
+
 /** DEVICES: each opens its own screen (its new name, revoking it); adding one opens the code's. */
 export function deviceRows(status: Readonly<HubStatus> | undefined, now: number): PanelItem[] {
   return [

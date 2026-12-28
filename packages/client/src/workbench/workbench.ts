@@ -24,7 +24,7 @@ import { keymapOf, type Keymap } from "../input/policy.ts";
 import type { AgentModel } from "../model/agent-model.ts";
 import { agentKey, hubUnavailable, type ClientModel, type HubAgent, type HubApi } from "../model/client-model.ts";
 import { HubDialog, type HubDialogScreen } from "./hub-dialog.ts";
-import { deviceRows, networkRows, PROXY_WITH_CREDENTIALS, proxyRows } from "./hub-section.ts";
+import { deviceRows, networkRows, PROXY_WITH_CREDENTIALS, proxyRows, secretsRow } from "./hub-section.ts";
 import { hasCredentials } from "#protocol/provider-gate.ts";
 import { INSTRUCTIONS_ROW, PANEL_ROWS, PANEL_TABS, panelRowNamed, PanelState, sectionOf, type PanelCursor, type PanelId, type PanelItem, type PanelNote, type PanelSection, type PanelTab, type PanelView } from "./panel.ts";
 import { KeysDialog } from "./keys-dialog.ts";
@@ -2006,7 +2006,7 @@ export class Workbench {
       { id: "network", tab: "hub", title: "network", items: networkRows(status) },
       { id: "devices", tab: "hub", title: "devices", items: deviceRows(status, this.clock.now()) },
       this.magicContextSection(state !== undefined ? tab : undefined),
-      { id: "advanced", tab: "hub", title: "advanced", items: [this.lspRow()] },
+      { id: "advanced", tab: "hub", title: "advanced", items: [this.lspRow(), secretsRow(status)] },
       this.updateSection(state !== undefined),
     ];
     const problem = this.panelState.problem;

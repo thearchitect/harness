@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { decode, encode } from "./document.ts";
 import { DETAIL_TYPES, ENTRY_TYPES, readEntry, writeEntry, type EntryDef } from "./entries.ts";
-import { CLIENT_SETTINGS, DOCUMENTS, WORKSPACE, REMOTES, WINDOW } from "./kinds.ts";
+import { CLIENT_SETTINGS, DOCUMENTS, HUB_SETTINGS, WORKSPACE, REMOTES, WINDOW } from "./kinds.ts";
 
 const fixtures = (name: string): Record<string, Record<string, unknown>> => JSON.parse(readFileSync(new URL(`../../../../tests/fixtures/${name}`, import.meta.url), "utf8")) as Record<string, Record<string, unknown>>;
 
@@ -31,6 +31,18 @@ test("every document: a fixture of every format from 0 to its current, each deco
     const initial = decode(def, encode(def, def.initial()));
     assert.ok(initial.ok, `${def.kind}: its initial state is of its format`);
   }
+});
+
+test("hub settings of format 1: the providers' proxy's token joins its address as its user; a token alone goes", () => {
+  const joined = decode(HUB_SETTINGS, { version: 1, "agents.proxy": { enabled: true, url: "themakers-proxy+https://proxy.example", token: "t/k" } });
+  assert.ok(joined.ok);
+  assert.deepEqual(joined.value["agents.proxy"], { enabled: true, url: "themakers-proxy+https://t%2Fk@proxy.example" });
+  const alone = decode(HUB_SETTINGS, { version: 1, "agents.proxy": { enabled: false, token: "t" } });
+  assert.ok(alone.ok);
+  assert.deepEqual(alone.value["agents.proxy"], { enabled: false });
+  const none = decode(HUB_SETTINGS, { version: 1, "log.level": "info" });
+  assert.ok(none.ok);
+  assert.deepEqual(none.value, { "log.level": "info" });
 });
 
 test("client settings of format 1: an action's one key becomes its own keys' list, beside its default", () => {

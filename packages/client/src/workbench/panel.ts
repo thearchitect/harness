@@ -48,6 +48,7 @@ export const PANEL_ROWS = {
   "mc.memory": { section: "mc", description: "magic-context's memory" },
   "mc.dreamer": { section: "mc", description: "magic-context's dreamer model" },
   lsp: { section: "advanced", description: "The agents' language servers (the lsp_* tools), from each session's next run" },
+  secrets: { section: "advanced", description: "The hub's store of secrets: its place, and whether this machine's key opens it" },
   dependencies: { section: "update", description: "Versions of what harness runs" },
   update: { section: "update", description: "harness's update" },
 } as const satisfies Record<string, { section: PanelSectionId; description: string }>;
@@ -58,7 +59,7 @@ export type PanelRowId = keyof typeof PANEL_ROWS;
 export type PanelId = PanelRowId | UpdateRowId | `device:${string}` | `direct:${string}` | `${typeof INSTRUCTIONS_ROW}${string}`;
 
 /** A line under a row: what its value does not say (which way, why it fails), wrapped whole. */
-export type PanelNote = { text: string; tone?: "error" };
+export type PanelNote = { text: string; tone?: "error" | "warning" };
 
 type RowBase = {
   id: PanelId;

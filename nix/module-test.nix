@@ -2,7 +2,8 @@
 # hub's socket is its user's, and a device pairs with the networked one; a hub's agents get a
 # login's PATH and variables (the system's tools, environment.sessionVariables); a proxy for the
 # providers set by the system, its address with its token from a credential file, is the hub's,
-# read-only to the user and never in the hub's environment.
+# read-only to the user and never in the hub's environment; the store of secrets at the root the
+# configuration names.
 {
   pkgs,
   self,
@@ -37,6 +38,8 @@ pkgs.testers.runNixOSTest {
             file = "/run/credentials/harness-alice.service/provider-proxy";
             direct = [ "*.infra.test" ];
           };
+          # the user's store of secrets in a place of the user's own (his git)
+          secrets.root = "~/secrets";
         };
         bob = {
           listen = "127.0.0.1:8790";
@@ -66,6 +69,11 @@ pkgs.testers.runNixOSTest {
     assert "the-token" not in proxy, proxy
     machine.fail("su alice -c 'harness hub proxy on --url http://other.example:3128'")
     assert "the-token" not in env, "the address is no variable of the hub's"
+    # the store of secrets made at the configuration's root (alice has no key: it waits for one), bob's in ~/.harness
+    machine.succeed("test -f /home/alice/secrets/.cage/cage.yaml")
+    machine.succeed("test -f /home/bob/.harness/.cage/cage.yaml")
+    secrets = machine.succeed("su alice -c 'harness secret list'")
+    assert "no secrets in /home/alice/secrets" in secrets, secrets
     machine.wait_until_succeeds("curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8790/pair | grep -qx 405")
     code = machine.succeed("su bob -c 'harness hub device add --name phone' | sed -n 2p").strip()
     machine.succeed(f"curl -sf -X POST -H 'content-type: application/json' -d '{{\"code\":\"{code}\"}}' http://127.0.0.1:8790/pair | grep -q '\"device\":\"phone\"'")

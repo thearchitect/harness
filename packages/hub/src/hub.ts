@@ -19,7 +19,9 @@ import type { SentItem } from "#protocol/browsers.ts";
 import { directEntry } from "#protocol/direct-hosts.ts";
 import { hasCredentials, PROVIDER_GATE_ENV, PROVIDER_GATE_POLICY_ENV, type ProviderGatePolicy } from "#protocol/provider-gate.ts";
 import { shownSystemProxy, systemProxy, type SystemProxy } from "#protocol/system-proxy.ts";
-import { proxyKind, withToken } from "#proxy/dial.ts";
+import { proxyKind } from "#proxy/dial.ts";
+import { HARNESS_SECRETS, harnessSecretRef, SECRETS_ROOT_ENV, type SecretsStatus } from "#protocol/secrets.ts";
+import { SecretsStore } from "./secrets.ts";
 import { Gateway, type GatewayMode } from "#proxy/gateway.ts";
 import { shownProxyUrl } from "#protocol/system-proxy.ts";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
@@ -118,6 +120,11 @@ export type HubConfig = {
    * user's `agents.proxy` address otherwise), and whether it is on until the operator switches it.
    */
   providerProxy?: { url: string; enabled: boolean; direct?: string[] };
+  /**
+   * The user's store of secrets (hub/secrets.ts): its root, the configuration's `secrets.root` or
+   * ~/.harness. None: a hub without one (a test's own), the proxy's address kept in its settings.
+   */
+  secrets?: { root: string };
   /** The hub's name behind a router: the first part of its tokens and pairing codes. */
   route?: string;
   /** The file the hub keeps while it may sleep (`asleepAllowed`), made when it became so (HubFileConfig.idleMarker). */
@@ -265,7 +272,9 @@ export class Hub {
     this.workspace = new Workspace(config.dataDir, report, (sessionIds) => this.keepSessions(sessionIds));
     this.workspace.onChange((workspace) => this.broadcast({ ev: "workspace", workspace }));
     this.attachments = new Attachments(config.dataDir);
-    const childEnv = { ...process.env, HARNESS_HOME: config.dataDir, ...config.agentEnv };
+    const childEnv = { ...process.env, HARNESS_HOME: config.dataDir, ...(config.secrets !== undefined ? { [SECRETS_ROOT_ENV]: config.secrets.root } : {}), ...config.agentEnv };
+    // the store of secrets, in the user's environment (its key is the user's: cage finds it)
+    this.secrets = config.secrets !== undefined ? new SecretsStore({ root: config.secrets.root, env: childEnv }) : undefined;
     this.browsers = new Browsers({
       command: config.browserHostCommand ?? defaultHostCommand(),
       env: childEnv,
@@ -371,6 +380,8 @@ export class Hub {
       changed: () => this.state.set("keepAwake", this.keepAwake.status()),
     });
     this.state.set("keepAwake", this.keepAwake.status());
+    // the store of secrets made ready, the proxy's credentials moved into it, before the settings apply
+    this.checkSecrets();
     // the settings applied the same way as the hub starts and at each change of them
     this.applySettings();
     this.settings.onChange(() => this.applySettings());
@@ -575,19 +586,92 @@ export class Hub {
   private readonly systemProxy: SystemProxy | undefined;
   private readonly gateReady: Promise<void>;
 
+  /* ----- the store of secrets ----- */
+
+  /** The user's store of secrets (none: a hub without one, a test's own). */
+  private readonly secrets: SecretsStore | undefined;
+  /** The proxy's address with its credentials, as read from the store (`agents.proxy` marked `secret`). */
+  private proxySecret: string | undefined;
+  /** Whether this start told already that cage finds no key. */
+  private toldNoKey = false;
+
+  /** The store's state as clients are told it. */
+  private secretsStatus(): SecretsStatus | undefined {
+    return this.status().secrets;
+  }
+
   /**
-   * The user's `agents.proxy` setting: on or off, and an address, its credentials inside. A setting
-   * kept by an earlier harness, a themakers proxy's token beside its address, reads as the one
-   * address (the token its user); it is written so at the next change.
+   * The store looked at (at the start, `secrets_check`): made ready, this machine's key added; once it
+   * has one, an address of the proxy with credentials in the settings moved into it
+   * (`harness:proxy.env`), and the address the settings mark `secret` read from it.
    */
-  private providerProxySetting(): { enabled?: boolean; url?: string; direct: string[]; browser: boolean; webrtc: boolean } {
+  private checkSecrets(): void {
+    if (this.secrets === undefined) {
+      return; // no store: the proxy's address stays in the settings
+    } else {
+      const { added, ...status } = this.secrets.initialize();
+      if (added !== undefined) {
+        this.telemetry.log({ event: "secrets_key_added", root: status.root, key: added });
+      } else if (status.state === "no-key" && !this.toldNoKey) {
+        this.toldNoKey = true;
+        this.telemetry.log({ event: "secrets_no_identity", root: status.root, reason: status.reason ?? "" });
+      } else if (status.state === "failed") {
+        this.telemetry.log({ event: "secrets_init_failed", root: status.root, error: status.reason ?? "" });
+      } else {
+        // ready as it was, or told already
+      }
+      this.state.set("secrets", status);
+      const ref = harnessSecretRef(HARNESS_SECRETS.proxy);
+      const kept = this.keptProxy();
+      const url = typeof kept.url === "string" ? kept.url : undefined;
+      if (status.state === "ready" && kept.secret !== true && url !== undefined && hasCredentials(url)) {
+        // its credentials go to the store; the settings keep the address without them
+        try {
+          this.secrets.set(ref, HARNESS_SECRETS.proxy.variables[0], url);
+          this.proxySecret = url;
+          this.settings.set("agents.proxy", { ...kept, url: shownProxyUrl(url), secret: true });
+          this.telemetry.log({ event: "proxy_secret_moved", ref });
+        } catch (error) {
+          this.telemetry.log({ event: "proxy_secret_failed", ref, error: error instanceof Error ? error.message : String(error) });
+        }
+      } else if (kept.secret === true) {
+        try {
+          this.proxySecret = this.secrets.get(ref, HARNESS_SECRETS.proxy.variables[0]);
+          if (this.proxySecret === undefined) {
+            this.telemetry.log({ event: "proxy_secret_failed", ref, error: `no ${HARNESS_SECRETS.proxy.variables[0]} in it` });
+          } else {
+            // read
+          }
+        } catch (error) {
+          // the gateway gets the address without its credentials: refused at the proxy, never past it
+          this.proxySecret = undefined;
+          this.telemetry.log({ event: "proxy_secret_failed", ref, error: error instanceof Error ? error.message : String(error) });
+        }
+      } else {
+        // no address with credentials, or a store without this machine's key: the settings hold it as they are
+      }
+    }
+  }
+
+  /** The `agents.proxy` setting as it is kept. */
+  private keptProxy(): Record<string, unknown> {
     const kept = this.settings.read()["agents.proxy"];
-    const value = typeof kept === "object" && kept !== null ? (kept as Record<string, unknown>) : {};
-    const url = typeof value.url === "string" && value.url !== "" ? value.url : undefined;
-    const token = typeof value.token === "string" && value.token !== "" ? value.token : undefined;
+    return typeof kept === "object" && kept !== null ? (kept as Record<string, unknown>) : {};
+  }
+
+  /**
+   * The user's `agents.proxy` setting: on or off, and an address, its credentials inside — from the
+   * store of secrets when the setting marks it `secret` (its own address then has none).
+   */
+  private providerProxySetting(): { enabled?: boolean; url?: string; secret: boolean; direct: string[]; browser: boolean; webrtc: boolean } {
+    const value = this.keptProxy();
+    const secret = value.secret === true;
+    const kept = typeof value.url === "string" && value.url !== "" ? value.url : undefined;
+    const url = secret ? (this.proxySecret ?? kept) : kept;
     return {
       ...(typeof value.enabled === "boolean" ? { enabled: value.enabled } : {}),
-      ...(url !== undefined ? { url: token !== undefined ? withToken(url, token) : url } : {}),
+      ...(url !== undefined ? { url } : {}),
+      secret,
       direct: Array.isArray(value.direct) ? value.direct.filter((entry) => typeof entry === "string") : [],
       browser: value.browser === true,
       // WebRTC through the proxy too unless the operator chose to show the machine's address in calls
@@ -623,17 +707,53 @@ export class Hub {
       const added = change.direct?.add !== undefined ? directHost(change.direct.add) : undefined;
       const kept = current.direct.filter((entry) => entry !== removed && entry !== added);
       const direct = added === undefined ? kept : [...kept, added].sort();
+      const address = this.keptAddress(change.url, current);
       const next = {
         ...(enabled !== undefined ? { enabled } : {}),
         ...(direct.length > 0 ? { direct } : {}),
         ...((change.browser ?? current.browser) ? { browser: true } : {}),
         ...((change.webrtc ?? current.webrtc) ? {} : { webrtc: false }),
-        ...(change.url !== undefined ? (change.url !== "" ? { url: change.url } : {}) : current.url !== undefined ? { url: current.url } : {}),
+        ...address,
       };
       // the gateway takes it at once (applySettings); the answer comes once every agent has too
       this.settings.set("agents.proxy", next);
       await this.gateApplied;
       return this.status();
+    }
+  }
+
+  /**
+   * The address as the settings keep it after a change: a new one with credentials goes to the store
+   * of secrets when it has this machine's key (the settings keep it without them, marked `secret`),
+   * else into the settings as it is (0600); a new one without credentials, or none, removes what the
+   * store kept of the proxy. Unchanged: as it is kept.
+   */
+  private keptAddress(url: string | undefined, current: { url?: string; secret: boolean }): { url?: string; secret?: true } {
+    const ref = harnessSecretRef(HARNESS_SECRETS.proxy);
+    if (url === undefined) {
+      const kept = this.keptProxy().url;
+      return typeof kept === "string" && kept !== "" ? { url: kept, ...(current.secret ? { secret: true as const } : {}) } : {};
+    } else if (url !== "" && hasCredentials(url) && this.secrets !== undefined && this.secretsStatus()?.state === "ready") {
+      try {
+        this.secrets.set(ref, HARNESS_SECRETS.proxy.variables[0], url);
+      } catch (error) {
+        throw new HarnessError("internal", `the store of secrets did not keep the proxy's address: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      this.proxySecret = url;
+      return { url: shownProxyUrl(url), secret: true };
+    } else {
+      if (current.secret && this.secrets !== undefined) {
+        // a credential the proxy no longer has is not kept in the store (nor in its git)
+        try {
+          this.secrets.remove(ref);
+        } catch (error) {
+          this.telemetry.log({ event: "proxy_secret_failed", ref, error: error instanceof Error ? error.message : String(error) });
+        }
+        this.proxySecret = undefined;
+      } else {
+        // nothing of it in the store
+      }
+      return url !== "" ? { url } : {};
     }
   }
 
@@ -1253,6 +1373,12 @@ export class Hub {
       }
       case "hub_provider_proxy_set":
         return (await this.changeProviderProxy(args as HubOps["hub_provider_proxy_set"]["args"])) as HubOps[K]["result"];
+      case "secrets_check":
+        // the store as it is now (a key, a secret, a change brought by git), the proxy taken again
+        this.checkSecrets();
+        this.applySettings();
+        await this.gateApplied;
+        return this.status() as HubOps[K]["result"];
       case "device_pair": {
         const { name } = args as HubOps["device_pair"]["args"];
         const pairing = this.auth.addPairing(name, this.clock.now());
@@ -1514,6 +1640,8 @@ export class Hub {
           HARNESS_CALLER: `${this.config.name}/${id}`,
           [PROVIDER_GATE_ENV]: this.providerGate.address(),
           [PROVIDER_GATE_POLICY_ENV]: JSON.stringify(this.gatePolicy),
+          // the store of secrets: `harness secret` of the agent's commands and of pi's `!cmd` finds it
+          ...(this.config.secrets !== undefined ? { [SECRETS_ROOT_ENV]: this.config.secrets.root } : {}),
           ...this.config.agentEnv,
         },
         logPath: join(this.config.dataDir, "log", "agents", `${id}.stderr`),

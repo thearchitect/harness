@@ -4,14 +4,16 @@
 // panel's way (hub_provider_proxy_set) takes effect for the running agent at once; without
 // it the same request finds no provider — no way around the hub's gateway; a proxy that fails is
 // an error in the session, never a direct connection; the commands of the agent see nothing of the
-// gateway or a proxy's token.
+// gateway or a proxy's token. With the user's store of secrets ready, an address's credentials are
+// kept there, never in the hub's settings, and still carry the session's requests.
 
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { hubAdmin } from "#cli/admin.ts";
 import { HubConnection } from "#client/connection.ts";
 import { inProcessTransport } from "#hub/endpoints/transports.ts";
 import { readLogs } from "#hub/log-files.ts";
@@ -233,4 +235,44 @@ test("with the providers' proxy off, the system's proxy of the hub's environment
   } finally {
     delete process.env.HARNESS_TRANSCRIBE_URL;
   }
+});
+
+test("an address with credentials from `harness hub proxy on --stdin` goes to the store of secrets: the settings hold none, the session's provider is reached through it", async () => {
+  const model = await provider("answered with the stored credentials");
+  const proxy = await startHttpProxy({ resolve: { "provider.test": model.port }, auth: { user: "alice", password: "the-password" } });
+  closing.push(() => proxy.close());
+  // the user has a key: the hub's store of secrets is ready from its start
+  const stand = await createStand({ sshKey: true });
+  closing.push(() => stand.down());
+  writeFileSync(
+    join(stand.layout.agent, "models.json"),
+    JSON.stringify({
+      providers: {
+        proxied: {
+          baseUrl: `http://provider.test:${model.port}/v1`,
+          api: "openai-completions",
+          apiKey: "none",
+          models: [{ id: "m", name: "Proxied", reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 10000, maxTokens: 100 }],
+        },
+      },
+    }),
+  );
+  writeFileSync(join(stand.layout.agent, "settings.json"), JSON.stringify({ defaultProvider: "proxied", defaultModel: "m" }));
+  // the command reaches the hub by its socket, as on a machine
+  const unix = await stand.connect("unix");
+  closing.push(() => unix.close());
+  assert.equal((await unix.request("hub_status", {})).secrets?.state, "ready");
+
+  await hubAdmin(stand.dataDir, ["proxy", "on", "--stdin"], async () => `${proxy.url}\n`);
+  const settings = readFileSync(stand.layout.hubSettings, "utf8");
+  assert.ok(!settings.includes("the-password"), settings);
+  assert.deepEqual((JSON.parse(settings) as Record<string, unknown>)["agents.proxy"], { enabled: true, url: proxy.url.replace("alice:the-password@", ""), secret: true });
+  assert.ok(existsSync(join(stand.dataDir, ".cage", "store", "files", "harness", "proxy.env.cage")), "kept in the store");
+
+  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), { client: "tui" }), { cwd: stand.project });
+  closing.push(() => tui.stop());
+  await tui.type("through the stored credentials");
+  await tui.submit();
+  await tui.waitForText((screen) => screen.includes("answered with the stored credentials"));
+  assert.ok(proxy.asked.includes(`provider.test:${model.port}`));
 });

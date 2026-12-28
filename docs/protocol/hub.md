@@ -135,6 +135,15 @@ the proxy in use (`{ code, at }`) until a connection goes through. `hub_provider
 { enabled?, url? }` changes the user's — `url` the whole address, its credentials inside —
 (`url` is `forbidden` when the system sets the address; `enabled` is the user's either way); it takes effect at once (docs/operations/proxy.md). `settings_get` never returns it.
 
+## The store of secrets
+
+`hub_status` tells `secrets { root, state, reason? }`: where the user's store of secrets is (`~/…`),
+and whether this machine's key opens it (`ready`), or why not (`no-key`, `failed`, with `reason`).
+`secrets_check {}` makes the hub look at it again — made when missing, this machine's key added, the
+proxy's credentials moved into it, the secrets the hub holds read again — and answers with the
+status (`harness secret set`, `reencrypt` and `harness doctor --fix` ask it;
+docs/operations/install.md, Secrets).
+
 ## Errors
 
 Every failed request names a code (`packages/protocol/src/errors.ts`): `unauthorized`,

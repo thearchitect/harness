@@ -27,6 +27,7 @@ format, what happens to a broken file, and how to check a home (`harness doctor`
 | A project's settings | `.harness/settings.json`, `.harness/mcp.json` | pi's |
 | magic-context's configuration | `~/.config/cortexkit/magic-context.jsonc`, `.cortexkit/magic-context.jsonc` | magic-context's |
 | magic-context's memory | `~/.local/share/cortexkit/` | magic-context's, not touched by harness |
+| Your store of secrets ([install.md](install.md#secrets)) | `<secrets.root>/.cage/` (`cage.yaml`, `store/`; `~/.harness/.cage/` by default) | cage's; harness keeps `cage.yaml`'s sections and adds this machine's key |
 
 Not data: `~/.harness/run/` (the socket and locks of running processes), `~/.harness/log/` (kept
 three days), `~/.harness/hub/attachments/` (files by their content's hash).
@@ -82,12 +83,16 @@ Look at the set-aside file to see what was lost; `harness doctor` lists them.
 harness doctor               # what is not as it should be
 harness doctor --all         # everything checked
 harness doctor --project .   # with this project's files
-harness doctor --fix         # restore broken documents from their last good copies, remove locks of processes that are gone, set the signing's modes
+harness doctor --fix         # restore broken documents from their last good copies, remove locks of processes that are gone, set the signing's modes, make the store of secrets ready
 harness doctor --json        # one finding per line
 ```
 
 It checks every document of the home by its format, the files set aside, pi's files, every session
 file (its header and pi's format, a line cut short, an entry whose parent is not before it,
-harness's entries of a format this harness does not read), the locks and, on macOS, harness's signing
-(`macos/` 0700, its keychain and password 0600, the keychain opening with its password). It changes nothing without
+harness's entries of a format this harness does not read), the locks, on macOS harness's signing
+(`macos/` 0700, its keychain and password 0600, the keychain opening with its password), and the
+store of secrets: made, this machine's key among its recipients, every file readable here and
+encrypted for every key, no plaintext copy, nothing outside its sections or harness's contract
+(`--fix` makes it, adds the key cage finds, and removes plaintext copies the store holds already).
+It changes nothing without
 `--fix`, and never changes sessions. Its exit code is 1 when an error is left.

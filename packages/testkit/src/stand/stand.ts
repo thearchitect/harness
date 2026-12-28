@@ -6,6 +6,7 @@ import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { generateKeyPairSync } from "node:crypto";
 import type { Clock } from "#protocol/clock.ts";
 import { layoutOf, type Layout } from "#protocol/layout.ts";
 import type { HapRecord } from "#protocol/hap.ts";
@@ -40,6 +41,8 @@ export type StandHome = {
   /** Where everything is under `dataDir` (pi's agent directory, the hub's files). */
   layout: Layout;
   project: string;
+  /** The user's own home (HOME of its hub and agents): its ~/.ssh is where cage looks for the user's key. */
+  userHome: string;
   /** What agents of this home need in their environment (the scripted model, no user configuration). */
   env: Record<string, string>;
   /** Queues the model's next turns (each request plays the next queued turn, across agents). */
@@ -87,6 +90,8 @@ export type StandOptions = {
   claudeCommand?: string;
   /** The agents' mcp.json configures the test MCP server `probe` (fakes/mcp-server.ts). */
   mcpProbe?: boolean;
+  /** The user has a key without a passphrase (~/.ssh/id_ed25519): the store of secrets takes it as this machine's. */
+  sshKey?: boolean;
   /** Models of the scenario provider besides `scripted` (`<provider>/<id>`: of that provider) for every agent, the first included (`models()` later). */
   models?: string[];
   /** The model sessions start with (`<provider>/<id>`); `scenario/scripted` by default. */
@@ -157,6 +162,8 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
     ...(options.route !== undefined ? { route: options.route } : {}),
     ...(options.idleMarker !== undefined ? { idleMarker: options.idleMarker } : {}),
     ...(options.providerProxy !== undefined ? { providerProxy: options.providerProxy } : {}),
+    // the user's store of secrets in the stand's home, its key the stand user's (sshKey)
+    secrets: { root: home.dataDir },
     // a stand's hub asks nothing of GitHub nor of the machine's own installed harness, unless a test gives both
     updates: options.updates ?? { env: { HARNESS_UPDATE_CHECK: "off" } },
     // a stand keeps no machine awake, the same on every machine: its holder holds nothing (or is the test's)
@@ -224,7 +231,14 @@ if (tmpdir().length > STAND_ROOT_WIDTH - 10) {
   // short enough
 }
 
-export function createStandHome(options: Pick<StandOptions, "server" | "claudeCommand" | "mcpProbe" | "tokensPerSecond" | "bashMaxS" | "systemProxy" | "projectFiles" | "models" | "model"> = {}): StandHome {
+/** A key of the user's without a passphrase, as ssh-keygen would leave it (`~/.ssh/id_ed25519`): what cage finds itself. */
+export function writeSshKey(userHome: string, name = "id_ed25519"): void {
+  mkdirSync(join(userHome, ".ssh"), { recursive: true, mode: 0o700 });
+  const { privateKey } = generateKeyPairSync("ed25519");
+  writeFileSync(join(userHome, ".ssh", name), privateKey.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 });
+}
+
+export function createStandHome(options: Pick<StandOptions, "server" | "claudeCommand" | "mcpProbe" | "sshKey" | "tokensPerSecond" | "bashMaxS" | "systemProxy" | "projectFiles" | "models" | "model"> = {}): StandHome {
   // short: unix socket paths are limited to about 100 bytes; and of one width wherever the temporary
   // directory is: screens show the project's path, and compare between machines
   // the homes of processes that ended without removing them go first: their browsers outlive them
@@ -245,6 +259,11 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
   mkdirSync(agentTmp, { recursive: true });
   const agentHome = join(root, "home");
   mkdirSync(agentHome, { recursive: true });
+  if (options.sshKey === true) {
+    writeSshKey(agentHome);
+  } else {
+    // the user has no key: the store of secrets waits for one
+  }
   {
     const model = options.model ?? "scenario/scripted";
     const slash = model.indexOf("/");
@@ -324,6 +343,8 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
           }
         : {}),
       TMPDIR: agentTmp,
+      // the machine's user's key stays out of a stand: cage looks in the stand user's ~/.ssh alone (sshKey)
+      CAGE_SSH_IDENTITY: "",
       // no model catalog refresh from the network: the scripted model is the only one
       PI_OFFLINE: "1",
       HARNESS_EXTRA_EXTENSIONS: `${SCENARIO_MODEL_PATH}:${PROBE_EXTENSION_PATH}`,
@@ -354,6 +375,7 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
     dataDir,
     layout: layoutOf(dataDir),
     project,
+    userHome: agentHome,
     env,
     models(ids) {
       writeModels(ids);

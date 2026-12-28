@@ -3,12 +3,13 @@
 // settings), the MCP servers (the bundle's, the user's and the project's mcp.json), the commands;
 // and what failed to load. Clients show it when a session opens.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { CONFIG_DIR_NAME, getAgentDir, type AgentSession } from "@earendil-works/pi-coding-agent";
 import type { Inventory, InventoryKind, InventorySource } from "#protocol/hap.ts";
 import type { HarnessController } from "#extension/index.ts";
+import { mcpServersOf } from "#store/pi-files.ts";
 import { extensionName, pathName, sourceName, type NameRoots } from "./names.ts";
 
 type SourceInfo = { scope: string; origin: string; source: string } | undefined;
@@ -23,21 +24,6 @@ function fromInfo(info: SourceInfo, roots: NameRoots): InventorySource {
     return { kind: "project" };
   } else {
     return { kind: "harness" }; // the bundle's paths and inline extensions
-  }
-}
-
-/** The servers of an mcp.json (none when it is not there; its problem when it does not read). */
-function mcpServersOf(path: string, problems: string[]): string[] {
-  if (!existsSync(path)) {
-    return [];
-  } else {
-    try {
-      const config = JSON.parse(readFileSync(path, "utf8")) as { mcpServers?: Record<string, unknown> };
-      return Object.keys(config.mcpServers ?? {});
-    } catch (error) {
-      problems.push(`${path}: ${error instanceof Error ? error.message : String(error)}`);
-      return [];
-    }
   }
 }
 
