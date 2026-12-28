@@ -25,7 +25,7 @@ after(async () => {
 test("a message's calls stay its own: ended while another tab was shown, they are not drawn under the next message", async () => {
   const stand = await createStand({});
   stands.push(stand);
-  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui", undefined, ["component-bridge"]), { cwd: stand.project });
+  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), { client: "tui", capabilities: ["component-bridge"] }), { cwd: stand.project });
   drivers.push(tui);
   const node = tui.client.home ?? "";
 

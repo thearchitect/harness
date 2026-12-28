@@ -19,6 +19,7 @@ import type { ExtensionHost } from "./host.ts";
 import { createAuthorizer, isScratchPath, scratchWorkspaceRoot, type Authorize } from "./core/authorize.ts";
 import { Interrupts } from "./core/interrupts.ts";
 import { modeOfText, modeSelector } from "#protocol/modes.ts";
+import { lentServerName } from "#protocol/machine.ts";
 import { activeInstructions, CURRENT_SETS, DEFAULT_INSTRUCTIONS, fillValues, instructions, instructionsStatus, isCurrentSet, sessionInstructions, useInstructions } from "./core/instruction-sets.ts";
 import { assembleSystemPrompt, systemPromptProblem } from "./core/prompt.ts";
 import { defaultsFile, saveDefault, saveModelLevel, type Defaults } from "./core/settings.ts";
@@ -1063,11 +1064,6 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   };
 
   return { factory, controller };
-}
-
-/** The name a server another machine lends has here: `<server>-on-<machine>`, in pi's letters. */
-export function lentServerName(server: string, machine: string): string {
-  return `${server}-on-${machine}`.replace(/[^A-Za-z0-9_-]/g, "-");
 }
 
 /** How Claude Code runs the bridge to this agent: this process's node on the CLI's claude-bridge.ts. */

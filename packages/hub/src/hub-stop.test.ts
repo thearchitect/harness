@@ -31,7 +31,7 @@ test("an agent still starting when the hub stops is stopped with it, its start r
   const agent = join(root, "silent-agent.mjs");
   writeFileSync(agent, `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => undefined, 1000);\n`);
   const hub = new Hub({ name: "test", dataDir: join(root, "home"), harnessVersion: "test", agentCommand: [process.execPath, agent], stopStepMs: 300 });
-  const connection = await HubConnection.open(inProcessTransport(hub), "test");
+  const connection = await HubConnection.open(inProcessTransport(hub), { client: "test" });
 
   // its outcome kept as it comes: the hub's end closes the connection under it
   const start = connection.request("agent_start", { cwd: join(root, "project") }).then(
@@ -44,7 +44,7 @@ test("an agent still starting when the hub stops is stopped with it, its start r
   await hub.close();
   await until(() => !alive(pid), "the starting agent ended with the hub");
   assert.ok((await watched(start, "the start's outcome")) instanceof Error, "its start is refused");
-  await assert.rejects(watched(HubConnection.open(inProcessTransport(hub), "test"), "a connection to the stopped hub"), /is stopping/, "a stopping hub takes no one new");
+  await assert.rejects(watched(HubConnection.open(inProcessTransport(hub), { client: "test" }), "a connection to the stopped hub"), /is stopping/, "a stopping hub takes no one new");
 });
 
 test("a step of the hub's end that does not end in time is told, what it holds killed, and the end goes on", async () => {
@@ -54,7 +54,7 @@ test("a step of the hub's end that does not end in time is told, what it holds k
   const host = join(root, "stubborn-host.mjs");
   writeFileSync(host, `import { writeFileSync } from "node:fs";\nprocess.on("SIGTERM", () => undefined);\nwriteFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => undefined, 1000);\n`);
   const hub = new Hub({ name: "test", dataDir: join(root, "home"), harnessVersion: "test", browserHostCommand: [process.execPath, host], stopStepMs: 300 });
-  const connection = await HubConnection.open(inProcessTransport(hub), "test");
+  const connection = await HubConnection.open(inProcessTransport(hub), { client: "test" });
 
   // the host started by a request it never answers
   void connection.request("browser_open", {}).catch(() => undefined);

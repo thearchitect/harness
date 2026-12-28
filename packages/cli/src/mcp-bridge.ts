@@ -12,6 +12,7 @@
 import { HubConnection } from "#client/connection.ts";
 import { unixTransport } from "#hub/endpoints/transports.ts";
 import { socketPath } from "#hub/endpoints/unix.ts";
+import { machineIdentity } from "#hub/machine.ts";
 import { LineDecoder } from "#protocol/framing.ts";
 
 type Message = { id?: string | number; method?: string; [key: string]: unknown };
@@ -180,7 +181,7 @@ export function mcpBridge(machine: string | undefined, server: string | undefine
     let connection: Promise<HubConnection> | undefined;
     const hub = (): Promise<HubConnection> => {
       if (connection === undefined) {
-        const opening = unixTransport(socketPath(home)).then((transport) => HubConnection.open(transport, "mcp:bridge"));
+        const opening = unixTransport(socketPath(home)).then((transport) => HubConnection.open(transport, { client: "mcp:bridge", machine: machineIdentity() }));
         connection = opening;
         opening.then(
           (open) => open.onClose(() => (connection = connection === opening ? undefined : connection)),

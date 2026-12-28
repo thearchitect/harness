@@ -50,7 +50,7 @@ test("/tree on a session of twenty thousand entries lists them; a failed command
   const stand = await createStand({});
   stands.push(stand);
   const session = longSession(stand);
-  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui", undefined, ["component-bridge"]), { cwd: stand.project });
+  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), { client: "tui", capabilities: ["component-bridge"] }), { cwd: stand.project });
   drivers.push(tui);
   const node = tui.client.home ?? "";
   await tui.workbench.openSession(node, { id: session.id, path: session.path, cwd: stand.project });

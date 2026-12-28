@@ -53,6 +53,7 @@ import { SessionIndex } from "./session-index.ts";
 import { Terminals } from "./terminals.ts";
 import { SettingsStore } from "./settings.ts";
 import { checkClientFrame } from "#protocol/schemas.ts";
+import { machineName } from "#protocol/machine.ts";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import { SummaryTracker } from "./summary.ts";
 import { KeepAwake, platformAvailable, platformHold, type KeepAwakeOptions } from "./keep-awake.ts";
@@ -187,11 +188,16 @@ export function defaultAgentCommand(): string[] {
 
 export class Hub {
   readonly config: HubConfig;
+  /** The user and the host the hub runs as, told to clients in welcome. */
+  private readonly account: { user: string; hostname: string };
+  /** The hub's machine: `<user>@<short host>` of its account (protocol/machine.ts). */
+  readonly machine: string;
   private readonly agents = new Map<string, AgentEntry>();
   /** Each agent's own client connection to the hub (for its subagents), by agent id. */
   private readonly agentConnections = new Map<string, Connection>();
   private readonly agentReceivers = new Map<string, (frame: ClientFrame) => void>();
-  private readonly connections = new Map<string, { connection: Connection; welcomed: boolean; capabilities: Set<string>; client?: string }>();
+  /** Each connection: welcomed, what it can draw, what client it is, the machine it runs on (protocol/machine.ts) once welcomed. */
+  private readonly connections = new Map<string, { connection: Connection; welcomed: boolean; capabilities: Set<string>; client?: string; machine?: string }>();
   /** Each session's client the operator's last message came from (its connection's id): the client of its agent's interface settings. */
   private readonly promptClients = new Map<string, string>();
   /** The hub's asks of clients (ClientAsk) waiting for their answers, by id, with the connection asked. */
@@ -223,6 +229,8 @@ export class Hub {
 
   constructor(config: HubConfig) {
     this.config = config;
+    this.account = config.account ?? { user: userInfo().username, hostname: hostname() };
+    this.machine = machineName(this.account.user, this.account.hostname);
     this.clock = config.clock ?? systemClock;
     // each part is set by its maker below, before the first client
     this.state = new HubState(
@@ -745,6 +753,29 @@ export class Hub {
     return (frame) => void this.receive(connection, frame);
   }
 
+  /**
+   * The machine a connection's client runs on: the one its hello names; else a device's name; else
+   * the hub's own for its agents and the window that holds it. Undefined: a client on the unix
+   * socket or over SSH that does not say (refused).
+   */
+  private machineOf(connection: Connection, named: string | undefined): string | undefined {
+    if (named !== undefined) {
+      return named;
+    } else if (connection.device !== undefined) {
+      return connection.device;
+    } else if (connection.agent !== undefined || connection.inProcess === true) {
+      return this.machine;
+    } else {
+      return undefined;
+    }
+  }
+
+  /** The machine of a welcomed connection (machineOf), by its id; undefined while there is none such. */
+  connectionMachine(id: string): string | undefined {
+    const state = this.connections.get(id);
+    return state?.welcomed === true ? state.machine : undefined;
+  }
+
   /** A connection came or went: a device's tells whether it is connected. */
   private connectionsChanged(connection: Connection): void {
     if (connection.device !== undefined) {
@@ -825,12 +856,19 @@ export class Hub {
         connection.send({ k: "refused", error: { code: "version_mismatch", message: `protocol ${frame.protocol} is not ${PROTOCOL_VERSION}: update the client or the hub` } });
         connection.close();
       } else {
-        state.welcomed = true;
-        state.capabilities = new Set(frame.capabilities ?? []);
-        state.client = frame.client;
-        this.telemetry.log({ event: "connect", connection: connection.id, client: frame.client, ...(connection.device !== undefined ? { device: connection.device } : {}) });
-        const account = this.config.account ?? { user: userInfo().username, hostname: hostname() };
-        connection.send({ k: "welcome", protocol: PROTOCOL_VERSION, harness: this.config.harnessVersion, hub: this.config.name, host: this.config.host ?? "service", pid: process.pid, ...account });
+        const machine = this.machineOf(connection, frame.machine);
+        if (machine === undefined) {
+          this.telemetry.log({ event: "refused", connection: connection.id, code: "invalid_record" });
+          connection.send({ k: "refused", error: { code: "invalid_record", message: "hello must name the client's machine (machine: <user>@<host>): a client on the unix socket or over SSH says where it runs" } });
+          connection.close();
+        } else {
+          state.welcomed = true;
+          state.capabilities = new Set(frame.capabilities ?? []);
+          state.client = frame.client;
+          state.machine = machine;
+          this.telemetry.log({ event: "connect", connection: connection.id, client: frame.client, machine, ...(connection.device !== undefined ? { device: connection.device } : {}) });
+          connection.send({ k: "welcome", protocol: PROTOCOL_VERSION, harness: this.config.harnessVersion, hub: this.config.name, host: this.config.host ?? "service", pid: process.pid, ...this.account, machine: this.machine });
+        }
       }
     } else {
       switch (frame.k) {
@@ -1257,6 +1295,9 @@ export class Hub {
           throw error;
         }
       }
+      case "permissions_check":
+      case "permissions_request":
+        throw new HarnessError("unsupported", "this hub does not check or request macOS permissions yet");
       default:
         throw new HarnessError("invalid_record", `unknown operation ${String(op satisfies never)}`);
     }

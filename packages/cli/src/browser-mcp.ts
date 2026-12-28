@@ -22,6 +22,7 @@ import type { McpToolTexts } from "#extension/core/instruction-sets.ts";
 import type { BrowserCallArgs, BrowserContent } from "#protocol/hub.ts";
 import { SECRET_VALUES_META, SECRETS_TAKEN_META } from "#protocol/browser-secrets.ts";
 import { BROWSER_TEXTS_ENV } from "#protocol/browsers.ts";
+import { machineIdentity } from "#hub/machine.ts";
 
 /** The tools and their parameters this server has: each needs its text from the set. */
 const TOOLS = { run: ["profile", "tab", "url", "secrets", "script"], show: ["profile", "tab", "url"], tabs: [] } as const;
@@ -55,7 +56,7 @@ function hubOf(home: string): () => Promise<HubConnection> {
   let connection: Promise<HubConnection> | undefined;
   return () => {
     if (connection === undefined) {
-      const opening = unixTransport(socketPath(home)).then((transport) => HubConnection.open(transport, "mcp:browser"));
+      const opening = unixTransport(socketPath(home)).then((transport) => HubConnection.open(transport, { client: "mcp:browser", machine: machineIdentity() }));
       connection = opening;
       opening.then(
         (open) => open.onClose(() => (connection = connection === opening ? undefined : connection)),

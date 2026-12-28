@@ -67,7 +67,7 @@ test("a session's provider is reached through the hub's proxy alone, set and cha
     }),
   );
   writeFileSync(join(stand.layout.agent, "settings.json"), JSON.stringify({ defaultProvider: "proxied", defaultModel: "m" }));
-  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui"), { cwd: stand.project });
+  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), { client: "tui" }), { cwd: stand.project });
   closing.push(() => tui.stop());
   const hub = await stand.connect();
   closing.push(() => hub.close());
@@ -116,7 +116,7 @@ test("a proxy the system declares, switched by the operator in the panel's HUB t
     }),
   );
   writeFileSync(join(stand.layout.agent, "settings.json"), JSON.stringify({ defaultProvider: "proxied", defaultModel: "m" }));
-  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui"), { cwd: stand.project });
+  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), { client: "tui" }), { cwd: stand.project });
   closing.push(() => tui.stop());
   // the panel's switch: Enter, and the row says what is so now, with nothing else happening on the hub
   const switchTo = async (on: boolean): Promise<void> => {
@@ -207,7 +207,7 @@ test("with the providers' proxy off, the system's proxy of the hub's environment
   );
   writeFileSync(join(stand.layout.agent, "settings.json"), JSON.stringify({ defaultProvider: "proxied", defaultModel: "m" }));
   writeFileSync(join(stand.layout.agent, "auth.json"), JSON.stringify({ openai: { type: "api_key", key: "sk-voice" } }));
-  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui"), { cwd: stand.project });
+  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), { client: "tui" }), { cwd: stand.project });
   closing.push(() => tui.stop());
   const hub = await stand.connect();
   closing.push(() => hub.close());

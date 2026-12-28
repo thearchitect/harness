@@ -43,7 +43,7 @@ test("drafts are the hub's: shared by windows, joining and leaving the workspace
   const stand = await createStand();
   stands.push(stand);
   const start = async (): Promise<TuiDriver> => {
-    const driver = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui", undefined, ["component-bridge"]), {
+    const driver = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), { client: "tui", capabilities: ["component-bridge"] }), {
       cwd: stand.project,
       viewStore: viewStoreOf(tuiClientStore(mkdtempSync(join(tmpdir(), "ws-")))),
     });
@@ -123,7 +123,7 @@ test("a tab without an agent shows its tasks, its mode and its footer from its f
   // one machine's windows: the active tab they keep is the other session's
   const store = viewStoreOf(tuiClientStore(mkdtempSync(join(tmpdir(), "ws-"))));
   const start = async (): Promise<TuiDriver> => {
-    const driver = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui", undefined, ["component-bridge"]), {
+    const driver = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), { client: "tui", capabilities: ["component-bridge"] }), {
       cwd: stand.project,
       viewStore: store,
     });
@@ -184,7 +184,7 @@ test("blocks of sessions: a new session moved and kept, a new block by key, movi
   const stand = await createStand();
   stands.push(stand);
   const start = async (): Promise<TuiDriver> => {
-    const driver = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui", undefined, ["component-bridge"]), {
+    const driver = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), { client: "tui", capabilities: ["component-bridge"] }), {
       cwd: stand.project,
       viewStore: viewStoreOf(tuiClientStore(mkdtempSync(join(tmpdir(), "ws-")))),
     });

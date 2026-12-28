@@ -30,7 +30,8 @@ export type TelemetryEvent =
   | { event: "session_lock_stale"; session: string; pid: number }
   /** A document of the hub that did not decode (set aside, restored or started anew) or of a newer format (store/document-file.ts). */
   | ({ event: "document_problem" } & DocumentProblem)
-  | { event: "connect"; connection: string; client: string; device?: string }
+  /** `machine`: the client's machine (hello's, a device's name, or the hub's own for its agents and its window). */
+  | { event: "connect"; connection: string; client: string; machine: string; device?: string }
   | { event: "disconnect"; connection: string }
   | { event: "refused"; connection: string; code: string }
   | { event: "op"; connection: string; req: string; op: string; ms: number; args?: unknown; error?: string }

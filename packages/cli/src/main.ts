@@ -42,6 +42,8 @@ import { networkOf } from "#hub/network.ts";
 import { readRouterConfig, startRouter } from "#hub/router.ts";
 import { listenUnix, socketAlive, socketPath } from "#hub/endpoints/unix.ts";
 import { sshTransport } from "#hub/endpoints/transports.ts";
+import { machineIdentity } from "#hub/machine.ts";
+import { machineName } from "#protocol/machine.ts";
 import { appsCommand, browserAdmin, connect, hubAdmin, remoteAdmin, toldOnStderr } from "./admin.ts";
 import { helpText } from "./commands.ts";
 import { completeCommand, completionScript } from "./complete.ts";
@@ -81,6 +83,12 @@ function harnessVersion(): string {
 function hubAccount(): { account?: { user: string; hostname: string } } {
   const given = /^([^@\s]+)@(\S+)$/.exec(process.env.HARNESS_ACCOUNT ?? "");
   return given !== null ? { account: { user: given[1] ?? "", hostname: given[2] ?? "" } } : {};
+}
+
+/** The machine this window names at hello: its account's (hubAccount), as its own hub names it. */
+function windowMachine(): string {
+  const { account } = hubAccount();
+  return account !== undefined ? machineName(account.user, account.hostname) : machineIdentity();
 }
 
 /** A tool of the bundle (its manifest's `bin`). */
@@ -224,7 +232,7 @@ const EXIT_NO_HUB = 69;
 /** Another machine's hub: over the network with this device's token, or over SSH (never asking: BatchMode). */
 async function openRemote(remote: Remote): Promise<HubConnection> {
   const transport = "ssh" in remote ? await sshTransport(remote) : await wsTransport(remote.url);
-  return await HubConnection.open(transport, "tui", "ssh" in remote ? undefined : remote.token, TUI_CAPABILITIES);
+  return await HubConnection.open(transport, { client: "tui", machine: windowMachine(), ...("ssh" in remote ? {} : { token: remote.token }), capabilities: TUI_CAPABILITIES });
 }
 
 /** The home ready for use: in this harness's layout (store/home.ts), its directories made. */
@@ -281,7 +289,7 @@ async function runApp(): Promise<void> {
       },
     });
     // the hub this window would use: another version's is refused before the window opens
-    const probe = await HubConnection.open(await local.transport(), "app", undefined, []);
+    const probe = await HubConnection.open(await local.transport(), { client: "app", machine: windowMachine(), capabilities: [] });
     const problem = probe.welcome !== undefined ? versionProblem(harnessVersion(), probe.welcome) : undefined;
     probe.close();
     if (problem !== undefined) {
@@ -334,7 +342,7 @@ async function runTui(args: string[]): Promise<void> {
   let last: { host: string; pid: number } | undefined;
   let interrupted = 0;
   const open = async (): Promise<HubConnection> => {
-    const connection = await HubConnection.open(await local.transport(), "tui", undefined, TUI_CAPABILITIES);
+    const connection = await HubConnection.open(await local.transport(), { client: "tui", machine: windowMachine(), capabilities: TUI_CAPABILITIES });
     const welcome = connection.welcome;
     if (welcome === undefined) {
       throw new Error("the node did not welcome this client");

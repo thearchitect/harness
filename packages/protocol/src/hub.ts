@@ -234,6 +234,10 @@ export type HubOps = {
    * machine's address).
    */
   hub_provider_proxy_set: { args: { enabled?: boolean; url?: string; direct?: { add?: string; remove?: string }; browser?: boolean; webrtc?: boolean }; result: HubStatus };
+  /** Checks the macOS permissions of the hub's machine again: HubStatus `permissions` as they are now. */
+  permissions_check: { args: Record<string, never>; result: HubStatus };
+  /** Asks macOS for a permission of the hub's machine (`target`: the bundle id of an Automation target). */
+  permissions_request: { args: { service: string; target?: string }; result: HubStatus };
   /**
    * A one-time code for a new device (`name`: its name, else the one it gives); `link` when the hub
    * knows its address, and its QR code: `size`×`size` modules, row by row, "1" dark.
@@ -349,7 +353,18 @@ export type HubStatus = {
   updateRun?: { recipe: boolean; run: UpdateRun; revision?: string };
   /** The hub's own settings as settings_get gives them, whoever changed them. A hub of an earlier version tells none. */
   settings?: Record<string, unknown>;
+  /** The macOS permissions of the hub's machine: present only when the hub runs on macOS. */
+  permissions?: PermissionState[];
 };
+
+/**
+ * A macOS permission of the hub's machine. `service`: `FullDiskAccess`, `AppManagement`,
+ * `Accessibility`, `PostEvent`, `ScreenCapture`, `ListenEvent`, `DeveloperTool`, `Camera`,
+ * `Microphone`, `Contacts`, `Calendars`, `Reminders`, `Photos`, `Bluetooth`, `LocalNetwork`,
+ * `Automation`; `target`: the bundle id of an Automation target; `reason`: why it is `unknown`
+ * ("needs full disk access").
+ */
+export type PermissionState = { service: string; target?: string; state: "granted" | "denied" | "not-asked" | "unknown"; reason?: string };
 
 /**
  * The proxy the agents' providers are reached through: off, every connection goes as the system
@@ -450,6 +465,8 @@ export const HUB_OPS: readonly HubOp[] = [
   "hub_status",
   "hub_network_set",
   "hub_provider_proxy_set",
+  "permissions_check",
+  "permissions_request",
   "device_pair",
   "device_rename",
   "device_revoke",
@@ -501,7 +518,11 @@ export type BrowserItem =
 export type ClientCapability = "component-bridge";
 
 export type ClientFrame =
-  | { k: "hello"; protocol: number; client: string; token?: string; capabilities?: ClientCapability[] }
+  /**
+   * `machine`: the client's machine, `<user>@<host>` (protocol/machine.ts) — required on the unix
+   * socket and over SSH; a device by its token may omit it (its name is taken).
+   */
+  | { k: "hello"; protocol: number; client: string; machine?: string; token?: string; capabilities?: ClientCapability[] }
   | { k: "req"; id: string; op: HubOp; args: unknown }
   | { k: "hap"; agent: string; rec: HapRecord }
   /** A message of a channel (channel_open's, or one the hub opened with chan_open). */
@@ -521,7 +542,7 @@ export interface Transport {
 }
 
 export type HubFrame =
-  | { k: "welcome"; protocol: number; harness: string; hub: string; host: HubHost; pid: number; user: string; hostname: string }
+  | { k: "welcome"; protocol: number; harness: string; hub: string; host: HubHost; pid: number; user: string; hostname: string; machine: string }
   | { k: "refused"; error: ProtocolError }
   | { k: "res"; id: string; ok: true; data: unknown }
   | { k: "res"; id: string; ok: false; error: ProtocolError }

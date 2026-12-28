@@ -177,7 +177,8 @@ dialog open (alert, confirm) does not answer until you answer it: the model is t
 ## A session on another machine
 
 A session on another hub (a workstation, a server) can work in this machine's browser, through your
-window: that hub's sessions get a server `browser-on-<machine>` — this machine's browser — and
+window: that hub's sessions get a server `browser-on-<machine>` (`<machine>`: `<user>@<short host>`
+of this machine, `@` and dots as `-`) — this machine's browser — and
 their scripts run here, in this machine's browser host. It works while the window is connected to
 both hubs; with the window closed, its calls say the machine is not reachable.
 

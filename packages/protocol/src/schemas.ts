@@ -27,6 +27,7 @@ export const FRAME_SCHEMAS = {
       k: Type.Literal("hello"),
       protocol: Type.Integer({ description: "PROTOCOL_VERSION of the client (version.ts)" }),
       client: Str("What the client is: tui, app, test"),
+      machine: Opt(Str("The client's machine, <user>@<host> (protocol/machine.ts): required on the unix socket and over SSH; a device may omit it (its name is taken)")),
       token: Opt(Str("A device token on the network endpoint; none on local endpoints")),
       capabilities: Opt(Type.Array(Str(), { description: "What the client can draw besides typed data: component-bridge" })),
     },
@@ -268,6 +269,14 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     },
     "Changes the proxy the agents reach their model providers through (the user's agents.proxy setting), at once: on or off always, the address refused when the system's configuration sets it. Answered once every agent has taken it. → HubStatus",
   ),
+  permissions_check: Obj({}, "Checks the macOS permissions of the hub's machine again; unsupported until the hub implements them. → HubStatus"),
+  permissions_request: Obj(
+    {
+      service: Str("The permission: FullDiskAccess, AppManagement, Accessibility, PostEvent, ScreenCapture, ListenEvent, DeveloperTool, Camera, Microphone, Contacts, Calendars, Reminders, Photos, Bluetooth, LocalNetwork, Automation"),
+      target: Opt(Str("The bundle id of an Automation target")),
+    },
+    "Asks macOS for a permission of the hub's machine; unsupported until the hub implements them. → HubStatus",
+  ),
   device_pair: Obj({ name: Opt(Str("The device's name; else the one it gives when it pairs")) }, "A one-time code for a new device, for ten minutes. → { id, code, expires, link? }"),
   device_rename: Obj({ name: Str(), to: Str() }, "Renames a paired device. → HubStatus"),
   device_revoke: Obj({ name: Str() }, "Revokes a paired device; its connections close at once. → HubStatus"),
@@ -290,8 +299,8 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
   ),
   mcp_servers_list: Obj({}, "The MCP servers this machine can lend another hub's sessions (its bundled ones). → { servers }"),
   mcp_offer: Obj(
-    { machine: Str("The lending machine's name"), servers: Type.Array(McpOffer, { description: "What it lends; none withdraws" }) },
-    "A client lends its machine's MCP servers to this hub's sessions (as <name>@<machine>) while it is connected. → {}",
+    { machine: Str("The lending machine: <user>@<host> (protocol/machine.ts), its home hub's welcome machine"), servers: Type.Array(McpOffer, { description: "What it lends; none withdraws" }) },
+    "A client lends its machine's MCP servers to this hub's sessions (as <server>-on-<machine>) while it is connected. → {}",
   ),
   channel_open: Obj(
     { machine: Opt(Str("A lending machine; none: this hub's own")), server: Str("The MCP server's name there"), caller: Str("Who calls (the server's HARNESS_CALLER)") },
@@ -438,6 +447,7 @@ export const HUB_FRAME_SCHEMAS = {
       pid: Type.Integer({ description: "The hub's process" }),
       user: Str("The user the hub (and its agents) run as"),
       hostname: Str("The hub's machine"),
+      machine: Str("The hub's machine identity: <user>@<short host> (protocol/machine.ts)"),
     },
     "The answer to hello.",
   ),

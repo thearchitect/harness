@@ -64,7 +64,7 @@ export class McpLending {
           this.offer(connection, "", []);
         } else {
           void this.serversOf(home).then(
-            (servers) => this.offer(connection, home.welcome?.hostname ?? "", servers.filter((server) => allowed.includes(server.name))),
+            (servers) => this.offer(connection, home.welcome?.machine ?? "", servers.filter((server) => allowed.includes(server.name))),
             (error: unknown) => this.client.warn("mcp_servers_failed", { error: String(error) }),
           );
         }

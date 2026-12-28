@@ -20,7 +20,7 @@ test("an earlier setting's token joins its address; clients never see a credenti
   writeFileSync(settings, JSON.stringify({ version: 1, "agents.proxy": { enabled: true, url: "themakers-proxy+https://proxy.example.workers.dev", token: "the-token" } }));
   const hub = new Hub({ name: "test", dataDir: home, harnessVersion: "test", updates: { env: { HARNESS_UPDATE_CHECK: "off" } } });
   try {
-    const connection = await watched(HubConnection.open(inProcessTransport(hub), "test"), "the connection");
+    const connection = await watched(HubConnection.open(inProcessTransport(hub), { client: "test" }), "the connection");
     const before = await connection.request("hub_status", {});
     assert.deepEqual(before.providerProxy, { enabled: true, url: "themakers-proxy+https://proxy.example.workers.dev", credentials: true, source: "settings", webrtc: true });
 
@@ -49,7 +49,7 @@ test("a proxy the system declares: on as the operator switched it, else as the s
     writeFileSync(settings, JSON.stringify({ version: 1, ...(switched !== undefined ? { "agents.proxy": { enabled: switched } } : {}) }));
     const hub = new Hub({ name: "test", dataDir: home, harnessVersion: "test", providerProxy: { ...system, enabled: declared }, updates: { env: { HARNESS_UPDATE_CHECK: "off" } } });
     try {
-      const connection = await watched(HubConnection.open(inProcessTransport(hub), "test"), "the connection");
+      const connection = await watched(HubConnection.open(inProcessTransport(hub), { client: "test" }), "the connection");
       const { providerProxy } = await connection.request("hub_status", {});
       await connection.close();
       return { enabled: providerProxy.enabled, source: providerProxy.source };
@@ -66,7 +66,7 @@ test("a proxy the system declares: on as the operator switched it, else as the s
   const home = join(mkdtempSync(join(tmpdir(), "proxy-system-")), "home");
   const hub = new Hub({ name: "test", dataDir: home, harnessVersion: "test", providerProxy: { ...system, enabled: false }, updates: { env: { HARNESS_UPDATE_CHECK: "off" } } });
   try {
-    const connection = await watched(HubConnection.open(inProcessTransport(hub), "test"), "the connection");
+    const connection = await watched(HubConnection.open(inProcessTransport(hub), { client: "test" }), "the connection");
     const on = await connection.request("hub_provider_proxy_set", { enabled: true });
     assert.deepEqual({ enabled: on.providerProxy.enabled, url: on.providerProxy.url }, { enabled: true, url: "themakers-proxy+https://proxy.example.workers.dev" });
     await assert.rejects(connection.request("hub_provider_proxy_set", { url: "socks5://127.0.0.1:1080" }), /the system's configuration sets the providers' proxy's address/);

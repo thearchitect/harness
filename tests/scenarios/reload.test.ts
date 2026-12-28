@@ -33,7 +33,7 @@ after(async () => {
 });
 
 async function start(stand: Stand, viewStore?: ViewStateStore): Promise<TuiDriver> {
-  const driver = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui", undefined, ["component-bridge"]), {
+  const driver = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), { client: "tui", capabilities: ["component-bridge"] }), {
     cwd: stand.project,
     ...(viewStore !== undefined ? { viewStore } : {}),
   });

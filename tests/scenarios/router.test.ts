@@ -106,9 +106,9 @@ describe("several users' hubs behind one router", () => {
     const phone = await redeemPairing(ws, forOksana.code);
     assert.deepEqual([laptop.device, phone.device], ["laptop", "phone"]);
 
-    const artem = await HubConnection.open(await wsTransport(ws), "test", laptop.token);
+    const artem = await HubConnection.open(await wsTransport(ws), { client: "test", token: laptop.token });
     cleanups.push(() => artem.close());
-    const oksana = await HubConnection.open(await wsTransport(ws), "test", phone.token);
+    const oksana = await HubConnection.open(await wsTransport(ws), { client: "test", token: phone.token });
     cleanups.push(() => oksana.close());
     assert.deepEqual([artem.welcome?.hub, oksana.welcome?.hub], ["artem", "oksana"]);
 
@@ -120,9 +120,9 @@ describe("several users' hubs behind one router", () => {
     assert.deepEqual((await oksana.request("agents_list", {})).agents, [], "oksana's hub has none of artem's agents");
 
     const secret = laptop.token.slice("artem.".length);
-    await assert.rejects(HubConnection.open(await wsTransport(ws), "test", `oksana.${secret}`), /unknown device token/, "oksana's hub knows no artem's token");
-    await assert.rejects(HubConnection.open(await wsTransport(ws), "test", `nobody.${secret}`), /unknown device token/, "no such route");
-    await assert.rejects(HubConnection.open(await wsTransport(ws), "test", secret), /unknown device token/, "no route at all");
+    await assert.rejects(HubConnection.open(await wsTransport(ws), { client: "test", token: `oksana.${secret}` }), /unknown device token/, "oksana's hub knows no artem's token");
+    await assert.rejects(HubConnection.open(await wsTransport(ws), { client: "test", token: `nobody.${secret}` }), /unknown device token/, "no such route");
+    await assert.rejects(HubConnection.open(await wsTransport(ws), { client: "test", token: secret }), /unknown device token/, "no route at all");
     const spare = await locals.oksana.request("device_pair", {});
     await assert.rejects(redeemPairing(ws, spare.code.replace(/^oksana\./, "artem.")), /unknown pairing code/);
     assert.equal(await (await fetch(`${base}/sessions/x`)).text(), "<p>the app</p>", "the app's web build at any path");
@@ -136,7 +136,7 @@ describe("several users' hubs behind one router", () => {
     const cookie = /harness_device=[^;]+/.exec(answer.headers.get("set-cookie") ?? "")?.[0];
     assert.match(cookie ?? "", /^harness_device=oksana\./, "the browser's token is an HttpOnly cookie with the hub's route");
 
-    const browser = await HubConnection.open(await browserTransport(base.replace(/^http/, "ws"), { cookie: cookie ?? "", origin: base }), "web");
+    const browser = await HubConnection.open(await browserTransport(base.replace(/^http/, "ws"), { cookie: cookie ?? "", origin: base }), { client: "web" });
     assert.equal(browser.welcome?.hub, "oksana");
     browser.close();
 
@@ -157,7 +157,7 @@ describe("several users' hubs behind one router", () => {
     locals.artem.close();
     locals.oksana.close();
 
-    const device = await HubConnection.open(await wsTransport(base.replace(/^http/, "ws")), "test", token);
+    const device = await HubConnection.open(await wsTransport(base.replace(/^http/, "ws")), { client: "test", token });
     clock.advance(IDLE_MARK_EVERY_MS);
     assert.deepEqual([existsSync(markers.artem), existsSync(markers.oksana)], [false, true], "artem's hub has a client");
     clock.advance(30 * MINUTE);

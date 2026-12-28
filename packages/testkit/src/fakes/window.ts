@@ -11,6 +11,7 @@ import type { Worker } from "node:worker_threads";
 import { HubConnection } from "#client/connection.ts";
 import { ClientModel } from "#client/model/client-model.ts";
 import { LocalHub } from "#hub/local.ts";
+import { machineIdentity } from "#hub/machine.ts";
 
 const [home = "", version = "test", election] = process.argv.slice(2);
 const local = new LocalHub({
@@ -33,7 +34,7 @@ const open = async (): Promise<HubConnection> => {
     report({ error: error instanceof Error ? error.message : String(error) });
     throw error;
   });
-  const connection = await HubConnection.open(transport, "test-window", undefined, []);
+  const connection = await HubConnection.open(transport, { client: "test-window", machine: machineIdentity(), capabilities: [] });
   const welcome = connection.welcome;
   if (welcome !== undefined) {
     local.observe(welcome.host);

@@ -4,7 +4,7 @@
 
 Frames between a client and a hub, one JSON object per line ([behavior](../hub.md)).
 
-Protocol version: 16.
+Protocol version: 17.
 
 ## Client frames
 
@@ -17,6 +17,7 @@ The first frame of a connection; answered with welcome or refused.
 | `k` | `"hello"` | yes |  |
 | `protocol` | integer | yes | PROTOCOL_VERSION of the client (version.ts) |
 | `client` | string | yes | What the client is: tui, app, test |
+| `machine` | string |  | The client's machine, <user>@<host> (protocol/machine.ts): required on the unix socket and over SSH; a device may omit it (its name is taken) |
 | `token` | string |  | A device token on the network endpoint; none on local endpoints |
 | `capabilities` | string[] |  | What the client can draw besides typed data: component-bridge |
 
@@ -89,6 +90,7 @@ The answer to hello.
 | `pid` | integer | yes | The hub's process |
 | `user` | string | yes | The user the hub (and its agents) run as |
 | `hostname` | string | yes | The hub's machine |
+| `machine` | string | yes | The hub's machine identity: <user>@<short host> (protocol/machine.ts) |
 
 ### `refused`
 
@@ -571,6 +573,21 @@ Changes the proxy the agents reach their model providers through (the user's age
 | `browser` | boolean |  | The machine's browser goes the same way, at once |
 | `webrtc` | boolean |  | Its calls (WebRTC) go the same way too; off, they show the machine's address |
 
+### `permissions_check`
+
+Checks the macOS permissions of the hub's machine again; unsupported until the hub implements them. → HubStatus
+
+No fields.
+
+### `permissions_request`
+
+Asks macOS for a permission of the hub's machine; unsupported until the hub implements them. → HubStatus
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `service` | string | yes | The permission: FullDiskAccess, AppManagement, Accessibility, PostEvent, ScreenCapture, ListenEvent, DeveloperTool, Camera, Microphone, Contacts, Calendars, Reminders, Photos, Bluetooth, LocalNetwork, Automation |
+| `target` | string |  | The bundle id of an Automation target |
+
 ### `device_pair`
 
 A one-time code for a new device, for ten minutes. → { id, code, expires, link? }
@@ -627,11 +644,11 @@ No fields.
 
 ### `mcp_offer`
 
-A client lends its machine's MCP servers to this hub's sessions (as <name>@<machine>) while it is connected. → {}
+A client lends its machine's MCP servers to this hub's sessions (as <server>-on-<machine>) while it is connected. → {}
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `machine` | string | yes | The lending machine's name |
+| `machine` | string | yes | The lending machine: <user>@<host> (protocol/machine.ts), its home hub's welcome machine |
 | `servers` | { name, description }[] | yes | What it lends; none withdraws |
 
 ### `channel_open`

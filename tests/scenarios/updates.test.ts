@@ -45,7 +45,7 @@ after(async () => {
 });
 
 async function tuiOn(stand: Stand): Promise<TuiDriver> {
-  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui", undefined, ["component-bridge"]), { cwd: stand.project });
+  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), { client: "tui", capabilities: ["component-bridge"] }), { cwd: stand.project });
   drivers.push(tui);
   return tui;
 }

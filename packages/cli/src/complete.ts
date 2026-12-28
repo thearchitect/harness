@@ -196,11 +196,12 @@ export function machineLists(home: string): Lists {
         const { HubConnection } = await import("#client/connection.ts");
         const { socketAlive, socketPath } = await import("#hub/endpoints/unix.ts");
         const { unixTransport } = await import("#hub/endpoints/transports.ts");
+        const { machineIdentity } = await import("#hub/machine.ts");
         const path = socketPath(home);
         if (!(await socketAlive(path))) {
           return []; // no hub runs here
         } else {
-          const hub = await HubConnection.open(await unixTransport(path), "completions");
+          const hub = await HubConnection.open(await unixTransport(path), { client: "completions", machine: machineIdentity() });
           try {
             const status = await hub.request("hub_status", {});
             return list === "devices" ? status.devices.map((device) => device.name) : (status.providerProxy.direct ?? []);

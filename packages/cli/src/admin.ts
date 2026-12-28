@@ -21,6 +21,7 @@ import { HubConnection } from "#client/connection.ts";
 import { PAIRING_TTL_MS } from "#hub/auth.ts";
 import { socketAlive, socketPath } from "#hub/endpoints/unix.ts";
 import { sshTransport, unixTransport } from "#hub/endpoints/transports.ts";
+import { machineIdentity } from "#hub/machine.ts";
 import type { AgentInfo, HubStatus } from "#protocol/hub.ts";
 import { providerProxyState } from "#client/workbench/hub-section.ts";
 import { problemText, type DocumentProblem } from "#protocol/documents/document.ts";
@@ -89,7 +90,7 @@ async function localHub(home: string): Promise<HubConnection> {
   if (!(await socketAlive(path))) {
     throw new Error(`no hub runs for ${process.env.USER ?? "this user"}@${hostname()} (start the service, or open harness)`);
   } else {
-    return await HubConnection.open(await unixTransport(path), "cli");
+    return await HubConnection.open(await unixTransport(path), { client: "cli", machine: machineIdentity() });
   }
 }
 
@@ -372,7 +373,7 @@ export async function connect(home: string, args: string[]): Promise<void> {
   if (url.protocol === "ssh:") {
     const ssh = `${url.username !== "" ? `${decodeURIComponent(url.username)}@` : ""}${url.hostname}${url.port !== "" ? `:${url.port}` : ""}`;
     const target = { ssh, ...(values.command !== undefined ? { command: values.command } : {}) };
-    const connection = await HubConnection.open(await sshTransport(target, true), "cli");
+    const connection = await HubConnection.open(await sshTransport(target, true), { client: "cli", machine: machineIdentity() });
     const name = values.name ?? url.hostname;
     connection.close();
     addRemote(home, toldOnStderr, { name, ...target });

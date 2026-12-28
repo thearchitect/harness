@@ -29,7 +29,7 @@ after(async () => {
 });
 
 async function start(stand: Stand, store = memoryClientStore({ settings: { "ui.theme": "dark" } })): Promise<TuiDriver> {
-  const driver = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui", undefined, ["component-bridge"]), { cwd: stand.project, store });
+  const driver = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), { client: "tui", capabilities: ["component-bridge"] }), { cwd: stand.project, store });
   drivers.push(driver);
   return driver;
 }

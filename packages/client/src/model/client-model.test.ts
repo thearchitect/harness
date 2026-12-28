@@ -23,7 +23,7 @@ function fakeHub() {
     send: (frame) => {
       const sent = frame as Sent;
       if (sent.k === "hello") {
-        queueMicrotask(() => deliver?.({ k: "welcome", protocol: PROTOCOL_VERSION, harness: "test", hub: "h", host: {} as never, pid: 1, user: "u", hostname: "host" }));
+        queueMicrotask(() => deliver?.({ k: "welcome", protocol: PROTOCOL_VERSION, harness: "test", hub: "h", host: {} as never, pid: 1, user: "u", hostname: "host", machine: "u@host" }));
       } else if (sent.k === "req" && (sent.op === "workspace_get" || sent.op === "hub_status" || sent.op === "agents_list")) {
         const data = sent.op === "workspace_get" ? { revision: 0, entries: [], editing: [] } : sent.op === "hub_status" ? { network: { enabled: false }, devices: [] } : { agents: [] };
         queueMicrotask(() => deliver?.({ k: "res", id: sent.id ?? "", ok: true, data }));
@@ -94,7 +94,7 @@ function listingHub(respond: (op: string, args: unknown, tell: (...frames: HubFr
       send: (frame) => {
         const sent = frame as Sent;
         if (sent.k === "hello") {
-          queueMicrotask(() => tell({ k: "welcome", protocol: PROTOCOL_VERSION, harness: "test", hub: "h", host: {} as never, pid: 1, user: "u", hostname: "host" }));
+          queueMicrotask(() => tell({ k: "welcome", protocol: PROTOCOL_VERSION, harness: "test", hub: "h", host: {} as never, pid: 1, user: "u", hostname: "host", machine: "u@host" }));
         } else {
           queueMicrotask(() => {
             const answer = respond(sent.op ?? "", sent.args, tell, close);
@@ -114,7 +114,7 @@ function listingHub(respond: (op: string, args: unknown, tell: (...frames: HubFr
       onClose: (listener) => (ended = listener),
       close,
     };
-    return HubConnection.open(transport, "test");
+    return HubConnection.open(transport, { client: "test" });
   };
   return { open, opened: () => opened, closed: () => closed };
 }
@@ -200,7 +200,7 @@ const summary = { status: "running" as const, mode: "plan" as const, title: "t",
 async function connected() {
   const hub = fakeHub();
   const client = new ClientModel();
-  await client.addConnection(await HubConnection.open(hub.transport, "test"), { home: true, name: "h" });
+  await client.addConnection(await HubConnection.open(hub.transport, { client: "test" }), { home: true, name: "h" });
   client.noteAgent("h", { id: "a1", sessionId: "s", cwd: "/p", startedAt: 0, summary });
   return { hub, client };
 }

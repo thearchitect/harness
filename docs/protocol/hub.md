@@ -5,10 +5,16 @@ in-process; fields are in the [reference](reference/hub.md).
 
 ## Handshake
 
-The client's first frame is `hello` (protocol version, what the client is, a device token on the
-network endpoint, capabilities). The hub answers `welcome` (its protocol and harness versions,
-its name, who holds it, the user and machine it runs as) or `refused` with the reason (`version_mismatch`, `unauthorized`,
-`invalid_record`) and closes. A unix socket trusts its owner: the socket's directory is the
+The client's first frame is `hello` (protocol version, what the client is, its machine, a device
+token on the network endpoint, capabilities). The hub answers `welcome` (its protocol and harness versions,
+its name, who holds it, the user and host it runs as, its machine) or `refused` with the reason (`version_mismatch`, `unauthorized`,
+`invalid_record`) and closes.
+
+A machine is `<user>@<short host>`: the OS user, `@`, the host name up to its first dot
+(`packages/protocol/src/machine.ts`); it is not configurable. A client on the unix socket or over
+SSH names its machine in `hello` (`machine`), else it is refused (`invalid_record`); a device by its
+token may omit it and is then the machine of its name; the hub's agents and the window that holds
+it are the hub's machine. The hub keeps it on the connection and logs it with `connect`. A unix socket trusts its owner: the socket's directory is the
 user's (0700). The hub is its user's alone: every connection it accepts is that user.
 
 ## Transports
@@ -52,7 +58,10 @@ The hub's status (`hub_status`, the `hub` event) tells, besides its network and 
 it keeps its machine awake while an agent works (`keepAwake`: on, held now, available on its
 machine, why not; the setting `hub.keepAwake`), and its update in its configuration (`updateRun`:
 whether its bundle's manifest has a recipe, and the update's state as `harness update` keeps it,
-whoever started it). `update_start` runs bump and build in the background (`from: "build"`: a
+whoever started it), and, on macOS only, the permissions of its machine (`permissions`: each
+`{ service, target?, state, reason? }`, `state` one of `granted`, `denied`, `not-asked`, `unknown`).
+`permissions_check` checks them again and `permissions_request { service, target? }` asks macOS for
+one; until the hub implements them, both answer `unsupported`. `update_start` runs bump and build in the background (`from: "build"`: a
 failed build again), `update_cancel` stops it and puts the lock back, `update_apply` stops the
 hub's agents and switches or rolls back — by the asking window in its terminal (`terminal`), else
 by the hub apart from itself ([install.md](../operations/install.md#updating-harness)).
@@ -130,4 +139,4 @@ the proxy in use (`{ code, at }`) until a connection goes through. `hub_provider
 
 Every failed request names a code (`packages/protocol/src/errors.ts`): `unauthorized`,
 `forbidden`, `not_found`, `version_mismatch`, `session_locked`, `invalid_record`,
-`agent_failed`, `conflict`, `draft_locked`, `folder_gone`, `not_listening`, `internal`.
+`agent_failed`, `conflict`, `draft_locked`, `folder_gone`, `not_listening`, `unsupported`, `internal`.

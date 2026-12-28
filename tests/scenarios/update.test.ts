@@ -89,7 +89,7 @@ function fits(workbench: Workbench, state: string): void {
  * the letters, in the TUI and the web alike.
  */
 async function tabInLineColour(stand: Stand): Promise<void> {
-  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui", undefined, ["component-bridge"]), { cwd: stand.project });
+  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), { client: "tui", capabilities: ["component-bridge"] }), { cwd: stand.project });
   try {
     await tui.waitForText((text) => text.includes("update ready, harness bbbbbbb"));
     tui.workbench.openPanel("update");

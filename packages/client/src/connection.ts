@@ -4,7 +4,7 @@
 
 import type { ProtocolError } from "#protocol/errors.ts";
 import type { HapRecord } from "#protocol/hap.ts";
-import type { ClientAnswers, ClientAsk, ClientCapability, ClientFrame, HubEvent, HubFrame, HubOp, HubOps, Transport } from "#protocol/hub.ts";
+import type { ClientAnswers, ClientAsk, ClientFrame, HubEvent, HubFrame, HubOp, HubOps, Transport } from "#protocol/hub.ts";
 import { PROTOCOL_VERSION } from "#protocol/version.ts";
 
 export type { Transport };
@@ -19,6 +19,9 @@ export class RequestError extends Error {
 }
 
 export type Welcome = Extract<HubFrame, { k: "welcome" }>;
+
+/** What a client says of itself at hello: what it is, its machine (on the unix socket and over SSH), a device's token, what it can draw. */
+export type Hello = Omit<Extract<ClientFrame, { k: "hello" }>, "k" | "protocol">;
 
 /** A channel's frame from the hub (hub.ts). */
 export type ChannelFrame = Extract<HubFrame, { k: "chan_open" | "chan" | "chan_end" }>;
@@ -64,11 +67,11 @@ export class HubConnection {
   }
 
   /** Connects and exchanges hello/welcome; rejects with the hub's reason when refused. */
-  static open(transport: Transport, client: string, token?: string, capabilities?: ClientCapability[]): Promise<HubConnection> {
+  static open(transport: Transport, hello: Hello): Promise<HubConnection> {
     const connection = new HubConnection(transport);
     return new Promise((resolve, reject) => {
       connection.handshake = { resolve: () => resolve(connection), reject };
-      transport.send({ k: "hello", protocol: PROTOCOL_VERSION, client, token, ...(capabilities !== undefined ? { capabilities } : {}) });
+      transport.send({ k: "hello", protocol: PROTOCOL_VERSION, ...hello });
     });
   }
 

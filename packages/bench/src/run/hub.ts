@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { HubConnection } from "#client/connection.ts";
 import { unixTransport } from "#hub/endpoints/transports.ts";
+import { machineIdentity } from "#hub/machine.ts";
 import { socketPath } from "#hub/endpoints/unix.ts";
 import { benchSessionIds, homeProcesses, operatorTraces, told } from "./isolation.ts";
 
@@ -32,7 +33,7 @@ async function connected(socket: string, process: ChildProcess, exited: Promise<
       throw new Error(`the bench's hub exited (${process.exitCode}) before it listened: see its output in the run's directory`);
     } else if (existsSync(socket)) {
       try {
-        return await HubConnection.open(await unixTransport(socket), "harness-bench");
+        return await HubConnection.open(await unixTransport(socket), { client: "harness-bench", machine: machineIdentity() });
       } catch {
         // its socket is there before it accepts: the next try comes with the hub's next step
       }

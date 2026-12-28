@@ -58,7 +58,7 @@ describe("reaching a hub", () => {
     assert.deepEqual(status.pairings.map((open) => open.used), ["laptop"], "the code shows who used it");
 
     const client = new ClientModel();
-    const connection = await HubConnection.open(await wsTransport(base.replace(/^http/, "ws")), "test", token);
+    const connection = await HubConnection.open(await wsTransport(base.replace(/^http/, "ws")), { client: "test", token });
     cleanups.push(() => connection.close());
     await client.addConnection(connection, { home: true, name: "work" });
     const api = client.connection("work");
@@ -69,11 +69,11 @@ describe("reaching a hub", () => {
     assert.match(JSON.stringify((await ended).result), /on-work/);
     assert.equal((await local.request("hub_status", {})).devices.find((known) => known.name === "laptop")?.connected, true);
 
-    await assert.rejects(HubConnection.open(await wsTransport(base.replace(/^http/, "ws")), "test", "not-a-token"), /unknown device token/);
+    await assert.rejects(HubConnection.open(await wsTransport(base.replace(/^http/, "ws")), { client: "test", token: "not-a-token" }), /unknown device token/);
     const closed = new Promise<string>((resolve) => connection.onClose(resolve));
     await local.request("device_revoke", { name: "laptop" });
     assert.match(await closed, /./, "its connection closed at once");
-    await assert.rejects(HubConnection.open(await wsTransport(base.replace(/^http/, "ws")), "test", token), /unknown device token/);
+    await assert.rejects(HubConnection.open(await wsTransport(base.replace(/^http/, "ws")), { client: "test", token }), /unknown device token/);
   });
 
   test("off loopback the network waits for a proxy; the status says why", async () => {
@@ -134,14 +134,14 @@ describe("reaching a hub", () => {
     process.env.HARNESS_HOME = stand.dataDir;
     const command = `${process.execPath} ${MAIN}`;
 
-    const connection = await HubConnection.open(await sshTransport({ ssh: "me@there", command }), "tui");
+    const connection = await HubConnection.open(await sshTransport({ ssh: "me@there", command }), { client: "tui", machine: "me@here" });
     cleanups.push(() => connection.close());
     assert.equal(connection.welcome?.hub, "default");
     const { agents } = await connection.request("agents_list", {});
     assert.deepEqual(agents, []);
 
     process.env.HARNESS_HOME = mkdtempSync(join(tmpdir(), "nohub-"));
-    await assert.rejects(HubConnection.open(await sshTransport({ ssh: "me@there", command }), "tui"), /no hub runs for .* \(start the service, or open harness there\)/);
+    await assert.rejects(HubConnection.open(await sshTransport({ ssh: "me@there", command }), { client: "tui", machine: "me@here" }), /no hub runs for .* \(start the service, or open harness there\)/);
     delete process.env.HARNESS_SSH;
     delete process.env.HARNESS_HOME;
   });

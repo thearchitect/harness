@@ -43,7 +43,7 @@ async function setUp(callbackPort: "any" | "same"): Promise<{ local: Stand; far:
     writeFileSync(join(stand.layout.agent, "mcp.json"), JSON.stringify({ mcpServers: { oauth: { url: server.url } } }));
   }
   // a TUI's connections: it draws extensions' components (the sign-in's)
-  const open = (stand: Stand): Promise<HubConnection> => HubConnection.open(inProcessTransport(stand.hub), "tui", undefined, ["component-bridge"]);
+  const open = (stand: Stand): Promise<HubConnection> => HubConnection.open(inProcessTransport(stand.hub), { client: "tui", capabilities: ["component-bridge"] });
   const tui = await TuiDriver.start(() => open(local), {
     cwd: local.project,
     remotes: [{ name: "far", ssh: "far.example" }],

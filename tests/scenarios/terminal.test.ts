@@ -42,7 +42,7 @@ test("the session's terminal: shown and hidden by its key, the shell runs on, Ta
   process.env.SHELL = "/bin/sh"; // the user's shell is theirs; this scenario speaks sh
   const stand = await createStand({});
   stands.push(stand);
-  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui", undefined, ["component-bridge"]), { cwd: stand.project });
+  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), { client: "tui", capabilities: ["component-bridge"] }), { cwd: stand.project });
   drivers.push(tui);
   const project = realpathSync(stand.project);
   const framed = (text: string): boolean => text.includes("╭─ terminal · ");
@@ -130,7 +130,7 @@ test("the prompt editor: Ctrl+G opens the draft in $HARNESS_EDITOR in a terminal
   process.env.HARNESS_EDITOR = `sh -c 'cat "$0"; echo; IFS= read -r line; printf "%s\\n" "$line" > "$0"'`;
   const stand = await createStand({});
   stands.push(stand);
-  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui", undefined, ["component-bridge"]), { cwd: stand.project });
+  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), { client: "tui", capabilities: ["component-bridge"] }), { cwd: stand.project });
   drivers.push(tui);
   const framed = (text: string): boolean => text.includes("╭─ message · ");
   setKittyProtocolActive(false);

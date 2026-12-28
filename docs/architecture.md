@@ -62,7 +62,8 @@
 A hub's sessions can use an MCP server of another machine — the operator's browser for a session on
 a server — through a client connected to both: the window lends its home hub's bundled servers that
 the operator allowed for a hub (`mcp.offerTo`) to that hub (`mcp_offer`); the hub tells its agents
-(`harness_offers`), whose extension registers each as `<server>-on-<machine>`, run by the bridge
+(`harness_offers`), whose extension registers each as `<server>-on-<machine>` (`<machine>`: the home
+hub's `<user>@<short host>`, `packages/protocol/src/machine.ts`), run by the bridge
 (`harness mcp bridge`, `packages/cli/src/mcp-bridge.ts`). The bridge opens a channel at its hub
 (`channel_open`); the hub asks the lending client (`chan_open`), which opens one at its home hub,
 where the server runs for the caller (`HARNESS_CALLER`); the server's JSON-RPC passes through, not

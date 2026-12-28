@@ -27,7 +27,7 @@ test("a lost connection is reopened; followed agents are followed again", async 
   const node = await client.addEndpoint(
     () => {
       transport = inProcessTransport(stand.hub);
-      return HubConnection.open(transport, "test");
+      return HubConnection.open(transport, { client: "test" });
     },
     { home: true, clock },
   ).first;

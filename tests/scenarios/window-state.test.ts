@@ -40,7 +40,7 @@ test("drafts and scroll stay with their tabs; a TUI started again has them, its 
   stands.push(stand);
   const store = viewStoreOf(tuiClientStore(mkdtempSync(join(tmpdir(), "ws-"))));
   const start = async (): Promise<TuiDriver> => {
-    const driver = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui", undefined, ["component-bridge"]), { cwd: stand.project, viewStore: store });
+    const driver = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), { client: "tui", capabilities: ["component-bridge"] }), { cwd: stand.project, viewStore: store });
     drivers.push(driver);
     return driver;
   };

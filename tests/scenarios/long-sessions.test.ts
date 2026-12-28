@@ -72,7 +72,7 @@ test("long sessions: loaded ahead whole, a frame draws what is in sight, the fir
   const stand = await createStand({});
   stands.push(stand);
   const sessions = [longSession(stand, "alpha"), longSession(stand, "beta"), longSession(stand, "gamma"), longSession(stand, "listed")];
-  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), "tui", undefined, ["component-bridge"]), { cwd: stand.project });
+  const tui = await TuiDriver.start(() => HubConnection.open(inProcessTransport(stand.hub), { client: "tui", capabilities: ["component-bridge"] }), { cwd: stand.project });
   drivers.push(tui);
   const node = tui.client.home ?? "";
 
@@ -172,7 +172,7 @@ test("a window opened again shows a session from its copy: its hub is asked for 
           onClose: (listener) => transport.onClose(listener),
           close: () => transport.close(),
         };
-        return HubConnection.open(counted, "tui", undefined, ["component-bridge"]);
+        return HubConnection.open(counted, { client: "tui", capabilities: ["component-bridge"] });
       },
       { cwd: stand.project, transcriptCache: tuiTranscriptCache(cacheHome) },
     );

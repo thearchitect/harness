@@ -187,9 +187,9 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
       if (via === "unix") {
         const path = socketPath(home.dataDir);
         server ??= await listenUnix(hub, path);
-        connection = await HubConnection.open(await unixTransport(path), "test");
+        connection = await HubConnection.open(await unixTransport(path), { client: "test", machine: hub.machine });
       } else {
-        connection = await HubConnection.open(inProcessTransport(hub), "test");
+        connection = await HubConnection.open(inProcessTransport(hub), { client: "test" });
       }
       connections.push(connection);
       return connection;

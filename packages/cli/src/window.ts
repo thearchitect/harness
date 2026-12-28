@@ -14,6 +14,7 @@ import { ClientSettings, memoryClientStore, type ClientStore } from "#client/set
 import type { ViewStateStore } from "#client/workbench/view-state.ts";
 import { Workbench, type UpdateHook } from "#client/workbench/workbench.ts";
 import { LogFiles, sweepLogs } from "#hub/log-files.ts";
+import { machineIdentity } from "#hub/machine.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { isLogLevel } from "#protocol/log.ts";
 import { App, clientThemes } from "#tui/app.ts";
@@ -107,7 +108,7 @@ export async function startWindow(options: WindowOptions): Promise<HarnessWindow
     const files = new LogFiles(layoutOf(options.home).log, "tui");
     log = new ClientLog({
       source: "tui",
-      base: { client: `tui-${hostname()}-${process.pid}`, pid: process.pid },
+      base: { client: `tui-${machineIdentity()}-${process.pid}`, pid: process.pid },
       ...(options.ownLog ? { local: { store: { append: (records) => files.append(records), sweep: (days) => void sweepLogs(files.root, days) }, mirror: false } } : {}),
       upload: () => (client.connections.has(LOCAL_HUB) ? (records) => client.connection(LOCAL_HUB).request("logs_put", { records }) : undefined),
       level: () => {

@@ -33,7 +33,7 @@ function hubOf(config: Partial<HubConfig> = {}): Hub {
 
 /** A client that only listens: the last status it was told. */
 async function listener(hub: Hub): Promise<{ last: () => HubStatus | undefined; close: () => void }> {
-  const connection = await watched(HubConnection.open(inProcessTransport(hub), "listener"), "the listener's connection");
+  const connection = await watched(HubConnection.open(inProcessTransport(hub), { client: "listener" }), "the listener's connection");
   let last: HubStatus | undefined;
   connection.onEvent((event) => {
     if (event.ev === "hub") {
@@ -49,7 +49,7 @@ async function listener(hub: Hub): Promise<{ last: () => HubStatus | undefined; 
 test("every operation that changes the status tells it to the other clients", async () => {
   const hub = hubOf();
   try {
-    const operator = await watched(HubConnection.open(inProcessTransport(hub), "operator"), "the operator's connection");
+    const operator = await watched(HubConnection.open(inProcessTransport(hub), { client: "operator" }), "the operator's connection");
     const other = await listener(hub);
     // what the operation changed is what the other client was told last, and what hub_status answers
     const told = async (what: string, holds: (status: HubStatus) => boolean): Promise<void> => {
@@ -90,7 +90,7 @@ test("every operation that changes the status tells it to the other clients", as
     await told("a pairing code", (status) => status.pairings.length === 1);
     const { token } = await redeemPairing(`ws://127.0.0.1:${port}`, code);
     await told("the code used", (status) => status.pairings[0]?.used === "phone" && status.devices.some((device) => device.name === "phone" && !device.connected));
-    const phone = await watched(HubConnection.open(await wsTransport(`ws://127.0.0.1:${port}`), "phone", token), "the phone's connection");
+    const phone = await watched(HubConnection.open(await wsTransport(`ws://127.0.0.1:${port}`), { client: "phone", token }), "the phone's connection");
     await told("the phone connected", (status) => status.devices[0]?.connected === true);
     phone.close();
     await told("the phone gone", (status) => status.devices[0]?.connected === false);
@@ -109,7 +109,7 @@ test("every operation that changes the status tells it to the other clients", as
 test("a change of nothing is not told, and a setting of another part leaves the providers' way alone", async () => {
   const hub = hubOf();
   try {
-    const operator = await watched(HubConnection.open(inProcessTransport(hub), "operator"), "the operator's connection");
+    const operator = await watched(HubConnection.open(inProcessTransport(hub), { client: "operator" }), "the operator's connection");
     await operator.request("hub_provider_proxy_set", { enabled: true, url: "socks5://127.0.0.1:9" });
     const before = await operator.request("hub_status", {});
     const same = await operator.request("hub_provider_proxy_set", { enabled: true });

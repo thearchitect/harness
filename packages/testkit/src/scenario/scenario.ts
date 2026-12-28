@@ -76,7 +76,7 @@ export class ScenarioRun<C extends Record<string, ClientSpec> = Record<string, C
     const clients: Clients = {};
     try {
       for (const [name, spec] of Object.entries(scenario.clients)) {
-        const open = (): Promise<HubConnection> => HubConnection.open(holds.wrap(name, report.record(name, inProcessTransport(stand.hub))), name, undefined, spec.kind === "tui" ? ["component-bridge"] : undefined);
+        const open = (): Promise<HubConnection> => HubConnection.open(holds.wrap(name, report.record(name, inProcessTransport(stand.hub))), { client: name, ...(spec.kind === "tui" ? { capabilities: ["component-bridge" as const] } : {}) });
         switch (spec.kind) {
           case "tui":
             clients[name] = await TuiDriver.start(open, { cwd: stand.project, columns: spec.columns, rows: spec.rows, ...(spec.graphics !== undefined ? { graphics: spec.graphics } : {}) });

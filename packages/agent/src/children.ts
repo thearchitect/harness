@@ -44,7 +44,7 @@ export class HubChildren implements ChildAgents {
   }
 
   private connect(): Promise<HubConnection> {
-    this.connection ??= HubConnection.open(this.transport(), "agent");
+    this.connection ??= HubConnection.open(this.transport(), { client: "agent" });
     return this.connection;
   }
 

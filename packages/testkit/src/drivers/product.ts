@@ -191,7 +191,7 @@ export class ProductTui {
 
   /** This window's hub (its socket in the home), for looking at what the window did. */
   async hub(): Promise<HubConnection> {
-    return await HubConnection.open(await unixTransport(socketPath(this.options.home.dataDir)), "test");
+    return await HubConnection.open(await unixTransport(socketPath(this.options.home.dataDir)), { client: "test", machine: "alice@harness" });
   }
 
   /**

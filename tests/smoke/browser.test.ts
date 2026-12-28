@@ -38,7 +38,7 @@ describe("browsers across machines", { skip: bundle === undefined ? "needs a bun
     await window.ui.set(OFFER_SETTING, { remote: ["browser"] });
     await until(() => readLogs(borrower.layout.log, { sources: ["hub"] }).some((record) => record.event === "mcp_offer" && JSON.stringify(record.servers) === '["browser"]'), "R knows what the machine lends");
 
-    const call = { name: "codemode", args: { code: 'const r = await tools.mcp__browser_on_harness__run({ url: "data:text/html,<title>lent</title>", script: "return await page.title();" }); text(r.content[0].text);' } };
+    const call = { name: "codemode", args: { code: 'const r = await tools.mcp__browser_on_alice_harness__run({ url: "data:text/html,<title>lent</title>", script: "return await page.title();" }); text(r.content[0].text);' } };
     borrower.script([{ toolCalls: [call] }, { text: "ran" }, { toolCalls: [call] }, { text: "tried" }]);
     const client = await borrower.connect();
     const { agent } = await client.request("agent_start", { cwd: borrower.project });
@@ -68,7 +68,7 @@ describe("browsers across machines", { skip: bundle === undefined ? "needs a bun
     toRemote.close();
     const tried = nextRecord(client, agent.id, (record) => record.type === "tool_execution_end" && (record as { toolName?: string }).toolName === "codemode");
     await client.call(agent.id, { type: "harness_prompt", text: "again", mode: "build" });
-    assert.match(JSON.stringify((await tried).result), /the machine harness is not reachable: its window closed/);
+    assert.match(JSON.stringify((await tried).result), /the machine alice@harness is not reachable: its window closed/);
     window.dispose();
   });
 
@@ -87,7 +87,7 @@ describe("browsers across machines", { skip: bundle === undefined ? "needs a bun
 
     const page = 'data:text/html,<input id="password"><input id="code" value="lent-code-777">';
     const script = 'await secrets.fill("#password", "SITE_PASSWORD"); await secrets.take("#code", "PAGE_CODE"); return await page.inputValue("#password");';
-    const call = { name: "codemode", args: { code: `const r = await tools.mcp__browser_on_harness__run({ url: ${JSON.stringify(page)}, secrets: ["SITE_PASSWORD"], script: ${JSON.stringify(script)} }); text(r.content.map((part) => part.text).join("\\n"));` } };
+    const call = { name: "codemode", args: { code: `const r = await tools.mcp__browser_on_alice_harness__run({ url: ${JSON.stringify(page)}, secrets: ["SITE_PASSWORD"], script: ${JSON.stringify(script)} }); text(r.content.map((part) => part.text).join("\\n"));` } };
     borrower.script([{ toolCalls: [call] }, { text: "ran" }]);
     const client = await borrower.connect();
     const { agent } = await client.request("agent_start", { cwd: borrower.project });
