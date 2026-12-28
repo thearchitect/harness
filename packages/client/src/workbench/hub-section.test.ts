@@ -62,6 +62,19 @@ test("the browser's state from its extension: its proxy setting held elsewhere, 
   );
 });
 
+test("the browser's proxy's failure: its error while it stands, then when it was, dim", () => {
+  const browser = (state: NonNullable<HubStatus["providerProxy"]["browserState"]>): string => shown(proxyRows(status({ proxy: { enabled: true, browser: true, browserState: state } }))[2]);
+  // the local time of the window's machine, whatever its zone
+  const at = new Date(2026, 11, 28, 8, 55).getTime();
+  assert.deepEqual(
+    [
+      { configured: true, viaProxy: true, error: "net::ERR_TUNNEL_CONNECTION_FAILED", lastErrorAt: at },
+      { configured: true, viaProxy: true, lastErrorAt: at },
+    ].map(browser),
+    ["browser: on ✗ net::ERR_TUNNEL_CONNECTION_FAILED", "browser: on · last failure 08:55"],
+  );
+});
+
 test("webrtc: its own only while the browser goes through the proxy; off, calls show the address", () => {
   const webrtc = (given: Partial<HubStatus["providerProxy"]>): [string, boolean] => {
     const row = proxyRows(status({ proxy: given }))[3];

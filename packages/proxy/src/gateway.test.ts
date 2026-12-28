@@ -3,8 +3,9 @@
 // a way around it), a change of mode closes what is open, and only the hub's own agents get in.
 
 import assert from "node:assert/strict";
-import { createServer as createSite, request, type IncomingHttpHeaders } from "node:http";
+import { createServer as createSite, request, type IncomingHttpHeaders, type IncomingMessage } from "node:http";
 import { connect, createServer, type AddressInfo, type Server, type Socket } from "node:net";
+import type { Duplex } from "node:stream";
 import { after, test } from "node:test";
 import { startHttpProxy, startSocks5Proxy, startThemakersProxy, type FakeProxy } from "#testkit/fakes/proxies.ts";
 import { until } from "#testkit/wait.ts";
@@ -150,6 +151,13 @@ for (const kind of ["socks5", "http", "themakers-proxy"] as const) {
     assert.equal(refused.status, 502);
     assert.equal(refused.code, kind === "themakers-proxy" ? "client_not_allowed" : "auth_failed");
     assert.deepEqual(made.problem(), { code: refused.code, at: 1 });
+    // logged with the step that failed and the proxy's answer
+    const refusal = events.findLast((event) => event.event === "provider_proxy_failed");
+    assert.ok(refusal?.event === "provider_proxy_failed" && refusal.host === "provider.test" && refusal.port === 443 && refusal.step === "connect-tunnel", JSON.stringify(refusal));
+    assert.equal(
+      refusal.answer,
+      kind === "socks5" ? "the proxy refused the user and password" : kind === "http" ? "the proxy answered 407 Proxy Authentication Required" : "client_not_allowed",
+    );
 
     // a proxy gone: 502, and still no way around it
     await proxy.close();
@@ -158,7 +166,8 @@ for (const kind of ["socks5", "http", "themakers-proxy"] as const) {
     assert.equal(gone.status, 502);
     assert.ok(gone.code === "proxy_unreachable" || gone.code === "tunnel_unavailable", gone.code);
     assert.equal(target.connections(), before, "no connection past the proxy");
-    await until(() => events.some((event) => event.event === "provider_proxy_failed"), "the failure logged");
+    // its silence too: a themakers proxy's learnt by a handshake of harness's own
+    await until(() => events.some((event) => event.event === "provider_proxy_failed" && event.code === gone.code && event.step === "connect" && /ECONNREFUSED/.test(event.answer ?? "")), "the failure logged, its step and answer");
     assert.ok(!JSON.stringify(events).includes("the-token") && !JSON.stringify(events).includes("p w"), "no token or password in the log");
   });
 }
@@ -257,7 +266,7 @@ async function freePorts(count: number): Promise<number[]> {
   return ports;
 }
 
-test("a browser's doors at its ports: no password, for this user's processes; its sites never logged, a failure by its code alone, the problem", async () => {
+test("a browser's doors at its ports: no password, for this user's processes; the sites it reaches never logged, a failure by its target, code, step and answer, the problem", async () => {
   const target = await provider();
   closing.push(() => new Promise((resolve) => target.server.close(() => resolve())));
   const proxy = await fake(startSocks5Proxy({ resolve: { "site.test": target.port } }));
@@ -275,8 +284,11 @@ test("a browser's doors at its ports: no password, for this user's processes; it
   await proxy.close();
   assert.equal((await tunnel(`http://127.0.0.1:${ports[0]}`, "site.test:443", false)).code, "proxy_unreachable");
   assert.equal(made.problem()?.code, "proxy_unreachable");
-  assert.ok(!JSON.stringify(events).includes("site.test"), "no site in the log");
-  assert.ok(events.some((event) => event.event === "browser_proxy_failed" && event.code === "proxy_unreachable"));
+  // a site reached is not in the log; a failed connection is, by its target, step and the proxy's answer
+  assert.deepEqual(
+    events.flatMap((event) => (event.event === "provider_proxy_mode" ? [] : [{ ...event, answer: /ECONNREFUSED/.test(event.event === "browser_proxy_failed" ? (event.answer ?? "") : "") }])),
+    [{ event: "browser_proxy_failed", target: "site.test:443", code: "proxy_unreachable", step: "connect", answer: true }],
+  );
   await assert.rejects(made.listenAt([ports[0] as number], "browser"), /EADDRINUSE/, "a port taken fails it");
 });
 
@@ -403,6 +415,63 @@ test("off, with the system's proxy: through it (HTTPS_PROXY, ALL_PROXY SOCKS5); 
   assert.equal(gone.code, "proxy_unreachable");
   assert.equal(target.connections(), before, "no connection past the system's proxy");
   assert.deepEqual(viaHttp.gate.problem(), { code: "proxy_unreachable", at: 1 });
+});
+
+test("a themakers proxy's silence: where it stopped learnt by a handshake of harness's own, one at a time, the client never kept waiting for it", async () => {
+  // a deployment that drops its client's handshake (a fetch's, Sec-Fetch-Mode: the client says tunnel_unavailable) and holds harness's own
+  const held: { socket: Duplex; headers: IncomingHttpHeaders }[] = [];
+  const deployment = createSite((_request, response) => response.writeHead(404).end());
+  deployment.on("upgrade", (asked: IncomingMessage, socket: Duplex) => {
+    if (asked.headers["sec-fetch-mode"] !== undefined) {
+      socket.destroy();
+    } else {
+      held.push({ socket, headers: asked.headers });
+    }
+  });
+  // a deployment whose TLS never comes: closed at once
+  const cutting = createServer((socket) => socket.destroy());
+  for (const server of [deployment, cutting]) {
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    closing.push(() => new Promise((resolve) => server.close(() => resolve())));
+  }
+  closing.push(async () => held.forEach(({ socket }) => socket.destroy()));
+  const [door, nobody] = await freePorts(2);
+  const { gate: made, events } = await gate();
+  await made.listenAt([door as number], "browser");
+  const failed = (): GatewayEvent[] => events.filter((event) => event.event === "browser_proxy_failed");
+  const refused = async (): Promise<void> => {
+    const answer = await tunnel(`http://127.0.0.1:${door}`, "site.test:443", false);
+    assert.deepEqual([answer.status, answer.code], [502, "tunnel_unavailable"]);
+  };
+  const at = (scheme: string, server: Server | number): string => withToken(`themakers-proxy+${scheme}://127.0.0.1:${typeof server === "number" ? server : (server.address() as AddressInfo).port}`, "the-token");
+
+  // its upgrade unanswered: the client has its 502, the record waits for the probe; a failure meanwhile shares it
+  made.configure({ enabled: true, url: at("http", deployment) });
+  await refused();
+  await until(() => held.length === 1, "harness's own handshake");
+  assert.equal(failed().length, 0, "the record waits for the probe, held");
+  await refused();
+  assert.equal(held.length, 1, "one probe at a time");
+  assert.deepEqual([held[0]?.headers["x-proxy-target"], held[0]?.headers["x-proxy-token"]], ["site.test:443", "the-token"]);
+  held[0]?.socket.end("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+  await until(() => failed().length === 2, "both failures logged");
+  const record = { event: "browser_proxy_failed", target: "site.test:443", code: "tunnel_unavailable", step: "connect-tunnel", answer: "503 Service Unavailable" };
+  assert.deepEqual(failed(), [record, record]);
+
+  // its TLS cut short
+  made.configure({ enabled: true, url: at("https", cutting) });
+  await refused();
+  await until(() => failed().length === 3, "the TLS failure logged");
+  const tls = failed()[2];
+  assert.ok(tls?.event === "browser_proxy_failed" && tls.step === "tls" && (tls.answer ?? "") !== "", JSON.stringify(tls));
+
+  // nobody there
+  made.configure({ enabled: true, url: at("https", nobody as number) });
+  await refused();
+  await until(() => failed().length === 4, "the connection's failure logged");
+  const unreachable = failed()[3];
+  assert.ok(unreachable?.event === "browser_proxy_failed" && unreachable.step === "connect" && /ECONNREFUSED/.test(unreachable.answer ?? ""), JSON.stringify(unreachable));
+  assert.ok(!JSON.stringify(events).includes("the-token"), "no token in the log");
 });
 
 test("an address harness does not know: refused with its code", async () => {

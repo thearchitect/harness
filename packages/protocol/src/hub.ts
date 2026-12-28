@@ -405,9 +405,10 @@ export type ProviderProxyStatus = {
    * reach the proxy, until a connection goes through again; from its extension: `viaProxy`, the way
    * through the proxy in force; `controlledElsewhere`, another extension or a policy holds the
    * browser's proxy setting (its level of control); `override`, the operator's choice in the
-   * extension's window made without a hub is in force; `error`, Chrome's refusal.
+   * extension's window made without a hub is in force; `error`, Chrome's refusal, or its proxy's
+   * failure until a request gets through again; `lastErrorAt`, when its proxy last failed.
    */
-  browserState?: { configured: boolean; failure?: { code: string; at: number }; viaProxy?: boolean; controlledElsewhere?: string; override?: boolean; error?: string };
+  browserState?: { configured: boolean; failure?: { code: string; at: number }; viaProxy?: boolean; controlledElsewhere?: string; override?: boolean; error?: string; lastErrorAt?: number };
   problem?: { code: string; at: number };
 };
 

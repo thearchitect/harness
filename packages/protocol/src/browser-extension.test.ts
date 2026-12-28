@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import { appPath } from "./app-root.ts";
-import { effectiveWay, EXTENSION_ID, pacScript, portFor, type ExtensionState } from "./browser-extension.ts";
+import { effectiveWay, EXTENSION_ID, lastFailure, pacScript, portFor, type ExtensionState } from "./browser-extension.ts";
 
 const STATE: ExtensionState = { remote: { enabled: true, shown: "socks5://127.0.0.1:1080" }, browser: true, webrtc: true, ports: [1001, 1002, 1003] };
 
@@ -32,6 +32,11 @@ test("the PAC script: each host to one of the ports, as portFor says, never DIRE
     assert.equal(find(host), `PROXY 127.0.0.1:${portFor(host, STATE.ports)}`);
   }
   assert.ok(new Set(Array.from({ length: 50 }, (_, index) => portFor(`host-${index}.test`, STATE.ports))).size === STATE.ports.length, "every port used");
+});
+
+test("the proxy's last failure: its local time, in hours and minutes", () => {
+  assert.equal(lastFailure(new Date(2026, 11, 28, 8, 5, 59).getTime()), "last failure 08:05");
+  assert.equal(lastFailure(new Date(2026, 11, 28, 23, 55).getTime()), "last failure 23:55");
 });
 
 test("the extension's id is its manifest's key's", () => {

@@ -835,6 +835,7 @@ export class Hub {
               ...(extension?.controlledElsewhere !== undefined ? { controlledElsewhere: extension.controlledElsewhere } : {}),
               ...(extension?.override === true ? { override: true } : {}),
               ...(extension?.error !== undefined ? { error: extension.error } : {}),
+              ...(extension?.lastErrorAt !== undefined ? { lastErrorAt: extension.lastErrorAt } : {}),
             },
           }
         : {}),

@@ -25,6 +25,14 @@ declare namespace chrome {
     const onProxyError: Listener<(details: { fatal: boolean; error: string; details: string }) => void>;
   }
 
+  namespace webRequest {
+    type Completed = { url: string; fromCache: boolean; statusCode: number; responseHeaders?: { name: string; value?: string }[] };
+    const onCompleted: {
+      addListener(listener: (details: Completed) => void, filter: { urls: string[] }, extraInfoSpec?: "responseHeaders"[]): void;
+      removeListener(listener: (details: Completed) => void): void;
+    };
+  }
+
   namespace privacy.network {
     const webRTCIPHandlingPolicy: Setting<"default" | "default_public_and_private_interfaces" | "default_public_interface_only" | "disable_non_proxied_udp">;
   }

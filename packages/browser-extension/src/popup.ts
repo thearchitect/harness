@@ -2,12 +2,14 @@
 // a switch is the hub's setting (the hub applies it, as from its panel); without one, it takes
 // effect at once and lasts until a hub comes (background.ts).
 
+import { lastFailure, type ExtensionStatus } from "#protocol/browser-extension.ts";
+
 type View = {
   hub: "connected" | "absent";
   remote: { enabled: boolean; shown?: string };
   browser: boolean;
   webrtc: boolean;
-  status: { viaProxy: boolean; webrtcStrict: boolean; override: boolean; controlledElsewhere?: string; error?: string };
+  status: ExtensionStatus;
   restored: boolean;
   notice?: string;
 };
@@ -42,6 +44,8 @@ function draw(view: View): void {
     ...(view.hub === "connected" ? ["managed by the harness hub"] : []),
     ...(view.restored ? ["harness restored the hub's settings"] : []),
     ...(view.status.viaProxy && !view.status.webrtcStrict ? ["calls show your address"] : []),
+    // the proxy failed, and works again: when (its error while it stands is a problem)
+    ...(view.status.error === undefined && view.status.lastErrorAt !== undefined ? [lastFailure(view.status.lastErrorAt)] : []),
   ].join(" · ");
   element("problems").textContent = [
     ...(view.notice !== undefined ? [view.notice] : []),

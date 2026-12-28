@@ -4,22 +4,49 @@
 //   http://[user:pass@]host:port        CONNECT to it
 //   themakers-proxy+https://[<token>@]<address>   a tunnel of github.com/themakers/proxy (its client's
 //                                       connect), the token its address's user
-// A failure of the way is a DialError: its code goes to the client and the log.
+// A failure of the way is a DialError: its code goes to the client and the log, its step and the
+// proxy's answer to the log.
 
+import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { connect as netConnect, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { proxyFor, shownProxyUrl, systemProxyKind, type SystemProxy } from "#protocol/system-proxy.ts";
 
-/** A failure of the way to the target: its code goes to the client and the log. */
+/**
+ * The step of the way that failed: `connect` — to the proxy (or the target, straight), `tls` — the
+ * proxy's TLS, `connect-tunnel` — the way to the target through it (CONNECT, SOCKS5's request, a
+ * themakers tunnel).
+ */
+export type DialStep = "connect" | "tls" | "connect-tunnel";
+
+/** What the log says of a failure beyond its code: its step, and the proxy's answer (or the socket's error). */
+export type FailureDetail = { step?: DialStep; answer?: string };
+
+/**
+ * A failure of the way to the target: its code goes to the client and the log, its step and answer
+ * to the log. `probe`: what the dial could not tell, learnt afterwards (a themakers proxy's silence).
+ */
 export class DialError extends Error {
   readonly code: string;
+  readonly step: DialStep | undefined;
+  readonly answer: string | undefined;
+  readonly probe: ((signal: AbortSignal) => Promise<FailureDetail>) | undefined;
 
-  constructor(code: string, detail?: string) {
+  constructor(code: string, detail?: string, step?: DialStep, probe?: (signal: AbortSignal) => Promise<FailureDetail>) {
     super(detail !== undefined ? `${code}: ${detail}` : code);
     this.code = code;
+    this.step = step;
+    this.answer = detail;
+    this.probe = probe;
   }
+}
+
+/** A target as `host:port`, an IPv6 address in brackets. */
+export function authority(host: string, port: number): string {
+  return host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`;
 }
 
 export type Dial = (host: string, port: number) => Promise<Duplex>;
@@ -107,7 +134,7 @@ export function dialDirect(host: string, port: number): Promise<Duplex> {
       socket.off("error", reject);
       resolve(socket);
     });
-    socket.once("error", (error) => reject(new DialError("connect_failed", error.message)));
+    socket.once("error", (error) => reject(new DialError("connect_failed", error.message, "connect")));
   });
 }
 
@@ -119,7 +146,7 @@ function toProxy(proxy: URL, defaultPort: number): Promise<Socket> {
       socket.removeAllListeners("error");
       resolve(socket);
     });
-    socket.once("error", (error) => reject(new DialError("proxy_unreachable", error.message)));
+    socket.once("error", (error) => reject(new DialError("proxy_unreachable", error.message, "connect")));
   });
 }
 
@@ -147,9 +174,9 @@ function readBytes(socket: Socket, buffered: { data: Buffer }, count: number): P
           // more to come
         }
       };
-      const onEnd = (): void => {
+      const onEnd = (error?: Error): void => {
         cleanup();
-        reject(new DialError("proxy_refused", "the proxy closed the connection"));
+        reject(new DialError("proxy_refused", error !== undefined ? `the proxy closed the connection: ${error.message}` : "the proxy closed the connection", "connect-tunnel"));
       };
       const cleanup = (): void => {
         socket.off("data", onData);
@@ -178,14 +205,14 @@ export async function dialSocks5(proxy: URL, host: string, port: number): Promis
     socket.write(Buffer.from(withPassword ? [5, 1, 2] : [5, 1, 0]));
     const choice = await readBytes(socket, buffered, 2);
     if (choice[0] !== 5 || choice[1] !== (withPassword ? 2 : 0)) {
-      throw new DialError(choice[1] === 0xff ? "auth_failed" : "proxy_refused", `the proxy chose method ${choice[1]}`);
+      throw new DialError(choice[1] === 0xff ? "auth_failed" : "proxy_refused", `the proxy chose method ${choice[1]}`, "connect-tunnel");
     } else if (withPassword) {
       const name = Buffer.from(user);
       const secret = Buffer.from(password);
       socket.write(Buffer.concat([Buffer.from([1, name.length]), name, Buffer.from([secret.length]), secret]));
       const answer = await readBytes(socket, buffered, 2);
       if (answer[1] !== 0) {
-        throw new DialError("auth_failed", "the proxy refused the user and password");
+        throw new DialError("auth_failed", "the proxy refused the user and password", "connect-tunnel");
       } else {
         // signed in
       }
@@ -196,7 +223,7 @@ export async function dialSocks5(proxy: URL, host: string, port: number): Promis
     socket.write(Buffer.concat([Buffer.from([5, 1, 0, 3, name.length]), name, Buffer.from([port >> 8, port & 0xff])]));
     const reply = await readBytes(socket, buffered, 4);
     if (reply[1] !== 0) {
-      throw new DialError(reply[1] === 2 ? "proxy_refused" : "connect_failed", `the proxy answered ${reply[1]}`);
+      throw new DialError(reply[1] === 2 ? "proxy_refused" : "connect_failed", `the proxy answered ${reply[1]}`, "connect-tunnel");
     } else {
       // the bound address after it: its length by its type
       const kind = reply[3];
@@ -218,16 +245,20 @@ export async function dialSocks5(proxy: URL, host: string, port: number): Promis
 /** CONNECT through an HTTP proxy (Basic, when the address has a user and password). */
 export function dialHttp(proxy: URL, host: string, port: number): Promise<Duplex> {
   return new Promise((resolve, reject) => {
-    const authority = host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`;
+    const target = authority(host, port);
     const user = decodeURIComponent(proxy.username);
     const password = decodeURIComponent(proxy.password);
+    // its own connection, never one of a pool: what fails before it is open is the step `connect`
+    let step: DialStep = "connect";
     const request = httpRequest({
       host: proxy.hostname.replace(/^\[(.*)\]$/, "$1"),
       port: proxy.port !== "" ? Number(proxy.port) : 80,
+      agent: false,
       method: "CONNECT",
-      path: authority,
-      headers: { host: authority, ...(user !== "" || password !== "" ? { "proxy-authorization": `Basic ${Buffer.from(`${user}:${password}`).toString("base64")}` } : {}) },
+      path: target,
+      headers: { host: target, ...(user !== "" || password !== "" ? { "proxy-authorization": `Basic ${Buffer.from(`${user}:${password}`).toString("base64")}` } : {}) },
     });
+    request.once("socket", (socket: Socket) => socket.once("connect", () => (step = "connect-tunnel")));
     request.once("connect", (response, socket, head) => {
       if (response.statusCode === 200) {
         if (head.length > 0) {
@@ -238,10 +269,72 @@ export function dialHttp(proxy: URL, host: string, port: number): Promise<Duplex
         resolve(socket);
       } else {
         socket.destroy();
-        reject(new DialError(response.statusCode === 407 ? "auth_failed" : "proxy_refused", `the proxy answered ${response.statusCode}`));
+        reject(new DialError(response.statusCode === 407 ? "auth_failed" : "proxy_refused", `the proxy answered ${response.statusCode} ${response.statusMessage}`, "connect-tunnel"));
       }
     });
-    request.once("error", (error) => reject(new DialError("proxy_unreachable", error.message)));
+    request.once("error", (error) => reject(new DialError("proxy_unreachable", error.message, step)));
     request.end();
+  });
+}
+
+/** How long a probe of a themakers proxy waits for its answer. */
+const PROBE_LIMIT_MS = 10_000;
+
+/**
+ * What a themakers proxy's silence (`tunnel_unavailable`) was, which its client does not tell (its
+ * WebSocket's handshake keeps the step and the answer to itself): the same handshake made again by
+ * harness, with the same token and target, to see where it stops — the connection to the
+ * deployment, its TLS, or its answer to the upgrade (an HTTP status, `101` when it answers now).
+ * Never fails; a probe stopped (`signal`) or unanswered in its time says so.
+ */
+export function probeThemakers(address: { url: string; token?: string }, target: string, signal: AbortSignal): Promise<FailureDetail> {
+  return new Promise((resolve) => {
+    const endpoint = new URL(address.url);
+    const secure = endpoint.protocol === "https:";
+    let step: DialStep = "connect";
+    let ended = false;
+    const request = (secure ? httpsRequest : httpRequest)(endpoint, {
+      agent: false,
+      headers: {
+        connection: "Upgrade",
+        upgrade: "websocket",
+        "sec-websocket-version": "13",
+        "sec-websocket-key": randomBytes(16).toString("base64"),
+        "x-proxy-target": target,
+        ...(address.token !== undefined ? { "x-proxy-token": address.token } : {}),
+      },
+    });
+    const end = (answer: string): void => {
+      if (ended) {
+        return; // told already: the request's own end after it
+      } else {
+        ended = true;
+        clearTimeout(timer);
+        signal.removeEventListener("abort", stopped);
+        request.destroy();
+        resolve({ step, answer });
+      }
+    };
+    const stopped = (): void => end("not learnt: the gateway closed");
+    const timer = setTimeout(() => end(`no answer in ${PROBE_LIMIT_MS / 1000} s`), PROBE_LIMIT_MS);
+    request.once("socket", (socket: Socket) => {
+      socket.once("connect", () => (step = secure ? "tls" : "connect-tunnel"));
+      socket.once("secureConnect", () => (step = "connect-tunnel"));
+    });
+    request.once("response", (response) => {
+      response.resume();
+      end(`${response.statusCode} ${response.statusMessage}`);
+    });
+    request.once("upgrade", (response, socket) => {
+      socket.destroy();
+      end(`${response.statusCode}: answers now`);
+    });
+    request.on("error", (error) => end(error.message));
+    if (signal.aborted) {
+      stopped();
+    } else {
+      signal.addEventListener("abort", stopped, { once: true });
+      request.end();
+    }
   });
 }

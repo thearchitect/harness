@@ -19,8 +19,11 @@ system's proxy (below) when there is one for the target, straight otherwise. So:
   direct connection;
 - the gateway never terminates TLS: it joins a tunnel (CONNECT) to its target, and passes a plain
   `http://` request on as it is; it logs each connection's host, port and
-  way (`provider_connect`, in the hub's log) and each failure's code and error
-  (`provider_proxy_failed`), never a token or password. `tunnel_unavailable` is the proxy's silence;
+  way (`provider_connect`, in the hub's log) and each failure's code and error, the step that
+  failed (`connect` to the proxy, its `tls`, `connect-tunnel` through it) and the proxy's answer
+  (`provider_proxy_failed`), never a token or password. `tunnel_unavailable` is the proxy's silence:
+  its client tells no more, so harness makes the proxy's handshake once more itself to learn the step
+  and the answer (one at a time, up to 10 s; the request does not wait for it);
   `proxy_client_failed` is a failure of harness's own client of it.
 
 The agent's process has this one way out, whoever connects in it: a provider, a login, a remote MCP
@@ -86,10 +89,12 @@ providers' proxy. The proxy's switch, its address and the direct list are follow
 | on | on | the providers' proxy, never past it | through it; `webrtc` off: straight, showing this machine's address |
 
 `webrtc` (the panel, `harness hub proxy webrtc on|off`) is on by default: calls go through the proxy
-too, or not at all where they cannot (a call needs UDP, which few proxies carry). The sites are not
-in any log; a failure is, by its code (`harness logs --source browser-proxy`), and the panel shows
-it under `browser`, with what keeps the way from being set: another extension, or a policy of the
-machine, holding the browser's proxy setting.
+too, or not at all where they cannot (a call needs UDP, which few proxies carry). The sites reached are
+not in any log; a failed connection is, by its target (`host:port`), code, step and the proxy's
+answer (`harness logs --source browser-proxy`). The panel shows a failure under `browser`, with what
+keeps the way from being set: another extension, or a policy of the machine, holding the browser's
+proxy setting. The browser's own error (`ERR_TUNNEL_CONNECTION_FAILED`) shows there until a request
+gets through the proxy again; then `last failure 08:55`, its time, in the muted colour.
 
 The extension's window (its button in Chrome's toolbar) shows the way and has both switches. With a
 hub running they are the hub's (`managed by the harness hub`); without one, a switch takes effect at

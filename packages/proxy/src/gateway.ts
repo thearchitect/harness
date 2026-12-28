@@ -23,7 +23,7 @@ import type { Duplex } from "node:stream";
 import { ProxyClient, ProxyError } from "@themakers/proxy/harness.js";
 import { goesDirect } from "#protocol/direct-hosts.ts";
 import { shownProxyUrl, type SystemProxy } from "#protocol/system-proxy.ts";
-import { codeOf, DialError, dialHttp, dialSocks5, ownProcess, proxyKind, systemRoute, themakersAddress, type Dial, type Route, type Via } from "./dial.ts";
+import { authority, codeOf, DialError, dialHttp, dialSocks5, ownProcess, probeThemakers, proxyKind, systemRoute, themakersAddress, type Dial, type DialStep, type FailureDetail, type Route, type Via } from "./dial.ts";
 
 /** The mode the gateway dials in: off, or a proxy, its credentials in its address, and what goes past it. */
 export type GatewayMode = { enabled: false } | { enabled: true; url: string; direct?: readonly string[] };
@@ -31,7 +31,8 @@ export type GatewayMode = { enabled: false } | { enabled: true; url: string; dir
 /**
  * Who passes through a door, and how: `agent` — an agent's traffic (what it runs for itself, the
  * hub's own requests, a session's own browser): its connections in the log; `browser` — the
- * operator's browsing: its sites never logged. The proxy's failures are the problem for both.
+ * operator's browsing: the sites it reaches never logged, a failed connection's target alone. The
+ * proxy's failures are the problem for both.
  */
 export type Client = "agent" | "browser";
 /** A way into the gateway: its credentials (the agents') or the user's own processes (browsers'). */
@@ -39,10 +40,13 @@ type Door = { auth: "credentials" | "owner"; client: Client };
 
 export type GatewayEvent =
   | { event: "provider_connect"; host: string; port: number; via: Via }
-  | { event: "provider_proxy_failed"; host: string; port: number; code: string; error: string }
+  | { event: "provider_proxy_failed"; host: string; port: number; code: string; error: string; step?: DialStep; answer?: string }
   | { event: "provider_proxy_mode"; via: Via; url?: string }
-  /** A browser's connection failed: its code alone (the operator's sites are not logged). */
-  | { event: "browser_proxy_failed"; code: string };
+  /**
+   * A browser's connection failed: its target (`host:port`), its code, the step that failed and the
+   * proxy's answer (the sites reached are not logged).
+   */
+  | { event: "browser_proxy_failed"; target: string; code: string; step?: DialStep; answer?: string };
 
 export type GatewayDeps = {
   log(event: GatewayEvent): void;
@@ -76,6 +80,10 @@ export class Gateway {
   private failure: { code: string; at: number } | undefined;
   /** The mode it dials in (undefined: none was given yet). */
   private mode: GatewayMode | undefined;
+  /** The probe of a failure under way (DialError's `probe`): one at a time, shared by the failures meanwhile. */
+  private probing: Promise<FailureDetail> | undefined;
+  /** Stops a probe under way as the gateway closes. */
+  private readonly closing = new AbortController();
 
   constructor(deps: GatewayDeps) {
     this.deps = deps;
@@ -201,12 +209,20 @@ export class Gateway {
           const client = ProxyClient.open(themakersAddress(url));
           client.catch(() => undefined); // its failure is each dial's, told there
           this.themakers = client;
+          const address = themakersAddress(url);
           const dial: Dial = async (host, port) => {
             try {
               return await (await client).connect(host, port);
             } catch (error) {
               // a ProxyError is the client's word about the proxy; any other is the client's own failure
-              throw new DialError(error instanceof ProxyError ? error.code : "proxy_client_failed", error instanceof Error ? error.message : String(error));
+              if (!(error instanceof ProxyError)) {
+                throw new DialError("proxy_client_failed", error instanceof Error ? error.message : String(error));
+              } else if (error.code === "tunnel_unavailable") {
+                // the client tells no more of the deployment's silence: a handshake of harness's own learns it
+                throw new DialError(error.code, undefined, undefined, (signal) => probeThemakers(address, authority(host, port), signal));
+              } else {
+                throw new DialError(error.code, error.code, "connect-tunnel");
+              }
             }
           };
           this.route = () => ({ via: "themakers-proxy", dial });
@@ -247,6 +263,8 @@ export class Gateway {
   }
 
   async close(): Promise<void> {
+    this.closing.abort();
+    await this.probing; // its record written first
     this.closeTunnels(() => true);
     await this.themakers?.then((client) => client.close()).catch(() => undefined);
     for (const told of [...this.modeWaiters]) {
@@ -270,9 +288,8 @@ export class Gateway {
     return given !== undefined && given.length === expected.length && timingSafeEqual(Buffer.from(given), Buffer.from(expected));
   }
 
-  /** An error's text without the proxy's user and password, as the address has them and decoded. */
-  private withoutCredentials(text: string): string {
-    const url = this.mode?.enabled === true ? this.mode.url : "";
+  /** An error's text without the proxy's user and password, as the address (the mode's now) has them and decoded. */
+  private withoutCredentials(text: string, url = this.mode?.enabled === true ? this.mode.url : ""): string {
     const parts = (/^[a-z][a-z0-9+.-]*:\/\/([^@/]*)@/i.exec(url)?.[1] ?? "").split(":").filter((part) => part !== "");
     return parts.flatMap((part) => [part, decodeURIComponent(part)]).reduce((shown, secret) => shown.replaceAll(secret, "***"), text);
   }
@@ -310,13 +327,58 @@ export class Gateway {
   }
 
   /**
+   * What the log says of a failure: at once, or when its probe has learnt it (the client's answer
+   * never waits for it). The credentials of the mode it failed in are masked in it.
+   */
+  private logFailure(error: unknown, host: string, port: number, by: Client): void {
+    const url = this.mode?.enabled === true ? this.mode.url : "";
+    const code = codeOf(error);
+    const write = (detail: FailureDetail): void => {
+      const told = {
+        ...(detail.step !== undefined ? { step: detail.step } : {}),
+        ...(detail.answer !== undefined ? { answer: this.withoutCredentials(detail.answer, url) } : {}),
+      };
+      if (by === "agent") {
+        this.deps.log({ event: "provider_proxy_failed", host, port, code, error: this.withoutCredentials(error instanceof Error ? error.message : String(error), url), ...told });
+      } else {
+        this.deps.log({ event: "browser_proxy_failed", target: authority(host, port), code, ...told });
+      }
+    };
+    if (error instanceof DialError && error.probe !== undefined) {
+      void this.probe(error.probe).then(write);
+    } else if (error instanceof DialError) {
+      write({ ...(error.step !== undefined ? { step: error.step } : {}), ...(error.answer !== undefined ? { answer: error.answer } : {}) });
+    } else {
+      write({ answer: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  /** A failure's probe: the one under way, or this one started. */
+  private probe(start: (signal: AbortSignal) => Promise<FailureDetail>): Promise<FailureDetail> {
+    if (this.probing !== undefined) {
+      return this.probing; // shared: one at a time
+    } else {
+      const probing = start(this.closing.signal).finally(() => {
+        if (this.probing === probing) {
+          this.probing = undefined;
+        } else {
+          // another one's already
+        }
+      });
+      this.probing = probing;
+      return probing;
+    }
+  }
+
+  /**
    * A connection to a target for a client's socket, closed as the client goes; undefined: the client
    * went while it was dialled. The sites the operator's browser opens are not logged, its failures
-   * only by their code. Before the first mode, when the gateway waits for one, nothing goes out.
+   * by their target, code, step and answer. Before the first mode, when the gateway waits for one,
+   * nothing goes out.
    */
   private async reach(host: string, port: number, client: Socket, by: Client): Promise<Duplex | undefined> {
     if (!(await this.modeGiven())) {
-      this.deps.log({ event: "browser_proxy_failed", code: "not_configured" });
+      this.deps.log({ event: "browser_proxy_failed", target: authority(host, port), code: "not_configured" });
       throw new DialError("not_configured", "no way was given yet: nothing goes out");
     } else {
       // a way to go
@@ -347,11 +409,7 @@ export class Gateway {
       }
     } catch (error) {
       const code = codeOf(error);
-      if (by === "agent") {
-        this.deps.log({ event: "provider_proxy_failed", host, port, code, error: this.withoutCredentials(error instanceof Error ? error.message : String(error)) });
-      } else {
-        this.deps.log({ event: "browser_proxy_failed", code });
-      }
+      this.logFailure(error, host, port, by);
       if (via !== "direct") {
         this.failure = { code, at: this.deps.now() };
         this.deps.changed();

@@ -14,7 +14,8 @@
 //   proxy → { hello: { version } }, then { state: { configured, failure? } } at each change
 // Once it listens on every port and its socket it writes `ready` on stdout: the holder starts Chrome
 // then (nix/browser-holder.c). Its stdin's end (the holder's: the browser ended) is its own. Its log: source `browser-proxy`, no
-// site's address in it.
+// site's address in it but a failed connection's target (`browser_proxy_failed`, with its step and
+// the proxy's answer).
 
 process.env.UV_THREADPOOL_SIZE ??= "64"; // names resolved for many sites at once (the pool is made at its first use)
 

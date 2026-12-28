@@ -38,6 +38,10 @@ let counter = 0;
 let linked = false;
 const waiting = new Map<number, (acked: boolean) => void>();
 let status: ExtensionStatus = { viaProxy: false, webrtcStrict: false, override: false };
+/** The proxy's failure the status tells, until a request gets through it again (a refusal of Chrome's is apply's own). */
+let proxyError: string | undefined;
+/** A request that completes is watched for while a failure of the proxy stands, never else (each would wake the worker). */
+let watching = false;
 /** The changes of the way, one after another. */
 let applying: Promise<void> = Promise.resolve();
 
@@ -117,7 +121,9 @@ function apply(): Promise<void> {
         // Chrome's own way is no matter of control; the proxy's is
         ...(way.viaProxy && control !== "controlled_by_this_extension" ? { controlledElsewhere: control } : {}),
         ...(error !== undefined ? { error } : {}),
+        ...(status.lastErrorAt !== undefined ? { lastErrorAt: status.lastErrorAt } : {}),
       };
+      proxyError = undefined; // the way set again: its own error, if any, is Chrome's
       await badge();
       send({ kind: "status", status });
     }
@@ -304,13 +310,46 @@ chrome.runtime.onMessage.addListener((message, _sender, respond) => {
 chrome.proxy.settings.onChange.addListener(() => void apply());
 chrome.proxy.onProxyError.addListener((details) => {
   if (details.fatal) {
-    status = { ...status, error: details.error };
+    proxyError = details.error;
+    status = { ...status, error: details.error, lastErrorAt: Date.now() };
     void badge();
     send({ kind: "status", status });
+    if (!watching) {
+      watching = true;
+      chrome.webRequest.onCompleted.addListener(gotThrough, { urls: ["http://*/*", "https://*/*"] }, ["responseHeaders"]);
+    } else {
+      // watched for already
+    }
   } else {
     // a page's own failure
   }
 });
+
+/**
+ * A request completed while the proxy's failure stands: one that went through the proxy — not from
+ * Chrome's cache, not the browser's proxy's own refusal (X-Harness-Proxy-Error) — clears it; its
+ * time stays.
+ */
+function gotThrough(details: chrome.webRequest.Completed): void {
+  const refused = details.responseHeaders?.some((header) => header.name.toLowerCase() === "x-harness-proxy-error") === true;
+  if (proxyError === undefined || status.error !== proxyError) {
+    stopWatching(); // the way was set again meanwhile: the failure went with it
+  } else if (details.fromCache || !status.viaProxy || refused) {
+    // nothing the proxy did
+  } else {
+    proxyError = undefined;
+    const { error: _cleared, ...through } = status;
+    status = through;
+    stopWatching();
+    void badge();
+    send({ kind: "status", status });
+  }
+}
+
+function stopWatching(): void {
+  chrome.webRequest.onCompleted.removeListener(gotThrough);
+  watching = false;
+}
 
 // the menu: what of the page goes to the session the operator works in (made once Chrome installed the extension)
 chrome.runtime.onInstalled.addListener(() => {

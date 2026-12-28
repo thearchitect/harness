@@ -35,9 +35,18 @@ export type ExtensionStatus = {
   override: boolean;
   /** The proxy setting is not the extension's (another extension or a policy: its level of control). */
   controlledElsewhere?: string;
-  /** Chrome refused a setting, or its proxy failed: its words. */
+  /** Chrome refused a setting, or its proxy failed (until a request gets through it again): its words. */
   error?: string;
+  /** When its proxy last failed (ms since the epoch), kept after its error went. */
+  lastErrorAt?: number;
 };
+
+/** The time of the browser's proxy's last failure as the extension's window and the panel say it. */
+export function lastFailure(at: number): string {
+  const moment = new Date(at);
+  const two = (value: number): string => String(value).padStart(2, "0");
+  return `last failure ${two(moment.getHours())}:${two(moment.getMinutes())}`;
+}
 
 /**
  * A message of the extension, numbered. `tabs`: the tab in front of the operator's last focused

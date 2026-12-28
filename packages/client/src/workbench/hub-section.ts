@@ -2,6 +2,7 @@
 // paired devices. Pure: what the hub's status says, drawn as rows; Workbench acts on them. An address
 // with a password or a token is never typed on a screen: `harness hub proxy on --stdin` takes it.
 
+import { lastFailure } from "#protocol/browser-extension.ts";
 import type { HubStatus } from "#protocol/hub.ts";
 import type { PanelItem, PanelNote } from "./panel.ts";
 import { PANEL_ROW_COLUMNS } from "./panel-size.ts";
@@ -55,8 +56,8 @@ const CONTROLLED: Record<string, string> = {
 
 /**
  * What the machine's browser tells while it runs: its own proxy without the hub's way, or failing;
- * its proxy setting held by another; Chrome's refusal; the operator's choice in the browser made
- * without a hub.
+ * its proxy setting held by another; Chrome's refusal or its proxy's failure, else when its proxy
+ * last failed (dim); the operator's choice in the browser made without a hub.
  */
 function browserUnder(proxy: HubStatus["providerProxy"]): PanelNote[] {
   const state = proxy.browserState;
@@ -67,7 +68,7 @@ function browserUnder(proxy: HubStatus["providerProxy"]): PanelNote[] {
       ...(!state.configured ? [{ text: "no way given: refused", tone: "error" as const }] : []),
       ...(state.failure !== undefined ? [{ text: `failing: ${PROXY_PROBLEMS[state.failure.code] ?? state.failure.code}`, tone: "error" as const }] : []),
       ...(state.controlledElsewhere !== undefined ? [{ text: CONTROLLED[state.controlledElsewhere] ?? state.controlledElsewhere, tone: "error" as const }] : []),
-      ...(state.error !== undefined ? [{ text: state.error, tone: "error" as const }] : []),
+      ...(state.error !== undefined ? [{ text: state.error, tone: "error" as const }] : state.lastErrorAt !== undefined ? [{ text: lastFailure(state.lastErrorAt) }] : []),
       ...(state.override === true ? [{ text: "chosen in the browser" }] : []),
     ];
   }

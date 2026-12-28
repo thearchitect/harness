@@ -1,7 +1,8 @@
 // The machine's browser's way as its extension sets it (docs/operations/browser.md,
 // docs/operations/proxy.md): the operator's switch takes effect on an open page, both ways; the
 // switch in the extension's window is the hub's setting while a hub is there. A site stands in under
-// a name only the proxy resolves: a page that went its own way fails to resolve it. The calls'
+// a name only the proxy resolves: a page that went its own way fails to resolve it. The proxy's
+// failure stands in the browser's state until a request gets through it again. The calls'
 // (WebRTC) way wants a machine with an address besides the loopback: tests/vm/browser-webrtc.vm.ts.
 
 import assert from "node:assert/strict";
@@ -9,6 +10,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
 import type { HubConnection } from "#client/connection.ts";
+import { readLogs } from "#hub/log-files.ts";
 import { EXTENSION_ID } from "#protocol/browser-extension.ts";
 import { startSocks5Proxy } from "#testkit/fakes/proxies.ts";
 import { createStand } from "#testkit/stand/stand.ts";
@@ -30,7 +32,12 @@ test("the way on an open page, both ways; the extension's window sets the hub's 
     site.closeAllConnections();
     site.close();
   });
-  const proxy = await startSocks5Proxy({ resolve: { "site.test": (site.address() as AddressInfo).port } });
+  // a name the proxy cannot reach: a port nobody listens on
+  const nobody = createServer();
+  await new Promise<void>((resolve) => nobody.listen(0, "127.0.0.1", resolve));
+  const refusedPort = (nobody.address() as AddressInfo).port;
+  await new Promise((resolve) => nobody.close(resolve));
+  const proxy = await startSocks5Proxy({ resolve: { "site.test": (site.address() as AddressInfo).port, "refused.test": refusedPort }, auth: { user: "operator", password: "the-password" } });
   closing.push(() => proxy.close());
   const stand = await createStand({});
   closing.push(() => stand.down());
@@ -60,6 +67,19 @@ test("the way on an open page, both ways; the extension's window sets the hub's 
   await until(() => status().browserState?.viaProxy === true, "the extension set the way through the proxy");
   assert.equal(await loads(SITE), true);
   assert.ok(proxy.asked.includes("site.test:80"), proxy.asked.join(" "));
+
+  // the proxy fails a page: the browser's error stands until a request gets through again, its time kept
+  const failed = await run(`return await page.goto("https://refused.test/").then(() => "loaded", (error) => String(error));`, "a page the proxy cannot reach");
+  assert.match(failed, /ERR_TUNNEL_CONNECTION_FAILED/);
+  await until(() => status().browserState?.error !== undefined && status().browserState?.lastErrorAt !== undefined, "the browser's proxy error told");
+  assert.equal(await loads(`${SITE}?again`), true);
+  await until(() => status().browserState?.error === undefined, "its error cleared by a request that got through");
+  assert.notEqual(status().browserState?.lastErrorAt, undefined, "its time kept");
+  // the browser's proxy's log: the failed connection's target, step and the proxy's answer, never its password
+  const proxyLog = readLogs(stand.layout.log, { sources: ["browser-proxy"] });
+  const failure = proxyLog.find((record) => record.event === "browser_proxy_failed" && record.target === "refused.test:443");
+  assert.ok(failure?.code === "connect_failed" && failure.step === "connect-tunnel" && failure.answer === "the proxy answered 5", JSON.stringify(failure));
+  assert.ok(!JSON.stringify(proxyLog).includes("the-password"), "no password in the log");
 
   // off again: Chrome's own way at once
   await hub.request("hub_provider_proxy_set", { browser: false });
