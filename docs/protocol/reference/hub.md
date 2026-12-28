@@ -177,7 +177,7 @@ The hub asks a client something of its own: its interface settings (client_setti
 
 ### `sessions_list`
 
-Sessions stored on the hub, newest first, with the agent serving each and its file's mtime (whether what a client read is current). → { sessions }
+Sessions stored on the hub, newest first, with the agent serving each, its file's mtime (whether what a client read is current) and whether it is a subagent's. → { sessions }
 
 | Field | Type | Required | Description |
 |---|---|---|---|

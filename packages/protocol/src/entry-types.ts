@@ -2,10 +2,11 @@
 // them, and a client reads a session without its agent from them (stored-view.ts). Their formats
 // are declared in documents/entries.ts; the names come from there.
 
-import { ENTRY_TYPES } from "./documents/entries.ts";
+import { customData, ENTRY_TYPES } from "./documents/entries.ts";
 import type { Task } from "./tasks.ts";
 
 export const ENTRY = {
+  subagent: ENTRY_TYPES.subagent.type,
   madness: ENTRY_TYPES.madness.type,
   instructions: ENTRY_TYPES.instructions.type,
   mode: ENTRY_TYPES.mode.type,
@@ -17,6 +18,18 @@ export const ENTRY = {
   task: ENTRY_TYPES.task.type,
   prefixChange: ENTRY_TYPES.prefixChange.type,
 } as const;
+
+/** A subagent's session: its name, the agent's session file, the id of the session it was written in. */
+export type SubagentEntryData = { name: string; parent?: string; session: string };
+
+/**
+ * The mark of a subagent's session when this entry is one written in the session `sessionId`;
+ * undefined otherwise (another entry, or a mark a fork copied from another session).
+ */
+export function ownSubagentMark(entry: { type: string } | undefined, sessionId: string): SubagentEntryData | undefined {
+  const mark = customData<SubagentEntryData>(ENTRY_TYPES.subagent, entry);
+  return mark !== undefined && mark.session === sessionId ? mark : undefined;
+}
 
 /** What of a request's prefix changed since the one before (a cache miss's causes). */
 export type PrefixChangeEntry = { system: boolean; tools: boolean; history?: { from: number; of: number } };

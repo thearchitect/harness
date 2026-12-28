@@ -82,6 +82,8 @@ export type SessionListItem = {
   mtime: number;
   messageCount: number;
   firstMessage?: string;
+  /** A subagent's session (its own harness-subagent entry): out of the history of folders. */
+  subagent?: true;
   /** The agent serving it now, if any. */
   agent?: string;
 };

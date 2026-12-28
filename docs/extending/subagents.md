@@ -39,6 +39,8 @@ A session records each task at every change of its state (`harness-task` entries
 counts), so its list outlives its agent: a command that ran when its agent ended is `stopped` by
 the session's end; a subagent's task nothing waited for outlives the agent (the hub keeps the
 subagent), is followed again when the session opens, and reports then if it ended meanwhile.
+A subagent's session is marked (`harness-subagent`: its name, the agent's session, its own id; a
+copy made by a fork is not marked by it): the history of folders leaves it out.
 
 ## Events
 

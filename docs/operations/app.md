@@ -122,7 +122,8 @@ The same in the TUI and the app:
   tab, the pointer lights a row up; a session's row drags to another place (the app). On a screen too narrow
   for it the app's `Sessions` button brings it over the screen.
 - `ctrl+n` (or `+ new`) chooses the new session's folder in the chat zone, by typing alone: the
-  folders of recent sessions (newest first) under `folder ⇒`, which browses the hub's folders.
+  folders of the operator's recent sessions (newest first; subagents' sessions are not among them)
+  under `folder ⇒`, which browses the hub's folders.
   Typing filters, `↑`/`↓` choose, `→` opens a folder (its `· this folder` chosen: `enter` starts
   there at once), `←` goes up (back on the folder left), `/` opens the best match (`har/cr/`
   walks down), `~` or `/` first browse from the home or the root, `enter` starts the session there,

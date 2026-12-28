@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 import { cwdSessionsDir } from "#protocol/layout.ts";
 import { SessionIndex, type IndexRead } from "./session-index.ts";
 
@@ -55,6 +56,31 @@ test("the index lists what pi's own session list says of the same files", async 
     ofA.map((summary) => summary.id),
     expected.filter((info) => info.cwd === projects[0]).map((info) => info.id),
   );
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("a session with its own subagent's mark is a subagent's; a fork is not, though it copied the mark; a mark written later is read", async () => {
+  const root = mkdtempSync(join(tmpdir(), "session-index-"));
+  const project = join(root, "project");
+  const mark = (manager: SessionManager, name: string): void => {
+    manager.appendCustomEntry(ENTRY_TYPES.subagent.type, writeEntry(ENTRY_TYPES.subagent, { name, parent: "/parent.jsonl", session: manager.getSessionId() }));
+  };
+  const marked = session(root, project, 1);
+  mark(marked, "mapper");
+  const plain = session(root, project, 1);
+  const later = session(root, project, 1);
+  const copied = SessionManager.forkFrom(marked.getSessionFile() ?? "", project, cwdSessionsDir(root, resolve(project)));
+  const forked = SessionManager.forkFrom(plain.getSessionFile() ?? "", project, cwdSessionsDir(root, resolve(project)));
+  const index = new SessionIndex(root);
+  const subagentOf = async (manager: SessionManager): Promise<boolean | undefined> => (await index.list()).find((summary) => summary.path === manager.getSessionFile())?.subagent;
+
+  assert.equal(await subagentOf(marked), true);
+  assert.equal(await subagentOf(plain), undefined);
+  assert.equal(await subagentOf(copied), undefined, "a fork of a subagent's session carries its mark, not its own");
+  assert.equal(await subagentOf(forked), undefined, "a fork (parentSession, no mark) is the operator's");
+  assert.equal(await subagentOf(later), undefined);
+  mark(later, "late");
+  assert.equal(await subagentOf(later), true, "the changed file read again");
   rmSync(root, { recursive: true, force: true });
 });
 

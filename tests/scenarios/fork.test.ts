@@ -4,7 +4,8 @@
 // the model, once, where the history's paths were; a fork into its own folder tells nothing. /fork
 // in a window makes a copy: a new tab `‹name› fork` right after the original, which stays with its
 // draft. A stored session whose folder is gone does not start (folder_gone): the folder choice opens
-// for it, and the fork takes its tab's place with its draft.
+// for it, and the fork takes its tab's place with its draft. A subagent's session is marked as one:
+// its folder stays out of the history of folders, an operator's fork of it does not.
 
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -114,13 +115,13 @@ describe("a session forked into another folder", () => {
   });
 });
 
-describe("/fork in the window", () => {
-  /** The window's folder choice, as its main zone shows it. */
-  const choiceOf = (workbench: Workbench) => {
-    const main = workbench.screen(120, { mode: "plan" }).zones.main;
-    return main.kind === "newSession" ? main.choice : undefined;
-  };
+/** The window's folder choice, as its main zone shows it. */
+const choiceOf = (workbench: Workbench) => {
+  const main = workbench.screen(120, { mode: "plan" }).zones.main;
+  return main.kind === "newSession" ? main.choice : undefined;
+};
 
+describe("/fork in the window", () => {
   /** Chooses `path` among the rows the choice shows (recent folders, or a folder's own). */
   const chooseFolder = async (workbench: Workbench, path: string): Promise<void> => {
     const choice = choiceOf(workbench);
@@ -208,5 +209,65 @@ describe("/fork in the window", () => {
     assert.equal(workbench.tabs().length, count, "in its tab's place");
     assert.ok(!workbench.tabs().some((tab) => tab.sessionId === fork?.sessionId), "the gone one's tab replaced");
     assert.equal(workbench.draftText(workbench.activeTab() ?? original), "in the copy", "its draft came along");
+  });
+});
+
+describe("subagents' folders", () => {
+  test("a subagent's session is marked as one: its folder, and a forked subagent's, stay out of the history of folders; the operator's forks, of a subagent's session too, are in it", async () => {
+    const stand = await createStand();
+    stands.push(stand);
+    const client = new ClientModel();
+    clients.push(client);
+    await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
+    const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
+    const tree = folder(stand, "agent-tree");
+    const forkedTree = folder(stand, "agent-fork");
+
+    await workbench.newTab("local", stand.project);
+    const main = workbench.activeTab();
+    const model = () => client.full.get(`local/${main?.agent?.id ?? ""}`);
+    const answered = (text: string) => () => JSON.stringify(model()?.items ?? []).includes(text) && model()?.running === false;
+    const task = (name: string, args: Record<string, unknown>) => ({ name: "task_start", args: { subagent: { name, prompt: "Map it.", mode: "build", ...args } } });
+    stand.script([
+      { toolCalls: [task("mapper", { cwd: tree })] },
+      { text: "delegated" },
+      { agent: "mapper", text: "mapped the tree" },
+      { text: "mapper reported", on: "event" },
+    ]);
+    await workbench.prompt("map the tree", "build");
+    await until(answered("mapper reported"), "mapper's report read");
+    stand.script([
+      { toolCalls: [task("surveyor", { cwd: forkedTree, fork: "mapper" })] },
+      { text: "forking" },
+      { agent: "surveyor", text: "surveyed the tree" },
+      { text: "surveyor reported", on: "event" },
+    ]);
+    await workbench.prompt("fork mapper", "build");
+    await until(answered("surveyor reported"), "surveyor's report read");
+
+    // mapper's session: marked, its first harness entry, with its name, the agent's session and its own id
+    const connection = client.connection("local");
+    const { sessions } = await connection.request("sessions_list", {});
+    const mapper = sessions.find((session) => session.cwd === tree);
+    assert.ok(mapper !== undefined, "mapper's session listed");
+    assert.equal(mapper.subagent, true);
+    assert.equal(sessions.find((session) => session.cwd === forkedTree)?.subagent, true, "the forked subagent's session is its own subagent's");
+    const entries = readFileSync(mapper.path, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { type: string; customType?: string; data?: unknown });
+    const first = entries.find((entry) => entry.type === "custom" && entry.customType?.startsWith("harness-") === true);
+    assert.deepEqual(first, { ...first, customType: "harness-subagent", data: { v: 1, name: "mapper", parent: main?.agent?.sessionFile, session: mapper.id } });
+
+    // the operator's forks: of the main session, and of mapper's
+    const forked = folder(stand, "forked");
+    const copied = folder(stand, "copied");
+    await connection.request("session_fork", { sessionFile: main?.agent?.sessionFile ?? "", cwd: forked });
+    await connection.request("session_fork", { sessionFile: mapper.path, cwd: copied });
+
+    workbench.openNewSession("local");
+    const choice = choiceOf(workbench);
+    assert.ok(choice !== undefined, "the folder choice is open");
+    const shown = (): string[] => choice.rows().flatMap((row) => (row.kind === "dir" ? [row.path] : []));
+    await until(() => shown().includes(stand.project), "the recent folders shown");
+    assert.deepEqual([forked, copied].filter((path) => !shown().includes(path)), [], "the operator's forks are in the history");
+    assert.deepEqual([tree, forkedTree].filter((path) => shown().includes(path)), [], "subagents' folders are not");
   });
 });

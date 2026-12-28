@@ -115,6 +115,8 @@ export class NewSession {
     const seen = new Set<string>();
     this.recent = [...sessions]
       .sort((a, b) => b.created - a.created)
+      // subagents' sessions are not the operator's choice
+      .filter((session) => session.subagent !== true)
       .filter((session) => session.cwd !== "" && !seen.has(session.cwd) && (seen.add(session.cwd), true))
       .map((session) => ({ path: session.cwd, created: session.created }))
       .slice(0, 50);

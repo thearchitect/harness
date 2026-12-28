@@ -93,6 +93,8 @@ export interface ExtensionHost {
   settingsChanged(group: AgentSettingGroup, keys: string[]): void;
   /** This agent's own launch when it runs as a subagent. */
   readonly subagent: SubagentLaunch | undefined;
+  /** The session file of the agent that started this subagent: its launch's `--parent-session`. */
+  readonly parentSession?: string;
   /**
    * Steers a message into the session: resolves once it is queued into the run in flight (the
    * model's next request carries it) or, with no run, once the run it starts has begun.

@@ -82,7 +82,7 @@ const Mode = Type.Union([Type.Literal("plan"), Type.Literal("build")], { descrip
 const Level = Type.Union([Type.Literal("full"), Type.Literal("summary")], { description: "full: snapshot and live stream; summary: summaries only" });
 
 export const OP_SCHEMAS: Record<HubOp, TSchema> = {
-  sessions_list: Obj({ cwd: Opt(Str("Only sessions of this directory")) }, "Sessions stored on the hub, newest first, with the agent serving each and its file's mtime (whether what a client read is current). → { sessions }"),
+  sessions_list: Obj({ cwd: Opt(Str("Only sessions of this directory")) }, "Sessions stored on the hub, newest first, with the agent serving each, its file's mtime (whether what a client read is current) and whether it is a subagent's. → { sessions }"),
   session_read: Obj(
     {
       file: Str("A session file from sessions_list, or a running agent's"),

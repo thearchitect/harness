@@ -63,6 +63,9 @@ const NO_SIMPLE_TASK: Migration = (previous) => {
 export const ENTRY_TYPES = {
   // (`harness-variant`, the advanced or simple variant of earlier harnesses, is written no more and read by none)
   madness: defineEntry({ type: "harness-madness", version: 1, schema: Obj({ enabled: Bool() }), migrations: { 1: ADOPT } }),
+  // a subagent's session: its name, the session file of the agent that started it, and the id of the
+  // session it was written in (a copy made by a fork carries the mark but is not that session)
+  subagent: defineEntry({ type: "harness-subagent", version: 1, schema: Obj({ name: Str(), parent: Opt(Str()), session: Str() }), migrations: { 1: ADOPT } }),
   // the session's instruction set from here on (none: the set new sessions take)
   instructions: defineEntry({ type: "harness-instructions", version: 1, schema: Obj({ name: Str() }), migrations: { 1: ADOPT } }),
   // v2: `cause`, what started a run no message of the operator's did ({ task } or { event }); v3: no SIMPLE

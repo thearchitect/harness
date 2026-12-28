@@ -48,6 +48,9 @@ function choice(sessionsCame: Promise<void> = Promise.resolve(), from?: string):
     { id: "a", path: "/s/a", cwd: "/home/u/harness", created: 3_000, modified: 9_000, mtime: 9_000, messageCount: 2 },
     { id: "b", path: "/s/b", cwd: "/home/u/projects/crea", created: 5_000, modified: 6_000, mtime: 6_000, messageCount: 2 },
     { id: "c", path: "/s/c", cwd: "/home/u/harness", created: 1_000, modified: 2_000, mtime: 2_000, messageCount: 2 },
+    // subagents' sessions, the newest: neither their folder nor their time is the history's
+    { id: "d", path: "/s/d", cwd: "/home/u/notes", created: 7_000, modified: 7_000, mtime: 7_000, messageCount: 2, subagent: true },
+    { id: "e", path: "/s/e", cwd: "/home/u/harness", created: 8_000, modified: 8_000, mtime: 8_000, messageCount: 2, subagent: true },
   ];
   const made = new NewSession("laptop", {
     ...(from !== undefined ? { from } : {}),
@@ -74,10 +77,10 @@ async function keys(made: NewSession, ...pressed: (NewSessionKey | string)[]): P
 const labels = (made: NewSession): string[] =>
   made.rows().map((row) => (row.kind === "browse" ? "folder ⇒" : row.kind === "here" ? "· this folder" : `${row.label}${row.hasChildren ? " ›" : ""}`));
 
-test("recent folders, newest session first, under folder ⇒; typing filters at once; Enter starts there", async () => {
+test("recent folders, newest session first, under folder ⇒, subagents' sessions not among them; typing filters at once; Enter starts there", async () => {
   const { choice: made, created } = choice();
   await made.start();
-  assert.deepEqual(labels(made), ["folder ⇒", "~/projects/crea", "~/harness ›"]);
+  assert.deepEqual(labels(made), ["folder ⇒", "~/projects/crea", "~/harness ›"], "~/notes is only a subagent's; ~/harness after crea by the operator's session");
   const first = made.rows()[1];
   assert.equal(first?.kind === "dir" ? first.age : undefined, age(3_600_000));
   await keys(made, "h", "a", "r");

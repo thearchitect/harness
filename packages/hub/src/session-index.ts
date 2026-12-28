@@ -8,6 +8,7 @@ import { parseSessionEntries, SessionManager, type SessionHeader } from "@earend
 import { readFileSync, statSync, type Stats } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { ownSubagentMark } from "#protocol/entry-types.ts";
 import type { SessionListItem } from "#protocol/hub.ts";
 
 export type SessionSummary = Omit<SessionListItem, "agent">;
@@ -46,7 +47,7 @@ function textOf(message: Message): string {
  * A session file's summary, as pi's session list makes it (SessionManager.list: its header, the last
  * name given, the count of messages on every branch, the first user message with text, its last
  * activity); undefined for a file whose first entry is no session header. session-index.test.ts
- * holds it to pi's own list.
+ * holds it to pi's own list. A subagent's session (its own harness-subagent entry) says so.
  */
 export function summarize(path: string, content: string, stats: Stats): SessionSummary | undefined {
   const [first, ...entries] = parseSessionEntries(content) as RawEntry[];
@@ -58,6 +59,7 @@ export function summarize(path: string, content: string, stats: Stats): SessionS
     let messageCount = 0;
     let firstMessage = "";
     let lastActivity: number | undefined;
+    let subagent = false;
     for (const entry of entries) {
       if (entry.type === "session_info") {
         name = typeof entry.name === "string" && entry.name.trim() !== "" ? entry.name.trim() : undefined;
@@ -73,6 +75,8 @@ export function summarize(path: string, content: string, stats: Stats): SessionS
         } else {
           // a tool result or a custom message: counted, not spoken
         }
+      } else if (ownSubagentMark(entry as { type: string }, header.id) !== undefined) {
+        subagent = true;
       } else {
         // another kind of entry
       }
@@ -89,6 +93,7 @@ export function summarize(path: string, content: string, stats: Stats): SessionS
       mtime: stats.mtimeMs,
       messageCount,
       firstMessage: firstMessage !== "" ? firstMessage : "(no messages)",
+      ...(subagent ? { subagent: true as const } : {}),
     };
   }
 }

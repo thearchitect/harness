@@ -99,6 +99,7 @@ async function main(): Promise<void> {
     hub: children,
     settingsChanged,
     subagent,
+    ...(values["parent-session"] !== undefined ? { parentSession: values["parent-session"] } : {}),
     // for the hub alone: it keeps the latest of each subscription and tells every agent (harness_limits)
     tellLimits: (provider, limits, at) => write({ type: "harness_limits_told", provider, limits, at }),
     // pi tells how the prompt went once it is queued or its run has begun (never after the run)

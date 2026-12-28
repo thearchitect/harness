@@ -37,7 +37,7 @@ import { mcCompactionOff, mcGiveHistorian, mcHistorianMissing, mcPaths, mcRefres
 import { entryRenderers, type FinishedEntryData, type ModeEntryData, type SystemPromptEntryData } from "./presentation/modes.ts";
 import { lastModelRef, ModelRefs } from "./models/refs.ts";
 import { StateStore } from "./state/store.ts";
-import { ENTRY, type PrefixChangeEntry, type TaskEntryData } from "#protocol/entry-types.ts";
+import { ENTRY, ownSubagentMark, type PrefixChangeEntry, type TaskEntryData } from "#protocol/entry-types.ts";
 import { PrefixWatch } from "./core/prefix-change.ts";
 import { withThinkingTitles } from "./core/thinking-titles.ts";
 import { HUB_SETTINGS } from "#protocol/documents/kinds.ts";
@@ -273,6 +273,21 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
    * harness has not, told when the set was taken, stays as it is), so a later choice of new
    * sessions' set never moves it.
    */
+  /**
+   * A subagent's session is marked as one, once, its first harness entry (the hub's index keeps its
+   * folder out of the history of folders); a mark a fork copied from another session is not its own.
+   */
+  function recordSubagent(pi: ExtensionAPI, ctx: ExtensionContext): void {
+    const session = ctx.sessionManager.getSessionId();
+    if (launch === undefined) {
+      // an operator's agent: its session is the operator's
+    } else if (ctx.sessionManager.getEntries().some((entry) => ownSubagentMark(entry, session) !== undefined)) {
+      // marked already
+    } else {
+      pi.appendEntry(ENTRY.subagent, writeEntry(ENTRY_TYPES.subagent, { name: launch.name, ...(host.parentSession !== undefined ? { parent: host.parentSession } : {}), session }));
+    }
+  }
+
   function recordInstructions(pi: ExtensionAPI, ctx: ExtensionContext): void {
     const set = activeInstructions();
     const recorded = ctx.sessionManager.getBranch().some((entry) => entry.type === "custom" && entry.customType === ENTRY.instructions);
@@ -713,6 +728,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       gateComments.clear();
       interrupts.clear();
       store.reset(launch !== undefined ? restoreChildState(store.current, launch) : restoreState(pi, ctx, defaultsPath, store.current));
+      recordSubagent(pi, ctx);
       recordInstructions(pi, ctx);
       book.attach(pi);
       journal.attach(pi, ctx);
