@@ -63,7 +63,8 @@ export type BrowserAppPlace = {
  */
 export type HarnessAppSource = { app: string; kittyConfig: string } | { open: string; icon: string };
 
-const LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+/** macOS's LaunchServices' registrar: an app placed is registered (`-f`); the testkit's stands unregister theirs (`-u`). */
+export const LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 const DESKTOP_ID = "harness-browser.desktop";
 
 /** `off`: the hub places no system browser (the testkit's stands: their homes are not the operator's). */

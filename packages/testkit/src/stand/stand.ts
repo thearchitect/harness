@@ -1,6 +1,7 @@
 // A test stand: a temporary user (its ~/.harness), a project directory, a hub with agents that
 // answer from a scripted model, and clients connected to it. Everything lives under one temporary
-// directory removed by `down()` unless the test keeps it for its report.
+// directory removed by `down()` unless the test keeps it for its report, the apps registered in it
+// with macOS's LaunchServices unregistered first (launch-services.ts).
 
 import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,6 +25,7 @@ import { closeHeld } from "#extension/browser/holder.ts";
 import { holderPlace, readPid } from "#extension/browser/holder-place.ts";
 import { disownHome, killHolder, ownHome, processAlive, STAND_DATA_DIR, STAND_ROOT_PREFIX, sweepOrphans } from "./orphans.ts";
 import { until } from "../wait.ts";
+import { unregisterApps } from "./launch-services.ts";
 
 const SCENARIO_MODEL_PATH = fileURLToPath(new URL("./scenario-model.ts", import.meta.url));
 const PROBE_EXTENSION_PATH = fileURLToPath(new URL("./probe-extension.ts", import.meta.url));
@@ -419,6 +421,8 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
       letGo();
       // a browser's holder left running (a stand removed without its down): its end ends its Chrome
       killHolder(dataDir, "SIGKILL");
+      // the apps placed in it leave the user's LaunchServices with it
+      unregisterApps(root);
       disownHome(root);
       rmSync(root, { recursive: true, force: true });
     },

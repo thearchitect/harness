@@ -14,7 +14,9 @@ on a machine with a network.
 A stand's machine's browser outlives its hub. A test file's process that ends with its stands not
 taken down ends their browsers too: stopped by a signal, it ends their holders itself; killed at
 once, the next process to make a stand ends them (each stand's root names its process, `owner`) and
-removes the home once nothing of it runs.
+removes the home once nothing of it runs. An app a stand registered with macOS's LaunchServices (an
+app placed in its home) is unregistered before its home goes, at its teardown or at that sweep: the
+user's database keeps no app of a stand.
 
 ## Scenarios
 

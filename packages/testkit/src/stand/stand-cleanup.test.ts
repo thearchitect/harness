@@ -1,16 +1,18 @@
 // A stand's machine's browser outlives its hub (its holder is a session of its own): a test file's
 // process that ends with its stands not taken down ends their browsers too. Stopped by a signal, it
 // ends their holders itself; killed at once, the next process to make a stand ends them, and removes
-// each home once nothing of it runs.
+// each home once nothing of it runs. The apps a stand registered with macOS's LaunchServices leave
+// the user's database with its home, at its teardown and at the sweep alike.
 
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { after, test } from "node:test";
 import { holderPlace, readPid } from "#extension/browser/holder-place.ts";
 import { createStandHome, type StandHome } from "./stand.ts";
 import { sweepOrphans } from "./orphans.ts";
+import { placeApps, registeredUnder } from "./launch-services.ts";
 import { until, untilValue } from "../wait.ts";
 
 /** A process with a stand whose machine's browser runs: it says the stand's data directory once its holder runs. */
@@ -27,6 +29,25 @@ await until(() => readPid(holderPlace(stand.dataDir).holderPid) !== undefined, "
 process.stdout.write(stand.dataDir + "\\n");
 process.stdin.resume();
 `;
+
+/** A process with a stand whose apps are placed: it says the stand's root once they are. */
+const WITH_APPS = `
+const { createStandHome } = await import(${JSON.stringify(new URL("./stand.ts", import.meta.url).href)});
+const { placeApps } = await import(${JSON.stringify(new URL("./launch-services.ts", import.meta.url).href)});
+const home = createStandHome();
+const placed = await placeApps(home);
+if (placed.browser !== "placed") throw new Error("not placed: " + JSON.stringify(placed));
+process.stdout.write(home.root + "\\n");
+process.stdin.resume();
+`;
+
+/** Why the tests of LaunchServices do not run here, if they do not. */
+const launchServices =
+  process.platform !== "darwin"
+    ? "macOS only"
+    : (process.env.HARNESS_MANIFEST ?? "") === "" || (JSON.parse(readFileSync(process.env.HARNESS_MANIFEST ?? "", "utf8")) as { bin?: { browserApp?: string } }).bin?.browserApp === undefined
+      ? "needs the bundle's Harness Browser.app: the development shell's HARNESS_MANIFEST"
+      : false;
 
 const children: ChildProcess[] = [];
 const homes: StandHome[] = [];
@@ -80,4 +101,31 @@ test("a process killed at once: the next stand made ends its browser, then remov
     sweepOrphans();
     return !existsSync(dirname(dataDir));
   }, "a later sweep removes the home");
+});
+
+test("a stand's apps leave LaunchServices with its home", { skip: launchServices }, async () => {
+  const home = createStandHome();
+  homes.push(home);
+  assert.equal((await placeApps(home)).browser, "placed");
+  assert.notDeepEqual(await registeredUnder(home.root), [], "its Harness Browser is registered");
+
+  home.remove();
+  assert.deepEqual(await registeredUnder(home.root), [], "nothing of the stand is left registered");
+});
+
+test("a killed process's stand: its apps leave LaunchServices at the sweep that removes its home", { skip: launchServices }, async () => {
+  const child = spawn(process.execPath, ["--input-type=module", "-e", WITH_APPS], { stdio: ["pipe", "pipe", "inherit"], env: process.env });
+  children.push(child);
+  let said = "";
+  child.stdout?.on("data", (chunk: Buffer) => (said += chunk.toString()));
+  const root = await untilValue(() => (said.includes("\n") ? said.trim() : undefined), "the stand's apps are placed");
+  assert.notDeepEqual(await registeredUnder(root), [], "its Harness Browser is registered");
+
+  child.kill("SIGKILL");
+  await until(() => child.signalCode !== null, "the process is killed");
+  await until(() => {
+    sweepOrphans();
+    return !existsSync(root);
+  }, "a sweep removes the home");
+  assert.deepEqual(await registeredUnder(root), [], "nothing of the stand is left registered");
 });

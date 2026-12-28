@@ -3,13 +3,15 @@
 // Ended by a signal (a task stopped, Ctrl+C, the run's guard), it sends them SIGTERM (each closes its
 // Chrome, its proxy ends with it) and ends (endStandsWithProcess: file-end.ts, in every test file's
 // process); ended at once (SIGKILL, out of memory), its homes' owner is gone, and the next process to
-// make a home ends their holders, and removes each home once nothing of it runs. A module of its own,
+// make a home ends their holders, and removes each home once nothing of it runs, its apps
+// unregistered from LaunchServices first (launch-services.ts). A module of its own,
 // light: every test file's process loads it.
 
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { constants as osConstants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { holderPlace, readPid } from "#extension/browser/holder-place.ts";
+import { unregisterApps } from "./launch-services.ts";
 
 /** A stand's root in the temporary directory: `hs-…`, its data directory `h` in it. */
 export const STAND_ROOT_PREFIX = "hs-";
@@ -61,6 +63,7 @@ export function sweepOrphans(): void {
       // its browser's processes end now: the home goes at a later sweep, none of them left
       process.kill(-holder, "SIGKILL");
     } else {
+      unregisterApps(root);
       try {
         for (const entry of readdirSync(root).filter((entry) => entry !== OWNER_FILE)) {
           rmSync(join(root, entry), { recursive: true, force: true });
