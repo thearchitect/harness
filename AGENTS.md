@@ -98,28 +98,66 @@ operator nothing to answer, each open decision settled with them. The
 operator then switches the whole plan to BUILD, and from there the agent
 orchestrates its implementation and rollout through subagents alone (the
 operator's standing request to start them): the task files, the waves,
-the subagents, acceptance, the long run, the push and the rollout are its
-part, never the operator's.
+the subagents and their plans, acceptance, the long run, the push and the
+rollout are its part, never the operator's.
 
+- The plan holds a section of established facts: every statement about
+  how code, a library or a system behaves carries its source (file:line,
+  an experiment, a document). Where its items meet, the plan names the
+  contracts between them — a protocol field, a shared module, a shared
+  text: its name, its shape, the item that introduces it — and no code.
+- The last step of planning is the cross pass, shown to the operator
+  before their go-ahead: the shared architectural decisions — one
+  mechanism several items use — put at the head of the plan, the items
+  referring to them; a map of intersections — the files, texts for the
+  model, golden files and screens several items touch — from which the
+  waves and their order follow; the check of the facts and of the plan's
+  self-sufficiency.
 - The orchestrator writes no code, tests, documents, golden files or
   baselines, not one line: every change, a fix after acceptance or after a
   red run included, is a subagent's.
 - A task is a file the orchestrator writes in BUILD from the agreed plan,
   in the session workspace, `tasks/<NN>-<slug>.md`, complete without the
-  conversation: its goal and why; its decisions, every one agreed, texts for
-  the model word for word, no choice left open; where (files, symbols); what
-  is not its; the rules beyond this file; its checks, exactly; its one
+  conversation: its goal and why; its decisions, every one agreed, texts
+  for the model word for word, no choice left open; next to a decision
+  that is not obvious or was chosen against an obvious alternative, one
+  line of why ("because …", "not X, because …"), so that its subagent
+  neither simplifies it nor decides small things on the way against its
+  spirit — no section of reasons apart; where (files, symbols); what is
+  not its; its impact — what depends on what it changes (`rg` over its
+  symbols and documents) and whose tests prove it; for every UI decision
+  the screen that shows it and how it looks, cell by cell (what text, in
+  what colour); the rules beyond this file; its checks, exactly, the
+  whole unit tests of every package it touches among them; its one
   commit and message; its report — the commit, what was done for each
-  decision, the checks with their logs, deviations, questions. The
-  subagent's prompt is the file's path.
+  decision, the checks with their logs, what was not verified,
+  deviations, questions. The subagent's prompt is the file's path. The
+  task file stays the one place of the task's decisions.
+- A task's subagent starts in PLAN, always, in its worktree, and answers
+  with its plan: how it implements each decision, the facts it verified,
+  what depends on what it changes, its questions. The orchestrator
+  reviews that plan as a whole, not only against the task file: against
+  the whole plan, the plans of the neighbouring tasks, the operator's
+  intent from the planning conversation and the facts of the code —
+  conflicts with neighbours, shared decisions missed, what one subagent
+  found that bears on other tasks. Answers and corrections go into the
+  task file of this task and of every other task they concern; then the
+  same subagent (its name) runs in BUILD ("the task file is updated:
+  implement it"); then acceptance.
 - One name ties a task together: its file, its subagent, its branch
   `work/<NN>-<slug>` from the current master, its worktree
   `<session workspace>/worktrees/<NN>-<slug>` (the subagent's cwd).
   Branches stay local. The state is read from the tasks (`task_list`,
   `task_get`) and git, never kept apart.
-- Tasks run in waves by the plan's dependencies and the files they share,
-  at most three at once, fewer where they meet. Golden files and baselines
-  are made again on the branch after a rebase, never merged by hand.
+- Tasks run in waves by the plan's dependencies and the files they share:
+  at most six subagents at once in PLAN, at most three in BUILD, fewer
+  where they meet. Golden files and baselines are made again on the
+  branch after a rebase, never merged by hand.
+- Texts for the model: a task of code adds only the texts its code refers
+  to, word for word from its task file. One task of the last wave reviews
+  every new text of the release in every form, writes the texts no code
+  refers to (guidelines, sections of the forms, skills) in the style of
+  each set, and makes the golden files again, once.
 - Implementation runs in madness, which the operator turns on.
 - From the switch to BUILD on, the work never relies on the operator:
   nobody asks them anything or waits for them (`ask_user`, a question in a
@@ -138,9 +176,15 @@ part, never the operator's.
   review read. Accepted: `git merge --ff-only` into master in the plan's
   order (a branch behind master is rebased by its subagent). Not accepted:
   back to the same subagent (its name), each difference named with the
-  task's point.
-- Then the long run, the Linux gate, the push and the rollout are the
-  orchestrator's; a red run goes back to the task it names.
+  task's point. After the merge of each wave, every test of the sources
+  runs on master (`nix/check.sh` without arguments: the type check, the
+  unit tests and the scenarios, without the bundle).
+- Then the long run before the push, the Linux gate, the push and the
+  rollout are the orchestrator's; a red run goes back to the task it
+  names.
+- No subagent of its own reviews the work, and a task file has no
+  template beyond the parts above: review and acceptance are the
+  orchestrator's.
 - Subagents run on the orchestrator's model unless the operator named
   another while planning.
 
