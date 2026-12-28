@@ -9,6 +9,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import { watchStalls } from "#protocol/stall-watch.ts";
 import { listenUnix } from "./endpoints/unix.ts";
 import { Hub, type HubConfig } from "./hub.ts";
+import { platformPermissions } from "./macos-permissions.ts";
 
 /** What the holder gives its hub: data only (a thread is given clones). */
 export type HeldHubConfig = Omit<HubConfig, "clock" | "restart" | "host">;
@@ -33,7 +34,9 @@ if (port === null) {
   let held: { hub: Hub; server: Server; stopWatch: () => void } | undefined;
 
   const hold = async (): Promise<void> => {
-    const hub = new Hub({ ...data.config, host: "client", restart });
+    // the machine's permissions: not data a thread is given, its own environment's
+    const permissions = platformPermissions();
+    const hub = new Hub({ ...data.config, host: "client", restart, ...(permissions !== undefined ? { permissions } : {}) });
     try {
       const server = await listenUnix(hub, data.socket);
       // the hub's own thread: what holds it back is the hub's work, logged as its own

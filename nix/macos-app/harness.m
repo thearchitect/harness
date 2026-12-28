@@ -12,6 +12,11 @@
  *                                      for its signal N; LANG=en_US.UTF-8 when unset
  *   Harness --swap <a> <b>             two directories exchanged at once (renamex_np RENAME_SWAP):
  *                                      a new copy of the app takes the place of the old one
+ *   Harness --permissions <mode...>    Harness.app's privacy permissions (permissions.m): this
+ *                                      program again, its responsibility disclaimed, as
+ *                                      `--permissions-own <mode...>` — so that it answers for
+ *                                      itself, never for the app that started it (a terminal, a
+ *                                      hub before it runs as the app's service)
  *
  * Service flags start with `--`, as kitty's own do: a flag not listed here is kitty's.
  */
@@ -24,9 +29,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <dlfcn.h>
 #include <unistd.h>
 
 #include "kitty-path.h"
+#include "permissions.h"
 
 extern char **environ;
 
@@ -66,13 +73,22 @@ static void suffix_path(const char *suffix) {
   }
 }
 
-/* The window: the kitty beside this program's real path (the copy's, never a store path). */
-static int window(char **argv) {
+/* This program's real path (the copy's, never a store path) into `real`: false when not known. */
+static int own_path(char real[PATH_MAX]) {
   char executable[PATH_MAX];
   uint32_t size = sizeof executable;
-  char real[PATH_MAX];
   if (_NSGetExecutablePath(executable, &size) != 0 || realpath(executable, real) == NULL) {
     fprintf(stderr, "Harness: its own path is not known\n");
+    return 0;
+  } else {
+    return 1;
+  }
+}
+
+/* The window: the kitty beside this program's real path. */
+static int window(char **argv) {
+  char real[PATH_MAX];
+  if (!own_path(real)) {
     return 127;
   } else {
     char *slash = strrchr(real, '/');
@@ -96,9 +112,13 @@ static void forward(int sig) {
   }
 }
 
-/* --launch: the command as this process's child; this process answers for it. */
-static int launch(char **command) {
-  setenv("LANG", "en_US.UTF-8", 0);
+/*
+ * The command as this process's child, signals passed on, its end as this process's exit code.
+ * `disclaimed`: the child answers for itself to macOS's privacy checks (its responsibility
+ * disclaimed through libquarantine's private responsibility_spawnattrs_setdisclaim, the way
+ * launchd starts an app), else this process answers for it.
+ */
+static int spawn_and_wait(char **command, int disclaimed) {
   signal(SIGTERM, forward);
   signal(SIGINT, forward);
   signal(SIGHUP, forward);
@@ -114,6 +134,16 @@ static int launch(char **command) {
   posix_spawnattr_setsigdefault(&attributes, &defaults);
   posix_spawnattr_setsigmask(&attributes, &none);
   posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
+  int (*disclaim)(posix_spawnattr_t *, int) = disclaimed ? (int (*)(posix_spawnattr_t *, int))dlsym(RTLD_DEFAULT, "responsibility_spawnattrs_setdisclaim") : NULL;
+  if (disclaimed && disclaim == NULL) {
+    posix_spawnattr_destroy(&attributes);
+    fprintf(stderr, "Harness: responsibility_spawnattrs_setdisclaim is not in this system\n");
+    return 1;
+  } else if (disclaimed) {
+    disclaim(&attributes, 1);
+  } else {
+    /* this process answers for its child */
+  }
   pid_t pid = 0;
   int failed = posix_spawnp(&pid, command[0], NULL, &attributes, command, environ);
   posix_spawnattr_destroy(&attributes);
@@ -146,6 +176,33 @@ static int launch(char **command) {
   }
 }
 
+/* --launch: the command as this process's child; this process answers for it. */
+static int launch(char **command) {
+  setenv("LANG", "en_US.UTF-8", 0);
+  return spawn_and_wait(command, 0);
+}
+
+/* --permissions: this program again as `--permissions-own`, answering for itself. */
+static int permissions_disclaimed(int count, char **arguments) {
+  char real[PATH_MAX];
+  if (!own_path(real)) {
+    return 127;
+  } else {
+    char **command = calloc((size_t)count + 3, sizeof(char *));
+    if (command == NULL) {
+      fprintf(stderr, "Harness: out of memory\n");
+      return 1;
+    } else {
+      command[0] = real;
+      command[1] = "--permissions-own";
+      memcpy(command + 2, arguments, (size_t)count * sizeof(char *));
+      int code = spawn_and_wait(command, 1);
+      free(command);
+      return code;
+    }
+  }
+}
+
 /* --swap: two directories exchanged in one step. */
 static int swap(const char *a, const char *b) {
   if (renamex_np(a, b, RENAME_SWAP) != 0) {
@@ -171,6 +228,10 @@ int main(int argc, char **argv) {
     } else {
       return swap(argv[2], argv[3]);
     }
+  } else if (argc >= 2 && strcmp(argv[1], "--permissions") == 0) {
+    return permissions_disclaimed(argc - 2, argv + 2);
+  } else if (argc >= 2 && strcmp(argv[1], "--permissions-own") == 0) {
+    return permissions(argc - 2, argv + 2);
   } else {
     return window(argv);
   }

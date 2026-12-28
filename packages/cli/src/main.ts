@@ -10,6 +10,7 @@
 //   harness connect <address>                    another machine's hub (ssh://, a pairing link)
 //   harness remote list|remove                   other machines' hubs this client connects to
 //   harness browser run [URL]                    this machine's browser
+//   harness permissions [request <service>]      Harness.app's macOS permissions, through the hub
 //   (every command: commands.ts, `harness --help`; the shell's completions: complete.ts)
 //
 // The TUI connects to the user's running hub (~/.harness/run/hub.sock), or runs the hub
@@ -38,13 +39,14 @@ import { HomeBusy, HomeTooNew, migrateHome, prepareHome } from "#store/home.ts";
 import { doctorCommand } from "./doctor.ts";
 import { LocalHub, quitQuestion, untilNoHolder, versionProblem } from "#hub/local.ts";
 import { Hub } from "#hub/hub.ts";
+import { platformPermissions } from "#hub/macos-permissions.ts";
 import { networkOf } from "#hub/network.ts";
 import { readRouterConfig, startRouter } from "#hub/router.ts";
 import { listenUnix, socketAlive, socketPath } from "#hub/endpoints/unix.ts";
 import { sshTransport } from "#hub/endpoints/transports.ts";
 import { machineIdentity } from "#hub/machine.ts";
 import { machineName } from "#protocol/machine.ts";
-import { appsCommand, browserAdmin, connect, hubAdmin, remoteAdmin, toldOnStderr } from "./admin.ts";
+import { appsCommand, browserAdmin, connect, hubAdmin, permissionsCommand, remoteAdmin, toldOnStderr } from "./admin.ts";
 import { helpText } from "./commands.ts";
 import { completeCommand, completionScript } from "./complete.ts";
 import { mcpBridge } from "./mcp-bridge.ts";
@@ -169,6 +171,8 @@ async function runHub(args: string[]): Promise<void> {
     ...(config.idleMarker !== undefined ? { idleMarker: config.idleMarker } : {}),
     // the user's store of secrets: the configuration's root, else the harness home
     secrets: { root: secretsRootOf(home, config) },
+    // the machine's macOS permissions, Harness.app's (none on other systems)
+    permissions: platformPermissions(),
     // hub_restart: a service exits with a failure code; its supervisor (systemd, s6) starts it again
     restart: () => stop(EXIT_RESTART),
   });
@@ -489,6 +493,9 @@ async function main(): Promise<void> {
     case "remote":
       await openHome(harnessHome());
       await remoteAdmin(harnessHome(), rest);
+      break;
+    case "permissions":
+      await permissionsCommand(harnessHome(), rest);
       break;
     case "app":
       await runApp();

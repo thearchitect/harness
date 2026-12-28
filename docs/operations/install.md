@@ -165,6 +165,43 @@ granted once, to **Harness**.
 - **A Mac under MDM** that allows only listed apps: Harness windows open only if
   `io.github.thearchitect.harness.app` is allowed.
 
+#### Permissions
+
+Without a permission an agent cannot do what it is asked, and says little: a screenshot, a click, a
+file in `~/Documents`, a system switch. The panel's HUB tab lists Harness's in PERMISSIONS (on a
+hub that runs on macOS: [app.md](app.md#the-strips-and-the-panel-by-keyboard-and-pointer)), and `harness permissions` prints them
+(`harness permissions request <service> [target]` asks for one), through this machine's hub:
+
+| Permission | Service | Asked | Granted in System Settings → Privacy & Security |
+|---|---|---|---|
+| full disk access | `FullDiskAccess` | the pane | Full Disk Access |
+| app management | `AppManagement` | the pane | App Management |
+| accessibility | `Accessibility` | macOS's question | Accessibility (macOS 27: Device Control and Data Access) |
+| post events | `PostEvent` | macOS's question | the same pane, its Events |
+| screen recording | `ScreenCapture` | macOS's question | Screen & System Audio Recording |
+| listen events | `ListenEvent` | macOS's question | Input Monitoring |
+| developer tools | `DeveloperTool` | the pane | Developer Tools |
+| camera, microphone, contacts, calendars, reminders, photos, bluetooth | `Camera` … `Bluetooth` | macOS's question | each its own pane |
+| local network | `LocalNetwork` | macOS's question | Local Network |
+| automation: System Events, Finder, the apps asked during work | `Automation <bundle id>` | macOS's question for the first two, the pane otherwise | Automation |
+
+- **How it is asked**: macOS asks a question once; after an answer (or for a permission it has no
+  question for) `enter` opens its pane in System Settings, and the row says `System Settings opened
+  on <machine>` — on the hub's machine, where the permission is granted, whatever machine the
+  window is on. What is granted there shows when the HUB tab opens again.
+- **The states**: `✓ granted`; `✗ denied`; `✗ not granted` (a switch macOS tells only as on or off;
+  with full disk access the TCC database tells a refusal from no answer); `· not asked`; `? unknown`,
+  with why: app management, developer tools and the apps asked during work are read from the TCC
+  databases, which open only with full disk access; local network is told only by asking; System
+  Events or Finder not running.
+- **Automation** is granted per app: System Events (agent-desktop needs it) and Finder are always
+  listed; another app is listed once an agent's program asked to control it (macOS asked then).
+  Harness Browser and Harness.app have no AppleScript dictionary: agents drive the browser through
+  its MCP.
+- **From anywhere**: `Harness --permissions` answers for Harness.app whoever starts it
+  ([architecture](../architecture.md#who-answers-to-macoss-privacy-checks)): what a terminal shows is
+  Harness's, not the terminal's.
+
 ### home-manager (any Linux or macOS)
 
 ```nix

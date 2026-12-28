@@ -78,6 +78,16 @@ A process started from a copy that was replaced since loses its permissions: the
 service started from the earlier copy have none until they are started again (`harness __apps` says
 so when it replaces the copy).
 
+The permissions themselves are told and asked for by `Harness --permissions`
+(`nix/macos-app/permissions.m`): it starts itself again with its responsibility disclaimed
+(`responsibility_spawnattrs_setdisclaim`, as launchd starts an app), so that it answers for itself
+— for Harness.app — whoever started it: a terminal under another app, a hub not yet started by
+Harness. The hub runs it (`packages/hub/src/macos-permissions.ts`) at its start, on
+`permissions_check` and after each `permissions_request`, and tells the states in its status; which
+permissions there are, their order and whether one is asked by macOS's question or in System
+Settings are `packages/protocol/src/permissions.ts`'s. A test stand gives the states in a file
+(`HARNESS_PERMISSIONS`) instead, on every system alike.
+
 ### MCP servers across machines
 
 A hub's sessions can use an MCP server of another machine — the operator's browser for a session on

@@ -269,13 +269,13 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     },
     "Changes the proxy the agents reach their model providers through (the user's agents.proxy setting), at once: on or off always, the address refused when the system's configuration sets it. Answered once every agent has taken it. → HubStatus",
   ),
-  permissions_check: Obj({}, "Checks the macOS permissions of the hub's machine again; unsupported until the hub implements them. → HubStatus"),
+  permissions_check: Obj({}, "Checks the macOS permissions of the hub's machine again (a hub not on macOS answers its status without them). → HubStatus"),
   permissions_request: Obj(
     {
       service: Str("The permission: FullDiskAccess, AppManagement, Accessibility, PostEvent, ScreenCapture, ListenEvent, DeveloperTool, Camera, Microphone, Contacts, Calendars, Reminders, Photos, Bluetooth, LocalNetwork, Automation"),
-      target: Opt(Str("The bundle id of an Automation target")),
+      target: Opt(Str("The bundle id of an Automation target; none: the Automation of other apps")),
     },
-    "Asks macOS for a permission of the hub's machine; unsupported until the hub implements them. → HubStatus",
+    "Asks macOS for a permission of the hub's machine, answered when its dialog closed: the question where macOS asks it still, else its System Settings pane opened there; unsupported on a hub not on macOS. → HubStatus",
   ),
   secrets_check: Obj(
     {},

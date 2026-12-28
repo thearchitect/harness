@@ -59,9 +59,12 @@ it keeps its machine awake while an agent works (`keepAwake`: on, held now, avai
 machine, why not; the setting `hub.keepAwake`), and its update in its configuration (`updateRun`:
 whether its bundle's manifest has a recipe, and the update's state as `harness update` keeps it,
 whoever started it), and, on macOS only, the permissions of its machine (`permissions`: each
-`{ service, target?, state, reason? }`, `state` one of `granted`, `denied`, `not-asked`, `unknown`).
-`permissions_check` checks them again and `permissions_request { service, target? }` asks macOS for
-one; until the hub implements them, both answer `unsupported`. `update_start` runs bump and build in the background (`from: "build"`: a
+`{ service, target?, name?, state, reason? }`, `state` one of `granted`, `denied`, `not-granted`,
+`not-asked`, `unknown`; [architecture](../architecture.md#who-answers-to-macoss-privacy-checks)).
+`permissions_check` checks them again (a hub not on macOS answers its status without them), and
+`permissions_request { service, target? }` asks for one, answered when its dialog closed: macOS's
+question while it was never answered, else its System Settings pane on the hub's machine
+(`unsupported` on a hub not on macOS). `update_start` runs bump and build in the background (`from: "build"`: a
 failed build again), `update_cancel` stops it and puts the lock back, `update_apply` stops the
 hub's agents and switches or rolls back — by the asking window in its terminal (`terminal`), else
 by the hub apart from itself ([install.md](../operations/install.md#updating-harness)).

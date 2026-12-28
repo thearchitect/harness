@@ -250,6 +250,9 @@ export class HarnessPanel implements Component, Focusable {
               ? theme.fg("dim", `${item.value}${note}`)
               : this.fieldText(item, selected, Math.max(4, contentWidth - visibleWidth(item.label) - 1));
         break;
+      case "state":
+        value = disabled ? theme.fg("dim", `${item.value}${note}`) : `${theme.fg(item.tone, item.value)}${theme.fg("dim", note)}`;
+        break;
       case "action":
         // a row that asks for attention (an update's switch, its news) in its tone, all of it
         value = item.tone !== undefined && !disabled ? theme.fg(item.tone, item.hint) : theme.fg("dim", item.hint);

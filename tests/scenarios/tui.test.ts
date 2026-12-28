@@ -248,6 +248,31 @@ export const scenario = defineScenario({
       },
     },
     {
+      name: "PERMISSIONS in the HUB tab: the hub's machine's states; Enter asks for one there, the pane said under its row",
+      async run({ stand, clients: { tui } }) {
+        stand.permissions([
+          { service: "FullDiskAccess", state: "not-granted" },
+          { service: "Camera", state: "granted" },
+          { service: "LocalNetwork", state: "unknown", reason: "macOS tells it only when asked" },
+        ]);
+        await tui.type("/panel permissions.FullDiskAccess");
+        await tui.submit();
+        // the panel's rows in their order, the one on the cursor in view
+        await tui.waitForText((screen) => screen.includes("PERMISSIONS") && /full disk acc… +✗ not granted/.test(screen));
+        const rows = (): { id: string; under?: readonly { text: string }[] }[] => tui.workbench.panelView().sections.find((section) => section.id === "permissions")?.items ?? [];
+        assert.deepEqual(
+          rows().map((item) => item.id),
+          ["permissions.FullDiskAccess", "permissions.Camera", "permissions.LocalNetwork"],
+        );
+        assert.equal(tui.workbench.panelView().cursor, "permissions.FullDiskAccess");
+        await tui.press("\r");
+        await until(() => rows()[0]?.under?.[0]?.text === "System Settings opened on alice@harness", "the pane said under its row");
+        assert.deepEqual(tui.screen().zones.overlays, ["panel"], "the panel stays open");
+        await tui.press("\x1b");
+        stand.permissions(undefined);
+      },
+    },
+    {
       name: "/panel <row>: the hub's settings in the panel; /hub is no command; the network on a free port, a device added: its QR code and link whole without padding, copied; a pairing shows it used",
       async run({ stand, clients: { tui } }) {
         const cursor = (): string | undefined => tui.workbench.panelView().cursor;

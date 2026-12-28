@@ -26,6 +26,8 @@ import { holderPlace, readPid } from "#extension/browser/holder-place.ts";
 import { disownHome, killHolder, ownHome, processAlive, STAND_DATA_DIR, STAND_ROOT_PREFIX, sweepOrphans } from "./orphans.ts";
 import { until } from "../wait.ts";
 import { unregisterApps } from "./launch-services.ts";
+import type { PermissionState } from "#protocol/hub.ts";
+import { PERMISSIONS_ENV, platformPermissions } from "#hub/macos-permissions.ts";
 
 const SCENARIO_MODEL_PATH = fileURLToPath(new URL("./scenario-model.ts", import.meta.url));
 const PROBE_EXTENSION_PATH = fileURLToPath(new URL("./probe-extension.ts", import.meta.url));
@@ -51,6 +53,11 @@ export type StandHome = {
   script(turns: ScriptedTurn[]): void;
   /** Opens a gate: the turns held `until` it answer. */
   open(gate: string): void;
+  /**
+   * The macOS permissions its hub tells (HARNESS_PERMISSIONS), on every system alike: none (the
+   * default), a hub not on macOS; seen at the hub's start and its next check.
+   */
+  permissions(states: PermissionState[] | undefined): void;
   /** Models of the scenario provider besides `scripted` (`<provider>/<id>`: of that provider, scenario-model.ts), for agents started from now on. */
   models(ids: string[]): void;
   /**
@@ -170,6 +177,8 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
     updates: options.updates ?? { env: { HARNESS_UPDATE_CHECK: "off" } },
     // a stand keeps no machine awake, the same on every machine: its holder holds nothing (or is the test's)
     keepAwake: options.keepAwake ?? { hold: () => ({ pid: undefined, stop: () => undefined, onExit: () => undefined }), available: async () => ({ ok: true }) },
+    // the macOS permissions of the stand's file, as the product's hub on it reads them
+    permissions: platformPermissions(home.env),
   }));
   const connections: HubConnection[] = [];
   let server: Server | undefined;
@@ -279,6 +288,7 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
   const scenarioPath = join(root, "scenario.json");
   const requestsPath = join(root, "requests.jsonl");
   const modelsPath = join(root, "models.json");
+  const permissionsPath = join(root, "permissions.jsonl");
   /** The scripted model's models, and a configured key for each of their providers: pi checks the provider's auth before every prompt. */
   const writeModels = (ids: string[]): void => {
     writeFileSync(modelsPath, JSON.stringify(ids));
@@ -368,6 +378,8 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
       HARNESS_BROWSER_APP: "off",
       // a stand's hub keeps no machine awake, and shows it can on every machine
       HARNESS_KEEP_AWAKE: "none",
+      // a stand's hub tells the macOS permissions of its file, on every machine: none while it has none
+      [PERMISSIONS_ENV]: permissionsPath,
       // must never reach Claude: harness runs it on the user's subscription only
       ANTHROPIC_API_KEY: "sk-must-not-pass",
   };
@@ -379,6 +391,13 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
     project,
     userHome: agentHome,
     env,
+    permissions(states) {
+      if (states === undefined) {
+        rmSync(permissionsPath, { force: true });
+      } else {
+        writeFileSync(permissionsPath, states.map((state) => `${JSON.stringify(state)}\n`).join(""));
+      }
+    },
     models(ids) {
       writeModels(ids);
     },

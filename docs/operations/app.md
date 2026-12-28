@@ -146,7 +146,12 @@ The same in the TUI and the app:
     [browser.md](browser.md#a-session-on-another-machine); `local`, dim, for this machine's), keep
     awake (the hub's machine kept from idle sleep while one of its agents works, `held` while it
     does, dim `unavailable` where its machine cannot), logs, restart hub; PROVIDERS PROXY
-    ([proxy.md](proxy.md)); NETWORK and DEVICES ([hub.md](hub.md)); MAGIC CONTEXT; ADVANCED —
+    ([proxy.md](proxy.md)); NETWORK and DEVICES ([hub.md](hub.md)); MAGIC CONTEXT; PERMISSIONS, only
+    when the hub runs on macOS — Harness.app's there, a row each, its state on the right: `✓ granted`
+    green, `✗ denied` red, `✗ not granted` orange, `· not asked` and `? unknown` dim, why under it;
+    `enter` asks for it on the hub's machine, macOS's question or its System Settings pane
+    (`System Settings opened on <machine>` under the row); checked again as the tab opens
+    ([install.md](install.md#permissions)); ADVANCED —
     `lsp`, the agents' language servers (the `lsp_*` tools), off until turned on, from each
     session's next run ([settings.md](settings.md));
   - UPDATE — dependencies, the hub's update in its configuration: its phases, the switch red when

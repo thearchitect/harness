@@ -20,7 +20,10 @@ export const PANEL_TABS: readonly { id: PanelTab; label: string }[] = [
   { id: "update", label: "UPDATE" },
 ];
 
-export type PanelSectionId = "mode" | "session" | "instructions" | "hub" | "proxy" | "network" | "devices" | "mc" | "advanced" | "update";
+export type PanelSectionId = "mode" | "session" | "instructions" | "hub" | "proxy" | "network" | "devices" | "mc" | "permissions" | "advanced" | "update";
+
+/** A row of the macOS permissions of the hub's machine: `permissions.<service>`, `permissions.automation[.<bundle id>]` (protocol/permissions.ts). */
+export const PERMISSIONS_ROW = "permissions.";
 
 /** An instruction set's row: `instructions:<set>`. */
 export const INSTRUCTIONS_ROW = "instructions:";
@@ -55,8 +58,8 @@ export const PANEL_ROWS = {
 
 export type PanelRowId = keyof typeof PANEL_ROWS;
 
-/** A row of a list: a paired device, by its name; a host of the proxy's direct list; an instruction set. */
-export type PanelId = PanelRowId | UpdateRowId | `device:${string}` | `direct:${string}` | `${typeof INSTRUCTIONS_ROW}${string}`;
+/** A row of a list: a paired device, by its name; a host of the proxy's direct list; an instruction set; a permission. */
+export type PanelId = PanelRowId | UpdateRowId | `device:${string}` | `direct:${string}` | `${typeof INSTRUCTIONS_ROW}${string}` | `${typeof PERMISSIONS_ROW}${string}`;
 
 /** A line under a row: what its value does not say (which way, why it fails), wrapped whole. */
 export type PanelNote = { text: string; tone?: "error" | "warning" };
@@ -77,7 +80,8 @@ type RowBase = {
  * the choices of its section, the one on marked (`hint`: a word on the right); an action (a hint on
  * the right) closes it when what it shows is not under the panel; a text field applies as it is
  * typed (the session's name); a field applies with Enter alone, and left without it has the hub's
- * value again (`below`: a long value, on the line under its label).
+ * value again (`below`: a long value, on the line under its label); a state is what something is,
+ * in its tone, and Enter acts on it with the panel kept open (a permission: asked for).
  */
 export type PanelItem = RowBase &
   (
@@ -87,6 +91,7 @@ export type PanelItem = RowBase &
     | { kind: "text"; value: string; placeholder: string }
     | { kind: "field"; value: string; placeholder: string; below?: boolean }
     | { kind: "action"; hint: string; tone?: "error" | "accent" }
+    | { kind: "state"; value: string; tone: "success" | "error" | "warning" | "muted" }
   );
 
 export type PanelSection = { id: PanelSectionId; tab: PanelTab; title: string; items: PanelItem[] };
@@ -118,22 +123,32 @@ export function sectionOf(id: PanelId): PanelSectionId {
     return "update";
   } else if (id.startsWith(INSTRUCTIONS_ROW)) {
     return "instructions";
+  } else if (id.startsWith(PERMISSIONS_ROW)) {
+    return "permissions";
   } else {
     return PANEL_ROWS[id as PanelRowId].section;
   }
 }
 
-/** The row `/panel <item>` names; the update's rows by their own names too. */
+/** The row `/panel <item>` names; the update's rows and the permissions' by their own names too. */
 export function panelRowNamed(name: string): PanelId | undefined {
-  return Object.hasOwn(PANEL_ROWS, name) ? (name as PanelRowId) : /^update\.(bump|build|switch|retry|cancel|rollback)$/.test(name) ? (name as UpdateRowId) : undefined;
+  if (Object.hasOwn(PANEL_ROWS, name)) {
+    return name as PanelRowId;
+  } else if (/^update\.(bump|build|switch|retry|cancel|rollback)$/.test(name)) {
+    return name as UpdateRowId;
+  } else if (name.startsWith(PERMISSIONS_ROW) && name.length > PERMISSIONS_ROW.length) {
+    return name as `${typeof PERMISSIONS_ROW}${string}`;
+  } else {
+    return undefined;
+  }
 }
 
 export class PanelState {
   tab: PanelTab = "session";
   /** The hub it was opened on (a device's dialog going back to it); the active session's otherwise. */
   hub: string | undefined;
-  /** What the last thing done to a row failed with, shown under it until the next. */
-  problem: { id: PanelId; text: string } | undefined;
+  /** What the last thing done to a row came to, under it until the next: why it failed, or where it opened. */
+  said: { id: PanelId; note: PanelNote } | undefined;
   /** Each tab's row, as the cursor last was there. */
   private rows: Partial<Record<PanelTab, PanelId>> = {};
   private opened = false;
@@ -147,7 +162,7 @@ export class PanelState {
   open(target: PanelId, sections: readonly PanelSection[]): boolean {
     const id = sectionOf(target);
     const section = sections.find((candidate) => candidate.id === id);
-    this.problem = undefined;
+    this.said = undefined;
     this.opened = true;
     if (section !== undefined) {
       this.tab = section.tab;
@@ -178,7 +193,7 @@ export class PanelState {
   select(cursor: PanelCursor): void {
     if (cursor !== this.rows[this.tab]) {
       this.rows[this.tab] = cursor;
-      this.problem = undefined;
+      this.said = undefined;
     } else {
       // there already
     }
@@ -207,7 +222,7 @@ export class PanelState {
   show(tab: PanelTab): void {
     if (tab !== this.tab) {
       this.tab = tab;
-      this.problem = undefined;
+      this.said = undefined;
     } else {
       // open already
     }

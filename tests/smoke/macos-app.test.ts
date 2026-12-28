@@ -2,7 +2,8 @@
 // harness's signing made in this test's home (its keychain, its certificate) and the copy signed
 // with it, satisfying harness's requirement, its executables real copies; `Harness` with no flag
 // runs the kitty beside it with the PATH kitty's wrapper gives; `Harness --launch` answers to macOS's
-// privacy checks for its children, passes their end on; `Harness --swap` exchanges two directories.
+// privacy checks for its children, passes their end on; `Harness --permissions` answers for itself
+// whoever starts it, and tells every permission; `Harness --swap` exchanges two directories.
 // LaunchServices is never told (lsregister stands in): this machine's database is not the test's.
 
 import assert from "node:assert/strict";
@@ -15,6 +16,7 @@ import { layoutOf } from "#protocol/layout.ts";
 import { checkSigning } from "#cli/doctor.ts";
 import { ensureApps, harnessAppOf, systemRun, type BrowserAppPlace } from "#hub/apps.ts";
 import { prepareHome } from "#store/home.ts";
+import { parsePermissionLines, PERMISSION_SERVICES, sortPermissions } from "#protocol/permissions.ts";
 
 const bundle = process.env.HARNESS_BUNDLE;
 
@@ -115,6 +117,37 @@ describe(
       assert.equal(execFileSync(launcher, ["--launch", "/bin/sh", "-c", "echo $LANG"], { env, encoding: "utf8" }).trim(), "en_US.UTF-8");
       assert.equal(spawnSync(launcher, ["--launch", "/bin/sh", "-c", "exit 7"]).status, 7);
       assert.equal(spawnSync(launcher, ["--launch", "/bin/sh", "-c", "kill -TERM $$"]).status, 128 + 15);
+    });
+
+    test("Harness --permissions: answers for itself whoever starts it; its check tells every permission, in their order", () => {
+      const launcher = join(copy, "Contents", "MacOS", "Harness");
+      // started from under this test's responsible process (its terminal, the build's daemon): re-spawned disclaimed
+      const probe = spawnSync(launcher, ["--permissions", "responsible"], { encoding: "utf8" });
+      assert.equal(probe.status, 0, probe.stderr);
+      const disclaimed = JSON.parse(probe.stdout) as { pid: number; responsible: number };
+      assert.equal(disclaimed.responsible, disclaimed.pid, "the checked process answers for itself");
+      // the same mode without the re-spawn answers to whoever started it: what the re-spawn is for
+      const own = JSON.parse(execFileSync(launcher, ["--permissions-own", "responsible"], { encoding: "utf8" })) as { pid: number; responsible: number };
+      assert.notEqual(own.responsible, own.pid);
+
+      const checked = spawnSync(launcher, ["--permissions", "check"], { encoding: "utf8" });
+      assert.equal(checked.status, 0, checked.stderr);
+      const permissions = parsePermissionLines(checked.stdout);
+      assert.deepEqual(
+        permissions.map((permission) => permission.service),
+        sortPermissions(permissions).map((permission) => permission.service),
+        "in the order shown",
+      );
+      assert.deepEqual([...new Set(permissions.map((permission) => permission.service))], [...PERMISSION_SERVICES]);
+      assert.deepEqual(
+        permissions.filter((permission) => permission.service === "Automation").slice(0, 2).map((permission) => [permission.target, permission.name]),
+        [
+          ["com.apple.systemevents", "System Events"],
+          ["com.apple.finder", "Finder"],
+        ],
+      );
+      assert.equal(spawnSync(launcher, ["--permissions"]).status, 2);
+      assert.equal(spawnSync(launcher, ["--permissions", "request", "Teleport"]).status, 2);
     });
 
     test("Harness --swap: two directories exchanged", () => {

@@ -216,6 +216,27 @@ export const scenario = defineScenario({
       },
     },
     {
+      name: "the panel's PERMISSIONS: the hub's machine's states as the HUB tab opens; a click asks for one there, the pane said under its row",
+      async run({ stand, clients: { web } }) {
+        stand.permissions([
+          { service: "FullDiskAccess", state: "not-granted" },
+          { service: "Camera", state: "granted" },
+        ]);
+        const field = web.page.getByRole("textbox", { name: "Message" });
+        await field.fill("/panel permissions.FullDiskAccess");
+        await web.submit();
+        const panel = web.page.getByRole("menu", { name: "harness panel" });
+        const disk = panel.getByRole("button", { name: "full disk acc…", exact: true });
+        await disk.getByText("✗ not granted").waitFor();
+        await panel.getByRole("button", { name: "camera", exact: true }).getByText("✓ granted").waitFor();
+        await disk.click();
+        await panel.getByText("System Settings opened on alice@harness").waitFor();
+        await web.page.keyboard.press("Escape");
+        await panel.waitFor({ state: "detached" });
+        stand.permissions(undefined);
+      },
+    },
+    {
       name: "the app's settings: a zone's font, the strips' widths; kept in this client's store at the hub that served it",
       async run({ stand, clients: { web } }) {
         // the web client's store: one per client under the hub's clients/

@@ -17,7 +17,7 @@ export const ERROR_CODES = [
   "folder_gone",
   /** Nothing listens on the loopback port a sign-in's way back names (callback_relay). */
   "not_listening",
-  /** An operation this hub does not implement yet (permissions_check, permissions_request). */
+  /** An operation this hub cannot do on its machine (permissions_request where it is not macOS). */
   "unsupported",
   "internal",
 ] as const;

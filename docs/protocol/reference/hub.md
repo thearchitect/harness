@@ -575,18 +575,18 @@ Changes the proxy the agents reach their model providers through (the user's age
 
 ### `permissions_check`
 
-Checks the macOS permissions of the hub's machine again; unsupported until the hub implements them. → HubStatus
+Checks the macOS permissions of the hub's machine again (a hub not on macOS answers its status without them). → HubStatus
 
 No fields.
 
 ### `permissions_request`
 
-Asks macOS for a permission of the hub's machine; unsupported until the hub implements them. → HubStatus
+Asks macOS for a permission of the hub's machine, answered when its dialog closed: the question where macOS asks it still, else its System Settings pane opened there; unsupported on a hub not on macOS. → HubStatus
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `service` | string | yes | The permission: FullDiskAccess, AppManagement, Accessibility, PostEvent, ScreenCapture, ListenEvent, DeveloperTool, Camera, Microphone, Contacts, Calendars, Reminders, Photos, Bluetooth, LocalNetwork, Automation |
-| `target` | string |  | The bundle id of an Automation target |
+| `target` | string |  | The bundle id of an Automation target; none: the Automation of other apps |
 
 ### `secrets_check`
 

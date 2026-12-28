@@ -24,9 +24,10 @@ import { keymapOf, type Keymap } from "../input/policy.ts";
 import type { AgentModel } from "../model/agent-model.ts";
 import { agentKey, hubUnavailable, type ClientModel, type HubAgent, type HubApi } from "../model/client-model.ts";
 import { HubDialog, type HubDialogScreen } from "./hub-dialog.ts";
-import { deviceRows, networkRows, PROXY_WITH_CREDENTIALS, proxyRows, secretsRow } from "./hub-section.ts";
+import { deviceRows, networkRows, permissionRows, PROXY_WITH_CREDENTIALS, proxyRows, secretsRow } from "./hub-section.ts";
+import { permissionRowId, requestWay } from "#protocol/permissions.ts";
 import { hasCredentials } from "#protocol/provider-gate.ts";
-import { INSTRUCTIONS_ROW, PANEL_ROWS, PANEL_TABS, panelRowNamed, PanelState, sectionOf, type PanelCursor, type PanelId, type PanelItem, type PanelNote, type PanelSection, type PanelTab, type PanelView } from "./panel.ts";
+import { INSTRUCTIONS_ROW, PANEL_ROWS, PERMISSIONS_ROW, PANEL_TABS, panelRowNamed, PanelState, sectionOf, type PanelCursor, type PanelId, type PanelItem, type PanelNote, type PanelSection, type PanelTab, type PanelView } from "./panel.ts";
 import { KeysDialog } from "./keys-dialog.ts";
 import { thinkingTitlesOn } from "#protocol/settings-catalog.ts";
 import { lentTo, OFFER_SETTING, offerSetting } from "../model/mcp-lending.ts";
@@ -1830,7 +1831,7 @@ export class Workbench {
   /** Ctrl+\ after the panel was open in this window: the last tab, on its row, on the active session's hub. */
   private reopenPanel(): void {
     this.panelState.hub = undefined;
-    this.panelState.problem = undefined;
+    this.panelState.said = undefined;
     this.showPanel();
   }
 
@@ -1844,6 +1845,7 @@ export class Workbench {
     } else {
       // no hub to ask: its rows wait
     }
+    this.checkPermissions();
     this.client.changed();
   }
 
@@ -1857,11 +1859,24 @@ export class Workbench {
       const tab = this.activeTab();
       const state = tab?.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id))?.state : undefined;
       this.openPanel(state !== undefined ? `${INSTRUCTIONS_ROW}${state.instructions}` : row);
+    } else if (row !== undefined && row.startsWith(PERMISSIONS_ROW)) {
+      void this.openPermissionRow(row);
     } else if (row !== undefined) {
       this.openPanel(row);
     } else {
       this.notify("warning", `/panel ${name}: no such row (${Object.keys(PANEL_ROWS).join(", ")})`);
     }
+  }
+
+  /** /panel permissions.<…>: on the row once the hub checked them again (a permission asked during work shows only then). */
+  private async openPermissionRow(row: PanelId): Promise<void> {
+    const hub = this.panelHub();
+    if (hub !== undefined && this.client.connections.has(hub)) {
+      await this.client.askStatus(hub, "permissions_check", {}).catch((error: unknown) => this.client.log.warn("permissions_check_failed", { hub, error: error instanceof Error ? error.message : String(error) }));
+    } else {
+      // no hub to ask: the panel says the row is not there
+    }
+    this.openPanel(row);
   }
 
   /** The panel as a client draws it. */
@@ -1885,11 +1900,18 @@ export class Workbench {
   /** ←/→ in the panel: the tab beside, on its own row. */
   turnPanel(delta: 1 | -1): void {
     this.leaveRow(() => this.panelState.turn(delta));
+    this.checkPermissions();
   }
 
   /** A tab chosen by the pointer: on its own row. */
   showPanelTab(tab: PanelTab): void {
+    const shown = this.panelState.tab;
     this.leaveRow(() => this.panelState.show(tab));
+    if (tab !== shown) {
+      this.checkPermissions();
+    } else {
+      // open already: checked as it opened
+    }
   }
 
   /** The cursor onto a row of the open tab (the pointer over it, a client's focus). */
@@ -2006,13 +2028,15 @@ export class Workbench {
       { id: "network", tab: "hub", title: "network", items: networkRows(status) },
       { id: "devices", tab: "hub", title: "devices", items: deviceRows(status, this.clock.now()) },
       this.magicContextSection(state !== undefined ? tab : undefined),
+      // the hub's machine's macOS permissions: only where it tells them (macOS)
+      ...(status?.permissions !== undefined ? [{ id: "permissions" as const, tab: "hub" as const, title: "permissions", items: permissionRows(status.permissions) }] : []),
       { id: "advanced", tab: "hub", title: "advanced", items: [this.lspRow(), secretsRow(status)] },
       this.updateSection(state !== undefined),
     ];
-    const problem = this.panelState.problem;
-    return problem === undefined
+    const said = this.panelState.said;
+    return said === undefined
       ? sections
-      : sections.map((section) => ({ ...section, items: section.items.map((item) => (item.id === problem.id ? { ...item, under: [...(item.under ?? []), { text: problem.text, tone: "error" as const }] } : item)) }));
+      : sections.map((section) => ({ ...section, items: section.items.map((item) => (item.id === said.id ? { ...item, under: [...(item.under ?? []), said.note] } : item)) }));
   }
 
   /**
@@ -2262,14 +2286,14 @@ export class Workbench {
   }
 
   /**
-   * Applies a panel row. True when the panel stays open (a toggle or a value: the change shows in
-   * it), false when it closes first (an action: what it shows is not under the panel).
+   * Applies a panel row. True when the panel stays open (a toggle, a value or a state: the change
+   * shows in it), false when it closes first (an action: what it shows is not under the panel).
    */
   async applyPanel(id: PanelId): Promise<boolean> {
     const item = this.panel()
       .flatMap((section) => section.items)
       .find((candidate) => candidate.id === id);
-    this.panelState.problem = undefined;
+    this.panelState.said = undefined;
     if (item === undefined) {
       this.notify("warning", `${id}: not here now`);
       return true;
@@ -2340,20 +2364,48 @@ export class Workbench {
     this.panelState.select(added !== undefined ? `direct:${added}` : "proxy.direct");
   }
 
-  /** A change of the panel hub's settings: refused, why shows under its row. */
-  private async changeHub(id: PanelId, change: (hub: string) => Promise<void>): Promise<void> {
+  /** A change of the panel hub's settings: refused, why shows under its row; what it says (where it opened), too. */
+  private async changeHub(id: PanelId, change: (hub: string) => Promise<PanelNote | void>): Promise<void> {
     const hub = this.panelHub();
-    this.panelState.problem = undefined;
+    this.panelState.said = undefined;
     if (hub === undefined || !this.client.connections.has(hub)) {
-      this.panelState.problem = { id, text: hub === undefined ? "no hub" : `hub ${hub} is not connected` };
+      this.panelState.said = { id, note: { text: hub === undefined ? "no hub" : `hub ${hub} is not connected`, tone: "error" } };
     } else {
       try {
-        await change(hub);
+        const note = await change(hub);
+        this.panelState.said = note !== undefined ? { id, note } : undefined;
       } catch (error) {
-        this.panelState.problem = { id, text: error instanceof Error ? error.message : String(error) };
+        this.panelState.said = { id, note: { text: error instanceof Error ? error.message : String(error), tone: "error" } };
       }
     }
     this.client.changed();
+  }
+
+  /**
+   * Enter on a permission: asked for on the hub's machine, where it is granted, whatever machine the
+   * window is on — its question, or its System Settings pane, said under the row.
+   */
+  private async requestPermission(id: PanelId): Promise<void> {
+    await this.changeHub(id, async (hub) => {
+      const permission = this.client.hubStatus(hub)?.permissions?.find((candidate) => permissionRowId(candidate) === id);
+      if (permission === undefined) {
+        throw new Error("not there now");
+      } else {
+        const way = requestWay(permission);
+        await this.client.askStatus(hub, "permissions_request", { service: permission.service, ...(permission.target !== undefined ? { target: permission.target } : {}) });
+        return way === "settings" ? { text: `System Settings opened on ${this.client.machine(hub) ?? hub}` } : undefined;
+      }
+    });
+  }
+
+  /** The HUB tab opened: its hub checks its permissions again (what was granted in System Settings shows). */
+  private checkPermissions(): void {
+    const hub = this.panelHub();
+    if (this.panelState.tab === "hub" && hub !== undefined && this.client.connections.has(hub)) {
+      this.client.askStatus(hub, "permissions_check", {}).catch((error: unknown) => this.client.log.warn("permissions_check_failed", { hub, error: error instanceof Error ? error.message : String(error) }));
+    } else {
+      // another tab, or no hub to ask
+    }
   }
 
   /** A device of the panel's hub, or adding one, in the editor's place. */
@@ -2508,6 +2560,8 @@ export class Workbench {
     const agent = tab?.agent !== undefined ? this.client.full.get(agentKey(tab.hub, tab.agent.id)) : undefined;
     if (value === "update" || value.startsWith("update.")) {
       await this.applyUpdateRow(value as UpdateRowId);
+    } else if (value.startsWith(PERMISSIONS_ROW)) {
+      await this.requestPermission(value);
     } else if (value === "devices.add") {
       this.openHubDialog({ kind: "add" });
     } else if (value.startsWith("device:")) {

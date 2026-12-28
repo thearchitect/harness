@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { HubStatus } from "#protocol/hub.ts";
-import { deviceRows, networkRows, providerProxyState, proxyRows, secretsRow } from "./hub-section.ts";
+import { deviceRows, networkRows, permissionRows, providerProxyState, proxyRows, secretsRow } from "./hub-section.ts";
 import type { PanelItem } from "./panel.ts";
 import { PANEL_ROW_COLUMNS } from "./panel-size.ts";
 
@@ -137,6 +137,36 @@ test("devices: connected, seen when, never; adding one is last", () => {
   const rows = deviceRows(status({ devices: [{ ...device, name: "phone", connected: true }, { ...device, name: "tablet", lastSeen: NOW - 120_000 }, { ...device, name: "old" }] }), NOW);
   assert.deepEqual(rows.map(shown), ["phone: connected", "tablet: 2 min ago", "old: never came", "+ add device: link, QR code"]);
   assert.deepEqual(rows.map((row) => row.id), ["device:phone", "device:tablet", "device:old", "devices.add"]);
+});
+
+test("PERMISSIONS: a row per permission in the hub's order, its state whole in its tone, why under it; a label longer than the row's room cut", () => {
+  const rows = permissionRows([
+    { service: "FullDiskAccess", state: "not-granted" },
+    { service: "AppManagement", state: "unknown", reason: "needs full disk access" },
+    { service: "ScreenCapture", state: "granted" },
+    { service: "Camera", state: "denied", reason: "restricted by a configuration profile" },
+    { service: "Microphone", state: "not-asked" },
+    { service: "Automation", target: "com.apple.systemevents", name: "System Events", state: "granted" },
+    { service: "Automation", target: "org.example.long", name: "An Application With A Very Long Name", state: "denied" },
+    { service: "Automation", state: "unknown", reason: "needs full disk access" },
+  ]);
+  assert.deepEqual(
+    rows.map((row) => [row.id, shown(row), row.kind === "state" ? row.tone : ""]),
+    [
+      ["permissions.FullDiskAccess", "full disk acc…: ✗ not granted", "warning"],
+      ["permissions.AppManagement", "app management: ? unknown · needs full disk access", "muted"],
+      ["permissions.ScreenCapture", "screen recording: ✓ granted", "success"],
+      ["permissions.Camera", "camera: ✗ denied · restricted by a configuration profile", "error"],
+      ["permissions.Microphone", "microphone: · not asked", "muted"],
+      ["permissions.automation.com.apple.systemevents", "… System Events: ✓ granted", "success"],
+      ["permissions.automation.org.example.long", "… An Application W…: ✗ denied", "error"],
+      ["permissions.automation", "… other apps: ? unknown · needs full disk access", "muted"],
+    ],
+  );
+  for (const row of rows) {
+    const width = [...`${row.label} ${row.kind === "state" ? row.value : ""}`].length;
+    assert.ok(width <= PANEL_ROW_COLUMNS, `"${row.label}" takes ${width} columns`);
+  }
 });
 
 test("every row fits the panel's narrowest row, a hub that told nothing yet and long names included", () => {

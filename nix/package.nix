@@ -46,6 +46,8 @@
   kitty,
   # macOS: the certificate harness signs its Harness.app with (packages/hub/src/macos-signing.ts)
   openssl,
+  # macOS: Harness reads the TCC databases (macos-app/permissions.m)
+  sqlite,
   mesa,
   libglvnd,
   terminus_font_ttf,
@@ -974,14 +976,19 @@ let
   kittyApp = "${kitty}/Applications/kitty.app";
   # macOS: Harness, the app's main executable (macos-app/harness.m): the window (kitty beside it,
   # with the PATH kitty's wrapper adds, taken from the wrapper here: kitty-path.py fails the build
-  # when the wrapper changed), `--launch` and `--swap`
+  # when the wrapper changed), `--launch`, `--swap` and `--permissions` (macos-app/permissions.m:
+  # the frameworks it asks, SQLite for the TCC databases)
   harnessExecutable = stdenv.mkDerivation {
     name = "harness-macos-executable"; # its sources and kitty decide it, not the commit
     src = ./macos-app;
     nativeBuildInputs = [ python3 ];
+    buildInputs = [ sqlite ];
     buildPhase = ''
       python3 kitty-path.py ${kittyApp}/Contents/MacOS/kitty ${kittyApp}/Contents/MacOS/.kitty-wrapped kitty-path.h
-      $CC -O2 -Wall -Wextra -Werror -fobjc-arc -o Harness harness.m
+      $CC -O2 -Wall -Wextra -Werror -fobjc-arc -o Harness harness.m permissions.m \
+        -framework AppKit -framework ApplicationServices -framework AVFoundation -framework Contacts \
+        -framework CoreBluetooth -framework CoreGraphics -framework EventKit -framework IOKit \
+        -framework Network -framework Photos -lsqlite3
     '';
     installPhase = ''
       install -Dm755 Harness $out/bin/Harness

@@ -267,7 +267,7 @@ export function ItemsStrip({ items, selected, onSelect, onMenu }: { items: Item[
   );
 }
 
-/** A panel row's value on the right: a toggle's switch, a value, an action's hint. */
+/** A panel row's value on the right: a toggle's switch, a value, a state, an action's hint. */
 function PanelValue({ item }: { item: PanelItem }) {
   switch (item.kind) {
     case "toggle": {
@@ -300,6 +300,17 @@ function PanelValue({ item }: { item: PanelItem }) {
         <T color="dim">{`${item.value}${note}`}</T>
       ) : (
         <T color="muted">
+          {item.value}
+          <T color="dim">{note}</T>
+        </T>
+      );
+    }
+    case "state": {
+      const note = item.note !== undefined ? ` ${item.note}` : "";
+      return item.disabled === true ? (
+        <T color="dim">{`${item.value}${note}`}</T>
+      ) : (
+        <T color={item.tone}>
           {item.value}
           <T color="dim">{note}</T>
         </T>

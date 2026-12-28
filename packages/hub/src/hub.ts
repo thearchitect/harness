@@ -59,6 +59,8 @@ import { machineName } from "#protocol/machine.ts";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import { SummaryTracker } from "./summary.ts";
 import { KeepAwake, platformAvailable, platformHold, type KeepAwakeOptions } from "./keep-awake.ts";
+import type { PermissionsRunner } from "./macos-permissions.ts";
+import { isPermissionService, PERMISSION_SERVICES, requestWay, sortPermissions } from "#protocol/permissions.ts";
 import { Telemetry } from "./telemetry.ts";
 import { Browsers, defaultHostCommand } from "./browsers.ts";
 import { BROWSER_APP_ENV, browserAppPlace, ensureApps } from "./apps.ts";
@@ -133,6 +135,8 @@ export type HubConfig = {
   updates?: { env?: NodeJS.ProcessEnv; manifest?: string; fetch?: typeof fetch; revision?: string; command?: (args: string[]) => [string, ...string[]] };
   /** How the hub keeps the machine awake while it works (default: the platform's: keep-awake.ts). */
   keepAwake?: Pick<KeepAwakeOptions, "hold" | "available">;
+  /** How the hub tells and asks for its machine's macOS permissions (macos-permissions.ts `platformPermissions`); none: it has none to show. */
+  permissions?: PermissionsRunner;
 };
 
 /**
@@ -380,6 +384,9 @@ export class Hub {
       changed: () => this.state.set("keepAwake", this.keepAwake.status()),
     });
     this.state.set("keepAwake", this.keepAwake.status());
+    // the machine's macOS permissions, told once checked (none where it has none)
+    this.permissions = config.permissions;
+    void this.refreshPermissions();
     // the store of secrets made ready, the proxy's credentials moved into it, before the settings apply
     this.checkSecrets();
     // the settings applied the same way as the hub starts and at each change of them
@@ -573,6 +580,57 @@ export class Hub {
 
   /** Keeps the machine awake while an agent works (keep-awake.ts). */
   private readonly keepAwake: KeepAwake;
+
+  /** Tells and asks for the machine's macOS permissions (macos-permissions.ts); none where it has none. */
+  private readonly permissions: PermissionsRunner | undefined;
+  /** The check running now, and the one asked meanwhile, waiting for it (its askers share it). */
+  private permissionsRunning: Promise<void> = Promise.resolve();
+  private permissionsQueued: Promise<void> | undefined;
+
+  /**
+   * The permissions checked again into the status: one check at a time, those asked during it run
+   * once after it. Resolved when what is told includes every change before the asking.
+   */
+  private refreshPermissions(): Promise<void> {
+    const runner = this.permissions;
+    if (runner === undefined) {
+      return Promise.resolve(); // nothing to check on this machine
+    } else if (this.permissionsQueued !== undefined) {
+      return this.permissionsQueued;
+    } else {
+      const queued = this.permissionsRunning.then(async () => {
+        this.permissionsQueued = undefined;
+        try {
+          const states = await runner.check();
+          this.state.set("permissions", states !== undefined ? sortPermissions(states) : undefined);
+        } catch (error) {
+          this.telemetry.log({ event: "permissions_check_failed", error: error instanceof Error ? error.message : String(error) });
+        }
+      });
+      this.permissionsQueued = queued;
+      this.permissionsRunning = queued;
+      return queued;
+    }
+  }
+
+  /** permissions_request: asked the way its state calls for (permissions.ts `requestWay`), then checked again. */
+  private async requestPermission(service: string, target: string | undefined): Promise<HubStatus> {
+    const runner = this.permissions;
+    const current = this.state.current().permissions?.find((permission) => permission.service === service && permission.target === target);
+    if (!isPermissionService(service)) {
+      throw new HarnessError("invalid_record", `no permission ${service} (${PERMISSION_SERVICES.join(", ")})`);
+    } else if (target !== undefined && service !== "Automation") {
+      throw new HarnessError("invalid_record", `${service} has no target: only Automation's are per app`);
+    } else if (runner === undefined) {
+      throw new HarnessError("unsupported", "the hub's machine is not macOS: it has no permissions to ask for");
+    } else {
+      const way = requestWay({ service, ...(target !== undefined ? { target } : {}), state: current?.state ?? "unknown" });
+      this.telemetry.log({ event: "permissions_requested", service, ...(target !== undefined ? { target } : {}), way });
+      await runner.request(way, service, target);
+      await this.refreshPermissions();
+      return this.status();
+    }
+  }
 
   /** The agents that work now (not settled) told to the keep-awake. */
   private followWorking(): void {
@@ -1436,8 +1494,12 @@ export class Hub {
         }
       }
       case "permissions_check":
-      case "permissions_request":
-        throw new HarnessError("unsupported", "this hub does not check or request macOS permissions yet");
+        await this.refreshPermissions();
+        return this.status() as HubOps[K]["result"];
+      case "permissions_request": {
+        const { service, target } = args as HubOps["permissions_request"]["args"];
+        return (await this.requestPermission(service, target)) as HubOps[K]["result"];
+      }
       default:
         throw new HarnessError("invalid_record", `unknown operation ${String(op satisfies never)}`);
     }

@@ -237,9 +237,17 @@ export type HubOps = {
    * machine's address).
    */
   hub_provider_proxy_set: { args: { enabled?: boolean; url?: string; direct?: { add?: string; remove?: string }; browser?: boolean; webrtc?: boolean }; result: HubStatus };
-  /** Checks the macOS permissions of the hub's machine again: HubStatus `permissions` as they are now. */
+  /**
+   * Checks the macOS permissions of the hub's machine again: HubStatus `permissions` as they are now
+   * (a hub not on macOS answers its status, without them).
+   */
   permissions_check: { args: Record<string, never>; result: HubStatus };
-  /** Asks macOS for a permission of the hub's machine (`target`: the bundle id of an Automation target). */
+  /**
+   * Asks macOS for a permission of the hub's machine (`target`: the bundle id of an Automation
+   * target; none: the Automation of other apps), answered when its dialog closed: the question where
+   * macOS has one and asks it still, else its System Settings pane opened (permissions.ts `requestWay`).
+   * Unsupported on a hub not on macOS.
+   */
   permissions_request: { args: { service: string; target?: string }; result: HubStatus };
   /**
    * The store of secrets looked at again (hub/secrets.ts): made when missing, this machine's key added
@@ -372,10 +380,11 @@ export type HubStatus = {
  * A macOS permission of the hub's machine. `service`: `FullDiskAccess`, `AppManagement`,
  * `Accessibility`, `PostEvent`, `ScreenCapture`, `ListenEvent`, `DeveloperTool`, `Camera`,
  * `Microphone`, `Contacts`, `Calendars`, `Reminders`, `Photos`, `Bluetooth`, `LocalNetwork`,
- * `Automation`; `target`: the bundle id of an Automation target; `reason`: why it is `unknown`
- * ("needs full disk access").
+ * `Automation`; `target`: the bundle id of an Automation target (none: other apps', together),
+ * `name` its app's name; `state`: `not-granted` where macOS does not tell a refusal from no answer
+ * (the switches of System Settings); `reason`: what more there is to say ("needs full disk access").
  */
-export type PermissionState = { service: string; target?: string; state: "granted" | "denied" | "not-asked" | "unknown"; reason?: string };
+export type PermissionState = { service: string; target?: string; name?: string; state: "granted" | "denied" | "not-granted" | "not-asked" | "unknown"; reason?: string };
 
 /**
  * The proxy the agents' providers are reached through: off, every connection goes as the system

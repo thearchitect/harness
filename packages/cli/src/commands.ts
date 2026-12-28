@@ -2,6 +2,8 @@
 // (`harness --help`), the dispatch in main.ts, and the shell's completions (complete.ts) are made of
 // them. A command: its words, its flags, its arguments, one line of help.
 
+import { PERMISSION_SERVICES } from "#protocol/permissions.ts";
+
 /** What a value completes to: files, directories, fixed words, or a list read at the moment of completing. */
 export type ValueKind = { kind: "file" } | { kind: "dir" } | { kind: "words"; words: string[] } | { kind: "dynamic"; list: DynamicList } | { kind: "none" };
 
@@ -81,6 +83,13 @@ export const COMMANDS: readonly Command[] = [
     flags: [{ name: "from", value: { kind: "dir" }, help: "a browser's data directory" }],
   },
   { path: ["app"], usage: "", help: "the app in a window, on this user's hub" },
+  { path: ["permissions"], usage: "", help: "Harness.app's macOS permissions on this machine: each one's state, through the running hub" },
+  {
+    path: ["permissions", "request"],
+    usage: "<service> [target]",
+    help: "ask for one: macOS's question while it was never answered, else its System Settings pane",
+    args: [{ kind: "words", words: [...PERMISSION_SERVICES] }, { kind: "none" }],
+  },
   {
     path: ["logs"],
     usage: "[options]",

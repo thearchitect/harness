@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { layoutOf } from "#protocol/layout.ts";
+import type { PermissionState } from "#protocol/hub.ts";
 import { join } from "node:path";
 import { GLOBAL_ACTIONS, type GlobalActionId } from "#client/input/actions.ts";
 import { ScreenBook } from "#testkit/capture/screens.ts";
@@ -66,6 +67,28 @@ type State = {
   leave: "escape" | GlobalActionId | undefined;
 };
 
+/** A Mac's permissions with full disk access: every state, a reason under some, an app asked during work. */
+const SCREEN_PERMISSIONS: PermissionState[] = [
+  { service: "FullDiskAccess", state: "granted" },
+  { service: "AppManagement", state: "not-asked" },
+  { service: "Accessibility", state: "granted" },
+  { service: "PostEvent", state: "not-granted" },
+  { service: "ScreenCapture", state: "denied" },
+  { service: "ListenEvent", state: "not-asked" },
+  { service: "DeveloperTool", state: "granted" },
+  { service: "Camera", state: "not-asked" },
+  { service: "Microphone", state: "denied", reason: "restricted by a configuration profile" },
+  { service: "Contacts", state: "not-asked" },
+  { service: "Calendars", state: "not-granted", reason: "write only" },
+  { service: "Reminders", state: "not-asked" },
+  { service: "Photos", state: "not-asked" },
+  { service: "Bluetooth", state: "granted" },
+  { service: "LocalNetwork", state: "unknown", reason: "macOS tells it only when asked" },
+  { service: "Automation", target: "com.apple.systemevents", name: "System Events", state: "granted" },
+  { service: "Automation", target: "com.apple.finder", name: "Finder", state: "unknown", reason: "not running" },
+  { service: "Automation", target: "ru.keepcoder.Telegram", name: "Telegram", state: "denied" },
+];
+
 const STATES: State[] = [
   { name: "answer", shows: "all done here", leave: undefined },
   { name: "new-session", action: "tabs.new", shows: "folder", leave: "escape" },
@@ -74,6 +97,16 @@ const STATES: State[] = [
   // the panel's tabs; HUB's magic context rows wait disabled until the agent tells them: drawn as the always enabled `logs` then
   { name: "panel", action: "panel.toggle", shows: "SESSION", leave: "panel.toggle" },
   { name: "panel-hub", command: "/panel lend.browser", shows: "PROVIDERS PROXY", ready: { tui: tuiRowsAlike, web: webRowsAlike }, leave: "escape" },
+  // the macOS permissions of the hub's machine (the stand's file: the same on every system), each state in its tone, why under it
+  {
+    name: "panel-permissions",
+    async setup(_tui, home) {
+      home.permissions(SCREEN_PERMISSIONS);
+    },
+    command: "/panel permissions.FullDiskAccess",
+    shows: "PERMISSIONS",
+    leave: "escape",
+  },
   { name: "panel-update", command: "/panel update", shows: "dependencies", leave: "escape" },
   { name: "terminal", action: "terminal.toggle", shows: "terminal", then: { type: "echo screens-$((40+2))\r", shows: "screens-42", web: undefined }, leave: "terminal.toggle" },
   { name: "search", action: "transcript.search", shows: "search", then: { type: "line", shows: "2 of 2", web: "Search the session" }, leave: "escape" },

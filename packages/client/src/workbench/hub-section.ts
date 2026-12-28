@@ -1,9 +1,10 @@
 // A hub's settings as the panel's HUB tab shows them: the providers' proxy, the network access, the
-// paired devices. Pure: what the hub's status says, drawn as rows; Workbench acts on them. An address
+// paired devices, its machine's macOS permissions. Pure: what the hub's status says, drawn as rows; Workbench acts on them. An address
 // with a password or a token is never typed on a screen: `harness hub proxy on --stdin` takes it.
 
 import { lastFailure } from "#protocol/browser-extension.ts";
-import type { HubStatus } from "#protocol/hub.ts";
+import type { HubStatus, PermissionState } from "#protocol/hub.ts";
+import { permissionLabel, permissionRowId } from "#protocol/permissions.ts";
 import type { PanelItem, PanelNote } from "./panel.ts";
 import { PANEL_ROW_COLUMNS } from "./panel-size.ts";
 
@@ -159,6 +160,37 @@ export function secretsRow(status: Readonly<HubStatus> | undefined): PanelItem {
   } else {
     return { ...row, value: secrets.state === "no-key" ? "no key" : "failed", under: [{ text: secrets.reason ?? "", tone: "warning" }] };
   }
+}
+
+/** A permission's state as its row shows it: a mark and words, in its tone. */
+const PERMISSION_STATES: Record<PermissionState["state"], { value: string; tone: "success" | "error" | "warning" | "muted" }> = {
+  granted: { value: "✓ granted", tone: "success" },
+  denied: { value: "✗ denied", tone: "error" },
+  "not-granted": { value: "✗ not granted", tone: "warning" },
+  "not-asked": { value: "· not asked", tone: "muted" },
+  unknown: { value: "? unknown", tone: "muted" },
+};
+
+/**
+ * PERMISSIONS: a row per macOS permission of the hub's machine, in the hub's order, its state on the
+ * right and why under it; Enter asks for it there (Workbench).
+ */
+export function permissionRows(permissions: readonly PermissionState[]): PanelItem[] {
+  return permissions.map((permission): PanelItem => {
+    const { value, tone } = PERMISSION_STATES[permission.state];
+    const room = PANEL_ROW_COLUMNS - 1 - value.length;
+    // too long for its row: an app's name kept before its "automation: ", any other cut at its end
+    const whole = permissionLabel(permission);
+    const label = whole.length <= room || permission.service !== "Automation" ? whole : `… ${whole.slice("automation: ".length)}`;
+    return {
+      kind: "state",
+      id: permissionRowId(permission),
+      label: label.length <= room ? label : `${label.slice(0, room - 1)}…`,
+      value,
+      tone,
+      ...(permission.reason !== undefined ? { under: [{ text: permission.reason }] } : {}),
+    };
+  });
 }
 
 /** DEVICES: each opens its own screen (its new name, revoking it); adding one opens the code's. */

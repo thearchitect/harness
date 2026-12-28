@@ -22,7 +22,8 @@ import { PAIRING_TTL_MS } from "#hub/auth.ts";
 import { socketAlive, socketPath } from "#hub/endpoints/unix.ts";
 import { sshTransport, unixTransport } from "#hub/endpoints/transports.ts";
 import { machineIdentity } from "#hub/machine.ts";
-import type { AgentInfo, HubStatus } from "#protocol/hub.ts";
+import type { AgentInfo, HubStatus, PermissionState } from "#protocol/hub.ts";
+import { permissionLabel } from "#protocol/permissions.ts";
 import { providerProxyState } from "#client/workbench/hub-section.ts";
 import { problemText, type DocumentProblem } from "#protocol/documents/document.ts";
 import { browserAppPlace, ensureApps, makeDefaultBrowser } from "#hub/apps.ts";
@@ -210,6 +211,41 @@ function printProviderProxy(status: HubStatus): void {
   const proxy = status.providerProxy;
   const state = providerProxyState(proxy);
   print(`providers through a proxy: ${proxy.enabled ? "on" : "off"}${state !== "" ? ` · ${state}` : ""}${proxy.url !== undefined ? ` — ${proxy.url}` : ""}${proxy.source === "service" ? " (set by the system)" : ""}`);
+}
+
+/**
+ * `harness permissions`: Harness.app's macOS permissions as this machine's running hub checks them
+ * again, a line each (permission, state, why); `harness permissions request <service> [target]`:
+ * one asked for there, then its line.
+ */
+export async function permissionsCommand(home: string, args: string[]): Promise<void> {
+  const [action, service, target, ...rest] = args;
+  if (action !== undefined && (action !== "request" || service === undefined || rest.length > 0)) {
+    usage("harness permissions [request <service> [target]]");
+  } else {
+    const hub = await localHub(home);
+    try {
+      const status =
+        action === undefined ? await hub.request("permissions_check", {}) : await hub.request("permissions_request", { service, ...(target !== undefined ? { target } : {}) });
+      const shown = (status.permissions ?? []).filter((permission) => action === undefined || (permission.service === service && permission.target === target));
+      if (status.permissions === undefined) {
+        print("the hub's machine is not macOS: it has no permissions to show");
+      } else {
+        printPermissions(shown);
+      }
+    } finally {
+      hub.close();
+    }
+  }
+}
+
+/** Permissions as a table: their names, states and reasons in columns. */
+function printPermissions(permissions: readonly PermissionState[]): void {
+  const rows = permissions.map((permission) => [permissionLabel(permission), permission.state.replace("-", " "), permission.reason ?? ""]);
+  const widths = [0, 1].map((column) => Math.max(...rows.map((row) => row[column]?.length ?? 0)));
+  for (const [label = "", state = "", reason = ""] of rows) {
+    print(`${label.padEnd(widths[0] ?? 0)}  ${reason !== "" ? `${state.padEnd(widths[1] ?? 0)}  ${reason}` : state}`);
+  }
 }
 
 /** What goes past the providers' proxy: the lists, and what does without one. */

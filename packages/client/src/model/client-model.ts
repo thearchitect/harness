@@ -152,7 +152,7 @@ export class ClientModel {
   }
 
   /** An operation answered with the hub's status: the answer goes where its events go. */
-  async askStatus<K extends "hub_status" | "hub_network_set" | "hub_provider_proxy_set" | "device_rename" | "device_revoke">(hub: string, op: K, args: HubOps[K]["args"]): Promise<void> {
+  async askStatus<K extends "hub_status" | "hub_network_set" | "hub_provider_proxy_set" | "device_rename" | "device_revoke" | "permissions_check" | "permissions_request">(hub: string, op: K, args: HubOps[K]["args"]): Promise<void> {
     this.takeStatus(hub, (await this.connection(hub).request(op, args)) as HubStatus);
     this.changed();
   }
@@ -500,6 +500,11 @@ export class ClientModel {
   account(hub: string): string | undefined {
     const welcome = this.connections.get(hub)?.connection.welcome;
     return welcome !== undefined ? `${welcome.user}@${welcome.hostname}` : undefined;
+  }
+
+  /** The hub's machine as its welcome told (`user@host`, protocol/machine.ts); undefined while it is not connected. */
+  machine(hub: string): string | undefined {
+    return this.connections.get(hub)?.connection.welcome?.machine;
   }
 
   connection(node: string): HubApi {

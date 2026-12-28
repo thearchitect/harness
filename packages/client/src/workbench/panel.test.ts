@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PANEL_ROWS, panelRowNamed, PanelState, sectionOf, type PanelId, type PanelRowId, type PanelSection, type PanelSectionId, type PanelTab } from "./panel.ts";
 
-const TAB: Record<PanelSectionId, PanelTab> = { mode: "session", session: "session", instructions: "session", hub: "hub", proxy: "hub", network: "hub", devices: "hub", mc: "hub", advanced: "hub", update: "update" };
+const TAB: Record<PanelSectionId, PanelTab> = { mode: "session", session: "session", instructions: "session", hub: "hub", proxy: "hub", network: "hub", devices: "hub", mc: "hub", permissions: "hub", advanced: "hub", update: "update" };
 
 /** The panel's sections with every row known by name, and these devices. */
 function sections(devices: string[] = []): PanelSection[] {
@@ -105,13 +105,17 @@ test("what failed under a row goes as the cursor leaves it", () => {
   const all = sections();
   const state = new PanelState();
   state.open("proxy.address", all);
-  state.problem = { id: "proxy.address", text: "refused" };
+  state.said = { id: "proxy.address", note: { text: "refused", tone: "error" } };
   state.select("proxy.address");
-  assert.ok(state.problem !== undefined);
+  assert.ok(state.said !== undefined);
   state.move(1, all);
-  assert.equal(state.problem, undefined);
+  assert.equal(state.said, undefined);
 });
 
-test("/panel <item>: the rows by name, the update's own ones; nothing else", () => {
-  assert.deepEqual(["proxy", "update.switch", "device:x", "toString", "nope"].map(panelRowNamed), ["proxy", "update.switch", undefined, undefined, undefined]);
+test("/panel <item>: the rows by name, the update's own ones, the permissions'; nothing else", () => {
+  assert.deepEqual(
+    ["proxy", "update.switch", "permissions.FullDiskAccess", "permissions.automation.com.apple.finder", "permissions.", "device:x", "toString", "nope"].map(panelRowNamed),
+    ["proxy", "update.switch", "permissions.FullDiskAccess", "permissions.automation.com.apple.finder", undefined, undefined, undefined, undefined],
+  );
+  assert.equal(sectionOf("permissions.automation.com.apple.finder"), "permissions");
 });

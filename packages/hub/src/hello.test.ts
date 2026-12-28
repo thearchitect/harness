@@ -85,12 +85,12 @@ test("a device by its token is the machine of its name", async () => {
   }
 });
 
-test("the permissions' operations: unsupported until the hub implements them", async () => {
+test("the permissions' operations on a hub not on macOS: its status without them; a request unsupported", async () => {
   const hub = hubOf();
   try {
     const operator = await watched(HubConnection.open(inProcessTransport(hub), { client: "operator" }), "the operator's connection");
     const unsupported = (error: unknown): boolean => error instanceof RequestError && error.code === "unsupported";
-    await assert.rejects(operator.request("permissions_check", {}), unsupported);
+    assert.equal((await operator.request("permissions_check", {})).permissions, undefined);
     await assert.rejects(operator.request("permissions_request", { service: "Accessibility" }), unsupported);
     operator.close();
   } finally {
