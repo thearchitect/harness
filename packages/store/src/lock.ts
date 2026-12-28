@@ -3,6 +3,7 @@
 // removed after; a lock whose process is gone is left over from a crash and taken over.
 
 import { closeSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 
 /** How long a writer waits for another one before it gives up. */
 const LOCK_WAIT_MS = 5_000;
@@ -73,6 +74,26 @@ export function withFileLock<T>(path: string, change: () => T): T {
   }
   try {
     return change();
+  } finally {
+    rmSync(path, { force: true });
+  }
+}
+
+/**
+ * The same lock around work that takes seconds (signing an app, running the system's commands): its
+ * holder's process goes on while another waits, up to `waitMs`.
+ */
+export async function withFileLockAsync<T>(path: string, change: () => Promise<T>, waitMs = 120_000): Promise<T> {
+  const deadline = Date.now() + waitMs;
+  while (!take(path)) {
+    if (Date.now() > deadline) {
+      throw new Error(`${path}: another process holds the lock`);
+    } else {
+      await delay(100);
+    }
+  }
+  try {
+    return await change();
   } finally {
     rmSync(path, { force: true });
   }

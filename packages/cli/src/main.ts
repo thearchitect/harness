@@ -34,7 +34,7 @@ import { directEntry } from "#protocol/direct-hosts.ts";
 import { PROVIDER_PROXY_ENV } from "#protocol/provider-gate.ts";
 import { errorFields } from "#protocol/log.ts";
 import { harnessHome, ensureHome } from "#hub/home.ts";
-import { HomeBusy, HomeTooNew, migrateHome } from "#store/home.ts";
+import { HomeBusy, HomeTooNew, migrateHome, prepareHome } from "#store/home.ts";
 import { doctorCommand } from "./doctor.ts";
 import { LocalHub, quitQuestion, untilNoHolder, versionProblem } from "#hub/local.ts";
 import { Hub } from "#hub/hub.ts";
@@ -235,7 +235,7 @@ async function openRemote(remote: Remote): Promise<HubConnection> {
   return await HubConnection.open(transport, { client: "tui", machine: windowMachine(), ...("ssh" in remote ? {} : { token: remote.token }), capabilities: TUI_CAPABILITIES });
 }
 
-/** The home ready for use: in this harness's layout (store/home.ts), its directories made. */
+/** The home ready for use: in this harness's layout (store/home.ts), its directories made, its parts ready (`prepareHome`). */
 async function openHome(home: string): Promise<void> {
   // its layout first: the directories this harness makes are this layout's
   try {
@@ -248,6 +248,7 @@ async function openHome(home: string): Promise<void> {
     }
   }
   ensureHome(home);
+  prepareHome(home);
 }
 
 /** A service's exit for hub_restart: a failure, so `Restart=on-failure` starts it again. */
@@ -516,6 +517,8 @@ async function main(): Promise<void> {
       await completeCommand(rest);
       break;
     case "__apps":
+      // the home first: the signing lives in it (macos/)
+      await openHome(harnessHome());
       await appsCommand();
       break;
     case "doctor":

@@ -72,8 +72,11 @@ export type TelemetryEvent =
   | { event: "browser_profiles_unused"; path: string }
   | { event: "browser_host_exit"; code: number | null }
   /** harness among the system's apps (hub/apps.ts): the Harness app, the system's browser of harness, placed or made current, or failing to be. */
-  | { event: "app"; app: "harness" | "browser"; outcome: "placed" | "refreshed" }
-  | { event: "app_failed"; app: "harness" | "browser"; error: string }
+  | { event: "app"; app: "harness" | "browser" | "kitty-config"; outcome: "placed" | "refreshed" }
+  | { event: "app_failed"; app: "harness" | "browser" | "kitty-config"; error: string }
+  /** macOS: harness's signing of Harness.app made, or failing to be made or used (no Harness.app placed then). */
+  | { event: "app_signing"; outcome: "made" }
+  | { event: "app_signing_failed"; error: string }
   /** The providers' gateway (proxy/gateway.ts): a connection, a failure of its way, a change of mode; never a token or password. */
   | GatewayEvent
   /** What is new for the hub's bundle, checked at its start and every hour (update-check.ts). */
@@ -103,7 +106,7 @@ export type TelemetryEvent =
   | { event: "logs_removed"; count: number };
 
 /** Events that tell of something going wrong. */
-const WARN = new Set(["loop_stall", "hub_stop_late", "hub_stop_failed", "refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale", "browser_profiles_unused", "app_failed", "callback_failed", "provider_proxy_failed", "limits_told_invalid"]);
+const WARN = new Set(["loop_stall", "hub_stop_late", "hub_stop_failed", "refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale", "browser_profiles_unused", "app_failed", "app_signing_failed", "callback_failed", "provider_proxy_failed", "limits_told_invalid"]);
 /** Events that tell of something lost or refused: the operator acts. */
 const ERROR = new Set(["document_problem"]);
 

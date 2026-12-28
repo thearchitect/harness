@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { withFileLock } from "./lock.ts";
+import { withFileLock, withFileLockAsync } from "./lock.ts";
 
 const run = promisify(execFile);
 const MODULE = fileURLToPath(new URL("./lock.ts", import.meta.url));
@@ -38,4 +38,35 @@ test("a lock of a process that is gone is taken over", () => {
     withFileLock(join(dir, "f.lock"), () => "changed"),
     "changed",
   );
+});
+
+test("the lock around long work: two processes' work never overlaps; released after a failure; a lock of a process that is gone taken over", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "lock-"));
+  const file = join(dir, "log");
+  writeFileSync(file, "");
+  // each process: its start and end written around work that yields (a command of the system's)
+  const script = `
+    import { appendFileSync } from "node:fs";
+    import { withFileLockAsync } from ${JSON.stringify(MODULE)};
+    for (let i = 0; i < 20; i += 1) {
+      await withFileLockAsync(${JSON.stringify(`${file}.lock`)}, async () => {
+        appendFileSync(${JSON.stringify(file)}, "start\\n");
+        await new Promise((resolve) => setImmediate(resolve));
+        appendFileSync(${JSON.stringify(file)}, "end\\n");
+      });
+    }`;
+  await Promise.all([1, 2].map(() => run(process.execPath, ["--input-type=module", "-e", script])));
+  const lines = readFileSync(file, "utf8").trim().split("\n");
+  assert.equal(lines.length, 80);
+  lines.forEach((line, index) => assert.equal(line, index % 2 === 0 ? "start" : "end", `line ${index + 1}: never two at once`));
+
+  await assert.rejects(
+    withFileLockAsync(join(dir, "g.lock"), async () => {
+      throw new Error("failed");
+    }),
+    /failed/,
+  );
+  assert.equal(await withFileLockAsync(join(dir, "g.lock"), async () => "after"), "after", "released");
+  writeFileSync(join(dir, "h.lock"), "2147483646");
+  assert.equal(await withFileLockAsync(join(dir, "h.lock"), async () => "taken"), "taken");
 });

@@ -297,18 +297,31 @@ export class Hub {
     if (process.env[BROWSER_APP_ENV] === "off") {
       // a stand's hub: its home is not the operator's
     } else {
-      void ensureApps(browserAppPlace()).then((outcomes) => {
-        for (const app of ["harness", "browser"] as const) {
-          const outcome = outcomes[app];
-          if (typeof outcome === "object") {
-            this.telemetry.log({ event: "app_failed", app, error: outcome.failed });
-          } else if (outcome === "placed" || outcome === "refreshed") {
-            this.telemetry.log({ event: "app", app, outcome });
+      void ensureApps(browserAppPlace()).then(
+        (outcomes) => {
+          if (typeof outcomes.signing === "object") {
+            this.telemetry.log({ event: "app_signing_failed", error: outcomes.signing.failed });
+          } else if (outcomes.signing === "made") {
+            this.telemetry.log({ event: "app_signing", outcome: "made" });
           } else {
-            // current, or none of it here
+            // opened as it was, or none here
           }
-        }
-      });
+          for (const [app, outcome] of [
+            ["harness", outcomes.harness],
+            ["browser", outcomes.browser],
+            ["kitty-config", outcomes.kittyConfig],
+          ] as const) {
+            if (typeof outcome === "object") {
+              this.telemetry.log({ event: "app_failed", app, error: outcome.failed });
+            } else if (outcome === "placed" || outcome === "refreshed") {
+              this.telemetry.log({ event: "app", app, outcome });
+            } else {
+              // current, none of it here, or skipped after the signing failed (told above)
+            }
+          }
+        },
+        (error: unknown) => this.telemetry.log({ event: "app_failed", app: "harness", error: error instanceof Error ? error.message : String(error) }),
+      );
     }
     // the agents' way to their providers: always through the gateway, which dials by the mode; with
     // the providers' proxy off, as the system says (the system's proxy of the environment the agents get)

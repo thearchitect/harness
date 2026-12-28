@@ -153,23 +153,30 @@ export async function browserAdmin(home: string, args: string[]): Promise<void> 
 }
 
 /**
- * `harness __apps` (an install, harness-setup): the Harness app and the system's browser of harness
- * placed among the system's apps and current (hub/apps.ts), as the hub does at its start; a line
- * each, a failure the command's.
+ * `harness __apps` (an install, harness-setup): harness's signing (macOS), the Harness app and the
+ * system's browser of harness placed among the system's apps and current, the app's kitty
+ * configuration linked (hub/apps.ts), as the hub does at its start; a line each step, a failure the
+ * command's.
  */
 export async function appsCommand(): Promise<void> {
   const outcomes = await ensureApps(browserAppPlace());
   const failed: string[] = [];
-  for (const [app, outcome] of [
+  for (const [step, outcome] of [
+    ["Harness signing", outcomes.signing],
     ["Harness", outcomes.harness],
     ["Harness Browser", outcomes.browser],
+    ["Harness kitty configuration", outcomes.kittyConfig],
   ] as const) {
     if (typeof outcome === "object") {
-      failed.push(`${app}: ${outcome.failed}`);
+      failed.push(`${step}: ${outcome.failed}`);
     } else if (outcome === "none") {
       // not on this platform, or not of this bundle
+    } else if (outcome === "skipped") {
+      print(`${step}: skipped (an earlier step failed)`);
+    } else if (step === "Harness" && outcome === "refreshed") {
+      print(`${step}: refreshed — windows and the hub service started from the earlier copy have no permissions until they are opened again`);
     } else {
-      print(`${app}: ${outcome}`);
+      print(`${step}: ${outcome}`);
     }
   }
   if (failed.length > 0) {

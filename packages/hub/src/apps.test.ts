@@ -2,16 +2,18 @@
  * harness among the system's apps, with the system's commands faked. The system's browser of
  * harness: placed by the hub's start (macOS: the bundle's app copied, naming the harness it runs,
  * registered; Linux: a desktop entry) and kept current, asked to be the default only by its
- * command. The Harness app: the bundle's copied, links and all (macOS), or a desktop entry running
- * the bundle's harness-open (Linux); none in a bundle without it.
+ * command. The Harness app: on macOS harness's signing made once and opened after, the bundle's app
+ * copied, configured, signed, checked and swapped in — never an unsigned copy, a failure leaving the
+ * placed one as it was; on Linux a desktop entry running the bundle's harness-open; none in a bundle
+ * without it.
  */
 
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { browserAppPath, browserIcon, desktopEntry, ensureApps, ensureBrowserApp, harnessAppOf, harnessDesktopEntry, makeDefaultBrowser, type BrowserAppPlace } from "./apps.ts";
+import { browserAppPath, browserIcon, desktopEntry, ensureApps, ensureBrowserApp, harnessAppOf, harnessDesktopEntry, makeDefaultBrowser, type BrowserAppPlace, type SystemRun } from "./apps.ts";
 
 /** A bundle's app as the store has it: its program, its plist, its icon in Resources; all read-only. */
 function storeApp(root: string, name: string): string {
@@ -42,6 +44,7 @@ function macPlace(root: string, source: string, executable: string | undefined):
   return {
     platform: "darwin",
     home: join(root, "home"),
+    harnessHome: join(root, "harness"),
     source,
     ...(executable !== undefined ? { executable } : {}),
     ran,
@@ -155,6 +158,7 @@ test("Linux: a desktop entry running the harness, made the default by xdg-settin
   const place: BrowserAppPlace = {
     platform: "linux",
     home: join(root, "home"),
+    harnessHome: join(root, "harness"),
     dataHome: join(root, "data"),
     executable: "/home/u/.nix-profile/bin/harness",
     run: async (command, args) => {
@@ -175,18 +179,26 @@ test("Linux: a desktop entry running the harness, made the default by xdg-settin
   assert.match(readFileSync(path, "utf8"), /^Icon=\/new\/chromium\.png$/m);
 });
 
-/** A desktop bundle as the store has it: `bin/harness`, a Harness.app of links into kitty, the icon; a profile's link to its harness. */
+/**
+ * A desktop bundle as the store has it: `bin/harness`; a Harness.app of its own executables (Harness,
+ * kitty) and links into kitty (kitten), its kitty configuration; the icon; a profile's link to its
+ * harness.
+ */
 function desktopBundle(root: string, name: string): { executable: string; bundle: string } {
   const bundle = join(root, "store", name);
   const kitty = join(root, "store", "kitty", "kitty.app");
   mkdirSync(join(kitty, "Contents", "MacOS"), { recursive: true });
-  writeFileSync(join(kitty, "Contents", "MacOS", "kitty"), "#!/bin/sh\n");
+  writeFileSync(join(kitty, "Contents", "MacOS", "kitten"), "#!/bin/sh\n");
   const app = bundleApp(bundle);
   mkdirSync(join(app, "Contents", "MacOS"), { recursive: true });
   mkdirSync(join(app, "Contents", "Resources"), { recursive: true });
   writeFileSync(join(app, "Contents", "Info.plist"), "<plist/>");
-  symlinkSync(join(kitty, "Contents", "MacOS", "kitty"), join(app, "Contents", "MacOS", "kitty"));
+  writeFileSync(join(app, "Contents", "MacOS", "Harness"), `harness of ${name}`);
+  writeFileSync(join(app, "Contents", "MacOS", "kitty"), `kitty of ${name}`);
+  symlinkSync(join(kitty, "Contents", "MacOS", "kitten"), join(app, "Contents", "MacOS", "kitten"));
   writeFileSync(join(app, "Contents", "Resources", "Harness.icns"), "icns");
+  mkdirSync(join(bundle, "share", "harness", "macos", "kitty-config"), { recursive: true });
+  writeFileSync(join(bundle, "share", "harness", "macos", "kitty-config", "kitty.conf"), "");
   mkdirSync(join(bundle, "bin"), { recursive: true });
   writeFileSync(join(bundle, "bin", "harness"), "#!/bin/sh\n");
   writeFileSync(join(bundle, "bin", "harness-open"), "#!/bin/sh\n");
@@ -207,34 +219,252 @@ function bundleApp(bundle: string): string {
   return join(bundle, "share", "harness", "macos", "Harness.app");
 }
 
-test("macOS: the bundle's Harness.app copied to ~/Applications, its links to kitty kept, registered; kept current; none in a bundle without it", async () => {
+/**
+ * macOS's commands, standing in: `security` keeps keychains as JSON files (their password, their
+ * certificate) and takes its passwords on stdin only; `openssl` writes the files it is asked for;
+ * `codesign` records a signature in the bundle (`_CodeSignature/`: the certificate, kitty's
+ * identifier), checked against the requirement; `plutil` writes the value it sets; `Harness --swap`
+ * exchanges two directories; `lsregister` registers. Every call recorded, with what it was given on
+ * stdin. The user's search list: the login keychain under `root`.
+ */
+function fakeMac(root: string): { run: SystemRun; ran: { command: string; args: string[]; input?: string }[]; searchList: string[]; failVerify: boolean; certificates: number } {
+  const fake = { ran: [] as { command: string; args: string[]; input?: string }[], searchList: [join(root, "login.keychain-db")], failVerify: false, certificates: 0, run: undefined as unknown as SystemRun };
+  const ok = (stdout = ""): { code: number; stdout: string; stderr: string } => ({ code: 0, stdout, stderr: "" });
+  const fail = (stderr: string): { code: number; stdout: string; stderr: string } => ({ code: 1, stdout: "", stderr });
+  const keychain = (path: string): { password: string; certificate?: string } => JSON.parse(readFileSync(path, "utf8")) as { password: string; certificate?: string };
+  const signature = (app: string): string => join(app, "Contents", "_CodeSignature");
+  fake.run = async (command, args, input) => {
+    fake.ran.push({ command: command.split("/").pop() ?? command, args, ...(input !== undefined ? { input } : {}) });
+    const name = command.split("/").pop();
+    if (name === "security" && args[0] === "-i") {
+      const words = (input ?? "").trim().match(/"[^"]*"|\S+/g)?.map((word) => word.replace(/^"|"$/g, "")) ?? [];
+      const at = (flag: string): string => words[words.indexOf(flag) + 1] ?? "";
+      const path = words.at(-1) ?? "";
+      if (words[0] === "create-keychain") {
+        writeFileSync(path, JSON.stringify({ password: at("-p") }));
+        fake.searchList.push(path);
+        return ok();
+      } else if (words[0] === "unlock-keychain") {
+        return existsSync(path) && keychain(path).password === at("-p") ? ok() : { code: 50, stdout: "", stderr: "security: SecKeychainUnlock: The user name or passphrase you entered is not correct.\nunlock-keychain: returned -25293\n" };
+      } else if (words[0] === "import") {
+        const target = at("-k");
+        assert.ok(existsSync(words[1] ?? ""), "the identity it imports");
+        fake.certificates += 1;
+        writeFileSync(target, JSON.stringify({ ...keychain(target), certificate: String(fake.certificates).repeat(40).slice(0, 40) }));
+        return ok("1 identity imported.\n");
+      } else if (words[0] === "set-key-partition-list") {
+        return keychain(path).password === at("-k") ? ok() : fail("set-key-partition-list: returned -25293");
+      } else {
+        return fail(`unknown: ${words[0]}`);
+      }
+    } else if (name === "security" && args[0] === "list-keychains") {
+      if (args.includes("-s")) {
+        fake.searchList = args.slice(args.indexOf("-s") + 1);
+        return ok();
+      } else {
+        return ok(fake.searchList.map((path) => `    "${path}"\n`).join(""));
+      }
+    } else if (name === "security" && args[0] === "find-certificate") {
+      const certificate = keychain(args.at(-1) ?? "").certificate;
+      return certificate !== undefined ? ok(`SHA-1 hash: ${certificate}\nkeychain: "${args.at(-1)}"\n`) : fail("security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.");
+    } else if (name === "security") {
+      return ok(); // set-keychain-settings, delete-keychain
+    } else if (name === "openssl") {
+      for (const flag of ["-keyout", "-out"]) {
+        const index = args.indexOf(flag);
+        if (index >= 0) {
+          writeFileSync(args[index + 1] ?? "", flag);
+        } else {
+          // not asked for
+        }
+      }
+      return ok();
+    } else if (name === "codesign" && args[0] === "--force") {
+      const path = args.at(-1) ?? "";
+      const certificate = args[args.indexOf("--sign") + 1] ?? "";
+      const app = path.endsWith("/Contents/MacOS/kitty") ? dirname(dirname(dirname(path))) : path;
+      mkdirSync(signature(app), { recursive: true });
+      writeFileSync(join(signature(app), path === app ? "app" : "kitty"), `${certificate} ${args.includes("-i") ? args[args.indexOf("-i") + 1] : ""}`);
+      return ok();
+    } else if (name === "codesign" && args[0] === "--verify") {
+      const path = args.at(-1) ?? "";
+      const app = path.endsWith("/Contents/MacOS/kitty") ? dirname(dirname(dirname(path))) : path;
+      const requirement = args[args.indexOf("-R") + 1] ?? "";
+      const certificate = /H"([0-9A-F]+)"/.exec(requirement)?.[1];
+      const kitty = existsSync(join(signature(app), "kitty")) ? readFileSync(join(signature(app), "kitty"), "utf8") : "";
+      const whole = existsSync(join(signature(app), "app")) ? readFileSync(join(signature(app), "app"), "utf8") : "";
+      return !fake.failVerify && kitty === `${certificate} io.github.thearchitect.harness.app` && whole.startsWith(`${certificate} `) ? ok() : fail(`${path}: does not satisfy its designated Requirement`);
+    } else if (name === "plutil") {
+      writeFileSync(args.at(-1) ?? "", `${args[1]}=${args[3]}`);
+      return ok();
+    } else if (name === "Harness" && args[0] === "--swap") {
+      const [a, b] = [args[1] ?? "", args[2] ?? ""];
+      renameSync(a, `${a}.swapping`);
+      renameSync(b, a);
+      renameSync(`${a}.swapping`, b);
+      return ok();
+    } else if (name === "lsregister") {
+      return ok();
+    } else {
+      return fail(`not faked: ${command}`);
+    }
+  };
+  return fake;
+}
+
+/** A macOS place for the Harness app: the bundle's, the fake system. */
+function harnessPlace(root: string, executable: string, fake: { run: SystemRun }): BrowserAppPlace {
+  const harness = harnessAppOf("darwin", executable);
+  const browser = join(root, "browser", "Harness Browser.app");
+  return { ...macPlace(root, existsSync(browser) ? browser : storeApp(root, "browser"), executable), ...(harness !== undefined ? { harness } : {}), openssl: "/store/openssl/bin/openssl", run: fake.run };
+}
+
+test("macOS: harness's signing made once — a keychain of its own off the search list, its password in a 0600 file and on stdin only, the key left nowhere — then opened as it was", async () => {
+  const root = mkdtempSync(join(tmpdir(), "harness-app-"));
+  const { executable } = desktopBundle(root, "one");
+  const fake = fakeMac(root);
+  const place = harnessPlace(root, executable, fake);
+  const macos = join(root, "harness", "macos");
+  assert.equal((await ensureApps(place)).signing, "made");
+  assert.equal(statSync(macos).mode & 0o777, 0o700);
+  assert.equal(statSync(join(macos, "signing.password")).mode & 0o777, 0o600);
+  assert.equal(statSync(join(macos, "signing.keychain-db")).mode & 0o777, 0o600);
+  assert.deepEqual(readdirSync(macos).sort(), ["kitty-config", "signing.keychain-db", "signing.password"], "the key and the certificate's files gone");
+  assert.deepEqual(fake.searchList, [join(root, "login.keychain-db")], "not in the search list");
+  const password = readFileSync(join(macos, "signing.password"), "utf8").trim();
+  assert.equal(Buffer.from(password, "base64").length, 24);
+  assert.ok(
+    fake.ran.every((run) => !run.args.some((arg) => arg.includes(password))),
+    "the password never on a command line",
+  );
+  const req = fake.ran.find((run) => run.command === "openssl" && run.args[0] === "req")?.args ?? [];
+  assert.deepEqual(req.slice(0, 9), ["req", "-x509", "-newkey", "rsa:3072", "-nodes", "-days", "36500", "-subj", "/CN=harness code signing"]);
+  assert.ok(fake.ran.some((run) => run.command === "security" && (run.input ?? "").startsWith("import ") && run.input?.includes("-T /usr/bin/codesign")));
+  assert.ok(fake.ran.some((run) => run.command === "security" && run.input === `set-key-partition-list -S apple-tool:,apple: -s -k ${password} "${join(macos, "signing.keychain-db")}"\n`));
+
+  fake.ran.length = 0;
+  assert.equal((await ensureApps(place)).signing, "current");
+  assert.ok(!fake.ran.some((run) => run.command === "openssl" || (run.input ?? "").startsWith("create-keychain")), "made once");
+  assert.equal(fake.certificates, 1);
+});
+
+test("macOS: Harness.app copied with its own executables, configured for this user, signed, checked, registered; current while its mark and signature hold; refreshed by an update or a new certificate; none in a bundle without it", async () => {
   const root = mkdtempSync(join(tmpdir(), "harness-app-"));
   const { executable, bundle } = desktopBundle(root, "one");
   const harness = harnessAppOf("darwin", executable);
-  assert.deepEqual(harness, { app: realpathSync(bundleApp(bundle)) });
-  const place = { ...macPlace(root, storeApp(root, "browser"), executable), ...(harness !== undefined ? { harness } : {}) };
+  assert.deepEqual(harness, { app: realpathSync(bundleApp(bundle)), kittyConfig: realpathSync(join(bundle, "share", "harness", "macos", "kitty-config")) });
+  const fake = fakeMac(root);
+  const place = harnessPlace(root, executable, fake);
   const path = join(root, "home", "Applications", "Harness.app");
-  assert.deepEqual(await ensureApps(place), { harness: "placed", browser: "placed" });
-  assert.equal(readlinkSync(join(path, "Contents", "MacOS", "kitty")), join(root, "store", "kitty", "kitty.app", "Contents", "MacOS", "kitty"), "a link stays a link");
-  assert.equal(readFileSync(join(path, "Contents", "Resources", "Harness.icns"), "utf8"), "icns");
-  assert.equal(readFileSync(join(path, "Contents", "Resources", "source"), "utf8"), realpathSync(bundleApp(bundle)));
-  assert.ok(place.ran.some((run) => run[0] === "lsregister" && run[2] === path), "registered");
-  assert.ok(!existsSync(join(root, "home", "Applications", ".Harness.app.next")), "nothing left beside it");
+  const link = join(root, "harness", "macos", "kitty-config");
+  assert.deepEqual(await ensureApps(place), { signing: "made", harness: "placed", browser: "placed", kittyConfig: "placed" });
+  assert.ok(lstatSync(join(path, "Contents", "MacOS", "Harness")).isFile() && lstatSync(join(path, "Contents", "MacOS", "kitty")).isFile(), "its executables real copies");
+  assert.equal(readFileSync(join(path, "Contents", "MacOS", "kitty"), "utf8"), "kitty of one");
+  assert.ok(lstatSync(join(path, "Contents", "MacOS", "kitten")).isSymbolicLink(), "kitten stays a link");
+  assert.equal(readFileSync(join(path, "Contents", "Info.plist"), "utf8"), `LSEnvironment.KITTY_CONFIG_DIRECTORY=${link}`);
+  assert.equal(readlinkSync(link), harness !== undefined && "app" in harness ? harness.kittyConfig : "");
+  const keychain = JSON.parse(readFileSync(join(root, "harness", "macos", "signing.keychain-db"), "utf8")) as { certificate: string };
+  const signs = fake.ran.filter((run) => run.command === "codesign" && run.args[0] === "--force");
+  assert.deepEqual(
+    signs.map((run) => run.args),
+    [
+      ["--force", "--timestamp=none", "--keychain", join(root, "harness", "macos", "signing.keychain-db"), "--sign", keychain.certificate, "-i", "io.github.thearchitect.harness.app", join(root, "home", "Applications", ".staging-Harness.app", "Contents", "MacOS", "kitty")],
+      ["--force", "--timestamp=none", "--keychain", join(root, "harness", "macos", "signing.keychain-db"), "--sign", keychain.certificate, join(root, "home", "Applications", ".staging-Harness.app")],
+    ],
+    "kitty with the app's identifier, then the bundle without --deep",
+  );
+  assert.ok(fake.ran.some((run) => run.command === "codesign" && run.args.includes(`=identifier "io.github.thearchitect.harness.app" and certificate leaf = H"${keychain.certificate}"`)), "checked against harness's requirement");
+  assert.ok(fake.ran.some((run) => run.command === "lsregister" && run.args[1] === path), "registered");
+  assert.ok(!fake.ran.some((run) => run.command === "Harness"), "nothing to swap with: moved in");
+  assert.equal(readFileSync(join(root, "home", "Applications", ".Harness.app.source"), "utf8"), `${realpathSync(bundleApp(bundle))}\n${keychain.certificate}\n${link}\n`);
+  assert.deepEqual(readdirSync(join(root, "home", "Applications")).sort(), [".Harness.app.source", "Harness Browser.app", "Harness.app"], "nothing left beside it");
 
-  assert.deepEqual(await ensureApps(place), { harness: "current", browser: "current" });
-  // an update: another bundle
+  fake.ran.length = 0;
+  assert.deepEqual(await ensureApps(place), { signing: "current", harness: "current", browser: "current", kittyConfig: "current" });
+  assert.ok(!fake.ran.some((run) => run.command === "codesign" && run.args[0] === "--force"), "not signed again");
+
+  // an update: another bundle — built beside it and swapped in at once
   const two = desktopBundle(join(root, "next"), "two");
-  const updated = harnessAppOf("darwin", two.executable);
-  assert.equal((await ensureApps({ ...place, ...(updated !== undefined ? { harness: updated } : {}) })).harness, "refreshed");
-  assert.equal(readFileSync(join(path, "Contents", "Resources", "source"), "utf8"), realpathSync(bundleApp(two.bundle)));
+  const updated = harnessPlace(root, two.executable, fake);
+  fake.ran.length = 0;
+  assert.equal((await ensureApps(updated)).harness, "refreshed");
+  assert.equal(readFileSync(join(path, "Contents", "MacOS", "kitty"), "utf8"), "kitty of two");
+  // the browser's copy names the new harness too: only Harness.app's own calls
+  const order = fake.ran.filter((run) => run.command === "Harness" || (run.command === "lsregister" && run.args[1] === path)).map((run) => run.command);
+  assert.deepEqual(order, ["Harness", "lsregister"], "swapped in, then registered");
+  assert.deepEqual(fake.ran.find((run) => run.command === "Harness")?.args, ["--swap", join(root, "home", "Applications", ".staging-Harness.app"), path]);
+  assert.ok(!existsSync(join(root, "home", "Applications", ".staging-Harness.app")), "the earlier build removed");
+
+  // a placed copy whose signature no longer holds (an edited copy): made again, though its mark is the same
+  rmSync(join(path, "Contents", "_CodeSignature", "kitty"));
+  assert.equal((await ensureApps(updated)).harness, "refreshed");
+  assert.equal((await ensureApps(updated)).harness, "current");
 
   // a server's bundle, or a checkout: no Harness app of its own, what is placed stays
   const bare = join(root, "bare");
   mkdirSync(join(bare, "bin"), { recursive: true });
   writeFileSync(join(bare, "bin", "harness"), "");
   assert.equal(harnessAppOf("darwin", join(bare, "bin", "harness")), undefined);
-  assert.equal((await ensureApps({ ...place, harness: undefined })).harness, "none");
+  assert.deepEqual(await ensureApps({ ...updated, harness: undefined }), { signing: "none", harness: "none", browser: "current", kittyConfig: "none" });
   assert.ok(existsSync(path));
+});
+
+test("macOS: a signed copy that fails its check installs nothing — the placed copy and its mark stay, nothing beside it", async () => {
+  const root = mkdtempSync(join(tmpdir(), "harness-app-"));
+  const { executable } = desktopBundle(root, "one");
+  const fake = fakeMac(root);
+  const place = harnessPlace(root, executable, fake);
+  await ensureApps(place);
+  const applications = join(root, "home", "Applications");
+  const mark = readFileSync(join(applications, ".Harness.app.source"), "utf8");
+
+  const two = desktopBundle(join(root, "next"), "two");
+  fake.failVerify = true;
+  const outcome = await ensureApps(harnessPlace(root, two.executable, fake));
+  assert.match(typeof outcome.harness === "object" ? outcome.harness.failed : "", /does not satisfy harness's requirement/);
+  assert.equal(outcome.kittyConfig, "skipped");
+  assert.equal(readFileSync(join(applications, "Harness.app", "Contents", "MacOS", "kitty"), "utf8"), "kitty of one", "the placed copy as it was");
+  assert.equal(readFileSync(join(applications, ".Harness.app.source"), "utf8"), mark);
+  assert.ok(!existsSync(join(applications, ".staging-Harness.app")), "nothing beside it");
+
+  // the first install failing: nothing placed at all
+  const fresh = mkdtempSync(join(tmpdir(), "harness-app-"));
+  const first = desktopBundle(fresh, "one");
+  const failing = fakeMac(fresh);
+  failing.failVerify = true;
+  await ensureApps(harnessPlace(fresh, first.executable, failing));
+  assert.ok(!existsSync(join(fresh, "home", "Applications", "Harness.app")), "never an unsigned copy");
+});
+
+test("macOS: a signing that cannot be used stops the chain — nothing placed, the rest skipped; one of its files without the other is never made over", async () => {
+  const root = mkdtempSync(join(tmpdir(), "harness-app-"));
+  const { executable } = desktopBundle(root, "one");
+  const fake = fakeMac(root);
+  const place = harnessPlace(root, executable, fake);
+  await ensureApps(place);
+  const macos = join(root, "harness", "macos");
+  const certificate = readFileSync(join(macos, "signing.keychain-db"), "utf8");
+
+  // the password changed behind harness's back: the keychain does not open
+  writeFileSync(join(macos, "signing.password"), "another\n");
+  const two = desktopBundle(join(root, "next"), "two");
+  const refused = await ensureApps(harnessPlace(root, two.executable, fake));
+  assert.match(typeof refused.signing === "object" ? refused.signing.failed : "", /does not open with .*signing\.password/);
+  assert.deepEqual([refused.harness, refused.browser, refused.kittyConfig], ["skipped", "skipped", "skipped"]);
+  assert.equal(readFileSync(join(root, "home", "Applications", "Harness.app", "Contents", "MacOS", "kitty"), "utf8"), "kitty of one");
+
+  // the password gone: the keychain is never made over
+  rmSync(join(macos, "signing.password"));
+  const alone = await ensureApps(place);
+  assert.match(typeof alone.signing === "object" ? alone.signing.failed : "", /signing\.keychain-db is there without .*signing\.password/);
+  assert.equal(readFileSync(join(macos, "signing.keychain-db"), "utf8"), certificate);
+
+  // a bundle without openssl cannot make one
+  const bare = mkdtempSync(join(tmpdir(), "harness-app-"));
+  const first = desktopBundle(bare, "one");
+  const outcome = await ensureApps({ ...harnessPlace(bare, first.executable, fakeMac(bare)), openssl: undefined });
+  assert.match(typeof outcome.signing === "object" ? outcome.signing.failed : "", /no openssl/);
+  assert.ok(!existsSync(join(bare, "home", "Applications", "Harness.app")));
 });
 
 test("Linux: the Harness app is a desktop entry running the profile's harness-open with the bundle's icon; current, refreshed by an update", async () => {
@@ -243,8 +473,8 @@ test("Linux: the Harness app is a desktop entry running the profile's harness-op
   const harness = harnessAppOf("linux", executable);
   const icon = join(realpathSync(bundle), "share", "icons", "hicolor", "256x256", "apps", "harness.png");
   assert.deepEqual(harness, { open: join(root, "profile", "bin", "harness-open"), icon });
-  const place: BrowserAppPlace = { platform: "linux", home: join(root, "home"), dataHome: join(root, "data"), executable, ...(harness !== undefined ? { harness } : {}), run: async () => ({ code: 0, stdout: "", stderr: "" }) };
-  assert.deepEqual(await ensureApps(place), { harness: "placed", browser: "placed" });
+  const place: BrowserAppPlace = { platform: "linux", home: join(root, "home"), harnessHome: join(root, "harness"), dataHome: join(root, "data"), executable, ...(harness !== undefined ? { harness } : {}), run: async () => ({ code: 0, stdout: "", stderr: "" }) };
+  assert.deepEqual(await ensureApps(place), { signing: "none", harness: "placed", browser: "placed", kittyConfig: "none" });
   const entry = readFileSync(join(root, "data", "applications", "harness.desktop"), "utf8");
   assert.equal(entry, harnessDesktopEntry(join(root, "profile", "bin", "harness-open"), icon));
   assert.deepEqual(launched(entry, undefined), [join(root, "profile", "bin", "harness-open")]);

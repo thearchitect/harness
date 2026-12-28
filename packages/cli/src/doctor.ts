@@ -2,11 +2,14 @@
 // the home by its format, the broken files set aside and the last good copies beside them, pi's
 // files, the sessions' files (their header and pi's format, a line cut short, an entry whose parent
 // is not there, harness's entries of a format this harness does not read), the locks left over;
-// with `--project <dir>` the project's files harness reads. `--fix` restores a document from its last
-// good copy and removes locks of processes that are gone; sessions are only told of. Read-only
-// otherwise: nothing is migrated or rewritten by a look.
+// with `--project <dir>` the project's files harness reads; on macOS harness's signing of
+// Harness.app (macos/: its modes, its keychain opening with its password). `--fix` restores a
+// document from its last good copy, removes locks of processes that are gone and puts the signing's
+// modes right; sessions are only told of. Read-only otherwise: nothing is migrated or rewritten by a
+// look.
 
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { decode, type DocumentDef } from "#protocol/documents/document.ts";
@@ -195,8 +198,52 @@ export function doctor(home: string, project: string | undefined, fix: boolean):
     ...checkPiFiles(layout.agent),
     ...walk(layout.sessions, ".jsonl").flatMap(checkSession),
     ...checkLocks(home, fix),
+    ...(process.platform === "darwin" ? checkSigning(home, fix) : []),
     ...(project !== undefined ? checkProject(project) : []),
   ];
+}
+
+/**
+ * macOS: harness's signing of Harness.app (hub/macos-signing.ts), what of it is there: `macos/` 0700,
+ * its keychain and password 0600, the keychain opening with the password. Apple's format: no
+ * document, no format version.
+ */
+export function checkSigning(home: string, fix: boolean): Finding[] {
+  const layout = layoutOf(home);
+  const modes: [string, number][] = [
+    [layout.macos, 0o700],
+    [layout.signingKeychain, 0o600],
+    [layout.signingPassword, 0o600],
+  ];
+  const found = modes.flatMap(([path, mode]): Finding[] => {
+    if (!existsSync(path)) {
+      return [];
+    } else {
+      const actual = statSync(path).mode & 0o777;
+      if (actual === mode) {
+        return [{ level: "ok", path, what: `mode ${mode.toString(8)}` }];
+      } else if (fix) {
+        chmodSync(path, mode);
+        return [{ level: "error", path, what: `mode ${actual.toString(8)}, not ${mode.toString(8)}`, fixed: `mode ${mode.toString(8)}` }];
+      } else {
+        return [{ level: "error", path, what: `mode ${actual.toString(8)}, not ${mode.toString(8)} (--fix sets it)` }];
+      }
+    }
+  });
+  if (existsSync(layout.signingKeychain) && existsSync(layout.signingPassword)) {
+    const password = readFileSync(layout.signingPassword, "utf8").trim();
+    const opened = spawnSync("/usr/bin/security", ["-i"], { input: `unlock-keychain -p ${password} "${layout.signingKeychain}"\n`, encoding: "utf8" });
+    found.push(
+      opened.status === 0 && !/returned -?\d+/.test(opened.stderr)
+        ? { level: "ok", path: layout.signingKeychain, what: "harness's signing keychain: opens with its password" }
+        : { level: "error", path: layout.signingKeychain, what: `harness's signing keychain does not open with ${layout.signingPassword}: ${opened.stderr.trim()} (Harness.app is not signed again until it does; moving both away makes a new certificate, and Harness's permissions are granted again)` },
+    );
+  } else if (existsSync(layout.signingKeychain) || existsSync(layout.signingPassword)) {
+    found.push({ level: "error", path: layout.macos, what: "harness's signing keychain and its password: one without the other (harness makes neither again over it; move both away for a new certificate)" });
+  } else {
+    // not made yet: `harness __apps` or the hub makes it
+  }
+  return found;
 }
 
 /** The project's files harness reads: whole or not (never rewritten by harness). */

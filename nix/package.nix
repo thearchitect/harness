@@ -40,6 +40,8 @@
   replaceVars,
   runtimeShell,
   kitty,
+  # macOS: the certificate harness signs its Harness.app with (packages/hub/src/macos-signing.ts)
+  openssl,
   mesa,
   libglvnd,
   terminus_font_ttf,
@@ -709,6 +711,10 @@ let
       // lib.optionalAttrs stdenv.hostPlatform.isDarwin {
         browserApp = "${browserApp}/Applications/Harness Browser.app";
       }
+      # macOS: harness's own signing of its Harness.app, hidden (never on a PATH)
+      // lib.optionalAttrs (stdenv.hostPlatform.isDarwin && desktop) {
+        openssl = "${lib.getBin openssl}/bin/openssl";
+      }
       # Linux: the fonts a browser falls back to where the system has no fontconfig (a server, a
       # build's sandbox): Chrome aborts drawing its own pages without one
       // lib.optionalAttrs stdenv.hostPlatform.isLinux { browserFonts = "${documentsFonts}"; };
@@ -899,13 +905,30 @@ let
     echo "launch ${harnessShell}" > $out/session.conf
   '';
   kittyApp = "${kitty}/Applications/kitty.app";
+  # macOS: Harness, the app's main executable (macos-app/harness.m): the window (kitty beside it,
+  # with the PATH kitty's wrapper adds, taken from the wrapper here: kitty-path.py fails the build
+  # when the wrapper changed), `--launch` and `--swap`
+  harnessExecutable = stdenv.mkDerivation {
+    name = "harness-macos-executable"; # its sources and kitty decide it, not the commit
+    src = ./macos-app;
+    nativeBuildInputs = [ python3 ];
+    buildPhase = ''
+      python3 kitty-path.py ${kittyApp}/Contents/MacOS/kitty ${kittyApp}/Contents/MacOS/.kitty-wrapped kitty-path.h
+      $CC -O2 -Wall -Wextra -Werror -fobjc-arc -o Harness harness.m
+    '';
+    installPhase = ''
+      install -Dm755 Harness $out/bin/Harness
+    '';
+  };
   # macOS: an app of its own around the bundle's kitty — its name, identifier and icon
-  # (harness-app.py), kitty's executable and resources by links (kitty finds them through its
-  # real path), Terminus in its own fonts
+  # (harness-app.py); its executables real files, which the copy `harness __apps` signs answers for
+  # (Harness, and kitty's program unwrapped); kitten, kitty's resources and frameworks by links
+  # (kitty finds them through its real path), Terminus in its own fonts
   harnessApp = runCommand "harness-app-macos" { nativeBuildInputs = [ python3 ]; } ''
     app=$out/Applications/Harness.app
     mkdir -p $app/Contents/MacOS $app/Contents/Resources/fonts
-    ln -s ${kittyApp}/Contents/MacOS/kitty $app/Contents/MacOS/kitty
+    install -m755 ${harnessExecutable}/bin/Harness $app/Contents/MacOS/Harness
+    install -m755 ${kittyApp}/Contents/MacOS/.kitty-wrapped $app/Contents/MacOS/kitty
     ln -s ${kittyApp}/Contents/MacOS/kitten $app/Contents/MacOS/kitten
     ln -s ${kittyApp}/Contents/Frameworks $app/Contents/Frameworks
     for resource in ${kittyApp}/Contents/Resources/*; do
@@ -917,7 +940,7 @@ let
     cp ${icons}/Harness.icns $app/Contents/Resources/Harness.icns
     ln -s ${terminus_font_ttf}/share/fonts/truetype/TerminusTTF-Bold.ttf $app/Contents/Resources/fonts/
     ln -s ${terminus_font_ttf}/share/fonts/truetype/TerminusTTF.ttf $app/Contents/Resources/fonts/
-    python3 ${./harness-app.py} ${kittyApp}/Contents/Info.plist $app/Contents/Info.plist ${kittyConfig}
+    python3 ${./harness-app.py} ${kittyApp}/Contents/Info.plist $app/Contents/Info.plist
   '';
   # Linux: kitty with Mesa where the host has no drivers of its own, its fonts and configuration
   kittyFonts = writeText "harness-kitty-fonts.conf" ''
@@ -952,12 +975,14 @@ let
       if stdenv.hostPlatform.isDarwin then
         {
           harnessApp = "${harnessApp}/Applications/Harness.app";
+          inherit kittyConfig;
           harnessKitty = "/no-kitty-wrapper-on-macos";
           setsid = "/no-setsid-on-macos";
         }
       else
         {
           harnessApp = "/no-harness-app-on-linux";
+          kittyConfig = "/no-harness-app-on-linux";
           inherit harnessKitty;
           setsid = "${util-linux}/bin/setsid";
         }
@@ -1035,6 +1060,8 @@ stdenvNoCC.mkDerivation {
   + lib.optionalString (desktop && stdenv.hostPlatform.isDarwin) ''
     mkdir -p $out/share/harness/macos
     ln -s ${harnessApp}/Applications/Harness.app $out/share/harness/macos/Harness.app
+    # the app's kitty configuration: ~/.harness/macos/kitty-config links here (harness __apps)
+    ln -s ${kittyConfig} $out/share/harness/macos/kitty-config
     ln -s ${kitty}/bin/kitty $out/bin/kitty
     ln -s ${kitty}/bin/kitten $out/bin/kitten
     install -Dm755 ${harnessSetup} $out/bin/harness-setup

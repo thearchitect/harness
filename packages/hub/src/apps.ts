@@ -1,12 +1,18 @@
 // harness among the system's apps: the ones the operator starts like any (Spotlight, the Dock, a
 // launcher), kept placed and current by the hub at its start and by `harness __apps` at an install
-// (`ensureApps`).
+// (`ensureApps`): one chain, one at a time (the home's apps.lock) — harness's signing (macOS), the
+// apps, the link to the app's kitty configuration; a failing step stops the steps after it.
 //
 // The Harness app (docs/operations/install.md): harness in the bundle's kitty with its own
 // configuration (nix/kitty/), in a desktop bundle only (a server's has none).
 // - macOS: the bundle's `Harness.app`, copied to ~/Applications (Spotlight indexes no store links;
-//   LaunchServices keeps an app by its path) — kilobytes: links into the bundle's kitty — with
-//   `Contents/Resources/source`, the bundle's app it was copied from;
+//   LaunchServices keeps an app by its path; macOS asks the app that started a process for its
+//   permissions): its executables real copies (Harness, kitty), the rest links into the bundle's
+//   kitty; its Info.plist naming this user's ~/.harness/macos/kitty-config, a link to the bundle's
+//   kitty configuration; signed with harness's own certificate (macos-signing.ts), checked against
+//   its requirement, and swapped in at once (`Harness --swap`) — no moment without a signed app
+//   there. `.Harness.app.source` beside it names what it was made of (the bundle's app, the
+//   certificate, the configuration's link);
 // - Linux: a desktop entry `harness.desktop` running the bundle's `harness-open`.
 //
 // The system's web browser that is harness's browser (docs/operations/browser.md, "Links"): every
@@ -22,10 +28,13 @@ import { execFile } from "node:child_process";
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { layoutOf } from "#protocol/layout.ts";
 import { writeAtomic } from "#store/atomic.ts";
+import { withFileLockAsync } from "#store/lock.ts";
+import { harnessHome } from "./home.ts";
+import { ensureSigning, signApp, verifyApp, type Signing, type SystemRun } from "./macos-signing.ts";
 
-/** A command of the system and its outcome. */
-export type SystemRun = (command: string, args: string[]) => Promise<{ code: number; stdout: string; stderr: string }>;
+export type { SystemRun } from "./macos-signing.ts";
 
 /** Where the system's browser of harness lives on this machine, and what it runs. */
 export type BrowserAppPlace = {
@@ -41,11 +50,18 @@ export type BrowserAppPlace = {
   icon?: string;
   /** The Harness app of a desktop bundle (harnessAppOf): none in a server's bundle or a checkout. */
   harness?: HarnessAppSource;
+  /** The user's harness directory (~/.harness): macOS's signing and the configuration's link (macos/), the chain's lock. */
+  harnessHome: string;
+  /** macOS: the bundle's openssl (the manifest's `bin.openssl`), which makes harness's certificate. */
+  openssl?: string;
   run: SystemRun;
 };
 
-/** Where the bundle has its Harness app: macOS its `Harness.app`; Linux its `harness-open` and icon. */
-export type HarnessAppSource = { app: string } | { open: string; icon: string };
+/**
+ * Where the bundle has its Harness app: macOS its `Harness.app` and its kitty configuration; Linux
+ * its `harness-open` and icon.
+ */
+export type HarnessAppSource = { app: string; kittyConfig: string } | { open: string; icon: string };
 
 const LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 const DESKTOP_ID = "harness-browser.desktop";
@@ -54,12 +70,14 @@ const DESKTOP_ID = "harness-browser.desktop";
 export const BROWSER_APP_ENV = "HARNESS_BROWSER_APP";
 
 /** Runs a command of the system, its output whole. */
-export const systemRun: SystemRun = (command, args) =>
+export const systemRun: SystemRun = (command, args, input) =>
   new Promise((resolve) => {
-    execFile(command, args, { encoding: "utf8" }, (error, stdout, stderr) => {
+    const child = execFile(command, args, { encoding: "utf8" }, (error, stdout, stderr) => {
       const code = error === null ? 0 : typeof error.code === "number" ? error.code : 1;
       resolve({ code, stdout, stderr: error !== null && stderr === "" ? error.message : stderr });
     });
+    // its stdin: what it is given, else nothing (a command that reads it never waits)
+    child.stdin?.end(input ?? "");
   });
 
 /**
@@ -67,8 +85,9 @@ export const systemRun: SystemRun = (command, args) =>
  * command as the launcher was run.
  */
 export function browserAppPlace(env: NodeJS.ProcessEnv = process.env): BrowserAppPlace {
-  const manifest = env.HARNESS_MANIFEST !== undefined && existsSync(env.HARNESS_MANIFEST) ? (JSON.parse(readFileSync(env.HARNESS_MANIFEST, "utf8")) as { bin?: { browserApp?: string; browser?: string } }) : undefined;
+  const manifest = env.HARNESS_MANIFEST !== undefined && existsSync(env.HARNESS_MANIFEST) ? (JSON.parse(readFileSync(env.HARNESS_MANIFEST, "utf8")) as { bin?: { browserApp?: string; browser?: string; openssl?: string } }) : undefined;
   const source = manifest?.bin?.browserApp;
+  const openssl = manifest?.bin?.openssl;
   const executable = env.HARNESS_EXECUTABLE !== undefined && env.HARNESS_EXECUTABLE !== "" ? resolve(env.HARNESS_EXECUTABLE) : undefined;
   // the browser harness runs: the user's HARNESS_BROWSER, else the bundle's (browser/browser.ts)
   const browser = env.HARNESS_BROWSER || manifest?.bin?.browser;
@@ -82,14 +101,17 @@ export function browserAppPlace(env: NodeJS.ProcessEnv = process.env): BrowserAp
     ...(executable !== undefined ? { executable } : {}),
     ...(icon !== undefined ? { icon } : {}),
     ...(harness !== undefined ? { harness } : {}),
+    harnessHome: harnessHome(),
+    ...(openssl !== undefined ? { openssl } : {}),
     run: systemRun,
   };
 }
 
 /**
  * The Harness app of the bundle the harness command belongs to (its real path's `bin/harness`), if
- * it has one: macOS `share/harness/macos/Harness.app`; Linux the `harness-open` beside the command — a
- * profile's link, which an update keeps — and the bundle's icon.
+ * it has one: macOS `share/harness/macos/Harness.app` and its kitty configuration (`…/kitty-config`);
+ * Linux the `harness-open` beside the command — a profile's link, which an update keeps — and the
+ * bundle's icon.
  */
 export function harnessAppOf(platform: NodeJS.Platform, executable: string): HarnessAppSource | undefined {
   let bundle: string;
@@ -100,7 +122,8 @@ export function harnessAppOf(platform: NodeJS.Platform, executable: string): Har
   }
   if (platform === "darwin") {
     const app = join(bundle, "share", "harness", "macos", "Harness.app");
-    return existsSync(app) ? { app: realpathSync(app) } : undefined;
+    const kittyConfig = join(bundle, "share", "harness", "macos", "kitty-config");
+    return existsSync(app) && existsSync(kittyConfig) ? { app: realpathSync(app), kittyConfig: realpathSync(kittyConfig) } : undefined;
   } else if (platform === "linux") {
     const open = join(dirname(executable), "harness-open");
     const icon = join(bundle, "share", "icons", "hicolor", "256x256", "apps", "harness.png");
@@ -322,11 +345,11 @@ export function harnessDesktopEntry(open: string, icon: string): string {
 }
 
 /**
- * Keeps the Harness app placed and current: the bundle's, copied (macOS) or named by a desktop
- * entry (Linux). `none`: a bundle without it (a server's), a checkout, another platform — what is
- * placed stays as it is.
+ * Keeps the Harness app placed and current: the bundle's, copied and signed with `signing` (macOS),
+ * or named by a desktop entry (Linux). `none`: a bundle without it (a server's), a checkout, another
+ * platform — what is placed stays as it is.
  */
-export async function ensureHarnessApp(place: BrowserAppPlace): Promise<"none" | "placed" | "current" | "refreshed"> {
+async function ensureHarnessApp(place: BrowserAppPlace, signing: Signing | undefined): Promise<"none" | "placed" | "current" | "refreshed"> {
   const path = harnessAppPath(place);
   const harness = place.harness;
   if (path === undefined || harness === undefined) {
@@ -334,12 +357,10 @@ export async function ensureHarnessApp(place: BrowserAppPlace): Promise<"none" |
   } else {
     const existed = existsSync(path);
     if ("app" in harness) {
-      const marker = join(path, "Contents", "Resources", "source");
-      if (existed && existsSync(marker) && readFileSync(marker, "utf8") === harness.app) {
-        return "current";
+      if (signing === undefined) {
+        throw new Error("no signing: Harness.app is never placed unsigned");
       } else {
-        await copyApp(place, harness.app, path);
-        return existed ? "refreshed" : "placed";
+        return await installHarnessApp(place, harness, signing, path);
       }
     } else {
       const entry = harnessDesktopEntry(harness.open, harness.icon);
@@ -353,19 +374,154 @@ export async function ensureHarnessApp(place: BrowserAppPlace): Promise<"none" |
   }
 }
 
-/** What placing the apps came to, each: `failed` with why. */
-export type AppsOutcome = Record<"harness" | "browser", "none" | "placed" | "current" | "refreshed" | { failed: string }>;
+/** What names a placed Harness.app's making: a change of any remakes it. */
+function harnessAppMark(harness: { app: string }, signing: Signing, kittyConfig: string): string {
+  return `${harness.app}\n${signing.certificate}\n${kittyConfig}\n`;
+}
 
-/** Both apps placed and current (the hub's start, `harness __apps`); one failing leaves the other done. */
-export async function ensureApps(place: BrowserAppPlace): Promise<AppsOutcome> {
-  const settle = async (work: Promise<"none" | "placed" | "current" | "refreshed">): Promise<AppsOutcome["harness"]> => {
+/**
+ * macOS: Harness.app current — its mark the same and its signature satisfying harness's requirement —
+ * or made again: built beside it (`.staging-Harness.app`), signed, checked, then swapped in at once
+ * and registered; the earlier build removed after. Anything failing before the swap leaves the placed
+ * copy as it was; an unsigned build never stands at its place (macOS would remember a denial for it).
+ */
+async function installHarnessApp(place: BrowserAppPlace, harness: { app: string; kittyConfig: string }, signing: Signing, path: string): Promise<"placed" | "current" | "refreshed"> {
+  const layout = layoutOf(place.harnessHome);
+  const mark = join(dirname(path), `.${basename(path)}.source`);
+  const made = harnessAppMark(harness, signing, layout.kittyConfig);
+  const existed = existsSync(path);
+  if (existed && existsSync(mark) && readFileSync(mark, "utf8") === made && (await verifyApp(place.run, signing, path)) === undefined) {
+    return "current";
+  } else {
+    const staging = join(dirname(path), `.staging-${basename(path)}`);
+    removeCopy(staging);
     try {
-      return await work;
+      mkdirSync(dirname(path), { recursive: true });
+      // its executables are real files in the bundle's app: copies here, which the signature covers
+      cpSync(harness.app, staging, { recursive: true, verbatimSymlinks: true });
+      makeWritable(staging);
+      const configured = await place.run("/usr/bin/plutil", ["-replace", "LSEnvironment.KITTY_CONFIG_DIRECTORY", "-string", layout.kittyConfig, join(staging, "Contents", "Info.plist")]);
+      if (configured.code !== 0) {
+        throw new Error(`plutil: ${configured.stderr.trim()}`);
+      } else {
+        await signApp(place.run, signing, staging);
+      }
+      const unsatisfied = await verifyApp(place.run, signing, staging);
+      if (unsatisfied !== undefined) {
+        throw new Error(`the signed copy does not satisfy harness's requirement: ${unsatisfied}`);
+      } else if (existed) {
+        // the old build goes to the staging place in the same step
+        const swapped = await place.run(join(harness.app, "Contents", "MacOS", "Harness"), ["--swap", staging, path]);
+        if (swapped.code !== 0) {
+          throw new Error(swapped.stderr.trim() || `Harness --swap exited with ${swapped.code}`);
+        } else {
+          // the new build in its place
+        }
+      } else {
+        renameSync(staging, path);
+      }
     } catch (error) {
-      return { failed: error instanceof Error ? error.message : String(error) };
+      removeCopy(staging);
+      throw error;
     }
-  };
-  return { harness: await settle(ensureHarnessApp(place)), browser: await settle(ensureBrowserApp(place)) };
+    try {
+      const registered = await place.run(LSREGISTER, ["-f", path]);
+      if (registered.code !== 0) {
+        throw new Error(`lsregister: ${registered.stderr.trim()}`);
+      } else {
+        writeAtomic(mark, made, 0o644);
+      }
+    } finally {
+      removeCopy(staging); // the earlier build
+    }
+    return existed ? "refreshed" : "placed";
+  }
+}
+
+/** macOS: ~/.harness/macos/kitty-config, the link the placed Harness.app's Info.plist names, to this bundle's configuration. */
+function linkKittyConfig(link: string, target: string): "placed" | "current" | "refreshed" {
+  let existing: string | undefined;
+  try {
+    existing = readlinkSync(link);
+  } catch {
+    existing = undefined; // none yet
+  }
+  if (existing === target) {
+    return "current";
+  } else {
+    const next = `${link}.next-${process.pid}`;
+    rmSync(next, { force: true });
+    symlinkSync(target, next);
+    renameSync(next, link);
+    return existing === undefined ? "placed" : "refreshed";
+  }
+}
+
+/** What a step came to: done its way, failed with why, or skipped after an earlier step failed. */
+export type StepOutcome<T extends string> = T | "skipped" | { failed: string };
+
+/** What placing the apps came to, step by step. */
+export type AppsOutcome = {
+  /** macOS: harness's signing of Harness.app made, or opened as it was. */
+  signing: StepOutcome<"none" | "made" | "current">;
+  harness: StepOutcome<"none" | "placed" | "current" | "refreshed">;
+  browser: StepOutcome<"none" | "placed" | "current" | "refreshed">;
+  /** macOS: the link to the bundle's kitty configuration. */
+  kittyConfig: StepOutcome<"none" | "placed" | "current" | "refreshed">;
+};
+
+const failure = (error: unknown): { failed: string } => ({ failed: error instanceof Error ? error.message : String(error) });
+
+/**
+ * The apps placed and current (the hub's start, `harness __apps`), one chain at a time: the signing
+ * (macOS, a bundle with Harness.app), then both apps — one failing leaves the other done — then the
+ * kitty configuration's link; a failing step skips the steps after it.
+ */
+export async function ensureApps(place: BrowserAppPlace): Promise<AppsOutcome> {
+  const layout = layoutOf(place.harnessHome);
+  mkdirSync(layout.run, { recursive: true, mode: 0o700 });
+  return await withFileLockAsync(layout.appsLock, async () => {
+    const mac = place.platform === "darwin" && place.harness !== undefined && "app" in place.harness ? place.harness : undefined;
+    let signing: Signing | undefined;
+    let signed: AppsOutcome["signing"];
+    if (mac === undefined) {
+      signed = "none";
+    } else {
+      try {
+        const ready = await ensureSigning({ dir: layout.macos, keychain: layout.signingKeychain, password: layout.signingPassword }, place.run, place.openssl, () => readFileSync(layout.signingPassword, "utf8"));
+        signing = ready.signing;
+        signed = ready.outcome;
+      } catch (error) {
+        signed = failure(error);
+      }
+    }
+    if (typeof signed === "object") {
+      return { signing: signed, harness: "skipped", browser: "skipped", kittyConfig: "skipped" };
+    } else {
+      const settle = async (work: () => Promise<"none" | "placed" | "current" | "refreshed">): Promise<AppsOutcome["harness"]> => {
+        try {
+          return await work();
+        } catch (error) {
+          return failure(error);
+        }
+      };
+      const harness = await settle(() => ensureHarnessApp(place, signing));
+      const browser = await settle(() => ensureBrowserApp(place));
+      let kittyConfig: AppsOutcome["kittyConfig"];
+      if (typeof harness === "object" || typeof browser === "object") {
+        kittyConfig = "skipped";
+      } else if (mac === undefined) {
+        kittyConfig = "none";
+      } else {
+        try {
+          kittyConfig = linkKittyConfig(layout.kittyConfig, mac.kittyConfig);
+        } catch (error) {
+          kittyConfig = failure(error);
+        }
+      }
+      return { signing: signed, harness, browser, kittyConfig };
+    }
+  });
 }
 
 /** Asks the system to make it the default web browser (placed first when it is not); what the system answered. */

@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
@@ -43,9 +43,19 @@ describe(
       assert.equal(info.CFBundleDocumentTypes, undefined);
       assert.equal(info.ATSApplicationFontsPath, "fonts");
       assert.ok(existsSync(join(app, "Contents", "Resources", "fonts", "TerminusTTF-Bold.ttf")));
-      // kitty's executable and resources by links, the app's MacOS a directory of its own (Launch Services takes the app's identity from it)
-      assert.match(readlinkSync(join(app, "Contents", "MacOS", "kitty")), /kitty\.app\/Contents\/MacOS\/kitty$/);
-      assert.match(execFileSync(join(app, "Contents", "MacOS", "kitty"), ["--version"], { encoding: "utf8" }), /^kitty \d+\.\d+/);
+      // its executables its own (Harness, which runs kitty's program beside it), kitten and resources by links
+      assert.equal(info.CFBundleExecutable, "Harness");
+      assert.ok(lstatSync(join(app, "Contents", "MacOS", "Harness")).isFile());
+      assert.ok(lstatSync(join(app, "Contents", "MacOS", "kitty")).isFile());
+      assert.match(readlinkSync(join(app, "Contents", "MacOS", "kitten")), /kitty\.app\/Contents\/MacOS\/kitten$/);
+      assert.match(execFileSync(join(app, "Contents", "MacOS", "Harness"), ["--version"], { encoding: "utf8" }), /^kitty \d+\.\d+/);
+      // harness's words for what macOS asks, none of kitty's
+      const usage = Object.keys(info).filter((key) => key.includes("UsageDescription"));
+      assert.ok(usage.length >= 9);
+      for (const key of usage) {
+        assert.match(String(info[key]), /^harness's agents run under Harness: /, key);
+      }
+      assert.deepEqual(info.NSBonjourServices, ["_ssh._tcp"]);
       // the icon: every size up to 1024
       const icns = readFileSync(join(app, "Contents", "Resources", "Harness.icns"));
       assert.equal(icns.subarray(0, 4).toString("latin1"), "icns");
@@ -55,8 +65,10 @@ describe(
     });
 
     test("the Harness app's kitty configuration: harness's own, whatever the Dock starts it with; it parses", () => {
+      // every user's app: the configuration's path is the user's copy's (harness __apps), never the store's
       const info = plist(join(app, "Contents", "Info.plist"));
-      const config = info.LSEnvironment?.KITTY_CONFIG_DIRECTORY as string;
+      assert.equal(info.LSEnvironment?.KITTY_CONFIG_DIRECTORY, undefined);
+      const config = realpathSync(join(root, "share", "harness", "macos", "kitty-config"));
       assert.ok(existsSync(join(config, "kitty.conf")));
       // started with no command (the Dock: Launch Services gives none): harness; harness-open gives its own
       assert.match(readFileSync(join(config, "session.conf"), "utf8"), /^launch \S+\/bin\/harness-shell\n$/);
@@ -68,7 +80,7 @@ describe(
       assert.match(conf, /^env KITTY_CONFIG_DIRECTORY$/m, "its programs do not inherit it");
       assert.doesNotMatch(conf, /@\w+@/, "every placeholder filled");
       // kitty's own reading of it: every key known, the values taken
-      const read = spawnSync(join(app, "Contents", "MacOS", "kitty"), ["+runpy", READ_KITTY_CONFIG, join(config, "kitty.conf")], { encoding: "utf8" });
+      const read = spawnSync(join(app, "Contents", "MacOS", "Harness"), ["+runpy", READ_KITTY_CONFIG, join(config, "kitty.conf")], { encoding: "utf8" });
       assert.equal(read.status, 0, read.stderr);
       assert.doesNotMatch(read.stderr, /Ignoring|error/i, "every key known to kitty");
       assert.deepEqual(JSON.parse(read.stdout), { font_size: 20, tab_bar_min_tabs: 2, enable_audio_bell: true, shell: ".", deleted: ["KITTY_CONFIG_DIRECTORY"] });
@@ -129,8 +141,10 @@ describe(
         const directory = index === 0 ? first : second;
         assert.deepEqual(args.slice(0, 2), ["-n", "-a"]);
         assert.match(args[2] ?? "", /\/Harness\.app$/, "the Harness app (the bundle's, none placed in this home)");
-        assert.deepEqual(args.slice(3, 8), ["--args", "--single-instance", "--directory", directory, "--"]);
-        harnessShell = args[8] ?? "";
+        // the bundle's own app is told its configuration (a placed copy's Info.plist names it)
+        assert.deepEqual(args.slice(3, 5), ["--env", `KITTY_CONFIG_DIRECTORY=${realpathSync(join(root, "share", "harness", "macos", "kitty-config"))}`]);
+        assert.deepEqual(args.slice(5, 10), ["--args", "--single-instance", "--directory", directory, "--"]);
+        harnessShell = args[10] ?? "";
         assert.match(harnessShell, /\/bin\/harness-shell$/);
       });
 

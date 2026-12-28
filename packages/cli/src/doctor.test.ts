@@ -1,16 +1,17 @@
 // harness doctor: a whole home has no errors; a broken document is an error that --fix restores from
 // its last good copy; a session's cut line, an orphan entry and harness's entry of a newer format are
-// told; a lock of a process that is gone is removed by --fix.
+// told; a lock of a process that is gone is removed by --fix; harness's signing (macOS): its modes
+// told and set by --fix, a keychain that does not open with its password, one file without the other.
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { encode } from "#protocol/documents/document.ts";
 import { WORKSPACE } from "#protocol/documents/kinds.ts";
 import { layoutOf } from "#protocol/layout.ts";
-import { doctor } from "./doctor.ts";
+import { checkSigning, doctor } from "./doctor.ts";
 
 function home(): string {
   const dir = mkdtempSync(join(tmpdir(), "doctor-"));
@@ -68,4 +69,26 @@ test("a lock of a process that is gone: --fix removes it", () => {
   assert.ok(doctor(dir, undefined, false).some((finding) => finding.path === lock && finding.fixed === undefined));
   assert.equal(doctor(dir, undefined, true).find((finding) => finding.path === lock)?.fixed, "removed");
   assert.ok(!existsSync(lock));
+});
+
+test("harness's signing: none made, nothing told; modes told and set by --fix; a keychain that does not open, and one file without the other, are errors", () => {
+  const dir = home();
+  const layout = layoutOf(dir);
+  assert.deepEqual(checkSigning(dir, false), []);
+
+  mkdirSync(layout.macos, { mode: 0o755 });
+  chmodSync(layout.macos, 0o755);
+  writeFileSync(layout.signingPassword, "password\n", { mode: 0o644 });
+  chmodSync(layout.signingPassword, 0o644);
+  const told = checkSigning(dir, false);
+  assert.ok(told.some((finding) => finding.path === layout.macos && finding.level === "error" && /mode 755, not 700/.test(finding.what)));
+  assert.ok(told.some((finding) => finding.path === layout.signingPassword && /mode 644, not 600/.test(finding.what)));
+  assert.ok(told.some((finding) => finding.path === layout.macos && /one without the other/.test(finding.what)));
+  checkSigning(dir, true);
+  assert.equal(statSync(layout.macos).mode & 0o777, 0o700);
+  assert.equal(statSync(layout.signingPassword).mode & 0o777, 0o600);
+
+  // a keychain that is none (or one its password does not open)
+  writeFileSync(layout.signingKeychain, "not a keychain", { mode: 0o600 });
+  assert.ok(checkSigning(dir, false).some((finding) => finding.path === layout.signingKeychain && finding.level === "error" && /does not open/.test(finding.what)));
 });

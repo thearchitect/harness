@@ -23,15 +23,18 @@ done
 # One window a directory, in the Harness app running already (--single-instance: a new instance
 # hands its window to it and exits), else in one it starts.
 if [[ "$(uname -s)" == Darwin ]]; then
-  # the copy in ~/Applications (the Dock and Spotlight know it by that path), else the bundle's own
+  # the copy in ~/Applications (the Dock and Spotlight know it by that path; its Info.plist names
+  # the kitty configuration), else the bundle's own, told the configuration here
   app="$HOME/Applications/Harness.app"
+  configuration=()
   if [[ -d "$app" ]]; then
     : # placed by the hub or the install (harness __apps)
   else
     app=@harnessApp@
+    configuration=(--env KITTY_CONFIG_DIRECTORY=@kittyConfig@)
   fi
   for directory in "${directories[@]}"; do
-    open -n -a "$app" --args --single-instance --directory "$directory" -- @harnessShell@
+    open -n -a "$app" "${configuration[@]}" --args --single-instance --directory "$directory" -- @harnessShell@
   done
 else
   for directory in "${directories[@]}"; do

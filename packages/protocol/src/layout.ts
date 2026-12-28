@@ -10,6 +10,9 @@
 //   run/      what lives while processes do: hub.sock, hub.lock, locks/, browser/ (the machine's
 //             browser's launch: its holder's socket and state, extension/browser/holder.ts)
 //   log/      the logs
+//   macos/    (macOS) harness's signing of its Harness.app: signing.keychain-db (a keychain of its
+//             own), signing.password; kitty-config, a link to the bundle's kitty configuration
+//             (packages/hub/src/macos-signing.ts, apps.ts)
 //
 // Paths are joined with "/" (the hub and its clients that read them run on Unix-like systems).
 
@@ -58,6 +61,16 @@ export type Layout = {
   /** An update of harness in its configuration (`harness update`): its state, its phases' logs, the lock it kept. */
   update: string;
   updateRun: string;
+  /** macOS: harness's signing of its Harness.app and the app's kitty configuration (0700). */
+  macos: string;
+  /** The keychain of harness's own code signing certificate (Apple's format: no document). */
+  signingKeychain: string;
+  /** That keychain's password (0600). */
+  signingPassword: string;
+  /** A link to the kitty configuration of the bundle that placed Harness.app (its Info.plist names this path). */
+  kittyConfig: string;
+  /** One placing of the apps at a time (`harness __apps`, the hub's start). */
+  appsLock: string;
 };
 
 /**
@@ -96,5 +109,10 @@ export function layoutOf(home: string): Layout {
     log: at("log"),
     update: at("update"),
     updateRun: at("update", "state.json"),
+    macos: at("macos"),
+    signingKeychain: at("macos", "signing.keychain-db"),
+    signingPassword: at("macos", "signing.password"),
+    kittyConfig: at("macos", "kitty-config"),
+    appsLock: at("run", "apps.lock"),
   };
 }

@@ -1,0 +1,132 @@
+// Harness.app as harness places it on macOS, on the built bundle with the system's own commands:
+// harness's signing made in this test's home (its keychain, its certificate) and the copy signed
+// with it, satisfying harness's requirement, its executables real copies; `Harness` with no flag
+// runs the kitty beside it with the PATH kitty's wrapper gives; `Harness --launch` answers to macOS's
+// privacy checks for its children, passes their end on; `Harness --swap` exchanges two directories.
+// LaunchServices is never told (lsregister stands in): this machine's database is not the test's.
+
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, describe, test } from "node:test";
+import { layoutOf } from "#protocol/layout.ts";
+import { checkSigning } from "#cli/doctor.ts";
+import { ensureApps, harnessAppOf, systemRun, type BrowserAppPlace } from "#hub/apps.ts";
+import { prepareHome } from "#store/home.ts";
+
+const bundle = process.env.HARNESS_BUNDLE;
+
+/** A plist as JSON (plutil). */
+function plist(path: string): Record<string, any> {
+  return JSON.parse(execFileSync("/usr/bin/plutil", ["-convert", "json", "-o", "-", path], { encoding: "utf8" })) as Record<string, any>;
+}
+
+describe(
+  "Harness.app placed and signed by harness",
+  { skip: process.platform !== "darwin" ? "macOS only" : bundle === undefined ? "needs a bundle: HARNESS_BUNDLE=$(nix build --print-out-paths)" : false },
+  () => {
+    const root = bundle ?? "";
+    const manifest = JSON.parse(readFileSync(join(root, "share", "harness", "manifest.json"), "utf8")) as { bin: { openssl?: string; browserApp?: string; browserHolder: string } };
+    const scratch = mkdtempSync(join(tmpdir(), "harness-app-"));
+    const home = join(scratch, "home");
+    const harnessHome = join(home, ".harness");
+    const layout = layoutOf(harnessHome);
+    const copy = join(home, "Applications", "Harness.app");
+    const registered: string[] = [];
+    const harness = harnessAppOf("darwin", join(root, "bin", "harness"));
+    const place: BrowserAppPlace = {
+      platform: "darwin",
+      home,
+      harnessHome,
+      ...(harness !== undefined ? { harness } : {}),
+      ...(manifest.bin.openssl !== undefined ? { openssl: manifest.bin.openssl } : {}),
+      ...(manifest.bin.browserApp !== undefined ? { source: manifest.bin.browserApp } : {}),
+      executable: join(root, "bin", "harness"),
+      run: async (command, args, input) => {
+        if (command.endsWith("/lsregister")) {
+          registered.push(args.at(-1) ?? "");
+          return { code: 0, stdout: "", stderr: "" };
+        } else {
+          return await systemRun(command, args, input);
+        }
+      },
+    };
+
+    after(() => {
+      // the keychain off this machine's lists, whatever the test came to
+      spawnSync("/usr/bin/security", ["delete-keychain", layout.signingKeychain]);
+    });
+
+    test("placed: harness's signing made, the copy's executables real files, signed to harness's requirement, configured for this user; then current", async () => {
+      mkdirSync(harnessHome, { recursive: true });
+      prepareHome(harnessHome, "darwin");
+      assert.deepEqual(await ensureApps(place), { signing: "made", harness: "placed", browser: "placed", kittyConfig: "placed" });
+      assert.deepEqual(registered.sort(), [copy, join(home, "Applications", "Harness Browser.app")].sort());
+
+      assert.ok(lstatSync(join(copy, "Contents", "MacOS", "Harness")).isFile());
+      assert.ok(lstatSync(join(copy, "Contents", "MacOS", "kitty")).isFile());
+      assert.ok(lstatSync(join(copy, "Contents", "MacOS", "kitten")).isSymbolicLink());
+
+      const certificate = /SHA-1 hash: ([0-9A-F]{40})/.exec(execFileSync("/usr/bin/security", ["find-certificate", "-c", "harness code signing", "-Z", layout.signingKeychain], { encoding: "utf8" }))?.[1] ?? "";
+      assert.match(certificate, /^[0-9A-F]{40}$/);
+      const requirement = `=identifier "io.github.thearchitect.harness.app" and certificate leaf = H"${certificate}"`;
+      for (const path of [copy, join(copy, "Contents", "MacOS", "kitty")]) {
+        const verified = spawnSync("/usr/bin/codesign", ["--verify", "--deep", "-R", requirement, path], { encoding: "utf8" });
+        assert.equal(verified.status, 0, `${path}: ${verified.stderr}`);
+      }
+      const designated = spawnSync("/usr/bin/codesign", ["-d", "-r", "-", copy], { encoding: "utf8" });
+      assert.match(designated.stdout + designated.stderr, new RegExp(`designated => identifier "io\\.github\\.thearchitect\\.harness\\.app" and certificate leaf = H"${certificate.toLowerCase()}"`));
+      const kitty = spawnSync("/usr/bin/codesign", ["-d", "-v", join(copy, "Contents", "MacOS", "kitty")], { encoding: "utf8" });
+      assert.match(kitty.stderr, /^Identifier=io\.github\.thearchitect\.harness\.app$/m);
+
+      const info = plist(join(copy, "Contents", "Info.plist"));
+      assert.equal(info.CFBundleExecutable, "Harness");
+      assert.equal(info.LSEnvironment?.KITTY_CONFIG_DIRECTORY, layout.kittyConfig);
+      assert.equal(readlinkSync(layout.kittyConfig), realpathSync(join(root, "share", "harness", "macos", "kitty-config")));
+      assert.ok(checkSigning(harnessHome, false).every((finding) => finding.level === "ok"), JSON.stringify(checkSigning(harnessHome, false)));
+
+      assert.deepEqual(await ensureApps(place), { signing: "current", harness: "current", browser: "current", kittyConfig: "current" });
+    });
+
+    test("Harness with no flag: the kitty beside it, with the PATH kitty's own wrapper gives", () => {
+      const program = "import os; from kitty.constants import kitty_exe; print(os.environ['PATH']); print(kitty_exe())";
+      const env = { ...process.env, HOME: home, PATH: "/usr/bin:/bin" };
+      const ours = execFileSync(join(copy, "Contents", "MacOS", "Harness"), ["+runpy", program], { env, encoding: "utf8" }).trim().split("\n");
+      // the store's kitty through its wrapper: the PATH it gives
+      const wrapper = join(dirname(readlinkSync(join(copy, "Contents", "MacOS", "kitten"))), "kitty");
+      const theirs = execFileSync(wrapper, ["+runpy", program], { env, encoding: "utf8" }).trim().split("\n");
+      assert.equal(ours[0], theirs[0]);
+      assert.match(ours[0] ?? "", /^\/usr\/bin:\/bin:\/nix\/store\/\S+-kitty-[^/]+\/bin:/);
+      assert.equal(ours[1], join(realpathSync(copy), "Contents", "MacOS", "kitty"), "kitty itself runs from the copy");
+    });
+
+    test("Harness --launch: answers for its children (macOS's responsible process), LANG set when unset, their end passed on", () => {
+      const holder = manifest.bin.browserHolder;
+      const launcher = join(copy, "Contents", "MacOS", "Harness");
+      // through the holder's --spawn, which disclaims: the launched Harness answers for itself, as a launchd job does
+      const probe = spawnSync(holder, ["--spawn", launcher, "--launch", "/bin/sh", "-c", `echo $PPID; exec ${holder} --responsible $$`], { encoding: "utf8" });
+      assert.equal(probe.status, 0, probe.stderr);
+      const [parent, responsible] = probe.stdout.trim().split("\n");
+      assert.equal(responsible, parent, "the child's responsible process is Harness");
+
+      const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== "LANG"));
+      assert.equal(execFileSync(launcher, ["--launch", "/bin/sh", "-c", "echo $LANG"], { env, encoding: "utf8" }).trim(), "en_US.UTF-8");
+      assert.equal(spawnSync(launcher, ["--launch", "/bin/sh", "-c", "exit 7"]).status, 7);
+      assert.equal(spawnSync(launcher, ["--launch", "/bin/sh", "-c", "kill -TERM $$"]).status, 128 + 15);
+    });
+
+    test("Harness --swap: two directories exchanged", () => {
+      const one = join(scratch, "one");
+      const two = join(scratch, "two");
+      mkdirSync(one);
+      mkdirSync(two);
+      writeFileSync(join(one, "name"), "one");
+      writeFileSync(join(two, "name"), "two");
+      execFileSync(join(copy, "Contents", "MacOS", "Harness"), ["--swap", one, two]);
+      assert.equal(readFileSync(join(one, "name"), "utf8"), "two");
+      assert.equal(readFileSync(join(two, "name"), "utf8"), "one");
+    });
+  },
+);

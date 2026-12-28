@@ -57,6 +57,27 @@
   document for its clients (`packages/hub/src/updates.ts`); a switch stops the hub's agents first
   and runs in the asking window's terminal where it can ([operations/install.md](operations/install.md#updating-harness)).
 
+### Who answers to macOS's privacy checks
+
+macOS grants a permission (full disk access, accessibility, screen capture, the camera…) to the app
+whose executable started a process tree — its responsible process — and binds the grant to that
+app's designated requirement. harness's is `~/Applications/Harness.app`, the copy `harness __apps`
+and the hub place and sign with harness's own certificate (`packages/hub/src/macos-signing.ts`,
+`apps.ts`): its requirement (its identifier and that certificate) stays the same across updates, so
+a grant outlives them. Its main executable, `Harness` (`nix/macos-app/harness.m`), is the
+responsible process in both ways the hub runs:
+
+- **a window**: the Dock, Spotlight, `open` and `harness-open` start `Harness`, which `exec`s the
+  `kitty` beside it (a copy inside the signed bundle): the window, the hub held inside it, its
+  agents and every program they run answer to Harness;
+- **a service** (a later release's launchd job): `Harness --launch <harness hub …>` starts the hub as
+  its child and stays its parent, so the hub's tree answers to Harness too.
+
+The browser's Chrome is spawned answering for itself (above): its permissions are the browser's.
+A process started from a copy that was replaced since loses its permissions: the windows and the
+service started from the earlier copy have none until they are started again (`harness __apps` says
+so when it replaces the copy).
+
 ### MCP servers across machines
 
 A hub's sessions can use an MCP server of another machine — the operator's browser for a session on

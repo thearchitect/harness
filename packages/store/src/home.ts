@@ -4,7 +4,7 @@
 // runs again. A home in a newer layout, or whose file is of a newer format, is not opened: its files
 // may be where this harness does not look.
 
-import { existsSync, mkdirSync, readdirSync, readlinkSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readlinkSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { problemText, type DocumentProblem } from "#protocol/documents/document.ts";
 import { HOME } from "#protocol/documents/kinds.ts";
@@ -69,6 +69,22 @@ function chromeRunsOn(profile: string): boolean {
     } catch (error) {
       return (error as NodeJS.ErrnoException).code === "EPERM"; // alive, another user's; ESRCH: gone
     }
+  }
+}
+
+/**
+ * The home's parts this harness keeps ready, made when missing and put right when changed, at every
+ * opening (a window, a hub, `harness __apps`): what is not moved but made, so no layout of its own —
+ * an older harness opens the home as before. Each part is idempotent; a release adds its own here.
+ * - macOS: `macos/` (0700), where harness keeps its signing of Harness.app (hub/macos-signing.ts).
+ */
+export function prepareHome(home: string, platform: NodeJS.Platform = process.platform): void {
+  if (platform === "darwin") {
+    const macos = layoutOf(home).macos;
+    mkdirSync(macos, { recursive: true, mode: 0o700 });
+    chmodSync(macos, 0o700);
+  } else {
+    // no part of this platform's yet
   }
 }
 

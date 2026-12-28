@@ -53,8 +53,9 @@ Rules for every flake that installs harness:
   - `update = { dir; bump; build; switch; lock?; stage?; }`: how this configuration updates
     harness in it, for the panel's update and `harness update` ([Updating harness](#updating-harness));
     none: harness offers no update, the configuration updates it its own way.
-- On macOS, `harness-setup` after each switch places the Harness app and installs the Finder item;
-  on Linux `harness __apps` places the app's menu entry. The hub does it at each start too.
+- On macOS, `harness-setup` after each switch (a remote one too) places and signs the Harness app
+  and installs the Finder item; on Linux `harness __apps` places the app's menu entry. The hub does
+  it at each start too.
 
 ## Updating harness
 
@@ -117,13 +118,49 @@ toolchains), its tabs and splits (ctrl+shift+t, o, e) your shell. It reads nothi
 `~/.config/kitty`, and a kitty of your own stays as it is. Every key not listed there reaches
 harness.
 
-- macOS: `~/Applications/Harness.app` — a copy of the bundle's of a few kilobytes (links into its
-  kitty), so Spotlight and the Dock know it; the hub refreshes it after an update.
+- macOS: `~/Applications/Harness.app` — a copy of the bundle's, so Spotlight and the Dock know it,
+  signed by harness (below) so that the permissions you grant it outlive updates; the hub
+  refreshes it after an update.
 - Linux: `~/.local/share/applications/harness.desktop` (Development, a launcher shows it), running
   `harness-open`. OpenGL: on NixOS the host's drivers; elsewhere the bundle's Mesa — the GPU's
   driver where Mesa has one (Intel, AMD, a VM's), software (llvmpipe) otherwise, NVIDIA's own
   driver outside NixOS included.
 - From a terminal: `harness-open [DIR...]`, a window in each directory.
+
+### Harness.app on macOS
+
+macOS grants Privacy & Security permissions (full disk access, accessibility, screen capture, the
+camera…) to the app that started a process, and remembers a grant by the app's signature. Harness.app
+is that app for everything harness runs — its windows, the hub inside them, its agents and their
+programs ([architecture](../architecture.md#who-answers-to-macoss-privacy-checks)) — so a permission is
+granted once, to **Harness**.
+
+- **Its executables** (`Contents/MacOS`): `Harness`, harness's own program — with no flag it runs the
+  `kitty` beside it (the window), `--launch <command>` runs a command as its child (the hub as a
+  service), `--swap` puts a new copy in place — and `kitty`, kitty's program itself. Both are real
+  copies inside the signed app; `kitten`, kitty's resources and frameworks are links into the bundle.
+  The app's Info.plist names `~/.harness/macos/kitty-config`, a link to the bundle's kitty
+  configuration, so the copy changes only when kitty or `Harness` does.
+- **harness's own signing**: a self-signed certificate `harness code signing` in a keychain of its
+  own, `~/.harness/macos/signing.keychain-db`, its random password in `signing.password` (0600, in
+  `macos/`, 0700). It is made the first time `harness __apps` or the hub needs it, with no
+  administrator and no dialog, also outside a GUI session (a remote switch); it is not in your
+  keychains' search list, and it never locks by itself. `harness doctor` checks its modes and that it
+  opens.
+- **Replacing the copy**: each change is built beside it (`~/Applications/.staging-Harness.app`),
+  signed, checked against harness's requirement and swapped in at once — an unsigned app never
+  stands there. When the signing cannot be made or used, nothing is placed: `harness __apps` fails
+  with the reason (the activation shows it) and the hub logs `app_signing_failed`. A window or the
+  hub's service started from the earlier copy has no permissions until it is started again (`harness
+  __apps` says so when it replaces the copy).
+- **The boundary**: the key is protected by its files' permissions, like a key in `~/.ssh` without a
+  passphrase. Code running as you can sign itself as Harness and get Harness's permissions. A
+  Developer ID signature would be the stronger way.
+- **Losing it**: harness never moves or removes `~/.harness/macos/`. Without it (`~/.harness` wiped)
+  harness makes a new certificate, Harness's requirement changes, and its permissions are granted
+  again. One of its two files without the other is never made over: move both away for a new one.
+- **A Mac under MDM** that allows only listed apps: Harness windows open only if
+  `io.github.thearchitect.harness.app` is allowed.
 
 ### home-manager (any Linux or macOS)
 

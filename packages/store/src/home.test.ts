@@ -3,11 +3,11 @@
 // opened.
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { HomeBusy, HomeTooNew, LAYOUT, LAYOUT_STEPS, migrateHome } from "./home.ts";
+import { HomeBusy, HomeTooNew, LAYOUT, LAYOUT_STEPS, migrateHome, prepareHome } from "./home.ts";
 
 const untold = (): never => assert.fail("no document problem expected");
 
@@ -67,4 +67,21 @@ test("a home in a newer layout or of a newer file format is not opened", () => {
   const newerFormat = mkdtempSync(join(tmpdir(), "home-"));
   writeFileSync(join(newerFormat, "home.json"), JSON.stringify({ version: 9, layout: 1 }));
   assert.throws(() => migrateHome(newerFormat, untold), HomeTooNew);
+});
+
+test("the home's parts, at every opening: macOS's macos/ made 0700 and put right, its files kept; no layout of its own; nothing elsewhere", () => {
+  const home = mkdtempSync(join(tmpdir(), "home-"));
+  migrateHome(home, untold);
+  prepareHome(home, "darwin");
+  assert.equal(statSync(join(home, "macos")).mode & 0o777, 0o700);
+  writeFileSync(join(home, "macos", "signing.password"), "kept");
+  chmodSync(join(home, "macos"), 0o755);
+  prepareHome(home, "darwin");
+  assert.equal(statSync(join(home, "macos")).mode & 0o777, 0o700, "put right");
+  assert.equal(readFileSync(join(home, "macos", "signing.password"), "utf8"), "kept");
+  assert.equal((JSON.parse(readFileSync(join(home, "home.json"), "utf8")) as { layout: number }).layout, LAYOUT, "the layout as it was: an older harness opens it");
+
+  const linux = mkdtempSync(join(tmpdir(), "home-"));
+  prepareHome(linux, "linux");
+  assert.equal(existsSync(join(linux, "macos")), false);
 });

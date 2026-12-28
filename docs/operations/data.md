@@ -9,6 +9,7 @@ format, what happens to a broken file, and how to check a home (`harness doctor`
 | What | File | Format |
 |---|---|---|
 | The home's layout | `~/.harness/home.json` | harness (`home`) |
+| macOS: harness's signing of Harness.app (its keychain and that keychain's password; [install.md](install.md#the-harness-app)), the link to the app's kitty configuration | `~/.harness/macos/signing.keychain-db`, `signing.password` (0600, in `macos/`, 0700); `kitty-config` | Apple's (a keychain): no format version |
 | The hub's settings | `~/.harness/hub/settings.json` | harness (`hub-settings`) |
 | Open tabs, their order, blocks and drafts | `~/.harness/hub/workspace.json` | harness (`workspace`) |
 | Paired devices, pairing codes | `~/.harness/hub/devices.json`, `pairings.json` | harness (`devices`, `pairings`) |
@@ -40,7 +41,8 @@ read-only to an older one: it is not written over, and you are told to update ha
 
 The home's layout is counted the same way (`home.json`'s `layout`): when a version of harness moves
 files between directories, it does so before anything opens the home, and a home in a newer layout
-is not opened by an older harness.
+is not opened by an older harness. What is made rather than moved (macOS's `macos/`) is made at
+every opening, when missing, without a layout of its own: an older harness opens the home as before.
 
 Files written by a system or shared through git (a service's configuration, a project's files) are
 migrated in memory only: harness never rewrites them.
@@ -80,11 +82,12 @@ Look at the set-aside file to see what was lost; `harness doctor` lists them.
 harness doctor               # what is not as it should be
 harness doctor --all         # everything checked
 harness doctor --project .   # with this project's files
-harness doctor --fix         # restore broken documents from their last good copies, remove locks of processes that are gone
+harness doctor --fix         # restore broken documents from their last good copies, remove locks of processes that are gone, set the signing's modes
 harness doctor --json        # one finding per line
 ```
 
 It checks every document of the home by its format, the files set aside, pi's files, every session
 file (its header and pi's format, a line cut short, an entry whose parent is not before it,
-harness's entries of a format this harness does not read) and the locks. It changes nothing without
+harness's entries of a format this harness does not read), the locks and, on macOS, harness's signing
+(`macos/` 0700, its keychain and password 0600, the keychain opening with its password). It changes nothing without
 `--fix`, and never changes sessions. Its exit code is 1 when an error is left.

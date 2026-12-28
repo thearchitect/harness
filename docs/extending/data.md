@@ -16,7 +16,7 @@ it is [operations/data.md](../operations/data.md).
   copy, migration on read, a broken file set aside and reported, a newer one read-only), `JsonFile`
   (JSON whose format is another's), `writeAtomic`, `withFileLock`, pi's files
   (`AtomicSettingsStorage`, `piSettings`, `guardPiFiles`), session files (`guardSessionFile`), the
-  home's layout (`migrateHome`, `LAYOUT_STEPS`).
+  home's layout (`migrateHome`, `LAYOUT_STEPS`) and its parts made at every opening (`prepareHome`).
 
 Nothing outside `packages/store` writes a file harness keeps (`tests/store-only.test.ts` checks it).
 
@@ -50,3 +50,11 @@ migrated when read, never rewritten: session files are only appended to.
 A change of where files live is a layout step: `LAYOUT_STEPS[N]` in `packages/store/src/home.ts`
 moves them (renames; a step may run again after a crash, so it is idempotent). The home records its
 layout once the step is done; an older harness refuses a home in a newer layout.
+
+What is made rather than moved — a directory, a file of a system's format, an initialization that
+may find more to do the next time — is `prepareHome` in the same file: every opening of the home (a
+window, a hub, `harness __apps`) runs it after the layout's steps, so it is idempotent and needs no
+layout of its own (an older harness opens the home as before). A release adds its part there: macOS's
+`macos/` (0700), where `packages/hub/src/macos-signing.ts` keeps harness's signing of Harness.app —
+a keychain (Apple's format: no document, no format version) and its password — and `harness doctor`
+checks it (`checkSigning`).

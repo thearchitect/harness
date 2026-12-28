@@ -1,0 +1,201 @@
+// harness's own code signing on macOS (docs/operations/install.md, "The Harness app"): the copy of
+// Harness.app harness places is signed with a certificate of its own, so that macOS's privacy
+// permissions — granted to the app by its designated requirement, its identifier and that
+// certificate — outlive every update (an ad-hoc signature's requirement is its hash: lost at the
+// next build).
+//
+// ~/.harness/macos/ (0700, store/home.ts prepareHome):
+// - signing.keychain-db — a keychain of its own, never in the user's search list, never locked by
+//   time; it holds the self-signed certificate `CN=harness code signing` and its private key, which
+//   codesign alone may use without asking (its partition list);
+// - signing.password — the keychain's random password (0600). Not the login keychain: it would
+//   need the login password or a dialog, and does not open outside a GUI session — and the signing
+//   must work on a remote switch.
+// Made when missing, used when present; never moved or removed by harness. Passwords reach
+// `security` on its stdin (`security -i`), never on a command line.
+//
+// The boundary: the key is protected by the files' permissions, like a key in ~/.ssh without a
+// passphrase; code running as this user can sign itself as Harness and get its permissions.
+
+import { randomBytes } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { writeAtomic } from "#store/atomic.ts";
+
+/** A command of the system and its outcome; `input`, when given, its stdin. */
+export type SystemRun = (command: string, args: string[], input?: string) => Promise<{ code: number; stdout: string; stderr: string }>;
+
+/** harness's identity to sign with: its keychain and its certificate's SHA-1. */
+export type Signing = { keychain: string; certificate: string };
+
+/** Where the signing lives (the home's layout: macos/). */
+export type SigningPlace = { dir: string; keychain: string; password: string };
+
+/** The certificate's common name. */
+export const CERTIFICATE_NAME = "harness code signing";
+
+/** The Harness app's identifier: its bundle's and its executables'. */
+export const APP_IDENTIFIER = "io.github.thearchitect.harness.app";
+
+const SECURITY = "/usr/bin/security";
+const CODESIGN = "/usr/bin/codesign";
+
+/** What the app's signature must satisfy: harness's identifier, signed by harness's certificate. */
+export function appRequirement(signing: Signing): string {
+  return `=identifier "${APP_IDENTIFIER}" and certificate leaf = H"${signing.certificate}"`;
+}
+
+/** A path for `security -i`'s command line: quoted; one it cannot quote is refused. */
+function quoted(path: string): string {
+  if (/["\\\n]/.test(path)) {
+    throw new Error(`${path}: a path with a quote, a backslash or a line break cannot be given to security`);
+  } else {
+    return `"${path}"`;
+  }
+}
+
+/** One command of `security`, its line on stdin (its passwords never on a command line); throws its failure. */
+async function security(run: SystemRun, line: string, what: string): Promise<string> {
+  const done = await run(SECURITY, ["-i"], `${line}\n`);
+  if (done.code !== 0 || /returned -?\d+/.test(done.stderr)) {
+    throw new Error(`${what}: ${done.stderr.trim() || `security exited with ${done.code}`}`);
+  } else {
+    return done.stdout;
+  }
+}
+
+/** A command of the system that must succeed: its stdout, else its failure thrown. */
+async function must(run: SystemRun, command: string, args: string[], what: string, input?: string): Promise<string> {
+  const done = await run(command, args, input);
+  if (done.code !== 0) {
+    throw new Error(`${what}: ${done.stderr.trim() || `${command} exited with ${done.code}`}`);
+  } else {
+    return done.stdout;
+  }
+}
+
+/** The keychain opened with its password: codesign uses its key without asking. */
+export async function unlockSigning(place: SigningPlace, run: SystemRun, password: string): Promise<void> {
+  await security(run, `unlock-keychain -p ${password} ${quoted(place.keychain)}`, `${place.keychain} does not open with ${place.password}`);
+}
+
+/** The certificate in the keychain: its SHA-1. */
+async function certificateOf(place: SigningPlace, run: SystemRun): Promise<string> {
+  const found = await run(SECURITY, ["find-certificate", "-c", CERTIFICATE_NAME, "-Z", place.keychain]);
+  const sha1 = /SHA-1 hash:\s*([0-9A-F]{40})/i.exec(found.stdout)?.[1];
+  if (found.code !== 0 || sha1 === undefined) {
+    throw new Error(`${place.keychain} holds no "${CERTIFICATE_NAME}" certificate: ${found.stderr.trim()}`);
+  } else {
+    return sha1.toUpperCase();
+  }
+}
+
+/**
+ * harness's signing ready: made when neither of its files is there, else opened and its
+ * certificate found. Throws why it cannot be made or used — one file without the other is never
+ * made again over (the operator's to look at: a new certificate means permissions granted again).
+ */
+export async function ensureSigning(place: SigningPlace, run: SystemRun, openssl: string | undefined, readPassword: () => string): Promise<{ signing: Signing; outcome: "made" | "current" }> {
+  const keychain = existsSync(place.keychain);
+  const password = existsSync(place.password);
+  if (keychain && password) {
+    await unlockSigning(place, run, readPassword().trim());
+    return { signing: { keychain: place.keychain, certificate: await certificateOf(place, run) }, outcome: "current" };
+  } else if (keychain || password) {
+    throw new Error(`${keychain ? place.keychain : place.password} is there without ${keychain ? place.password : place.keychain}: harness makes neither again over it (move both away for a new certificate, and grant Harness's permissions again)`);
+  } else if (openssl === undefined) {
+    throw new Error("this bundle carries no openssl: harness cannot make its signing");
+  } else {
+    await makeSigning(place, run, openssl);
+    return { signing: { keychain: place.keychain, certificate: await certificateOf(place, run) }, outcome: "made" };
+  }
+}
+
+/**
+ * The keychain, its password and the certificate in it; the private key nowhere else. A making cut
+ * short leaves nothing (no certificate of it was ever used): the next one starts afresh.
+ */
+async function makeSigning(place: SigningPlace, run: SystemRun, openssl: string): Promise<void> {
+  mkdirSync(place.dir, { recursive: true, mode: 0o700 });
+  chmodSync(place.dir, 0o700);
+  try {
+    await makeIdentity(place, run, openssl);
+  } catch (error) {
+    if (existsSync(place.keychain)) {
+      await run(SECURITY, ["delete-keychain", place.keychain]);
+    } else {
+      // not made yet
+    }
+    rmSync(place.keychain, { force: true });
+    rmSync(place.password, { force: true });
+    throw error;
+  }
+}
+
+async function makeIdentity(place: SigningPlace, run: SystemRun, openssl: string): Promise<void> {
+  const password = randomBytes(24).toString("base64");
+  writeAtomic(place.password, `${password}\n`, 0o600);
+  await security(run, `create-keychain -p ${password} ${quoted(place.keychain)}`, "creating the signing keychain");
+  chmodSync(place.keychain, 0o600);
+  await leaveSearchList(place, run);
+  // no timeout, no lock at sleep: it stays open for a switch at any time
+  await must(run, SECURITY, ["set-keychain-settings", place.keychain], "the signing keychain's settings");
+  await unlockSigning(place, run, password);
+
+  const scratch = mkdtempSync(join(place.dir, ".making-"));
+  try {
+    const key = join(scratch, "key.pem");
+    const certificate = join(scratch, "certificate.pem");
+    const identity = join(scratch, "identity.p12");
+    const transfer = randomBytes(18).toString("hex");
+    await must(
+      run,
+      openssl,
+      ["req", "-x509", "-newkey", "rsa:3072", "-nodes", "-days", "36500", "-subj", `/CN=${CERTIFICATE_NAME}`, "-addext", "basicConstraints=critical,CA:false", "-addext", "keyUsage=critical,digitalSignature", "-addext", "extendedKeyUsage=critical,codeSigning", "-keyout", key, "-out", certificate],
+      "making the certificate",
+    );
+    try {
+      // the legacy format: the one `security import` reads
+      await must(run, openssl, ["pkcs12", "-export", "-legacy", "-inkey", key, "-in", certificate, "-out", identity, "-passout", "stdin"], "packing the certificate", `${transfer}\n`);
+    } finally {
+      rmSync(key, { force: true });
+    }
+    await security(run, `import ${quoted(identity)} -k ${quoted(place.keychain)} -P ${transfer} -T /usr/bin/codesign`, "importing the certificate");
+    // codesign uses the key without a dialog
+    await security(run, `set-key-partition-list -S apple-tool:,apple: -s -k ${password} ${quoted(place.keychain)}`, "letting codesign use the key");
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+/** The user's search list without harness's keychain (`create-keychain` may add it): nothing else finds or asks for it. */
+async function leaveSearchList(place: SigningPlace, run: SystemRun): Promise<void> {
+  const listed = await must(run, SECURITY, ["list-keychains", "-d", "user"], "the keychains' search list");
+  const keychains = [...listed.matchAll(/"([^"]+)"/g)].map((match) => match[1] as string);
+  if (keychains.includes(place.keychain)) {
+    await must(run, SECURITY, ["list-keychains", "-d", "user", "-s", ...keychains.filter((path) => path !== place.keychain)], "the keychains' search list");
+  } else {
+    // not in it
+  }
+}
+
+/** Signs an app's copy: its nested kitty with the app's identifier first, then the bundle (no --deep: it would sign kitty again under a name of its own). */
+export async function signApp(run: SystemRun, signing: Signing, app: string): Promise<void> {
+  const sign = ["--force", "--timestamp=none", "--keychain", signing.keychain, "--sign", signing.certificate];
+  await must(run, CODESIGN, [...sign, "-i", APP_IDENTIFIER, join(app, "Contents", "MacOS", "kitty")], "signing Harness.app's kitty");
+  await must(run, CODESIGN, [...sign, app], "signing Harness.app");
+}
+
+/** Whether an app's copy satisfies harness's requirement, its kitty too: undefined, else why not. */
+export async function verifyApp(run: SystemRun, signing: Signing, app: string): Promise<string | undefined> {
+  const requirement = appRequirement(signing);
+  for (const path of [app, join(app, "Contents", "MacOS", "kitty")]) {
+    const checked = await run(CODESIGN, ["--verify", "--deep", "-R", requirement, path]);
+    if (checked.code !== 0) {
+      return `${path}: ${checked.stderr.trim()}`;
+    } else {
+      // satisfies it
+    }
+  }
+  return undefined;
+}

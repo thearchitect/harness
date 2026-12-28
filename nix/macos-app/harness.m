@@ -1,0 +1,177 @@
+/*
+ * Harness: the main executable of Harness.app (docs/operations/install.md, "The Harness app"). macOS
+ * asks the app whose executable started a process tree — its responsible process — for the
+ * privacy permissions of everything in that tree, and binds a grant to the app's signature: this
+ * program, inside the copy harness signs, is that process for harness's windows and its hub.
+ *
+ *   Harness [kitty's arguments...]     the window: kitty beside this program (its real path), with
+ *                                      the PATH nixpkgs' kitty wrapper adds (KITTY_PATH_SUFFIX,
+ *                                      kitty-path.py), exec'd with the arguments as they are
+ *   Harness --launch <command...>      the command as this process's child, this process its parent:
+ *                                      SIGTERM, SIGINT and SIGHUP passed on; its exit code, or 128+N
+ *                                      for its signal N; LANG=en_US.UTF-8 when unset
+ *   Harness --swap <a> <b>             two directories exchanged at once (renamex_np RENAME_SWAP):
+ *                                      a new copy of the app takes the place of the old one
+ *
+ * Service flags start with `--`, as kitty's own do: a flag not listed here is kitty's.
+ */
+#include <errno.h>
+#include <limits.h>
+#include <mach-o/dyld.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include "kitty-path.h"
+
+extern char **environ;
+
+/* PATH with `suffix` at its end, as makeBinaryWrapper's --suffix: added when absent; an element
+ * that is the suffix already moves to the end. */
+static void suffix_path(const char *suffix) {
+  const char *existing = getenv("PATH");
+  if (existing == NULL || existing[0] == '\0') {
+    setenv("PATH", suffix, 1);
+  } else {
+    size_t length = strlen(suffix);
+    const char *found = NULL;
+    for (const char *at = strstr(existing, suffix); at != NULL && found == NULL; at = strstr(at + 1, suffix)) {
+      int left = at == existing || at[-1] == ':';
+      int right = at[length] == '\0' || at[length] == ':';
+      if (left && right) {
+        found = at;
+      } else {
+        /* a part of another element: look further */
+      }
+    }
+    char *value = NULL;
+    if (found == NULL) {
+      asprintf(&value, "%s:%s", existing, suffix);
+    } else if (found[length] == '\0') {
+      value = strdup(existing); /* the last element already */
+    } else {
+      asprintf(&value, "%.*s%s:%s", (int)(found - existing), existing, found + length + 1, suffix);
+    }
+    if (value == NULL) {
+      fprintf(stderr, "Harness: out of memory\n");
+      exit(1);
+    } else {
+      setenv("PATH", value, 1);
+      free(value);
+    }
+  }
+}
+
+/* The window: the kitty beside this program's real path (the copy's, never a store path). */
+static int window(char **argv) {
+  char executable[PATH_MAX];
+  uint32_t size = sizeof executable;
+  char real[PATH_MAX];
+  if (_NSGetExecutablePath(executable, &size) != 0 || realpath(executable, real) == NULL) {
+    fprintf(stderr, "Harness: its own path is not known\n");
+    return 127;
+  } else {
+    char *slash = strrchr(real, '/');
+    char kitty[PATH_MAX];
+    snprintf(kitty, sizeof kitty, "%.*s/kitty", (int)(slash - real), real);
+    suffix_path(KITTY_PATH_SUFFIX);
+    execv(kitty, argv); /* argv[0] as it is: kitty's own --inherit-argv0 */
+    fprintf(stderr, "Harness: %s: %s\n", kitty, strerror(errno));
+    return 127;
+  }
+}
+
+static volatile sig_atomic_t child = 0;
+static volatile sig_atomic_t pending = 0;
+
+static void forward(int sig) {
+  if (child > 0) {
+    kill(child, sig);
+  } else {
+    pending = sig; /* not started yet: passed on once it is */
+  }
+}
+
+/* --launch: the command as this process's child; this process answers for it. */
+static int launch(char **command) {
+  setenv("LANG", "en_US.UTF-8", 0);
+  signal(SIGTERM, forward);
+  signal(SIGINT, forward);
+  signal(SIGHUP, forward);
+  posix_spawnattr_t attributes;
+  posix_spawnattr_init(&attributes);
+  sigset_t defaults;
+  sigemptyset(&defaults);
+  sigaddset(&defaults, SIGTERM);
+  sigaddset(&defaults, SIGINT);
+  sigaddset(&defaults, SIGHUP);
+  sigset_t none;
+  sigemptyset(&none);
+  posix_spawnattr_setsigdefault(&attributes, &defaults);
+  posix_spawnattr_setsigmask(&attributes, &none);
+  posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
+  pid_t pid = 0;
+  int failed = posix_spawnp(&pid, command[0], NULL, &attributes, command, environ);
+  posix_spawnattr_destroy(&attributes);
+  if (failed != 0) {
+    fprintf(stderr, "Harness: %s: %s\n", command[0], strerror(failed));
+    return 127;
+  } else {
+    child = pid;
+    if (pending != 0) {
+      kill(pid, pending);
+    } else {
+      /* no signal came before it started */
+    }
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) {
+      if (errno != EINTR) {
+        fprintf(stderr, "Harness: waitpid: %s\n", strerror(errno));
+        return 1;
+      } else {
+        /* a passed-on signal interrupted the wait: wait on */
+      }
+    }
+    if (WIFEXITED(status)) {
+      return WEXITSTATUS(status);
+    } else if (WIFSIGNALED(status)) {
+      return 128 + WTERMSIG(status);
+    } else {
+      return 1;
+    }
+  }
+}
+
+/* --swap: two directories exchanged in one step. */
+static int swap(const char *a, const char *b) {
+  if (renamex_np(a, b, RENAME_SWAP) != 0) {
+    fprintf(stderr, "Harness: swapping %s and %s: %s\n", a, b, strerror(errno));
+    return 1;
+  } else {
+    return 0;
+  }
+}
+
+int main(int argc, char **argv) {
+  if (argc >= 2 && strcmp(argv[1], "--launch") == 0) {
+    if (argc < 3) {
+      fprintf(stderr, "usage: Harness --launch <command> [argument...]\n");
+      return 2;
+    } else {
+      return launch(argv + 2);
+    }
+  } else if (argc >= 2 && strcmp(argv[1], "--swap") == 0) {
+    if (argc != 4) {
+      fprintf(stderr, "usage: Harness --swap <directory> <directory>\n");
+      return 2;
+    } else {
+      return swap(argv[2], argv[3]);
+    }
+  } else {
+    return window(argv);
+  }
+}
