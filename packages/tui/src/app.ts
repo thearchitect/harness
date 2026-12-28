@@ -28,7 +28,8 @@ import type { ComponentMouse } from "#protocol/hap.ts";
 import type { ClientModel } from "#client/model/client-model.ts";
 import type { AgentModel } from "#client/model/agent-model.ts";
 import type { ActionId } from "#client/input/actions.ts";
-import { installKeybindings } from "#client/input/library-keys.ts";
+import { libraryKeybindings } from "#client/input/library-keys.ts";
+import { installKeybindings } from "#extension/presentation/tui/keybindings.ts";
 import { componentBytes } from "#client/terminal-keys.ts";
 import { modeOf, type Mode } from "#client/input/modes.ts";
 import { readKey } from "./key-read.ts";
@@ -273,7 +274,7 @@ export class App {
 
   constructor(options: AppOptions) {
     this.installedKeys = options.workbench.keymap();
-    installKeybindings(this.installedKeys);
+    installKeybindings(libraryKeybindings(this.installedKeys));
     this.settings = librarySettings(options.client.ui.values);
     this.settingsOf = options.client.ui.values;
     this.client = options.client;
@@ -1163,7 +1164,7 @@ export class App {
       this.settings = librarySettings(this.client.ui.values);
       if (this.workbench.keymap() !== this.installedKeys) {
         this.installedKeys = this.workbench.keymap();
-        installKeybindings(this.installedKeys);
+        installKeybindings(libraryKeybindings(this.installedKeys));
       } else {
         // the same keys
       }

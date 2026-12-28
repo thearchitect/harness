@@ -1,7 +1,7 @@
 // What pi's interactive mode gives its components that pi's package does not export: the
 // process-wide theme instance, the theme controller (the terminal's colors and appearance, the
 // system theme), the Mermaid transformer, the clipboard and the browser's opener (the library's
-// keybindings are the client's: client/input/library-keys.ts). Imported by their files' paths (pi's package exports none of them): static imports,
+// keybindings: client/input/library-keys.ts, installed by extension/presentation/tui/keybindings.ts). Imported by their files' paths (pi's package exports none of them): static imports,
 // so one graph of modules — the same instances pi's own modules use, in the sources and in a
 // bundle alike. An update of pi that moves one of them fails here at once: the import does not
 // resolve (pi-internals.test.ts loads this module).

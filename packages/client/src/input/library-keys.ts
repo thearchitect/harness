@@ -4,20 +4,16 @@
 // other work (Ctrl+T, Ctrl+Z suspending, Ctrl+V pasting an image, Ctrl+G's editor) are unbound.
 // A window installs them with its keymap; the agent with the default keymap, for an extension's
 // component is drawn there once for every window that shows it: a window translates the keys its
-// operator added into the defaults before they reach it (terminal-keys.ts componentBytes).
-//
-// pi's KeybindingsManager (its `app.*` definitions over pi-tui's) is imported by its file's path:
-// pi's package exports its type alone. Its constructor reads no file (pi's keybindings.json is
-// read by its `create`, never called here).
+// operator added into the defaults before they reach it (terminal-keys.ts componentBytes). The
+// table is plain data (an action's id, its keys' names), as every client reads it; installing it in
+// a process of pi's is extension/presentation/tui/keybindings.ts's.
 
-import { setKeybindings, type KeybindingsConfig } from "@earendil-works/pi-tui";
-import { KeybindingsManager } from "../../../../node_modules/@earendil-works/pi-coding-agent/dist/core/keybindings.js";
 import { CHAT_ACTIONS, globalKeys, type GlobalActionId } from "./actions.ts";
 import { EDITING_KEYS } from "./editing.ts";
 import { DEFAULT_KEYMAP, type Keymap } from "./policy.ts";
 
 /** The library's keybindings of a keymap (the default one: what every window has). */
-export function libraryKeybindings(keymap: Keymap = DEFAULT_KEYMAP): KeybindingsConfig {
+export function libraryKeybindings(keymap: Keymap = DEFAULT_KEYMAP): Record<string, string[]> {
   const global = (action: GlobalActionId): string[] => keymap.liveKeys(action).flatMap(globalKeys);
   return {
     ...EDITING_KEYS,
@@ -52,10 +48,5 @@ export function libraryKeybindings(keymap: Keymap = DEFAULT_KEYMAP): Keybindings
     "tui.altScreen.searchClose": [],
     "tui.altScreen.top": [],
     "tui.altScreen.bottom": [],
-  } as never;
-}
-
-/** The library's keybindings of a keymap, installed for this process (pi-tui's `getKeybindings()`). */
-export function installKeybindings(keymap: Keymap = DEFAULT_KEYMAP): void {
-  setKeybindings(new KeybindingsManager(libraryKeybindings(keymap)));
+  };
 }
