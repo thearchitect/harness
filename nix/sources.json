@@ -15,5 +15,22 @@
         "hash": "sha256-Crz86SjaqC1/9yNTUavFs/T+kG9c56h9N2XM7R4BylM="
       }
     }
+  },
+  "agent-desktop": {
+    "version": "1.4.1",
+    "assets": {
+      "x86_64-linux": {
+        "url": "https://github.com/vercel-labs/agent-desktop/releases/download/v1.4.1/agent-desktop-v1.4.1-x86_64-unknown-linux-gnu.tar.gz",
+        "hash": "sha256-wj/k5LzFncN3VIKmI8c8eYTGKy+N0P/ewKkua+v/ZgU="
+      },
+      "aarch64-linux": {
+        "url": "https://github.com/vercel-labs/agent-desktop/releases/download/v1.4.1/agent-desktop-v1.4.1-aarch64-unknown-linux-gnu.tar.gz",
+        "hash": "sha256-8kn5/g7UAY7KUYA7ENWal9r5GHwYyG1rfTlbOffa3AY="
+      },
+      "aarch64-darwin": {
+        "url": "https://github.com/vercel-labs/agent-desktop/releases/download/v1.4.1/agent-desktop-v1.4.1-aarch64-apple-darwin.tar.gz",
+        "hash": "sha256-KVTDnpXJCRCS86dCK+PJlssnICLcxOG75OuyJj9hwDg="
+      }
+    }
   }
 }

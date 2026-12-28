@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Bumps every pinned component of the bundle to its latest release:
 #   - nix/npm/package.json + package-lock.json (pi, pi packages, npm MCP servers, typescript)
-#   - nix/sources.json (prebuilt release binaries: lightpanda)
+#   - nix/sources.json (prebuilt release binaries: lightpanda, agent-desktop)
 #   - flake.lock (nixpkgs: gopls, rust-analyzer, nodejs, bun, the fonts,
 #     chromium / google-chrome)
 # The app's packages (packages/app/package-lock.json) follow its Expo SDK and
@@ -93,7 +93,21 @@ latest_lightpanda() {
     jq -r '[.[] | select(.prerelease | not) | select(.tag_name | test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))][0].tag_name'
 }
 
-# update_release <id> <repo> <tag-prefix> <latest-fn> <asset-fn>
+# agent-desktop: the desktop of this machine for the agents (its archive: the binary and its helper)
+asset_agent_desktop() {
+  case "$1" in
+    x86_64-linux) echo "agent-desktop-v$2-x86_64-unknown-linux-gnu.tar.gz" ;;
+    aarch64-linux) echo "agent-desktop-v$2-aarch64-unknown-linux-gnu.tar.gz" ;;
+    aarch64-darwin) echo "agent-desktop-v$2-aarch64-apple-darwin.tar.gz" ;;
+  esac
+}
+
+latest_agent_desktop() {
+  gh_api "repos/vercel-labs/agent-desktop/releases?per_page=30" |
+    jq -r '[.[] | select(.prerelease | not) | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))][0].tag_name | ltrimstr("v")'
+}
+
+# update_release <id> <repo> <tag-prefix> <latest-fn> <asset-fn: system, version>
 update_release() {
   local id="$1" repo="$2" prefix="$3" version old system asset url hash tmp
   version="$("$4")"
@@ -103,7 +117,7 @@ update_release() {
   local entry
   entry="$(jq -n --arg v "$version" '{version: $v, assets: {}}')"
   for system in "${SYSTEMS[@]}"; do
-    asset="$("$5" "$system")"
+    asset="$("$5" "$system" "$version")"
     url="https://github.com/$repo/releases/download/$prefix$version/$asset"
     log "$id: hashing $url"
     hash="$(sri_of_url "$url")"
@@ -118,6 +132,7 @@ update_release() {
 [[ -f "$SOURCES" ]] || echo '{}' >"$SOURCES"
 update_npm
 update_release lightpanda lightpanda-io/browser "" latest_lightpanda asset_lightpanda
+update_release agent-desktop vercel-labs/agent-desktop v latest_agent_desktop asset_agent_desktop
 
 if ((UPDATE_FLAKE)); then
   old="$(jq -r '.nodes.nixpkgs.locked.rev // "none"' "$ROOT/flake.lock" 2>/dev/null || echo none)"

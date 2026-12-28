@@ -43,11 +43,14 @@ Rules for every flake that installs harness:
 - The package is `harness.packages.${system}.default`, configured with `.override`:
   - `bundled = { <tool> = "none" | "hidden" | "path"; }`: the mode of each bundled tool (the table
     in the [README](../../README.md#install)); `hidden` puts it on the agents' PATH only;
+    `agent-desktop = "none"` takes the desktop of this machine from the agents, with its MCP server
+    `desktop` and its skill ([the desktop](../extending/tools.md#the-desktop-of-this-machine));
   - `agentPackages = [ … ]`: your own packages for harness alone, from your nixpkgs: their programs
     are on the PATH of harness (its hub, its agents, their commands and terminals), at its end, and
     never on yours; the agents are told which they are. `pkgs.libreoffice` makes the `documents`
     skill convert office documents as they look.
-  - `desktop = false`: a server's bundle, without the Harness app (kitty, on Linux Mesa);
+  - `desktop = false`: a server's bundle, without the Harness app (kitty, on Linux Mesa) and
+    agent-desktop (its only mode is `none`);
   - `skills = { system-config = false; }`: bundled skills turned off
     ([skills](../extending/skills.md)); a name the bundle has not fails the evaluation;
   - `update = { dir; bump; build; switch; lock?; stage?; }`: how this configuration updates

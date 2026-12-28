@@ -150,6 +150,9 @@ what the model does not need instead.
 - The paragraph "Write beautiful code — …" of `engineering_principles`: kept word for word, one
   text for every form (`shared.yaml`, `prompt.beautiful_code`), referenced from each.
 - Texts of other packages (magic-context's `<magic_context>`, pi's own parts): theirs.
+- Skills of other projects' bundled tools (cage's, agent-desktop's): taken from the tool at build
+  time as they are (`nix/package.nix`, its name checked), when they suit harness: they describe the
+  tool exactly as its version works. harness's own texts stay in the instruction sets.
 
 ## Changing a text
 

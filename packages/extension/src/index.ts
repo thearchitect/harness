@@ -547,7 +547,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     },
     bundledMcpServers() {
       const bundle = readManifest();
-      return "manifest" in bundle ? Object.keys(bundledMcpServers(bundle.manifest.bin)) : [];
+      return "manifest" in bundle ? Object.keys(bundledMcpServers(bundle.manifest)) : [];
     },
     state() {
       return store.current;
@@ -1091,7 +1091,8 @@ function claudeBridgeCommand(): string[] {
  * The skills harness brings: the instruction set's `web-research`, `testing` and `system-config`;
  * `server` only on a hub its configuration declares a shared server (HARNESS_SERVER from the hub); a
  * bundled tool's skill only when the tool is installed (`documents`), and those generated from bundled
- * tools (the manifest's, files of the bundle); none the package turned off (nix `skills`: the
+ * tools (the manifest's, files of the bundle: cage's, git review's, agent-desktop's where it is
+ * installed); none the package turned off (nix `skills`: the
  * manifest's disabledSkills).
  */
 function skillNamesOf(bundle: ReturnType<typeof readManifest>, subagent: boolean): { own: string[]; generated: Record<string, string> } {
@@ -1139,7 +1140,7 @@ function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, builtins:
   const { interrupts } = builtins;
   const bundle = readManifest();
   if ("manifest" in bundle) {
-    for (const [name, config] of Object.entries(bundledMcpServers(bundle.manifest.bin))) {
+    for (const [name, config] of Object.entries(bundledMcpServers(bundle.manifest))) {
       pi.registerMcpServer(name, { ...config, enabled: !DISABLED_MCP_SERVERS.has(name) });
     }
   } else {

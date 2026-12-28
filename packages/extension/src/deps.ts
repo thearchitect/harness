@@ -33,6 +33,8 @@ export type Manifest = {
     browserExtension?: string;
     /** Linux: a fontconfig file for the browser where the system has none (browser/host.ts). */
     browserFonts?: string;
+    /** The desktop of this machine (agent-desktop): only where it is installed (its `bundled` mode is not `none`). */
+    "agent-desktop"?: string;
   };
   /** Package directories: pi, the bundled pi packages, and typescript (the API tools/lsp loads). */
   packages: Record<string, string>;
@@ -132,8 +134,37 @@ export function lspToolchain(manifest: Manifest): { toolchain: Toolchain } | { p
  * cannot use are hidden, so scripts never find them. The servers that attach to the user's own browser are registered disabled by the
  * extension (enabled in /mcp where the agent runs on the user's machine).
  */
-export function bundledMcpServers(bin: Manifest["bin"]): Record<string, McpServerConfig> {
-  return { lightpanda: lightpandaServer(bin), browser: browserServer(bin), ...userBrowserServers(bin) };
+export function bundledMcpServers(manifest: Pick<Manifest, "bin" | "bundled">): Record<string, McpServerConfig> {
+  return { lightpanda: lightpandaServer(manifest.bin), browser: browserServer(manifest.bin), ...userBrowserServers(manifest.bin), ...desktopServer(manifest) };
+}
+
+/** The desktop of this machine through agent-desktop, where the bundle installs it. */
+function desktopServer(manifest: Pick<Manifest, "bin" | "bundled">): Record<string, McpServerConfig> {
+  const mode = manifest.bundled?.["agent-desktop"]?.mode;
+  switch (mode) {
+    case "hidden":
+    case "path": {
+      const command = manifest.bin["agent-desktop"];
+      if (command === undefined) {
+        throw new Error("harness: the manifest installs agent-desktop without its executable");
+      } else {
+        return {
+          desktop: {
+            description: activeInstructions().mcpServer("desktop"),
+            command,
+            args: ["mcp"],
+            timeout: 120,
+            exposure: "codemode",
+          },
+        };
+      }
+    }
+    case "none":
+    case undefined:
+      return {}; // left out (a server's bundle), or a bundle from before it
+    default:
+      throw new Error(`unknown mode of agent-desktop: ${String(mode satisfies never)}`);
+  }
 }
 
 function lightpandaServer(bin: Manifest["bin"]): McpServerConfig {

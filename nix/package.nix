@@ -9,6 +9,9 @@
 # (runtimes of last resort) are on the user's PATH, ffmpeg, exiftool and the
 # documents tools (`harness-python` with the office and PDF libraries, pandoc,
 # fonts) on the agent's only, and the go and rust toolchains are not bundled.
+# A desktop bundle also gives the agents the desktop of its machine
+# (agent-desktop: on their PATH, the MCP server `desktop`, its own skill); a
+# server's bundle never has it.
 # `agentPackages` (`.override { agentPackages = [ pkgs.libreoffice ]; }`) are
 # the operator's own packages for harness: their bin/ on the PATH of harness
 # (its hub, agents, their commands and terminals) at its end, as the hidden
@@ -33,6 +36,7 @@
   libxcb,
   writeText,
   writeShellScriptBin,
+  jq,
   runCommand,
   writeShellApplication,
   git,
@@ -300,6 +304,40 @@ let
     '';
   };
 
+  # agent-desktop (vercel-labs/agent-desktop): the desktop of this machine for the agents — apps'
+  # windows as accessibility trees, clicks, keys, text, screenshots; its MCP server `desktop`
+  # (deps.ts). The release binary with its helper beside it, a regular file of one link as the
+  # binary checks it before it runs it: macOS's clipboard helper, Linux's X11 clipboard owner.
+  # Stripped and (on macOS) signed by its release: left as it is.
+  agentDesktop = stdenv.mkDerivation {
+    pname = "agent-desktop";
+    inherit (sources.agent-desktop) version;
+    src = fetchurl { inherit (asset "agent-desktop") url hash; };
+    # the archive has no directory of its own
+    sourceRoot = ".";
+    dontStrip = true;
+    nativeBuildInputs = lib.optionals stdenv.hostPlatform.isLinux [ autoPatchelfHook ];
+    # libgcc_s, libm, libc: AT-SPI is reached over D-Bus, never linked
+    buildInputs = lib.optionals stdenv.hostPlatform.isLinux [ stdenv.cc.cc.lib ];
+    installPhase = ''
+      runHook preInstall
+      install -Dm755 agent-desktop $out/bin/agent-desktop
+      install -Dm755 ${agentDesktopHelper} $out/bin/${agentDesktopHelper}
+      runHook postInstall
+    '';
+  };
+  agentDesktopHelper = if stdenv.hostPlatform.isDarwin then "agent-desktop-macos-helper" else "agent-desktop-linux-clipboard-owner";
+  # Its skill is its own (`agent-desktop skills get`), as cage's: it describes the tool exactly as
+  # its version works. The shared loop alone: it sends the agent to `agent-desktop skills get
+  # platform`, which prints the skill of the platform it runs on, so the bundle is the same text on
+  # every system. Named without its version: its path stays put across the tool's updates.
+  agentDesktopSkill = runCommand "agent-desktop-skill" { } ''
+    export HOME=$TMPDIR
+    mkdir -p $out/agent-desktop
+    ${agentDesktop}/bin/agent-desktop skills get agent-desktop | ${lib.getExe jq} -er .data.content > $out/agent-desktop/SKILL.md
+    grep -q '^name: agent-desktop$' $out/agent-desktop/SKILL.md
+  '';
+
   # The native TypeScript 7 language server: the platform package npm installs
   # next to `typescript` (whose API lsp/ loads from the same version).
   tsgoPlatform =
@@ -497,6 +535,28 @@ let
         }
       ];
     };
+    # The desktop of this machine for the agents (agentDesktop): a desktop bundle's; a server's
+    # has no desktop to work in, so never in it.
+    agent-desktop = {
+      default = if desktop then "hidden" else "none";
+      modes =
+        if desktop then
+          [
+            "none"
+            "hidden"
+            "path"
+          ]
+        else
+          [ "none" ];
+      version = agentDesktop.version;
+      contents = [
+        {
+          package = agentDesktop;
+          # its helper is found beside the binary's real path: "path" links the binary alone
+          bins = [ "agent-desktop" ];
+        }
+      ];
+    };
   };
   unknownBundled = lib.attrNames (removeAttrs bundled (lib.attrNames bundledTools));
   bundledModes = lib.mapAttrs (
@@ -509,6 +569,7 @@ let
   ) bundledTools;
   installedTools = lib.filterAttrs (id: _: bundledModes.${id} != "none") bundledTools;
   toolsOnPath = lib.filterAttrs (id: _: bundledModes.${id} == "path") bundledTools;
+  agentDesktopInstalled = bundledModes.agent-desktop != "none";
   toolPackages = tool: map (content: content.package) tool.contents;
 
   # Bundled pi packages: every agent loads them after the harness extension, in
@@ -708,6 +769,10 @@ let
         browserHolder = lib.getExe browserHolder;
         browserExtension = "${browserExtension}";
       }
+      # the MCP server `desktop` runs it (deps.ts)
+      // lib.optionalAttrs agentDesktopInstalled {
+        agent-desktop = "${agentDesktop}/bin/agent-desktop";
+      }
       // lib.optionalAttrs stdenv.hostPlatform.isDarwin {
         browserApp = "${browserApp}/Applications/Harness Browser.app";
       }
@@ -745,6 +810,7 @@ let
             "documents"
             "cage"
             "git-review"
+            "agent-desktop"
           ];
           unknown = lib.filter (name: !(lib.elem name known)) (lib.attrNames skills);
         in
@@ -756,7 +822,8 @@ let
       skills = {
         cage = "${cageSkill}/cage/SKILL.md";
         git-review = "${gitReviewShare}/git-review/SKILL.md";
-      };
+      }
+      // lib.optionalAttrs agentDesktopInstalled { agent-desktop = "${agentDesktopSkill}/agent-desktop/SKILL.md"; };
     }
   );
 

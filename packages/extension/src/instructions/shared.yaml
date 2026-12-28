@@ -476,6 +476,7 @@ mcp_servers:
   browser: "Real Chrome of this machine: the browser the operator works in, or a session's own profile; Playwright code on a tab, shown to the operator. Only when the operator asks you to work in a browser, never on your own initiative (the browser skill)"
   playwright: "Control selected tabs in the operator's running browser through the Playwright extension: snapshots, clicks, forms, screenshots, console and network"
   chromium-devtools: "Control and inspect the operator's running browser via DevTools: pages, DOM, console, network, screenshots"
+  desktop: "The desktop of this machine through agent-desktop: apps' windows as accessibility trees, clicks, keys, text, screenshots. Only when the operator asks you to work in an app's window, never on your own initiative (the agent-desktop skill)"
 mcp_tools:
   browser:
     run:

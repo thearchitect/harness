@@ -331,7 +331,11 @@ rollout are its part, never the operator's.
   or refusal, a skill) lives in the instruction sets
   (`packages/extension/src/instructions/`), never in code — but for answers
   and refusals: a tool and its schemas are declared without their texts and
-  registered through `registerOwnTool`.
+  registered through `registerOwnTool`. A bundled tool of another project
+  brings its own skill where it suits harness (cage's, agent-desktop's): taken
+  from the tool at build time as it is, its name checked by the build, since
+  it describes the tool exactly as its version works; harness's own texts
+  stay in the instruction sets.
 - There are several current instruction sets: `current-fable` (the default),
   `current-points` and `current-prose`. They are one set of meanings, and the
   operator chooses between them per session. They differ only in their

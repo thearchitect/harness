@@ -123,6 +123,9 @@ describe("what the bundle sends to models", { skip }, () => {
     // (only when the operator asks) reaches the model there, whether or not its tools are declared
     assert.match(section(prompt, "codemode"), /probe/);
     assert.match(section(prompt, "codemode"), /browser[^\n]*Only when the operator asks you to work in a browser/);
+    // the desktop of this machine (a desktop bundle's agent-desktop): its rule and its own skill
+    assert.match(section(prompt, "codemode"), /desktop[^\n]*Only when the operator asks you to work in an app's window/);
+    assert.match(section(prompt, "skills"), /<name>agent-desktop<\/name>/);
     assert.match(section(prompt, "project_context"), /Project rule: run the local checks\./);
 
     goldens(DEFAULT_INSTRUCTIONS, prompt, tools, stand);

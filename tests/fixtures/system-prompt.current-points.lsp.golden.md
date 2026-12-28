@@ -51,6 +51,12 @@ Resolve relative paths against the skill's directory (parent of SKILL.md). Use a
     <location><stand>/h/run/skills/<hash>/documents/SKILL.md</location>
   </skill>
   <skill>
+    <name>agent-desktop</name>
+    <description>Operate desktop apps on macOS, Windows, and Linux through native accessibility trees with agent-desktop. Use for desktop GUI tasks: observe controls, click, edit fields, navigate menus, manage windows, launch apps, or read notifications.
+</description>
+    <location>/nix/store/<hash>-agent-desktop-skill/agent-desktop/SKILL.md</location>
+  </skill>
+  <skill>
     <name>cage</name>
     <description>Work with secrets stored in cage (SSH/age-encrypted .env and blob secrets in .cage/) without ever seeing their values — inspect, create, generate, import, move, rename, remove, use in commands.</description>
     <location>/nix/store/<hash>-cage-skill/cage/SKILL.md</location>
@@ -509,6 +515,7 @@ Every user message, every text you write and every tool result in this conversat
 <codemode>
 Namespaces of tools scripts can call; a namespace is not a tool, api("<namespace>") shows its tools:
 - mcp__browser: Real Chrome of this machine: the browser the operator works in, or a session's own profile; Playwright code on a tab, shown to the operator. Only when the operator asks you to work in a browser, never on your own initiative (the browser skill)
+- mcp__desktop: The desktop of this machine through agent-desktop: apps' windows as accessibility trees, clicks, keys, text, screenshots. Only when the operator asks you to work in an app's window, never on your own initiative (the agent-desktop skill)
 - mcp__lightpanda: Headless JS-capable browser: web search, open pages, render to markdown, links, clicks, forms
 - mcp__probe: The test MCP server
 </codemode>

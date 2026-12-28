@@ -188,6 +188,7 @@
               ffmpeg = "path";
               exiftool = "path";
               documents = "path";
+              agent-desktop = "path";
             };
             agentPackages = [ pkgs.hello ];
           };
@@ -222,6 +223,32 @@
               jq -e '.disabledSkills == ["system-config"]' ${off}/share/harness/manifest.json
               jq -e '.disabledSkills == []' ${package}/share/harness/manifest.json
               touch $out
+            '';
+          # agent-desktop: a desktop bundle's by default (its server and skills with it); a server's
+          # bundle (the remote image's) never has it, nor anything of it in its closure.
+          agent-desktop-server =
+            let
+              package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+              server = package.override { desktop = false; };
+              forced = builtins.tryEval
+                (package.override {
+                  desktop = false;
+                  bundled.agent-desktop = "hidden";
+                }).drvPath;
+              closure = pkgs.closureInfo { rootPaths = [ server ]; };
+            in
+            assert !forced.success;
+            pkgs.runCommand "agent-desktop-server" { nativeBuildInputs = [ pkgs.jq ]; } ''
+              jq -e '.bundled."agent-desktop".mode == "none" and (.bin | has("agent-desktop") | not) and ([.skills | keys[] | select(startswith("agent-desktop"))] == [])' \
+                ${server}/share/harness/manifest.json
+              if grep -- '-agent-desktop' ${closure}/store-paths; then
+                echo "the server's bundle holds agent-desktop" >&2
+                exit 1
+              else
+                jq -e '.bundled."agent-desktop".mode == "hidden" and (.bin | has("agent-desktop")) and (.skills | has("agent-desktop"))' \
+                  ${package}/share/harness/manifest.json
+                touch $out
+              fi
             '';
           # agentPackages: on harness's PATH (the launcher's), named in the manifest, never in bin/.
           agent-packages =

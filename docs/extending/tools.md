@@ -135,6 +135,26 @@ A command task with a result has `expect_s`, how long its work should take: past
 the time doubles, an event tells its block with how long it has been quiet (or how many lines the
 last five minutes brought) — a hang and a loop that prints alike, by the model's own estimate.
 
+## The desktop of this machine
+
+A desktop bundle gives the agents its machine's desktop through
+[agent-desktop](https://github.com/vercel-labs/agent-desktop): apps' windows as accessibility trees,
+clicks, keys, text, screenshots. It is the MCP server `desktop` (`agent-desktop mcp`, in codemode:
+`packages/extension/src/deps.ts`) and the tool's own skill `agent-desktop` (the loop), taken from it
+at build time; it sends the agent to `agent-desktop skills get platform`, which prints the skill of
+the platform the tool runs on.
+
+- It is the bundled tool `agent-desktop` (`nix/package.nix`): `hidden` by default in a desktop
+  bundle (the binary on the agents' PATH), `path` also on yours, `none` leaves it out with its
+  server and skill (`.override { bundled = { agent-desktop = "none"; }; }`). A server's bundle
+  (`desktop = false`, the remote image) never has it.
+- macOS: it acts with the permissions of the app that answers for the hub — Accessibility,
+  PostEvent (keys and clicks) and Screen Recording (screenshots), given to that app in System
+  Settings → Privacy & Security. Its clipboard helper beside it must be a file of one link: a Nix
+  store with `auto-optimise-store` hard-links it, and the clipboard commands refuse it.
+- Linux: the session's AT-SPI accessibility bus; on Wayland its clipboard needs `wl-copy` and
+  `wl-paste`.
+
 ## Where an extension lives
 
 - In the bundle: added to `packages/extension/src/` (harness's own) or as a pi package in

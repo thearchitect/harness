@@ -17,7 +17,7 @@ function main(argument: string | undefined): void {
   const gate = process.env[PROVIDER_GATE_ENV];
   delete process.env[PROVIDER_GATE_ENV];
   const bundle = readManifest(process.env);
-  const servers = "manifest" in bundle ? bundledMcpServers(bundle.manifest.bin) : {};
+  const servers = "manifest" in bundle ? bundledMcpServers(bundle.manifest) : {};
   if (argument === "--list") {
     process.stdout.write(`${JSON.stringify(Object.entries(servers).map(([name, config]) => ({ name, description: config.description ?? name })))}\n`);
   } else {

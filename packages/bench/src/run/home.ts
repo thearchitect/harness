@@ -47,9 +47,9 @@ export function prepareHome(choices: HomeChoices): string {
   }
 
   {
-    // the machine's browser is never the bench's: a run must not drive the operator's windows
+    // the machine's browser and desktop are never the bench's: a run must not drive the operator's windows
     const off = { command: "true", enabled: false };
-    const servers = { browser: off, ...(choices.web ? {} : { lightpanda: off }) };
+    const servers = { browser: off, desktop: off, ...(choices.web ? {} : { lightpanda: off }) };
     writeFileSync(join(agent, "mcp.json"), `${JSON.stringify({ mcpServers: servers }, null, 2)}\n`);
   }
 

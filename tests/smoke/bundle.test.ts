@@ -1,10 +1,11 @@
 // Smoke tests of a built bundle (HARNESS_BUNDLE: its directory; skipped without it): the command
 // runs, an agent of the bundle loads every bundled package
-// and MCP server and runs a scripted turn, the bundled tools are where the manifest says.
+// and MCP server and runs a scripted turn, the bundled tools are where the manifest says,
+// agent-desktop with its helper and skill where it is installed.
 
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { promisify } from "node:util";
@@ -16,7 +17,7 @@ const skip = bundle === undefined || bundle === "" ? "HARNESS_BUNDLE is not set 
 
 describe("the bundle", { skip }, () => {
   const root = bundle ?? "";
-  const manifest = skip === false ? (JSON.parse(readFileSync(join(root, "share/harness/manifest.json"), "utf8")) as { piExtensions: string[]; bundled: Record<string, { mode: string; bins: string[]; path?: string }>; bin: Record<string, string>; agentPackages?: { name: string }[]; agentPath?: string }) : undefined;
+  const manifest = skip === false ? (JSON.parse(readFileSync(join(root, "share/harness/manifest.json"), "utf8")) as { piExtensions: string[]; versions: Record<string, string>; bundled: Record<string, { mode: string; bins: string[]; path?: string }>; bin: Record<string, string>; skills: Record<string, string>; agentPackages?: { name: string }[]; agentPath?: string }) : undefined;
   const stands: Stand[] = [];
   after(async () => {
     for (const stand of stands) {
@@ -67,6 +68,28 @@ describe("the bundle", { skip }, () => {
     }
     for (const [id, path] of Object.entries(manifest?.bin ?? {})) {
       assert.ok(existsSync(path), `${id}: ${path}`);
+    }
+  });
+
+  test("agent-desktop where it is installed: its helper beside it, its version, its own skill", async () => {
+    const mode = manifest?.bundled["agent-desktop"]?.mode;
+    const executable = manifest?.bin["agent-desktop"];
+    if (mode === "hidden" || mode === "path") {
+      assert.ok(executable !== undefined, "its executable in the manifest");
+      // the binary runs its helper only as a regular file beside its real path
+      const helper = join(executable, "..", process.platform === "darwin" ? "agent-desktop-macos-helper" : "agent-desktop-linux-clipboard-owner");
+      assert.ok(lstatSync(helper).isFile(), helper);
+      const version = await run(executable, ["--version"]);
+      assert.equal(version.stdout.trim(), `agent-desktop ${manifest?.versions["agent-desktop"] ?? ""}`);
+      // its shared skill alone: the platform's comes from the tool itself (`skills get platform`)
+      const skill = manifest?.skills["agent-desktop"];
+      assert.ok(skill !== undefined, "the skill agent-desktop in the manifest");
+      assert.match(readFileSync(skill, "utf8"), /^---\nname: agent-desktop\n/, "agent-desktop: its name");
+      assert.deepEqual(Object.keys(manifest?.skills ?? {}).filter((name) => name.startsWith("agent-desktop")), ["agent-desktop"]);
+    } else {
+      // left out: nothing of it in the manifest
+      assert.equal(executable, undefined);
+      assert.equal(manifest?.skills["agent-desktop"], undefined);
     }
   });
 
