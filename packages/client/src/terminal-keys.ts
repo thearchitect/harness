@@ -4,6 +4,8 @@
 // application cursor mode (DECCKM) or not, the kitty protocol where the program pushed it, standard
 // modifiers otherwise (`ESC [1;5A`). Pasted text is wrapped as bracketed paste.
 
+import type { Keymap } from "./input/policy.ts";
+
 /** A key: pi-tui's name of it (`up`, `pageDown`, `f5`, `enter`, a character) and its modifiers. */
 export type Key = { name: string; ctrl: boolean; alt: boolean; shift: boolean };
 
@@ -114,6 +116,25 @@ export function terminalKey(press: KeyPress, modes: KeyModes = LEGACY): string |
     // a character's Shift is in the character itself (A, !): only named keys carry it
     const shift = press.shift === true && [...name].length > 1;
     return encodeKey({ name, ctrl: press.ctrl === true, alt: press.alt === true, shift }, modes);
+  }
+}
+
+/**
+ * A key for an extension's component (`name`: the window's name of it, `bytes`: as it came): a key
+ * the operator added to an action, as the bytes of that action's default (Keymap.componentKey);
+ * any other input as it came.
+ */
+export function componentBytes(keymap: Keymap, name: string | undefined, bytes: string): string {
+  const meant = name !== undefined ? keymap.componentKey(name) : undefined;
+  if (name === undefined || meant === undefined || meant === name) {
+    return bytes;
+  } else {
+    const encoded = encodeKey(keyFromId(meant), LEGACY);
+    if (encoded === undefined) {
+      throw new Error(`a default key a terminal sends nothing for: ${meant}`);
+    } else {
+      return encoded;
+    }
   }
 }
 

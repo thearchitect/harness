@@ -14,7 +14,6 @@ import {
   isKeyRelease,
   isKittyProtocolActive,
   ProcessTerminal,
-  setKeybindings,
   Text,
   TuiAltScreen,
   VStack,
@@ -28,8 +27,9 @@ import {
 import type { ComponentMouse } from "#protocol/hap.ts";
 import type { ClientModel } from "#client/model/client-model.ts";
 import type { AgentModel } from "#client/model/agent-model.ts";
-import { CHAT_ACTIONS, globalKeys, type ActionId, type GlobalActionId } from "#client/input/actions.ts";
-import { EDITING_KEYS } from "#client/input/editing.ts";
+import type { ActionId } from "#client/input/actions.ts";
+import { installKeybindings } from "#client/input/library-keys.ts";
+import { componentBytes } from "#client/terminal-keys.ts";
 import { modeOf, type Mode } from "#client/input/modes.ts";
 import { readKey } from "./key-read.ts";
 import { DEFAULT_KEYMAP, type Keymap } from "#client/input/policy.ts";
@@ -72,7 +72,7 @@ import { AskUserView } from "./ask-user.ts";
 import { TranscriptView, type TranscriptOptions } from "./transcript.ts";
 import { clipboardInsert, type Clipboard, type PasteTarget } from "./clipboard.ts";
 import { spaced } from "#client/input/paste.ts";
-import { copyToClipboard, getTheme, mermaidTransformer, openBrowser, piKeybindings, systemClipboard, themeController, type ThemeController } from "./pi-internals.ts";
+import { copyToClipboard, getTheme, mermaidTransformer, openBrowser, systemClipboard, themeController, type ThemeController } from "./pi-internals.ts";
 
 // the strips: narrow, the transcript has the width
 const LEFT_WIDTH = 18;
@@ -100,50 +100,6 @@ export type AppOptions = {
 };
 
 /**
- * pi-tui's keybindings from harness's tables alone (client/input): editing without letter chords
- * (editing.ts), the chat's keys and the client's global ones (its keymap), so the library's
- * components act and hint with harness's keys; the library's defaults harness gives other work
- * (Ctrl+T, Ctrl+Z suspending, Ctrl+V pasting an image, Ctrl+G's editor) are unbound.
- */
-export function installKeybindings(keymap: Keymap = DEFAULT_KEYMAP): void {
-  const global = (action: GlobalActionId): string[] => keymap.liveKeys(action).flatMap(globalKeys);
-  setKeybindings(
-    piKeybindings({
-      ...EDITING_KEYS,
-      "tui.input.submit": [...CHAT_ACTIONS["editor.submit"].keys],
-      "tui.input.newLine": [...CHAT_ACTIONS["editor.newline"].keys],
-      "app.interrupt": [...CHAT_ACTIONS["run.abort"].keys],
-      "app.thinking.cycle": [...CHAT_ACTIONS["thinking.cycle"].keys],
-      "app.exit": global("app.quit"),
-      "app.model.select": global("model.select"),
-      "app.model.cycleForward": [],
-      "app.tools.expand": global("tools.expand"),
-      "app.clear": [],
-      "app.suspend": [],
-      "app.clipboard.pasteImage": [],
-      "app.thinking.toggle": [],
-      "app.message.dequeue": [],
-      // pi's built-in follow-up key, off: harness has no follow-up (a message while the model works is steering)
-      "app.message.followUp": [],
-      "app.editor.external": [],
-      // PgUp/PgDn are the policy's (the chat's transcript.pageUp/pageDown)
-      "tui.altScreen.pageUp": [],
-      "tui.altScreen.pageDown": [],
-      // the library's own prompt jumps and search over the screen: harness's keys (Ctrl/Alt+arrows,
-      // Ctrl/Alt+F) do that work, and the library's would take them first
-      "tui.altScreen.previousPrompt": [],
-      "tui.altScreen.nextPrompt": [],
-      "tui.altScreen.search": [],
-      "tui.altScreen.searchNext": [],
-      "tui.altScreen.searchPrevious": [],
-      "tui.altScreen.searchClose": [],
-      "tui.altScreen.top": [],
-      "tui.altScreen.bottom": [],
-    } as never),
-  );
-}
-
-/**
  * A key's name in a mode, as the policy reads it (key-read.ts): its character's, its place's, the
  * place guessed for it — the first the keymap has a key for (Keymap.resolve).
  */
@@ -152,6 +108,16 @@ export function keyNameOf(data: string, keymap: Keymap = DEFAULT_KEYMAP, mode: M
 }
 
 const CHAT_MODE: Mode = { kind: "chat", completing: false };
+
+const COMPONENT_MODE: Mode = { kind: "capture", owner: "component" };
+
+/**
+ * A terminal's key as an extension's component gets it: a key the operator added to an action, as
+ * that action's default (the component knows the default keys alone); any other input as it came.
+ */
+export function componentBytesOf(data: string, keymap: Keymap): string {
+  return componentBytes(keymap, keyNameOf(data, keymap, COMPONENT_MODE), data);
+}
 
 /** Lines of the page before kept in sight when PgUp/PgDn turn it (pi-tui's own overlap). */
 const PAGE_OVERLAP = 4;
@@ -1026,7 +992,7 @@ export class App {
   private bridgedView(componentId: string): BridgedView {
     return new BridgedView(
       () => this.screen?.agent?.components.find((component) => component.componentId === componentId)?.lines ?? [],
-      (data) => void this.workbench.componentInput(componentId, data),
+      (data) => void this.workbench.componentInput(componentId, componentBytesOf(data, this.workbench.keymap())),
       (width, rows) => void this.workbench.componentResize(componentId, width, rows),
       (event) => void this.workbench.componentMouse(componentId, event),
       () => this.tui.terminal.rows,

@@ -211,3 +211,15 @@ test("a Mac's Cmd+↑/↓ in a browser are the transcript's beginning and end; e
   assert.equal(web("KeyN", "n", { metaKey: true }, new Map(), true), "ctrl+n", "Cmd+N stays Ctrl+N");
   assert.equal(web("ArrowUp", "ArrowUp", { ctrlKey: true }, new Map(), true), "ctrl+up", "a Mac's Ctrl+↑ is Ctrl+↑");
 });
+
+test("an extension's component reads an own key as its action's default, with the same modifier; any other key as it is", () => {
+  const keymap = new Keymap({ "keys.tools.expand": ["y"], "keys.tabs.new": ["l"], "keys./reload": ["k"] });
+  assert.equal(keymap.componentKey("ctrl+y"), "ctrl+e");
+  assert.equal(keymap.componentKey("alt+y"), "alt+e");
+  assert.equal(keymap.componentKey("ctrl+l"), "ctrl+n", "an own key that took another action's default: its own action's");
+  assert.equal(keymap.componentKey("ctrl+e"), "ctrl+e", "a default");
+  assert.equal(keymap.componentKey("ctrl+k"), "ctrl+k", "a command's key");
+  assert.equal(keymap.componentKey("ctrl+j"), "ctrl+j", "nobody's");
+  assert.equal(keymap.componentKey("y"), "y", "without Ctrl or Alt");
+  assert.equal(DEFAULT_KEYMAP.componentKey("ctrl+y"), "ctrl+y");
+});

@@ -9,7 +9,7 @@ import type { ActionId } from "#client/input/actions.ts";
 import { domKeyRead, type KeyRead } from "#client/input/keys.ts";
 import { modeOf, type Capture, type Mode, type ModeInputs } from "#client/input/modes.ts";
 import type { Keymap } from "#client/input/policy.ts";
-import { bracketedPaste, LEGACY, terminalKey, type KeyModes } from "#client/terminal-keys.ts";
+import { bracketedPaste, componentBytes, LEGACY, terminalKey, type KeyModes } from "#client/terminal-keys.ts";
 
 /** The message field's own keys: sending and new lines are its handlers'. */
 const FIELD_OWN = new Set<ActionId>(["editor.submit", "editor.newline"]);
@@ -116,7 +116,8 @@ export function listenDialogKeys(onKey: (key: { own: DialogKey } | { read: KeyRe
  * While a captor (an extension's component, the session's terminal) is open every key is its own,
  * as terminal bytes in the modes the program asked for (`modes`: the cursor keys' mode, the kitty
  * protocol), but its way out (listenKeys acts on that); pasted text arrives as bracketed paste where
- * `bracketed` says the program takes it.
+ * `bracketed` says the program takes it. An extension's component knows the default keys alone: a
+ * key the operator added to an action reaches it as that action's default (componentBytes).
  */
 export function listenComponentKeys(send: (bytes: string) => void, owner: Capture, keymap: () => Keymap, bracketed: () => boolean = () => true, modes: () => KeyModes = () => LEGACY): () => void {
   const onKey = (event: KeyboardEvent): void => {
@@ -127,7 +128,7 @@ export function listenComponentKeys(send: (bytes: string) => void, owner: Captur
     } else {
       event.preventDefault();
       event.stopPropagation();
-      send(bytes);
+      send(owner === "component" ? componentBytes(keymap(), nameOf(event, keymap(), mode), bytes) : bytes);
     }
   };
   const onPaste = (event: ClipboardEvent): void => {

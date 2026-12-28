@@ -172,6 +172,10 @@ keys are this client's (`keys.<action>`, `keys./<command>`, [settings.md](settin
 of it takes them at once. The app on a phone shows them and removes them by touch; a key is set from
 a keyboard (the TUI or a browser).
 
+An extension's component (an MCP server's sign-in, an extension's own dialog) is drawn by the
+agent with the default keys: its hints name them, and a key added here acts in it as its action's
+default.
+
 ## What harness receives: `harness keys`
 
 `harness keys` shows, key by key, what this terminal sends — the bytes, the key's name as a window

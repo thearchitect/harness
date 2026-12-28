@@ -1,6 +1,6 @@
 // A component shown in several windows has one terminal: the size of the window the operator acted
 // in last. Another window's size changes nothing until the operator acts there; the owner gone, the
-// window that told its size last takes over.
+// window that told its size last takes over. A component gets harness's keybindings (the default keys).
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -67,4 +67,17 @@ test("the owner gone, the window that told its size last takes the component; on
 
   bridge.setClients(["tui", "app"]);
   await until(() => last() === "121x40", "the TUI's: it told its size last");
+});
+
+test("a component gets harness's keybindings, with the default keys every window has", async () => {
+  const bridge = new ComponentBridge(() => undefined, () => ({}) as Theme);
+  bridge.setClients(["tui"]);
+  let given: { getKeys(id: string): string[] } | undefined;
+  void bridge.custom((_tui, _theme, keybindings) => {
+    given = keybindings as typeof given;
+    return { render: () => [], invalidate: () => undefined };
+  });
+  await until(() => given !== undefined, "the component built");
+  assert.deepEqual(given?.getKeys("app.message.copy"), ["ctrl+x"]);
+  assert.deepEqual(given?.getKeys("app.tools.expand"), ["ctrl+e", "alt+e"]);
 });

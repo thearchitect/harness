@@ -11,6 +11,7 @@
 import { getKeybindings, type Component, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import type { BridgedComponent, ComponentMouse, HapEvent } from "#protocol/hap.ts";
+import { installKeybindings } from "#client/input/library-keys.ts";
 
 /** What a factory receives as `tui`: render requests and the terminal's size. */
 type BridgeTui = { requestRender(force?: boolean): void; terminal: { columns: number; rows: number } };
@@ -45,6 +46,9 @@ export class ComponentBridge {
   constructor(emit: (event: HapEvent) => void, theme: () => Theme) {
     this.emit = emit;
     this.theme = theme;
+    // a component and the hints of pi's components read the process's keybindings (pi-tui's
+    // getKeybindings, passed to every factory): harness's, with the default keys every window has
+    installKeybindings();
   }
 
   /**

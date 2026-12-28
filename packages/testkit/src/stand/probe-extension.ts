@@ -1,12 +1,13 @@
 // A pi extension of the test stand that exercises client UIs from inside an agent: `/probe-compact`
 // asks pi to compact the session and tells its outcome; `/probe-component`
 // opens a ctx.ui.custom() component (its size in cells and the typed text show in it, pasted text
-// between bars, Enter finishes with the text, a click with its cell), and reports the result as a
-// notification. The provider `probe-sso` logs in like an OAuth provider: a choice of method, a sign-in
+// between bars, Enter finishes with the text, a click with its cell, the key of `app.tools.expand`
+// with that action's name; it hints the key of `app.message.copy` as pi's components do), and
+// reports the result as a notification. The provider `probe-sso` logs in like an OAuth provider: a choice of method, a sign-in
 // link whose callback is on 127.0.0.1, a field for the code or the redirect address (`good` in it
 // signs in); each run's link has its own `state`.
 
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { keyHint, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 /** The callback port of probe-sso's sign-in link. */
 export const PROBE_SSO_PORT = 53_917;
@@ -66,16 +67,18 @@ export default function probeExtension(pi: ExtensionAPI): void {
     handler: async (args, ctx) => {
       const overlay = args.trim() === "overlay";
       const result = await ctx.ui.custom<string>(
-        (tui, _theme, _keybindings, done) => {
+        (tui, _theme, keybindings, done) => {
           let typed = "";
           return {
             invalidate() {},
             render(width: number) {
-              return [`probe (${width}x${tui.terminal.rows}): ${typed}`, "Enter finishes", "\x1b[31mclick\x1b[0m here"];
+              return [`probe (${width}x${tui.terminal.rows}): ${typed}`, "Enter finishes", "\x1b[31mclick\x1b[0m here", keyHint("app.message.copy", "to copy")];
             },
             handleInput(data: string) {
               if (data === "\r") {
                 done(typed);
+              } else if (keybindings.matches(data, "app.tools.expand")) {
+                done("tools.expand");
               } else {
                 typed += data.replace(/\x1b\[20[01]~/g, "|");
                 tui.requestRender();

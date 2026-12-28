@@ -10,7 +10,8 @@ import { setKittyProtocolActive } from "@earendil-works/pi-tui";
 import { GLOBAL_ACTIONS, globalKeys } from "#client/input/actions.ts";
 import type { Mode } from "#client/input/modes.ts";
 import { DEFAULT_KEYMAP, Keymap } from "#client/input/policy.ts";
-import { keyNameOf } from "./app.ts";
+import { encodeKey, keyFromId, LEGACY } from "#client/terminal-keys.ts";
+import { componentBytesOf, keyNameOf } from "./app.ts";
 
 after(() => setKittyProtocolActive(false));
 
@@ -88,4 +89,24 @@ test("the place guessed leaves Alt to the session's terminal: its shell keeps Al
   assert.equal(routed("\x1b[46;3u", terminal), undefined, "Alt+. without a place told");
   assert.equal(routed("\x1b[46;5u", terminal), "ctrl+/", "Ctrl+. leaves it (Russian – PC's Ctrl+/)");
   assert.equal(routed("\x1b[46::47;3u", terminal), "alt+/", "a place told is no guess");
+});
+
+test("an extension's component gets a key the operator added as its action's default; any other input as it came", () => {
+  setKittyProtocolActive(false);
+  const own = new Keymap({ "keys.tools.expand": ["y"] });
+  assert.equal(componentBytesOf("\x19", own), "\x05", "Ctrl+Y: Ctrl+E");
+  assert.equal(componentBytesOf("\x1by", own), "\x1be", "Alt+Y: Alt+E");
+  setKittyProtocolActive(true);
+  assert.equal(componentBytesOf("\x1b[121;5u", own), "\x05", "Ctrl+Y in the kitty protocol: Ctrl+E as the agent reads it");
+  setKittyProtocolActive(false);
+  for (const data of ["\x05", "a", "\r", "\x1b[200~pasted\x1b[201~"]) {
+    assert.equal(componentBytesOf(data, own), data, JSON.stringify(data));
+  }
+  assert.equal(componentBytesOf("\x19", DEFAULT_KEYMAP), "\x19", "no own key: as it came");
+  // every default a component may get in an own key's stead has bytes a terminal sends
+  for (const spec of Object.values(GLOBAL_ACTIONS)) {
+    for (const key of globalKeys(spec.key)) {
+      assert.notEqual(encodeKey(keyFromId(key), LEGACY), undefined, key);
+    }
+  }
 });

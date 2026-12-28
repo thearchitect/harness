@@ -1,7 +1,8 @@
 // An extension's component (ctx.ui.custom) runs in the agent and shows in the TUI in the editor's
 // place (or over the screen): keys reach it, it redraws, it knows the terminal's size, a click
-// reaches the cell it hit, Enter finishes it with the typed result. Extensions see `ctx.mode`
-// "tui". With no client that can draw components (raw), the component waits and the status line
+// reaches the cell it hit, Enter finishes it with the typed result. Its hints show harness's keys
+// (pi's `keyHint`), and a key the operator added to an action acts in it as that action's default.
+// Extensions see `ctx.mode` "tui". With no client that can draw components (raw), the component waits and the status line
 // says so.
 
 import assert from "node:assert/strict";
@@ -68,6 +69,19 @@ export const scenario = defineScenario({
         await tui.press("\r");
         await tui.waitForText((screen) => screen.includes("probe result: x"));
         assert.equal(tui.screen().zones.componentOverlay, undefined);
+      },
+    },
+    {
+      name: "its hints show harness's keys; a key the operator added acts in it as its action's default",
+      async run({ clients: { tui } }) {
+        await tui.client.ui.setMany({ "keys.tools.expand": ["y"] });
+        await tui.type("/probe-component");
+        await tui.submit();
+        await tui.waitForText((screen) => screen.includes("ctrl+x to copy"));
+        // Ctrl+Y, the operator's own key of tools.expand: the component reads Ctrl+E
+        await tui.press("\x19");
+        await tui.waitForText((screen) => screen.includes("probe result: tools.expand"));
+        await tui.client.ui.setMany({ "keys.tools.expand": undefined });
       },
     },
   ],

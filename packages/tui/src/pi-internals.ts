@@ -1,17 +1,16 @@
 // What pi's interactive mode gives its components that pi's package does not export: the
 // process-wide theme instance, the theme controller (the terminal's colors and appearance, the
-// system theme), the Mermaid transformer and the app keybindings (`app.*`, whose keys the components'
-// hints show). Imported by their files' paths (pi's package exports none of them): static imports,
+// system theme), the Mermaid transformer, the clipboard and the browser's opener (the library's
+// keybindings are the client's: client/input/library-keys.ts). Imported by their files' paths (pi's package exports none of them): static imports,
 // so one graph of modules — the same instances pi's own modules use, in the sources and in a
 // bundle alike. An update of pi that moves one of them fails here at once: the import does not
 // resolve (pi-internals.test.ts loads this module).
 
-import type { CustomEntry, EntryRenderer, KeybindingsManager, MarkdownTransformer, SettingsManager, Theme } from "@earendil-works/pi-coding-agent";
-import type { KeybindingsConfig, TUI } from "@earendil-works/pi-tui";
+import type { CustomEntry, EntryRenderer, MarkdownTransformer, SettingsManager, Theme } from "@earendil-works/pi-coding-agent";
+import type { TUI } from "@earendil-works/pi-tui";
 import { theme } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { InteractiveThemeController } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme-controller.js";
 import { createMermaidMarkdownTransformer } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/mermaid.js";
-import { KeybindingsManager as PiKeybindingsManager } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/core/keybindings.js";
 import { CustomEntryComponent } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/custom-entry.js";
 import { copyToClipboard as piCopyToClipboard, readClipboardFilePaths, readClipboardText } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/clipboard.js";
 import { extensionForImageMimeType, readClipboardImage } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/clipboard-image.js";
@@ -74,9 +73,4 @@ export const systemClipboard: Clipboard = {
 /** Opens a link in this machine's browser, as pi does (no shell). */
 export function openBrowser(url: string): void {
   piOpenBrowser(url);
-}
-
-/** pi's keybindings (`tui.*` and `app.*`) with `bindings` over their defaults. */
-export function piKeybindings(bindings: KeybindingsConfig): KeybindingsManager {
-  return new PiKeybindingsManager(bindings);
 }

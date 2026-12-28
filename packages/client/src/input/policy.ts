@@ -227,6 +227,23 @@ export class Keymap {
     }
   }
 
+  /**
+   * A key's name as an extension's component reads it: the component is drawn in the agent with the
+   * default keys (library-keys.ts), so an action's own key (`ctrl+y`, `alt+y`) is that action's
+   * default with the same modifier (`ctrl+e`, `alt+e`); any other key as it is.
+   */
+  componentKey(name: string): string {
+    const modifier = name.startsWith("ctrl+") ? "ctrl+" : name.startsWith("alt+") ? "alt+" : undefined;
+    const owner = modifier !== undefined ? this.owners.get(name.slice(modifier.length)) : undefined;
+    if (modifier === undefined || owner === undefined) {
+      return name; // no own key: no Ctrl or Alt, or nobody's
+    } else if (isCommand(owner)) {
+      return name; // a command's key: the component has no such action
+    } else {
+      return `${modifier}${GLOBAL_ACTIONS[owner].key}`;
+    }
+  }
+
   /** The global action of a key in any mode but capture (the panel's list, hints). */
   globalActionOf(key: string): ActionId | undefined {
     return this.global.get(key);
