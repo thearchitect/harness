@@ -137,6 +137,14 @@ const STATES: State[] = [
       await tui.submit();
     },
     shows: "reviewed the builder's work",
+    // the subagent's own tool in its lane: its output and its time drawn, not only the answers around it
+    ready: {
+      tui: (cells) => {
+        const rows = cells.map((row) => row.map((cell) => cell.chars || " ").join("").trimEnd());
+        return rows.some((row) => row.endsWith("▌checks pass")) && rows.some((row) => row.includes("▌Took "));
+      },
+      web: (page) => page.getByText("checks pass", { exact: true }).first().waitFor(),
+    },
     leave: undefined,
   },
   // a command's screen: its heading stays (name, state, its facts, the command whole), its output

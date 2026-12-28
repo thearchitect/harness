@@ -92,7 +92,17 @@ export async function screenshot(html: string): Promise<Buffer> {
     throw new NoBrowserError();
   } else {
     const { chromium } = await import("playwright-core");
-    const browser = await watched(chromium.launch({ executablePath, args: ["--no-sandbox", "--font-render-hinting=none", "--force-color-profile=srgb"] }), "a capture's browser started");
+    const launching = chromium.launch({ executablePath, args: ["--no-sandbox", "--font-render-hinting=none", "--force-color-profile=srgb"] });
+    let browser: Awaited<typeof launching>;
+    try {
+      browser = await watched(launching, "a capture's browser started");
+    } catch (error) {
+      // the watchdog gave the launch up: the browser that comes after all is closed as it comes, never
+      // left running (its children would hold the test process); its errors are nobody's, the capture
+      // failed already with the watchdog's report
+      void launching.then((late) => late.close()).catch(() => undefined);
+      throw error;
+    }
     try {
       const page = await watched(browser.newPage({ deviceScaleFactor: 1 }), "a capture's page");
       page.setDefaultTimeout(0);

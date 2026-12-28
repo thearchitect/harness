@@ -80,7 +80,6 @@ test("a failing step leaves a complete report", async () => {
 
 test("a step that hangs fails once the stand falls silent; its report says what it waited for, where, and what the stand did last", async () => {
   process.env.HARNESS_TEST_REPORTS = mkdtempSync(join(tmpdir(), "reports-"));
-  watchdog.bound(3); // a hang told in a few ticks, not a minute
   const run = await ScenarioRun.up(
     defineScenario({
       name: "hangs on purpose",
@@ -89,18 +88,21 @@ test("a step that hangs fails once the stand falls silent; its report says what 
         {
           name: "waits for an answer never scripted",
           async run({ clients: { tui } }) {
-            await tui.waitForText((screen) => screen.includes("an answer nobody gives"));
+            // a hang told in a few ticks, not a minute: this wait alone; the stand comes up, and the
+            // step's report (its screens drawn by a browser) is written, under the usual bound
+            watchdog.bound(3);
+            try {
+              await tui.waitForText((screen) => screen.includes("an answer nobody gives"));
+            } finally {
+              watchdog.bound(SILENT_TICKS);
+            }
           },
         },
       ],
     }),
   );
   try {
-    try {
-      await assert.rejects(run.step(), /fell silent for 3 ticks/);
-    } finally {
-      watchdog.bound(SILENT_TICKS); // the rest of this process, the teardown included, by the usual bound
-    }
+    await assert.rejects(run.step(), /fell silent for 3 ticks/);
     const report = readFileSync(join(run.report.dir, "report.md"), "utf8");
     assert.match(report, /failed at "waits for an answer never scripted"/);
     assert.match(report, /the TUI's screen to match\n {4}at packages\/testkit\/src\/report\/report\.test\.ts:\d+/, "what and where");
