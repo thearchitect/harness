@@ -6,7 +6,8 @@
   through pi's SDK. It speaks HAP ([protocol/hap.md](protocol/hap.md)) on file descriptor 3 to
   its hub, its log records too; its stderr goes to `~/.harness/log/agents/<id>.stderr`.
 - **Hub** (`harness hub`, `packages/hub`): one OS user's harness on one machine — it starts the
-  user's agents, keeps one agent per session (`~/.harness/run/locks/`), unloads idle ones, keeps the
+  user's agents, keeps one agent per session (`~/.harness/run/locks/`), unloads idle ones, keeps an
+  index of the sessions' journals (`~/.harness/hub/index.db`: each entry's place, never its text), the
   workspace, its own settings, paired devices and the stores of the web clients it serves, and serves clients on a unix socket
   (`~/.harness/run/hub.sock`), in-process, or over the network for paired devices. A
   user has one hub per machine: a service, or held inside the first window — in a thread of its own
@@ -174,6 +175,9 @@ or `/compact`) and its summary of a branch left behind (`/tree`) never run — h
 whatever magic-context's settings, its RPC `compact` and `set_auto_compaction` fail, and its
 session state has no auto-compaction to show or switch. magic-context's compaction-off mode
 (`compaction.enabled: false`) is not supported: a session starts with an error saying so.
+harness's magic-context is live compaction alone, in its own `~/.harness/magic-context`: no memory,
+dreamer, smart notes or embeddings, forced off at each agent's start
+([settings](operations/settings.md#magic-contexts-settings)).
 
 A deviation from pi-tui's semantics: how a key is read ([keys](operations/keys.md#in-any-layout)).
 pi-tui names a key by the character it types and by its place (the kitty protocol's base layout
@@ -222,7 +226,8 @@ release has the fix, made again on the new version otherwise — never applied b
   `MAGIC_CONTEXT_CONFIG_DIR` names its directory now, and the other places of a user's file (pi's,
   OpenCode's) are then neither read nor moved aside; the agent sets both to
   `~/.harness/magic-context` (not `XDG_CONFIG_HOME`: it would reach every command and server of the
-  agent).
+  agent). The same patch tells `ctx_search` what it really searches: its own description promised
+  search by meaning, memories, commits and primers, which only the features harness turns off give.
 
 A deviation from pi's semantics: the instruction files a session loads. pi reads the agent
 directory's AGENTS.md or CLAUDE.md and those along the directories up from the cwd; harness adds
@@ -267,7 +272,7 @@ testkit ──► all (tests only)
 | `client` | `HubConnection`, `ClientModel` (hubs, agents, summaries; windows of the transcripts last shown, at most four — the others keep their summaries alone, never a whole transcript), the client's store (`SessionStore`: whole copies of its hubs' journals in SQLite, with what is derived along their branches and their search; `SessionSync`: reconciled with the hubs' lists, filled by `journal_appended` and `journal_read`), `TranscriptSource` (a session's journal from the store — read through its hub nearest to where its window looks first, and as it grows — and a window of its branch to the leaf: the entries from 300 rows above to 300 rows below what is shown, read from the store by the rows each takes, the rest gaps of their rows; what is in flight tied to the branch shown; the search over the whole branch from the store), `TranscriptViewport` (where a transcript is seen: its place, the rows' heights, the part to draw, the jumps, the end followed, and what is in sight in places on the branch — its sight, which the UIs report to the `Workbench`, whose reaction moves the window; the TUI in lines, the web and the app in pixels, each only telling it what it measured and drawing what it names), `Workbench` (the screen every UI draws: tabs, items, zones, actions), the keymap. Isomorphic. |
 | `extension` | harness inside pi: modes and the gate, the prompt, interactions through the host, HarnessState, the session's tasks (commands, subagents) and journal, tools, model references, presentation (renderers and TUI dialogs). Knows nothing of hubs. |
 | `agent` | The pi runtime of a session, the HAP server, the extension UI context, the component bridge. |
-| `hub` | The hub: agents, sessions, locks, endpoints, paired devices, settings, terminals, the event log. |
+| `hub` | The hub: agents, sessions, the journals' index (`journal-index.ts`), locks, endpoints, paired devices, settings, terminals, the event log. |
 | `tui` | The full-screen terminal UI over `Workbench`. |
 | `cli` | `harness` and its subcommands. |
 | `testkit` | Stands, scenarios, drivers, captures, reports, galleries, `harness-test`. |
@@ -286,7 +291,9 @@ The graph is checked by `tests/boundaries.test.ts`: allowed imports per package,
 - Time comes from an injected `Clock` wherever behavior depends on it; tests move it.
 - Data is versioned and whole: every document and entry harness keeps is declared with its format
   and migrations (`protocol/documents`), written through `store` alone; a broken file is set aside
-  and told, never silently reset ([operations/data.md](operations/data.md)).
+  and told, never silently reset ([operations/data.md](operations/data.md)). What harness derives
+  (the hub's index, a client's store) is no document: it is built again from its sources
+  ([data](extending/data.md#derived-databases)).
 - The screen is the `Workbench`'s: TUI and app draw the same zones (main, above the editor, the
   editor or what takes its place, status, footer, overlays) and run the same actions.
 
@@ -340,6 +347,20 @@ that no copy depends on when an answer is handled:
   the hub is back; a draft's write ends in one of its named outcomes, never in an error. An attempt
   to connect has one end — up, or failed and closed — and each end makes one next attempt. An agent's
   id is one life of it: once it exited, no answer made before brings it back.
+- **What is written is the journal's.** A session's transcript is its journal — pi's session file,
+  which its agent alone writes; the hub's index and each client's store are derived from it and
+  built again from it. An entry is named by its file, the journal's generation (a hash of its
+  header line) and its number; a copy holds each once by that name, whatever order they come in,
+  and a journal of another generation is copied anew. The hub tells that entries appeared
+  (`journal_appended`), a client reads what it lacks (`journal_read`), and the hub's list — each
+  session's generation and count — reconciles it at every connection, so a lost hint is made good.
+  What a copy derives (an entry's depth, rows, notices, searchable text) is computed along its
+  ancestors by `parentId`, never along arrival: an entry whose parent is not there yet waits for
+  it. The branch drawn is the client's: the path from the agent's `leaf` (a stored session: the
+  file's last entry) to the root. What is in flight comes from the agent's stream and is tied to
+  the journal by data: a message being written stays shown until the branch shown holds an answer
+  of its `timestamp`, a running tool until it holds its result
+  ([protocol/hap.md](protocol/hap.md#snapshot-and-stream)).
 - **A view writes nothing.** What the TUI and the app draw is a projection of the model, a pure
   function of what the window holds (`packages/client/src/workbench/screen.ts`): it is given data to
   read alone, with no request, notice or change in its types. A write comes from the operator's

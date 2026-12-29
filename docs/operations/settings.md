@@ -17,13 +17,14 @@
     devices.json, pairings.json  # paired devices and pairing codes (hashes)
     config.json         #   a service's configuration when --config names none
     sessions/           #   pi sessions
+    index.db            #   the journals' index: each entry's place (built again from them)
     attachments/<session>/  # files handed to sessions (pasted, dropped, picked), by content
     clients/<client>/   #   the store of each web client this hub serves: settings, window, remotes
   client/               # this machine's TUI's store
     settings.json       #   its interface settings (below)
     remotes.json        #   other machines' hubs and this device's tokens (0600)
     window.json         #   the TUI windows' state on this machine (below)
-    cache/<hub>/<session>.json  # copies of transcripts: a window opened again shows them at once
+    sessions.db         #   copies of its hubs' sessions, shared by the machine's windows (SQLite; built again when it breaks)
   magic-context/        # harness's own magic-context: its data (context.db, …) and magic-context.jsonc (below)
   run/                  # while processes live (0700)
     hub.sock            #   the hub's socket

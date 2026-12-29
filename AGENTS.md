@@ -271,6 +271,10 @@ rollout are its part, never the operator's.
   are written through the storage harness supplies to pi; other programs'
   stores are not touched. The home's layout is counted and moved by its steps
   (`docs/extending/data.md`).
+- A database harness derives (the hub's index of journals, a client's copies
+  of sessions) is no document: it is rebuilt from its sources whenever its
+  schema is older or it is broken, and that is logged; a newer one is left to
+  the version that made it; only what cannot be rebuilt is a document.
 - Every project is trusted: harness has no project trust — no question, no
   store of decisions, no resource of a project skipped.
 - Windows: through WSL2 only, best effort. harness on Windows is the Linux
@@ -329,7 +333,7 @@ rollout are its part, never the operator's.
   not pi — its own names (the library's `piConfig`), directories, settings,
   keys and documents, no project trust; no pi CLI for the user (no passthrough
   commands, no `pi` on PATH) — the library's own CLI script runs only as a
-  child of its extensions (magic-context's historian, dreamer, recomp), found
+  child of its extensions (magic-context's historian, recomp), found
   through the library's package, never through PATH. A deviation from the
   library's semantics is written down in the plan's deviations.
 - Every interaction a tool of the model opens (a gate, a question, a secret)
@@ -348,9 +352,10 @@ rollout are its part, never the operator's.
   clickable and have open and copy actions.
 - Things happen where the operator is: links open on the client's machine; a
   browser's callback reaches a remote node through the client.
-- Cost does not grow with a session: transcripts are virtual, drawn by visible
-  rows, cached per width; sessions load in the background ahead of use, so
-  opening one is instant; memory is spent before time.
+- Sessions live on disk: the hub indexes their journals, each client keeps
+  whole copies in its own database, ready ahead of use, so opening one is
+  instant; memory holds a window around what is shown, drawn by visible rows,
+  cached per width — cost grows neither with a session nor with their number.
 - Sessions and the workspace are the hub's; the interface (settings, keys, a
   window's view) is the client's and survives restarts;
   concurrent writers merge by revision or lock — consistency is predictable.

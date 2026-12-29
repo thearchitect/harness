@@ -1,12 +1,15 @@
 # Tasks, events and subagents
 
 There are three roles: the **operator** (the person), an **agent** (a session the operator
-started) and a **subagent** (a session an agent started). A subagent is a session like any — on
+started, or one an agent started for the workspace, `subagent: false`, as if the operator had) and
+a **subagent** (a session an agent started as its task). A subagent is a session like any — on
 the same hub, with the same system prompt, tools, MCP servers and skills as its agent. What tells
 them apart is the selector that opens each run: a subagent's says `role="subagent"` with its
 name (`<active-mode mode="build" role="subagent" name="legal-xlsx" />`), and the prompt's subagent
 rule says what that means: the agent's request stands for the operator's, its final answer is its
-report, it starts no subagents of its own.
+report, it starts no subagents of its own. A run another session's message starts or steers says
+so by its selector's `from="<name>"` ([below](#sessions-one-kind-of-thing)): that session's request,
+never the operator's word.
 
 ## Tasks
 
@@ -45,7 +48,7 @@ copy made by a fork is not marked by it): the history of folders leaves it out.
 ## Events
 
 What the model is told is an **event** of the session's journal: a task's end, a command's
-watched line, an extension's message. Each is recorded (`harness-event`) and reaches the model
+watched line, a task past its expected time (a command's, a subagent's), an extension's message. Each is recorded (`harness-event`) and reaches the model
 exactly once, in its own **mode**: a task's end and its watched lines in the mode of the run that
 started the task (never higher; `task_handle_result_in_plan` lowers it to PLAN when the operator
 asks so), an extension's event in the mode the extension gave it. The operator sees every
@@ -151,7 +154,7 @@ it in the chat; one's own subagents' sessions are one's own to look into when th
 No gate guards it: the agent can read any file anyway.
 
 Each answers with a typed object (`structuredContent`: what codemode scripts get) and the same
-object as YAML. The rules of their use are the prompt's (`tool_guidelines.task_start`): a subagent
+object as YAML. The rules of their use are the prompt's (`tools.task_start.guidelines` in `shared.yaml`): a subagent
 only when the operator explicitly asks for one, in the foreground only when the operator asks for
 that; its prompt is the whole task, since it sees nothing of the conversation.
 
