@@ -192,6 +192,18 @@ export function markedOf(driver: SqlDriver, hub: string, file: string, after: nu
   return { lines, last };
 }
 
+/**
+ * The number of the last message entry of a role and timestamp (undefined: none): the lines that name
+ * the timestamp are looked through in SQLite from the journal's end, each read through to its message.
+ */
+export function messageOf(driver: SqlDriver, hub: string, file: string, role: string, timestamp: number): number | undefined {
+  const candidates = driver.query<{ n: number; line: string }>("SELECT n, line FROM entries WHERE hub = ? AND file = ? AND id IS NOT NULL AND instr(line, ?) > 0 ORDER BY n DESC", [hub, file, `"timestamp":${String(timestamp)}`]);
+  return candidates.find((row) => {
+    const message = parseEntry(row.line)?.message as { role?: unknown; timestamp?: unknown } | undefined;
+    return message?.role === role && message.timestamp === timestamp;
+  })?.n;
+}
+
 /** The roles of the session's conversation: a message of one is the operator's or the model's. */
 const TALKING = ["user", "assistant", "bashExecution"];
 

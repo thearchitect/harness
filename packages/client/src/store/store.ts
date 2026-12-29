@@ -20,6 +20,7 @@ import {
   rowsOf,
   searchOf,
   talkedOf,
+  messageOf,
   toolResultsOf,
   windowOf,
   type StoredAnswer,
@@ -78,6 +79,8 @@ export interface SessionStore {
   marked(hub: string, file: string, after: number, customType: string): Answer<{ lines: JournalLine[]; last: number }>;
   /** Whether the journal holds a message of the session's conversation. */
   talked(hub: string, file: string): Answer<boolean>;
+  /** The number of the last message entry of a role and timestamp (undefined: not here). */
+  messageAt(hub: string, file: string, role: string, timestamp: number): Answer<number | undefined>;
   search(hub: string, file: string, numbers: Int32Array, matcher: Matcher): Answer<StoredMatch[]>;
   /** The agent's leaf as last told (its entry's number; null: the file's last entry). */
   setLeaf(hub: string, file: string, leaf: number | null): Answer<void>;
@@ -187,6 +190,10 @@ export class SqlStore implements SessionStore {
 
   talked(hub: string, file: string): boolean {
     return talkedOf(this.driver, hub, file);
+  }
+
+  messageAt(hub: string, file: string, role: string, timestamp: number): number | undefined {
+    return messageOf(this.driver, hub, file, role, timestamp);
   }
 
   search(hub: string, file: string, numbers: Int32Array, matcher: Matcher): StoredMatch[] {

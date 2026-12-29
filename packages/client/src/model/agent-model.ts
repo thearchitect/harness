@@ -80,13 +80,45 @@ export function gapText(gap: { entries: number }): string {
   return `⋯ ${gap.entries} ${gap.entries === 1 ? "entry" : "entries"} loading`;
 }
 
+/**
+ * What the message being written follows, to be found on the branch shown: an entry by id (the
+ * agent's leaf), an answer by its timestamp, a tool's result by its call, another message (the
+ * operator's, a command's, an extension's) by its role and timestamp.
+ */
+export type InFlightAfter =
+  | { kind: "entry"; id: string }
+  | { kind: "answer"; timestamp: number }
+  | { kind: "result"; toolCallId: string }
+  | { kind: "message"; role: string; timestamp: number };
+
+/**
+ * How a message the stream ended is found on the branch: an answer by its timestamp, a tool's result
+ * by its call, the operator's message or command by its role and timestamp (pi writes them as they
+ * are); undefined for another (an extension's message is written in its own form): the agent's leaf
+ * stands for it.
+ */
+function endedOf(message: Message): InFlightAfter | undefined {
+  const timestamp = message.timestamp;
+  if (message.role === "toolResult" && message.toolCallId !== undefined) {
+    return { kind: "result", toolCallId: String(message.toolCallId) };
+  } else if (typeof timestamp !== "number") {
+    return undefined;
+  } else if (message.role === "assistant") {
+    return { kind: "answer", timestamp };
+  } else if (message.role === "user" || message.role === "bashExecution") {
+    return { kind: "message", role: message.role, timestamp };
+  } else {
+    return undefined;
+  }
+}
+
 /** What of the branch shown the journal holds of what is in flight (D6): answers by timestamp (the session's, each lane's by its session), tools' results by call. */
 export type Saved = {
   answers: ReadonlySet<number>;
   lanes: ReadonlyMap<string, ReadonlySet<number>>;
   tools: ReadonlySet<string>;
-  /** Whether the branch shown holds the entry the answer being written follows. */
-  follows: boolean;
+  /** What the answer being written follows, when the branch shown holds it (undefined: it does not, or nothing was looked for). */
+  follows: InFlightAfter | undefined;
 };
 
 /**
@@ -137,7 +169,7 @@ const EMPTY_WINDOW: TranscriptWindow = {
   results: new Map(),
   inventory: undefined,
   talked: false,
-  saved: { answers: new Set(), lanes: new Map(), tools: new Set(), follows: false },
+  saved: { answers: new Set(), lanes: new Map(), tools: new Set(), follows: undefined },
   revision: 0,
 };
 
@@ -177,17 +209,32 @@ export class AgentModel {
   found: { query: string; revision: number; matches: Matches } | undefined;
   /** The message being written (or written, until the transcript holds it). */
   streaming: Message | undefined;
-  /** The agent's leaf when the message being written started: the entry it follows (null: the branch's start). */
-  private streamingAfter: string | null | undefined;
+  /**
+   * What the message being written follows: the message the stream ended last before it (the
+   * operator's, a tool's result, an earlier answer of the run), or, when the stream told none (a
+   * snapshot's partial), the agent's leaf then (null: the branch's start).
+   */
+  private streamingAfter: InFlightAfter | null | undefined;
+  /** The message the stream ended last: what an answer that starts now follows. */
+  private lastEnded: InFlightAfter | undefined;
 
   /**
-   * The message being written as the views draw it: once the branch shown holds the entry it follows
-   * (the operator's message, written before it), so what came first shows first — a store that answers
-   * later (the web's) draws the branch a moment after the stream begins.
+   * The message being written as the views draw it: once the branch shown holds what it follows
+   * (the operator's message, a tool's result, written before it), so what came first shows first — a
+   * store that answers later (the web's) draws the branch a moment after the stream begins, and the
+   * agent's leaf may be told after the stream's next message.
    */
   get streamingShown(): Message | undefined {
     const after = this.streamingAfter;
-    return after === undefined || after === null || this.window.count === 0 || this.window.saved.follows ? this.streaming : undefined;
+    // found for this one: what a drawing found for another (the answer before it) tells nothing of it
+    const found = this.window.saved.follows;
+    return after === undefined || after === null || this.window.count === 0 || (found !== undefined && JSON.stringify(found) === JSON.stringify(after)) ? this.streaming : undefined;
+  }
+
+  /** What an answer that starts now follows: the message the stream ended last, else the agent's leaf (null: none). */
+  private followed(): InFlightAfter | null {
+    const leaf = this.session?.leaf;
+    return this.lastEnded ?? (typeof leaf === "string" ? { kind: "entry", id: leaf } : null);
   }
   /** The message the foreground subagent is writing now, in its lane (its caller waits in the call meanwhile). */
   laneStreaming: { lane: Lane; message: Message } | undefined;
@@ -529,13 +576,13 @@ export class AgentModel {
    * What is in flight, to be looked for on the branch shown (D6): the answer being written (and its
    * lane's, by its session), the tools not settled yet.
    */
-  get inFlight(): { answer: number | undefined; after: string | undefined; lane: { session: string; timestamp: number } | undefined; tools: string[] } {
+  get inFlight(): { answer: number | undefined; after: InFlightAfter | undefined; lane: { session: string; timestamp: number } | undefined; tools: string[] } {
     const answer = this.streaming?.timestamp;
     const lane = this.laneStreaming;
     const laneTimestamp = lane?.message.timestamp;
     return {
       answer: typeof answer === "number" ? answer : undefined,
-      after: this.streaming !== undefined && typeof this.streamingAfter === "string" ? this.streamingAfter : undefined,
+      after: this.streaming !== undefined && this.streamingAfter !== null ? this.streamingAfter : undefined,
       lane: lane !== undefined && typeof laneTimestamp === "number" ? { session: lane.lane.session, timestamp: laneTimestamp } : undefined,
       tools: [...this.tools.keys()],
     };
@@ -595,7 +642,9 @@ export class AgentModel {
     this.status = snapshot.status;
     this.components = snapshot.components ?? [];
     this.streaming = snapshot.partial?.message as Message | undefined;
-    this.streamingAfter = snapshot.session.leaf;
+    // what it follows: the agent's leaf now (the stream told nothing of what ended before it)
+    this.streamingAfter = snapshot.session.leaf !== null ? { kind: "entry", id: snapshot.session.leaf } : null;
+    this.lastEnded = undefined;
     this.streamEnded = false;
     this.noteStreamed(this.streaming);
     this.laneStreaming = snapshot.lane !== undefined && snapshot.lane.streaming !== null ? { lane: snapshot.lane.lane, message: snapshot.lane.streaming as Message } : undefined;
@@ -678,7 +727,7 @@ export class AgentModel {
       case "message_update": {
         const message = r.message as Message | undefined;
         if (message?.role === "assistant") {
-          this.streamingAfter = this.streaming?.timestamp === message.timestamp ? this.streamingAfter : this.session?.leaf;
+          this.streamingAfter = this.streaming?.timestamp === message.timestamp ? this.streamingAfter : this.followed();
           this.streaming = message;
           this.streamEnded = false;
           this.noteStreamed(message);
@@ -694,13 +743,14 @@ export class AgentModel {
         const message = r.message as Message;
         if (message.role === "assistant") {
           // written: shown until the transcript (the journal) holds it
-          this.streamingAfter = this.streaming?.timestamp === message.timestamp ? this.streamingAfter : this.session?.leaf;
+          this.streamingAfter = this.streaming?.timestamp === message.timestamp ? this.streamingAfter : this.followed();
           this.streaming = message;
           this.streamEnded = true;
           this.noteStreamed(message);
         } else {
           // a user, tool or custom message: the journal brings it
         }
+        this.lastEnded = endedOf(message);
         break;
       }
       case "tool_execution_start":

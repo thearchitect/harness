@@ -29,6 +29,7 @@ const METHODS: readonly Method[] = [
   "answers",
   "marked",
   "talked",
+  "messageAt",
   "search",
   "setLeaf",
   "storedView",

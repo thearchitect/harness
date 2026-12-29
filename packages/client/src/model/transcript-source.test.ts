@@ -358,6 +358,43 @@ test("an answer being written shows once the branch shown holds the operator's m
   assert.equal(model.streamingKey, "live:91");
 });
 
+test("an answer after a tool's result shows once the branch shown holds the result, the agent's leaf told after the stream", async () => {
+  const entries = linear(2);
+  const source = hub({ "/f": { generation: "g", entries } }, pageStore());
+  const model = new AgentModel("a1");
+  let leaf = "e1";
+  const view = (at: string) => ({ type: "harness_session", session: { sessionId: "s", cwd: "/", leaf: at, thinkingLevel: "off", activity: "idle", queue: { steering: [] }, usage: { costUsd: 0 } } }) as const;
+  const transcript = shown(model, source.sync, () => leaf);
+  model.apply(view(leaf));
+  await transcript.track({ file: "/f", generation: "g", count: 2 });
+  await new Promise<void>((resolve) => {
+    const check = (): void => (keys(model).at(-1) === "e1" ? resolve() : undefined);
+    model.onChange(check);
+    check();
+  });
+  // the run's messages in the stream, the agent's leaf still at its start: the call, its result, the next answer
+  const asked: Entry = { type: "message", id: "u", parentId: "e1", message: { role: "user", content: "call grep", timestamp: 90 } };
+  const called = call("a", "u", "c1", 91);
+  const done = result("r", "a", "c1");
+  model.apply({ type: "message_end", message: asked.message } as never);
+  model.apply({ type: "message_end", message: called.message } as never);
+  model.apply({ type: "message_end", message: done.message } as never);
+  model.apply({ type: "message_start", message: { role: "assistant", content: [{ type: "text", text: "drew grep" }], timestamp: 92 } } as never);
+  assert.equal(model.streamingShown, undefined, "not before the result it follows");
+  entries.push(asked, called, done);
+  await source.sync.told("h", { file: "/f", generation: "g", count: 5, entries: lines([asked, called, done], 3) });
+  assert.equal(model.streamingShown, undefined, "the result written, but not on the branch shown yet (its leaf comes)");
+  leaf = "r";
+  model.apply(view(leaf));
+  await new Promise<void>((resolve) => {
+    const check = (): void => (model.streamingShown !== undefined ? resolve() : undefined);
+    model.onChange(check);
+    check();
+  });
+  // the call written in this window keeps its row's key
+  assert.deepEqual(keys(model).slice(-3), ["u", "live:91", "r"], "the call and its result drawn first");
+});
+
 test("the search: the store's matches mapped to the blocks that show them, in the branch's order", async () => {
   const entries: Entry[] = [{ type: "message", id: "u", parentId: null, message: { role: "user", content: "list it", timestamp: 1 } }, call("a", "u", "c1", 2), { ...result("r", "a", "c1"), message: { role: "toolResult", toolCallId: "c1", toolName: "bash", content: [{ type: "text", text: "list of files" }], timestamp: 3 } }];
   const source = hub({ "/f": { generation: "g", entries } });

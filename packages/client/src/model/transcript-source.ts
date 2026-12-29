@@ -24,7 +24,7 @@ import type { HarnessState } from "#protocol/state.ts";
 import type { InventoryEntryData } from "#protocol/inventory.ts";
 import { laneKey, laneMessages, type LaneAnchor } from "#protocol/lanes.ts";
 import { StoredFold, type StoredEntry } from "#protocol/stored-view.ts";
-import type { AgentModel, Matches, Message, Saved, TranscriptItem } from "./agent-model.ts";
+import type { AgentModel, InFlightAfter, Matches, Message, Saved, TranscriptItem } from "./agent-model.ts";
 import { entryIdOfItemKey, itemsOfEntry, type Entry } from "./entry-items.ts";
 import { findMatches, type Matcher } from "./item-text.ts";
 import type { Sight } from "./transcript-viewport.ts";
@@ -159,7 +159,7 @@ export class TranscriptSource {
   private talked = false;
   /** What is in flight as last looked for on the branch (D6), and what was found. */
   private looked = "";
-  private saved: Saved = { answers: new Set(), lanes: new Map(), tools: new Set(), follows: false };
+  private saved: Saved = { answers: new Set(), lanes: new Map(), tools: new Set(), follows: undefined };
 
   constructor(model: AgentModel, sync: SessionSync, options: { hub: string; leaf: () => string | null | undefined; focus?: Focus; stored?: { sessionId: string; cwd: string } }) {
     this.model = model;
@@ -343,7 +343,7 @@ export class TranscriptSource {
   /** What is in flight, as one value to compare. */
   private inFlightKey(): string {
     const flight = this.model.inFlight;
-    return `${String(flight.answer)}|${String(flight.after)}|${flight.lane !== undefined ? `${flight.lane.session}:${String(flight.lane.timestamp)}` : ""}|${flight.tools.join(",")}`;
+    return `${String(flight.answer)}|${JSON.stringify(flight.after ?? null)}|${flight.lane !== undefined ? `${flight.lane.session}:${String(flight.lane.timestamp)}` : ""}|${flight.tools.join(",")}`;
   }
 
   /** A lane's journal read whole (its count not known yet: asked); one that cannot be read shows nothing. */
@@ -789,12 +789,9 @@ export class TranscriptSource {
     const answers = new Set<number>();
     const lanes = new Map<string, Set<number>>();
     const tools = new Set<string>();
-    let follows = false;
+    let follows: InFlightAfter | undefined;
     return chain([
-      () =>
-        flight.after !== undefined
-          ? whenAnswered(store.numberOf(this.hub, own, flight.after), (n) => void (follows = n !== undefined && onBranch(this.branch.numbers, n)))
-          : undefined,
+      () => (flight.after !== undefined ? whenAnswered(this.numberOfAfter(own, flight.after), (n) => void (follows = n !== undefined && onBranch(this.branch.numbers, n) ? flight.after : undefined)) : undefined),
       () =>
         whenAnswered(store.answers(this.hub, own, flight.answer !== undefined ? [flight.answer] : []), (found) => {
           for (const answer of found) {
@@ -832,6 +829,23 @@ export class TranscriptSource {
       ),
       () => void (this.saved = { answers, lanes, tools, follows }),
     ]);
+  }
+
+  /** The number of the entry the message being written follows (undefined: not here yet), found as it is told (InFlightAfter). */
+  private numberOfAfter(own: string, after: InFlightAfter): Answer<number | undefined> {
+    const store = this.sync.store;
+    switch (after.kind) {
+      case "entry":
+        return store.numberOf(this.hub, own, after.id);
+      case "answer":
+        return whenAnswered(store.answers(this.hub, own, [after.timestamp]), (found) => found.at(-1)?.n);
+      case "result":
+        return whenAnswered(store.toolResults(this.hub, own, [after.toolCallId]), (found) => found.at(-1)?.n);
+      case "message":
+        return store.messageAt(this.hub, own, after.role, after.timestamp);
+      default:
+        throw new Error(`unknown in-flight after: ${JSON.stringify(after satisfies never)}`);
+    }
   }
 
   /**

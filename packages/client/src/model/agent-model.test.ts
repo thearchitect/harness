@@ -42,7 +42,7 @@ function windowOf(entries: unknown[], items: readonly { at: number; item: Transc
     results,
     inventory: undefined,
     talked: false,
-    saved: { answers: new Set(answers.filter((item) => item.lane === undefined).map((item) => item.message.timestamp as number)), lanes, tools: new Set(results.keys()), follows: true },
+    saved: { answers: new Set(answers.filter((item) => item.lane === undefined).map((item) => item.message.timestamp as number)), lanes, tools: new Set(results.keys()), follows: undefined },
     revision: 0,
   };
 }
