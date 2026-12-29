@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { getCurrentSystemPrompt, getCurrentTools, type Message } from "@earendil-works/pi-ai";
 import { ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import type { PanelItem } from "#client/workbench/panel.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
@@ -51,7 +52,7 @@ test("lsp off by default, on and off from the panel from the next run; beautiful
   stand.script([{ text: "first answer" }, { text: "second answer" }, { text: "third answer" }]);
   // the global settings' key changes nothing
   settle(join(stand.layout.agent, "settings.json"), { noBeautifulCodeAnymore: true });
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   clients.push(client);
   await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });

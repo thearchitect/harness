@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import type { HubConnection } from "#client/connection.ts";
 import { ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import { WITHHELD_SETTING } from "#client/model/mcp-lending.ts";
 import { ClientSettings } from "#client/settings/client-settings.ts";
 import type { PanelItem } from "#client/workbench/panel.ts";
@@ -68,7 +69,7 @@ test("windows of one machine lend by their own connections; the agent knows the 
 
   // two windows of the laptop: its hub at home, the remote hub besides
   const open = async (): Promise<{ window: ClientModel; toRemote: HubConnection }> => {
-    const window = new ClientModel(new ClientSettings());
+    const window = new ClientModel(memoryStore(), new ClientSettings());
     windows.push(window);
     await window.addConnection(await laptop.connect(), { home: true, name: "local" });
     const toRemote = await remote.connect("unix", { machine: MACHINE });

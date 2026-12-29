@@ -5,7 +5,7 @@
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { occurrences, type Matcher } from "#client/workbench/search.ts";
+import { occurrences, type Matcher } from "#client/model/item-text.ts";
 
 /** Escape sequences in a drawn line: CSI (colors, styles), OSC (links), APC (pi-tui's markers). */
 const ESCAPE = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b_[^\x07\x1b]*(?:\x07|\x1b\\)/g;

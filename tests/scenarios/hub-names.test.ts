@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
 import { until } from "#testkit/wait.ts";
@@ -25,7 +26,7 @@ after(async () => {
 test("tabs find their agents on a hub the client names otherwise", async () => {
   const stand = await createStand({ name: "default" });
   stands.push(stand);
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   clients.push(client);
   const errors: LogRecord[] = [];
   client.log = new Logger("tui", (record) => (record.level === "error" ? errors.push(record) : undefined));
@@ -58,7 +59,7 @@ test("Ctrl+O lists the sessions of the chosen hub alone, without the hub's name 
   const own = await createStand({ name: "default" });
   const other = await createStand({ name: "default" });
   stands.push(own, other);
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   clients.push(client);
   await client.addEndpoint(() => own.connect("unix"), { home: true, name: "local" }).first;
   await client.addEndpoint(() => other.connect("unix"), { home: false, name: "far" }).first;

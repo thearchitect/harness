@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import { HubConnection } from "#client/connection.ts";
 import { agentKey, ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import type { AgentModel } from "#client/model/agent-model.ts";
 import { inProcessTransport } from "#hub/endpoints/transports.ts";
 import { ManualClock } from "#protocol/clock.ts";
@@ -36,7 +37,7 @@ function shown(model: AgentModel | undefined, text: string): number {
 test("an agent's writes: the client following it draws them from the journal; one following nothing is told each line as the file holds it", async () => {
   const stand = await createStand();
   stands.push(stand);
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   clients.push(client);
   const node = await client.addEndpoint(() => HubConnection.open(inProcessTransport(stand.hub), { client: "test" }), { home: true }).first;
   const watcher = await stand.connect();
@@ -67,7 +68,7 @@ test("a client that loses its hub in the middle of an answer shows it once, writ
   stands.push(stand);
   const clock = new ManualClock();
   let transport: Transport | undefined;
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   clients.push(client);
   const node = await client.addEndpoint(
     () => {

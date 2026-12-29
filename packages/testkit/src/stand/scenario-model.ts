@@ -97,9 +97,13 @@ function startedByEvent(context: { messages: Message[] }): boolean {
 
 /** The texts of the request's user messages: what tells sessions that play "main" apart. */
 function userTexts(context: { messages: Message[] }): string {
-  return context.messages
-    .flatMap((message) => (message.role !== "user" ? [] : typeof message.content === "string" ? [message.content] : message.content.map((block) => (block.type === "text" ? block.text : ""))))
-    .join("\n");
+  return (
+    context.messages
+      .flatMap((message) => (message.role !== "user" ? [] : typeof message.content === "string" ? [message.content] : message.content.map((block) => (block.type === "text" ? block.text : ""))))
+      .join("\n")
+      // a run's selector is harness's, not a message: it names the session that wrote (`from="<its name>"`), whose text it is not
+      .replace(/<active-mode [^>]*\/>/g, "")
+  );
 }
 
 /** Claims turn `index` for this process; false when another agent played it. */

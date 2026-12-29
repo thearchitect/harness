@@ -55,6 +55,21 @@ is SQLite's `user_version`; a database of another schema, or one that does not o
 removed and built again from the journals, and the hub's log says so (`journal_index_rebuilt`). The
 hub makes it when it is missing; no layout step moves it.
 
+Every client keeps whole copies of its hubs' sessions in a database of its own, the client's store
+(`packages/client/src/store/`): each journal's entries by number as its hub delivers them
+(`journal_read`, `journal_appended`; a hub's list reconciles it on every connection), and what is
+derived from them along each branch — the rows an entry's items take, their notices, their
+searchable text (an FTS5 trigram index). The TUI's is `~/.harness/client/sessions.db`
+(`node:sqlite`, WAL), shared by every window of the machine; a browser's is in OPFS (sqlite-wasm's
+`opfs-sahpool` in a Worker: one tab of an origin holds it, another keeps its copies in memory); the
+phone app's is expo-sqlite's `sessions.db`. It is no document either: its schema's version is
+`user_version`, raised with every change of what is derived; a database of an earlier schema, or
+one that does not open, is built anew and filled again from the hubs (`client_store_rebuilt` in the
+client's log); one of a newer schema is another version's, left as it is, and this window keeps its
+copies in memory (`client_store_memory`). The copies of transcripts of earlier versions
+(`client/cache/`, a browser's IndexedDB `harness-transcripts`, the app's `transcripts` cache) are
+removed when found (`client_cache_removed`).
+
 ## The store of secrets
 
 The user's secrets are not harness's documents: they are a cage at the root the hub's configuration

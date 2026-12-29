@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
 import { until, untilValue } from "#testkit/wait.ts";
@@ -51,7 +52,7 @@ describe("sessions, one kind of thing", () => {
   test("an agent starts a session of the workspace, writes into it after its run and during one, reads its answer; a client's `from` is dropped", async () => {
     const stand = await createStand();
     stands.push(stand);
-    const client = new ClientModel();
+    const client = new ClientModel(memoryStore());
     clients.push(client);
     await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
     const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });

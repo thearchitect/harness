@@ -12,6 +12,7 @@ import { after, describe, test } from "node:test";
 import { entry } from "#protocol/app-root.ts";
 import { HubConnection } from "#client/connection.ts";
 import { ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import { wsTransport } from "#client/ws-transport.ts";
 import { sshTransport } from "#hub/endpoints/transports.ts";
 import { createStand, nextRecord, type Stand } from "#testkit/stand/stand.ts";
@@ -57,7 +58,7 @@ describe("reaching a hub", () => {
     const status = await local.request("hub_status", {});
     assert.deepEqual(status.pairings.map((open) => open.used), ["laptop"], "the code shows who used it");
 
-    const client = new ClientModel();
+    const client = new ClientModel(memoryStore());
     const connection = await HubConnection.open(await wsTransport(base.replace(/^http/, "ws")), { client: "test", token });
     cleanups.push(() => connection.close());
     await client.addConnection(connection, { home: true, name: "work" });

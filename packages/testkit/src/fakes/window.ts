@@ -10,6 +10,7 @@ import { createInterface } from "node:readline";
 import type { Worker } from "node:worker_threads";
 import { HubConnection } from "#client/connection.ts";
 import { ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import { LocalHub } from "#hub/local.ts";
 import { machineIdentity } from "#hub/machine.ts";
 
@@ -22,7 +23,7 @@ const local = new LocalHub({
   // as the TUI: the process ends with its failed hub
   onLost: () => process.exit(1),
 });
-const client = new ClientModel();
+const client = new ClientModel(memoryStore());
 
 function report(line: object): void {
   process.stdout.write(`${JSON.stringify(line)}\n`);

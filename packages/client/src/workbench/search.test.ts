@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { TranscriptItem } from "../model/agent-model.ts";
-import { findMatches, itemText, matcherOf, occurrences, startingMatch } from "./search.ts";
+import { findMatches, startingMatch } from "./search.ts";
+import { itemText, matcherOf, occurrences } from "../model/item-text.ts";
 import { searchCountText } from "./workbench.ts";
 
 const items: TranscriptItem[] = [

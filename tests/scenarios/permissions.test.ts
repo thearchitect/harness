@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import type { PanelItem } from "#client/workbench/panel.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
 import { readLogs } from "#hub/log-files.ts";
@@ -33,7 +34,7 @@ function row(workbench: Workbench, id: string): PanelItem | undefined {
 test("PERMISSIONS: none where the hub tells none; the states as the HUB tab opens; Enter asks for one on the hub's machine", async () => {
   const stand = await createStand();
   stands.push(stand);
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   clients.push(client);
   await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });

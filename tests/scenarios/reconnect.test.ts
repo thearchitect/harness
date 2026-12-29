@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { HubConnection } from "#client/connection.ts";
 import { agentKey, ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import { inProcessTransport } from "#hub/endpoints/transports.ts";
 import { ManualClock } from "#protocol/clock.ts";
 import type { Transport } from "#protocol/hub.ts";
@@ -23,7 +24,7 @@ test("a lost connection is reopened; followed agents are followed again", async 
   stands.push(stand);
   const clock = new ManualClock();
   let transport: Transport | undefined;
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   const node = await client.addEndpoint(
     () => {
       transport = inProcessTransport(stand.hub);

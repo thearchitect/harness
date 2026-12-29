@@ -11,6 +11,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import type { PanelItem } from "#client/workbench/panel.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
 import { instructions } from "#extension/core/instruction-sets.ts";
@@ -33,7 +34,7 @@ after(async () => {
 
 /** A window on the stand's hub: its own client (its own store of interface settings). */
 async function window(stand: Stand): Promise<{ client: ClientModel; workbench: Workbench }> {
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   clients.push(client);
   await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   return { client, workbench: new Workbench(client, { cwd: stand.project, prefetch: false }) };

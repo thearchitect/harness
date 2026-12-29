@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import { ClientSettings } from "#client/settings/client-settings.ts";
 import { readLogs } from "#hub/log-files.ts";
 import { createStand, nextRecord, type Stand } from "#testkit/stand/stand.ts";
@@ -30,7 +31,7 @@ describe("browsers across machines", { skip: bundle === undefined ? "needs a bun
     await lender.connect("unix");
 
     // the window: this machine's hub at home, R besides; R may use this machine's browser (as every server, by default)
-    const window = new ClientModel(new ClientSettings());
+    const window = new ClientModel(memoryStore(), new ClientSettings());
     await window.addConnection(await lender.connect(), { home: true, name: "local" });
     const toRemote = await borrower.connect();
     await window.addConnection(toRemote, { home: false, name: "remote" });
@@ -79,7 +80,7 @@ describe("browsers across machines", { skip: bundle === undefined ? "needs a bun
     stands.push(lender, borrower);
     await borrower.connect("unix");
     await lender.connect("unix");
-    const window = new ClientModel(new ClientSettings());
+    const window = new ClientModel(memoryStore(), new ClientSettings());
     await window.addConnection(await lender.connect(), { home: true, name: "local" });
     await window.addConnection(await borrower.connect(), { home: false, name: "remote" });
     await until(() => readLogs(borrower.layout.log, { sources: ["hub"] }).some((record) => record.event === "mcp_offer" && Array.isArray(record.servers) && record.servers.includes("browser")), "R knows what the machine lends");

@@ -11,6 +11,7 @@ import { PROTOCOL_VERSION } from "#protocol/version.ts";
 import { ManualClock } from "#protocol/clock.ts";
 import { HubConnection, RequestError } from "../connection.ts";
 import { ClientModel, RECONNECT_MS } from "./client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 
 type Sent = { k: string; id?: string; op?: string; args?: unknown; agent?: string; rec?: { type: string; id?: string } };
 
@@ -132,7 +133,7 @@ describe("a connection being set up while its hub's agents come and go", () => {
         return startUp(op);
       }
     });
-    const client = new ClientModel();
+    const client = new ClientModel(memoryStore());
     await client.addEndpoint(hub.open, { home: true, name: "h", clock: new ManualClock() }).first;
     assert.deepEqual([...client.agents.keys()], ["h/a2"], "no ghost of the one that exited");
     client.dispose();
@@ -142,7 +143,7 @@ describe("a connection being set up while its hub's agents come and go", () => {
     const hub = listingHub((op, args) =>
       op === "agents_list" ? { agents: [listed("a1"), listed("a2")] } : op === "agent_attach" && (args as { agent: string }).agent === "a1" ? new RequestError({ code: "not_found", message: "no agent a1" }) : startUp(op),
     );
-    const client = new ClientModel();
+    const client = new ClientModel(memoryStore());
     await client.addEndpoint(hub.open, { home: true, name: "h", clock: new ManualClock() }).first;
     assert.equal(client.hubs.get("h")?.state, "online");
     assert.deepEqual([hub.opened(), hub.closed()], [1, 0]);
@@ -161,7 +162,7 @@ describe("a connection being set up while its hub's agents come and go", () => {
       }
     });
     const clock = new ManualClock();
-    const client = new ClientModel();
+    const client = new ClientModel(memoryStore());
     await assert.rejects(client.addEndpoint(hub.open, { home: true, name: "h", clock }).first, /closed/);
     assert.equal(client.hubs.get("h")?.state, "offline");
     clock.advance(RECONNECT_MS[0] ?? 0);
@@ -198,7 +199,7 @@ const summary = { status: "running" as const, mode: "plan" as const, title: "t",
 
 async function connected() {
   const hub = fakeHub();
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   await client.addConnection(await HubConnection.open(hub.transport, { client: "test" }), { home: true, name: "h" });
   client.noteAgent("h", { id: "a1", sessionId: "s", cwd: "/p", startedAt: 0, summary });
   return { hub, client };

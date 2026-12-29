@@ -1,11 +1,11 @@
 // Loading ahead in the background (plan polish-3 D), the same for the TUI and the app: every session
-// the operator may open is in memory, whole, before it is opened. In order: the active tab; the
-// window's other tabs, most recently used first; then the stored sessions of the hubs' lists, most
-// recently changed first. A running agent is followed (live) and its older entries loaded to the
-// beginning; a session without one is read from its journal (journal_read) and read on when the
-// journal grew or is of another generation (its list says; checked when the lists are read, at most
-// once a minute). `ui.prefetch`: `all` (default),
-// `tabs` (the window's tabs only), `off`.
+// the operator may open is in the client's store, whole, before it is opened. In order: the active
+// tab; the window's other tabs, most recently used first; then the stored sessions of the hubs'
+// lists, most recently changed first. A tab's running agent is followed (live) and its older entries
+// loaded to the beginning; a tab without one is read from its journal (journal_read) and read on when
+// the journal grew or is of another generation (its list says; checked when the lists are read, at
+// most once a minute). A session of the lists is only copied into the store (store/sync.ts): nothing
+// of it is kept in memory. `ui.prefetch`: `all` (default), `tabs` (the window's tabs only), `off`.
 
 import { RequestError } from "../connection.ts";
 import { storedKey, type ClientModel } from "./client-model.ts";
@@ -98,14 +98,14 @@ export class Prefetch {
     const listed = listing ? await this.listed() : [];
     this.listedAt = listing ? now : this.listedAt;
     for (const target of this.tabs()) {
-      await this.loadOne(target);
+      await this.loadOne(target, "tab");
     }
     if (prefetchMode(this.client.ui.values) === "all") {
       for (const target of listed) {
         if (this.stopped) {
           return;
         } else {
-          await this.loadOne(target);
+          await this.loadOne(target, "listed");
         }
       }
     } else {
@@ -130,10 +130,10 @@ export class Prefetch {
   current: PrefetchTarget | undefined;
 
   /** One session: a failure is its own (logged; a file gone is told), the pass goes on with the others. */
-  private async loadOne(target: PrefetchTarget): Promise<void> {
+  private async loadOne(target: PrefetchTarget, as: "tab" | "listed"): Promise<void> {
     this.current = target;
     try {
-      await this.load(target);
+      await (as === "tab" ? this.load(target) : this.copy(target));
     } catch (error) {
       this.client.log.warn("prefetch_failed", { hub: target.hub, agent: target.agent, file: target.file, error: error instanceof Error ? error.message : String(error) });
       if (error instanceof RequestError && error.code === "not_found" && target.agent === undefined) {
@@ -146,6 +146,19 @@ export class Prefetch {
     }
   }
 
+  /** A session of a hub's list: its journal copied whole into the store (what it lacks read), nothing kept in memory. */
+  private async copy(target: PrefetchTarget): Promise<void> {
+    if (this.stopped || !this.client.connections.has(target.hub) || this.client.hubs.get(target.hub)?.state !== "online") {
+      return; // gone, or not reachable now
+    } else if (target.file !== undefined) {
+      const read = await this.client.sync.fill(target.hub, target.file, { whole: true });
+      this.loaded += read > 0 ? 1 : 0;
+    } else {
+      // a draft without a file yet: nothing stored
+    }
+  }
+
+  /** A tab of the window: its model loaded whole (a running agent followed). */
   private async load(target: PrefetchTarget): Promise<void> {
     if (this.stopped || !this.client.connections.has(target.hub) || this.client.hubs.get(target.hub)?.state !== "online") {
       return; // gone, or not reachable now

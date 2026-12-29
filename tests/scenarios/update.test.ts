@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import { PANEL_ROW_COLUMNS } from "#client/workbench/panel-size.ts";
 import type { PanelItem } from "#client/workbench/panel.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
@@ -132,7 +133,7 @@ test("UPDATE: bump and build in the background, the switch confirmed with its ag
   const stand = await createStand({ updates: { env: { ...process.env, HARNESS_UPDATE_CHECK: "off", HARNESS_MANIFEST: manifest }, manifest } });
   stands.push(stand);
   stand.models(["scripted"]);
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   clients.push(client);
   await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
@@ -200,7 +201,7 @@ test("a run harness was updated past: the hub removes it when it starts, nothing
     updates: { env: { ...process.env, HARNESS_UPDATE_CHECK: "off", HARNESS_MANIFEST: manifest }, manifest, revision: "ccccccc" },
   });
   stands.push(stand);
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   clients.push(client);
   await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
@@ -222,7 +223,7 @@ test("a run harness was updated past: the hub removes it when it starts, nothing
 test("a hub whose configuration declares no update: the row says so, Enter tells how", async () => {
   const stand = await createStand();
   stands.push(stand);
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   clients.push(client);
   await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });

@@ -6,7 +6,7 @@
 //   hub/      the hub's: settings.json, defaults.json, workspace.json, devices.json, pairings.json,
 //             config.json, sessions/, index.db (the sessions' journals' index), attachments/,
 //             clients/ (the web clients' stores)
-//   client/   this machine's clients': remotes.json, window.json, settings.json, cache/ (transcripts)
+//   client/   this machine's clients': remotes.json, window.json, settings.json, sessions.db (the hubs' journals)
 //   browser/  the machine's browser (the hub's browser host): profile/ (Chrome's user data directory)
 //   run/      what lives while processes do: hub.sock, hub.lock, locks/, browser/ (the machine's
 //             browser's launch: its holder's socket and state, extension/browser/holder.ts)
@@ -48,6 +48,8 @@ export type Layout = {
   window: string;
   /** This machine's TUI's interface settings. */
   clientSettings: string;
+  /** This machine's TUIs' store: the copies of their hubs' journals (client/store, a cache). */
+  sessionsDb: string;
   run: string;
   socket: string;
   /** Who holds the hub on this machine (a window's or a service's pid). */
@@ -101,6 +103,7 @@ export function layoutOf(home: string): Layout {
     remotes: at("client", "remotes.json"),
     window: at("client", "window.json"),
     clientSettings: at("client", "settings.json"),
+    sessionsDb: at("client", "sessions.db"),
     run: at("run"),
     socket: at("run", "hub.sock"),
     browserProfile: at("browser", "profile"),

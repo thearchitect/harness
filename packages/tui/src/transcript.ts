@@ -29,7 +29,7 @@ import { sentFrom } from "#protocol/entry-types.ts";
 import { TranscriptViewport, type ViewportJump } from "#client/model/transcript-viewport.ts";
 import type { ScrollAnchor } from "#client/workbench/view-state.ts";
 import type { Lane } from "#protocol/state.ts";
-import { occurrences } from "#client/workbench/search.ts";
+import { occurrences } from "#client/model/item-text.ts";
 import { drawnLive } from "#client/workbench/thinking.ts";
 import type { SearchView } from "#client/workbench/workbench.ts";
 import { paintLine, searchColors, visibleText, withLabel } from "./search-paint.ts";

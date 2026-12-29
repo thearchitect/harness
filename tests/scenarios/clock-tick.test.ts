@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { CLOCK_TICK_MS } from "#client/spinner.ts";
 import { ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
 import { ManualClock } from "#protocol/clock.ts";
 import { until } from "#testkit/wait.ts";
@@ -30,7 +31,7 @@ function ticking(clock: ManualClock): boolean {
 test("a running task's time goes on by the workbench's tick, not by the hub's records", async () => {
   const stand = await createStand();
   stands.push(stand);
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   clients.push(client);
   await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   const clock = new ManualClock(Date.now());

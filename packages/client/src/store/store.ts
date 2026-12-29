@@ -1,0 +1,186 @@
+// The client's store (D8): whole copies of its hubs' session journals, the one place the client
+// keeps what sessions hold. Every answer is `Answer<T>`: the TUI's and the app's stores answer in the
+// same turn (SqlStore over a synchronous driver), the web's from its Worker (worker-store.ts) —
+// `whenAnswered` goes on in the same turn when it can.
+
+import type { JournalLine, SessionListItem } from "#protocol/hub.ts";
+import type { HarnessState } from "#protocol/state.ts";
+import type { SessionView } from "#protocol/hap.ts";
+import type { Message } from "../model/agent-model.ts";
+import type { Matcher } from "../model/item-text.ts";
+import type { SqlDriver } from "./driver.ts";
+import { dropRows, ingest, type Ingested, type JournalTold, type NumberRange } from "./ingest.ts";
+import { branchOf, hasMessageTsOf, hasToolResultOf, journalOf, linesOf, missingOf, rowsOf, searchOf, toolResultOf, windowOf, type StoredBranch, type StoredJournal, type StoredMatch, type StoredRow } from "./queries.ts";
+import { prepareSchema } from "./schema.ts";
+
+/** A value now, or later. */
+export type Answer<T> = T | Promise<T>;
+
+/** `fn` on an answer: in the same turn when it is here, when it comes otherwise (an answer of `fn`'s own is waited for alike). */
+export function whenAnswered<T, R>(answer: Answer<T>, fn: (value: T) => Answer<R>): Answer<R> {
+  return answer instanceof Promise ? answer.then(fn) : fn(answer);
+}
+
+/** A stored session's state and view as its entries tell them (protocol/stored-view.ts), at a leaf. */
+export type StoredView = { leaf: number; state: HarnessState; session: SessionView };
+
+/** What opening a client's store did (built anew, kept in memory, copies of earlier versions removed), said in its log. */
+export type StoreNote = { event: string; fields: Record<string, unknown> };
+
+/** What a reconciliation with a hub's list did: the files dropped (gone from it) and those read anew (another generation). */
+export type Reconciled = { dropped: string[]; reset: string[] };
+
+export interface SessionStore {
+  /** Whether it answers in the same turn. */
+  readonly sync: boolean;
+  /** A journal as copied (undefined: not known to the store). */
+  journal(hub: string, file: string): Answer<StoredJournal | undefined>;
+  /** What a hub told of a journal: its generation, count and entries (store/ingest.ts). */
+  ingest(hub: string, file: string, told: JournalTold): Answer<Ingested>;
+  /** The numbers of a journal not here yet. */
+  missing(hub: string, file: string): Answer<NumberRange[]>;
+  /**
+   * A hub's list of sessions (asked at `asked`, ms): each one's generation and count taken (another
+   * generation drops its rows), its item kept; a session gone from it, told of before it was asked, dropped.
+   */
+  reconcile(hub: string, sessions: readonly SessionListItem[], asked: number): Answer<Reconciled>;
+  /** A session's copy dropped. */
+  forget(hub: string, file: string): Answer<void>;
+  /** The files the store holds of a hub. */
+  files(hub: string): Answer<string[]>;
+  branch(hub: string, file: string, leaf: string | null | undefined): Answer<StoredBranch | undefined>;
+  lines(hub: string, file: string, numbers: Int32Array): Answer<JournalLine[]>;
+  rows(hub: string, file: string, numbers: Int32Array): Answer<Int32Array>;
+  window(hub: string, file: string, numbers: Int32Array, fromRow: number, toRow: number): Answer<StoredRow[]>;
+  toolResult(hub: string, file: string, toolCallId: string): Answer<Message | undefined>;
+  hasToolResult(hub: string, file: string, toolCallId: string): Answer<boolean>;
+  hasMessageTs(hub: string, file: string, timestamp: number): Answer<boolean>;
+  search(hub: string, file: string, numbers: Int32Array, matcher: Matcher): Answer<StoredMatch[]>;
+  /** The agent's leaf as last told (its entry's number; null: the file's last entry). */
+  setLeaf(hub: string, file: string, leaf: number | null): Answer<void>;
+  storedView(hub: string, file: string): Answer<StoredView | undefined>;
+  setStoredView(hub: string, file: string, view: StoredView): Answer<void>;
+  close(): Answer<void>;
+}
+
+/** The store over one database (driver.ts): the TUI's, the app's, and the web's inside its Worker. */
+export class SqlStore implements SessionStore {
+  readonly sync = true;
+  private readonly driver: SqlDriver;
+  private readonly now: () => number;
+  /** What preparing the database did (a schema built anew: from what). */
+  readonly rebuilt: string | undefined;
+
+  constructor(driver: SqlDriver, now: () => number = Date.now) {
+    this.driver = driver;
+    this.now = now;
+    this.rebuilt = prepareSchema(driver).rebuilt;
+  }
+
+  journal(hub: string, file: string): StoredJournal | undefined {
+    return journalOf(this.driver, hub, file);
+  }
+
+  ingest(hub: string, file: string, told: JournalTold): Ingested {
+    return ingest(this.driver, hub, file, told, this.now());
+  }
+
+  missing(hub: string, file: string): NumberRange[] {
+    const count = this.driver.query<{ count: number }>("SELECT count FROM sessions WHERE hub = ? AND file = ?", [hub, file])[0]?.count ?? 0;
+    return missingOf(this.driver, hub, file, count);
+  }
+
+  reconcile(hub: string, sessions: readonly SessionListItem[], asked: number): Reconciled {
+    return this.driver.transaction(() => {
+      const reset: string[] = [];
+      for (const session of sessions) {
+        const known = this.driver.query<{ generation: string }>("SELECT generation FROM sessions WHERE hub = ? AND file = ?", [hub, session.path])[0];
+        if (known === undefined) {
+          this.driver.query("INSERT INTO sessions(hub, file, session_id, generation, count, summary, seen) VALUES (?, ?, ?, ?, ?, ?, ?)", [hub, session.path, session.id, session.generation, session.count, JSON.stringify(session), asked]);
+        } else if (session.generation !== "" && known.generation !== session.generation) {
+          dropRows(this.driver, hub, session.path);
+          this.driver.query("UPDATE sessions SET session_id = ?, generation = ?, count = ?, summary = ?, leaf_n = NULL, stored_view = NULL, stored_view_leaf = NULL, seen = max(seen, ?) WHERE hub = ? AND file = ?", [session.id, session.generation, session.count, JSON.stringify(session), asked, hub, session.path]);
+          reset.push(session.path);
+        } else {
+          this.driver.query("UPDATE sessions SET session_id = ?, count = max(count, ?), summary = ?, seen = max(seen, ?) WHERE hub = ? AND file = ?", [session.id, session.count, JSON.stringify(session), asked, hub, session.path]);
+        }
+      }
+      const listed = new Set(sessions.map((session) => session.path));
+      const dropped = this.driver
+        .query<{ file: string }>("SELECT file FROM sessions WHERE hub = ? AND seen < ?", [hub, asked])
+        .map((row) => row.file)
+        .filter((file) => !listed.has(file));
+      for (const file of dropped) {
+        dropRows(this.driver, hub, file);
+        this.driver.query("DELETE FROM sessions WHERE hub = ? AND file = ?", [hub, file]);
+      }
+      this.driver.query("INSERT INTO hubs(hub, listed) VALUES (?, ?) ON CONFLICT(hub) DO UPDATE SET listed = excluded.listed", [hub, asked]);
+      return { dropped, reset };
+    });
+  }
+
+  forget(hub: string, file: string): void {
+    this.driver.transaction(() => {
+      dropRows(this.driver, hub, file);
+      this.driver.query("DELETE FROM sessions WHERE hub = ? AND file = ?", [hub, file]);
+    });
+  }
+
+  files(hub: string): string[] {
+    return this.driver.query<{ file: string }>("SELECT file FROM sessions WHERE hub = ? ORDER BY file", [hub]).map((row) => row.file);
+  }
+
+  branch(hub: string, file: string, leaf: string | null | undefined): StoredBranch | undefined {
+    return branchOf(this.driver, hub, file, leaf);
+  }
+
+  lines(hub: string, file: string, numbers: Int32Array): JournalLine[] {
+    return linesOf(this.driver, hub, file, numbers);
+  }
+
+  rows(hub: string, file: string, numbers: Int32Array): Int32Array {
+    return rowsOf(this.driver, hub, file, numbers);
+  }
+
+  window(hub: string, file: string, numbers: Int32Array, fromRow: number, toRow: number): StoredRow[] {
+    return windowOf(this.driver, hub, file, numbers, fromRow, toRow);
+  }
+
+  toolResult(hub: string, file: string, toolCallId: string): Message | undefined {
+    return toolResultOf(this.driver, hub, file, toolCallId);
+  }
+
+  hasToolResult(hub: string, file: string, toolCallId: string): boolean {
+    return hasToolResultOf(this.driver, hub, file, toolCallId);
+  }
+
+  hasMessageTs(hub: string, file: string, timestamp: number): boolean {
+    return hasMessageTsOf(this.driver, hub, file, timestamp);
+  }
+
+  search(hub: string, file: string, numbers: Int32Array, matcher: Matcher): StoredMatch[] {
+    return searchOf(this.driver, hub, file, numbers, matcher);
+  }
+
+  setLeaf(hub: string, file: string, leaf: number | null): void {
+    this.driver.query("UPDATE sessions SET leaf_n = ? WHERE hub = ? AND file = ?", [leaf, hub, file]);
+  }
+
+  storedView(hub: string, file: string): StoredView | undefined {
+    const row = this.driver.query<{ stored_view: string | null; stored_view_leaf: number | null }>("SELECT stored_view, stored_view_leaf FROM sessions WHERE hub = ? AND file = ?", [hub, file])[0];
+    if (row === undefined || row.stored_view === null || row.stored_view_leaf === null) {
+      return undefined;
+    } else {
+      const view = JSON.parse(row.stored_view) as Omit<StoredView, "leaf">;
+      return { leaf: row.stored_view_leaf, state: view.state, session: view.session };
+    }
+  }
+
+  setStoredView(hub: string, file: string, view: StoredView): void {
+    this.driver.query("UPDATE sessions SET stored_view = ?, stored_view_leaf = ? WHERE hub = ? AND file = ?", [JSON.stringify({ state: view.state, session: view.session }), view.leaf, hub, file]);
+  }
+
+  close(): void {
+    this.driver.close();
+  }
+}

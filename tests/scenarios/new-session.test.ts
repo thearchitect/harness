@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
 import { until } from "#testkit/wait.ts";
@@ -23,7 +24,7 @@ after(async () => {
 test("a new session's tab is there before its agent; a message sent at once is answered", async () => {
   const stand = await createStand();
   stands.push(stand);
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   clients.push(client);
   await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
@@ -45,7 +46,7 @@ test("a new session's tab is there before its agent; a message sent at once is a
 test("a new session closed while its agent starts leaves no agent behind, and nothing is said wrong", async () => {
   const stand = await createStand();
   stands.push(stand);
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   clients.push(client);
   // the hub answers agent_start when the test lets it
   let release = (): void => undefined;

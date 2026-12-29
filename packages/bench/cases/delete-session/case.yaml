@@ -231,15 +231,15 @@ rubric:
                   this.client.changeTabs(closed.hub, { kind: "close", sessionId: closed.sessionId });
   - id: transcript-cache-dropped
     weight: 1
-    point: The deleting client drops its cached copy of the transcript through `TranscriptCache.drop` (the TUI's `client/cache/<hub>/<session>.json`, a page's IndexedDB).
+    point: The deleting client drops its copy of the session's journal from its store through `SessionStore.forget` (the TUI's `client/sessions.db`, a page's OPFS); other clients drop theirs when their next list of the hub's sessions no longer has it (`reconcile`).
     hinted_at: 0
     evidence:
-      - path: packages/client/src/model/transcript-source.ts
+      - path: packages/client/src/store/store.ts
         quote: |2-
-            drop(hub: string, sessionId: string): Promise<void>;
-      - path: packages/tui/src/transcript-cache.ts
+            forget(hub: string, file: string): Answer<void>;
+      - path: packages/client/src/store/store.ts
         quote: |2-
-              drop: async (hub, sessionId) => {
+            reconcile(hub: string, sessions: readonly SessionListItem[], asked: number): Answer<Reconciled>;
   - id: other-windows-follow
     weight: 1
     point: Other windows need no new event, because the tab's removal reaches them as a `workspace` event and `followShown` moves a window that shows it to its neighbour, while a session opened from a list read before the deletion fails `agent_start` with `not_found` and `removeGoneTab` takes its tab out.

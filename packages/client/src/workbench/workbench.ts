@@ -43,7 +43,8 @@ import type { TaskHeading } from "./task-view.ts";
 import { failedPhase, updateAsks, updateRows, type UpdateRowId } from "./update-section.ts";
 import { taskLabel, type CommandTask, type SubagentTask } from "#protocol/tasks.ts";
 import { stampedTerminalText } from "#protocol/terminal-text.ts";
-import { startingMatch, type Matcher } from "./search.ts";
+import { startingMatch } from "./search.ts";
+import type { Matcher } from "../model/item-text.ts";
 import {
   activeTabOf,
   anchorKey,

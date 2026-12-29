@@ -66,6 +66,7 @@ import { logsCommand } from "./logs.ts";
 import { LOCAL_HUB, startWindow, type HarnessWindow, type WindowStart } from "./window.ts";
 import { viewStoreOf } from "#client/settings/stores.ts";
 import { tuiClientStore } from "#tui/client-store.ts";
+import { openTuiStore } from "#tui/sql-node.ts";
 
 const DEFAULT_HUB = "default";
 
@@ -447,6 +448,7 @@ async function runTui(args: string[]): Promise<void> {
     start,
     ...(values.model !== undefined ? { model: values.model } : {}),
     store,
+    sessions: openTuiStore(home),
     extensions: piExtensions(),
     holdsHome: () => local.holds,
     update: {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { matcherOf } from "#client/workbench/search.ts";
+import { matcherOf } from "#client/model/item-text.ts";
 import { paintLine, visibleText, type SearchColors } from "./search-paint.ts";
 
 const colors: SearchColors = { lineBg: "\x1b[48;2;58;48;85m", occurrence: "\x1b[48;2;167;152;215m\x1b[38;2;58;48;85m\x1b[1m", bar: "\x1b[38;2;167;152;215m" };

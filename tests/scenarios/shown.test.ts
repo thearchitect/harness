@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { setKittyProtocolActive } from "@earendil-works/pi-tui";
 import { ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import type { WindowState } from "#client/workbench/view-state.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
 import { TuiDriver } from "#testkit/drivers/tui.ts";
@@ -38,7 +39,7 @@ async function twoHubs(store?: { state: WindowState | undefined }): Promise<{ wo
   const local = await createStand();
   const far = await createStand({ name: "far" });
   stands.push(local, far);
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   clients.push(client);
   await client.addEndpoint(() => local.connect("unix"), { home: true, name: "local" }).first;
   await client.addEndpoint(() => far.connect("unix"), { home: false, name: "far" }).first;
@@ -139,7 +140,7 @@ test("the session shown goes: its neighbour on its hub shows, at its place; the 
 
   // beta shown, closed in another window on the same hub: gamma takes its place
   await workbench.gotoTab(workbench.tabs().findIndex((tab) => tab.sessionId === beta));
-  const other = new ClientModel();
+  const other = new ClientModel(memoryStore());
   clients.push(other);
   await other.addEndpoint(() => local.connect("unix"), { home: true, name: "local" }).first;
   const otherWindow = new Workbench(other, { cwd: local.project, prefetch: false });
@@ -164,7 +165,7 @@ test("a window left on a hub's folders starts on them; one left on a session sta
   assert.deepEqual({ active: first.workbench.windowState().active, hub: first.workbench.windowState().hub }, { active: undefined, hub: "far" }, "left on far's folders: no session");
 
   // the same hubs, another window with that state
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   clients.push(client);
   await client.addEndpoint(() => first.local.connect("unix"), { home: true, name: "local" }).first;
   await client.addEndpoint(() => first.far.connect("unix"), { home: false, name: "far" }).first;

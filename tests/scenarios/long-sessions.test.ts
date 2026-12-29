@@ -1,16 +1,21 @@
 // Long sessions (plan polish-3 D): sessions are loaded ahead whole in the background — the window's
-// tabs and the sessions of the hub's list, read from their files without agents — and a frame draws
-// what is in sight, so scrolling costs the same in a session of 5000 entries as in one of 50, and the
-// whole session is there to scroll and search to its first message. A session opened from the list
-// shows at once from what was read; its agent starts meanwhile and carries on with the same items.
+// tabs into their models, the sessions of the hub's list into the client's store alone — and a frame
+// draws what is in sight, so scrolling costs the same in a session of 5000 entries as in one of 50,
+// and the whole session is there to scroll and search to its first message. A session opened from
+// the list shows at once from the store, nothing of it read again; a window opened again on the same
+// store reads nothing it holds.
 
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { cwdSessionsDir } from "#protocol/layout.ts";
 import { after, test } from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { HubConnection } from "#client/connection.ts";
 import { agentKey } from "#client/model/client-model.ts";
+import type { SessionStore } from "#client/store/store.ts";
+import { openTuiStore } from "#tui/sql-node.ts";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { inProcessTransport } from "#hub/endpoints/transports.ts";
 import { TuiDriver } from "#testkit/drivers/tui.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
@@ -59,6 +64,12 @@ function longSession(stand: Stand, name: string): { id: string; path: string } {
   return { id: session.getSessionId(), path };
 }
 
+/** Whether the store holds a journal whole (the TUI's answers at once). */
+const whole = (store: SessionStore, hub: string, file: string | undefined): boolean => {
+  const journal = file !== undefined ? store.journal(hub, file) : undefined;
+  return !(journal instanceof Promise) && journal?.whole === true;
+};
+
 /** The session's messages of a model (not their notices, not the client's own intro). */
 const entries = (model: { items: { kind: string }[] } | undefined): number => model?.items.filter((item) => item.kind === "message").length ?? 0;
 
@@ -81,18 +92,18 @@ test("long sessions: loaded ahead whole, a frame draws what is in sight, the fir
   };
   await tui.waitForText(holds(`gamma answer ${ENTRIES / 2 - 1}`));
 
-  // loaded ahead whole: the tabs' agents to their first entries, the listed session from its file
+  // loaded ahead whole: the tabs' agents to their first entries, the listed session into the store alone
   const state = (): string =>
-    JSON.stringify(
-      [...tui.workbench.tabs().map((tab) => (tab.agent !== undefined ? tui.client.full.get(agentKey(node, tab.agent.id)) : undefined)), tui.client.storedModel(node, sessions[3]?.path)].map((model) =>
+    JSON.stringify([
+      ...tui.workbench.tabs().map((tab) => (tab.agent !== undefined ? tui.client.full.get(agentKey(node, tab.agent.id)) : undefined)).map((model) =>
         model === undefined ? null : { complete: model.complete, count: model.count, gaps: model.gaps, entries: entries(model), file: model.session?.sessionFile },
       ),
-    );
+      tui.client.store.journal(node, sessions[3]?.path ?? ""),
+    ]);
   await tui.waitForText(() => {
     const long = tui.workbench.tabs().filter((tab) => sessions.some((session) => session.id === tab.sessionId));
-    const whole = long.length === 3 && long.every((tab) => tab.agent !== undefined && tui.client.full.get(agentKey(node, tab.agent.id))?.complete === true && entries(tui.client.full.get(agentKey(node, tab.agent.id))) === ENTRIES);
-    const listed = tui.client.storedModel(node, sessions[3]?.path);
-    return whole && listed !== undefined && listed.complete && entries(listed) === ENTRIES;
+    const tabs = long.length === 3 && long.every((tab) => tab.agent !== undefined && tui.client.full.get(agentKey(node, tab.agent.id))?.complete === true && entries(tui.client.full.get(agentKey(node, tab.agent.id))) === ENTRIES);
+    return tabs && whole(tui.client.store, node, sessions[3]?.path);
   }).catch((error: unknown) => {
     throw new Error(`not loaded whole: ${state()}`, { cause: error });
   });
@@ -115,29 +126,71 @@ test("long sessions: loaded ahead whole, a frame draws what is in sight, the fir
 
   await tui.press("\x1b");
 
-  // the listed session opens at once from what was read; its agent carries on with the same items
+  // the listed session: nothing of it in memory; opened, whole at once from the store
   const listed = sessions[3];
   assert.ok(listed !== undefined);
-  const read = tui.client.storedModel(node, listed.path);
-  const first = read?.items[0];
+  assert.equal(tui.client.storedModel(node, listed.path), undefined, "no model of a session of the list");
   await tui.workbench.openSession(node, { id: listed.id, path: listed.path, cwd: stand.project });
   await tui.waitForText(holds(`listed answer ${ENTRIES / 2 - 1}`));
   const tab = tui.workbench.activeTab();
   assert.ok(tab?.agent !== undefined);
   const model = tui.client.full.get(agentKey(node, tab.agent.id));
-  assert.equal(model, read, "the model read from the file is the agent's");
-  assert.equal(model?.items.find((item) => item.kind !== "local"), first, "its items stay");
+  assert.equal(model?.complete, true, "whole at once");
   assert.equal(entries(model), ENTRIES);
 
-  // a tab followed anew shows its newest entries, the older ones loaded ahead in under them while it
-  // is in sight; the notices are made again with each range, the last answer's drawn at the end still
+  // a tab followed anew draws from the store at once, whole; the last answer's notice at the end still
   const gamma = tui.workbench.tabs().findIndex((candidate) => candidate.sessionId === sessions[2]?.id);
   const gammaAgent = tui.workbench.tabs()[gamma]?.agent;
   assert.ok(gammaAgent !== undefined);
   await tui.client.unfollow(node, gammaAgent.id);
   await tui.workbench.activate(gamma);
-  assert.ok(tui.screen().agent?.complete === false, "older entries to load");
   await tui.waitForText(() => tui.screen().agent?.complete === true && entries(tui.screen().agent) === ENTRIES);
   await tui.press("\x1b[1;5F"); // Ctrl+End: the tab kept its place up at the first message
   await tui.waitForText((screen) => screen.includes(`gamma answer ${ENTRIES / 2 - 1}`) && screen.includes("Cache miss"));
+});
+
+test("a window opened again on the machine's store reads nothing it holds: a session shown whole from it", async () => {
+  const stand = await createStand({});
+  stands.push(stand);
+  const session = longSession(stand, "kept");
+  const home = mkdtempSync(join(tmpdir(), "harness-home-"));
+  const open = async (reads: unknown[]): Promise<TuiDriver> => {
+    const tui = await TuiDriver.start(
+      async () => {
+        const connection = await HubConnection.open(inProcessTransport(stand.hub), { client: "tui", capabilities: ["component-bridge"] });
+        const request = connection.request.bind(connection);
+        connection.request = ((op, args) => {
+          if (op === "journal_read" && (args as { file: string }).file === session.path) {
+            reads.push(args);
+          } else {
+            // another request
+          }
+          return request(op, args);
+        }) as typeof connection.request;
+        return connection;
+      },
+      { cwd: stand.project, sessions: openTuiStore(home) },
+    );
+    drivers.push(tui);
+    return tui;
+  };
+
+  // the first window copies the session whole into the machine's store, loading ahead
+  const firstReads: unknown[] = [];
+  const first = await open(firstReads);
+  await first.waitForText(() => whole(first.client.store, first.client.home ?? "", session.path));
+  assert.ok(firstReads.length > 0, "read from its hub");
+  first.stop();
+
+  // the next one shows it from the store: its hub is asked for nothing of it (only for what its agent
+  // writes when it starts, after it)
+  const reads: unknown[] = [];
+  const next = await open(reads);
+  const node = next.client.home ?? "";
+  await next.workbench.openSession(node, { id: session.id, path: session.path, cwd: stand.project });
+  await next.waitForText(() => next.screen().agent?.complete === true && entries(next.screen().agent) === ENTRIES);
+  assert.deepEqual(
+    reads.filter((args) => (args as { from: number }).from <= ENTRIES),
+    [],
+  );
 });

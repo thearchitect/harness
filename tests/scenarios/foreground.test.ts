@@ -10,6 +10,8 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AgentModel, type TranscriptItem } from "#client/model/agent-model.ts";
 import { TranscriptSource } from "#client/model/transcript-source.ts";
+import { SessionSync } from "#client/store/sync.ts";
+import { memoryStore } from "#testkit/store.ts";
 import type { SnapshotData } from "#protocol/hap.ts";
 import type { RawDriver } from "#testkit/drivers/raw.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
@@ -64,9 +66,10 @@ function results(model: AgentModel): number {
 /** A task_start of a subagent on Claude Code (the fake). */
 const builder = (name: string, prompt: string, more: Record<string, unknown>) => ({ name: "task_start", args: { session: { subagent: true, name, prompt, cwd: ".", model: "claude-code/opus:medium", mode: "build", expect_s: 3600, ...more } } });
 
-/** A client's model of the session drawn from its journal, to the agent's leaf (attached again) or to the file's end (stored). */
+/** A client's model of the session drawn from its journal, to the agent's leaf (attached again) or to the file's end (stored), through a store of its own. */
 async function fromJournal(raw: RawDriver, model: AgentModel, file: string): Promise<AgentModel> {
-  const source = new TranscriptSource(model, (path, generation, from, to) => raw.api.request("journal_read", { file: path, generation, from, to }), {
+  const sync = new SessionSync({ store: memoryStore(), read: (_hub, path, generation, from, to) => raw.api.request("journal_read", { file: path, generation, from, to }), log: () => raw.client.log });
+  const source = new TranscriptSource(model, sync, {
     hub: raw.hub,
     leaf: () => (model.agentId !== "" ? model.session?.leaf : undefined),
   });

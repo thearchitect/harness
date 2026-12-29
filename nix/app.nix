@@ -6,6 +6,7 @@
   stdenv,
   importNpmLock,
   nodejs,
+  esbuild,
   python3,
   jetbrains-mono,
   iosevka-bin,
@@ -102,6 +103,13 @@ let
       cp ${icons}/icon.png ${icons}/adaptive-foreground.png ${icons}/favicon.png assets/
       cp ${icons}/apple-touch-icon.png public/
       node node_modules/expo/bin/cli export --platform web --output-dir $out
+      # the client's store runs in a Worker (src/sql-worker.ts) with sqlite-wasm's wasm beside it:
+      # built by esbuild, not Metro (Metro makes a worker only of a literal URL of import.meta.url,
+      # and sqlite-wasm finds its wasm by import.meta.url); the app's tsconfig names #protocol and
+      # #client, the app's modules serve the shared packages' npm imports
+      NODE_PATH=$PWD/node_modules ${lib.getExe esbuild} src/sql-worker.ts --bundle --format=esm --platform=browser \
+        --target=es2022 --tsconfig=tsconfig.json --outfile=$out/sql-worker.js
+      cp node_modules/@sqlite.org/sqlite-wasm/dist/sqlite3.wasm $out/sqlite3.wasm
       # the favicon comes linked from app.json; the home screen's icon (iOS, Android's browsers) not
       substituteInPlace $out/index.html --replace-fail '<link rel="icon"' '<link rel="apple-touch-icon" href="/apple-touch-icon.png"/><link rel="icon"'
       runHook postBuild

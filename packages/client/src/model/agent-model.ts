@@ -10,13 +10,9 @@ import type { BridgedComponent, HapRecord, Inventory, SessionView, SnapshotData 
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import { applyDelta, type Delta } from "#protocol/delta.ts";
 import { Replica, type Sequenced } from "#protocol/replica.ts";
-import { LANE_ENTRY } from "#protocol/lanes.ts";
-import { STATUS_ENTRY } from "#protocol/tasks.ts";
-import type { InventoryEntryData } from "#protocol/inventory.ts";
-import { customData, ENTRY_TYPES, isCustom, readEntry } from "#protocol/documents/entries.ts";
-import { inventoryItems } from "./tables.ts";
 import { initialHarnessState, type HarnessState, type Lane } from "#protocol/state.ts";
-import { afterWarming, assistantNotices, summaryNotice, warmingNotice, withPrefixChange, type NoticeScan } from "./notices.ts";
+import { afterWarming, warmingNotice, type NoticeScan } from "./notices.ts";
+import { itemsOfEntry, lastInventory, scanItem, type Entry, type ItemNotice } from "./entry-items.ts";
 
 /** A pi message as the stream carries it (pi-ai's message shapes). */
 export type Message = { role: string; [key: string]: unknown };
@@ -87,65 +83,6 @@ export function gapText(gap: { from: number; to: number }): string {
 export type ToolRun = { toolCallId: string; toolName: string; args: unknown; partialResult?: unknown; result?: unknown; isError?: boolean; done: boolean; startedAt?: number };
 
 export type Notice = { id: number; level: "info" | "warning" | "error"; message: string; at: number };
-
-type Entry = { type: string; id: string; [key: string]: unknown };
-
-/** The set of the last `harness-inventory` entry among these. */
-function lastInventory(entries: readonly Entry[]): Inventory | undefined {
-  return customData<InventoryEntryData>(ENTRY_TYPES.inventory, entries.findLast((candidate) => isCustom(ENTRY_TYPES.inventory, candidate)))?.inventory;
-}
-
-/** An entry's items: what the session loaded draws as tables (tables.ts), any other entry as one item or none. */
-function itemsOfEntry(entry: Entry): TranscriptItem[] {
-  const inventory = customData<InventoryEntryData>(ENTRY_TYPES.inventory, entry);
-  if (inventory !== undefined) {
-    return inventoryItems(entry.id, inventory);
-  } else if (isCustom(ENTRY_TYPES.inventory, entry)) {
-    return []; // a format this client does not read
-  } else {
-    const item = itemOfEntry(entry);
-    return item !== undefined ? [item] : [];
-  }
-}
-
-function itemOfEntry(entry: Entry): TranscriptItem | undefined {
-  const lane: { lane?: Lane } = entry.lane !== undefined ? { lane: entry.lane as Lane } : {};
-  switch (entry.type) {
-    case "message":
-      return { kind: "message", key: entry.id, message: entry.message as Message, ...lane };
-    case "custom":
-      if (entry.customType === LANE_ENTRY) {
-        return undefined; // a lane's anchor says where the lane's messages go (protocol/lanes.ts): it is not drawn
-      } else if (entry.customType === STATUS_ENTRY) {
-        // the operator's /task-list or /event-list: grey, whole, never the model's
-        const data = customData<{ command: string; text: string }>(ENTRY_TYPES.status, entry);
-        return data !== undefined ? { kind: "notice", key: entry.id, level: "dim", text: `${data.command}\n${data.text}`, ...lane } : undefined;
-      } else {
-        return { kind: "custom", key: entry.id, customType: String(entry.customType), data: entry.data, ...lane };
-      }
-    case "custom_message":
-      return entry.display === false
-        ? undefined
-        : { kind: "message", key: entry.id, message: { role: "custom", customType: entry.customType, content: entry.content, display: true, details: entry.details }, ...lane };
-    case "compaction":
-      return { kind: "compaction", key: entry.id, summary: String(entry.summary ?? ""), tokensBefore: entry.tokensBefore as number | undefined, usage: entry.usage };
-    case "branch_summary":
-      return { kind: "branch", key: entry.id, summary: String(entry.summary ?? ""), usage: entry.usage };
-    case "usage": {
-      // a request that kept the prompt's cache warm: what it cost
-      if (entry.kind === "cache_warm") {
-        const cost = (entry.usage as { cost?: { total?: number } } | undefined)?.cost?.total ?? 0;
-        const note = typeof entry.note === "string" ? entry.note : undefined;
-        const notice = warmingNotice(cost, note);
-        return { kind: "notice", key: entry.id, ...notice, warm: { cost, ...(note !== undefined ? { note } : {}), entry: { provider: entry.provider as string | undefined, model: entry.model as string | undefined, timestamp: entry.timestamp as string | undefined, usage: entry.usage } } };
-      } else {
-        return undefined; // other usage: not drawn
-      }
-    }
-    default:
-      return undefined; // model and thinking changes, labels, session info: not drawn
-  }
-}
 
 export class AgentModel {
   /** The agent's id; empty for a stored session read without its agent (adopt names it). */
@@ -327,44 +264,11 @@ export class AgentModel {
     }
   }
 
-  /** The notices an item brings (an answer's cache miss or dropped reasoning, a summary's bill); the scan moves on with it. */
-  private noticesAfter(item: TranscriptItem): { level: "warning" | "dim"; text: string }[] {
-    switch (item.kind) {
-      case "message": {
-        if (item.message.role === "assistant" && item.lane === undefined) {
-          const { scan, notices } = assistantNotices(this.noticeScan, item.message);
-          this.noticeScan = scan;
-          return notices;
-        } else {
-          return []; // only the session's own answers are measured (a lane's are its subagent's requests)
-        }
-      }
-      case "compaction":
-      case "branch": {
-        // the context changed on purpose: the next prompt is new, not billed again
-        this.noticeScan = { ...(this.noticeScan.dropped !== undefined ? { dropped: this.noticeScan.dropped } : {}) };
-        const notice = summaryNotice(item.kind, item.usage);
-        return notice !== undefined ? [notice] : [];
-      }
-      case "notice":
-        this.noticeScan = item.warm !== undefined ? afterWarming(this.noticeScan, item.warm.entry) : this.noticeScan;
-        return [];
-      case "gap":
-        // what came before the next answer is not loaded: it is not measured against a guess
-        this.noticeScan = {};
-        return [];
-      case "custom": {
-        // what of the next answer's request's prefix changed: the causes of its miss, if it misses
-        const change = item.customType === ENTRY_TYPES.prefixChange.type ? readEntry(ENTRY_TYPES.prefixChange, item.data) : undefined;
-        this.noticeScan = change?.ok === true ? withPrefixChange(this.noticeScan, change.value) : this.noticeScan;
-        return [];
-      }
-      case "local":
-      case "document":
-        return [];
-      default:
-        throw new Error(`unknown transcript item: ${JSON.stringify(item satisfies never)}`);
-    }
+  /** The notices an item brings (entry-items.ts scanItem); the scan moves on with it. */
+  private noticesAfter(item: TranscriptItem): ItemNotice[] {
+    const { scan, notices } = scanItem(this.noticeScan, item);
+    this.noticeScan = scan;
+    return notices;
   }
 
   /**

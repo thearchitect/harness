@@ -3,6 +3,7 @@
 
 import type { HubConnection } from "#client/connection.ts";
 import { ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 
 export class RawDriver {
   readonly client: ClientModel;
@@ -14,7 +15,7 @@ export class RawDriver {
   }
 
   static async open(open: () => Promise<HubConnection>): Promise<RawDriver> {
-    const client = new ClientModel();
+    const client = new ClientModel(memoryStore());
     const node = await client.addEndpoint(open, { home: true }).first;
     return new RawDriver(client, node);
   }

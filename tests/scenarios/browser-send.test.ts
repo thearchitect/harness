@@ -11,6 +11,7 @@ import type { AddressInfo } from "node:net";
 import { after, test } from "node:test";
 import type { HubConnection } from "#client/connection.ts";
 import { ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
 import { Logger, type LogRecord } from "#protocol/log.ts";
 import { EXTENSION_ID } from "#protocol/browser-extension.ts";
@@ -131,7 +132,7 @@ test("a window takes it into the message of the session it shows, never sent: a 
   const url = `http://127.0.0.1:${(site.address() as AddressInfo).port}/words`;
   const stand = await createStand({ name: "default" });
   closing.push(() => stand.down());
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   closing.push(() => client.dispose());
   const said: string[] = [];
   client.log = new Logger("tui", (record: LogRecord) => (record.event === "status" ? said.push(String(record.message)) : undefined));

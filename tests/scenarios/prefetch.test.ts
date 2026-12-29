@@ -1,7 +1,8 @@
 // Loading ahead reads what changed, not what was read: the hubs' lists come first, so a tab without
-// an agent shows its session's name at once (before its file is read); a stored session whose file's
-// mtime on the list is unchanged is not read again; one that grew is read by its newest page, joined
-// to what was read.
+// an agent shows its session's name at once (before its file is read); a session of the list is
+// copied into the client's store alone (no model of it in memory); one whose journal's generation
+// and count on the list are unchanged is not read again; one that grew takes its new entries from
+// the hint, joined to what was read.
 
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -9,6 +10,7 @@ import { resolve } from "node:path";
 import { after, test } from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { storedKey, ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import { PREFETCH_RECHECK_MS } from "#client/model/prefetch.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
 import { ManualClock } from "#protocol/clock.ts";
@@ -64,9 +66,10 @@ test("loading ahead: names from the lists at once, an unchanged session not read
   // every journal_read counted by file; alpha's held until the test lets it go
   const reads = new Map<string, number>();
   let release = (): void => undefined;
+  let alphaAnswered = 0;
   const held = new Promise<void>((resolve) => (release = resolve));
   const passes: number[] = [];
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   clients.push(client);
   client.log = new Logger("tui", (record) => (record.event === "prefetch_pass" ? passes.push(Date.now()) : undefined));
   await client.addEndpoint(
@@ -77,7 +80,7 @@ test("loading ahead: names from the lists at once, an unchanged session not read
         if (op === "journal_read") {
           const file = (args as { file: string }).file;
           reads.set(file, (reads.get(file) ?? 0) + 1);
-          return file === alpha.path ? held.then(() => request(op, args)) : request(op, args);
+          return file === alpha.path ? held.then(() => request(op, args)).then((answer) => ((alphaAnswered += 1), answer)) : request(op, args);
         } else {
           return request(op, args);
         }
@@ -95,11 +98,24 @@ test("loading ahead: names from the lists at once, an unchanged session not read
   await until(() => workbench.tabs()[0]?.title === "alpha work", "the tab named from the list").catch((error: unknown) => {
     throw new Error(`${String(error)}: tabs ${JSON.stringify(workbench.tabs().map((tab) => [tab.hub, tab.sessionFile, tab.title]))}, listed ${JSON.stringify([...client.listed.keys()])}, passes ${passes.length}`);
   });
-  assert.equal(client.storedModel("local", alpha.path)?.items.length ?? 0, 0, "its file not read yet");
+  // (its entries may come with the hub's journal_appended meanwhile: the hub tells every client of a file it saw grow)
+  assert.equal(alphaAnswered, 0, "its file not read yet");
   release();
-  await until(() => client.storedModel("local", alpha.path) !== undefined && client.storedModel("local", beta.path)?.complete === true && passes.length > 0, "both read whole");
-  const betaItems = client.storedModel("local", beta.path)?.items.length ?? 0;
-  assert.equal(betaItems, 2000);
+  const betaWhole = (): boolean => {
+    const journal = client.store.journal("local", beta.path);
+    return !(journal instanceof Promise) && journal?.whole === true;
+  };
+  await until(() => client.storedModel("local", alpha.path)?.complete === true && betaWhole() && passes.length > 0, "both read whole");
+  assert.equal(client.storedModel("local", beta.path), undefined, "the list's session: in the store alone");
+  const branch = client.store.branch("local", beta.path, undefined);
+  assert.ok(branch !== undefined && !(branch instanceof Promise));
+  const rows = client.store.rows("local", beta.path, branch.numbers);
+  assert.ok(!(rows instanceof Promise));
+  assert.equal(
+    rows.reduce((sum, count) => sum + count, 0),
+    2000,
+    "its 2000 messages",
+  );
   const counted = new Map(reads);
 
   // a minute on, nothing changed: the lists are read, no session is

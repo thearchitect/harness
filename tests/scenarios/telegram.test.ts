@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
 import { SecretsStore } from "#hub/secrets.ts";
 import type { Manifest } from "#extension/deps.ts";
@@ -98,7 +99,7 @@ test("closed until the operator's skill is read whole in the run, its secrets fr
   store.set("harness:telegram-app.env", "TELEGRAM_API_HASH", "the-hash");
   store.set("harness:telegram.alice@harness.env", "TELEGRAM_SESSION_STRING", "the-session");
 
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   clients.push(client);
   await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });

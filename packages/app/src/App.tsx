@@ -44,6 +44,7 @@ import { addNetworkRemote, networkRemotes, type NetworkRemote } from "#client/se
 import { keymapOf } from "#client/input/policy.ts";
 import { isLogLevel, LOG_RETENTION_DAYS } from "#protocol/log.ts";
 import { appSettings } from "./settings.ts";
+import { sessionStore } from "./sql";
 import { loadFonts } from "./theme/fonts";
 import { charWidth, DEFAULT_THEME, defaultFont, ThemeContext, zoneOf, type Colors, type Theme } from "./theme/theme.tsx";
 import { chatFieldPaste, chatFieldSubmit } from "./ui/ChatField.tsx";
@@ -63,7 +64,9 @@ async function connect(endpoint: Endpoint): Promise<Connected> {
   const store = clientStore((op, args) => client.homeRequest(op, args));
   // its files' problems in the window's notifications (the workbench takes them once it is up)
   store.problem = (problem) => client.reportProblem(undefined, problem);
-  const client: ClientModel = new ClientModel(new ClientSettings(store));
+  // the client's copies of its hubs' journals: a page's OPFS, a phone's database (sql.ts)
+  const sessions = sessionStore();
+  const client: ClientModel = new ClientModel(sessions.store, new ClientSettings(store));
   // the app's log: kept on this device (IndexedDB, a phone's files) and on its hub
   const logs = logStore();
   const log = new ClientLog({
@@ -78,6 +81,7 @@ async function connect(endpoint: Endpoint): Promise<Connected> {
   });
   client.log = log.logger;
   client.log.info("start", { url: endpoint.url, platform: Platform.OS });
+  sessions.onNote((note) => client.log.info(note.event, note.fields));
   // extensions' components show here as a remote terminal (ComponentView)
   await client.addEndpoint(async () => HubConnection.open(await wsTransport(endpoint.url), { client: "app", token: endpoint.token, capabilities: ["component-bridge"] }), { home: true }).first;
   await client.ui.load();

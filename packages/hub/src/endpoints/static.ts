@@ -17,6 +17,8 @@ const TYPES: Record<string, string> = {
   ".ico": "image/x-icon",
   ".txt": "text/plain; charset=utf-8",
   ".map": "application/json",
+  // the client's store in the page (sqlite-wasm): a browser compiles it only as this type
+  ".wasm": "application/wasm",
 };
 
 export function serveStatic(root: string): (request: IncomingMessage, response: ServerResponse) => void {

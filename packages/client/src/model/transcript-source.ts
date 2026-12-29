@@ -1,155 +1,118 @@
 // Where a session's transcript comes from, one abstraction for a running session and a stored one:
-// its journal, delivered by its hub (protocol 18) — read by number (journal_read), told as it grows
-// (journal_appended, entries inline when small) — into the client's copy (journal-copy.ts), and the
+// its journal as the client's store holds it (store/), copied from its hub (store/sync.ts), and the
 // branch drawn from it into its AgentModel. The leaf is the agent's (SessionView.leaf) or, for a
-// stored session, the file's last entry. The foreground subagents' lanes are composed from the copies
-// of their own journals (protocol/lanes.ts withLanes). Nothing of what is written comes from the
-// agent's stream: that carries only what is in flight (agent-model.ts).
+// stored session, the file's last entry. The foreground subagents' lanes are composed from their own
+// journals' copies (protocol/lanes.ts withLanes). Nothing of what is written comes from the agent's
+// stream: that carries only what is in flight (agent-model.ts).
 //
 // What is read: the page the window looks at first (`focus`: the end, the start, an entry by number)
 // and what the journal gains, at once; the rest when asked (`load`: everything, the ranges nearest the
-// focus first — prefetch, the search, scrolling to the start). A generation other than the copy's
-// empties the copy and reads it anew.
+// focus first — loading ahead, the search, scrolling to the start). Until the window reads the store
+// by rows (task 54), the branch is drawn whole: its entries read from the store, each parsed once.
 
-import type { HubOps, JournalLine } from "#protocol/hub.ts";
 import { laneAnchors, withLanes } from "#protocol/lanes.ts";
-import { RequestError } from "../connection.ts";
 import type { AgentModel } from "./agent-model.ts";
-import { JournalCopy, type JournalEntry, type NumberRange } from "./journal-copy.ts";
+import type { Entry } from "./entry-items.ts";
+import { parseEntry } from "../store/ingest.ts";
+import type { StoredBranch, StoredJournal } from "../store/queries.ts";
+import { whenAnswered, type Answer } from "../store/store.ts";
+import type { Focus, SessionSync } from "../store/sync.ts";
 
-/** Entries read at a time: few requests for a long session, a short wait for the first. */
-export const RANGE_ENTRIES = 1000;
+/** A journal's entries as drawn last: parsed once, by number, for the generation they are of. */
+type Parsed = { generation: string; entries: Map<number, Entry> };
 
-/** Where the window looks: the branch's end, its start, or an entry by number. */
-export type Focus = "end" | "start" | number;
-
-export type JournalRead = HubOps["journal_read"]["result"];
-
-/** Reads entries of a journal by number (journal_read): `from` to `to`, `to` exclusive. */
-export type ReadJournal = (file: string, generation: string, from: number, to: number) => Promise<JournalRead>;
-
-/** What a hub told of a journal (journal_appended) or a snapshot or a list names: its file, generation, count. */
-export type JournalHint = { file: string; generation: string; count: number; entries?: JournalLine[] };
-
-/** The range to read next for a focus: in the gap nearest to it, the part nearest to it. */
-export function nextRange(gaps: readonly NumberRange[], focus: number, size: number): NumberRange | undefined {
-  const distance = (gap: NumberRange): number => (focus < gap.from ? gap.from - focus : focus >= gap.to ? focus - gap.to + 1 : 0);
-  const nearest = [...gaps].sort((a, b) => distance(a) - distance(b) || a.from - b.from)[0];
-  if (nearest === undefined) {
-    return undefined;
-  } else if (focus < nearest.from) {
-    return { from: nearest.from, to: Math.min(nearest.to, nearest.from + size) };
-  } else if (focus >= nearest.to) {
-    return { from: Math.max(nearest.from, nearest.to - size), to: nearest.to };
-  } else {
-    // the focus inside: around it
-    const from = Math.max(nearest.from, Math.min(focus - Math.floor(size / 2), nearest.to - size));
-    return { from, to: Math.min(nearest.to, from + size) };
-  }
-}
-
-/** The parts of the gaps inside a range. */
-function within(gaps: readonly NumberRange[], range: NumberRange): NumberRange[] {
-  return gaps.map((gap) => ({ from: Math.max(gap.from, range.from), to: Math.min(gap.to, range.to) })).filter((gap) => gap.to > gap.from);
-}
-
-/** One journal's copy and its file. */
-type Copied = { file: string; copy: JournalCopy };
+/** A branch read from the store: its entries, and what of it is there. */
+type ReadBranch = { entries: Entry[]; branch: StoredBranch; journal: StoredJournal | undefined };
 
 export class TranscriptSource {
   readonly model: AgentModel;
   /** The hub the session is on. */
   readonly hub: string;
-  private readonly read: ReadJournal;
+  private readonly sync: SessionSync;
   /** The leaf the branch is drawn to: the agent's; undefined, the file's last entry (a stored session). */
   private readonly leaf: () => string | null | undefined;
   private where: Focus;
   private stopped = false;
   /** The session's own journal (undefined: no file named yet). */
-  private own: Copied | undefined;
-  /** The copies of its foreground subagents' journals, by file. */
-  private readonly lanes = new Map<string, JournalCopy>();
-  /** Reads one after another: a read joins the queue (each is idempotent: what is read is not asked again). */
-  private queue: Promise<void> = Promise.resolve();
+  private own: string | undefined;
+  /** Its foreground subagents' journals, and those that could not be read (gone, not this hub's). */
+  private readonly lanes = new Set<string>();
+  private readonly unreadable = new Set<string>();
+  /** What each file wanted from the store (released when the source stops or moves to another file). */
+  private readonly releases = new Map<string, () => void>();
+  /** The entries parsed, by file. */
+  private readonly parsed = new Map<string, Parsed>();
   /** A whole loading (load) under way. */
   private running: Promise<void> | undefined;
   /** Told of the branch drawn (a stored session derives its state from it). */
-  private readonly listeners = new Set<(entries: readonly JournalEntry[]) => void>();
-  /** The leaf and file the branch was last drawn for. */
+  private readonly listeners = new Set<(entries: readonly Entry[]) => void>();
+  /** The leaf and file the branch is being, or was last, drawn for. */
   private drawn: { file: string | undefined; leaf: string | null | undefined } | undefined;
+  /** The journals as last read from the store: the session's own and its lanes', by file. */
+  private readonly journals = new Map<string, StoredJournal | undefined>();
+  private readonly offStored: () => void;
 
-  constructor(model: AgentModel, read: ReadJournal, options: { hub: string; leaf: () => string | null | undefined; focus?: Focus }) {
+  constructor(model: AgentModel, sync: SessionSync, options: { hub: string; leaf: () => string | null | undefined; focus?: Focus }) {
     this.model = model;
-    this.read = read;
+    this.sync = sync;
     this.hub = options.hub;
     this.leaf = options.leaf;
     this.where = options.focus ?? "end";
     // the agent's leaf moved, or it is on another file: the branch drawn anew
     model.onChange(() => this.viewChanged());
+    // its journals' rows changed in the store: drawn anew
+    this.offStored = sync.onStored((hub, file) => {
+      if (!this.stopped && hub === this.hub && (file === this.own || this.lanes.has(file))) {
+        // a lane's journal its hub tells of now (it was not written yet when first read): read after all
+        this.unreadable.delete(file);
+        this.publish();
+      } else {
+        // another session's
+      }
+    });
   }
 
   /** Told of each branch drawn into the model. */
-  onBranch(listener: (entries: readonly JournalEntry[]) => void): () => void {
+  onBranch(listener: (entries: readonly Entry[]) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
 
   /** The session's file (undefined: none named yet). */
   get file(): string | undefined {
-    return this.own?.file;
+    return this.own;
   }
 
-  /** The journal as copied: its generation and count (undefined: no file yet). */
+  /** The journal as copied when last drawn: its generation and count (undefined: no file yet). */
   journal(): { generation: string; count: number } | undefined {
-    return this.own !== undefined ? { generation: this.own.copy.generation, count: this.own.copy.count } : undefined;
+    const journal = this.own !== undefined ? this.journals.get(this.own) : undefined;
+    return journal !== undefined ? { generation: journal.generation, count: journal.count } : undefined;
   }
 
-  /** Whether everything of the session's journal and its lanes' is read. */
+  /** Whether everything of the session's journal and its lanes' was in the store when last drawn. */
   get whole(): boolean {
-    return this.own !== undefined && this.own.copy.whole && [...this.lanes.values()].every((copy) => copy.whole);
-  }
-
-  get focusIndex(): number {
-    const count = this.own?.copy.count ?? 0;
-    return this.where === "end" ? count : this.where === "start" ? 1 : this.where;
+    return this.own !== undefined && this.journals.get(this.own)?.whole === true && [...this.lanes].every((file) => this.unreadable.has(file) || this.journals.get(file)?.whole === true);
   }
 
   /**
-   * The journal a snapshot or a list names: its file (another file: a copy of its own), its
-   * generation and count (none: nothing written yet, the hub tells when it is); what it gained is
-   * read. `probe`: a journal of a count not known (a stored session not listed) is asked what it has.
+   * The journal a snapshot or a list names: its file (another file: the source moves to it), its
+   * generation and count (none: nothing written yet, the hub tells when it is); the page the window
+   * looks at and what it gained, read. `probe`: a journal of a count not known (a stored session not
+   * listed) is asked what it has.
    */
-  track(journal: { file: string; generation: string; count: number }, probe = false): Promise<void> {
+  async track(journal: { file: string; generation: string; count: number }, probe = false): Promise<void> {
     if (journal.file === "") {
       this.model.setTranscript({ entries: [], complete: true, below: 1, count: 0 });
-      return Promise.resolve(); // no file named: nothing written
+      return; // no file named: nothing written
     } else {
-      const own = this.ownFor(journal.file);
-      this.probe = probe;
-      own.copy.take(journal.generation, journal.count, []);
-      if (own.copy.generation === "" && !probe) {
+      this.moveTo(journal.file);
+      await this.sync.told(this.hub, { file: journal.file, generation: journal.generation, count: journal.count });
+      if (journal.generation === "" && !probe) {
         this.model.setTranscript({ entries: [], complete: true, below: 1, count: 0 }); // nothing written yet
       } else {
         this.publish();
+        await this.sync.fill(this.hub, journal.file, { whole: false, focus: this.where, probe });
       }
-      return this.sync();
-    }
-  }
-
-  /** Whether a journal of a count not known is asked what it has (a stored session's). */
-  private probe = false;
-
-  /** A journal told grown (journal_appended): the session's own or one of its lanes'; what it lacks is read. */
-  appended(hint: JournalHint): void {
-    const copy = this.own?.file === hint.file ? this.own.copy : this.lanes.get(hint.file);
-    if (copy === undefined) {
-      return; // not this session's
-    } else {
-      const lines = hint.entries ?? [];
-      const first = lines[0];
-      copy.take(hint.generation, hint.count, lines, first !== undefined ? { from: first.n, to: hint.count + 1 } : undefined);
-      this.publish();
-      void this.sync().catch(() => undefined); // a failed read: the next hint or loading reads it
     }
   }
 
@@ -176,17 +139,40 @@ export class TranscriptSource {
 
   stop(): void {
     this.stopped = true;
+    this.offStored();
+    for (const release of this.releases.values()) {
+      release();
+    }
+    this.releases.clear();
   }
 
-  private ownFor(file: string): Copied {
-    if (this.own === undefined || this.own.file !== file) {
-      // another session (a new one, a fork): its own copy
-      this.own = { file, copy: new JournalCopy() };
+  private async loadAll(): Promise<void> {
+    const own = this.own;
+    if (own !== undefined) {
+      await this.sync.fill(this.hub, own, { whole: true, focus: this.where });
+      for (const file of [...this.lanes]) {
+        await this.fillLane(file);
+      }
+    } else {
+      // no file named yet
+    }
+  }
+
+  /** The session is on this file now: its own copy (another file: what the old one wanted released). */
+  private moveTo(file: string): void {
+    if (this.own !== file) {
+      for (const release of this.releases.values()) {
+        release();
+      }
+      this.releases.clear();
       this.lanes.clear();
+      this.journals.clear();
+      this.parsed.clear();
+      this.own = file;
+      this.releases.set(file, this.sync.want(this.hub, file));
     } else {
       // the same file
     }
-    return this.own;
   }
 
   /** The agent's leaf, or the file it is on, changed: the branch drawn anew (its file named: tracked). */
@@ -195,178 +181,146 @@ export class TranscriptSource {
     const leaf = this.leaf();
     if (this.stopped) {
       return; // no longer the model's source
-    } else if (file !== undefined && file !== "" && file !== this.own?.file && this.own !== undefined) {
+    } else if (file !== undefined && file !== "" && file !== this.own && this.own !== undefined) {
       void this.track({ file, generation: "", count: 0 }).catch(() => undefined);
-    } else if (this.drawn !== undefined && (this.drawn.leaf !== leaf || this.drawn.file !== this.own?.file)) {
+    } else if (this.drawn !== undefined && (this.drawn.leaf !== leaf || this.drawn.file !== this.own)) {
       this.publish();
     } else {
       // the same branch
     }
   }
 
-  /**
-   * What the journal gained and the page the window looks at, read now: the first page when nothing
-   * is read yet, then what lies after what was read (the journal's tail), and the lanes' journals.
-   */
-  private sync(): Promise<void> {
-    const next = this.queue.then(async () => {
-      for (let range = this.nextNew(); range !== undefined && !this.stopped; range = this.nextNew()) {
-        await this.readRange(range.copied, range.range);
-      }
-    });
-    this.queue = next.catch(() => undefined);
-    return next;
-  }
-
-  /** Everything: the session's journal nearest the focus first, then its lanes'. */
-  private async loadAll(): Promise<void> {
-    await this.sync();
-    const next = this.queue.then(async () => {
-      for (let range = this.nextAny(); range !== undefined && !this.stopped; range = this.nextAny()) {
-        await this.readRange(range.copied, range.range);
-      }
-    });
-    this.queue = next.catch(() => undefined);
-    await next;
-  }
-
-  /**
-   * What `sync` reads next: the session's journal's first page (around the focus; from its start when
-   * its count is not known yet: the answer tells it), then what it gained since (after `syncedTo`),
-   * then its lanes' journals, whole (from their ends).
-   */
-  private nextNew(): { copied: Copied; range: NumberRange } | undefined {
-    const own = this.own;
-    if (own === undefined) {
-      return undefined;
+  /** A lane's journal read whole (its count not known yet: asked); one that cannot be read shows nothing. */
+  private async fillLane(file: string): Promise<void> {
+    if (this.unreadable.has(file)) {
+      return;
     } else {
-      const copy = own.copy;
-      const missing = copy.missing();
-      const synced = this.syncedTo.get(copy);
-      const page = this.firstPage.get(copy);
-      const pageMissing = page !== undefined ? within(missing, page) : [];
-      const tail = missing.at(-1);
-      if (copy.count === 0 && copy.generation === "") {
-        // the journal's count not known yet: its first entry asked, the answer tells it; an agent's
-        // journal not written yet: its hub tells when it is
-        return this.probe ? { copied: own, range: { from: 1, to: 2 } } : this.nextLane();
-      } else if (synced === undefined) {
-        // nothing read yet: the page the window looks at
-        this.syncedTo.set(copy, copy.count);
-        const first = nextRange(missing, this.focusIndex, RANGE_ENTRIES);
-        if (first !== undefined) {
-          this.firstPage.set(copy, first);
-          return { copied: own, range: first };
+      try {
+        await this.sync.fill(this.hub, file, { whole: true, probe: true });
+      } catch {
+        this.unreadable.add(file); // a lane's journal gone, or not this hub's: its lane shows nothing
+        this.publish();
+      }
+    }
+  }
+
+  /** A file's branch from the store: its entries (each parsed once) and what of it is there. */
+  private readBranch(file: string, leaf: string | null | undefined): Answer<ReadBranch | undefined> {
+    const store = this.sync.store;
+    return whenAnswered(store.journal(this.hub, file), (journal) =>
+      whenAnswered(store.branch(this.hub, file, leaf), (branch) => {
+        if (branch === undefined) {
+          return undefined; // the leaf's entry is not here yet
         } else {
-          return this.nextLane();
+          const known = this.parsed.get(file);
+          const parsed = known !== undefined && known.generation === (journal?.generation ?? "") ? known : { generation: journal?.generation ?? "", entries: new Map<number, Entry>() };
+          this.parsed.set(file, parsed);
+          const lacking = Int32Array.from(Array.from(branch.numbers).filter((n) => !parsed.entries.has(n)));
+          return whenAnswered(lacking.length > 0 ? store.lines(this.hub, file, lacking) : [], (lines) => {
+            for (const { n, line } of lines) {
+              const entry = parseEntry(line);
+              if (entry !== undefined) {
+                parsed.entries.set(n, entry);
+              } else {
+                // no entry there (it is in no branch)
+              }
+            }
+            const entries = Array.from(branch.numbers).flatMap((n) => {
+              const entry = parsed.entries.get(n);
+              return entry !== undefined ? [entry] : [];
+            });
+            return { entries, branch, journal };
+          });
         }
-      } else if (pageMissing.length > 0) {
-        // the first page's rest (an answer ends early at its hub's limit): the nearest the focus next
-        const rest = nextRange(pageMissing, this.focusIndex, RANGE_ENTRIES);
-        return rest !== undefined ? { copied: own, range: rest } : this.nextLane();
-      } else if (tail !== undefined && tail.to === copy.count + 1 && copy.count > synced) {
-        // the entries it gained since the first page
-        const from = Math.max(tail.from, synced + 1);
-        return { copied: own, range: { from, to: Math.min(tail.to, from + RANGE_ENTRIES) } };
-      } else {
-        return this.nextLane();
-      }
-    }
+      }),
+    );
   }
 
-  /** The count a copy had when its first page was read: what it gains beyond it is read at once. */
-  private readonly syncedTo = new WeakMap<JournalCopy, number>();
-
-  /** The first page of each copy: read whole before the window is drawn from it. */
-  private readonly firstPage = new WeakMap<JournalCopy, NumberRange>();
-
-  /** Lanes' journals that could not be read (gone, not this hub's): not asked again. */
-  private readonly unreadable = new Set<string>();
-
-  /** A lane's journal not read whole: from its end (its count not known yet: its first page tells it). */
-  private nextLane(): { copied: Copied; range: NumberRange } | undefined {
-    for (const [file, copy] of this.lanes) {
-      const gap = copy.count === 0 && copy.generation === "" ? { from: 1, to: RANGE_ENTRIES + 1 } : copy.missing().at(-1);
-      if (gap !== undefined && !this.unreadable.has(file)) {
-        return { copied: { file, copy }, range: { from: Math.max(gap.from, gap.to - RANGE_ENTRIES), to: gap.to } };
-      } else {
-        // read whole, or not readable
-      }
-    }
-    return undefined;
-  }
-
-  /** Any range not read yet: the session's own nearest the focus, then a lane's. */
-  private nextAny(): { copied: Copied; range: NumberRange } | undefined {
-    const own = this.own;
-    const range = own !== undefined ? nextRange(own.copy.missing(), this.focusIndex, RANGE_ENTRIES) : undefined;
-    if (own !== undefined && range !== undefined) {
-      return { copied: own, range };
-    } else {
-      return this.nextLane();
-    }
-  }
-
-  /**
-   * One range read into its copy, then the branch drawn. What the answer covers: to its last entry
-   * (it may end early: the rest is asked next), or the whole range when it brings none. Another
-   * generation: the copy emptied and read anew.
-   */
-  private async readRange(copied: Copied, range: NumberRange): Promise<void> {
-    let answer: JournalRead | undefined;
-    try {
-      answer = await this.read(copied.file, copied.copy.generation, range.from, range.to);
-    } catch (error) {
-      if (error instanceof RequestError && error.code === "generation_changed") {
-        copied.copy.clear();
-        copied.copy.generation = error.generation ?? "";
-        this.syncedTo.delete(copied.copy);
-        this.firstPage.delete(copied.copy);
-        answer = undefined; // read anew
-      } else if (copied !== this.own) {
-        this.unreadable.add(copied.file); // a lane's journal gone, or not this hub's: its lane shows nothing
-        answer = undefined;
-      } else {
-        throw error;
-      }
-    }
-    if (answer !== undefined) {
-      const last = answer.entries.at(-1);
-      const to = last !== undefined ? last.n + 1 : Math.min(range.to, answer.count + 1);
-      copied.copy.take(answer.generation, answer.count, answer.entries, { from: range.from, to });
-    } else {
-      // emptied: its next range is asked for
-    }
-    this.publish();
-  }
-
-  /** The branch from the copies into the model: the session's own to its leaf, its lanes composed in. */
+  /** The branch from the store into the model: the session's own to its leaf, its lanes composed in. */
   private publish(): void {
     const own = this.own;
     const leaf = this.leaf();
-    if (own === undefined) {
-      return; // no file yet
+    if (own === undefined || this.stopped) {
+      return; // no file yet, or no longer the model's source
+    } else if (this.drawingNow) {
+      this.drawAgain = true; // drawn once more when this one is done: each drawing ends, the last one sees all
     } else {
-      const branch = own.copy.branch(leaf);
-      if (branch === undefined) {
-        return; // the leaf's entry is not read yet: the branch drawn before stays
+      this.drawingNow = true;
+      // what is being drawn: the model's own changes meanwhile ask for no other drawing of it
+      this.drawn = { file: own, leaf };
+      let drawn: Answer<void>;
+      try {
+        drawn = this.drawFromStore(own, leaf);
+      } catch (error) {
+        drawn = Promise.reject(error);
+      }
+      const done = (): void => {
+        this.drawingNow = false;
+        if (this.drawAgain) {
+          this.drawAgain = false;
+          this.publish();
+        } else {
+          // nothing changed meanwhile
+        }
+      };
+      if (drawn instanceof Promise) {
+        void drawn.catch((error: unknown) => this.failed(error)).finally(done);
       } else {
-        this.drawn = { file: own.file, leaf };
+        done();
+      }
+    }
+  }
+
+  /** A drawing under way, and whether another was asked for meanwhile. */
+  private drawingNow = false;
+  private drawAgain = false;
+
+  private failed(error: unknown): void {
+    this.model.notice("error", `the session's entries: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  /** One drawing: the session's branch and its lanes' read from the store, then drawn. */
+  private drawFromStore(own: string, leaf: string | null | undefined): Answer<void> {
+    return whenAnswered(this.readBranch(own, leaf), (read) => {
+      if (read === undefined) {
+        return; // the leaf's entry is not here yet: the branch drawn before stays
+      } else {
+        this.journals.set(own, read.journal);
         // its foreground subagents' journals: copied too
-        for (const anchor of laneAnchors(branch.entries)) {
+        for (const anchor of laneAnchors(read.entries)) {
           if ("end" in anchor || this.lanes.has(anchor.file)) {
             // no messages from it, or copied already
           } else {
-            this.lanes.set(anchor.file, new JournalCopy());
-            void this.sync().catch(() => undefined);
+            this.lanes.add(anchor.file);
+            this.releases.set(anchor.file, this.sync.want(this.hub, anchor.file));
+            void this.fillLane(anchor.file);
           }
         }
-        const entries = withLanes(branch.entries, { entries: branch.entries, first: true }, (file) => this.lanes.get(file)?.branch()?.entries);
-        this.model.setTranscript({ entries, complete: branch.complete && own.copy.whole, below: branch.below, count: own.copy.count });
-        for (const listener of this.listeners) {
-          listener(entries as readonly JournalEntry[]);
-        }
+        const lanes = new Map<string, Entry[]>();
+        const reads = [...this.lanes]
+          .filter((file) => !this.unreadable.has(file))
+          .map(
+            (file) => (): Answer<void> =>
+              whenAnswered(this.readBranch(file, undefined), (lane) => {
+                this.journals.set(file, lane?.journal);
+                if (lane !== undefined) {
+                  lanes.set(file, lane.entries);
+                } else {
+                  // nothing of it here yet: its lane shows nothing for now
+                }
+              }),
+          );
+        const lanesRead = reads.reduce<Answer<void>>((previous, next) => whenAnswered(previous, next), undefined);
+        return whenAnswered(lanesRead, () => this.draw(read, lanes));
       }
+    });
+  }
+
+  private draw(read: ReadBranch, lanes: ReadonlyMap<string, Entry[]>): void {
+    const entries = withLanes(read.entries, { entries: read.entries, first: true }, (file) => lanes.get(file));
+    this.model.setTranscript({ entries, complete: read.branch.complete && read.journal?.whole === true, below: read.branch.below, count: read.journal?.count ?? 0 });
+    for (const listener of this.listeners) {
+      listener(entries as readonly Entry[]);
     }
   }
 }

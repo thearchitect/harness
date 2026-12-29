@@ -3,7 +3,7 @@
 // background (`customMessageBg`), each occurrence in `accent` with the line's background as its
 // text. The current match's line is put in the middle of the transcript.
 
-import { occurrences } from "#client/workbench/search.ts";
+import { occurrences } from "#client/model/item-text.ts";
 import type { SearchView } from "#client/workbench/workbench.ts";
 
 type HighlightRegistry = { set(name: string, highlight: unknown): void; delete(name: string): void };

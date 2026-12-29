@@ -12,6 +12,8 @@ import { RequestError, type HubConnection } from "../connection.ts";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { AgentModel } from "./agent-model.ts";
 import { TranscriptSource } from "./transcript-source.ts";
+import type { SessionStore } from "../store/store.ts";
+import { SessionSync } from "../store/sync.ts";
 import { storedSession, storedState, type StoredEntry } from "#protocol/stored-view.ts";
 import { TerminalModel } from "./terminal-model.ts";
 import { McpLending, withheldSetting } from "./mcp-lending.ts";
@@ -93,7 +95,17 @@ export function storedKey(node: string, file: string): string {
 }
 
 export class ClientModel {
-  constructor(ui: ClientSettings = new ClientSettings()) {
+  /**
+   * `store`: the client's copies of its hubs' journals (store/store.ts; the TUI's file, the web's
+   * OPFS, the app's database), kept by `sync`.
+   */
+  constructor(store: SessionStore, ui: ClientSettings = new ClientSettings()) {
+    this.store = store;
+    this.sync = new SessionSync({
+      store,
+      read: (hub, file, generation, from, to) => this.connection(hub).request("journal_read", { file, generation, from, to }),
+      log: () => this.log,
+    });
     this.ui = ui;
     ui.onChange(() => this.changed());
     this.lending = new McpLending({
@@ -165,6 +177,10 @@ export class ClientModel {
   onWorkspaceRefused: ((hub: string, reason: string) => void) | undefined;
   /** The client's log (client-log.ts); nothing is kept until the UI gives it one. */
   log: Logger = new Logger("tui", () => undefined);
+  /** The client's copies of its hubs' journals (store/store.ts). */
+  readonly store: SessionStore;
+  /** How they stay copies: lists reconciled, journal_appended taken, what they lack read (store/sync.ts). */
+  readonly sync: SessionSync;
   private homeConnection: HubConnection | undefined;
   private readonly known = new Map<AgentKey, HubAgent>();
   /** Every hub's agents, by `hub/agent`: each one named by the connection it came over (noteAgent). */
@@ -438,6 +454,8 @@ export class ClientModel {
       this.noteAgent(api.hub, agent);
     }
     await Promise.all(agents.map((agent) => this.attachSummary(api, agent.id)));
+    // the store reconciled with its list on every connection: what changed or went while it was away
+    void this.readList(api.hub).catch((error: unknown) => this.log.warn("sessions_list_failed", { hub: api.hub, ...errorFields(error) }));
   }
 
   /** An agent followed by its summaries; one that exited meanwhile is nothing to follow (its exit is told). */
@@ -552,14 +570,10 @@ export class ClientModel {
         this.onSettingsChanged?.(node, event.group, event.keys);
         break;
       case "journal_appended":
-        // a session's journal grew: each copy of it on this hub takes it (its model tells what changed)
-        for (const source of this.sources.values()) {
-          if (source.hub === node) {
-            source.appended(event);
-          } else {
-            // another hub's session
-          }
-        }
+        // a session's journal grew: the store takes it (who draws it is told by the store's sync)
+        void this.sync
+          .told(node, { file: event.file, generation: event.generation, count: event.count, sessionId: event.sessionId, ...(event.entries !== undefined ? { entries: event.entries } : {}) })
+          .catch((error: unknown) => this.log.warn("journal_sync_failed", { hub: node, file: event.file, ...errorFields(error) }));
         return;
       default:
         break; // an event of a newer node
@@ -775,7 +789,7 @@ export class ClientModel {
    * leaf once the model is an agent's (a stored session's: to its file's last entry).
    */
   private sourceFor(node: string, model: AgentModel): TranscriptSource {
-    return new TranscriptSource(model, (file, generation, from, to) => this.connection(node).request("journal_read", { file, generation, from, to }), {
+    return new TranscriptSource(model, this.sync, {
       hub: node,
       leaf: () => (model.agentId !== "" ? model.session?.leaf : undefined),
     });
@@ -807,7 +821,9 @@ export class ClientModel {
 
   /** A hub's list read (sessions_list): kept for the sessions' names and their files' mtimes. */
   async readList(node: string): Promise<SessionListItem[]> {
+    const asked = Date.now();
     const sessions = await this.sessions(node);
+    await this.sync.reconcile(node, sessions, asked);
     for (const key of [...this.listed.keys()].filter((key) => key.startsWith(`${node}\u0000`))) {
       this.listed.delete(key);
     }

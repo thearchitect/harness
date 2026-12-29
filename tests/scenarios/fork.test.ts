@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { RequestError } from "#client/connection.ts";
 import { ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
 import { cwdSessionsDir } from "#protocol/layout.ts";
 import { createStand, nextRecord, type Stand } from "#testkit/stand/stand.ts";
@@ -137,7 +138,7 @@ describe("/fork in the window", () => {
   test("/fork copies the session: its folder chosen at once, the copy `‹name› fork` right after the original, which keeps its draft; ← chooses another folder; a gone folder's fork takes its tab with its draft", async () => {
     const stand = await createStand();
     stands.push(stand);
-    const client = new ClientModel();
+    const client = new ClientModel(memoryStore());
     clients.push(client);
     await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
     const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
@@ -216,7 +217,7 @@ describe("subagents' folders", () => {
   test("a subagent's session is marked as one: its folder, and a forked subagent's, stay out of the history of folders; the operator's forks, of a subagent's session too, are in it", async () => {
     const stand = await createStand();
     stands.push(stand);
-    const client = new ClientModel();
+    const client = new ClientModel(memoryStore());
     clients.push(client);
     await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
     const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });

@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import { createStand, nextRecord, type Stand } from "#testkit/stand/stand.ts";
 import { until } from "#testkit/wait.ts";
 import { tabsOfEntries } from "#protocol/workspace-changes.ts";
@@ -41,7 +42,7 @@ describe("clients at the same time", () => {
   test("two clients changing the tabs at once keep both changes", async () => {
     const stand = await createStand();
     stands.push(stand);
-    const clients = [new ClientModel(), new ClientModel()];
+    const clients = [new ClientModel(memoryStore()), new ClientModel(memoryStore())];
     for (const client of clients) {
       await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
     }

@@ -8,6 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import type { PanelItem } from "#client/workbench/panel.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
@@ -46,7 +47,7 @@ test("MAGIC CONTEXT: memory off by default, then on with its dreamer for new ses
   const userFile = join(stand.env.XDG_CONFIG_HOME ?? "", "cortexkit", "magic-context.jsonc");
   mkdirSync(join(userFile, ".."), { recursive: true });
   writeFileSync(userFile, `{\n  // kept as it is\n  "historian": { "pi": { "model": "scenario/scripted" } }\n}\n`);
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   clients.push(client);
   await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
@@ -93,7 +94,7 @@ test("a project's file: its keys are the project's (disabled, noted); its memory
   const projectFile = join(stand.project, ".cortexkit", "magic-context.jsonc");
   mkdirSync(join(projectFile, ".."), { recursive: true });
   writeFileSync(projectFile, `{ "memory": { "enabled": true }, "dreamer": { "disable": true } }\n`);
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   clients.push(client);
   await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });

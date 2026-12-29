@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
+import { memoryStore } from "#testkit/store.ts";
 import type { PanelItem } from "#client/workbench/panel.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
@@ -47,7 +48,7 @@ test("held while an agent works, let go when it settles; the panel's switch turn
   stands.push(stand);
   stand.models(["scripted"]);
   stand.script([{ text: "the answer", until: "answer" }, { text: "another answer" }]);
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   clients.push(client);
   await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
@@ -73,7 +74,7 @@ test("held while an agent works, let go when it settles; the panel's switch turn
 test("a machine that cannot hold it: the row dim, unavailable", async () => {
   const stand = await createStand({ keepAwake: { hold: () => assert.fail("never held"), available: async () => ({ ok: false, reason: "no logind" }) } });
   stands.push(stand);
-  const client = new ClientModel();
+  const client = new ClientModel(memoryStore());
   clients.push(client);
   await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
