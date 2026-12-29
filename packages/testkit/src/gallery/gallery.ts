@@ -19,7 +19,7 @@ import { SideStrip, type StripActions } from "#tui/columns.ts";
 import { getTheme } from "#tui/pi-internals.ts";
 import { appWebDir } from "#hub/endpoints/static.ts";
 import { startAppWindow } from "#hub/app-window.ts";
-import { bundledBrowser, gridHtml, NoBrowserError, screenshot } from "../capture/rasterize.ts";
+import { browserEnv, bundledBrowser, gridHtml, NoBrowserError, screenshot } from "../capture/rasterize.ts";
 import { VirtualTerminal } from "../drivers/terminal.ts";
 import { INTERACTIONS, ITEMS, HUBS, SESSION_ROWS, TABS } from "../fixtures/fixtures.ts";
 import { reportsRoot } from "../report/report.ts";
@@ -121,7 +121,7 @@ async function webGallery(): Promise<{ shoot(name: string): Promise<Buffer>; clo
     const app = await startAppWindow({ staticDir, open: () => Promise.reject(new Error("the gallery connects to no node")) });
     const origin = new URL(app.url).origin;
     const { chromium } = await import("playwright-core");
-    const browser = await watched(chromium.launch({ executablePath, args: ["--no-sandbox", "--font-render-hinting=none", "--force-color-profile=srgb"] }), "the gallery's browser started");
+    const browser = await watched(chromium.launch({ executablePath, args: ["--no-sandbox", "--font-render-hinting=none", "--force-color-profile=srgb"], env: browserEnv() }), "the gallery's browser started");
     const page = await watched(browser.newPage({ viewport: { width: 1000, height: 800 }, deviceScaleFactor: 1 }), "the gallery's page");
     page.setDefaultTimeout(0); // no deadline of the page's own: its waits are the watchdog's
     return {

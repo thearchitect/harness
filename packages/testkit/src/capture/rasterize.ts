@@ -4,6 +4,7 @@
 // test verdicts never depend on pixels.
 
 import { readFileSync } from "node:fs";
+import { browserFonts } from "#extension/browser/host.ts";
 import type { Cell } from "../drivers/terminal.ts";
 import { watched } from "../watchdog.ts";
 
@@ -82,6 +83,14 @@ export function bundledBin(id: string): string | undefined {
 }
 
 /**
+ * The environment of a browser the tests start themselves: the bundle's fonts where the system has
+ * no fontconfig (the build's sandbox), without which Chrome aborts, by the machine's browsers' rule.
+ */
+export function browserEnv(): NodeJS.ProcessEnv {
+  return { ...process.env, ...browserFonts(process.env, bundledBin("browserFonts")) };
+}
+
+/**
  * Draws HTML into a PNG with the bundle's browser; one browser per call (captures are rare). Every
  * step of the browser is a wait of the watchdog's, none with a deadline of its own: a browser that
  * falls silent fails the capture, telling where.
@@ -92,7 +101,7 @@ export async function screenshot(html: string): Promise<Buffer> {
     throw new NoBrowserError();
   } else {
     const { chromium } = await import("playwright-core");
-    const launching = chromium.launch({ executablePath, args: ["--no-sandbox", "--font-render-hinting=none", "--force-color-profile=srgb"] });
+    const launching = chromium.launch({ executablePath, args: ["--no-sandbox", "--font-render-hinting=none", "--force-color-profile=srgb"], env: browserEnv() });
     let browser: Awaited<typeof launching>;
     try {
       browser = await watched(launching, "a capture's browser started");

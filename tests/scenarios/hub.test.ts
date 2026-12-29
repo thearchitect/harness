@@ -17,7 +17,7 @@ import { sshTransport } from "#hub/endpoints/transports.ts";
 import { createStand, nextRecord, type Stand } from "#testkit/stand/stand.ts";
 import { WebDriver } from "#testkit/drivers/web.ts";
 import { watched } from "#testkit/watchdog.ts";
-import { bundledBrowser } from "#testkit/capture/rasterize.ts";
+import { browserEnv, bundledBrowser } from "#testkit/capture/rasterize.ts";
 import { redeemPairing } from "#cli/admin.ts";
 
 const MAIN = entry("cli");
@@ -98,7 +98,7 @@ describe("reaching a hub", () => {
     assert.ok(pairing.link !== undefined);
 
     const { chromium } = await import("playwright-core");
-    const browser = await chromium.launch({ executablePath: bundledBrowser(), args: ["--no-sandbox"] });
+    const browser = await chromium.launch({ executablePath: bundledBrowser(), args: ["--no-sandbox"], env: browserEnv() });
     cleanups.push(() => void browser.close());
     const page = await browser.newPage();
     page.setDefaultTimeout(0); // no deadline of the page's own: its waits are the watchdog's
