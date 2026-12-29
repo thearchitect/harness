@@ -8,6 +8,8 @@
 //             clients/ (the web clients' stores)
 //   client/   this machine's clients': remotes.json, window.json, settings.json, sessions.db (the hubs' journals)
 //   browser/  the machine's browser (the hub's browser host): profile/ (Chrome's user data directory)
+//   magic-context/  harness's own magic-context, apart from any other on the machine: its data
+//             (context.db, …) and its user configuration, magic-context.jsonc
 //   run/      what lives while processes do: hub.sock, hub.lock, locks/, browser/ (the machine's
 //             browser's launch: its holder's socket and state, extension/browser/holder.ts)
 //   log/      the logs
@@ -74,6 +76,11 @@ export type Layout = {
   kittyConfig: string;
   /** One placing of the apps at a time (`harness __apps`, the hub's start). */
   appsLock: string;
+  /**
+   * harness's own magic-context: its data (MAGIC_CONTEXT_STORAGE_DIR) and its user configuration,
+   * `magic-context.jsonc` (MAGIC_CONTEXT_CONFIG_DIR), both set by the agent.
+   */
+  magicContext: string;
 };
 
 /**
@@ -118,5 +125,6 @@ export function layoutOf(home: string): Layout {
     signingPassword: at("macos", "signing.password"),
     kittyConfig: at("macos", "kitty-config"),
     appsLock: at("run", "apps.lock"),
+    magicContext: at("magic-context"),
   };
 }

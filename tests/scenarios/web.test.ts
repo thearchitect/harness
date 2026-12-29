@@ -498,18 +498,17 @@ export const scenario = defineScenario({
         await focusedOn("dependencies");
         await tab("HUB").click();
         await focusedOn(second);
-        // MAGIC CONTEXT: every row there; a click on the dreamer's (it waits for memory) does nothing
+        // MAGIC CONTEXT: the historian's row alone (live compaction: no memory, no dreamer)
         await panel.getByText("MAGIC CONTEXT", { exact: true }).waitFor();
         await panel.getByRole("button", { name: "historian" }).waitFor();
-        await panel.getByRole("button", { name: "dreamer" }).click();
-        assert.notEqual((await web.screen()).input, "picker");
-        await panel.waitFor();
+        assert.equal(await panel.getByRole("button", { name: "dreamer" }).count(), 0);
+        assert.equal(await panel.locator('[data-panel-row="mc.memory"]').count(), 0);
         await web.page.keyboard.press("Escape");
         await panel.waitFor({ state: "detached" });
-        // its key opens it again in the same place: HUB, the dreamer
+        // its key opens it again in the same place: HUB, its row
         await web.page.keyboard.press("Control+Backslash");
         await panel.getByText("MAGIC CONTEXT", { exact: true }).waitFor();
-        await focusedOn("mc.dreamer");
+        await focusedOn(second);
         // ← to SESSION: its row, madness, has the focus
         await web.page.keyboard.press("ArrowLeft");
         await panel.getByText("MODE", { exact: true }).waitFor();

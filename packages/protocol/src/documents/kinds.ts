@@ -134,12 +134,15 @@ export const DEFAULTS = defineDocument({
 
 const RefRecord = Obj({ ref: Str(), resolved: Str(), thinking: Opt(Str()) });
 
-/** hub/model-refs.json: the references behind magic-context's models (its file holds their exact models). */
+/**
+ * hub/model-refs.json: the reference behind magic-context's historian's model (its file holds the
+ * exact model). Format 2: the dreamer's goes (harness's magic-context runs without a dreamer).
+ */
 export const MODEL_REFS = defineDocument({
   kind: "model-refs",
-  version: 1,
-  schema: Obj({ historian: Opt(RefRecord), dreamer: Opt(RefRecord) }),
-  migrations: { 1: ADOPT },
+  version: 2,
+  schema: Obj({ historian: Opt(RefRecord) }),
+  migrations: { 1: ADOPT, 2: ({ dreamer: _dreamer, ...rest }) => rest },
   initial: () => ({}),
 });
 

@@ -41,6 +41,7 @@ import { doctorCommand } from "./doctor.ts";
 import { LocalHub, quitQuestion, untilNoHolder, versionProblem } from "#hub/local.ts";
 import { Hub } from "#hub/hub.ts";
 import { platformPermissions } from "#hub/macos-permissions.ts";
+import { magicContextSources } from "#hub/magic-context.ts";
 import { networkOf } from "#hub/network.ts";
 import { readRouterConfig, startRouter } from "#hub/router.ts";
 import { listenUnix, socketAlive, socketPath } from "#hub/endpoints/unix.ts";
@@ -175,6 +176,8 @@ async function runHub(args: string[]): Promise<void> {
     ...(config.idleMarker !== undefined ? { idleMarker: config.idleMarker } : {}),
     // the user's store of secrets: the configuration's root, else the harness home
     secrets: { root: secretsRootOf(home, config) },
+    // what magic-context kept on this machine before harness had its own: copied once (hub/magic-context.ts)
+    magicContextFrom: magicContextSources(process.env),
     // the machine's macOS permissions, Harness.app's (none on other systems)
     permissions: platformPermissions(),
     // hub_restart: a service exits with a failure code; its supervisor (systemd, s6, launchd) starts it again
@@ -293,7 +296,7 @@ async function runApp(): Promise<void> {
       home,
       name: DEFAULT_HUB,
       harnessVersion: harnessVersion(),
-      hub: { ...hubAccount(), secrets: { root: heldHubSecretsRoot(home) } },
+      hub: { ...hubAccount(), secrets: { root: heldHubSecretsRoot(home) }, magicContextFrom: magicContextSources(process.env) },
       // the hub failed: this process ends, its agents and terminals with it (local.ts)
       onLost: (reason) => {
         process.stderr.write(`harness app: the hub this window held failed (${reason})\n`);
@@ -347,7 +350,7 @@ async function runTui(args: string[]): Promise<void> {
     home,
     name: DEFAULT_HUB,
     harnessVersion: harnessVersion(),
-    hub: { ...hubAccount(), secrets: { root: heldHubSecretsRoot(home) } },
+    hub: { ...hubAccount(), secrets: { root: heldHubSecretsRoot(home) }, magicContextFrom: magicContextSources(process.env) },
     // the hub failed: this process ends, its agents and terminals with it (local.ts)
     onLost: (reason) => void lost(reason),
   });

@@ -242,7 +242,7 @@ A secret the operator gives the session from a window (the browser's Send as a s
 
 ### `harness_mc_get`
 
-magic-context's settings of the panel: the historian's model, memory (with its dreamer), the dreamer's model, each with whose it is (user, project, default). → { historian, memory, dreamer }
+magic-context's setting of the panel: the historian's model, with whose it is (user, project, default). → { historian }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -252,14 +252,14 @@ magic-context's settings of the panel: the historian's model, memory (with its d
 
 ### `harness_mc_set`
 
-One of them into the user's magic-context.jsonc, its comments kept; memory turns its dreamer and its search with it. A setting the project's file has, or the dreamer's with memory off, is refused. → { historian, memory, dreamer }
+The historian's model into harness's magic-context.jsonc, its comments kept. A model the project's file has is refused. → { historian }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"harness_mc_set"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
-| `setting` | any | yes | { key: historian \| dreamer, choice: ModelChoice } \| { key: memory, on } |
+| `setting` | any | yes | { key: historian, choice: ModelChoice } |
 
 ### `harness_model_select`
 

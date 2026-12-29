@@ -63,6 +63,7 @@ import { isPermissionService, PERMISSION_SERVICES, requestWay, sortPermissions }
 import { Telemetry } from "./telemetry.ts";
 import { Browsers, defaultHostCommand } from "./browsers.ts";
 import { BROWSER_APP_ENV, browserAppPlace, ensureApps } from "./apps.ts";
+import { copyMagicContext, type MagicContextSources } from "./magic-context.ts";
 import { UpdateWatch } from "./update-check.ts";
 import { HubUpdates, type UpdateCommand } from "./updates.ts";
 import { relayCallback } from "./callback-relay.ts";
@@ -136,6 +137,12 @@ export type HubConfig = {
   keepAwake?: Pick<KeepAwakeOptions, "hold" | "available">;
   /** How the hub tells and asks for its machine's macOS permissions (macos-permissions.ts `platformPermissions`); none: it has none to show. */
   permissions?: PermissionsRunner;
+  /**
+   * Where magic-context kept its data and configuration before harness had its own (magic-context.ts):
+   * copied once into ~/.harness/magic-context when that is missing. None: nothing copied (a test's
+   * hub never takes the operator's).
+   */
+  magicContextFrom?: MagicContextSources;
 };
 
 /**
@@ -258,6 +265,21 @@ export class Hub {
         return typeof days === "number" && days > 0 ? days : LOG_RETENTION_DAYS;
       },
     });
+    if (config.magicContextFrom !== undefined) {
+      try {
+        const copied = copyMagicContext(config.dataDir, config.magicContextFrom);
+        if (copied !== undefined) {
+          this.telemetry.log({ event: "magic_context_copied", ...copied });
+        } else {
+          // harness's own is there
+        }
+      } catch (error) {
+        // its agents' magic-context starts without what was kept before: told, the hub goes on
+        this.telemetry.log({ event: "magic_context_copy_failed", error: error instanceof Error ? error.message : String(error) });
+      }
+    } else {
+      // a hub without the machine's magic-context to take (a test's)
+    }
     // the sessions' terminals: their events to the connections that show them
     this.terminals = new Terminals(
       (viewer, event) => (viewer as Connection).send({ k: "evt", event }),

@@ -50,8 +50,6 @@ export const PANEL_ROWS = {
   "network.url": { section: "network", description: "The hub's address in pairing links" },
   "devices.add": { section: "devices", description: "Add a device" },
   "mc.historian": { section: "mc", description: "magic-context's historian model" },
-  "mc.memory": { section: "mc", description: "magic-context's memory" },
-  "mc.dreamer": { section: "mc", description: "magic-context's dreamer model" },
   lsp: { section: "advanced", description: "The agents' language servers (the lsp_* tools), from each session's next run" },
   secrets: { section: "advanced", description: "The hub's store of secrets: its place, and whether this machine's key opens it" },
   dependencies: { section: "update", description: "Versions of what harness runs" },

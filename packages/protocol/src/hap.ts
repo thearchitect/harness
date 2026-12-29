@@ -43,9 +43,9 @@ export type HapRequest =
   | { type: "harness_component_mouse"; id: string; componentId: string; event: ComponentMouse }
   /** The agent's dependencies report (bundle, Claude Code, bundled versions) → { text }. */
   | { type: "harness_report"; id: string }
-  /** magic-context's settings of the panel, each with whose it is → MagicContextView. */
+  /** magic-context's setting of the panel, with whose it is → MagicContextView. */
   | { type: "harness_mc_get"; id: string }
-  /** One of them into the user's magic-context.jsonc → MagicContextView. */
+  /** The historian's model into harness's magic-context.jsonc → MagicContextView. */
   | { type: "harness_mc_set"; id: string; setting: MagicContextSetting }
   /** The session's model: a reference it follows, or an exact model → { resolved }. */
   | { type: "harness_model_select"; id: string; choice: ModelChoice }
@@ -86,14 +86,12 @@ export type MagicContextSource = "user" | "project" | "default";
  */
 export type MagicContextModel = { model: string | undefined; thinking?: string; ref?: string; source: MagicContextSource };
 
-/** magic-context's settings the panel shows: the historian's model, memory (with its dreamer), the dreamer's model. */
+/** magic-context's setting the panel shows: the historian's model (harness's magic-context runs live compaction alone). */
 export type MagicContextView = {
   historian: MagicContextModel;
-  memory: { on: boolean; source: MagicContextSource };
-  dreamer: MagicContextModel;
 };
 
-export type MagicContextSetting = { key: "historian" | "dreamer"; choice: ModelChoice } | { key: "memory"; on: boolean };
+export type MagicContextSetting = { key: "historian"; choice: ModelChoice };
 
 /**
  * A model chosen in a model list: a reference to follow (`provider/family`, or an exact id written

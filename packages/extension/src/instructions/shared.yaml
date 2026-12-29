@@ -792,7 +792,7 @@ skills:
       - `hub`: the hub's own (its log, retention, keep awake, thinking titles, its network access).
       - `defaults`: what new sessions start with (their model, the levels of the model lists, the instruction set).
       - `agents`: the agents' library settings (retries, timeouts, favorites, packages, skills).
-      - `magic-context`: its historian's model, memory, its dreamer's model.
+      - `magic-context`: its historian's model.
       - `client`: the interface of the client the operator's last message came from (theme, fonts, keys); that client applies it.
 
       ## The rules

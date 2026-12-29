@@ -1,6 +1,7 @@
-// magic-context from the panel's MAGIC CONTEXT section: the historian's model, memory with its
-// dreamer (off unless turned on), the dreamer's model. Its rows are never hidden: one that cannot
-// change now is disabled and Enter on it does nothing; a setting the project's file has is the
+// magic-context from the panel's MAGIC CONTEXT section: the historian's model, in harness's own file
+// (~/.harness/magic-context/magic-context.jsonc), which an agent's start writes with live compaction
+// alone (no memory, dreamer, smart notes or embeddings). Its row is never hidden: when it cannot
+// change now it is disabled and Enter on it does nothing; a model the project's file has is the
 // project's. (magic-context itself runs in a bundle's agents: tests/smoke/magic-context.test.ts.)
 
 import assert from "node:assert/strict";
@@ -40,13 +41,13 @@ const modelOf = (item: PanelItem): string | undefined => item.under?.[0]?.text;
 
 const disabled = (item: PanelItem): boolean => (item.kind === "toggle" || item.kind === "value") && item.disabled === true;
 
-test("MAGIC CONTEXT: memory off by default, then on with its dreamer for new sessions; rows disabled, never hidden", async () => {
+test("MAGIC CONTEXT: the historian alone, chosen from the models' list into harness's file; live compaction forced at the agent's start", async () => {
   const stand = await createStand();
   stands.push(stand);
   stand.models(["scripted", "summaries"]);
-  const userFile = join(stand.env.XDG_CONFIG_HOME ?? "", "cortexkit", "magic-context.jsonc");
+  const userFile = join(stand.layout.magicContext, "magic-context.jsonc");
   mkdirSync(join(userFile, ".."), { recursive: true });
-  writeFileSync(userFile, `{\n  // kept as it is\n  "historian": { "pi": { "model": "scenario/scripted" } }\n}\n`);
+  writeFileSync(userFile, `{\n  // kept as it is\n  "historian": { "pi": { "model": "scenario/scripted" } },\n  "memory": { "enabled": true }\n}\n`);
   const client = new ClientModel(memoryStore());
   clients.push(client);
   await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
@@ -54,55 +55,52 @@ test("MAGIC CONTEXT: memory off by default, then on with its dreamer for new ses
 
   await workbench.newTab("local", stand.project);
   await until(() => workbench.activeTab()?.agent !== undefined, "the session's agent runs");
+  const forced = JSON.parse(readFileSync(userFile, "utf8").replace(/\/\/.*$/gm, "")) as Record<string, any>;
+  assert.deepEqual(
+    [forced.memory.enabled, forced.memory.auto_search.enabled, forced.memory.git_commit_indexing.enabled, forced.dreamer.disable, forced.smart_notes.enabled, forced.embedding.provider],
+    [false, false, false, true, false, "off"],
+  );
   assert.match(readFileSync(userFile, "utf8"), /\/\/ kept as it is/);
 
-  await until(() => rows(workbench).length === 3 && !disabled(row(workbench, "mc.memory")), "the agent tells its settings");
+  await until(() => rows(workbench).length === 1 && !disabled(row(workbench, "mc.historian")), "the agent tells its setting");
   assert.deepEqual(
     rows(workbench).map((item) => item.label),
-    ["historian", "memory", "dreamer"],
+    ["historian"],
   );
-  assert.deepEqual([row(workbench, "mc.historian"), row(workbench, "mc.memory")].map((item) => (item.kind === "toggle" ? item.on : modelOf(item))), ["scenario/scripted", false]);
-  assert.ok(disabled(row(workbench, "mc.dreamer")), "the dreamer waits for memory");
-  assert.equal(await workbench.applyPanel("mc.dreamer"), true);
-  assert.notEqual(workbench.screen(120, { mode: "plan" }).zones.editor.kind, "picker", "Enter on a disabled row does nothing");
+  assert.equal(modelOf(row(workbench, "mc.historian")), "scenario/scripted");
 
-  await workbench.applyPanel("mc.memory");
-  await until(() => {
-    const memory = row(workbench, "mc.memory");
-    return memory.kind === "toggle" && memory.on;
-  }, "memory turns on");
-  const dreamer = row(workbench, "mc.dreamer");
-  assert.ok(!disabled(dreamer), "the dreamer can change now");
-  assert.equal(modelOf(dreamer), "scenario/scripted", "the dreamer took the historian's model");
-
-  // the dreamer's model from the models' list
-  await workbench.applyPanel("mc.dreamer");
+  // the historian's model from the models' list
+  await workbench.applyPanel("mc.historian");
   await until(() => workbench.screen(120, { mode: "plan" }).zones.editor.kind === "picker", "the models' list opens");
   const zone = workbench.screen(120, { mode: "plan" }).zones.editor;
   await (zone.kind === "picker" ? zone.picker.choose("scenario/summaries") : Promise.resolve());
   await until(() => {
-    const changed = row(workbench, "mc.dreamer");
     // with the level the list shows (the model's own where nothing was chosen)
-    return modelOf(changed)?.startsWith("scenario/summaries") === true;
-  }, "the dreamer's model is chosen");
+    return modelOf(row(workbench, "mc.historian"))?.startsWith("scenario/summaries") === true;
+  }, "the historian's model is chosen");
   assert.match(readFileSync(userFile, "utf8"), /\/\/ kept as it is/, "the user's comments stay");
 });
 
-test("a project's file: its keys are the project's (disabled, noted); its memory on brings its dreamer back", async () => {
+test("a project's file: its historian is the project's (disabled, noted), Enter on it does nothing; its file is never written", async () => {
   const stand = await createStand();
   stands.push(stand);
   const projectFile = join(stand.project, ".cortexkit", "magic-context.jsonc");
   mkdirSync(join(projectFile, ".."), { recursive: true });
-  writeFileSync(projectFile, `{ "memory": { "enabled": true }, "dreamer": { "disable": true } }\n`);
+  const project = `{ "historian": { "pi": { "model": "scenario/scripted" } }, "memory": { "enabled": true } }\n`;
+  writeFileSync(projectFile, project);
   const client = new ClientModel(memoryStore());
   clients.push(client);
   await client.addEndpoint(() => stand.connect("unix"), { home: true, name: "local" }).first;
   const workbench = new Workbench(client, { cwd: stand.project, prefetch: false });
 
   await workbench.newTab("local", stand.project);
-  await until(() => rows(workbench).length === 3 && !disabled(row(workbench, "mc.historian")), "the agent tells its settings");
-  const memory = row(workbench, "mc.memory");
-  assert.ok(memory.kind === "toggle" && memory.on && memory.disabled === true && memory.note === "project");
-  assert.equal(await workbench.applyPanel("mc.memory"), true);
-  assert.doesNotMatch(readFileSync(projectFile, "utf8"), /"disable"/, "the project's dreamer follows its memory");
+  await until(() => {
+    const historian = rows(workbench)[0];
+    return historian !== undefined && historian.kind === "value" && historian.note === "project";
+  }, "the agent tells its setting");
+  const historian = row(workbench, "mc.historian");
+  assert.ok(disabled(historian) && modelOf(historian) === "scenario/scripted");
+  assert.equal(await workbench.applyPanel("mc.historian"), true);
+  assert.notEqual(workbench.screen(120, { mode: "plan" }).zones.editor.kind, "picker", "Enter on a disabled row does nothing");
+  assert.equal(readFileSync(projectFile, "utf8"), project);
 });

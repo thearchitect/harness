@@ -387,18 +387,15 @@ export const scenario = defineScenario({
         assert.deepEqual(at(), ["hub", "mc.historian"]);
         const bar = tui.text().split("\n").find((line) => line.includes("SESSION") && line.includes("UPDATE")) ?? "";
         assert.ok(!bar.includes("▌"), `the tab bar is no row: ${bar}`);
-        // ↓↓ to the dreamer; ← and back → returns to each tab's row
-        await tui.press("\x1b[B");
-        await tui.press("\x1b[B");
-        assert.deepEqual(at(), ["hub", "mc.dreamer"]);
-        await tui.press("\x1b[D");
-        assert.deepEqual(at(), ["session", "madness"]);
-        await tui.press("\x1b[C");
-        assert.deepEqual(at(), ["hub", "mc.dreamer"]);
-        // ↓ to its last section, ADVANCED (lsp, then the store of secrets, read-only); ↓ goes round the tab's rows alone: from its last to its first, ↑ back
+        // ↓ to its last section, ADVANCED (lsp, then the store of secrets, read-only); ← and back → returns to each tab's row
         await tui.press("\x1b[B");
         assert.deepEqual(at(), ["hub", "lsp"]);
         await tui.waitForText((screen) => screen.includes("ADVANCED"));
+        await tui.press("\x1b[D");
+        assert.deepEqual(at(), ["session", "madness"]);
+        await tui.press("\x1b[C");
+        assert.deepEqual(at(), ["hub", "lsp"]);
+        // ↓ goes round the tab's rows alone: from its last to its first, ↑ back
         await tui.press("\x1b[B");
         assert.deepEqual(at(), ["hub", "secrets"]);
         const first = tui.workbench.panel().find((section) => section.tab === "hub")?.items[0]?.id;
@@ -409,18 +406,18 @@ export const scenario = defineScenario({
         await tui.press("\x1b[A");
         assert.deepEqual(at(), ["hub", "lsp"]);
         await tui.press("\x1b[A");
-        assert.deepEqual(at(), ["hub", "mc.dreamer"]);
-        // MAGIC CONTEXT, every row there; the dreamer's waits for memory, dim, and Enter on it does nothing
-        await tui.waitForText((screen) => screen.includes("MAGIC CONTEXT") && screen.includes("historian") && screen.includes("memory") && screen.includes("dreamer"));
-        const dreamer = tui.workbench.panel().flatMap((section) => section.items).find((item) => item.id === "mc.dreamer");
-        assert.ok(dreamer?.kind === "value" && dreamer.disabled === true);
-        assert.equal(await tui.workbench.applyPanel("mc.dreamer"), true);
-        assert.deepEqual(tui.screen().zones.overlays, ["panel"]);
+        assert.deepEqual(at(), ["hub", "mc.historian"]);
+        // MAGIC CONTEXT: the historian's row alone (live compaction: no memory, no dreamer)
+        await tui.waitForText((screen) => screen.includes("MAGIC CONTEXT") && screen.includes("historian") && !screen.includes("dreamer"));
+        assert.deepEqual(
+          tui.workbench.panel().find((section) => section.title === "magic context")?.items.map((item) => item.id),
+          ["mc.historian"],
+        );
         await tui.press("\x1b");
         assert.deepEqual(tui.screen().zones.overlays, []);
         // its key opens it again in the same place
         await tui.act("panel.toggle");
-        assert.deepEqual(at(), ["hub", "mc.dreamer"]);
+        assert.deepEqual(at(), ["hub", "mc.historian"]);
         // a click on a tab shows it, on its row; one between the tabs nothing
         const row = tui.text().split("\n").findIndex((line) => line.includes("SESSION") && line.includes("UPDATE"));
         const column = (tui.text().split("\n")[row] ?? "").indexOf("UPDATE");

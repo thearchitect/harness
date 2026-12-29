@@ -419,11 +419,11 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
     { name: Str("The variable it is kept under (A-Z, 0-9, _)"), value: Str("The secret (masked in every log)") },
     "A secret the operator gives the session from a window (the browser's Send as a secret): kept as an ask_secret answer is, under the name or the next free one (_2, _3…). → { name }",
   ),
-  harness_mc_get: Request("harness_mc_get", {}, "magic-context's settings of the panel: the historian's model, memory (with its dreamer), the dreamer's model, each with whose it is (user, project, default). → { historian, memory, dreamer }"),
+  harness_mc_get: Request("harness_mc_get", {}, "magic-context's setting of the panel: the historian's model, with whose it is (user, project, default). → { historian }"),
   harness_mc_set: Request(
     "harness_mc_set",
-    { setting: Any("{ key: historian | dreamer, choice: ModelChoice } | { key: memory, on }") },
-    "One of them into the user's magic-context.jsonc, its comments kept; memory turns its dreamer and its search with it. A setting the project's file has, or the dreamer's with memory off, is refused. → { historian, memory, dreamer }",
+    { setting: Any("{ key: historian, choice: ModelChoice }") },
+    "The historian's model into harness's magic-context.jsonc, its comments kept. A model the project's file has is refused. → { historian }",
   ),
   harness_model_select: Request(
     "harness_model_select",

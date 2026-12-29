@@ -168,15 +168,13 @@ The same in the TUI and the app:
   the chosen `●`, the others `○`. A row that cannot
   change now is never hidden: it is dim, noted why (`no session`, `system`, `project`), and `enter`
   on it says more.
-- MAGIC CONTEXT sets magic-context in `~/.config/cortexkit/magic-context.jsonc` on the session's
-  hub (its own file, shared with pi and OpenCode on that machine; its comments are kept):
+- MAGIC CONTEXT sets harness's own magic-context in `~/.harness/magic-context/magic-context.jsonc`
+  on the session's hub (apart from any other magic-context there; its comments are kept), which
+  keeps the context alone — live compaction, without memory, dreamer, smart notes or embeddings:
   `historian` — the model that summarizes old history (from the models' list, at once); while
   nobody chose one, harness takes the junior model of the first provider you signed in to (Claude
-  Haiku, GPT Luna, Gemini Flash-Lite, …), at the level `low`, and says so; `memory` —
-  the project memory together with the dreamer that keeps it, off unless turned on, for sessions
-  started or restarted after; `dreamer` — its model (the historian's when memory is turned on
-  without one), only with memory on. A setting the project's `.cortexkit/magic-context.jsonc` has
-  is the project's: marked `project` and dim. A project's file with memory on gets its dreamer on.
+  Haiku, GPT Luna, Gemini Flash-Lite, …), at the level `low`, and says so. A model the project's
+  `.cortexkit/magic-context.jsonc` has is the project's: marked `project` and dim.
 - Lists in the editor's place (`ctrl+l` models, sessions, `/tree`, `/settings`) name each key in
   their hint line; the model list has Favorites (pi's `enabledModels`) and All, `tab` switches;
   every row has its thinking level (`←`/`→`, or a click on `‹`/`›`) and its star (`space`, or

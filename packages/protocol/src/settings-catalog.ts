@@ -7,7 +7,7 @@
 // The groups and their owners: `hub` — the hub's ~/.harness/hub/settings.json, written by the hub;
 // `defaults` — ~/.harness/hub/defaults.json, written by any agent under its lock; `agents` — the
 // library's ~/.harness/agent/settings.json, written through the storage harness gives it;
-// `magic-context` — its ~/.config/cortexkit/magic-context.jsonc (magic-context/config.ts); `client` —
+// `magic-context` — harness's ~/.harness/magic-context/magic-context.jsonc (magic-context/config.ts); `client` —
 // each client's own store. A group of a session or of a project's files may join later as one more
 // group.
 
@@ -109,11 +109,9 @@ const DEFAULTS: readonly SettingEntry[] = [
   { key: "instructions", group: "defaults", schema: Str({ minLength: 1 }), default: "current-fable", description: "The instruction set new sessions take" },
 ];
 
-/** magic-context's, as harness sets them in the user's file (the keys of harness_mc_set). */
+/** magic-context's, as harness sets it in its file (the key of harness_mc_set). */
 const MAGIC_CONTEXT: readonly SettingEntry[] = [
   { key: "historian", group: "magic-context", schema: Str({ pattern: "/" }), description: "The model that compresses old history: a reference or an exact model (provider/model[:level])" },
-  { key: "memory", group: "magic-context", schema: Bool(), default: false, description: "The project's memory, kept by the dreamer" },
-  { key: "dreamer", group: "magic-context", schema: Str({ pattern: "/" }), description: "The model that keeps the memory: a reference or an exact model (provider/model[:level]); with memory on only" },
 ];
 
 /**

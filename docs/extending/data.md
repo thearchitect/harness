@@ -70,6 +70,20 @@ copies in memory (`client_store_memory`). The copies of transcripts of earlier v
 (`client/cache/`, a browser's IndexedDB `harness-transcripts`, the app's `transcripts` cache) are
 removed when found (`client_cache_removed`).
 
+## magic-context's own directory
+
+`~/.harness/magic-context/` is harness's own magic-context's, apart from any other on the machine:
+its data (its own format: `context.db`, …) and its configuration, `magic-context.jsonc`. The agent
+names it to magic-context by its variables (`MAGIC_CONTEXT_STORAGE_DIR`, and
+`MAGIC_CONTEXT_CONFIG_DIR` of `nix/npm/patches/pi-magic-context-config-dir.patch`) and writes the
+settings of live compaction into the file at every start (`packages/extension/src/magic-context/config.ts`).
+What magic-context kept before harness had its own is copied in once, with no layout step: the hub,
+at its start, when the directory is missing, copies `~/.local/share/cortexkit/magic-context/` and
+`~/.config/cortexkit/magic-context.jsonc` (by their XDG variables, as magic-context finds them) into
+it, cloned where the filesystem can, made beside it and renamed whole, the originals untouched
+(`packages/hub/src/magic-context.ts`, logged `magic_context_copied`); nothing there makes it
+empty. An older harness beside a newer one goes on with the shared places, the newer one with its own.
+
 ## The store of secrets
 
 The user's secrets are not harness's documents: they are a cage at the root the hub's configuration

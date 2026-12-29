@@ -28,7 +28,7 @@ import { HapServer } from "./hap-server.ts";
 import { InteractionHub } from "./interactions.ts";
 import { bundleLayout, dataDir } from "./paths.ts";
 import { createHarnessRuntime } from "./runtime.ts";
-import { mcDefaults, mcPaths } from "#extension/magic-context/config.ts";
+import { mcEnv, mcForce, mcPaths } from "#extension/magic-context/config.ts";
 import { installProviderGate, onGateRefusal } from "#extension/core/provider-gate.ts";
 
 async function main(): Promise<void> {
@@ -55,6 +55,8 @@ async function main(): Promise<void> {
   const layout = layoutOf(home);
   // the library reads its directory (settings, auth, models, MCP servers) from here, extensions included
   process.env[AGENT_DIR_ENV] = layout.agent;
+  // harness's own magic-context, apart from any other on the machine: its data and configuration in the home
+  Object.assign(process.env, mcEnv(layout));
   process.env.PI_SKIP_VERSION_CHECK = "1";
   process.env.PI_CACHE_RETENTION ??= "long";
   process.chdir(cwd);
@@ -115,11 +117,11 @@ async function main(): Promise<void> {
       }),
   });
 
-  // magic-context reads its configuration as the runtime loads it: harness's defaults are there before
+  // magic-context reads its configuration as the runtime loads it: live compaction alone, said before
   try {
-    mcDefaults(mcPaths(cwd, layout.modelRefs));
+    mcForce(mcPaths(cwd, layout));
   } catch (error) {
-    log.warn("magic_context_defaults", errorFields(error));
+    log.warn("magic_context_forced", errorFields(error));
   }
 
   const bundle = bundleLayout();

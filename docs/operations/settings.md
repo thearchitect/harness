@@ -12,7 +12,7 @@
   hub/                  # the hub's
     settings.json       #   the hub's own settings (below)
     defaults.json       #   defaults of new sessions: madness, model, modelLevels, instructions, instructionsBase
-    model-refs.json     #   the references behind magic-context's historian and dreamer (models.md)
+    model-refs.json     #   the reference behind magic-context's historian (models.md)
     workspace.json      #   the open tabs of this hub's sessions and their drafts (below)
     devices.json, pairings.json  # paired devices and pairing codes (hashes)
     config.json         #   a service's configuration when --config names none
@@ -24,6 +24,7 @@
     remotes.json        #   other machines' hubs and this device's tokens (0600)
     window.json         #   the TUI windows' state on this machine (below)
     cache/<hub>/<session>.json  # copies of transcripts: a window opened again shows them at once
+  magic-context/        # harness's own magic-context: its data (context.db, …) and magic-context.jsonc (below)
   run/                  # while processes live (0700)
     hub.sock            #   the hub's socket
     hub.lock            #   who holds the hub (a window's or the service's pid)
@@ -200,15 +201,21 @@ the hub at once.
 
 ## magic-context's settings
 
-The panel's MAGIC CONTEXT, in the user's `~/.config/cortexkit/magic-context.jsonc` (its comments
-kept); a key a project's `.cortexkit/magic-context.jsonc` sets is the project's and is not changed
-here. A change is taken by every window's panel at once.
+harness runs its own magic-context, apart from any other on the machine (pi's, OpenCode's): its data
+and its configuration are in `~/.harness/magic-context/`. Its first hub copied there, once, what
+magic-context kept before (`~/.local/share/cortexkit/magic-context/`,
+`~/.config/cortexkit/magic-context.jsonc`), leaving those as they are. It keeps the context alone —
+live compaction: every agent's start writes into its file `memory.enabled`,
+`memory.auto_search.enabled` and `memory.git_commit_indexing.enabled` `false`, `dreamer.disable`
+`true`, `smart_notes.enabled` `false`, `embedding.provider` `"off"`.
+
+The panel's MAGIC CONTEXT, in `~/.harness/magic-context/magic-context.jsonc` (its comments kept); a
+key a project's `.cortexkit/magic-context.jsonc` sets is the project's and is not changed here. A
+change is taken by every window's panel at once.
 
 | Key | Default | Meaning |
 |---|---|---|
 | `historian` | — | The model that compresses old history: a reference or an exact model (`provider/model[:level]`). |
-| `memory` | `false` | The project's memory, kept by the dreamer. |
-| `dreamer` | — | The model that keeps the memory (with memory on only). |
 
 ## Settings from the agent
 

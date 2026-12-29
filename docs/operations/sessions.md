@@ -29,9 +29,6 @@ the whole history, its header's parent the original. Started in the new folder:
   when the old folder still exists (a copy), never to change files there. The message shows in the
   transcript.
 
-A project's memory in magic-context follows the project by its git repository; a folder without
-git is known by its path, and its memory does not follow it to another.
-
 ## What a request cost
 
 The transcript tells, in yellow, a cache miss (the previous request's prompt billed again; after a

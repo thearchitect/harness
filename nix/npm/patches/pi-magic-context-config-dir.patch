@@ -1,0 +1,55 @@
+Package: @cortexkit/pi-magic-context
+Version: 0.49.181
+Until: a release that has its own variable for the config directory
+Test: tests/smoke/magic-context.test.ts
+
+pi-magic-context 0.49.181: its data's directory is its own variable (MAGIC_CONTEXT_STORAGE_DIR), its
+user configuration's is only $XDG_CONFIG_HOME|~/.config + cortexkit/magic-context.jsonc — shared with
+every magic-context of the machine (pi, OpenCode). harness keeps its own, apart, in its home: with
+MAGIC_CONTEXT_CONFIG_DIR set (absolute) the user's file is $MAGIC_CONTEXT_CONFIG_DIR/magic-context.jsonc,
+and the user-scope legacy files (~/.config/opencode/, ~/.pi/agent/) are neither read nor moved
+aside: the directory named is the one place. Not XDG_CONFIG_HOME: it would reach every command and
+server of the agent.
+
+diff -ru a/dist/index-rn43t3p2.js b/dist/index-rn43t3p2.js
+--- a/dist/index-rn43t3p2.js
++++ b/dist/index-rn43t3p2.js
+@@ -762,7 +762,14 @@
+     return xdg;
+   return join(homeDir(), ".config");
+ }
++function explicitConfigDir() {
++  const dir = process.env.MAGIC_CONTEXT_CONFIG_DIR?.trim();
++  return dir && isAbsolute(dir) ? dir : undefined;
++}
+ function cortexKitUserConfigBasePath() {
++  const explicit = explicitConfigDir();
++  if (explicit)
++    return join(explicit, CONFIG_FILE_BASENAME);
+   return join(configHome(), "cortexkit", CONFIG_FILE_BASENAME);
+ }
+ function cortexKitProjectConfigBasePath(directory) {
+@@ -793,7 +800,7 @@
+ function resolveLegacyConfigSources(directory) {
+   const userPaths = userScopeConfigPaths();
+   return {
+-    user: [
++    user: explicitConfigDir() ? [] : [
+       ...legacySourcesForBase(join(configHome(), "opencode", CONFIG_FILE_BASENAME), "OpenCode user"),
+       ...legacySourcesForBase(join(homeDir(), ".pi", "agent", CONFIG_FILE_BASENAME), "Pi user")
+     ],
+@@ -807,12 +814,12 @@
+ function resolveLegacyConfigSourcesForHarness(directory, harness) {
+   if (harness === "pi") {
+     return {
+-      user: legacySourcesForBase(join(homeDir(), ".pi", "agent", CONFIG_FILE_BASENAME), "Pi user"),
++      user: explicitConfigDir() ? [] : legacySourcesForBase(join(homeDir(), ".pi", "agent", CONFIG_FILE_BASENAME), "Pi user"),
+       project: legacySourcesForBase(join(directory, ".pi", CONFIG_FILE_BASENAME), "Pi project")
+     };
+   }
+   return {
+-    user: legacySourcesForBase(join(configHome(), "opencode", CONFIG_FILE_BASENAME), "OpenCode user"),
++    user: explicitConfigDir() ? [] : legacySourcesForBase(join(configHome(), "opencode", CONFIG_FILE_BASENAME), "OpenCode user"),
+     project: [
+       ...legacySourcesForBase(join(directory, CONFIG_FILE_BASENAME), "project root"),
+       ...legacySourcesForBase(join(directory, ".opencode", CONFIG_FILE_BASENAME), "OpenCode project")

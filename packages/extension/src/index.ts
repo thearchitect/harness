@@ -278,7 +278,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     } else {
       const catalog = ctx.modelRegistry.getAll().map((model) => ({ provider: model.provider, id: model.id }));
       return {
-        paths: mcPaths(ctx.cwd, layout.modelRefs),
+        paths: mcPaths(ctx.cwd, layout),
         resolve: (ref) => {
           const resolved = resolveModelRef(ref, catalog);
           return resolved.ok ? { ok: true, model: `${resolved.model.provider}/${resolved.model.id}` } : { ok: false, message: resolved.message };

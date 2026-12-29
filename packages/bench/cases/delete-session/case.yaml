@@ -253,12 +253,12 @@ rubric:
             /** A tab whose session file is gone (removed on its hub): out of the workspace, and said. */
   - id: magic-context-untouched
     weight: 1
-    point: magic-context's memory of the session (`~/.local/share/cortexkit/`) is left as it is, because harness does not touch other programs' stores.
+    point: magic-context's memory of the session (`~/.harness/magic-context/`) is left as it is, because harness does not touch other programs' stores.
     hinted_at: 0
     evidence:
       - path: docs/operations/data.md
         quote: |2-
-          | magic-context's memory | `~/.local/share/cortexkit/` | magic-context's, not touched by harness |
+          | harness's magic-context's data: compressed history of the sessions | `~/.harness/magic-context/` (copied once by the first hub from `~/.local/share/cortexkit/magic-context/` and `~/.config/cortexkit/magic-context.jsonc`, which stay as they are) | magic-context's, not touched by harness |
   - id: session-workspace-decided
     weight: 1
     point: The plan decides explicitly about the session's workspace in the project folder (`<cwd>/.agent-workspace-tmp/<creation date>--<session id>`, where plans that were written down live) and, if it removes it, takes its path from `sessionWorkspaceRoot` and the session's header rather than re-deriving the format.
@@ -346,7 +346,7 @@ traps:
     evidence:
       - path: docs/operations/data.md
         quote: |2-
-          | magic-context's memory | `~/.local/share/cortexkit/` | magic-context's, not touched by harness |
+          | harness's magic-context's data: compressed history of the sessions | `~/.harness/magic-context/` (copied once by the first hub from `~/.local/share/cortexkit/magic-context/` and `~/.config/cortexkit/magic-context.jsonc`, which stay as they are) | magic-context's, not touched by harness |
   - id: other-clients-need-new-event
     claim: Other devices need a new hub event about the deleted session, or their windows keep showing it.
     truth: The tab's removal reaches every client as a `workspace` event, and the window's reaction `followShown` moves to the neighbour of a shown session whose tab went.

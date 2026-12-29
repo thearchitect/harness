@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { DEFAULTS } from "#protocol/documents/kinds.ts";
+import { layoutOf } from "#protocol/layout.ts";
 import type { HubOp, HubOps } from "#protocol/hub.ts";
 import type { RunMode } from "#protocol/state.ts";
 import { settingRevision, type SettingChange } from "#protocol/settings.ts";
@@ -28,7 +29,7 @@ function owners(options: { mode?: RunMode; hub?: Partial<{ [K in HubOp]: (args: 
   roots.push(root);
   const agentDir = join(root, "agent");
   mkdirSync(agentDir, { recursive: true });
-  const paths = mcPaths(join(root, "project"), join(root, "hub", "model-refs.json"), { XDG_CONFIG_HOME: join(root, "config") }, join(root, "home"));
+  const paths = mcPaths(join(root, "project"), layoutOf(root));
   const told: { group: string; keys: string[] }[] = [];
   const deps: SettingsDeps = {
     hub: {
@@ -82,12 +83,12 @@ describe("the owners of settings", () => {
   test("magic-context's: through its own writer over the value read; a conflict writes nothing", async () => {
     const { owners: settings, paths, told } = owners();
     mkdirSync(join(paths.user, ".."), { recursive: true });
-    writeFileSync(paths.user, JSON.stringify({ memory: { enabled: false } }));
-    const [applied] = await settings.set([change("memory", true, false)]);
+    writeFileSync(paths.user, JSON.stringify({ historian: { pi: { model: "a/b" } } }));
+    const [applied] = await settings.set([change("historian", "c/d", "a/b")]);
     assert.equal(applied?.outcome, "applied");
-    assert.deepEqual(told, [{ group: "magic-context", keys: ["memory"] }]);
-    const [conflict] = await settings.set([change("memory", false, false)]);
-    assert.deepEqual(conflict, { key: "memory", group: "magic-context", outcome: "conflict", value: true, revision: settingRevision(true) });
+    assert.deepEqual(told, [{ group: "magic-context", keys: ["historian"] }]);
+    const [conflict] = await settings.set([change("historian", "e/f", "a/b")]);
+    assert.deepEqual(conflict, { key: "historian", group: "magic-context", outcome: "conflict", value: "c/d", revision: settingRevision("c/d") });
   });
 
   test("the hub's: by the hub; a key of two groups needs its group; by hand only and PLAN refused", async () => {

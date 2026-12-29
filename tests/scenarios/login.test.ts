@@ -46,7 +46,7 @@ export const scenario = defineScenario({
           return [shown.ref, shown.thinking, shown.source];
         };
         assert.deepEqual(await historian(), ["anthropic/haiku", "low", "user"]);
-        writeFileSync(join(stand.env.XDG_CONFIG_HOME ?? "", "cortexkit", "magic-context.jsonc"), "{}");
+        writeFileSync(join(stand.layout.magicContext, "magic-context.jsonc"), "{}");
 
         const done = raw.api.call(agent.id, { type: "harness_login", provider: "openai", authType: "api_key" });
         await until(model, () => model.interactions.some((request) => request.kind === "login" && request.payload.prompt?.type === "secret"));

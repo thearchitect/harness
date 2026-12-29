@@ -110,7 +110,7 @@ describe("the bundle's way to the providers", { skip }, () => {
     const stand = await createStand({ bundle: bundle ?? "", providerProxy: { url: proxy.url, enabled: true } });
     closing.push(() => stand.down());
     writeFileSync(join(stand.layout.agent, "models.json"), proxied(port));
-    const userFile = join(stand.env.XDG_CONFIG_HOME ?? "", "cortexkit", "magic-context.jsonc");
+    const userFile = join(stand.layout.magicContext, "magic-context.jsonc");
     mkdirSync(join(userFile, ".."), { recursive: true });
     writeFileSync(userFile, JSON.stringify({ historian: { pi: { model: "proxied/m" } } }));
     const client = await stand.connect();

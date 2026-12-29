@@ -216,6 +216,13 @@ release has the fix, made again on the new version otherwise — never applied b
   ends every call running but those that stop themselves, its result an error with the
   operator's reason; an MCP server is told by `notifications/cancelled`. A deviation from pi's
   semantics: in pi, a call ends only by its tool or by the run's abort.
+- magic-context's configuration in harness's home (`pi-magic-context-config-dir.patch`): its data
+  has a variable of its own (`MAGIC_CONTEXT_STORAGE_DIR`), its user configuration only
+  `$XDG_CONFIG_HOME|~/.config/cortexkit/`, shared with every magic-context of the machine.
+  `MAGIC_CONTEXT_CONFIG_DIR` names its directory now, and the other places of a user's file (pi's,
+  OpenCode's) are then neither read nor moved aside; the agent sets both to
+  `~/.harness/magic-context` (not `XDG_CONFIG_HOME`: it would reach every command and server of the
+  agent).
 
 A deviation from pi's semantics: the instruction files a session loads. pi reads the agent
 directory's AGENTS.md or CLAUDE.md and those along the directories up from the cwd; harness adds

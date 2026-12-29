@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { layoutOf } from "#protocol/layout.ts";
 import { resolveModelRef } from "#protocol/model-ref.ts";
 import { mcGiveHistorian, mcHistorianMissing, mcPaths, mcView, type ResolveRef } from "./config.ts";
 import { historianChoice, JUNIOR_MODELS, type HistorianCatalog } from "./historian-choice.ts";
@@ -54,7 +55,7 @@ const resolve: ResolveRef = (ref) => (ref === "anthropic/haiku" ? { ok: true, mo
 function setup(user?: string, project?: string) {
   const root = mkdtempSync(join(tmpdir(), "mc-"));
   roots.push(root);
-  const paths = mcPaths(join(root, "project"), join(root, "hub", "model-refs.json"), { XDG_CONFIG_HOME: join(root, "config") }, join(root, "home"));
+  const paths = mcPaths(join(root, "project"), layoutOf(join(root, "home")));
   for (const [path, text] of [[paths.user, user], [paths.project, project]] as const) {
     if (text !== undefined) {
       mkdirSync(dirname(path), { recursive: true });

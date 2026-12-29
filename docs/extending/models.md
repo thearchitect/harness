@@ -33,13 +33,14 @@ time it is used, and an exact choice ends following it alike everywhere:
   chooses;
 - **a subagent:** the `model` its task names, else its agent's
   ([subagents.md](subagents.md#the-models-tools)), taken at each of its tasks;
-- **magic-context's historian and dreamer:** their file holds exact models only (its own format,
-  shared with pi and OpenCode); the reference is harness's (`~/.harness/hub/model-refs.json`),
-  derived again when an agent starts, and dropped when the file holds another model (chosen there).
+- **magic-context's historian:** its file (`~/.harness/magic-context/magic-context.jsonc`) holds
+  exact models only, in magic-context's own format; the reference is harness's
+  (`~/.harness/hub/model-refs.json`), derived again when an agent starts, and dropped when the file
+  holds another model (chosen there).
 
 ## The model list
 
-ctrl+l (`/model`), and the panel's model rows (the historian's, the dreamer's),
+ctrl+l (`/model`), and the panel's model row (the historian's),
 open one list in both clients: Favorites and All (Tab; Favorites empty until a model is starred),
 the default first among the favorites, the catalog's references first in All (`anthropic/opus →
 claude-opus-5-5`). Every row has a mark (`◉` the default, `★` a favorite, `☆` not) and a thinking

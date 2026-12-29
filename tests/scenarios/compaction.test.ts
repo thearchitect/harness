@@ -29,7 +29,7 @@ export const scenario = defineScenario({
     {
       name: "magic-context's compaction-off mode: the session says it is not supported; pi compacts nothing, asked by an extension or by RPC",
       async run({ stand, clients: { raw } }) {
-        const config = join(stand.env.XDG_CONFIG_HOME ?? "", "cortexkit", "magic-context.jsonc");
+        const config = join(stand.layout.magicContext, "magic-context.jsonc");
         mkdirSync(join(config, ".."), { recursive: true });
         writeFileSync(config, `{ "compaction": { "enabled": false } }\n`);
         // pi would compact the smallest session: it keeps no recent turns whole

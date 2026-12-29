@@ -5,7 +5,6 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
 export type BenchProcess = { pid: number; ppid: number; command: string };
@@ -97,7 +96,8 @@ export async function operatorTraces(home: string, operatorHome: string, before:
     };
     walk(join(operatorHome, "hub", "sessions"));
 
-    const store = join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"), "cortexkit", "magic-context", "context.db");
+    // the operator's harness's own magic-context (~/.harness/magic-context)
+    const store = join(operatorHome, "magic-context", "context.db");
     if (existsSync(store)) {
       const { DatabaseSync } = await import("node:sqlite");
       const db = new DatabaseSync(store, { readOnly: true });

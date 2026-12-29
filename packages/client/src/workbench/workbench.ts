@@ -2200,10 +2200,9 @@ export class Workbench {
   private readonly magicContext = new Map<string, MagicContextView | "loading">();
 
   /**
-   * MAGIC CONTEXT: the historian's model (live), memory with its dreamer (new and restarted sessions),
-   * the dreamer's model (live; disabled while memory is off). A setting the project's file has is
-   * the project's: disabled, noted `project`. Until the agent tells them, the rows wait disabled; so
-   * they are without a session.
+   * MAGIC CONTEXT: the historian's model (live); harness's magic-context runs live compaction alone,
+   * nothing else of it to set. A model the project's file has is the project's: disabled, noted
+   * `project`. Until the agent tells it, the row waits disabled; so it is without a session.
    */
   private magicContextSection(tab: Tab | undefined): PanelSection {
     const key = tab !== undefined ? `${tab.hub}/${tab.sessionId}` : "";
@@ -2223,8 +2222,6 @@ export class Workbench {
       title: "magic context",
       items: [
         { kind: "value", id: "mc.historian", label: "historian", ...modelValue(known?.historian), disabled: known === undefined || known.historian.source === "project", ...project(known?.historian.source) },
-        { kind: "toggle", id: "mc.memory", label: "memory", tone: "success", on: known?.memory.on ?? false, disabled: known === undefined || known.memory.source === "project", ...project(known?.memory.source) },
-        { kind: "value", id: "mc.dreamer", label: "dreamer", ...modelValue(known?.dreamer), disabled: known === undefined || !known.memory.on || known.dreamer.source === "project", ...project(known?.dreamer.source) },
       ],
     };
   }
@@ -2382,7 +2379,7 @@ export class Workbench {
         // its look is all
       }
       return true;
-    } else if (item.kind === "action" || id === "mc.historian" || id === "mc.dreamer") {
+    } else if (item.kind === "action" || id === "mc.historian") {
       // an action, or a list to choose from: what opens is not under the panel
       await this.commitSessionName();
       this.closeOverlay("panel");
@@ -2732,20 +2729,15 @@ export class Workbench {
       }
     } else if (tab?.agent === undefined || agent === undefined) {
       this.notify("warning", "no session");
-    } else if (value === "mc.historian" || value === "mc.dreamer" || value === "mc.memory") {
+    } else if (value === "mc.historian") {
       const live = { ...tab, agent: tab.agent };
       const view = this.magicContext.get(`${tab.hub}/${tab.sessionId}`);
       try {
-        if (value === "mc.memory") {
-          await this.setMagicContext(live, { key: "memory", on: !(view !== undefined && view !== "loading" && view.memory.on) });
-        } else {
-          const key = value === "mc.historian" ? "historian" : "dreamer";
-          const shown = view !== undefined && view !== "loading" ? view[key] : undefined;
-          const initial = shown?.ref !== undefined ? `ref:${shown.ref}` : shown?.model;
-          await this.pickModel(tab, key === "historian" ? "Historian model" : "Dreamer model", { refs: true, current: shown?.thinking, ...(initial !== undefined ? { initial } : {}) }, async (choice) =>
-            choice !== undefined ? this.setMagicContext(live, { key, choice }) : undefined,
-          );
-        }
+        const shown = view !== undefined && view !== "loading" ? view.historian : undefined;
+        const initial = shown?.ref !== undefined ? `ref:${shown.ref}` : shown?.model;
+        await this.pickModel(tab, "Historian model", { refs: true, current: shown?.thinking, ...(initial !== undefined ? { initial } : {}) }, async (choice) =>
+          choice !== undefined ? this.setMagicContext(live, { key: "historian", choice }) : undefined,
+        );
       } catch (error) {
         this.notify("error", `magic context: ${error instanceof Error ? error.message : String(error)}`);
       }

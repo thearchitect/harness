@@ -14,7 +14,7 @@ format, what happens to a broken file, and how to check a home (`harness doctor`
 | Open tabs, their order, blocks and drafts | `~/.harness/hub/workspace.json` | harness (`workspace`) |
 | Paired devices, pairing codes | `~/.harness/hub/devices.json`, `pairings.json` | harness (`devices`, `pairings`) |
 | What new sessions start with | `~/.harness/hub/defaults.json` | harness (`defaults`) |
-| magic-context's model references | `~/.harness/hub/model-refs.json` | harness (`model-refs`) |
+| magic-context's model reference (its historian's) | `~/.harness/hub/model-refs.json` | harness (`model-refs`) |
 | This machine's browser: its profile | `~/.harness/browser/profile/` | Chromium's |
 | A service's configuration | `~/.harness/hub/config.json` or `--config` | harness (`hub-config`), written by the system |
 | A router's configuration | `--config` | harness (`router-config`), written by the system |
@@ -25,8 +25,8 @@ format, what happens to a broken file, and how to check a home (`harness doctor`
 | Sessions | `~/.harness/hub/sessions/**/*.jsonl` | pi's (its header's `version`); harness's own entries in them versioned |
 | The agents' settings, credentials, models | `~/.harness/agent/settings.json`, `auth.json`, `models*.json` | pi's |
 | A project's settings | `.harness/settings.json`, `.harness/mcp.json` | pi's |
-| magic-context's configuration | `~/.config/cortexkit/magic-context.jsonc`, `.cortexkit/magic-context.jsonc` | magic-context's |
-| magic-context's memory | `~/.local/share/cortexkit/` | magic-context's, not touched by harness |
+| harness's magic-context's configuration (live compaction alone: [settings.md](settings.md#magic-contexts-settings)), a project's over it | `~/.harness/magic-context/magic-context.jsonc`, `.cortexkit/magic-context.jsonc` | magic-context's |
+| harness's magic-context's data: compressed history of the sessions | `~/.harness/magic-context/` (copied once by the first hub from `~/.local/share/cortexkit/magic-context/` and `~/.config/cortexkit/magic-context.jsonc`, which stay as they are) | magic-context's, not touched by harness |
 | Your store of secrets ([install.md](install.md#secrets)) | `<secrets.root>/.cage/` (`cage.yaml`, `store/`; `~/.harness/.cage/` by default) | cage's; harness keeps `cage.yaml`'s sections and adds this machine's key |
 
 Not data: `~/.harness/run/` (the socket and locks of running processes), `~/.harness/log/` (kept

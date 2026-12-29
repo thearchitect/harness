@@ -151,12 +151,12 @@ export class SettingsOwners {
     return raw !== undefined && raw.trim() !== "" ? (JSON.parse(raw) as Values) : {};
   }
 
-  /** magic-context's settings as the panel shows them: a model as its reference (or exact model) with its level, memory on or off. */
+  /** magic-context's setting as the panel shows it: the historian's model as its reference (or exact model) with its level. */
   private mcValues(): Values {
     const view = mcView(this.deps.mc().paths);
     const model = (shown: { model: string | undefined; thinking?: string; ref?: string; source: string }): string | undefined =>
       shown.source === "default" || shown.model === undefined ? undefined : joinThinking(shown.ref ?? shown.model, shown.thinking);
-    return { historian: model(view.historian), memory: view.memory.source === "default" ? undefined : view.memory.on, dreamer: model(view.dreamer) };
+    return { historian: model(view.historian) };
   }
 
   /* ----- writing ----- */
@@ -266,11 +266,9 @@ function refuseAll(changes: readonly SettingChange[], group: SettingGroup, error
   return changes.map((change) => ({ key: change.key, group, outcome: "refused", reason }));
 }
 
-/** A value of magic-context's group as its panel's setting: a model reference with its level, or memory on or off. */
+/** A value of magic-context's group as its panel's setting: the historian's model reference with its level. */
 function mcSetting(key: string, value: unknown): MagicContextSetting {
-  if (key === "memory") {
-    return { key: "memory", on: value === true };
-  } else if (key === "historian" || key === "dreamer") {
+  if (key === "historian") {
     const { base, thinking } = splitThinking(String(value));
     return { key, choice: { ref: base, ...(thinking !== undefined ? { thinking } : {}) } };
   } else {
