@@ -13,6 +13,8 @@ import { memoryStore } from "#testkit/store.ts";
 import { RequestError } from "../connection.ts";
 import { AgentModel } from "../model/agent-model.ts";
 import { TranscriptSource } from "../model/transcript-source.ts";
+import { itemsOfEntry, scanItem, type Entry } from "../model/entry-items.ts";
+import type { NoticeScan } from "../model/notices.ts";
 import { parseEntry } from "./ingest.ts";
 import { SessionSync, type JournalHint, type JournalRead } from "./sync.ts";
 
@@ -68,6 +70,7 @@ for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
     const shown = "/s/shown.jsonl";
     const model = new AgentModel("a");
     const source = new TranscriptSource(model, sync, { hub: HUB, leaf: () => undefined });
+    source.want({ from: 0, to: 0, following: true });
     let inFlight: { timestamp: number } | undefined;
 
     const write = (file: string, count: number): JournalLine[] => {
@@ -157,18 +160,20 @@ for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
           journal.lines,
           `${file}: its entries`,
         );
-        // what is derived along its branch: what the agent model draws of it
+        // what is derived along its branch: the branch's items, each followed by the notices it brings measured along it
         const branch = await store.branch(HUB, file, undefined);
         assert.ok(branch?.complete === true);
-        const entries = stored.filter((line) => branch.numbers.includes(line.n)).map((line) => JSON.parse(line.line) as unknown);
-        const fold = new AgentModel("");
-        fold.setTranscript({ entries, complete: true, below: 1, count });
-        const rows = (await store.window(HUB, file, branch.numbers, 0, 1_000_000)).map(({ item }) => (item.kind === "notice" ? `${item.key} ${item.text}` : item.key));
-        assert.deepEqual(
-          rows,
-          fold.items.map((item) => (item.kind === "notice" ? `${item.key} ${item.text}` : item.key)),
-          `${file}: derived along its branch`,
+        const entries = stored.filter((line) => branch.numbers.includes(line.n)).map((line) => JSON.parse(line.line) as Entry);
+        let scan: NoticeScan = {};
+        const expected = entries.flatMap((entry) =>
+          itemsOfEntry(entry).flatMap((item) => {
+            const measured = scanItem(scan, item);
+            scan = measured.scan;
+            return [item.key, ...measured.notices.map((notice, index) => `${item.key}#notice${index} ${notice.text}`)];
+          }),
         );
+        const rows = (await store.window(HUB, file, branch.numbers, 0, 1_000_000)).map(({ item }) => (item.kind === "notice" ? `${item.key} ${item.text}` : item.key));
+        assert.deepEqual(rows, expected, `${file}: derived along its branch`);
       }
 
       // the answer written in the window: shown once
@@ -178,7 +183,7 @@ for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
       if (written !== undefined && inBranch > 0) {
         assert.equal(inBranch, 1, "its item once");
         assert.notEqual(model.streaming?.timestamp, written.timestamp, "no longer in flight once the transcript holds it");
-        assert.equal(await store.hasMessageTs(HUB, shown, written.timestamp), true);
+        assert.equal((await store.answers(HUB, shown, [written.timestamp])).length > 0, true);
       } else {
         // no answer written in the window, or on a branch not drawn (the file rewritten, a later entry elsewhere)
       }

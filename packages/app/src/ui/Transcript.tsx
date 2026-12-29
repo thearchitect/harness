@@ -8,7 +8,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState
 import * as Clipboard from "expo-clipboard";
 import { Platform, Pressable, ScrollView, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { gapText, type AgentModel, type Message, type ToolRun, type TranscriptItem } from "#client/model/agent-model.ts";
-import { TranscriptViewport } from "#client/model/transcript-viewport.ts";
+import { sameSight, TranscriptViewport, type Sight } from "#client/model/transcript-viewport.ts";
 import type { ScrollAnchor } from "#client/workbench/view-state.ts";
 import { drawnLive } from "#client/workbench/thinking.ts";
 import type { SearchView } from "#client/workbench/workbench.ts";
@@ -151,24 +151,20 @@ function IntroBlock({ item }: { item: TranscriptItem & { kind: "local" } }) {
  * keeps its object while what it shows is the same (`known`, by key): its view is memoized on it,
  * so a new entry or a piece of the stream draws its own row alone.
  */
-function rowsOf(agent: AgentModel, known: Map<string, Row>): Row[] {
-  const results = new Map<string, Message>();
-  for (const item of agent.items) {
-    if (item.kind === "message" && item.message.role === "toolResult") {
-      results.set(String(item.message.toolCallId), item.message);
-    } else {
-      // not a result
-    }
-  }
+function rowsOf(agent: AgentModel, known: { current: Map<string, Row> }): Row[] {
+  // only the rows drawn now are kept: those the window let go go with it
+  const kept = known.current;
+  const next = new Map<string, Row>();
+  known.current = next;
   const rows: Row[] = [];
   const same = (row: Row): Row => {
-    const old = known.get(row.key);
-    const kept =
+    const old = kept.get(row.key);
+    const unchanged =
       old !== undefined &&
       ((old.kind === "item" && row.kind === "item" && old.item === row.item) ||
         (old.kind === "tool" && row.kind === "tool" && old.call === row.call && old.result === row.result && old.live === row.live && row.live === undefined));
-    const result = kept ? old : row;
-    known.set(row.key, result);
+    const result = unchanged ? old : row;
+    next.set(row.key, result);
     return result;
   };
   for (const item of agent.items) {
@@ -177,7 +173,7 @@ function rowsOf(agent: AgentModel, known: Map<string, Row>): Row[] {
     } else if (item.kind === "message" && item.message.role === "assistant") {
       rows.push(same({ kind: "item", key: item.key, item }));
       for (const call of blocksOf(item.message.content).filter((block) => block.type === "toolCall")) {
-        rows.push(same({ kind: "tool", key: `${item.key}:${call.id}`, owner: item.key, call, result: results.get(String(call.id)), live: agent.tools.get(String(call.id)), ...(item.lane !== undefined ? { lane: item.lane } : {}) }));
+        rows.push(same({ kind: "tool", key: `${item.key}:${call.id}`, owner: item.key, call, result: agent.toolResult(String(call.id)), live: agent.tools.get(String(call.id)), ...(item.lane !== undefined ? { lane: item.lane } : {}) }));
       }
     } else {
       rows.push(same({ kind: "item", key: item.key, item }));
@@ -508,11 +504,13 @@ function ItemView({ item }: { item: TranscriptItem }) {
         </T>
       );
     case "gap":
-      // entries not loaded yet (transcript-source.ts reads them)
+      // entries outside the window (transcript-source.ts reads them as the view comes there): as high as their rows' estimate
       return (
-        <T zone="chat" color="dim">
-          {gapText(item)}
-        </T>
+        <View style={{ height: gapHeight(item, lineHeight(theme.chat)) - ROW_GAP }}>
+          <T zone="chat" color="dim">
+            {gapText(item)}
+          </T>
+        </View>
       );
     default:
       throw new Error(`unknown transcript item: ${JSON.stringify(item satisfies never)}`);
@@ -565,6 +563,17 @@ function estimateOf(line: number): number {
   return line + ROW_GAP;
 }
 
+/** A gap's height, always (it is never measured): a row's estimate for each of the rows it stands for, one at least. */
+function gapHeight(gap: TranscriptItem & { kind: "gap" }, line: number): number {
+  return Math.max(1, gap.rowCount) * estimateOf(line);
+}
+
+/** A row's place on the branch, or the places a gap stands for (the viewport tells what is in sight by them). */
+function placeOf(agent: AgentModel, row: Row): { at?: number; span?: { from: number; to: number } } {
+  const at = row.kind === "item" && row.item.kind !== "gap" ? agent.positionOf(row.key) : row.kind === "tool" ? agent.positionOf(row.owner) : undefined;
+  return row.kind === "item" && row.item.kind === "gap" ? { span: { from: row.item.from, to: row.item.to } } : at !== undefined ? { at: Math.max(0, at) } : {};
+}
+
 /**
  * A row of the list, its height (the room after it included) told as it changes (onLayout, after the
  * frame); its node kept in `nodes`, read in the frame that lays it out where the page can (web).
@@ -599,7 +608,7 @@ export function Transcript({
   expanded,
   anchor,
   onAnchor,
-  onLoadOlder,
+  onSight,
   onDownload,
   search,
   open,
@@ -612,7 +621,8 @@ export function Transcript({
   expanded: boolean;
   anchor?: ScrollAnchor;
   onAnchor?: (anchor: ScrollAnchor) => void;
-  onLoadOlder: () => void;
+  /** What the view shows, in places on the branch (the model's window follows it): told when it changed. */
+  onSight?: (sight: Sight) => void;
   onDownload: (path: string, name: string) => void;
   /** The session's search, while it is open: what to mark, which blocks it opens, where to center. */
   search?: SearchView | undefined;
@@ -646,7 +656,7 @@ export function Transcript({
   /** Where this view last put the page's scroll: a scroll event elsewhere is the reader's. */
   const placed = useRef(0);
   const known = useRef(new Map<string, Row>());
-  const settled = useMemo(() => rowsOf(agent, known.current), [agent, agent.items, agent.tools.size, agent.running]);
+  const settled = useMemo(() => rowsOf(agent, known), [agent, agent.items, agent.tools.size, agent.running]);
   // the message being written, and its calls with their arguments so far
   // the foreground subagent's while its caller waits in the call, in its lane
   // by the keys the item and its calls get at its end: the same rows from the first token on (the place in them kept)
@@ -668,7 +678,7 @@ export function Transcript({
   // the model's rows: the room above the first, then the rows, each with its estimate until measured
   const rowsSet = useRef<{ view: TranscriptViewport; rows: Row[] } | undefined>(undefined);
   if (rowsSet.current?.view !== viewport || rowsSet.current.rows !== rows) {
-    viewport.setRows([{ key: HEAD_ROW, estimate: ROW_GAP }, ...rows.map((row) => ({ key: row.key, estimate: estimateOf(line) }))]);
+    viewport.setRows([{ key: HEAD_ROW, estimate: ROW_GAP }, ...rows.map((row) => ({ key: row.key, estimate: row.kind === "item" && row.item.kind === "gap" ? gapHeight(row.item, line) : estimateOf(line), ...placeOf(agent, row) }))]);
     rowsSet.current = { view: viewport, rows };
   } else {
     // the same rows
@@ -686,17 +696,22 @@ export function Transcript({
   };
   useLayoutEffect(place);
   useEffect(() => ownScrolling((scroll.current as unknown as { getScrollableNode?: () => unknown } | null)?.getScrollableNode?.()), []);
-  /** Where the reader is now, told to the tab; near the top, the entries above it come first. */
+  /** Where the reader is now, told to the tab (what is in sight is told after the frame). */
   const moved = (): void => {
     onAnchor?.(viewport.anchor);
-    const first = agent.items.find((item) => item.kind !== "local" && item.kind !== "document");
-    if (first?.kind === "gap" && viewport.top < 2 * height) {
-      onLoadOlder();
-    } else {
-      // far from the top, or all of it loaded
-    }
     redraw();
   };
+  // what the view shows, after each frame that changed it (and the first): its window follows it
+  const told = useRef<Sight | undefined>(undefined);
+  useLayoutEffect(() => {
+    const sight = viewport.sight;
+    if (sameSight(told.current, sight)) {
+      // told already
+    } else {
+      told.current = sight;
+      onSight?.(sight);
+    }
+  });
   // a row measured: the model knows its height, and the page's scroll moves with the rows above it
   const measured = (key: string, rowHeight: number): void => {
     if (viewport.setHeight(key, rowHeight)) {
@@ -778,14 +793,6 @@ export function Transcript({
       moved();
     }
   };
-  // the tab's place waits for its entry: the session's other ranges come first
-  useEffect(() => {
-    if (viewport.waiting && !agent.complete) {
-      onLoadOlder();
-    } else {
-      // there, or its entry is gone
-    }
-  }, [viewport, agent.complete]);
   // the search: its marks on the rows drawn, its current match's line in the middle once per change
   const opened = useMemo(() => new Set([...(open ?? []), ...(search?.opened ?? [])]), [open, search?.opened]);
   const colors = { line: theme.colors.customMessageBg, hit: theme.colors.accent };
@@ -801,8 +808,12 @@ export function Transcript({
     const current = search?.current;
     if (search === undefined || current === undefined || centered.current === search.center) {
       // nothing to show, or shown
+    } else if (viewport.startOf(current) === undefined && viewport.waiting) {
+      // waiting for its row: the window comes there
     } else if (viewport.startOf(current) === undefined) {
-      // not loaded yet: the rows come
+      // outside the window: the view waits for its row (what it shows wants it), centered once it comes
+      viewport.jump({ key: current, align: "center" });
+      redraw();
     } else {
       const offset = matchOffset(frame.current, current, search);
       viewport.jump({ key: current, offset: offset ?? 0, align: "center" });

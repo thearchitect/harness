@@ -203,7 +203,6 @@ export class App {
   private newSessionView: NewSessionView | undefined;
   private readonly transcript: TranscriptView;
   private readonly transcriptScroll: MainScroll;
-  private loadingOlder = false;
   private prefillApplied: string | undefined;
   private urlOpened: string | undefined;
   private readonly openUrl: (url: string) => void;
@@ -307,7 +306,8 @@ export class App {
     this.idle.waitingOn = () => {
       const transcript = this.screen?.agent !== undefined && this.screen.tab?.agent !== undefined && this.screen.zones.main.kind === "transcript";
       const restoring = transcript && (this.pendingScroll !== undefined || (this.transcript.waiting && this.screen?.agent?.complete === false));
-      return [...(this.refreshDue ? ["redraw"] : []), ...(restoring ? ["scroll"] : []), ...(this.loadingOlder ? ["older entries"] : [])];
+      // what the transcript shows, still to be told: its window follows it
+      return [...(this.refreshDue ? ["redraw"] : []), ...(restoring ? ["scroll"] : []), ...(this.transcript.sightDue ? ["window"] : [])];
     };
     // the theme as pi applies it (before any component draws): the client's UI theme (dark unless
     // chosen); pi's system theme, when chosen, from the terminal's colors with light/dark followed
@@ -361,11 +361,7 @@ export class App {
 
     this.transcriptScroll = new MainScroll(
       this.mainArea,
-      () => {
-        // near the top, the older entries come next
-        this.tui.requestRender();
-        setImmediate(() => (this.screen !== undefined && this.screen.zones.main.kind === "transcript" ? this.loadOlderAtTop(this.screen) : undefined));
-      },
+      () => this.tui.requestRender(),
       () => this.tui.requestRender(),
     );
     // the transcript's model decides where it is seen: the scroll view tells its height and shows that place
@@ -527,20 +523,9 @@ export class App {
     if (anchor === undefined || agent === undefined || tab?.agent === undefined) {
       return; // nothing to restore, or nothing shown yet
     } else {
+      // not in the window: the view waits for it, and what it shows (its entry wanted) moves the window there
       this.pendingScroll = undefined;
       this.transcript.jump(anchor === "follow" ? "end" : { key: anchor.key, offset: anchor.offset });
-      if (this.transcript.waiting && !agent.complete && !this.loadingOlder) {
-        // not loaded yet: the session's other ranges come, the entry among them
-        this.loadingOlder = true;
-        void (this.client.sourceOf(agent)?.load() ?? Promise.resolve())
-          .catch((error: unknown) => this.workbench.notify("error", `older entries: ${error instanceof Error ? error.message : String(error)}`))
-          .finally(() => {
-            this.loadingOlder = false;
-            this.refresh();
-          });
-      } else {
-        // there, or its entry is gone (the view stays where it is)
-      }
     }
   }
 
@@ -692,11 +677,6 @@ export class App {
         } else {
           // nothing to bring into sight
         }
-        if (this.pendingScroll === undefined) {
-          this.loadOlderAtTop(screen);
-        } else {
-          // the tab's own scroll comes first
-        }
         break;
       }
       case "task": {
@@ -746,16 +726,19 @@ export class App {
     this.transcriptScroll.driver = component === this.transcript ? this.transcript : undefined;
   }
 
-  /**
-   * Scrolled to the top of what is loaded: the older entries come next, and the view stays on the
-   * line it showed (the first item it had, now further down).
-   */
-  /** The load of older entries under way, if any (drivers wait for it). */
-  olderLoad: Promise<void> | undefined;
-
   /** Transcript blocks drawn so far (tests check that a frame's work does not grow with the session). */
   get blockDraws(): number {
     return this.transcript.blockDraws;
+  }
+
+  /** The transcript's lines as laid out (gaps as high as their estimates), and its scroll to a line as its scroll bar takes it (tests drive the bar so). */
+  get transcriptLines(): number {
+    return this.transcript.height;
+  }
+
+  scrollTranscriptTo(line: number): void {
+    this.transcriptScroll.scrollTo(line);
+    this.tui.requestRender();
   }
 
   /** Where the transcript is seen: following its end, or an entry's line at its top (tests check what moves it). */
@@ -768,57 +751,13 @@ export class App {
     return this.aheadTimer === undefined;
   }
 
-  /** Whether the whole transcript fits on the screen (then its top is on the screen too). */
-  private transcriptFits(): boolean {
-    const height = this.transcriptScroll.viewportHeight;
-    return height > 0 && this.transcript.height <= height;
-  }
-
-  /** Ctrl+Home: the transcript's first line, its older entries loaded first. */
-  private async transcriptTop(): Promise<void> {
-    const screen = this.screen;
-    const tab = screen?.tab;
-    const agent = screen?.agent;
-    if (tab?.agent !== undefined && agent !== undefined && !agent.complete) {
-      try {
-        // the session's start is read first, then the rest
-        await this.client.sourceOf(agent)?.focus("start");
-        this.transcript.show(agent);
-      } catch (error) {
-        this.workbench.notify("error", `older entries: ${error instanceof Error ? error.message : String(error)}`);
-      }
-    } else {
-      // all of it is here
-    }
+  /** Ctrl+Home: the transcript's first line (the window moves there as the view shows it). */
+  private transcriptTop(): void {
     this.transcript.jump("start");
   }
 
   /** The last Screen.reveal scrolled to. */
   private revealed: number | undefined;
-
-  private loadOlderAtTop(screen: Screen): void {
-    const agent = screen.agent;
-    const tab = screen.tab;
-    // the session's first item (this window's own, the intro, may come before it)
-    const first = agent?.items.find((item) => item.kind !== "local" && item.kind !== "document");
-    const source = agent !== undefined ? this.client.sourceOf(agent) : undefined;
-    if (this.loadingOlder || agent === undefined || tab?.agent === undefined || source === undefined || first?.kind !== "gap") {
-      return; // loading, nothing older, or nothing shown
-    } else if (this.transcript.top >= 2 * this.transcriptScroll.viewportHeight || (this.transcript.following && !this.transcriptFits())) {
-      return; // two screens or more from the top (a transcript shorter than the screen is at its top while it follows the end)
-    } else {
-      // the entries just above come first; what arrives above keeps the view where it is (TranscriptView)
-      this.loadingOlder = true;
-      this.olderLoad = source
-        .focus(first.to - 1)
-        .then(() => this.tui.requestRender())
-        .catch((error: unknown) => this.workbench.notify("error", `older entries: ${error instanceof Error ? error.message : String(error)}`))
-        .finally(() => {
-          this.loadingOlder = false;
-          this.olderLoad = undefined;
-        });
-    }
-  }
 
   /**
    * The current match's line in the middle of the transcript's area, once per change of the current
@@ -836,8 +775,11 @@ export class App {
       if (offset !== undefined) {
         this.centered = search.center;
         this.transcript.jump({ key: search.current, offset, align: "center" });
+      } else if (!this.transcript.waiting) {
+        // its block is outside the window: the view waits for it (the window moves there), the next screen centers it
+        this.transcript.jump({ key: search.current, align: "center" });
       } else {
-        // its block is not loaded, or nothing is drawn yet: the next screen tries again
+        // waiting for its block, or nothing is drawn yet: the next screen tries again
       }
     }
   }
@@ -1209,6 +1151,7 @@ export class App {
           void this.workbench.openDocumentLink(item, href);
         }
       },
+      sight: (model, sight) => this.workbench.see(model, sight),
     };
   }
 
@@ -1237,8 +1180,6 @@ export class App {
       // a press or a repeat (a click too): the operator works in this window now
       this.workbench.operatorActs();
     }
-    // keys and the wheel scroll the transcript: at its top, the older entries come next
-    setImmediate(() => (this.screen !== undefined && this.screen.zones.main.kind === "transcript" ? this.loadOlderAtTop(this.screen) : undefined));
     const mode = modeOf({
       input: this.screen?.input ?? "editor",
       panel: this.overlayHandles.has("panel"),
@@ -1325,7 +1266,7 @@ export class App {
       this.transcriptScroll.scrollBy(action === "transcript.pageUp" ? -page : page);
       this.tui.requestRender();
     } else if (action === "transcript.top") {
-      await this.transcriptTop();
+      this.transcriptTop();
     } else if (action === "transcript.bottom") {
       this.transcriptScroll.scrollToEnd();
       this.tui.requestRender();

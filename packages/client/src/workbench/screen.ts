@@ -11,14 +11,14 @@ import type { HarnessState, RunMode } from "#protocol/state.ts";
 import { isBackground, taskEnded, taskLabel, type Task } from "#protocol/tasks.ts";
 import { firstBlockEnd } from "#protocol/workspace-changes.ts";
 import type { Keymap } from "../input/policy.ts";
-import type { AgentModel, TranscriptItem } from "../model/agent-model.ts";
+import type { AgentModel, Matches, TranscriptItem } from "../model/agent-model.ts";
 import { agentKey, hubUnavailable, type HubAgent, type HubState } from "../model/client-model.ts";
 import type { TerminalModel } from "../model/terminal-model.ts";
 import type { CallbackRelay } from "./callback-relays.ts";
 import type { HubDialog } from "./hub-dialog.ts";
 import type { KeysDialog } from "./keys-dialog.ts";
 import type { NewSession } from "./new-session.ts";
-import { findMatches, startingMatch, type Matches } from "./search.ts";
+import { startingMatch } from "./search.ts";
 import { matcherOf } from "../model/item-text.ts";
 import { taskHeading } from "./task-view.ts";
 import { proxyProblem } from "./hub-section.ts";
@@ -49,10 +49,19 @@ export type Shown = { kind: "session"; key: TabKey } | { kind: "choice"; choice:
 
 /**
  * The open search: its tab, query, the block of its current match (undefined: none yet), where the
- * view was when it opened (Esc returns there), whether the last step went round, and a count of the
- * current match's changes (the UI centers its line on each).
+ * view was when it opened (Esc returns there) and its place on the branch (undefined: the end it
+ * followed), whether the last step went round, and a count of the current match's changes (the UI
+ * centers its line on each).
  */
-export type SearchState = { readonly tab: TabKey; readonly query: string; readonly current: string | undefined; readonly origin: ScrollAnchor; readonly wrapped: boolean; readonly center: number };
+export type SearchState = {
+  readonly tab: TabKey;
+  readonly query: string;
+  readonly current: string | undefined;
+  readonly origin: ScrollAnchor;
+  readonly originAt: number | undefined;
+  readonly wrapped: boolean;
+  readonly center: number;
+};
 
 /** The client as the screen reads it: what it holds, without its connections (their names alone). */
 export interface ClientData {
@@ -506,28 +515,17 @@ export function changedLine(state: HarnessState): string | undefined {
 
 /* ----- the session's search (search.ts) ----- */
 
-/** The last query's matches of a session's items: the same as long as the two are. */
-const matchesKept = new WeakMap<readonly TranscriptItem[], { query: string; matches: Matches }>();
+const NO_MATCHES: Matches = { keys: [], counts: new Map(), positions: new Map() };
 
-export function matchesOf(items: readonly TranscriptItem[], query: string): Matches {
-  const kept = matchesKept.get(items);
-  if (kept?.query === query) {
-    return kept.matches;
-  } else {
-    const matches = findMatches(items, matcherOf(query));
-    matchesKept.set(items, { query, matches });
-    return matches;
-  }
+/** A query's matches on a session's branch as its model last has them (none until they are made: the workbench asks its source). */
+export function matchesOf(agent: AgentModel | undefined, query: string): Matches {
+  const found = agent?.found;
+  return found !== undefined && found.query === query ? found.matches : NO_MATCHES;
 }
 
 /** What of a session is read, while some of it is not (undefined: all of it). */
 function readOf(agent: AgentModel | undefined): SearchRead | undefined {
-  if (agent === undefined || agent.complete) {
-    return undefined;
-  } else {
-    const missing = agent.gaps.reduce((sum, gap) => sum + gap.to - gap.from, 0);
-    return { entries: agent.count - missing, of: agent.count };
-  }
+  return agent?.read;
 }
 
 /**
@@ -535,10 +533,10 @@ function readOf(agent: AgentModel | undefined): SearchRead | undefined {
  * loaded), or the current one is gone (another branch; `to` undefined: no match is left) — it starts
  * from where the view was.
  */
-export function searchStart(state: SearchState, items: readonly TranscriptItem[]): { moved: false } | { moved: true; to: string | undefined } {
-  const matches = matchesOf(items, state.query);
+export function searchStart(state: SearchState, agent: AgentModel | undefined): { moved: false } | { moved: true; to: string | undefined } {
+  const matches = matchesOf(agent, state.query);
   const stands = state.current !== undefined ? matches.counts.has(state.current) : matches.keys.length === 0;
-  return stands ? { moved: false } : { moved: true, to: matches.keys[startingMatch(items, matches.keys, anchorKey(state.origin))] };
+  return stands ? { moved: false } : { moved: true, to: matches.keys[startingMatch(matches, state.originAt)] };
 }
 
 /** The search's dialog and what the transcript marks; undefined when no search is open on this tab. */
@@ -546,7 +544,7 @@ function searchOf(state: SearchState | undefined, tab: Tab | undefined, agent: A
   if (state === undefined || tab === undefined || !sameTab(state.tab, tab)) {
     return undefined;
   } else {
-    const matches = matchesOf(agent?.items ?? [], state.query);
+    const matches = matchesOf(agent, state.query);
     const position = state.current !== undefined ? matches.keys.indexOf(state.current) + 1 : 0;
     return {
       zone: { query: state.query, position, total: matches.keys.length, read: readOf(agent), wrapped: state.wrapped },

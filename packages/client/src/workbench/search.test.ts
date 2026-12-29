@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { TranscriptItem } from "../model/agent-model.ts";
-import { findMatches, startingMatch } from "./search.ts";
-import { itemText, matcherOf, occurrences } from "../model/item-text.ts";
+import { startingMatch } from "./search.ts";
+import { findMatches, itemText, matcherOf, occurrences } from "../model/item-text.ts";
 import { searchCountText } from "./workbench.ts";
 
 const items: TranscriptItem[] = [
@@ -37,12 +37,13 @@ describe("the session's search", () => {
     assert.deepEqual(findMatches(items, matcherOf("")).keys, []);
   });
 
-  test("a search starts at the nearest match at or above the view, the newest when following the end", () => {
-    const keys = findMatches(items, matcherOf("deploy")).keys;
-    assert.equal(keys[startingMatch(items, keys, undefined)], "u2");
-    assert.equal(keys[startingMatch(items, keys, "r1")], "a1");
-    assert.equal(keys[startingMatch(items, keys, "u1")], "u1");
-    assert.equal(startingMatch(items, [], undefined), -1);
+  test("a search starts at the nearest match at or above the view's place on the branch, the newest when following the end", () => {
+    const found = findMatches(items, matcherOf("deploy"));
+    const matches = { ...found, positions: new Map(found.keys.map((key) => [key, items.findIndex((item) => item.key === key)])) };
+    assert.equal(matches.keys[startingMatch(matches, undefined)], "u2");
+    assert.equal(matches.keys[startingMatch(matches, 2)], "a1", "the view at the result: its call's match above it");
+    assert.equal(matches.keys[startingMatch(matches, 0)], "u1");
+    assert.equal(startingMatch({ keys: [], counts: new Map(), positions: new Map() }, undefined), -1);
   });
 
   test("where it stands, in every client's words: how much is read while the rest comes", () => {

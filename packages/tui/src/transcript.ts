@@ -26,7 +26,7 @@ import {
 import { Container, Markdown, sliceByColumn, Spacer, Text, type Component, type MarkdownTheme, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { gapText, type AgentModel, type Message, type TranscriptItem } from "#client/model/agent-model.ts";
 import { sentFrom } from "#protocol/entry-types.ts";
-import { TranscriptViewport, type ViewportJump } from "#client/model/transcript-viewport.ts";
+import { sameSight, TranscriptViewport, type Sight, type ViewportJump } from "#client/model/transcript-viewport.ts";
 import type { ScrollAnchor } from "#client/workbench/view-state.ts";
 import type { Lane } from "#protocol/state.ts";
 import { occurrences } from "#client/model/item-text.ts";
@@ -43,7 +43,15 @@ type ToolCall = { type: "toolCall"; id: string; name: string; arguments: unknown
 
 /** The height a block not drawn yet is taken to have: a tool result draws with its call, nothing of its own. */
 function estimatedHeight(item: TranscriptItem): number {
-  return item.kind === "message" && item.message.role === "toolResult" ? 0 : item.kind === "gap" ? 2 : 4;
+  return item.kind === "message" && item.message.role === "toolResult" ? 0 : item.kind === "gap" ? gapLines(item) : 4;
+}
+
+/** The lines a row of the transcript is taken to take until drawn: what a gap draws for each of the rows it stands for. */
+const GAP_LINES_PER_ROW = 3;
+
+/** The lines a gap takes, always (it is never measured): its rows' estimate, two at least. */
+function gapLines(gap: TranscriptItem & { kind: "gap" }): number {
+  return Math.max(2, gap.rowCount * GAP_LINES_PER_ROW);
 }
 
 /** Replaces `count` lines at `start` with `lines`, in pieces (a long output would overflow one call's arguments). */
@@ -83,6 +91,8 @@ export type TranscriptOptions = {
   cacheBlocks: () => number | undefined;
   /** A click on a link of a document shown (the help's). */
   openLink: (item: TranscriptItem & { kind: "document" }, href: string) => void;
+  /** What the view of a model shows, in places on its branch (its window follows it): told after the frame that changed it. */
+  sight: (model: AgentModel, sight: Sight) => void;
 };
 
 /** The scroll view around the transcript: its height, and the place the transcript's model decided. */
@@ -142,6 +152,8 @@ class BlockStore {
   expanded = false;
   /** Draws since this store was shown (counted by tests). */
   drawn = 0;
+  /** What its view showed as last told (Sight). */
+  told: Sight | undefined;
 
   constructor(model: AgentModel) {
     this.model = model;
@@ -311,6 +323,15 @@ export class TranscriptView implements Component {
     if (model === undefined) {
       this.store = undefined;
     } else {
+      // the blocks of those that hold no window now (the client keeps a few) go with it
+      for (const [other, kept] of this.stores) {
+        if (other !== model && !other.windowHeld) {
+          this.drop(kept);
+          this.stores.delete(other);
+        } else {
+          // shown, or its window held
+        }
+      }
       const known = this.stores.get(model);
       const store = known ?? new BlockStore(model);
       if (known === undefined) {
@@ -488,7 +509,12 @@ export class TranscriptView implements Component {
    * drawn again (never none meanwhile), and the item it becomes at its end is the same row.
    */
   private syncRows(store: BlockStore): void {
-    store.viewport.setRows([...store.blocks.map((block) => ({ key: block.key, estimate: block.height })), ...(store.live !== undefined ? [{ key: store.live.key, estimate: 0 }] : [])]);
+    const placed = (block: Block): { at?: number; span?: { from: number; to: number } } => {
+      const item = block.item;
+      const at = item !== undefined && item.kind !== "gap" ? store.model.positionOf(item.key) : undefined;
+      return item?.kind === "gap" ? { span: { from: item.from, to: item.to } } : at !== undefined ? { at: Math.max(0, at) } : {};
+    };
+    store.viewport.setRows([...store.blocks.map((block) => ({ key: block.key, estimate: block.height, ...placed(block) })), ...(store.live !== undefined ? [{ key: store.live.key, estimate: 0 }] : [])]);
     // a block's height is the lines it takes in the laid-out lines (drawn, or held for it until it is):
     // the viewport's row for it is that, whatever it measured of the key before (a block made again)
     for (const block of store.blocks) {
@@ -537,6 +563,13 @@ export class TranscriptView implements Component {
       block.item = item;
       this.noteCalls(store, block);
       redraw(block);
+      if (item.kind === "gap") {
+        // another range: as high as its rows' estimate, laid out again
+        block.height = gapLines(item);
+        store.laidOut = false;
+      } else {
+        // its height kept until it is drawn
+      }
       if (item.kind === "message" && item.message.role === "toolResult") {
         const call = store.calls.get(String(item.message.toolCallId));
         if (call !== undefined) {
@@ -819,6 +852,16 @@ export class TranscriptView implements Component {
         lines.push(mark !== undefined ? `${mark}${sliceByColumn(line, 1, width - 1)}` : line);
       }
     }
+    if (block.item?.kind === "gap") {
+      // a gap takes its estimate exactly: what the viewport has it take
+      const height = gapLines(block.item);
+      lines.length = Math.min(lines.length, height);
+      while (lines.length < height) {
+        lines.push("");
+      }
+    } else {
+      // as drawn
+    }
     block.lines = lines;
     block.width = width;
     block.height = lines.length;
@@ -966,6 +1009,7 @@ export class TranscriptView implements Component {
       }
       const top = view.top;
       this.scroll.place(top, view.following);
+      this.tell(store);
       this.paint(store, top, height, width);
       if (usePlaceholders()) {
         this.placeholders.show(store.lines.slice(top, top + height));
@@ -1010,6 +1054,29 @@ export class TranscriptView implements Component {
       }
     }
     return false;
+  }
+
+  /** A sight told after the frame, not yet delivered (the window waits on it). */
+  private sightsDue = 0;
+
+  /** Whether what a frame showed is still to be told. */
+  get sightDue(): boolean {
+    return this.sightsDue > 0;
+  }
+
+  /** What the view shows, told after the frame (a frame writes nothing) when it changed, and by a view made anew. */
+  private tell(store: BlockStore): void {
+    const sight = store.viewport.sight;
+    if (sameSight(store.told, sight)) {
+      return; // told already
+    } else {
+      store.told = sight;
+      this.sightsDue += 1;
+      setImmediate(() => {
+        this.sightsDue -= 1;
+        this.options.sight(store.model, sight);
+      });
+    }
   }
 
   // ── places in the transcript ────────────────────────────────────────────────

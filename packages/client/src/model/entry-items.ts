@@ -72,6 +72,20 @@ function itemOfEntry(entry: Entry): TranscriptItem | undefined {
   }
 }
 
+/**
+ * The id of the entry an item of the journal is of, by its key (an entry's item: its id; a notice:
+ * after its item's key; a table of what the session loaded: before its kind); undefined for a key of
+ * no entry of the session's own (a lane's, one being written, a gap, this window's own).
+ */
+export function entryIdOfItemKey(key: string): string | undefined {
+  const item = key.replace(/#notice\d+$/, "");
+  if (/^(lane|lane-live|live|gap|help|doc):/.test(item)) {
+    return undefined;
+  } else {
+    return item.replace(/:(commands|loaded|changed)$/, "");
+  }
+}
+
 /** A notice an item brings after it (an answer's cache miss or dropped reasoning, a summary's bill). */
 export type ItemNotice = { level: "warning" | "dim"; text: string };
 

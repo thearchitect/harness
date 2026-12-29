@@ -1,12 +1,13 @@
 // What the store answers about a journal it copied: what of it is missing, a branch (the path from a
 // leaf to the root by parentId, D5) as entry numbers, the entries' lines, the rows a branch takes
-// and a window of its items, a tool's result, whether an answer or a result is there (D6), and the
-// search over a branch.
+// and a window of its items, tools' results and answers by their timestamps (D6), the entries of a
+// custom type (lanes' anchors, what the session loaded), whether the session talked, and the search
+// over a branch.
 
 import type { JournalLine } from "#protocol/hub.ts";
 import type { Message, TranscriptItem } from "../model/agent-model.ts";
 import { itemsOfEntry } from "../model/entry-items.ts";
-import { occurrences, type Matcher } from "../model/item-text.ts";
+import { itemText, occurrences, type Matcher } from "../model/item-text.ts";
 import type { SqlDriver } from "./driver.ts";
 import { parseEntry, type NumberRange, type StoredNotice } from "./ingest.ts";
 
@@ -22,8 +23,24 @@ export type StoredBranch = {
   below: number;
 };
 
-/** A match of a search: the entry, its place in the branch, how many times the query occurs in it. */
-export type StoredMatch = { n: number; position: number; count: number };
+/**
+ * An item a search found: its key (a tool's result: its call's message's, which shows it), how many
+ * times the query occurs in it, and the timestamp of the answer it is (its key in a window that wrote
+ * it is another, agent-model.ts).
+ */
+export type MatchedItem = { key: string; count: number; answer?: number };
+
+/**
+ * A match of a search: the entry, its place in the branch, how many times the query occurs in it, and
+ * the items that hold it (in the entry's order; a tool's result at its call's place, `position`).
+ */
+export type StoredMatch = { n: number; position: number; count: number; items: MatchedItem[] };
+
+/** A tool's result as the journal holds it: its call, its entry's number, its message. */
+export type StoredResult = { toolCallId: string; n: number; message: Message };
+
+/** An answer as the journal holds it: its message's timestamp, its entry's number. */
+export type StoredAnswer = { timestamp: number; n: number };
 
 /** A row of a window: an item and the entry it is of. */
 export type StoredRow = { n: number; item: TranscriptItem };
@@ -54,7 +71,7 @@ export function missingOf(driver: SqlDriver, hub: string, file: string, count: n
 }
 
 /** The number of the last entry of an id (undefined: none), as pi takes an id. */
-function numberOfId(driver: SqlDriver, hub: string, file: string, id: string): number | undefined {
+export function numberOfId(driver: SqlDriver, hub: string, file: string, id: string): number | undefined {
   return driver.query<{ n: number | null }>("SELECT max(n) AS n FROM entries WHERE hub = ? AND file = ? AND id = ?", [hub, file, id])[0]?.n ?? undefined;
 }
 
@@ -145,20 +162,54 @@ export function windowOf(driver: SqlDriver, hub: string, file: string, numbers: 
   });
 }
 
-/** A tool's result message (the last of its call). */
-export function toolResultOf(driver: SqlDriver, hub: string, file: string, toolCallId: string): Message | undefined {
-  const line = driver.query<{ line: string | null }>("SELECT line FROM entries WHERE hub = ? AND file = ? AND tool_call_id = ? ORDER BY n DESC LIMIT 1", [hub, file, toolCallId])[0]?.line ?? null;
-  return parseEntry(line)?.message as Message | undefined;
+/** The results of these calls the journal holds, each entry of one (D6: a tool shows until its result is on the branch shown). */
+export function toolResultsOf(driver: SqlDriver, hub: string, file: string, toolCallIds: readonly string[]): StoredResult[] {
+  return driver
+    .query<{ n: number; line: string | null; tool_call_id: string }>("SELECT n, line, tool_call_id FROM entries WHERE hub = ? AND file = ? AND tool_call_id IN (SELECT value FROM json_each(?)) ORDER BY n", [hub, file, JSON.stringify(toolCallIds)])
+    .flatMap((row) => {
+      const message = parseEntry(row.line)?.message as Message | undefined;
+      return message !== undefined ? [{ toolCallId: row.tool_call_id, n: row.n, message }] : [];
+    });
 }
 
-/** Whether the journal holds a tool's result (D6: a tool shows until it does). */
-export function hasToolResultOf(driver: SqlDriver, hub: string, file: string, toolCallId: string): boolean {
-  return driver.query("SELECT 1 FROM entries WHERE hub = ? AND file = ? AND tool_call_id = ? LIMIT 1", [hub, file, toolCallId]).length > 0;
+/** The answers of these timestamps the journal holds, each entry of one (D6: a message written shows until it is on the branch shown). */
+export function answersOf(driver: SqlDriver, hub: string, file: string, timestamps: readonly number[]): StoredAnswer[] {
+  return driver
+    .query<{ n: number; message_ts: number }>("SELECT n, message_ts FROM entries WHERE hub = ? AND file = ? AND message_ts IN (SELECT value FROM json_each(?)) ORDER BY n", [hub, file, JSON.stringify(timestamps)])
+    .map((row) => ({ timestamp: row.message_ts, n: row.n }));
 }
 
-/** Whether the journal holds an answer of this timestamp (D6: a message written shows until it does). */
-export function hasMessageTsOf(driver: SqlDriver, hub: string, file: string, timestamp: number): boolean {
-  return driver.query("SELECT 1 FROM entries WHERE hub = ? AND file = ? AND message_ts = ? LIMIT 1", [hub, file, timestamp]).length > 0;
+/**
+ * The entries of a custom type after the number `after`, in order, and the last number the store held
+ * then: their lines are looked through in SQLite (a message that quotes the type is among them: the
+ * caller reads each through its format).
+ */
+export function markedOf(driver: SqlDriver, hub: string, file: string, after: number, customType: string): { lines: JournalLine[]; last: number } {
+  const last = driver.query<{ n: number | null }>("SELECT max(n) AS n FROM entries WHERE hub = ? AND file = ?", [hub, file])[0]?.n ?? 0;
+  const lines = driver
+    .query<{ n: number; line: string }>("SELECT n, line FROM entries WHERE hub = ? AND file = ? AND n > ? AND n <= ? AND id IS NOT NULL AND instr(line, ?) > 0 ORDER BY n", [hub, file, after, last, `"customType":${JSON.stringify(customType)}`])
+    .map((row) => ({ n: row.n, line: row.line }));
+  return { lines, last };
+}
+
+/** The roles of the session's conversation: a message of one is the operator's or the model's. */
+const TALKING = ["user", "assistant", "bashExecution"];
+
+/**
+ * Whether the journal holds a message of the session's conversation: the operator's, the model's, the
+ * operator's own command. An answer is known by its column; the others' lines are read through.
+ */
+export function talkedOf(driver: SqlDriver, hub: string, file: string): boolean {
+  if (driver.query("SELECT 1 FROM entries WHERE hub = ? AND file = ? AND message_ts IS NOT NULL LIMIT 1", [hub, file]).length > 0) {
+    return true;
+  } else {
+    const candidates = driver.query<{ line: string }>("SELECT line FROM entries WHERE hub = ? AND file = ? AND id IS NOT NULL AND (instr(line, '\"role\":\"user\"') > 0 OR instr(line, '\"role\":\"bashExecution\"') > 0)", [hub, file]);
+    return candidates.some((row) => {
+      const entry = parseEntry(row.line);
+      const role = entry?.type === "message" ? (entry.message as { role?: unknown } | undefined)?.role : undefined;
+      return typeof role === "string" && TALKING.includes(role);
+    });
+  }
 }
 
 /** A query as FTS5 trigrams: every distinct one, each quoted, all of them (detail=none takes no phrase). */
@@ -190,11 +241,61 @@ export function searchOf(driver: SqlDriver, hub: string, file: string, numbers: 
   } else {
     candidates = driver.query("SELECT n, search_text FROM entries WHERE hub = ? AND file = ? AND n IN (SELECT value FROM json_each(?)) AND search_text IS NOT NULL AND search_text != ''", [hub, file, numbersJson(numbers)]);
   }
-  return candidates
-    .flatMap((candidate) => {
-      const position = place.get(candidate.n);
-      const count = position !== undefined ? occurrences(candidate.search_text ?? "", matcher).length : 0;
-      return position !== undefined && count > 0 ? [{ n: candidate.n, position, count }] : [];
+  const found = candidates.flatMap((candidate) => {
+    const position = place.get(candidate.n);
+    const count = position !== undefined ? occurrences(candidate.search_text ?? "", matcher).length : 0;
+    return position !== undefined && count > 0 ? [{ n: candidate.n, position, count }] : [];
+  });
+  const stored = new Map(
+    driver
+      .query<{ n: number; line: string | null; notices: string | null }>("SELECT n, line, notices FROM entries WHERE hub = ? AND file = ? AND n IN (SELECT value FROM json_each(?))", [hub, file, JSON.stringify(found.map((match) => match.n))])
+      .map((row) => [row.n, row]),
+  );
+  return found
+    .flatMap((match): StoredMatch[] => {
+      const row = stored.get(match.n);
+      const entry = parseEntry(row?.line ?? null);
+      const notices = JSON.parse(row?.notices ?? "[]") as StoredNotice[];
+      const items: MatchedItem[] = [];
+      let position = match.position;
+      (entry !== undefined ? itemsOfEntry(entry) : []).forEach((item, at) => {
+        const count = occurrences(itemText(item), matcher).length;
+        const result = item.kind === "message" && item.message.role === "toolResult" ? String(item.message.toolCallId) : undefined;
+        const caller = result !== undefined ? callerOf(driver, hub, file, result, match.n) : undefined;
+        const callerAt = caller !== undefined ? place.get(caller.n) : undefined;
+        const timestamp = item.kind === "message" && item.message.role === "assistant" && typeof item.message.timestamp === "number" ? item.message.timestamp : undefined;
+        if (count === 0) {
+          // not in this item
+        } else if (caller !== undefined && callerAt !== undefined) {
+          // a tool's result shows with its call
+          position = callerAt;
+          items.push({ key: caller.id, count, ...(caller.answer !== undefined ? { answer: caller.answer } : {}) });
+        } else {
+          items.push({ key: item.key, count, ...(timestamp !== undefined ? { answer: timestamp } : {}) });
+        }
+        notices
+          .filter((notice) => notice.after === at)
+          .forEach((notice, index) => {
+            const found = occurrences(notice.text, matcher).length;
+            if (found > 0) {
+              items.push({ key: `${item.key}#notice${index}`, count: found });
+            } else {
+              // not in this notice
+            }
+          });
+      });
+      return items.length > 0 ? [{ ...match, position, items }] : [];
     })
     .sort((a, b) => a.position - b.position);
+}
+
+/** The answer that made a tool's call: the last before its result whose line names the call (its id, its timestamp). */
+function callerOf(driver: SqlDriver, hub: string, file: string, toolCallId: string, before: number): { n: number; id: string; answer: number | undefined } | undefined {
+  const row = driver.query<{ n: number; id: string; message_ts: number }>("SELECT n, id, message_ts FROM entries WHERE hub = ? AND file = ? AND n < ? AND message_ts IS NOT NULL AND instr(line, ?) > 0 ORDER BY n DESC LIMIT 1", [
+    hub,
+    file,
+    before,
+    JSON.stringify(toolCallId),
+  ])[0];
+  return row !== undefined ? { n: row.n, id: row.id, answer: row.message_ts } : undefined;
 }

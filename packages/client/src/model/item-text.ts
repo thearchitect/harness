@@ -6,6 +6,8 @@
 //     thinking, a call's name and every string among its arguments (a script with its quotes and
 //     line breaks reads as written), a tool's output, an extension's data. Images and `details`
 //     are not text to search.
+//   - A tool's result is drawn with its call: its matches are shown on the block of the message
+//     that made the call (the item's display key).
 
 import type { TranscriptItem } from "./agent-model.ts";
 
@@ -48,6 +50,55 @@ function strings(value: unknown, out: string[]): void {
   } else {
     // nothing to read
   }
+}
+
+/** The item whose block shows an item: a tool's result is shown with the message that called it. */
+export function displayKeys(items: readonly TranscriptItem[]): Map<string, string> {
+  const callers = new Map<string, string>();
+  const shown = new Map<string, string>();
+  for (const item of items) {
+    if (item.kind === "message" && item.message.role === "assistant" && Array.isArray(item.message.content)) {
+      for (const block of item.message.content as { type?: string; id?: string }[]) {
+        if (block.type === "toolCall" && block.id !== undefined) {
+          callers.set(block.id, item.key);
+        } else {
+          // text and thinking
+        }
+      }
+      shown.set(item.key, item.key);
+    } else if (item.kind === "message" && item.message.role === "toolResult") {
+      shown.set(item.key, callers.get(String(item.message.toolCallId)) ?? item.key);
+    } else {
+      shown.set(item.key, item.key);
+    }
+  }
+  return shown;
+}
+
+/** A query's matches in items: the blocks that show them (in the items' order) and how many occurrences each has. */
+export function findMatches(items: readonly TranscriptItem[], matcher: Matcher): { keys: string[]; counts: Map<string, number> } {
+  const shown = displayKeys(items);
+  const counts = new Map<string, number>();
+  const keys: string[] = [];
+  if (matcher.query !== "") {
+    for (const item of items) {
+      const found = occurrences(itemText(item), matcher).length;
+      if (found > 0) {
+        const key = shown.get(item.key) ?? item.key;
+        if (!counts.has(key)) {
+          keys.push(key);
+        } else {
+          // the block has matches from another of its items (its call and the result)
+        }
+        counts.set(key, (counts.get(key) ?? 0) + found);
+      } else {
+        // no match here
+      }
+    }
+  } else {
+    // an empty query matches nothing
+  }
+  return { keys, counts };
 }
 
 /** The searchable text of an item: its values, one per line. */

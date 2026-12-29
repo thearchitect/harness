@@ -1,9 +1,9 @@
-// Long sessions (plan polish-3 D): sessions are loaded ahead whole in the background — the window's
-// tabs into their models, the sessions of the hub's list into the client's store alone — and a frame
-// draws what is in sight, so scrolling costs the same in a session of 5000 entries as in one of 50,
-// and the whole session is there to scroll and search to its first message. A session opened from
-// the list shows at once from the store, nothing of it read again; a window opened again on the same
-// store reads nothing it holds.
+// Long sessions (plan polish-3 D): sessions are copied ahead whole into the client's store in the
+// background, and a model holds a window of its branch around what is shown (D7) — a frame draws what
+// is in sight, so scrolling costs the same in a session of 5000 entries as in one of 50, and the whole
+// session is there to scroll through and search to its first message, the window following the view.
+// A session opened from the list shows at once from the store, nothing of it read again; a window
+// opened again on the same store reads nothing it holds.
 
 import assert from "node:assert/strict";
 import { join, resolve } from "node:path";
@@ -70,8 +70,11 @@ const whole = (store: SessionStore, hub: string, file: string | undefined): bool
   return !(journal instanceof Promise) && journal?.whole === true;
 };
 
-/** The session's messages of a model (not their notices, not the client's own intro). */
+/** The session's messages a model holds (not their notices, not the client's own intro). */
 const entries = (model: { items: { kind: string }[] } | undefined): number => model?.items.filter((item) => item.kind === "message").length ?? 0;
+
+/** The questions on the screen, by number, in order. */
+const questions = (screen: string, name: string): number[] => [...screen.matchAll(new RegExp(`${name} question (\\d+)`, "g"))].map((match) => Number(match[1]));
 
 test("long sessions: loaded ahead whole, a frame draws what is in sight, the first message is a search away", async () => {
   const stand = await createStand({});
@@ -96,13 +99,13 @@ test("long sessions: loaded ahead whole, a frame draws what is in sight, the fir
   const state = (): string =>
     JSON.stringify([
       ...tui.workbench.tabs().map((tab) => (tab.agent !== undefined ? tui.client.full.get(agentKey(node, tab.agent.id)) : undefined)).map((model) =>
-        model === undefined ? null : { complete: model.complete, count: model.count, gaps: model.gaps, entries: entries(model), file: model.session?.sessionFile },
+        model === undefined ? null : { complete: model.complete, count: model.count, length: model.branchLength, items: model.items.length, file: model.session?.sessionFile },
       ),
       tui.client.store.journal(node, sessions[3]?.path ?? ""),
     ]);
   await tui.waitForText(() => {
     const long = tui.workbench.tabs().filter((tab) => sessions.some((session) => session.id === tab.sessionId));
-    const tabs = long.length === 3 && long.every((tab) => tab.agent !== undefined && tui.client.full.get(agentKey(node, tab.agent.id))?.complete === true && entries(tui.client.full.get(agentKey(node, tab.agent.id))) === ENTRIES);
+    const tabs = long.length === 3 && long.every((tab) => tab.agent !== undefined && tui.client.full.get(agentKey(node, tab.agent.id))?.complete === true && (tui.client.full.get(agentKey(node, tab.agent.id))?.branchLength ?? 0) >= ENTRIES);
     return tabs && whole(tui.client.store, node, sessions[3]?.path);
   }).catch((error: unknown) => {
     throw new Error(`not loaded whole: ${state()}`, { cause: error });
@@ -119,8 +122,43 @@ test("long sessions: loaded ahead whole, a frame draws what is in sight, the fir
     assert.ok(tui.app.blockDraws - before < 60, `a page up drew ${tui.app.blockDraws - before} blocks`);
   }
 
+  // the window around what is shown, never the session
+  const shownModel = (): ReturnType<typeof tui.screen>["agent"] => tui.screen().agent;
+  assert.ok(entries(shownModel()) < 1000, `the window holds ${entries(shownModel())} messages`);
+
+  // scrolled fast from the end to the start by the scroll bar: wherever the view lands, the session's
+  // entries there in order, nothing waiting to be read in sight
+  for (const fraction of [0.9, 0.7, 0.5, 0.3, 0.1, 0]) {
+    tui.app.scrollTranscriptTo(Math.floor(fraction * tui.app.transcriptLines));
+    await tui.settle();
+    const screen = tui.text();
+    const shown = questions(screen, "gamma");
+    assert.ok(!screen.includes("entries loading"), `at ${fraction}: a gap in sight\n${screen}`);
+    assert.ok(shown.length > 0 && shown.every((number, at) => at === 0 || number === (shown[at - 1] as number) + 1), `at ${fraction}: ${shown.join(", ")}\n${screen}`);
+    assert.ok(entries(shownModel()) < 1000, `at ${fraction}: the window holds ${entries(shownModel())} messages`);
+  }
+  assert.ok(questions(tui.text(), "gamma").includes(0), "at the start: its first message");
+  await tui.press("\x1b[1;5F"); // Ctrl+End
+  await tui.waitForText((screen) => screen.includes(`gamma answer ${ENTRIES / 2 - 1}`));
+  await tui.press("\x1b[1;5H"); // Ctrl+Home
+  await tui.waitForText((screen) => questions(screen, "gamma").includes(0) && !screen.includes("entries loading"));
+  await tui.press("\x1b[1;5F");
+  await tui.waitForText((screen) => screen.includes(`gamma answer ${ENTRIES / 2 - 1}`));
+
+  // matches far apart, stepped to one by one from the newest: each shown, its window read
+  await tui.press("\x06");
+  await tui.type("gamma question 249");
+  for (const number of [2499, 2498, 2497, 2496, 2495, 2494, 2493, 2492, 2491, 2490, 249]) {
+    await tui.waitForText((screen) => questions(screen, "gamma").includes(number) && !screen.includes("entries loading"));
+    await tui.press("\x1b[A");
+  }
+  await tui.press("\x1b");
+
   // the first message, a search away
   await tui.press("\x06");
+  for (let erase = 0; erase < "gamma question 249".length; erase += 1) {
+    await tui.press("\x7f");
+  }
   await tui.type("gamma question 0");
   await tui.waitForText((screen) => screen.includes("gamma question 0") && screen.includes("gamma answer 0:"));
 
@@ -136,7 +174,8 @@ test("long sessions: loaded ahead whole, a frame draws what is in sight, the fir
   assert.ok(tab?.agent !== undefined);
   const model = tui.client.full.get(agentKey(node, tab.agent.id));
   assert.equal(model?.complete, true, "whole at once");
-  assert.equal(entries(model), ENTRIES);
+  assert.ok((model?.branchLength ?? 0) >= ENTRIES, "its entries and what its agent added");
+  assert.ok(entries(model) < 1000, "a window of it");
 
   // a tab followed anew draws from the store at once, whole; the last answer's notice at the end still
   const gamma = tui.workbench.tabs().findIndex((candidate) => candidate.sessionId === sessions[2]?.id);
@@ -144,7 +183,7 @@ test("long sessions: loaded ahead whole, a frame draws what is in sight, the fir
   assert.ok(gammaAgent !== undefined);
   await tui.client.unfollow(node, gammaAgent.id);
   await tui.workbench.activate(gamma);
-  await tui.waitForText(() => tui.screen().agent?.complete === true && entries(tui.screen().agent) === ENTRIES);
+  await tui.waitForText(() => tui.screen().agent?.complete === true && (tui.screen().agent?.branchLength ?? 0) >= ENTRIES);
   await tui.press("\x1b[1;5F"); // Ctrl+End: the tab kept its place up at the first message
   await tui.waitForText((screen) => screen.includes(`gamma answer ${ENTRIES / 2 - 1}`) && screen.includes("Cache miss"));
 });
@@ -188,7 +227,7 @@ test("a window opened again on the machine's store reads nothing it holds: a ses
   const next = await open(reads);
   const node = next.client.home ?? "";
   await next.workbench.openSession(node, { id: session.id, path: session.path, cwd: stand.project });
-  await next.waitForText(() => next.screen().agent?.complete === true && entries(next.screen().agent) === ENTRIES);
+  await next.waitForText(() => next.screen().agent?.complete === true && (next.screen().agent?.branchLength ?? 0) >= ENTRIES);
   assert.deepEqual(
     reads.filter((args) => (args as { from: number }).from <= ENTRIES),
     [],

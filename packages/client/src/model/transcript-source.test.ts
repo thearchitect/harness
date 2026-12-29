@@ -1,8 +1,9 @@
 // Where a transcript comes from (transcript-source.ts over the client's store, store/sync.ts): the
 // journal's page the window looks at first, then what it gains (inline or read), the rest when asked,
-// nearest the focus first; the branch drawn from the store to the leaf (the agent's, or the file's
-// last entry), a gap for its part not read yet; lanes from their own journals' copies; another
-// generation read anew.
+// nearest the focus first; a window of the branch drawn from the store to the leaf (the agent's, or
+// the file's last entry) around what the view shows, gaps for the rest; lanes from their own
+// journals' copies; what is in flight against the branch shown; the search; another generation read
+// anew.
 
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
@@ -13,8 +14,10 @@ import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 import { LANE_ENTRY, type LaneAnchor } from "#protocol/lanes.ts";
 import { memoryStore } from "#testkit/store.ts";
 import { AgentModel } from "./agent-model.ts";
+import { matcherOf } from "./item-text.ts";
+import type { Sight } from "./transcript-viewport.ts";
 import { nextRange, SessionSync, type JournalRead } from "../store/sync.ts";
-import { TranscriptSource } from "./transcript-source.ts";
+import { TranscriptSource, WINDOW_MARGIN_ROWS } from "./transcript-source.ts";
 import type { SessionStore } from "../store/store.ts";
 import { serveStore, workerStore, type StorePort } from "../store/worker-store.ts";
 import { MessageChannel, type MessagePort } from "node:worker_threads";
@@ -75,9 +78,27 @@ function hub(files: Record<string, { generation: string; entries: Entry[] }>, st
   return fake;
 }
 
-const keys = (model: AgentModel): string[] => model.items.map((item) => (item.kind === "gap" ? `gap ${item.from}-${item.to}` : item.key));
+/** The view at the branch's start, following its end: a short branch's window holds all of it. */
+const ALL: Sight = { from: 0, to: 0, following: true };
+
+/** A source whose model's view shows `sight` (a window held). */
+function shown(model: AgentModel, sync: SessionSync, leaf: () => string | null | undefined, sight: Sight = ALL, stored?: { sessionId: string; cwd: string }): TranscriptSource {
+  const source = new TranscriptSource(model, sync, { hub: "h", leaf, ...(stored !== undefined ? { stored } : {}) });
+  source.want(sight);
+  return source;
+}
+
+const keys = (model: AgentModel): string[] => model.items.map((item) => (item.kind === "gap" ? `${item.key} ${item.entries}` : item.key));
 
 const lines = (entries: Entry[], from: number): JournalLine[] => entries.map((entry, at) => ({ n: from + at, line: JSON.stringify(entry) }));
+
+/** An answer with a tool's call, and the call's result. */
+function call(id: string, parentId: string, callId: string, timestamp: number): Entry {
+  return { type: "message", id, parentId, message: { role: "assistant", content: [{ type: "toolCall", id: callId, name: "bash", arguments: { command: "ls" } }], timestamp } };
+}
+function result(id: string, parentId: string, callId: string): Entry {
+  return { type: "message", id, parentId, message: { role: "toolResult", toolCallId: callId, toolName: "bash", content: [{ type: "text", text: "listed" }], timestamp: 0 } };
+}
 
 test("the range to read next: in the gap nearest to the focus, the part nearest to it", () => {
   assert.deepEqual(nextRange([{ from: 1, to: 5001 }], 5000, 1000), { from: 4001, to: 5001 }, "below the end");
@@ -87,14 +108,15 @@ test("the range to read next: in the gap nearest to the focus, the part nearest 
   assert.equal(nextRange([], 10, 1000), undefined, "nothing left");
 });
 
-test("from the end: the page the window looks at, a gap above it; loading reads the rest nearest first; the whole branch in order", async () => {
+test("from the end: the page the window looks at, a gap above it for what is not copied; loading reads the rest nearest first", async () => {
   const entries = linear(3500);
   const source = hub({ "/f": { generation: "g", entries } });
   const model = new AgentModel("");
-  const transcript = new TranscriptSource(model, source.sync, { hub: "h", leaf: () => undefined });
+  const transcript = shown(model, source.sync, () => undefined);
   await transcript.track({ file: "/f", generation: "g", count: 3500 });
   assert.deepEqual(source.reads, [{ file: "/f", from: 2501, to: 3501 }], "the end first");
-  assert.deepEqual(keys(model).slice(0, 2), ["gap 1-2501", "e2500"]);
+  assert.deepEqual(keys(model).slice(0, 2), ["gap:above 2500", "e2500"]);
+  assert.deepEqual(model.read, { entries: 1000, of: 3500 });
   assert.equal(model.complete, false);
   await transcript.load();
   assert.deepEqual(source.reads.slice(1), [
@@ -103,7 +125,8 @@ test("from the end: the page the window looks at, a gap above it; loading reads 
     { file: "/f", from: 1, to: 501 },
   ]);
   assert.ok(model.complete);
-  assert.deepEqual(keys(model), entries.map((entry) => entry.id));
+  assert.equal(model.read, undefined);
+  assert.deepEqual(keys(model), entries.map((entry) => entry.id), "the view at the start following the end: all of it");
 });
 
 test("an answer ending early at its hub's limit: the rest of the first page read before the branch is drawn to its leaf", async () => {
@@ -111,7 +134,7 @@ test("an answer ending early at its hub's limit: the rest of the first page read
   const source = hub({ "/f": { generation: "g", entries } });
   source.limit = 8;
   const model = new AgentModel("");
-  const transcript = new TranscriptSource(model, source.sync, { hub: "h", leaf: () => "e26" });
+  const transcript = shown(model, source.sync, () => "e26");
   await transcript.track({ file: "/f", generation: "g", count: 27 });
   assert.deepEqual(
     source.reads.map((read) => read.from),
@@ -128,7 +151,7 @@ test("what the journal gains: inline entries taken as they are, a hint alone rea
   const source = hub(files);
   const model = new AgentModel("a1");
   let leaf: string | null = "e2";
-  const transcript = new TranscriptSource(model, source.sync, { hub: "h", leaf: () => leaf });
+  const transcript = shown(model, source.sync, () => leaf);
   await transcript.track({ file: "/f", generation: "g", count: 3 });
   assert.deepEqual(keys(model), ["e0", "e1", "e2"]);
 
@@ -156,7 +179,7 @@ test("another generation: the copy dropped and read anew", async () => {
   const files = { "/f": { generation: "g1", entries: linear(3) } };
   const source = hub(files);
   const model = new AgentModel("");
-  const transcript = new TranscriptSource(model, source.sync, { hub: "h", leaf: () => undefined });
+  const transcript = shown(model, source.sync, () => undefined);
   await transcript.track({ file: "/f", generation: "g1", count: 3 });
   files["/f"] = { generation: "g2", entries: linear(2, "n") };
   await source.sync.told("h", { file: "/f", generation: "g2", count: 2 });
@@ -169,7 +192,7 @@ test("a generation changed under a read: the copy dropped, the new journal read 
   const files = { "/f": { generation: "g1", entries: linear(3) } };
   const source = hub(files);
   const model = new AgentModel("");
-  const transcript = new TranscriptSource(model, source.sync, { hub: "h", leaf: () => undefined });
+  const transcript = shown(model, source.sync, () => undefined);
   await transcript.track({ file: "/f", generation: "g1", count: 3 });
   files["/f"] = { generation: "g2", entries: linear(4, "n") };
   await source.sync.told("h", { file: "/f", generation: "g1", count: 4 });
@@ -181,7 +204,7 @@ test("the web's store, answering later: what the journal gains while a drawing i
   const entries = linear(3);
   const source = hub({ "/f": { generation: "g", entries } }, pageStore());
   const model = new AgentModel("");
-  const transcript = new TranscriptSource(model, source.sync, { hub: "h", leaf: () => undefined });
+  const transcript = shown(model, source.sync, () => undefined);
   await transcript.track({ file: "/f", generation: "g", count: 3 });
   await transcript.load();
   const more = linear(40).slice(3);
@@ -203,7 +226,7 @@ test("a lane's journal not written yet when its anchor is read: its lane shows o
   const files: Record<string, { generation: string; entries: Entry[] }> = { "/f": { generation: "g", entries: parent } };
   const source = hub(files);
   const model = new AgentModel("");
-  const transcript = new TranscriptSource(model, source.sync, { hub: "h", leaf: () => undefined });
+  const transcript = shown(model, source.sync, () => undefined);
   await transcript.track({ file: "/f", generation: "g", count: 2 });
   await transcript.load();
   assert.deepEqual(keys(model), ["e0"], "no lane: its file is not there");
@@ -214,14 +237,111 @@ test("a lane's journal not written yet when its anchor is read: its lane shows o
   assert.deepEqual(keys(model), ["e0", "lane:child:0"]);
 });
 
-test("a foreground subagent's lane: its messages from its own journal's copy, after the entry they came after", async () => {
-  const child = linear(2, "c").map((entry) => ({ ...entry, message: { role: "assistant", content: [], timestamp: 50 + Number(entry.id.slice(1)) } }));
+test("a foreground subagent's lane: its messages from its own journal's copy, after the entry they came after; searched there", async () => {
+  const child = linear(2, "c").map((entry) => ({ ...entry, message: { role: "assistant", content: [{ type: "text", text: `built ${entry.id}` }], timestamp: 50 + Number(entry.id.slice(1)) } }));
   const anchor: LaneAnchor = { lane: { session: "child", name: "builder" }, file: "/child", at: 0, after: "e0" };
-  const parent: Entry[] = [...linear(1), { type: "custom", id: "a", parentId: "e0", customType: LANE_ENTRY, data: writeEntry(ENTRY_TYPES.lane, anchor) }];
+  const parent: Entry[] = [...linear(1), { type: "custom", id: "a", parentId: "e0", customType: LANE_ENTRY, data: writeEntry(ENTRY_TYPES.lane, anchor) }, { type: "message", id: "e1", parentId: "a", message: { role: "user", content: "built it?", timestamp: 9 } }];
   const source = hub({ "/f": { generation: "g", entries: parent }, "/child": { generation: "h", entries: child } });
   const model = new AgentModel("");
-  const transcript = new TranscriptSource(model, source.sync, { hub: "h", leaf: () => undefined });
-  await transcript.track({ file: "/f", generation: "g", count: 2 });
+  const transcript = shown(model, source.sync, () => undefined);
+  await transcript.track({ file: "/f", generation: "g", count: 3 });
   await transcript.load();
-  assert.deepEqual(keys(model), ["e0", "lane:child:0", "lane:child:1"]);
+  assert.deepEqual(keys(model), ["e0", "lane:child:0", "lane:child:1", "e1"]);
+  const found = await transcript.search(matcherOf("built"));
+  assert.deepEqual(found.keys, ["lane:child:0", "lane:child:1", "e1"], "in the branch's order, a lane's after the entry it came after");
+});
+
+test("a window around what is shown: margins of rows above and below, gaps for the rest; nothing read while the sight stays inside", async () => {
+  const entries = linear(5000);
+  const source = hub({ "/f": { generation: "g", entries } });
+  const model = new AgentModel("");
+  const transcript = shown(model, source.sync, () => undefined, { from: 4990, to: 4999, following: true });
+  await transcript.track({ file: "/f", generation: "g", count: 5000 });
+  await transcript.load();
+  const first = 4990 - WINDOW_MARGIN_ROWS;
+  assert.deepEqual(keys(model).slice(0, 2), [`gap:above ${first}`, `e${first}`], "a user's message takes one row");
+  assert.equal(model.items.length, 1 + 5000 - first);
+  assert.equal(model.items.at(-1)?.key, "e4999", "following: to the end");
+  const gap = model.items[0];
+  assert.ok(gap?.kind === "gap" && gap.rowCount === first && gap.from === 0 && gap.to === first);
+
+  const before = model.items;
+  transcript.want({ from: 4900, to: 4909, following: false });
+  assert.equal(model.items, before, "inside the margin: nothing read, nothing drawn");
+
+  transcript.want({ from: 2000, to: 2009, following: false });
+  const window = model.items.filter((item) => item.kind !== "gap").map((item) => item.key);
+  assert.equal(window[0], `e${2000 - WINDOW_MARGIN_ROWS}`);
+  assert.equal(window.at(-1), `e${2009 + WINDOW_MARGIN_ROWS}`);
+  assert.deepEqual(
+    model.items.filter((item) => item.kind === "gap").map((item) => item.key),
+    ["gap:above", "gap:below"],
+  );
+  assert.equal(model.positionOf("e2005"), 2005);
+
+  transcript.want({ from: 2000, to: 2009, following: false, wanted: "e10" });
+  assert.equal(model.items[0]?.key, "e0", "a key waited for: the window around its entry");
+  assert.equal(model.positionOf("e10"), 10);
+
+  transcript.release();
+  assert.deepEqual(model.items, [], "let go: nothing of the branch kept");
+  assert.equal(model.windowHeld, false);
+  assert.equal(model.count, 5000);
+});
+
+test("a call's result outside the window: read for it", async () => {
+  const entries: Entry[] = [call("a0", "", "c1", 7), ...linear(1000).map((entry, index) => ({ ...entry, id: `u${index}`, parentId: index === 0 ? "a0" : `u${index - 1}` })), result("r", "u999", "c1")];
+  entries[0] = { ...(entries[0] as Entry), parentId: null };
+  const source = hub({ "/f": { generation: "g", entries } });
+  const model = new AgentModel("");
+  const transcript = shown(model, source.sync, () => undefined, { from: 0, to: 5, following: false });
+  await transcript.track({ file: "/f", generation: "g", count: entries.length });
+  await transcript.load();
+  assert.equal(model.items.at(-1)?.kind, "gap", "the result is far below");
+  assert.equal(model.toolResult("c1")?.toolCallId, "c1");
+});
+
+test("what is in flight against the branch shown: an answer written stays until the branch holds it", async () => {
+  const entries = linear(2);
+  const files = { "/f": { generation: "g", entries } };
+  const source = hub(files);
+  const model = new AgentModel("a1");
+  let leaf = "e1";
+  const transcript = shown(model, source.sync, () => leaf);
+  await transcript.track({ file: "/f", generation: "g", count: 2 });
+  model.apply({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "done" }], timestamp: 77 } } as never);
+  assert.equal(model.streaming?.timestamp, 77);
+  const answer: Entry = { type: "message", id: "a", parentId: "e1", message: { role: "assistant", content: [{ type: "text", text: "done" }], timestamp: 77 } };
+  entries.push(answer);
+  await source.sync.told("h", { file: "/f", generation: "g", count: 3, entries: lines([answer], 3) });
+  assert.equal(model.streaming?.timestamp, 77, "written, but the agent's leaf is not on it yet");
+  leaf = "a";
+  model.apply({ type: "harness_session", session: { sessionId: "s", cwd: "/", leaf, thinkingLevel: "off", activity: "idle", queue: { steering: [] }, usage: { costUsd: 0 } } });
+  assert.equal(model.streaming, undefined, "on the branch shown: its item instead");
+  assert.equal(model.items.at(-1)?.key, "live:77", "the key its row had while written");
+});
+
+test("the search: the store's matches mapped to the blocks that show them, in the branch's order", async () => {
+  const entries: Entry[] = [{ type: "message", id: "u", parentId: null, message: { role: "user", content: "list it", timestamp: 1 } }, call("a", "u", "c1", 2), { ...result("r", "a", "c1"), message: { role: "toolResult", toolCallId: "c1", toolName: "bash", content: [{ type: "text", text: "list of files" }], timestamp: 3 } }];
+  const source = hub({ "/f": { generation: "g", entries } });
+  const model = new AgentModel("");
+  const transcript = shown(model, source.sync, () => undefined);
+  await transcript.track({ file: "/f", generation: "g", count: 3 });
+  const found = await transcript.search(matcherOf("list"));
+  assert.deepEqual(found.keys, ["u", "a"], "a result's match on its call's block");
+  assert.equal(found.counts.get("a"), 1);
+  assert.equal(found.positions.get("a"), 1);
+});
+
+test("a stored session's state and view folded from its branch, kept by the store for its leaf", async () => {
+  const entries: Entry[] = [...linear(3), { type: "session_info", id: "n", parentId: "e2", name: "the name" }];
+  const store = memoryStore();
+  const source = hub({ "/f": { generation: "g", entries } }, store);
+  const model = new AgentModel("");
+  const transcript = shown(model, source.sync, () => undefined, ALL, { sessionId: "s", cwd: "/p" });
+  await transcript.track({ file: "/f", generation: "g", count: 4 });
+  await transcript.load();
+  assert.equal(model.session?.sessionName, "the name");
+  assert.equal(model.session?.leaf, "n");
+  assert.equal(store.storedView("h", "/f")?.session.sessionName, "the name");
 });

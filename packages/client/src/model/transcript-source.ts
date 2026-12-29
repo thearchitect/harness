@@ -1,28 +1,112 @@
 // Where a session's transcript comes from, one abstraction for a running session and a stored one:
-// its journal as the client's store holds it (store/), copied from its hub (store/sync.ts), and the
-// branch drawn from it into its AgentModel. The leaf is the agent's (SessionView.leaf) or, for a
-// stored session, the file's last entry. The foreground subagents' lanes are composed from their own
-// journals' copies (protocol/lanes.ts withLanes). Nothing of what is written comes from the agent's
-// stream: that carries only what is in flight (agent-model.ts).
+// its journal as the client's store holds it (store/), copied from its hub (store/sync.ts), and a
+// window of its branch drawn from it into its AgentModel (D7: memory holds what is shown and a margin,
+// never a whole session). The leaf is the agent's (SessionView.leaf) or, for a stored session, the
+// file's last entry. The foreground subagents' lanes are composed from their own journals' copies,
+// each whole while its anchor is in the window. Nothing of what is written comes from the agent's
+// stream: that carries only what is in flight (agent-model.ts), tied to the branch shown by data
+// (D6: an answer goes once the branch holds its timestamp, a tool once it holds its result).
 //
-// What is read: the page the window looks at first (`focus`: the end, the start, an entry by number)
-// and what the journal gains, at once; the rest when asked (`load`: everything, the ranges nearest the
-// focus first — loading ahead, the search, scrolling to the start). Until the window reads the store
-// by rows (task 54), the branch is drawn whole: its entries read from the store, each parsed once.
+// The window: the branch's entries from WINDOW_MARGIN_ROWS rows above what the view shows to as many
+// below it (to the end while the view follows it), read from the store by the rows each entry takes;
+// the rest stands as gaps of their rows. The view tells what it shows (`want`, a Sight: the UIs report
+// it to the workbench, whose reaction passes it on); nothing is read while the window covers the
+// sight and WINDOW_REFILL_ROWS rows around it. One drawing at a time: a change meanwhile draws once
+// more when it is done. A synchronous store (the TUI's, the app's) draws in the same turn, the web's
+// in the next.
+//
+// What is read into the store: the page the window looks at first (`focus`) and what the journal
+// gains, at once; the rest when asked (`load`: everything, the ranges nearest the focus first).
 
-import { laneAnchors, withLanes } from "#protocol/lanes.ts";
-import type { AgentModel } from "./agent-model.ts";
-import type { Entry } from "./entry-items.ts";
+import { ENTRY_TYPES, customData } from "#protocol/documents/entries.ts";
+import type { Inventory } from "#protocol/hap.ts";
+import type { InventoryEntryData } from "#protocol/inventory.ts";
+import { laneKey, laneMessages, type LaneAnchor } from "#protocol/lanes.ts";
+import { StoredFold, type StoredEntry } from "#protocol/stored-view.ts";
+import type { AgentModel, Matches, Message, Saved, TranscriptItem } from "./agent-model.ts";
+import { entryIdOfItemKey, itemsOfEntry, type Entry } from "./entry-items.ts";
+import { findMatches, type Matcher } from "./item-text.ts";
+import type { Sight } from "./transcript-viewport.ts";
 import { parseEntry } from "../store/ingest.ts";
 import type { StoredBranch, StoredJournal } from "../store/queries.ts";
 import { whenAnswered, type Answer } from "../store/store.ts";
 import type { Focus, SessionSync } from "../store/sync.ts";
 
-/** A journal's entries as drawn last: parsed once, by number, for the generation they are of. */
-type Parsed = { generation: string; entries: Map<number, Entry> };
+/** Rows of the branch held above and below what the view shows. */
+export const WINDOW_MARGIN_ROWS = 300;
+/** The window is read again when what is shown comes nearer than this many rows to its edge. */
+export const WINDOW_REFILL_ROWS = 150;
+/** Entries folded at a time into a stored session's state (their lines read, then let go). */
+const FOLD_ENTRIES = 1000;
 
-/** A branch read from the store: its entries, and what of it is there. */
-type ReadBranch = { entries: Entry[]; branch: StoredBranch; journal: StoredJournal | undefined };
+/** A lane's journal as last read: its messages (what a lane counts), its answers' timestamps. */
+type LaneRead = { generation: string; messages: Entry[] };
+
+/** A marked entry of the branch's journal: lanes' anchors and what the session loaded, as last scanned. */
+type Scan = { generation: string; last: number; whole: boolean; anchors: { n: number; anchor: LaneAnchor }[]; inventories: { n: number; inventory: Inventory }[] };
+
+/** Whether the ascending numbers hold `n`. */
+export function onBranch(numbers: Int32Array, n: number): boolean {
+  return placeOn(numbers, n) !== undefined;
+}
+
+/** The place of `n` among the ascending numbers (undefined: not among them). */
+export function placeOn(numbers: Int32Array, n: number): number | undefined {
+  let low = 0;
+  let high = numbers.length - 1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    const at = numbers[middle] as number;
+    if (at === n) {
+      return middle;
+    } else if (at < n) {
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return undefined;
+}
+
+/** The first place whose rows end after `row` (the branch's length when none does). */
+function placeEndingAfter(starts: Int32Array, row: number): number {
+  let low = 0;
+  let high = starts.length - 1;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if ((starts[middle + 1] as number) > row) {
+      high = middle;
+    } else {
+      low = middle + 1;
+    }
+  }
+  return low;
+}
+
+/** The first place whose rows start at or after `row` (the branch's length when none does). */
+function placeStartingFrom(starts: Int32Array, row: number): number {
+  let low = 0;
+  let high = starts.length - 1;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if ((starts[middle] as number) >= row) {
+      high = middle;
+    } else {
+      low = middle + 1;
+    }
+  }
+  return low;
+}
+
+/** Whether `prefix` is the start of `numbers`. */
+function startsWith(numbers: Int32Array, prefix: Int32Array): boolean {
+  return prefix.length <= numbers.length && prefix.every((n, at) => numbers[at] === n);
+}
+
+/** Steps one after another, each when the one before answered. */
+function chain(steps: readonly (() => Answer<void>)[]): Answer<void> {
+  return steps.reduce<Answer<void>>((previous, step) => whenAnswered(previous, step), undefined);
+}
 
 export class TranscriptSource {
   readonly model: AgentModel;
@@ -31,6 +115,8 @@ export class TranscriptSource {
   private readonly sync: SessionSync;
   /** The leaf the branch is drawn to: the agent's; undefined, the file's last entry (a stored session). */
   private readonly leaf: () => string | null | undefined;
+  /** A stored session read without its agent: its state and view folded from its branch (protocol/stored-view.ts). */
+  private readonly stored: { sessionId: string; cwd: string } | undefined;
   private where: Focus;
   private stopped = false;
   /** The session's own journal (undefined: no file named yet). */
@@ -40,42 +126,60 @@ export class TranscriptSource {
   private readonly unreadable = new Set<string>();
   /** What each file wanted from the store (released when the source stops or moves to another file). */
   private readonly releases = new Map<string, () => void>();
-  /** The entries parsed, by file. */
-  private readonly parsed = new Map<string, Parsed>();
   /** A whole loading (load) under way. */
   private running: Promise<void> | undefined;
-  /** Told of the branch drawn (a stored session derives its state from it). */
-  private readonly listeners = new Set<(entries: readonly Entry[]) => void>();
-  /** The leaf and file the branch is being, or was last, drawn for. */
-  private drawn: { file: string | undefined; leaf: string | null | undefined } | undefined;
   /** The journals as last read from the store: the session's own and its lanes', by file. */
   private readonly journals = new Map<string, StoredJournal | undefined>();
   private readonly offStored: () => void;
 
-  constructor(model: AgentModel, sync: SessionSync, options: { hub: string; leaf: () => string | null | undefined; focus?: Focus }) {
+  /** What the view shows, as last told; whether a window is held at all (ClientModel keeps a few). */
+  private sight: Sight = { from: 0, to: 0, following: true };
+  private held = false;
+  /** The branch drawn: its entries' numbers, whether it reaches its root (else its first `below - 1` entries by number are not copied yet). */
+  private branch: StoredBranch = { numbers: new Int32Array(0), complete: true, below: 1 };
+  /** Where each place's rows start (and, last, the total). */
+  private rowStarts: Int32Array = Int32Array.of(0);
+  /** Raised when the branch changed other than by growing at its end: places of before mean nothing now. */
+  private basis = 0;
+  private revision = 0;
+  /** The window: its places, the branch they were taken on, the items of its entries by number. */
+  private window: { from: number; to: number; basis: number } = { from: 0, to: 0, basis: -1 };
+  private readonly items = new Map<number, TranscriptItem[]>();
+  /** The results of the window's calls read from the store (those outside it). */
+  private readonly results = new Map<string, Message>();
+  /** The lanes' journals read, by file (only those with an anchor in the window are read). */
+  private readonly laneReads = new Map<string, LaneRead>();
+  /** The marked entries of the journal. */
+  private scan: Scan | undefined;
+  /** The numbers of the entries the anchors follow, by id. */
+  private readonly afterNumbers = new Map<string, number | undefined>();
+  /** A stored session's fold of its branch so far. */
+  private fold: { numbers: Int32Array; fold: StoredFold } | undefined;
+  private talked = false;
+  /** What is in flight as last looked for on the branch (D6), and what was found. */
+  private looked = "";
+  private saved: Saved = { answers: new Set(), lanes: new Map(), tools: new Set() };
+
+  constructor(model: AgentModel, sync: SessionSync, options: { hub: string; leaf: () => string | null | undefined; focus?: Focus; stored?: { sessionId: string; cwd: string } }) {
     this.model = model;
     this.sync = sync;
     this.hub = options.hub;
     this.leaf = options.leaf;
+    this.stored = options.stored;
     this.where = options.focus ?? "end";
-    // the agent's leaf moved, or it is on another file: the branch drawn anew
+    // the agent's leaf moved, it is on another file, or something else is in flight: drawn anew
     model.onChange(() => this.viewChanged());
     // its journals' rows changed in the store: drawn anew
     this.offStored = sync.onStored((hub, file) => {
       if (!this.stopped && hub === this.hub && (file === this.own || this.lanes.has(file))) {
         // a lane's journal its hub tells of now (it was not written yet when first read): read after all
         this.unreadable.delete(file);
+        this.laneReads.delete(file);
         this.publish();
       } else {
         // another session's
       }
     });
-  }
-
-  /** Told of each branch drawn into the model. */
-  onBranch(listener: (entries: readonly Entry[]) => void): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
   }
 
   /** The session's file (undefined: none named yet). */
@@ -102,13 +206,13 @@ export class TranscriptSource {
    */
   async track(journal: { file: string; generation: string; count: number }, probe = false): Promise<void> {
     if (journal.file === "") {
-      this.model.setTranscript({ entries: [], complete: true, below: 1, count: 0 });
+      this.drawEmpty();
       return; // no file named: nothing written
     } else {
       this.moveTo(journal.file);
       await this.sync.told(this.hub, { file: journal.file, generation: journal.generation, count: journal.count });
       if (journal.generation === "" && !probe) {
-        this.model.setTranscript({ entries: [], complete: true, below: 1, count: 0 }); // nothing written yet
+        this.drawEmpty(); // nothing written yet
       } else {
         this.publish();
         await this.sync.fill(this.hub, journal.file, { whole: false, focus: this.where, probe });
@@ -132,9 +236,43 @@ export class TranscriptSource {
     }
   }
 
-  /** Whether a loading runs now. */
+  /** Whether a loading or a drawing runs now. */
   get loading(): boolean {
-    return this.running !== undefined;
+    return this.running !== undefined || this.drawingNow;
+  }
+
+  /**
+   * What the view shows now: the window is held and moves there when it does not cover it (a key
+   * waited for: around its entry). The branch's start in sight while it is not copied: the rest read.
+   */
+  want(sight: Sight): void {
+    const first = !this.held;
+    this.sight = sight;
+    this.held = true;
+    if (sight.from === 0 && !sight.following && !this.branch.complete && this.running === undefined) {
+      void this.focus("start").catch((error: unknown) => this.failed(error));
+    } else {
+      // all of it here, or not at its start
+    }
+    if (first || !this.covered()) {
+      this.publish();
+    } else {
+      // the window covers it
+    }
+  }
+
+  /** The window let go (ClientModel keeps a few): nothing of the branch is kept but its summary. */
+  release(): void {
+    if (this.held) {
+      this.held = false;
+      this.items.clear();
+      this.results.clear();
+      this.laneReads.clear();
+      this.window = { from: 0, to: 0, basis: -1 };
+      this.publish();
+    } else {
+      // none held
+    }
   }
 
   stop(): void {
@@ -167,7 +305,16 @@ export class TranscriptSource {
       this.releases.clear();
       this.lanes.clear();
       this.journals.clear();
-      this.parsed.clear();
+      this.laneReads.clear();
+      this.items.clear();
+      this.results.clear();
+      this.afterNumbers.clear();
+      this.scan = undefined;
+      this.fold = undefined;
+      this.talked = false;
+      this.branch = { numbers: new Int32Array(0), complete: true, below: 1 };
+      this.rowStarts = Int32Array.of(0);
+      this.basis += 1;
       this.own = file;
       this.releases.set(file, this.sync.want(this.hub, file));
     } else {
@@ -175,19 +322,27 @@ export class TranscriptSource {
     }
   }
 
-  /** The agent's leaf, or the file it is on, changed: the branch drawn anew (its file named: tracked). */
+  /**
+   * The model changed: its leaf moved or it is on another file (the branch drawn anew, its file named:
+   * tracked), or something else is in flight (looked for on the branch).
+   */
   private viewChanged(): void {
     const file = this.model.session?.sessionFile;
-    const leaf = this.leaf();
     if (this.stopped) {
       return; // no longer the model's source
     } else if (file !== undefined && file !== "" && file !== this.own && this.own !== undefined) {
       void this.track({ file, generation: "", count: 0 }).catch(() => undefined);
-    } else if (this.drawn !== undefined && (this.drawn.leaf !== leaf || this.drawn.file !== this.own)) {
+    } else if (this.drawn !== undefined && (this.drawn.leaf !== this.leaf() || this.drawn.file !== this.own || this.drawn.inFlight !== this.inFlightKey())) {
       this.publish();
     } else {
-      // the same branch
+      // the same branch, the same in flight
     }
+  }
+
+  /** What is in flight, as one value to compare. */
+  private inFlightKey(): string {
+    const flight = this.model.inFlight;
+    return `${String(flight.answer)}|${flight.lane !== undefined ? `${flight.lane.session}:${String(flight.lane.timestamp)}` : ""}|${flight.tools.join(",")}`;
   }
 
   /** A lane's journal read whole (its count not known yet: asked); one that cannot be read shows nothing. */
@@ -204,42 +359,36 @@ export class TranscriptSource {
     }
   }
 
-  /** A file's branch from the store: its entries (each parsed once) and what of it is there. */
-  private readBranch(file: string, leaf: string | null | undefined): Answer<ReadBranch | undefined> {
-    const store = this.sync.store;
-    return whenAnswered(store.journal(this.hub, file), (journal) =>
-      whenAnswered(store.branch(this.hub, file, leaf), (branch) => {
-        if (branch === undefined) {
-          return undefined; // the leaf's entry is not here yet
-        } else {
-          const known = this.parsed.get(file);
-          const parsed = known !== undefined && known.generation === (journal?.generation ?? "") ? known : { generation: journal?.generation ?? "", entries: new Map<number, Entry>() };
-          this.parsed.set(file, parsed);
-          const lacking = Int32Array.from(Array.from(branch.numbers).filter((n) => !parsed.entries.has(n)));
-          return whenAnswered(lacking.length > 0 ? store.lines(this.hub, file, lacking) : [], (lines) => {
-            for (const { n, line } of lines) {
-              const entry = parseEntry(line);
-              if (entry !== undefined) {
-                parsed.entries.set(n, entry);
-              } else {
-                // no entry there (it is in no branch)
-              }
-            }
-            const entries = Array.from(branch.numbers).flatMap((n) => {
-              const entry = parsed.entries.get(n);
-              return entry !== undefined ? [entry] : [];
-            });
-            return { entries, branch, journal };
-          });
-        }
-      }),
-    );
+  /** Nothing written: the window of nothing (the agent's unwritten entries are drawn meanwhile). */
+  private drawEmpty(): void {
+    this.model.setWindow({
+      held: this.held,
+      count: 0,
+      complete: true,
+      read: undefined,
+      length: 0,
+      from: 0,
+      to: 0,
+      above: { entries: 0, rows: 0 },
+      below: { entries: 0, rows: 0 },
+      items: [],
+      results: new Map(),
+      inventory: undefined,
+      talked: false,
+      saved: this.saved,
+      revision: this.revision,
+    });
   }
 
-  /** The branch from the store into the model: the session's own to its leaf, its lanes composed in. */
+  /** The leaf, file and what was in flight the branch is being, or was last, drawn for. */
+  private drawn: { file: string | undefined; leaf: string | null | undefined; inFlight: string } | undefined;
+  /** A drawing under way, and whether another was asked for meanwhile. */
+  private drawingNow = false;
+  private drawAgain = false;
+
+  /** The window drawn from the store into the model: once at a time, the last asked for after the one under way. */
   private publish(): void {
     const own = this.own;
-    const leaf = this.leaf();
     if (own === undefined || this.stopped) {
       return; // no file yet, or no longer the model's source
     } else if (this.drawingNow) {
@@ -247,10 +396,10 @@ export class TranscriptSource {
     } else {
       this.drawingNow = true;
       // what is being drawn: the model's own changes meanwhile ask for no other drawing of it
-      this.drawn = { file: own, leaf };
+      this.drawn = { file: own, leaf: this.leaf(), inFlight: this.inFlightKey() };
       let drawn: Answer<void>;
       try {
-        drawn = this.drawFromStore(own, leaf);
+        drawn = this.drawFromStore(own, this.drawn.leaf);
       } catch (error) {
         drawn = Promise.reject(error);
       }
@@ -271,56 +420,563 @@ export class TranscriptSource {
     }
   }
 
-  /** A drawing under way, and whether another was asked for meanwhile. */
-  private drawingNow = false;
-  private drawAgain = false;
-
   private failed(error: unknown): void {
     this.model.notice("error", `the session's entries: ${error instanceof Error ? error.message : String(error)}`);
   }
 
-  /** One drawing: the session's branch and its lanes' read from the store, then drawn. */
+  /** One drawing: the journal, the branch, what is marked in it, the window, what is in flight, then the model. */
   private drawFromStore(own: string, leaf: string | null | undefined): Answer<void> {
-    return whenAnswered(this.readBranch(own, leaf), (read) => {
-      if (read === undefined) {
-        return; // the leaf's entry is not here yet: the branch drawn before stays
+    const store = this.sync.store;
+    return whenAnswered(store.journal(this.hub, own), (journal) =>
+      whenAnswered(store.branch(this.hub, own, leaf), (branch) => {
+        if (branch === undefined) {
+          return; // the leaf's entry is not here yet: the window drawn before stays
+        } else {
+          this.journals.set(own, journal);
+          return chain([
+            () => this.takeBranch(own, branch, journal),
+            () => this.scanMarked(own, journal),
+            () => this.readLanes(),
+            () => whenAnswered(this.placedAnchors(own), (placed) => void (this.lanePlaces = placed)),
+            () => (this.held ? this.readWindow(own) : undefined),
+            () => this.lookInFlight(own),
+            () => (this.talked ? undefined : whenAnswered(this.sync.store.talked(this.hub, own), (talked) => void (this.talked = talked))),
+            () => this.foldStored(own),
+            () => this.setWindow(own, journal),
+          ]);
+        }
+      }),
+    );
+  }
+
+  /** The branch taken: the rows of its places (a branch that only grew: those of its new places). */
+  private takeBranch(own: string, branch: StoredBranch, journal: StoredJournal | undefined): Answer<void> {
+    const before = this.branch;
+    const same = before.complete === branch.complete && before.below === branch.below && before.numbers.length === branch.numbers.length && startsWith(branch.numbers, before.numbers);
+    const grew = before.complete && branch.complete && startsWith(branch.numbers, before.numbers);
+    const journalChanged = journal?.count !== this.journalSeen?.count || journal?.generation !== this.journalSeen?.generation || journal?.whole !== this.journalSeen?.whole;
+    this.journalSeen = journal;
+    if (same && branch.complete) {
+      this.revision += journalChanged ? 1 : 0;
+      return; // the same branch
+    } else {
+      const fresh = grew ? branch.numbers.subarray(before.numbers.length) : branch.numbers;
+      return whenAnswered(this.sync.store.rows(this.hub, own, Int32Array.from(fresh)), (rows) => {
+        const kept = grew ? this.rowStarts : Int32Array.of(0);
+        const starts = new Int32Array(branch.numbers.length + 1);
+        starts.set(kept.subarray(0, Math.min(kept.length, starts.length)));
+        const offset = grew ? before.numbers.length : 0;
+        rows.forEach((count, at) => (starts[offset + at + 1] = (starts[offset + at] as number) + count));
+        this.rowStarts = starts;
+        this.branch = branch;
+        this.basis += grew ? 0 : 1;
+        this.revision += 1;
+        if (!grew) {
+          this.items.clear(); // another branch, or one not reaching its root: its entries are derived along it, read again
+        } else {
+          // the window's entries keep their items (an entry's line never changes)
+        }
+      });
+    }
+  }
+
+  /** The journal as last taken: a change of it is a new revision (a search made again). */
+  private journalSeen: StoredJournal | undefined;
+
+  /**
+   * The marked entries of the journal: lanes' anchors and what the session loaded. Once the copy is
+   * whole only what came after the last scan is looked through (it only grows at its end); before, all.
+   */
+  private scanMarked(own: string, journal: StoredJournal | undefined): Answer<void> {
+    const generation = journal?.generation ?? "";
+    const known = this.scan;
+    const after = known !== undefined && known.generation === generation && known.whole ? known.last : 0;
+    const store = this.sync.store;
+    return whenAnswered(store.marked(this.hub, own, after, ENTRY_TYPES.lane.type), (lanes) =>
+      whenAnswered(store.marked(this.hub, own, after, ENTRY_TYPES.inventory.type), (inventories) => {
+        const anchors = lanes.lines.flatMap(({ n, line }) => {
+          const anchor = customData<LaneAnchor>(ENTRY_TYPES.lane, parseEntry(line));
+          return anchor !== undefined ? [{ n, anchor }] : [];
+        });
+        const loaded = inventories.lines.flatMap(({ n, line }) => {
+          const data = customData<InventoryEntryData>(ENTRY_TYPES.inventory, parseEntry(line));
+          return data !== undefined ? [{ n, inventory: data.inventory }] : [];
+        });
+        const base = after > 0 && known !== undefined ? known : { anchors: [], inventories: [] };
+        this.scan = { generation, last: Math.min(lanes.last, inventories.last), whole: journal?.whole === true, anchors: [...base.anchors, ...anchors], inventories: [...base.inventories, ...loaded] };
+      }),
+    );
+  }
+
+  /** The anchors on the branch shown, in its order. */
+  private anchorsOnBranch(): LaneAnchor[] {
+    return (this.scan?.anchors ?? []).filter(({ n }) => onBranch(this.branch.numbers, n)).map(({ anchor }) => anchor);
+  }
+
+  /** Its foreground subagents' journals: copied too, wanted while the session is; their messages read once each changes. */
+  private readLanes(): Answer<void> {
+    for (const anchor of this.anchorsOnBranch()) {
+      if ("end" in anchor || this.lanes.has(anchor.file)) {
+        // no messages from it, or copied already
       } else {
-        this.journals.set(own, read.journal);
-        // its foreground subagents' journals: copied too
-        for (const anchor of laneAnchors(read.entries)) {
-          if ("end" in anchor || this.lanes.has(anchor.file)) {
-            // no messages from it, or copied already
+        this.lanes.add(anchor.file);
+        this.releases.set(anchor.file, this.sync.want(this.hub, anchor.file));
+        void this.fillLane(anchor.file);
+      }
+    }
+    const reads = [...this.lanes]
+      .filter((file) => !this.unreadable.has(file))
+      .map((file) => (): Answer<void> => {
+        const store = this.sync.store;
+        return whenAnswered(store.journal(this.hub, file), (journal) => {
+          this.journals.set(file, journal);
+          const known = this.laneReads.get(file);
+          if (!this.held || (known !== undefined && known.generation === (journal?.generation ?? ""))) {
+            return; // no window to draw it in, or read as it is
           } else {
-            this.lanes.add(anchor.file);
-            this.releases.set(anchor.file, this.sync.want(this.hub, anchor.file));
-            void this.fillLane(anchor.file);
+            return whenAnswered(store.branch(this.hub, file, undefined), (branch) =>
+              whenAnswered(branch !== undefined ? store.lines(this.hub, file, branch.numbers) : [], (lines) => {
+                const entries = lines.flatMap(({ line }) => {
+                  const entry = parseEntry(line);
+                  return entry !== undefined ? [entry] : [];
+                });
+                this.laneReads.set(file, { generation: journal?.generation ?? "", messages: laneMessages(entries) });
+              }),
+            );
+          }
+        });
+      });
+    return chain(reads);
+  }
+
+  /** The place on the branch of the entry an anchor follows (null: the branch's start; undefined: not on it). */
+  private afterPlace(own: string, anchor: LaneAnchor & { after: string | null }): Answer<number | null | undefined> {
+    if (anchor.after === null) {
+      return null;
+    } else if (this.afterNumbers.has(anchor.after)) {
+      const n = this.afterNumbers.get(anchor.after);
+      return n !== undefined ? placeOn(this.branch.numbers, n) : undefined;
+    } else {
+      const id = anchor.after;
+      return whenAnswered(this.sync.store.numberOf(this.hub, own, id), (n) => {
+        this.afterNumbers.set(id, n);
+        return n !== undefined ? placeOn(this.branch.numbers, n) : undefined;
+      });
+    }
+  }
+
+  /** The anchors with messages and their places on the branch, in the branch's order. */
+  private placedAnchors(own: string): Answer<{ anchor: LaneAnchor & { after: string | null }; place: number | null }[]> {
+    const anchors = this.anchorsOnBranch().filter((anchor): anchor is LaneAnchor & { after: string | null } => !("end" in anchor));
+    const placed: { anchor: LaneAnchor & { after: string | null }; place: number | null }[] = [];
+    return whenAnswered(
+      chain(
+        anchors.map((anchor) => (): Answer<void> =>
+          whenAnswered(this.afterPlace(own, anchor), (place) => {
+            if (place !== undefined) {
+              placed.push({ anchor, place });
+            } else {
+              // the entry it follows is not on this branch
+            }
+          }),
+        ),
+      ),
+      () => placed,
+    );
+  }
+
+  /** A lane's items from an anchor: the child's messages from its place to the next anchor of the same run's. */
+  private laneItems(anchor: LaneAnchor & { after: string | null }): TranscriptItem[] {
+    const read = this.laneReads.get(anchor.file);
+    if (read === undefined || this.unreadable.has(anchor.file)) {
+      return []; // not read yet, or not readable: its lane shows nothing
+    } else {
+      const anchors = this.anchorsOnBranch();
+      const index = anchors.indexOf(anchor);
+      const next = anchors.slice(index + 1).find((candidate) => candidate.lane.session === anchor.lane.session);
+      const to = next?.at ?? read.messages.length;
+      return read.messages.slice(anchor.at, to).flatMap((entry, offset) => itemsOfEntry({ ...entry, id: laneKey(anchor.lane.session, anchor.at + offset), lane: anchor.lane }));
+    }
+  }
+
+  /** The place the sight asks for: a key waited for, around its entry; else what is in sight. */
+  private wantedPlace(own: string): Answer<{ from: number; to: number } | undefined> {
+    const wanted = this.sight.wanted;
+    const length = this.branch.numbers.length;
+    const known = wanted !== undefined ? this.model.positionOf(wanted) : undefined;
+    const id = wanted !== undefined ? entryIdOfItemKey(wanted) : undefined;
+    const lane = wanted !== undefined ? /^lane:(.+):(\d+)$/.exec(wanted) : null;
+    const live = wanted !== undefined ? /^live:(\d+)$/.exec(wanted) : null;
+    const at = (place: number | undefined): { from: number; to: number } | undefined => (place !== undefined ? { from: Math.max(0, Math.min(length - 1, place)), to: Math.max(0, Math.min(length - 1, place)) } : undefined);
+    if (wanted === undefined) {
+      return undefined;
+    } else if (known !== undefined) {
+      return at(known);
+    } else if (lane !== null) {
+      return whenAnswered(this.placedAnchors(own), (placed) => {
+        const [, session, ordinal] = lane;
+        const anchor = placed.filter(({ anchor }) => anchor.lane.session === session && anchor.at <= Number(ordinal)).at(-1);
+        return at(anchor !== undefined ? (anchor.place ?? 0) : undefined);
+      });
+    } else if (live !== null) {
+      return whenAnswered(this.sync.store.answers(this.hub, own, [Number(live[1])]), (answers) => at(answers.map((answer) => placeOn(this.branch.numbers, answer.n)).find((place) => place !== undefined)));
+    } else if (id !== undefined) {
+      return whenAnswered(this.sync.store.numberOf(this.hub, own, id), (n) => at(n !== undefined ? placeOn(this.branch.numbers, n) : undefined));
+    } else {
+      return undefined; // no entry's key
+    }
+  }
+
+  /** Whether the window covers the sight and the rows around it (following: to the branch's end). */
+  private covered(): boolean {
+    const length = this.branch.numbers.length;
+    const total = this.rowStarts[length] as number;
+    const window = this.window;
+    const from = Math.min(this.sight.from, Math.max(0, length - 1));
+    const to = Math.min(this.sight.to, Math.max(0, length - 1));
+    const above = Math.max(0, (this.rowStarts[from] as number) - WINDOW_REFILL_ROWS);
+    const below = Math.min(total, (this.rowStarts[Math.min(length, to + 1)] as number) + WINDOW_REFILL_ROWS);
+    return (
+      window.basis === this.basis &&
+      this.sight.wanted === undefined &&
+      window.to <= length &&
+      (this.rowStarts[window.from] as number) <= above &&
+      (this.rowStarts[window.to] as number) >= below &&
+      (!this.sight.following || window.to === length)
+    );
+  }
+
+  /** The window for what is in sight: WINDOW_MARGIN_ROWS rows above and below it (following: to the end), entries that draw nothing at its edges taken in. */
+  private windowFor(place: { from: number; to: number }): { from: number; to: number } {
+    const length = this.branch.numbers.length;
+    const starts = this.rowStarts;
+    const total = starts[length] as number;
+    const above = (starts[place.from] as number) - WINDOW_MARGIN_ROWS;
+    const below = (starts[Math.min(length, place.to + 1)] as number) + WINDOW_MARGIN_ROWS;
+    let from = above <= 0 ? 0 : placeEndingAfter(starts, above);
+    while (from > 0 && starts[from - 1] === starts[from]) {
+      from -= 1;
+    }
+    let to = this.sight.following && this.sight.wanted === undefined ? length : below >= total ? length : Math.max(place.to + 1, placeStartingFrom(starts, below));
+    while (to < length && starts[to] === starts[to + 1]) {
+      to += 1;
+    }
+    return { from: Math.min(from, length), to: Math.min(Math.max(to, from), length) };
+  }
+
+  /** The window moved to the sight when it does not cover it: its new entries read, those it left let go; the results of its calls. */
+  private readWindow(own: string): Answer<void> {
+    const length = this.branch.numbers.length;
+    const store = this.sync.store;
+    return whenAnswered(this.wantedPlace(own), (wanted) => {
+      const sight = { from: Math.min(this.sight.from, Math.max(0, length - 1)), to: Math.min(Math.max(this.sight.from, this.sight.to), Math.max(0, length - 1)) };
+      const window = !this.covered() || wanted !== undefined ? { ...this.windowFor(wanted ?? sight), basis: this.basis } : this.window;
+      this.window = window;
+      const numbers = this.branch.numbers.subarray(window.from, window.to);
+      const inside = new Set(numbers);
+      for (const n of [...this.items.keys()]) {
+        if (!inside.has(n)) {
+          this.items.delete(n);
+        } else {
+          // still in the window
+        }
+      }
+      const missing = Int32Array.from(Array.from(numbers).filter((n) => !this.items.has(n)));
+      return whenAnswered(this.readItems(own, missing), () => {
+        const calls = this.windowItems()
+          .flatMap(({ item }) => (item.kind === "message" && item.message.role === "assistant" && item.lane === undefined && Array.isArray(item.message.content) ? (item.message.content as { type?: string; id?: string }[]) : []))
+          .flatMap((block) => (block.type === "toolCall" && block.id !== undefined ? [block.id] : []));
+        const inWindow = this.resultsInWindow();
+        for (const id of [...this.results.keys()]) {
+          if (!calls.includes(id)) {
+            this.results.delete(id);
+          } else {
+            // its call still in the window
           }
         }
-        const lanes = new Map<string, Entry[]>();
-        const reads = [...this.lanes]
-          .filter((file) => !this.unreadable.has(file))
-          .map(
-            (file) => (): Answer<void> =>
-              whenAnswered(this.readBranch(file, undefined), (lane) => {
-                this.journals.set(file, lane?.journal);
-                if (lane !== undefined) {
-                  lanes.set(file, lane.entries);
-                } else {
-                  // nothing of it here yet: its lane shows nothing for now
-                }
-              }),
-          );
-        const lanesRead = reads.reduce<Answer<void>>((previous, next) => whenAnswered(previous, next), undefined);
-        return whenAnswered(lanesRead, () => this.draw(read, lanes));
-      }
+        const lacking = calls.filter((id) => !inWindow.has(id) && !this.results.has(id));
+        return whenAnswered(store.toolResults(this.hub, own, lacking), (found) => {
+          for (const result of found) {
+            this.results.set(result.toolCallId, result.message);
+          }
+        });
+      });
     });
   }
 
-  private draw(read: ReadBranch, lanes: ReadonlyMap<string, Entry[]>): void {
-    const entries = withLanes(read.entries, { entries: read.entries, first: true }, (file) => lanes.get(file));
-    this.model.setTranscript({ entries, complete: read.branch.complete && read.journal?.whole === true, below: read.branch.below, count: read.journal?.count ?? 0 });
-    for (const listener of this.listeners) {
-      listener(entries as readonly Entry[]);
+  /**
+   * The items of these entries read: derived along the branch (with their notices); a branch not
+   * reaching its root is not derived yet (its entries wait for their parents): from their lines,
+   * without notices.
+   */
+  private readItems(own: string, missing: Int32Array): Answer<void> {
+    const store = this.sync.store;
+    if (missing.length === 0) {
+      return;
+    } else if (this.branch.complete) {
+      return whenAnswered(store.window(this.hub, own, missing, 0, Number.MAX_SAFE_INTEGER), (rows) => {
+        for (const n of missing) {
+          this.items.set(n, []);
+        }
+        for (const { n, item } of rows) {
+          this.items.get(n)?.push(item);
+        }
+      });
+    } else {
+      return whenAnswered(store.lines(this.hub, own, missing), (lines) => {
+        for (const n of missing) {
+          this.items.set(n, []);
+        }
+        for (const { n, line } of lines) {
+          const entry = parseEntry(line);
+          this.items.set(n, entry !== undefined ? itemsOfEntry(entry) : []);
+        }
+      });
     }
+  }
+
+  /** The window's items in order, each at its place: its entries', each followed by the lanes anchored to it. */
+  private windowItems(): { at: number; item: TranscriptItem }[] {
+    const window = this.window;
+    const numbers = this.branch.numbers;
+    const lanesAfter = new Map<number | null, TranscriptItem[]>();
+    for (const { anchor, place } of this.lanePlaces) {
+      if ((place === null && window.from === 0) || (place !== null && place >= window.from && place < window.to)) {
+        lanesAfter.set(place, [...(lanesAfter.get(place) ?? []), ...this.laneItems(anchor)]);
+      } else {
+        // its place is outside the window
+      }
+    }
+    const out: { at: number; item: TranscriptItem }[] = (lanesAfter.get(null) ?? []).map((item) => ({ at: 0, item }));
+    for (let at = window.from; at < Math.min(window.to, numbers.length); at += 1) {
+      for (const item of this.items.get(numbers[at] as number) ?? []) {
+        out.push({ at, item });
+      }
+      for (const item of lanesAfter.get(at) ?? []) {
+        out.push({ at, item });
+      }
+    }
+    return out;
+  }
+
+  /** The anchors with messages and their places, as last placed (setWindow places them). */
+  private lanePlaces: { anchor: LaneAnchor & { after: string | null }; place: number | null }[] = [];
+
+  /** The results the window's own items hold (its lanes' among them), by call. */
+  private resultsInWindow(): Map<string, Message> {
+    const results = new Map<string, Message>();
+    for (const { item } of this.windowItems()) {
+      if (item.kind === "message" && item.message.role === "toolResult") {
+        results.set(String(item.message.toolCallId), item.message);
+      } else {
+        // not a result
+      }
+    }
+    return results;
+  }
+
+  /**
+   * What is in flight, looked for on the branch shown (D6): the answer being written by its timestamp,
+   * the lane's in its lane's journal, the tools' results (the session's, or a lane's for its tools).
+   */
+  private lookInFlight(own: string): Answer<void> {
+    const flight = this.model.inFlight;
+    const store = this.sync.store;
+    const laneFile = flight.lane !== undefined ? this.anchorsOnBranch().find((anchor) => anchor.lane.session === flight.lane?.session)?.file : undefined;
+    const laneFiles = [...this.lanes].filter((file) => !this.unreadable.has(file));
+    const answers = new Set<number>();
+    const lanes = new Map<string, Set<number>>();
+    const tools = new Set<string>();
+    return chain([
+      () =>
+        whenAnswered(store.answers(this.hub, own, flight.answer !== undefined ? [flight.answer] : []), (found) => {
+          for (const answer of found) {
+            if (onBranch(this.branch.numbers, answer.n)) {
+              answers.add(answer.timestamp);
+            } else {
+              // written, but not on the branch shown yet (its leaf comes)
+            }
+          }
+        }),
+      () =>
+        flight.lane !== undefined && laneFile !== undefined
+          ? whenAnswered(store.answers(this.hub, laneFile, [flight.lane.timestamp]), (found) => {
+              const session = flight.lane?.session as string;
+              lanes.set(session, new Set(found.map((answer) => answer.timestamp)));
+            })
+          : undefined,
+      () =>
+        whenAnswered(store.toolResults(this.hub, own, flight.tools), (found) => {
+          for (const result of found) {
+            if (onBranch(this.branch.numbers, result.n)) {
+              tools.add(result.toolCallId);
+            } else {
+              // not on the branch shown yet
+            }
+          }
+        }),
+      ...laneFiles.map(
+        (file) => (): Answer<void> =>
+          whenAnswered(store.toolResults(this.hub, file, flight.tools), (found) => {
+            for (const result of found) {
+              tools.add(result.toolCallId);
+            }
+          }),
+      ),
+      () => void (this.saved = { answers, lanes, tools }),
+    ]);
+  }
+
+  /**
+   * A stored session read without its agent: its state and view folded from its branch (a branch that
+   * grew: from where the fold was), as the store keeps them for its leaf when the branch is whole.
+   */
+  private foldStored(own: string): Answer<void> {
+    const stored = this.stored;
+    const numbers = this.branch.numbers;
+    const leaf = numbers.length > 0 ? (numbers[numbers.length - 1] as number) : 0;
+    const store = this.sync.store;
+    if (stored === undefined || this.model.agentId !== "") {
+      return; // an agent's: its snapshot tells them
+    } else if (this.fold !== undefined && this.fold.numbers.length === numbers.length && startsWith(numbers, this.fold.numbers)) {
+      return; // folded as it is
+    } else {
+      return whenAnswered(this.fold === undefined && this.branch.complete ? store.storedView(this.hub, own) : undefined, (kept) => {
+        if (kept !== undefined && kept.leaf === leaf) {
+          this.model.setStored(kept.state, kept.session);
+          this.fold = undefined;
+          return;
+        } else {
+          const known = this.fold !== undefined && startsWith(numbers, this.fold.numbers) ? this.fold : { numbers: new Int32Array(0), fold: new StoredFold() };
+          const chunks: Int32Array[] = [];
+          for (let at = known.numbers.length; at < numbers.length; at += FOLD_ENTRIES) {
+            chunks.push(numbers.slice(at, Math.min(numbers.length, at + FOLD_ENTRIES)));
+          }
+          return whenAnswered(
+            chain(
+              chunks.map((chunk) => (): Answer<void> =>
+                whenAnswered(store.lines(this.hub, own, chunk), (lines) => {
+                  for (const { line } of lines) {
+                    const entry = parseEntry(line);
+                    if (entry !== undefined) {
+                      known.fold.add(entry as StoredEntry);
+                    } else {
+                      // no entry there
+                    }
+                  }
+                }),
+              ),
+            ),
+            () => {
+              this.fold = { numbers: Int32Array.from(numbers), fold: known.fold };
+              const state = known.fold.state();
+              const session = known.fold.session({ ...stored, sessionFile: own });
+              this.model.setStored(state, session);
+              return this.branch.complete && numbers.length > 0 ? store.setStoredView(this.hub, own, { leaf, state, session }) : undefined;
+            },
+          );
+        }
+      });
+    }
+  }
+
+  /** The window and what stands for the rest into the model; what of the journal is copied while some is not. */
+  private setWindow(own: string, journal: StoredJournal | undefined): Answer<void> {
+    const complete = this.branch.complete && journal?.whole === true && this.whole;
+    return whenAnswered(complete || journal === undefined ? [] : this.sync.store.missing(this.hub, own), (missing) => {
+        const length = this.branch.numbers.length;
+        const window = this.held ? this.window : { from: length, to: length, basis: this.window.basis };
+        const unread = this.branch.complete ? 0 : Math.max(0, this.branch.below - 1);
+        const starts = this.rowStarts;
+        const count = journal?.count ?? 0;
+        const items = this.held ? this.windowItems() : [];
+        const results = new Map([...this.results, ...this.resultsInWindow()]);
+        const absent = missing.reduce((sum, range) => sum + range.to - range.from, 0);
+        const inventory = (this.scan?.inventories ?? []).filter(({ n }) => onBranch(this.branch.numbers, n)).at(-1)?.inventory;
+        this.model.setWindow({
+          held: this.held,
+          count,
+          complete,
+          read: complete ? undefined : { entries: Math.max(0, count - absent), of: count },
+          length,
+          from: window.from,
+          to: window.to,
+          above: this.held ? { entries: window.from + unread, rows: (starts[window.from] as number) + unread } : { entries: 0, rows: 0 },
+          below: this.held ? { entries: length - window.to, rows: (starts[length] as number) - (starts[window.to] as number) } : { entries: 0, rows: 0 },
+          items,
+          results,
+          inventory,
+          talked: this.talked,
+          saved: this.saved,
+          revision: this.revision,
+        });
+    });
+  }
+
+  /**
+   * A query's matches on the branch shown, in its order: the session's own entries (the store's
+   * search), its lanes' messages (their journals' copies), each under the block that shows it.
+   */
+  search(matcher: Matcher): Answer<Matches> {
+    const own = this.own;
+    if (own === undefined || matcher.query === "") {
+      return { keys: [], counts: new Map(), positions: new Map() };
+    } else {
+      const hits: { key: string; count: number; position: number; order: number }[] = [];
+      return whenAnswered(this.sync.store.search(this.hub, own, this.branch.numbers, matcher), (matches) => {
+        for (const match of matches) {
+          match.items.forEach((item, index) => hits.push({ key: this.model.keyOf(item.key, item.answer), count: item.count, position: match.position, order: index }));
+        }
+        return whenAnswered(this.placedAnchors(own), (placed) =>
+          whenAnswered(this.readAllLanes(placed), () => {
+            placed.forEach(({ anchor, place }, anchorIndex) => {
+              const items = this.laneItems(anchor);
+              const found = findMatches(items, matcher);
+              found.keys.forEach((key, index) => {
+                const item = items.find((candidate) => candidate.key === key);
+                const timestamp = item?.kind === "message" && item.message.role === "assistant" && typeof item.message.timestamp === "number" ? item.message.timestamp : undefined;
+                // a lane's messages come after the entries of its place
+                hits.push({ key: this.model.keyOf(key, timestamp, anchor.lane.session), count: found.counts.get(key) ?? 0, position: place ?? -1, order: 1_000_000 * (anchorIndex + 1) + index });
+              });
+            });
+            hits.sort((a, b) => a.position - b.position || a.order - b.order);
+            const keys: string[] = [];
+            const counts = new Map<string, number>();
+            const positions = new Map<string, number>();
+            for (const hit of hits) {
+              if (!counts.has(hit.key)) {
+                keys.push(hit.key);
+                positions.set(hit.key, Math.max(0, hit.position));
+              } else {
+                // the block has matches from another of its items (its call and the result)
+              }
+              counts.set(hit.key, (counts.get(hit.key) ?? 0) + hit.count);
+            }
+            return { keys, counts, positions };
+          }),
+        );
+      });
+    }
+  }
+
+  /** Every lane's journal read (a search reads the lanes outside the window too). */
+  private readAllLanes(placed: readonly { anchor: LaneAnchor }[]): Answer<void> {
+    const store = this.sync.store;
+    const files = [...new Set(placed.map(({ anchor }) => anchor.file))].filter((file) => !this.unreadable.has(file) && !this.laneReads.has(file));
+    return chain(
+      files.map((file) => (): Answer<void> =>
+        whenAnswered(store.journal(this.hub, file), (journal) =>
+          whenAnswered(store.branch(this.hub, file, undefined), (branch) =>
+            whenAnswered(branch !== undefined ? store.lines(this.hub, file, branch.numbers) : [], (lines) => {
+              const entries = lines.flatMap(({ line }) => {
+                const entry = parseEntry(line);
+                return entry !== undefined ? [entry] : [];
+              });
+              this.laneReads.set(file, { generation: journal?.generation ?? "", messages: laneMessages(entries) });
+            }),
+          ),
+        ),
+      ),
+    );
   }
 }

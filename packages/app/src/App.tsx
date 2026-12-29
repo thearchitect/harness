@@ -528,12 +528,8 @@ function WorkbenchApp() {
       } else if (action === "transcript.pageUp" || action === "transcript.pageDown") {
         transcriptPager.current?.(action === "transcript.pageUp" ? -1 : 1);
       } else if (action === "transcript.top") {
-        // the session's start read first: the beginning is the session's
-        const model = screenRef.current?.agent;
-        const loading = model !== undefined ? (connected.client.sourceOf(model)?.focus("start") ?? Promise.resolve()) : Promise.resolve();
-        void loading
-          .then(() => transcriptPager.current?.("top"))
-          .catch((error: unknown) => connected.workbench.notify("error", `older entries: ${error instanceof Error ? error.message : String(error)}`));
+        // the session's beginning: the window moves there as the view shows it
+        transcriptPager.current?.("top");
       } else if (action === "transcript.bottom") {
         transcriptPager.current?.("bottom");
       } else if (action === "clipboard.paste") {
@@ -615,20 +611,6 @@ function WorkbenchApp() {
   const submitRef = useRef(submit);
   submitRef.current = submit;
 
-  const loadOlder = (agent: AgentModel): void => {
-    // the entries just above what is shown first (its source reads them all anyway)
-    // the session's first item (this window's own, the intro, may come before it)
-    const gap = agent.items.find((item) => item.kind !== "local" && item.kind !== "document");
-    const source = connected?.client.sourceOf(agent);
-    if (source !== undefined && gap?.kind === "gap") {
-      void source.focus(gap.to - 1);
-    } else if (source !== undefined) {
-      void source.load();
-    } else {
-      // nothing to load into
-    }
-  };
-
   const body = !fontsReady || endpoint === null ? (
     <View style={{ flex: 1, backgroundColor: theme.colors.pageBg }} />
   ) : endpoint === undefined ? (
@@ -651,7 +633,7 @@ function WorkbenchApp() {
   ) : (
     // a press on an image shows it over the window: the workbench's (the window's view)
     <ShowImage.Provider value={(image) => connected.workbench.showImage(image)}>
-      <Shell screen={screen} workbench={connected.workbench} onEditorText={onEditorText} onSubmit={submit} onCompleting={onCompleting} onLoadOlder={loadOlder} device={device} panes={connected.client.ui.get("ui.panes")} onPanes={(panes) => void connected.client.ui.set("ui.panes", panes)} />
+      <Shell screen={screen} workbench={connected.workbench} onEditorText={onEditorText} onSubmit={submit} onCompleting={onCompleting} device={device} panes={connected.client.ui.get("ui.panes")} onPanes={(panes) => void connected.client.ui.set("ui.panes", panes)} />
     </ShowImage.Provider>
   );
   // the system's bars and keyboard never cover the screen (native; on web the insets are zero)

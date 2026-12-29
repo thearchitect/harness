@@ -1,11 +1,13 @@
 // The client's store (client/store) against one engine: the same cases for node:sqlite (the TUI's)
 // and sqlite-wasm (the web's), each on a fresh database in memory. What is derived is checked
-// against the agent model's own fold over the same branch (model/agent-model.ts setTranscript).
+// against a fold of the same branch by the rules it is derived by (model/entry-items.ts).
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { AgentModel } from "#client/model/agent-model.ts";
+import { itemsOfEntry, scanItem } from "#client/model/entry-items.ts";
 import { matcherOf } from "#client/model/item-text.ts";
+import type { NoticeScan } from "#client/model/notices.ts";
+import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 import type { SqlDriver } from "#client/store/driver.ts";
 import { NewerStoreError, SCHEMA_VERSION } from "#client/store/schema.ts";
 import { SqlStore } from "#client/store/store.ts";
@@ -108,9 +110,14 @@ export function storeSuite(engine: string, open: () => Promise<SqlDriver>): void
       store.ingest(HUB, FILE, { generation: "g", count: entries.length, lines: linesOf(entries.slice(0, 8)) });
       const branch = store.branch(HUB, FILE, undefined);
       assert.ok(branch !== undefined);
-      const model = new AgentModel("");
-      model.setTranscript({ entries, complete: true, below: 1, count: entries.length });
-      const drawn = model.items.map((item) => (item.kind === "notice" ? `${item.key} ${item.text}` : item.key));
+      let scan: NoticeScan = {};
+      const drawn = entries.flatMap((entry) =>
+        itemsOfEntry(entry).flatMap((item) => {
+          const measured = scanItem(scan, item);
+          scan = measured.scan;
+          return [item.key, ...measured.notices.map((notice, index) => `${item.key}#notice${index} ${notice.text}`)];
+        }),
+      );
       const rows = store.window(HUB, FILE, branch.numbers, 0, 10_000).map(({ item }) => (item.kind === "notice" ? `${item.key} ${item.text}` : item.key));
       assert.ok(drawn.some((row) => row.includes("Cache miss")), "the fixture brings notices");
       assert.deepEqual(rows, drawn);
@@ -120,19 +127,34 @@ export function storeSuite(engine: string, open: () => Promise<SqlDriver>): void
         drawn.length,
       );
       const middle = store.window(HUB, FILE, branch.numbers, 5, 9).map(({ item }) => item.key);
-      assert.deepEqual(middle, model.items.slice(5, 9).map((item) => item.key), "a window of rows");
+      assert.deepEqual(middle, drawn.slice(5, 9).map((row) => row.split(" ")[0]), "a window of rows");
     });
 
-    test("a tool's result, an answer by its timestamp: there or not", async () => {
+    test("tools' results and answers by their timestamps, each with its entry's number; an entry's number by its id", async () => {
       const store = await fresh();
       const call = { type: "message", id: "a", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "call1", name: "bash", arguments: { command: "ls" } }], timestamp: 77 } };
       const result = { type: "message", id: "r", parentId: "a", message: { role: "toolResult", toolCallId: "call1", toolName: "bash", content: [{ type: "text", text: "listed" }], timestamp: 78 } };
       store.ingest(HUB, FILE, { generation: "g", count: 2, lines: linesOf([call, result]) });
-      assert.equal(store.hasToolResult(HUB, FILE, "call1"), true);
-      assert.equal(store.hasToolResult(HUB, FILE, "call2"), false);
-      assert.equal(store.toolResult(HUB, FILE, "call1")?.toolCallId, "call1");
-      assert.equal(store.hasMessageTs(HUB, FILE, 77), true);
-      assert.equal(store.hasMessageTs(HUB, FILE, 78), false, "a result is no answer");
+      assert.deepEqual(
+        store.toolResults(HUB, FILE, ["call1", "call2"]).map((found) => [found.toolCallId, found.n, found.message.toolCallId]),
+        [["call1", 2, "call1"]],
+      );
+      assert.deepEqual(store.answers(HUB, FILE, [77, 78]), [{ timestamp: 77, n: 1 }], "a result is no answer");
+      assert.equal(store.numberOf(HUB, FILE, "r"), 2);
+      assert.equal(store.numberOf(HUB, FILE, "zz"), undefined);
+      assert.equal(store.talked(HUB, FILE), true, "an answer is the conversation's");
+    });
+
+    test("entries of a custom type, after a number; whether the session talked", async () => {
+      const store = await fresh();
+      const anchor = { type: "custom", id: "l", parentId: null, customType: ENTRY_TYPES.lane.type, data: writeEntry(ENTRY_TYPES.lane, { lane: { session: "s", name: "n" }, file: "/c", at: 0, after: null }) };
+      const quoting = { type: "custom", id: "m", parentId: "l", customType: "x", data: { text: '"customType":"harness-other"' } };
+      store.ingest(HUB, FILE, { generation: "g", count: 2, lines: linesOf([anchor, quoting]) });
+      assert.deepEqual(store.marked(HUB, FILE, 0, ENTRY_TYPES.lane.type).lines.map((line) => line.n), [1]);
+      assert.deepEqual(store.marked(HUB, FILE, 1, ENTRY_TYPES.lane.type), { lines: [], last: 2 }, "after the number");
+      assert.equal(store.talked(HUB, FILE), false, "no message of the conversation");
+      store.ingest(HUB, FILE, { generation: "g", count: 3, lines: linesOf([{ type: "message", id: "u", parentId: "m", message: { role: "user", content: "hi" } }], 3) });
+      assert.equal(store.talked(HUB, FILE), true);
     });
 
     test("the search: a branch's matches in its order, smart case, by trigrams or read; another branch's left out", async () => {
@@ -156,6 +178,7 @@ export function storeSuite(engine: string, open: () => Promise<SqlDriver>): void
       assert.deepEqual(found("x"), [6], "one");
       assert.deepEqual(found("Пр"), [5], "two, beyond ASCII");
       assert.equal(store.search(HUB, FILE, branch, matcherOf("e question 2"))[0]?.count, 1);
+      assert.deepEqual(store.search(HUB, FILE, branch, matcherOf("answer"))[1]?.items, [{ key: "e3", count: 1, answer: 1003 }], "the items that hold it");
       assert.deepEqual(found(""), []);
     });
 

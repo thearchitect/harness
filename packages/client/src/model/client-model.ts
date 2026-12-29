@@ -12,9 +12,9 @@ import { RequestError, type HubConnection } from "../connection.ts";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { AgentModel } from "./agent-model.ts";
 import { TranscriptSource } from "./transcript-source.ts";
+import type { Sight } from "./transcript-viewport.ts";
 import type { SessionStore } from "../store/store.ts";
 import { SessionSync } from "../store/sync.ts";
-import { storedSession, storedState, type StoredEntry } from "#protocol/stored-view.ts";
 import { TerminalModel } from "./terminal-model.ts";
 import { McpLending, withheldSetting } from "./mcp-lending.ts";
 import { systemClock, type Clock } from "#protocol/clock.ts";
@@ -24,6 +24,9 @@ import { WorkspaceSync } from "./workspace-sync.ts";
 import type { TabChange } from "#protocol/workspace-changes.ts";
 
 /** Requests in flight at once past which the client says so (noteBacklog), and how often. */
+/** The sessions last shown that keep a window of their transcripts (the others keep their summaries alone). */
+export const WINDOWS_KEPT = 4;
+
 const REQUESTS_BACKLOG = 50;
 const BACKLOG_SAID_MS = 60_000;
 
@@ -740,9 +743,11 @@ export class ClientModel {
   /** Stops following an agent in full: it drops to its summary; following it again takes a fresh snapshot. */
   async unfollow(node: string, agentId: string): Promise<void> {
     const key = agentKey(node, agentId);
+    const model = this.full.get(key);
     this.full.delete(key);
     this.sources.get(key)?.stop();
     this.sources.delete(key);
+    this.windowsShown = this.windowsShown.filter((candidate) => candidate !== model);
     this.recent = this.recent.filter((candidate) => candidate !== key);
     await this.connection(node).request("agent_attach", { agent: agentId, level: "summary" });
     this.changed();
@@ -784,15 +789,66 @@ export class ClientModel {
     return [...this.sources.values()].find((source) => source.model === model);
   }
 
+  /** The models whose sources hold a window, the last shown first (at most WINDOWS_KEPT). */
+  private windowsShown: AgentModel[] = [];
+
+  /**
+   * Whether views draw this client's models (a Workbench says so): then a model holds a window where
+   * its view looks, told by it, and until a view tells it, one at its end while fewer than
+   * WINDOWS_KEPT are held. A client without views (a script, a test's driver) has nothing to tell it:
+   * each model holds a window from its start that follows its end.
+   */
+  private viewed = false;
+
+  /** Views draw this client's models from now on (the Workbench made over it). */
+  drawnByViews(): void {
+    this.viewed = true;
+  }
+
+  /**
+   * What a view of a model shows (the workbench's reaction to what its UIs report): its window moves
+   * there; the model goes first among those holding one, and the one past WINDOWS_KEPT lets its go.
+   */
+  wantWindow(model: AgentModel, sight: Sight): void {
+    const source = this.sourceOf(model);
+    if (source === undefined) {
+      return; // no source: nothing of a session to show
+    } else {
+      this.windowsShown = [model, ...this.windowsShown.filter((candidate) => candidate !== model && this.sourceOf(candidate) !== undefined)];
+      for (const old of this.windowsShown.slice(WINDOWS_KEPT)) {
+        this.sourceOf(old)?.release();
+      }
+      this.windowsShown = this.windowsShown.slice(0, WINDOWS_KEPT);
+      source.want(sight);
+    }
+  }
+
+  /** Whether a source of a window held reads or draws now (the window waits on it). */
+  get windowsLoading(): boolean {
+    return this.windowsShown.some((model) => this.sourceOf(model)?.loading === true);
+  }
+
   /**
    * A session's source on its hub: its journal read through the hub; its branch drawn to the agent's
-   * leaf once the model is an agent's (a stored session's: to its file's last entry).
+   * leaf once the model is an agent's (a stored session's: to its file's last entry, its state and
+   * view folded from it until an agent serves it).
    */
-  private sourceFor(node: string, model: AgentModel): TranscriptSource {
-    return new TranscriptSource(model, this.sync, {
+  private sourceFor(node: string, model: AgentModel, stored?: { sessionId: string; cwd: string }): TranscriptSource {
+    const source = new TranscriptSource(model, this.sync, {
       hub: node,
       leaf: () => (model.agentId !== "" ? model.session?.leaf : undefined),
+      ...(stored !== undefined ? { stored } : {}),
     });
+    if (!this.viewed) {
+      source.want({ from: 0, to: 0, following: true });
+    } else if (this.windowsShown.length < WINDOWS_KEPT) {
+      // at its end until its view tells where it looks (wantWindow), the least recent of those held
+      this.windowsShown.push(model);
+      source.want({ from: Number.MAX_SAFE_INTEGER, to: Number.MAX_SAFE_INTEGER, following: true });
+    } else {
+      // as many held as are kept: its view's sight brings it one
+    }
+    return source;
   }
 
   /** The journal a followed agent's snapshot names: its source reads what it lacks. */
@@ -866,15 +922,8 @@ export class ClientModel {
       }
     } else {
       const model = new AgentModel("");
-      const source = this.sourceFor(node, model);
       // its state and view from its branch, as it is drawn, until an agent serves it (its snapshot tells them then)
-      source.onBranch((entries) => {
-        if (model.agentId === "") {
-          model.setStored(storedState(entries as readonly StoredEntry[]), storedSession(entries as readonly StoredEntry[], { ...session, sessionFile: file }));
-        } else {
-          // an agent's now
-        }
-      });
+      const source = this.sourceFor(node, model, session);
       this.sources.set(key, source);
       this.stored.set(key, { model, checked: now });
       model.onChange(() => this.changed());

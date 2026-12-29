@@ -44,7 +44,9 @@ import { failedPhase, updateAsks, updateRows, type UpdateRowId } from "./update-
 import { taskLabel, type CommandTask, type SubagentTask } from "#protocol/tasks.ts";
 import { stampedTerminalText } from "#protocol/terminal-text.ts";
 import { startingMatch } from "./search.ts";
-import type { Matcher } from "../model/item-text.ts";
+import { matcherOf, type Matcher } from "../model/item-text.ts";
+import { sameSight, type Sight } from "../model/transcript-viewport.ts";
+import { whenAnswered } from "../store/store.ts";
 import {
   activeTabOf,
   anchorKey,
@@ -462,10 +464,9 @@ function keptLines(text: string): string {
   return newline !== -1 ? text.slice(newline + 1) : text;
 }
 
-/** Whether a session's transcript has a message of its conversation (the user's or the assistant's). */
+/** Whether a session's journal has a message of its conversation (the user's or the assistant's; the operator's own command is the session's too: it has an entry, its file is kept for it). */
 function talked(model: AgentModel | undefined): boolean {
-  // the operator's own command is the session's too: it has an entry (its file is kept for it)
-  return model?.items.some((item) => item.kind === "message" && (item.message.role === "user" || item.message.role === "assistant" || item.message.role === "bashExecution")) ?? false;
+  return model?.talked ?? false;
 }
 
 export type WorkbenchOptions = {
@@ -562,6 +563,8 @@ export class Workbench {
 
   constructor(client: ClientModel, options: WorkbenchOptions = {}) {
     this.client = client;
+    // its UIs draw the client's models: each holds a window where its view looks
+    client.drawnByViews();
     this.callbacks = new CallbackRelays({
       listens: options.relays === true,
       home: () => this.client.home,
@@ -788,6 +791,7 @@ export class Workbench {
     this.followDrafts();
     this.followShown();
     this.seeShown();
+    this.followWindows();
     this.sayKeyProblems();
     this.takeLinks();
     this.takeAgentText();
@@ -1591,6 +1595,72 @@ export class Workbench {
     return modelOf(this.client, this.activeTab());
   }
 
+  /** The search under way for a model: its query at the window's revision (one at a time each). */
+  private readonly finding = new WeakMap<AgentModel, string>();
+
+  /**
+   * A query's matches on the shown session's branch, made by its source (the store's search) when
+   * the model has none for this query at its window's revision; they come into the model.
+   */
+  private findMatches(model: AgentModel | undefined, query: string): void {
+    const source = model !== undefined ? this.client.sourceOf(model) : undefined;
+    const asked = model !== undefined ? `${String(model.revision)}\u0000${query}` : "";
+    if (model === undefined || source === undefined) {
+      return; // nothing to search
+    } else if ((model.found?.query === query && model.found.revision === model.revision) || this.finding.get(model) === asked) {
+      return; // made for this query and revision, or being made
+    } else {
+      const revision = model.revision;
+      this.finding.set(model, asked);
+      try {
+        whenAnswered(source.search(matcherOf(query)), (matches) => {
+          if (this.finding.get(model) === asked) {
+            this.finding.delete(model);
+          } else {
+            // another search was asked meanwhile: this one still stands until it comes
+          }
+          model.setFound({ query, revision, matches });
+        });
+      } catch (error) {
+        this.finding.delete(model);
+        this.notify("error", `the search: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  }
+
+  /* ----- the windows of the transcripts shown ----- */
+
+  /** What each view of a model showed as its UI last told (see), and those whose window is to follow it. */
+  private readonly sights = new WeakMap<AgentModel, Sight>();
+  private readonly sightsDue = new Set<AgentModel>();
+
+  /**
+   * What a view of a model shows now, in places on its branch (a UI tells it as the view moves, and
+   * when a view of it is made): its window follows it, in the reaction (followWindows).
+   */
+  see(model: AgentModel, sight: Sight): void {
+    if (sameSight(this.sights.get(model), sight) && model.windowHeld) {
+      return; // told already
+    } else {
+      this.sights.set(model, sight);
+      this.sightsDue.add(model);
+      this.client.changed();
+    }
+  }
+
+  /** The models' windows moved to what their views show (the client keeps a few). */
+  private followWindows(): void {
+    for (const model of [...this.sightsDue]) {
+      this.sightsDue.delete(model);
+      const sight = this.sights.get(model);
+      if (sight !== undefined) {
+        this.client.wantWindow(model, sight);
+      } else {
+        // never told
+      }
+    }
+  }
+
   /** The search open on the session shown keeps a current match: the first one that appears, another when its own is gone (searchStart). */
   private startSearch(): void {
     const state = this.searchState;
@@ -1598,7 +1668,9 @@ export class Workbench {
     if (state === undefined || tab === undefined || !sameTab(state.tab, tab)) {
       return; // no search open on what is shown
     } else {
-      const start = searchStart(state, this.shownModel()?.items ?? []);
+      const model = this.shownModel();
+      this.findMatches(model, state.query);
+      const start = searchStart(state, model);
       if (start.moved) {
         this.searchState = { ...state, current: start.to, center: state.center + 1 };
       } else {
@@ -1617,7 +1689,9 @@ export class Workbench {
       return; // no session to search
     } else {
       const origin = this.view(tab).scroll;
-      this.searchState = { tab, query: "", current: undefined, origin, wrapped: false, center: 0 };
+      // where the view was, on the branch (the end it followed: past every match)
+      const originAt = origin === "follow" ? undefined : this.shownModel()?.positionOf(origin.key);
+      this.searchState = { tab, query: "", current: undefined, origin, originAt, wrapped: false, center: 0 };
       this.setSearch(this.lastQuery);
       // the whole session is searched: what is not read yet is read now (loading ahead may be off)
       const shown = this.shownModel();
@@ -1635,9 +1709,10 @@ export class Workbench {
     if (state === undefined) {
       return; // no search open
     } else {
-      const items = this.shownModel()?.items ?? [];
-      const matches = matchesOf(items, query);
-      const current = matches.keys[startingMatch(items, matches.keys, anchorKey(state.origin))];
+      const model = this.shownModel();
+      this.findMatches(model, query);
+      const matches = matchesOf(model, query);
+      const current = matches.keys[startingMatch(matches, state.originAt)];
       this.searchState = { ...state, query, current, wrapped: false, center: current !== state.current ? state.center + 1 : state.center };
       this.lastQuery = query;
       this.client.changed();
@@ -1650,7 +1725,7 @@ export class Workbench {
     if (state === undefined) {
       return; // no search open
     } else {
-      const keys = matchesOf(this.shownModel()?.items ?? [], state.query).keys;
+      const keys = matchesOf(this.shownModel(), state.query).keys;
       if (keys.length === 0) {
         return; // nothing to step to
       } else {

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { initialHarnessState } from "#protocol/state.ts";
 import type { SnapshotData } from "#protocol/hap.ts";
-import { AgentModel } from "./agent-model.ts";
+import { AgentModel, type TranscriptItem, type TranscriptWindow } from "./agent-model.ts";
+import { itemsOfEntry, type Entry } from "./entry-items.ts";
 
 const session = {
   sessionId: "s",
@@ -18,9 +19,37 @@ function snapshot(extra: Partial<SnapshotData> = {}): SnapshotData {
   return { journal: { file: "/s.jsonl", generation: "g", count: 0 }, unwritten: [], session, state: initialHarnessState(), interactions: [], status: {}, seq: 0, messages: 0, ...extra };
 }
 
-/** The transcript from the journal (transcript-source.ts gives it so): the branch's entries, whole. */
+/** A window of a branch's entries, whole, as transcript-source.ts gives it: their items, results, what of what is in flight they hold. */
+function windowOf(entries: unknown[], items: readonly { at: number; item: TranscriptItem }[] = (entries as Entry[]).flatMap((entry, at) => itemsOfEntry(entry).map((item) => ({ at, item })))): TranscriptWindow {
+  const messages = items.flatMap(({ item }) => (item.kind === "message" ? [item] : []));
+  const results = new Map(messages.filter((item) => item.message.role === "toolResult").map((item) => [String(item.message.toolCallId), item.message]));
+  const answers = messages.filter((item) => item.message.role === "assistant" && typeof item.message.timestamp === "number");
+  const lanes = new Map<string, Set<number>>();
+  for (const item of answers.filter((each) => each.lane !== undefined)) {
+    lanes.set(item.lane?.session ?? "", (lanes.get(item.lane?.session ?? "") ?? new Set()).add(item.message.timestamp as number));
+  }
+  return {
+    held: true,
+    count: entries.length,
+    complete: true,
+    read: undefined,
+    length: entries.length,
+    from: 0,
+    to: entries.length,
+    above: { entries: 0, rows: 0 },
+    below: { entries: 0, rows: 0 },
+    items,
+    results,
+    inventory: undefined,
+    talked: false,
+    saved: { answers: new Set(answers.filter((item) => item.lane === undefined).map((item) => item.message.timestamp as number)), lanes, tools: new Set(results.keys()) },
+    revision: 0,
+  };
+}
+
+/** The transcript from the journal: the branch's entries, whole. */
 function transcript(model: AgentModel, entries: unknown[]): void {
-  model.setTranscript({ entries, complete: true, below: 1, count: entries.length });
+  model.setWindow(windowOf(entries));
 }
 
 const answer = (id: string, timestamp: number, content: unknown[] = []) => ({ type: "message", id, message: { role: "assistant", content, timestamp } });
@@ -49,12 +78,18 @@ describe("the agent model", () => {
     assert.deepEqual(model.items.map((item) => item.key), ["i", "m"], "the journal's");
   });
 
-  test("a branch whose start is not read yet: a gap from the first entry to the first read", () => {
+  test("a window of the branch: gaps of the rows they stand for above and below it, each item at its place", () => {
     const model = new AgentModel("a1");
-    model.setTranscript({ entries: [{ type: "message", id: "9", message: { role: "user", content: "late" } }], complete: false, below: 9, count: 9 });
-    assert.deepEqual(model.items.map((item) => (item.kind === "gap" ? `gap ${item.from}-${item.to}` : item.key)), ["gap 1-9", "9"]);
-    assert.deepEqual(model.gaps, [{ from: 1, to: 9 }]);
-    assert.equal(model.complete, false);
+    const entries = Array.from({ length: 9 }, (_, at) => ({ type: "message", id: `${at}`, message: { role: "user", content: `m${at}` } }));
+    const window = windowOf(entries);
+    model.setWindow({ ...window, from: 4, to: 6, items: window.items.slice(4, 6), above: { entries: 4, rows: 4 }, below: { entries: 3, rows: 3 } });
+    assert.deepEqual(
+      model.items.map((item) => (item.kind === "gap" ? `${item.key} ${item.from}-${item.to} ${item.entries}` : item.key)),
+      ["gap:above 0-4 4", "4", "5", "gap:below 6-9 3"],
+    );
+    assert.equal(model.positionOf("5"), 5);
+    assert.equal(model.positionOf("7"), undefined, "outside the window");
+    assert.equal(model.lastKey, undefined, "the window does not hold the end");
   });
 
   test("a streamed message grows from deltas, stays at its end until the journal holds it, and its item keeps its row's key", () => {
@@ -168,16 +203,17 @@ describe("the agent model", () => {
     assert.deepEqual((model.laneStreaming as AgentModel["laneStreaming"])?.lane, lane);
   });
 
-  test("an entry drawn again keeps its items' objects; a branch that grew places only its new ones", () => {
+  test("the window's items drawn as they are: the same objects, an answer written here the same object under its row's key", () => {
     const model = new AgentModel("a1");
-    const first = { type: "message", id: "1", message: { role: "user", content: "a" } };
-    transcript(model, [first]);
-    const drawn = model.items[0];
-    transcript(model, [first, answer("2", 3)]);
-    assert.equal(model.items[0], drawn, "the same object");
-    assert.deepEqual(model.items.map((item) => item.key), ["1", "2"]);
-    transcript(model, [first]);
-    assert.deepEqual(model.items.map((item) => item.key), ["1"], "another branch: drawn anew");
+    model.loadSnapshot(snapshot());
+    model.apply({ type: "message_end", message: { role: "assistant", content: [], timestamp: 3 } });
+    const items = windowOf([{ type: "message", id: "1", message: { role: "user", content: "a" } }, answer("2", 3)]).items;
+    model.setWindow(windowOf([{}, {}], items));
+    const [user, written] = model.items;
+    model.setWindow(windowOf([{}, {}], items));
+    assert.equal(model.items[0], user, "the same object");
+    assert.equal(model.items[1], written, "made once with its row's key");
+    assert.equal(written?.key, "live:3");
   });
 
   test("the client's own items stay where they were put while the journal's grow or are drawn anew; put again, they replace those there", () => {

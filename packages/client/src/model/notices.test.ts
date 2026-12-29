@@ -4,6 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { drawJournal } from "#testkit/store.ts";
 import { AgentModel } from "./agent-model.ts";
 
 const MINUTE = 60_000;
@@ -25,18 +26,18 @@ function answer(id: string, at: number, usage: { input: number; cacheRead: numbe
   };
 }
 
-/** A session's whole branch, drawn from its journal. */
-function load(model: AgentModel, entries: unknown[]): void {
-  model.setTranscript({ entries, complete: true, below: 1, count: entries.length });
+/** A session's whole branch, drawn from its journal through the client's store (which measures the notices along it). */
+async function load(model: AgentModel, entries: unknown[]): Promise<void> {
+  await drawJournal(model, entries);
 }
 
 function notices(model: AgentModel): string[] {
   return model.items.flatMap((item) => (item.kind === "notice" ? [item.text] : []));
 }
 
-test("a cache miss is told against the previous request, its cause named; small ones and the first are not", () => {
+test("a cache miss is told against the previous request, its cause named; small ones and the first are not", async () => {
   const model = new AgentModel("a");
-  load(
+  await load(
     model,
     [
       answer("1", 0, { input: 100, cacheRead: 0, cacheWrite: 50_000 }),
@@ -61,9 +62,9 @@ function prefixChange(id: string, data: { system: boolean; tools: boolean; histo
   return { type: "custom", id, customType: "harness-prefix-change", data: { v: 1, ...data } };
 }
 
-test("a miss's causes the agent saw come each as a line after it; a change with no miss, or one an answer has passed, tells nothing", () => {
+test("a miss's causes the agent saw come each as a line after it; a change with no miss, or one an answer has passed, tells nothing", async () => {
   const model = new AgentModel("a");
-  load(model, [
+  await load(model, [
     answer("1", 0, { input: 100, cacheRead: 0, cacheWrite: 50_000 }),
     prefixChange("x1", { system: false, tools: false, history: { from: 3, of: 40 } }),
     answer("2", MINUTE, { input: 50_500, cacheRead: 0 }),
@@ -85,9 +86,9 @@ test("a miss's causes the agent saw come each as a line after it; a change with 
   ]);
 });
 
-test("a compaction starts anew: the next prompt is no miss; its bill is told", () => {
+test("a compaction starts anew: the next prompt is no miss; its bill is told", async () => {
   const model = new AgentModel("a");
-  load(
+  await load(
     model,
     [
       answer("1", 0, { input: 100, cacheRead: 0, cacheWrite: 60_000 }),
@@ -98,16 +99,16 @@ test("a compaction starts anew: the next prompt is no miss; its bill is told", (
   assert.deepEqual(notices(model), ["Compaction: 62K tokens billed (~$0.21)"]);
 });
 
-test("dropped reasoning is told when its count grows, not when a request replays it", () => {
+test("dropped reasoning is told when its count grows, not when a request replays it", async () => {
   const dropped = (count: number) => [{ type: "anthropic_input_transformations", details: { transformations: Array.from({ length: count }, () => ({ type: "thinking_dropped", reason: "signature mismatch" })) } }];
   const model = new AgentModel("a");
-  load(model, [answer("1", 0, { input: 10, cacheRead: 0 }, "m1", dropped(1)), answer("2", 1, { input: 10, cacheRead: 0 }, "m1", dropped(1)), answer("3", 2, { input: 10, cacheRead: 0 }, "m1", dropped(3))]);
+  await load(model, [answer("1", 0, { input: 10, cacheRead: 0 }, "m1", dropped(1)), answer("2", 1, { input: 10, cacheRead: 0 }, "m1", dropped(1)), answer("3", 2, { input: 10, cacheRead: 0 }, "m1", dropped(3))]);
   assert.deepEqual(notices(model), ["Anthropic dropped 1 thinking block: signature mismatch (details in the session)", "Anthropic dropped 3 thinking blocks: signature mismatch (details in the session)"]);
 });
 
-test("requests that kept the cache warm back to back are one line, their costs summed; a later answer is measured against them", () => {
+test("requests that kept the cache warm back to back are one line, their costs summed; a later answer is measured against them", async () => {
   const warm = (id: string, at: number) => ({ type: "usage", id, kind: "cache_warm", provider: "p", model: "m1", timestamp: new Date(at).toISOString(), usage: { input: 0, output: 1, cacheRead: 50_000, cacheWrite: 0, cost: { input: 0, output: 0, cacheRead: 0.015, cacheWrite: 0, total: 0.015 } } });
   const model = new AgentModel("a");
-  load(model, [answer("1", 0, { input: 100, cacheRead: 0, cacheWrite: 50_000 }), warm("w1", 4 * MINUTE), warm("w2", 8 * MINUTE), answer("2", 9 * MINUTE, { input: 200, cacheRead: 50_000 })]);
+  await load(model, [answer("1", 0, { input: 100, cacheRead: 0, cacheWrite: 50_000 }), warm("w1", 4 * MINUTE), warm("w2", 8 * MINUTE), answer("2", 9 * MINUTE, { input: 200, cacheRead: 50_000 })]);
   assert.deepEqual(notices(model), ["Cache warmed: $0.030"]);
 });

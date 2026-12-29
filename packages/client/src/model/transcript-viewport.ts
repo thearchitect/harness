@@ -9,11 +9,30 @@
 // stay where they are — one mechanism for every such change. The reader's own scroll alone leaves
 // the end; reaching it again follows it again. A jump to a row not there yet waits for it: the rows
 // that bring it take the view there.
+//
+// The rows are a window of the branch (agent-model.ts): each row says its place on the branch, a gap
+// the places it stands for (its height always its estimate: it is never measured). What is in sight
+// is told in places (`sight`), and the model moves the window there; a place inside a gap is kept by
+// its place on the branch, so the rows that replace the gap take the view to the same entry.
 
 import type { ScrollAnchor } from "#client/workbench/view-state.ts";
 
-/** A row of the transcript: its key and the height it is taken to have until it is measured. */
-export type ViewportRow = { key: string; estimate: number };
+/**
+ * A row of the transcript: its key and the height it is taken to have until it is measured; its place
+ * on the branch (`at`), or the places a gap stands for (`span`, `to` exclusive).
+ */
+export type ViewportRow = { key: string; estimate: number; at?: number; span?: { from: number; to: number } };
+
+/**
+ * What a view shows, in places on the branch: the first and the last place in sight, whether it
+ * follows the end, and the row a jump waits for (`wanted`).
+ */
+export type Sight = { from: number; to: number; following: boolean; wanted?: string };
+
+/** Whether two sights are the same. */
+export function sameSight(a: Sight | undefined, b: Sight | undefined): boolean {
+  return a !== undefined && b !== undefined ? a.from === b.from && a.to === b.to && a.following === b.following && a.wanted === b.wanted : a === b;
+}
 
 /** Where to take the view: its end (followed), its start, or a row — at the top or in the middle, `offset` units into it. */
 export type ViewportJump = "end" | "start" | { key: string; offset?: number; align?: "top" | "center" };
@@ -21,13 +40,19 @@ export type ViewportJump = "end" | "start" | { key: string; offset?: number; ali
 /** The rows to draw (`from` up to `to`) and the room the rows not drawn take above and below them. */
 export type ViewportRange = { from: number; to: number; before: number; after: number };
 
-/** The view's place: the end followed, or the row at a position `offset` units after the row's start. */
-type Place = "end" | { key: string; offset: number; align: "top" | "center" };
+/**
+ * The view's place: the end followed, or the row at a position `offset` units after the row's start;
+ * `at`, inside a gap, the place on the branch it stands for (found again when the rows change).
+ */
+type Place = "end" | { key: string; offset: number; align: "top" | "center"; at?: number };
 
 export class TranscriptViewport {
   private keys: string[] = [];
   private readonly indexOf = new Map<string, number>();
   private heights: number[] = [];
+  /** Each row's place on the branch, and the places of the gaps. */
+  private ats: (number | undefined)[] = [];
+  private spans: ({ from: number; to: number } | undefined)[] = [];
   /** The heights measured so far, by key: a row that comes again (another set of rows) keeps its own. */
   private readonly measured = new Map<string, number>();
   /** Where each row starts (and, last, the total): right up to `valid`, made again from there when asked. */
@@ -47,9 +72,15 @@ export class TranscriptViewport {
     this.keys = rows.map((row) => row.key);
     this.indexOf.clear();
     this.keys.forEach((key, index) => this.indexOf.set(key, index));
-    this.heights = rows.map((row) => this.measured.get(row.key) ?? row.estimate);
+    this.ats = rows.map((row) => row.at);
+    this.spans = rows.map((row) => row.span);
+    // a gap is as high as its estimate (what it stands for), never as measured
+    this.heights = rows.map((row) => (row.span !== undefined ? row.estimate : (this.measured.get(row.key) ?? row.estimate)));
     this.valid = 0;
-    if (anchored !== "end" && !this.indexOf.has(anchored.key)) {
+    if (anchored !== "end" && anchored.at !== undefined) {
+      // a place inside a gap: the row that stands for that place now
+      this.place = this.placeOf(anchored.at, anchored.align);
+    } else if (anchored !== "end" && !this.indexOf.has(anchored.key)) {
       // the row at the top is gone (another branch): the row now where the view was
       this.place = this.placeAt(top);
     } else {
@@ -70,7 +101,11 @@ export class TranscriptViewport {
    */
   setHeight(key: string, height: number): boolean {
     const index = this.indexOf.get(key);
-    this.measured.set(key, height);
+    if (index !== undefined && this.spans[index] !== undefined) {
+      return false; // a gap: its estimate
+    } else {
+      this.measured.set(key, height);
+    }
     if (index !== undefined && this.heights[index] !== height) {
       this.heights[index] = height;
       this.valid = Math.min(this.valid, index);
@@ -105,7 +140,7 @@ export class TranscriptViewport {
       this.place = "end";
     } else if (target === "start") {
       this.pending = undefined;
-      this.place = this.keys[0] !== undefined ? { key: this.keys[0], offset: 0, align: "top" } : "end";
+      this.place = this.keys[0] !== undefined ? this.placeOf(0, "top") : "end";
     } else {
       const place: Place = { key: target.key, offset: target.offset ?? 0, align: target.align ?? "top" };
       if (this.indexOf.has(target.key)) {
@@ -153,10 +188,26 @@ export class TranscriptViewport {
     return this.pending !== undefined;
   }
 
-  /** Where the view is, to be kept (a tab's): the end followed, or the row at its top and how far into it. */
+  /** Where the view is, to be kept (a tab's): the end followed, or the row at its top and how far into it (a gap is no place to keep: the row after it). */
   get anchor(): ScrollAnchor {
     const at = this.place === "end" ? undefined : this.rowAt(this.top);
-    return at ?? "follow";
+    const index = at !== undefined ? this.indexOf.get(at.key) : undefined;
+    const after = index !== undefined && this.spans[index] !== undefined ? this.keys.slice(index + 1).find((_, offset) => this.spans[index + 1 + offset] === undefined) : undefined;
+    return index !== undefined && this.spans[index] !== undefined ? (after !== undefined ? { key: after, offset: 0 } : "follow") : (at ?? "follow");
+  }
+
+  /** What is in sight, in places on the branch (rows of no place take the nearest one's). */
+  get sight(): Sight {
+    const pending = this.pending;
+    const wanted = pending !== undefined && pending !== "end" ? { wanted: pending.key } : {};
+    if (this.keys.length === 0) {
+      return { from: 0, to: 0, following: this.place === "end", ...wanted };
+    } else {
+      const top = this.top;
+      const bottom = Math.max(top, Math.min(this.total, top + this.windowHeight) - 1);
+      const from = this.positionAt(top);
+      return { from, to: Math.max(from, this.positionAt(bottom)), following: this.place === "end", ...wanted };
+    }
   }
 
   /** The rows to draw: those in sight and `overscan` units around them. */
@@ -236,8 +287,63 @@ export class TranscriptViewport {
     this.place = position >= this.total - this.windowHeight ? "end" : this.placeAt(position);
   }
 
+  /** The place at a position: its row and how far into it (inside a gap, also the place on the branch). */
   private placeAt(position: number): Place {
     const at = this.rowAt(position);
-    return at !== undefined ? { ...at, align: "top" } : "end";
+    const index = at !== undefined ? this.indexOf.get(at.key) : undefined;
+    const span = index !== undefined ? this.spans[index] : undefined;
+    return at !== undefined ? { ...at, align: "top", ...(span !== undefined ? { at: this.positionAt(position) } : {}) } : "end";
+  }
+
+  /**
+   * The place on the branch at a position: a gap's by how far into it the position is, a row's own,
+   * else the nearest row's above it (or below it) that has one.
+   */
+  private positionAt(position: number): number {
+    const index = Math.max(0, this.indexAt(position));
+    const span = this.spans[index];
+    if (span !== undefined) {
+      const height = this.heights[index] ?? 0;
+      const into = height > 0 ? (position - this.startAt(index)) / height : 0;
+      return Math.min(Math.max(span.from, span.to - 1), span.from + Math.floor(into * (span.to - span.from)));
+    } else {
+      for (let distance = 0; distance < this.keys.length; distance += 1) {
+        const above = index - distance >= 0 ? this.placeOfRow(index - distance) : undefined;
+        const below = index + distance < this.keys.length ? this.placeOfRow(index + distance) : undefined;
+        if (above !== undefined) {
+          return above;
+        } else if (below !== undefined) {
+          return below;
+        } else {
+          // neither has a place: farther
+        }
+      }
+      return 0;
+    }
+  }
+
+  /** A row's place on the branch (a gap's first). */
+  private placeOfRow(index: number): number | undefined {
+    return this.ats[index] ?? this.spans[index]?.from;
+  }
+
+  /**
+   * The view's place for a place on the branch: the branch's start is the first row; else the gap that
+   * stands for it (as far into it), or the first row at or after it.
+   */
+  private placeOf(at: number, align: "top" | "center"): Place {
+    const gap = at <= 0 ? (this.spans[0] !== undefined ? 0 : -1) : this.spans.findIndex((span) => span !== undefined && span.from <= at && at < span.to);
+    const span = gap !== -1 ? this.spans[gap] : undefined;
+    const first = at <= 0 ? 0 : this.ats.findIndex((place) => place !== undefined && place >= at);
+    if (this.keys.length === 0) {
+      return "end";
+    } else if (span !== undefined) {
+      const offset = Math.floor(((this.heights[gap] ?? 0) * Math.max(0, at - span.from)) / Math.max(1, span.to - span.from));
+      return { key: this.keys[gap] as string, offset, align, at: Math.max(0, at) };
+    } else if (first !== -1) {
+      return { key: this.keys[first] as string, offset: 0, align };
+    } else {
+      return { key: this.keys[this.keys.length - 1] as string, offset: 0, align };
+    }
   }
 }

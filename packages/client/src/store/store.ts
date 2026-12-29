@@ -6,11 +6,29 @@
 import type { JournalLine, SessionListItem } from "#protocol/hub.ts";
 import type { HarnessState } from "#protocol/state.ts";
 import type { SessionView } from "#protocol/hap.ts";
-import type { Message } from "../model/agent-model.ts";
 import type { Matcher } from "../model/item-text.ts";
 import type { SqlDriver } from "./driver.ts";
 import { dropRows, ingest, type Ingested, type JournalTold, type NumberRange } from "./ingest.ts";
-import { branchOf, hasMessageTsOf, hasToolResultOf, journalOf, linesOf, missingOf, rowsOf, searchOf, toolResultOf, windowOf, type StoredBranch, type StoredJournal, type StoredMatch, type StoredRow } from "./queries.ts";
+import {
+  answersOf,
+  branchOf,
+  journalOf,
+  linesOf,
+  markedOf,
+  missingOf,
+  numberOfId,
+  rowsOf,
+  searchOf,
+  talkedOf,
+  toolResultsOf,
+  windowOf,
+  type StoredAnswer,
+  type StoredBranch,
+  type StoredJournal,
+  type StoredMatch,
+  type StoredResult,
+  type StoredRow,
+} from "./queries.ts";
 import { prepareSchema } from "./schema.ts";
 
 /** A value now, or later. */
@@ -52,9 +70,14 @@ export interface SessionStore {
   lines(hub: string, file: string, numbers: Int32Array): Answer<JournalLine[]>;
   rows(hub: string, file: string, numbers: Int32Array): Answer<Int32Array>;
   window(hub: string, file: string, numbers: Int32Array, fromRow: number, toRow: number): Answer<StoredRow[]>;
-  toolResult(hub: string, file: string, toolCallId: string): Answer<Message | undefined>;
-  hasToolResult(hub: string, file: string, toolCallId: string): Answer<boolean>;
-  hasMessageTs(hub: string, file: string, timestamp: number): Answer<boolean>;
+  /** The number of the last entry of an id (undefined: not here). */
+  numberOf(hub: string, file: string, id: string): Answer<number | undefined>;
+  toolResults(hub: string, file: string, toolCallIds: readonly string[]): Answer<StoredResult[]>;
+  answers(hub: string, file: string, timestamps: readonly number[]): Answer<StoredAnswer[]>;
+  /** The entries of a custom type after the number `after`, and the last number held then. */
+  marked(hub: string, file: string, after: number, customType: string): Answer<{ lines: JournalLine[]; last: number }>;
+  /** Whether the journal holds a message of the session's conversation. */
+  talked(hub: string, file: string): Answer<boolean>;
   search(hub: string, file: string, numbers: Int32Array, matcher: Matcher): Answer<StoredMatch[]>;
   /** The agent's leaf as last told (its entry's number; null: the file's last entry). */
   setLeaf(hub: string, file: string, leaf: number | null): Answer<void>;
@@ -146,16 +169,24 @@ export class SqlStore implements SessionStore {
     return windowOf(this.driver, hub, file, numbers, fromRow, toRow);
   }
 
-  toolResult(hub: string, file: string, toolCallId: string): Message | undefined {
-    return toolResultOf(this.driver, hub, file, toolCallId);
+  numberOf(hub: string, file: string, id: string): number | undefined {
+    return numberOfId(this.driver, hub, file, id);
   }
 
-  hasToolResult(hub: string, file: string, toolCallId: string): boolean {
-    return hasToolResultOf(this.driver, hub, file, toolCallId);
+  toolResults(hub: string, file: string, toolCallIds: readonly string[]): StoredResult[] {
+    return toolCallIds.length > 0 ? toolResultsOf(this.driver, hub, file, toolCallIds) : [];
   }
 
-  hasMessageTs(hub: string, file: string, timestamp: number): boolean {
-    return hasMessageTsOf(this.driver, hub, file, timestamp);
+  answers(hub: string, file: string, timestamps: readonly number[]): StoredAnswer[] {
+    return timestamps.length > 0 ? answersOf(this.driver, hub, file, timestamps) : [];
+  }
+
+  marked(hub: string, file: string, after: number, customType: string): { lines: JournalLine[]; last: number } {
+    return markedOf(this.driver, hub, file, after, customType);
+  }
+
+  talked(hub: string, file: string): boolean {
+    return talkedOf(this.driver, hub, file);
   }
 
   search(hub: string, file: string, numbers: Int32Array, matcher: Matcher): StoredMatch[] {

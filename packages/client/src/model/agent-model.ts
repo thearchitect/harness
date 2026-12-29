@@ -1,18 +1,19 @@
-// Everything a client knows about one attached agent: the transcript, drawn from the session's
-// journal as its hub delivers it (transcript-source.ts: setTranscript); and from its snapshot and the
-// live HAP stream, what is in flight (the message being written, tool calls), the session view, the
-// HarnessState, the open interactions, statuses, notices. What is in flight is tied to the journal by
-// data, whatever comes first: a message being written shows until the transcript holds an answer of
-// its `timestamp`, a tool until it holds its result. Pure data and a reducer; listeners learn that
-// something changed and redraw.
+// Everything a client knows about one attached agent: a window of the transcript — the items around
+// what is shown, read from the client's store (transcript-source.ts: setWindow), the rest of the
+// branch standing as gaps of the rows they take; and from its snapshot and the live HAP stream, what
+// is in flight (the message being written, tool calls), the session view, the HarnessState, the open
+// interactions, statuses, notices. What is in flight is tied to the journal by data, whatever comes
+// first: a message being written shows until the branch shown holds an answer of its `timestamp`, a
+// tool until it holds its result. Pure data and a reducer; listeners learn that something changed
+// and redraw.
 
 import type { BridgedComponent, HapRecord, Inventory, SessionView, SnapshotData } from "#protocol/hap.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
 import { applyDelta, type Delta } from "#protocol/delta.ts";
 import { Replica, type Sequenced } from "#protocol/replica.ts";
 import { initialHarnessState, type HarnessState, type Lane } from "#protocol/state.ts";
-import { afterWarming, warmingNotice, type NoticeScan } from "./notices.ts";
-import { itemsOfEntry, lastInventory, scanItem, type Entry, type ItemNotice } from "./entry-items.ts";
+import { warmingNotice, type NoticeScan } from "./notices.ts";
+import { itemsOfEntry, scanItem, type Entry } from "./entry-items.ts";
 
 /** A pi message as the stream carries it (pi-ai's message shapes). */
 export type Message = { role: string; [key: string]: unknown };
@@ -23,8 +24,12 @@ export type TranscriptItem =
   | { kind: "custom"; key: string; customType: string; data: unknown; lane?: Lane }
   | { kind: "compaction"; key: string; summary: string; tokensBefore?: number; usage?: unknown; lane?: Lane }
   | { kind: "branch"; key: string; summary: string; usage?: unknown; lane?: Lane }
-  /** The branch's entries before the first read, by the journal's numbers `from` to `to` (transcript-source.ts reads them). */
-  | { kind: "gap"; key: string; from: number; to: number; lane?: undefined }
+  /**
+   * The branch's entries outside the window, by their places on the branch `from` to `to` (`to`
+   * exclusive): `entries` of them (those of the branch not copied yet among them), taking `rowCount`
+   * of the transcript's rows; the window moves there when it is seen (transcript-source.ts).
+   */
+  | { kind: "gap"; key: string; from: number; to: number; entries: number; rowCount: number; lane?: undefined }
   /**
    * A line about what a request cost or lost (notices.ts): derived after an answer, a compaction or a
    * branch summary; or the session's own (a request that kept the cache warm: `warm`, back-to-back
@@ -70,11 +75,65 @@ function laneLiveKey(session: string, message: Message): string {
   return `lane-live:${session}:${String(message.timestamp)}`;
 }
 
-/** What a gap of entries not loaded yet says, in every client. */
-export function gapText(gap: { from: number; to: number }): string {
-  const count = gap.to - gap.from;
-  return `⋯ ${count} ${count === 1 ? "entry" : "entries"} loading`;
+/** What a gap of entries outside the window says, in every client. */
+export function gapText(gap: { entries: number }): string {
+  return `⋯ ${gap.entries} ${gap.entries === 1 ? "entry" : "entries"} loading`;
 }
+
+/** What of the branch shown the journal holds of what is in flight (D6): answers by timestamp (the session's, each lane's by its session), tools' results by call. */
+export type Saved = { answers: ReadonlySet<number>; lanes: ReadonlyMap<string, ReadonlySet<number>>; tools: ReadonlySet<string> };
+
+/**
+ * A window of the branch shown (transcript-source.ts): its items from the branch's place `from` to
+ * `to` (exclusive), each with its place (a lane's at its anchor's), and what stands for the rest.
+ * `held`: whether it holds a window at all (else nothing of the branch is kept: its summary only).
+ */
+export type TranscriptWindow = {
+  held: boolean;
+  /** The journal's count of entries as copied, and whether all of it (and its lanes') is copied. */
+  count: number;
+  complete: boolean;
+  /** What of the journal is copied while some of it is not. */
+  read: { entries: number; of: number } | undefined;
+  /** The branch's entries (its places). */
+  length: number;
+  from: number;
+  to: number;
+  /** What the gaps stand for: above, the places before `from` and the branch's entries not copied yet; below, those from `to`. */
+  above: { entries: number; rows: number };
+  below: { entries: number; rows: number };
+  items: readonly { at: number; item: TranscriptItem }[];
+  /** The results of the window's calls. */
+  results: ReadonlyMap<string, Message>;
+  /** What the session loaded as its branch last records it. */
+  inventory: Inventory | undefined;
+  /** Whether the journal holds a message of the conversation. */
+  talked: boolean;
+  saved: Saved;
+  /** Raised with every change of the branch or of what of it is copied: a search made at another is made again. */
+  revision: number;
+};
+
+/** A query's matches in the branch (transcript-source.ts search): the blocks that show them in the branch's order, how many each has, where each is. */
+export type Matches = { keys: string[]; counts: Map<string, number>; positions: Map<string, number> };
+
+const EMPTY_WINDOW: TranscriptWindow = {
+  held: false,
+  count: 0,
+  complete: false,
+  read: undefined,
+  length: 0,
+  from: 0,
+  to: 0,
+  above: { entries: 0, rows: 0 },
+  below: { entries: 0, rows: 0 },
+  items: [],
+  results: new Map(),
+  inventory: undefined,
+  talked: false,
+  saved: { answers: new Set(), lanes: new Map(), tools: new Set() },
+  revision: 0,
+};
 
 /**
  * A tool running, or ended and its result not in the transcript yet (`done`, `result`);
@@ -87,21 +146,29 @@ export type Notice = { id: number; level: "info" | "warning" | "error"; message:
 export class AgentModel {
   /** The agent's id; empty for a stored session read without its agent (adopt names it). */
   agentId: string;
-  /** What the transcript draws: the session's items, and this client's own (`local`) where they were put. */
+  /**
+   * What the transcript draws: the window's items between the gaps that stand for the rest of the
+   * branch, and this client's own (`local`) where they were put.
+   */
   items: TranscriptItem[] = [];
-  /** The session's items alone. */
-  private base: TranscriptItem[] = [];
-  /** This client's own items, by the session's item they follow (undefined: the transcript's start). */
-  private readonly local = new Map<string | undefined, WindowItem[]>();
-  /** Where each of the session's items is, in `base` and in `items`, by key. */
-  private readonly basePlace = new Map<string, number>();
-  private readonly itemPlace = new Map<string, number>();
-  /** The transcript's tool results by their call. */
-  private readonly results = new Map<string, Message>();
+  /** The window last read (transcript-source.ts). */
+  private window: TranscriptWindow = EMPTY_WINDOW;
+  /**
+   * This client's own items, by the session's item they follow (undefined: the transcript's start) and
+   * its place on the branch: shown after that item while the window holds it, else after the last
+   * item at or before that place while the window holds the place, else not shown.
+   */
+  private readonly local = new Map<string | undefined, { at: number; items: WindowItem[] }>();
+  /** The place on the branch of each item drawn, by key. */
+  private places = new Map<string, number>();
+  /** The items made with their keys of this window (an answer written here keeps its row's key), by the window's object. */
+  private readonly aliases = new WeakMap<TranscriptItem, TranscriptItem>();
   /** The journal's count of entries as last copied. */
   count = 0;
   /** Whether the whole journal (and its lanes') is copied. */
   complete = false;
+  /** A search's matches as last made, for its query at a revision of the window (transcript-source.ts search). */
+  found: { query: string; revision: number; matches: Matches } | undefined;
   /** The message being written (or written, until the transcript holds it). */
   streaming: Message | undefined;
   /** The message the foreground subagent is writing now, in its lane (its caller waits in the call meanwhile). */
@@ -112,11 +179,6 @@ export class AgentModel {
   private readonly streamed = new Set<number>();
   /** The keys of the lanes' answers written in this window (laneLiveKey). */
   private readonly laneStreamed = new Set<string>();
-  /** The timestamps of the transcript's answers: the session's own, and each lane's by its session. */
-  private answers = new Set<number>();
-  private laneAnswers = new Map<string, Set<number>>();
-  /** Each entry's items as last made, by entry id, with what they were made of: an entry unchanged keeps its items' objects. */
-  private madeOf = new Map<string, { source: unknown; items: TranscriptItem[] }>();
 
   /**
    * The key of the message being written: the session's is the key its item gets when the transcript
@@ -222,110 +284,195 @@ export class AgentModel {
     return this.session?.activity === "running";
   }
 
-  /** The transcript made anew from the session's items (a snapshot, a page, a reload) and this client's own. */
-  private setItems(base: TranscriptItem[]): void {
-    this.base = base;
-    this.basePlace.clear();
-    this.itemPlace.clear();
-    this.results.clear();
-    base.forEach((item, index) => this.basePlace.set(item.key, index));
-    // at the start: those put there, and those whose item the session no longer has
-    const unplaced = [...this.local].filter(([after]) => after === undefined || !this.basePlace.has(after)).flatMap(([, items]) => items);
-    const items: TranscriptItem[] = [...unplaced];
-    this.noticeScan = {};
-    for (const item of base) {
-      this.noteResult(item);
-      this.place(items, item);
-      items.push(...(this.local.get(item.key) ?? []));
+  /**
+   * The transcript made anew: the window's items (the agent's unwritten ones while its journal has
+   * none) between the gaps that stand for the rest of the branch, this client's own where they were
+   * put; each item's place noted.
+   */
+  private compose(): void {
+    const w = this.window;
+    const source = w.count === 0 ? this.unwrittenItems() : w.items;
+    const items: TranscriptItem[] = [];
+    const places = new Map<string, number>();
+    const keys = new Set(source.map(({ item }) => this.aliased(item).key));
+    // those put after an item the window does not hold: after the last item at or before their place
+    const byPlace = [...this.local].filter(([after]) => after !== undefined && !keys.has(after)).map(([, local]) => local);
+    const placeLocal = (local: { at: number; items: WindowItem[] }): void => {
+      for (const item of local.items) {
+        places.set(item.key, local.at);
+        items.push(item);
+      }
+    };
+    const start = this.local.get(undefined);
+    if (start !== undefined && w.from === 0) {
+      placeLocal(start);
+    } else {
+      // none, or the window is not at the branch's start
+    }
+    if (w.above.entries > 0) {
+      items.push({ kind: "gap", key: "gap:above", from: 0, to: w.from, entries: w.above.entries, rowCount: w.above.rows });
+    } else {
+      // the window from the branch's start
+    }
+    for (const { at, item } of source) {
+      for (const local of byPlace.filter((candidate) => candidate.at < at && candidate.at >= w.from)) {
+        placeLocal(local);
+        byPlace.splice(byPlace.indexOf(local), 1);
+      }
+      const shown = this.aliased(item);
+      this.place(items, shown);
+      places.set(shown.key, at);
+      const after = this.local.get(shown.key);
+      if (after !== undefined) {
+        placeLocal(after);
+      } else {
+        // nothing of this window's own after it
+      }
+    }
+    // the rest after the window's last item: their place in it, or past it when it holds the branch's end
+    for (const local of byPlace.filter((candidate) => candidate.at >= w.from && (candidate.at < w.to || w.below.entries === 0))) {
+      placeLocal(local);
+    }
+    if (w.below.entries > 0) {
+      items.push({ kind: "gap", key: "gap:below", from: w.to, to: w.length, entries: w.below.entries, rowCount: w.below.rows });
+    } else {
+      // the window to the branch's end
     }
     this.items = items;
+    this.places = places;
   }
 
-  /** What the notices measure the next answer against (notices.ts), after the last item placed. */
-  private noticeScan: NoticeScan = {};
+  /** An item of the window with the key its row had in this window: an answer written here keeps its live row's (`live:<timestamp>`). */
+  private aliased(item: TranscriptItem): TranscriptItem {
+    const known = this.aliases.get(item);
+    if (known !== undefined) {
+      return known;
+    } else {
+      const timestamp = item.kind === "message" && item.message.role === "assistant" ? item.message.timestamp : undefined;
+      const lane = item.kind === "message" ? item.lane : undefined;
+      const shown =
+        typeof timestamp === "number" && lane === undefined && this.streamed.has(timestamp) && item.kind === "message"
+          ? { ...item, key: liveKey(item.message) }
+          : typeof timestamp === "number" && lane !== undefined && item.kind === "message" && this.laneStreamed.has(laneLiveKey(lane.session, item.message))
+            ? { ...item, key: laneLiveKey(lane.session, item.message) }
+            : item;
+      if (shown !== item) {
+        this.aliases.set(item, shown);
+      } else {
+        // its own key: nothing to keep
+      }
+      return shown;
+    }
+  }
+
+  /** The key an item of the journal shows under in this window: an answer written here, its live row's. */
+  keyOf(key: string, answer: number | undefined, lane?: string): string {
+    if (answer === undefined) {
+      return key;
+    } else if (lane === undefined && this.streamed.has(answer)) {
+      return `live:${String(answer)}`;
+    } else if (lane !== undefined && this.laneStreamed.has(`lane-live:${lane}:${String(answer)}`)) {
+      return `lane-live:${lane}:${String(answer)}`;
+    } else {
+      return key;
+    }
+  }
 
   /**
-   * A session's item at the end of the transcript, with the notices it brings after it; a request that
-   * kept the cache warm right after another one joins its line.
+   * A session's item at the end of the transcript (its notices come with it from the store); a
+   * request that kept the cache warm right after another one joins its line.
    */
   private place(items: TranscriptItem[], item: TranscriptItem): void {
     const last = items.at(-1);
     if (item.kind === "notice" && item.warm !== undefined && last?.kind === "notice" && last.warm !== undefined && last.warm.note === item.warm.note) {
       const cost = last.warm.cost + item.warm.cost;
       items[items.length - 1] = { ...last, ...warmingNotice(cost, item.warm.note), warm: { ...last.warm, cost } };
-      this.itemPlace.set(item.key, items.length - 1);
-      this.noticeScan = afterWarming(this.noticeScan, item.warm.entry);
     } else {
-      this.itemPlace.set(item.key, items.length);
       items.push(item);
-      for (const [index, notice] of this.noticesAfter(item).entries()) {
-        items.push({ kind: "notice", key: `${item.key}#notice${index}`, ...notice, ...(item.kind !== "local" && item.kind !== "gap" && item.lane !== undefined ? { lane: item.lane } : {}) });
-      }
     }
   }
 
-  /** The notices an item brings (entry-items.ts scanItem); the scan moves on with it. */
-  private noticesAfter(item: TranscriptItem): ItemNotice[] {
-    const { scan, notices } = scanItem(this.noticeScan, item);
-    this.noticeScan = scan;
-    return notices;
-  }
-
-  /**
-   * Session items new (at the end) or changed (in their place, by key): one copy of the transcript
-   * for all of them; this client's own items stay where they are.
-   */
-  private upsertItems(changed: TranscriptItem[]): void {
-    if (changed.length > 0) {
-      const base = [...this.base];
-      const items = [...this.items];
-      for (const item of changed) {
-        const at = this.basePlace.get(item.key);
-        const shownAt = this.itemPlace.get(item.key);
-        if (at !== undefined && shownAt !== undefined) {
-          base[at] = item;
-          items[shownAt] = item;
-        } else {
-          this.basePlace.set(item.key, base.length);
-          base.push(item);
-          this.place(items, item);
-        }
-        this.noteResult(item);
-      }
-      this.base = base;
-      this.items = items;
+  /** The agent's unwritten entries as items, with the notices they bring (entry-items.ts scanItem), each at its place. */
+  private unwrittenItems(): { at: number; item: TranscriptItem }[] {
+    const made = this.unwrittenMade;
+    if (made !== undefined && made.entries === this.unwritten) {
+      return made.items;
     } else {
-      // nothing changed
+      let scan: NoticeScan = {};
+      const items = (this.unwritten as Entry[]).flatMap((entry, at) =>
+        itemsOfEntry(entry).flatMap((item) => {
+          const next = scanItem(scan, item);
+          scan = next.scan;
+          return [item, ...next.notices.map((notice, index): TranscriptItem => ({ kind: "notice", key: `${item.key}#notice${index}`, ...notice }))].map((each) => ({ at, item: each }));
+        }),
+      );
+      this.unwrittenMade = { entries: this.unwritten, items };
+      return items;
     }
   }
 
-  private noteResult(item: TranscriptItem): void {
-    if (item.kind === "message" && item.message.role === "toolResult") {
-      this.results.set(String(item.message.toolCallId), item.message);
-    } else {
-      // not a tool result
-    }
-  }
+  /** The unwritten entries' items as last made (the same entries keep their objects). */
+  private unwrittenMade: { entries: readonly unknown[]; items: { at: number; item: TranscriptItem }[] } | undefined;
 
   /**
    * Items of this client's own (not the session's: nobody else sees them, they are not kept) after
-   * the session's item `after` (undefined: at the transcript's start), in place of those put there.
+   * the session's item `after` (undefined: at the transcript's start), in place of those put there;
+   * their place on the branch is the item's (`at`: given, the branch's end when the window does not
+   * hold the item).
    */
-  setLocal(after: string | undefined, items: WindowItem[]): void {
-    this.local.set(after, items);
-    this.setItems(this.base);
+  setLocal(after: string | undefined, items: WindowItem[], at?: number): void {
+    this.local.set(after, { at: after === undefined ? -1 : (at ?? this.places.get(after) ?? this.window.length - 1), items });
+    this.compose();
     this.changed();
   }
 
-  /** This window's items after what the transcript shows now (the help's tables, a document). */
+  /** This window's items after what the transcript ends with now (the help's tables, a document). */
   appendLocal(items: WindowItem[]): void {
     const after = this.lastKey;
-    this.setLocal(after, [...(this.local.get(after) ?? []), ...items]);
+    this.setLocal(after, [...(this.local.get(after)?.items ?? []), ...items], after !== undefined ? undefined : this.window.length - 1);
   }
 
-  /** The key of the session's last item (undefined: it has none). */
+  /** The key of the session's last item when the window holds the branch's end (undefined: it has none, or the window is elsewhere). */
   get lastKey(): string | undefined {
-    return this.base.at(-1)?.key;
+    const w = this.window;
+    const last = w.below.entries === 0 ? (w.count === 0 ? this.unwrittenItems() : w.items).at(-1) : undefined;
+    return last !== undefined ? this.aliased(last.item).key : undefined;
+  }
+
+  /** The place on the branch of an item drawn, or of this window's own wherever the window is (undefined: neither). */
+  positionOf(key: string): number | undefined {
+    return this.places.get(key) ?? [...this.local.values()].find((local) => local.items.some((item) => item.key === key))?.at;
+  }
+
+  /** The branch's entries (its places), whatever the window holds. */
+  get branchLength(): number {
+    return this.window.length;
+  }
+
+  /** Whether a window is held (else the transcript's items are none: its summary only). */
+  get windowHeld(): boolean {
+    return this.window.held;
+  }
+
+  /** Raised with every change of the branch or of what of it is copied. */
+  get revision(): number {
+    return this.window.revision;
+  }
+
+  /** What of the journal is copied while some of it is not (undefined: all of it). */
+  get read(): { entries: number; of: number } | undefined {
+    return this.window.read;
+  }
+
+  /** Whether the session's journal (or, unwritten, its agent) holds a message of its conversation: the operator's, the model's, the operator's own command. */
+  get talked(): boolean {
+    return this.window.talked || (this.window.count === 0 && this.unwrittenItems().some(({ item }) => item.kind === "message" && (item.message.role === "user" || item.message.role === "assistant" || item.message.role === "bashExecution")));
+  }
+
+  /** A search's matches for its query at a revision of the window. */
+  setFound(found: { query: string; revision: number; matches: Matches }): void {
+    this.found = found;
+    this.changed();
   }
 
   /** A stored session read before its agent started becomes the agent's model. */
@@ -343,61 +490,35 @@ export class AgentModel {
     this.changed();
   }
 
-  /** The ranges of the branch not loaded yet, in order. */
-  get gaps(): { from: number; to: number }[] {
-    return this.base.flatMap((item) => (item.kind === "gap" ? [{ from: item.from, to: item.to }] : []));
+  /**
+   * A window of the branch shown (transcript-source.ts): its items, what stands for the rest, what of
+   * what is in flight the branch holds (it goes then); the items of an entry kept keep their objects
+   * (nothing of them is drawn again).
+   */
+  setWindow(window: TranscriptWindow): void {
+    this.window = window;
+    this.inventory = window.inventory;
+    this.count = window.count;
+    this.complete = window.complete;
+    this.unwritten = window.count === 0 ? this.unwritten : [];
+    this.compose();
+    this.settle();
+    this.changed();
   }
 
   /**
-   * The branch drawn from the session's journal (transcript-source.ts): its entries from the root to
-   * the leaf, its foreground subagents' lanes among them; `below`, the number of its first entry read
-   * when the part before it is not read yet (1: from its root) — a gap stands for that part; `count`,
-   * the journal's entries; `complete`, all of it read. An entry unchanged keeps its items' objects
-   * (nothing of them is drawn again); a branch that only grew places only its new items. What is in
-   * flight goes once the transcript holds it.
+   * What is in flight, to be looked for on the branch shown (D6): the answer being written (and its
+   * lane's, by its session), the tools not settled yet.
    */
-  setTranscript(transcript: { entries: readonly unknown[]; complete: boolean; below: number; count: number }): void {
-    // nothing written yet: what the agent holds unwritten is drawn instead (its file has it once written)
-    const entries = transcript.count === 0 ? this.unwritten : transcript.entries;
-    this.unwritten = transcript.count === 0 ? this.unwritten : [];
-    const made = new Map<string, { source: unknown; items: TranscriptItem[] }>();
-    const items: TranscriptItem[] = transcript.below > 1 ? [{ kind: "gap", key: "gap:1", from: 1, to: transcript.below }] : [];
-    const answers = new Set<number>();
-    const laneAnswers = new Map<string, Set<number>>();
-    let inventory: Inventory | undefined;
-    for (const entry of entries as Entry[]) {
-      // a lane's entry is made anew for each branch drawn: what it was made of is its message
-      const source = entry.lane !== undefined ? (entry.message ?? entry) : entry;
-      const known = this.madeOf.get(entry.id);
-      const entryItems = known !== undefined && known.source === source ? known.items : this.itemsOf(entry);
-      made.set(entry.id, { source, items: entryItems });
-      items.push(...entryItems);
-      const message = entry.type === "message" ? (entry.message as Message | undefined) : undefined;
-      if (message?.role === "assistant" && typeof message.timestamp === "number") {
-        const lane = entry.lane as Lane | undefined;
-        if (lane === undefined) {
-          answers.add(message.timestamp);
-        } else {
-          laneAnswers.set(lane.session, (laneAnswers.get(lane.session) ?? new Set<number>()).add(message.timestamp));
-        }
-      } else {
-        // not an answer
-      }
-      inventory = entry.lane === undefined ? (lastInventory([entry]) ?? inventory) : inventory;
-    }
-    this.madeOf = made;
-    this.answers = answers;
-    this.laneAnswers = laneAnswers;
-    this.inventory = inventory;
-    this.count = transcript.count;
-    this.complete = transcript.complete;
-    if (this.base.length <= items.length && this.base.every((item, index) => item === items[index])) {
-      this.upsertItems(items.slice(this.base.length)); // the branch grew: its new items placed
-    } else {
-      this.setItems(items);
-    }
-    this.settle();
-    this.changed();
+  get inFlight(): { answer: number | undefined; lane: { session: string; timestamp: number } | undefined; tools: string[] } {
+    const answer = this.streaming?.timestamp;
+    const lane = this.laneStreaming;
+    const laneTimestamp = lane?.message.timestamp;
+    return {
+      answer: typeof answer === "number" ? answer : undefined,
+      lane: lane !== undefined && typeof laneTimestamp === "number" ? { session: lane.lane.session, timestamp: laneTimestamp } : undefined,
+      tools: [...this.tools.keys()],
+    };
   }
 
   /** The entries the agent holds while it has written no file (its snapshot's, harness_unwritten). */
@@ -407,47 +528,34 @@ export class AgentModel {
   private takeUnwritten(entries: readonly unknown[]): void {
     this.unwritten = entries;
     if (this.count === 0) {
-      this.setTranscript({ entries: [], complete: true, below: 1, count: 0 });
+      this.compose();
     } else {
       // the journal is drawn: it has them
     }
   }
 
-  /** An entry's items; an answer written in this window keeps the key its row had while written. */
-  private itemsOf(entry: Entry): TranscriptItem[] {
-    const message = entry.type === "message" ? (entry.message as Message | undefined) : undefined;
-    const timestamp = message?.role === "assistant" ? message.timestamp : undefined;
-    const lane = entry.lane as Lane | undefined;
-    if (typeof timestamp === "number" && lane === undefined && this.streamed.has(timestamp)) {
-      return itemsOfEntry(entry).map((item) => (item.key === entry.id ? { ...item, key: liveKey(message as Message) } : item));
-    } else if (typeof timestamp === "number" && lane !== undefined && this.laneStreamed.has(laneLiveKey(lane.session, message as Message))) {
-      return itemsOfEntry(entry).map((item) => (item.key === entry.id ? { ...item, key: laneLiveKey(lane.session, message as Message) } : item));
-    } else {
-      return itemsOfEntry(entry);
-    }
-  }
-
   /**
-   * What is in flight, against the transcript: the message written (and its lane's) goes once the
-   * transcript holds an answer of its timestamp; a tool once it holds its result (written after its
-   * end: its end record may come later, or not at all for a lane's tool after its lane ended).
+   * What is in flight, against the branch shown: the message written (and its lane's) goes once the
+   * branch holds an answer of its timestamp; a tool once it holds its result (written after its end:
+   * its end record may come later, or not at all for a lane's tool after its lane ended).
    */
   private settle(): void {
+    const saved = this.window.saved;
     const written = this.streaming?.timestamp;
-    if (this.streaming !== undefined && typeof written === "number" && this.answers.has(written)) {
+    if (this.streaming !== undefined && typeof written === "number" && saved.answers.has(written)) {
       this.streaming = undefined;
     } else {
-      // still being written, or not in the transcript yet
+      // still being written, or not on the branch yet
     }
     const lane = this.laneStreaming;
     const laneWritten = lane?.message.timestamp;
-    if (lane !== undefined && typeof laneWritten === "number" && this.laneAnswers.get(lane.lane.session)?.has(laneWritten) === true) {
+    if (lane !== undefined && typeof laneWritten === "number" && saved.lanes.get(lane.lane.session)?.has(laneWritten) === true) {
       this.laneStreaming = undefined;
     } else {
-      // still being written, or not in the lane's transcript yet
+      // still being written, or not in the lane's journal yet
     }
     for (const [id, tool] of this.tools) {
-      if (this.results.has(id)) {
+      if (saved.tools.has(id)) {
         this.tools.delete(id);
       } else {
         // running, or its result not in the transcript yet
@@ -457,7 +565,7 @@ export class AgentModel {
 
   /**
    * A snapshot (attach, or a resync after a gap): the agent's state and what is in flight; the
-   * transcript is the journal's (setTranscript), what the window drew of it stays.
+   * transcript is the journal's (setWindow), what the window drew of it stays.
    */
   loadSnapshot(snapshot: SnapshotData): void {
     this.takeUnwritten(snapshot.unwritten);
@@ -573,7 +681,7 @@ export class AgentModel {
         break;
       }
       case "tool_execution_start":
-        if (this.results.has(String(r.toolCallId))) {
+        if (this.window.saved.tools.has(String(r.toolCallId))) {
           // its result came first, with the journal: it has ended
         } else {
           this.tools.set(String(r.toolCallId), { toolCallId: String(r.toolCallId), toolName: String(r.toolName), args: r.args, done: false, startedAt: Date.now() });
@@ -695,6 +803,6 @@ export class AgentModel {
 
   /** The tool call's result message in the transcript, if it has one. */
   toolResult(toolCallId: string): Message | undefined {
-    return this.results.get(toolCallId);
+    return this.window.results.get(toolCallId);
   }
 }

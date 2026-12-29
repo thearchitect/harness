@@ -73,6 +73,8 @@ async function fromJournal(raw: RawDriver, model: AgentModel, file: string): Pro
     hub: raw.hub,
     leaf: () => (model.agentId !== "" ? model.session?.leaf : undefined),
   });
+  // shown from its start to its end: its window holds all of it
+  source.want({ from: 0, to: 0, following: true });
   await source.track({ file, generation: "", count: 0 }, true);
   await source.load();
   return model;
@@ -163,8 +165,8 @@ export const scenario = defineScenario({
         // the web draws the lane in the session's transcript, the call without its result
         await web.waitForScreen((screen) => screen.tabs.length > 0);
         await web.key("escape"); // its own new session's folder: the session's tab
-        const page = await web.waitForText((shown) => shown.includes("reviewed"));
-        assert.ok(page.includes("working on it") && page.includes("also add tests"), page);
+        // its window is read once the view tells what it shows (the answer written in it shows before)
+        const page = await web.waitForText((shown) => shown.includes("reviewed") && shown.includes("working on it") && shown.includes("also add tests"));
         assert.ok(!page.includes("wait: ended"), "the result only opened");
         await raw.api.call(agent, { type: "harness_set", madness: false });
         assert.ok(existsSync(go));
