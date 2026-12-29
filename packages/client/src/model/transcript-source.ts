@@ -19,7 +19,8 @@
 // gains, at once; the rest when asked (`load`: everything, the ranges nearest the focus first).
 
 import { ENTRY_TYPES, customData } from "#protocol/documents/entries.ts";
-import type { Inventory } from "#protocol/hap.ts";
+import type { Inventory, SessionView } from "#protocol/hap.ts";
+import type { HarnessState } from "#protocol/state.ts";
 import type { InventoryEntryData } from "#protocol/inventory.ts";
 import { laneKey, laneMessages, type LaneAnchor } from "#protocol/lanes.ts";
 import { StoredFold, type StoredEntry } from "#protocol/stored-view.ts";
@@ -849,7 +850,7 @@ export class TranscriptSource {
     } else {
       return whenAnswered(this.fold === undefined && this.branch.complete ? store.storedView(this.hub, own) : undefined, (kept) => {
         if (kept !== undefined && kept.leaf === leaf) {
-          this.model.setStored(kept.state, kept.session);
+          this.tellStored(kept.state, kept.session);
           this.fold = undefined;
           return;
         } else {
@@ -877,12 +878,24 @@ export class TranscriptSource {
               this.fold = { numbers: Int32Array.from(numbers), fold: known.fold };
               const state = known.fold.state();
               const session = known.fold.session({ ...stored, sessionFile: own });
-              this.model.setStored(state, session);
+              this.tellStored(state, session);
               return this.branch.complete && numbers.length > 0 ? store.setStoredView(this.hub, own, { leaf, state, session }) : undefined;
             },
           );
         }
       });
+    }
+  }
+
+  /**
+   * A stored session's state and view into its model while no agent serves it: a fold that ends after
+   * an agent took the model (its snapshot came meanwhile) tells nothing, its leaf the agent's.
+   */
+  private tellStored(state: HarnessState, session: SessionView): void {
+    if (this.model.agentId === "") {
+      this.model.setStored(state, session);
+    } else {
+      // an agent's now: its snapshot told them
     }
   }
 

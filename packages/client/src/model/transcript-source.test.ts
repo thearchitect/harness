@@ -13,6 +13,7 @@ import { Logger } from "#protocol/log.ts";
 import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 import { LANE_ENTRY, type LaneAnchor } from "#protocol/lanes.ts";
 import { memoryStore } from "#testkit/store.ts";
+import { initialHarnessState } from "#protocol/state.ts";
 import { AgentModel } from "./agent-model.ts";
 import { matcherOf } from "./item-text.ts";
 import type { Sight } from "./transcript-viewport.ts";
@@ -367,6 +368,46 @@ test("the search: the store's matches mapped to the blocks that show them, in th
   assert.deepEqual(found.keys, ["u", "a"], "a result's match on its call's block");
   assert.equal(found.counts.get("a"), 1);
   assert.equal(found.positions.get("a"), 1);
+});
+
+test("a stored session's fold that ends after its agent took the model tells nothing: the branch drawn to the agent's leaf", async () => {
+  const entries = linear(3);
+  const files = { "/f": { generation: "g", entries } };
+  // the store's lines (what the fold reads) answered only when let go
+  const memory = memoryStore();
+  let letGo: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  let holding = false;
+  const store = new Proxy(memory, {
+    get(target, name, receiver) {
+      const value = Reflect.get(target, name, receiver) as unknown;
+      if (name === "lines" && holding && typeof value === "function") {
+        return (...args: unknown[]) => held.then(() => (value as (...a: unknown[]) => unknown).apply(target, args));
+      } else {
+        return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+      }
+    },
+  }) as SessionStore;
+  const source = hub(files, store);
+  const model = new AgentModel("");
+  holding = true;
+  const transcript = shown(model, source.sync, () => (model.agentId !== "" ? model.session?.leaf : undefined), ALL, { sessionId: "s", cwd: "/p" });
+  await transcript.track({ file: "/f", generation: "g", count: 3 });
+  // the agent takes the model while the fold reads; its journal gained an entry, its leaf there
+  const more = linear(4).slice(3);
+  entries.push(...more);
+  model.adopt("a1");
+  model.loaded({ journal: { file: "/f", generation: "g", count: 4 }, unwritten: [], session: { sessionId: "s", cwd: "/p", leaf: "e3", thinkingLevel: "off", activity: "idle", queue: { steering: [] }, usage: { costUsd: 0 } }, state: initialHarnessState(), interactions: [], status: {}, seq: 0, messages: 0 });
+  await source.sync.told("h", { file: "/f", generation: "g", count: 4, entries: lines(more, 4) });
+  letGo();
+  // the branch drawn to the agent's leaf, or the leaf taken from it by the fold
+  await new Promise<void>((resolve) => {
+    const check = (): void => (keys(model).at(-1) === "e3" || model.session?.leaf !== "e3" ? resolve() : undefined);
+    model.onChange(check);
+    check();
+  });
+  assert.equal(model.session?.leaf, "e3", "the agent's leaf, not the fold's");
+  assert.deepEqual(keys(model), ["e0", "e1", "e2", "e3"]);
 });
 
 test("a stored session's state and view folded from its branch, kept by the store for its leaf", async () => {
