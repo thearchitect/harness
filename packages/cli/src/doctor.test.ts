@@ -74,7 +74,26 @@ test("a lock of a process that is gone: --fix removes it", () => {
   assert.ok(!existsSync(lock));
 });
 
-test("harness's signing: none made, nothing told; modes told and set by --fix; a keychain that does not open, and one file without the other, are errors", () => {
+test("harness's signing on another system than macOS: nothing told, whatever is in macos/", () => {
+  const dir = home();
+  const layout = layoutOf(dir);
+  mkdirSync(layout.macos, { mode: 0o755 });
+  chmodSync(layout.macos, 0o755);
+  writeFileSync(layout.signingKeychain, "not a keychain", { mode: 0o644 });
+  writeFileSync(layout.signingPassword, "password\n", { mode: 0o644 });
+  assert.deepEqual(checkSigning(dir, true, "linux"), []);
+  assert.equal(statSync(layout.macos).mode & 0o777, 0o755, "nothing changed");
+  if (process.platform !== "darwin") {
+    assert.ok(
+      doctor(dir, undefined, false).every((finding) => !finding.path.startsWith(layout.macos)),
+      "the doctor of this system tells nothing of it",
+    );
+  } else {
+    // this system's doctor checks it: the test below
+  }
+});
+
+test("harness's signing: none made, nothing told; modes told and set by --fix; a keychain that does not open, and one file without the other, are errors", { skip: process.platform !== "darwin" ? "macOS only: harness signs nothing elsewhere" : false }, () => {
   const dir = home();
   const layout = layoutOf(dir);
   assert.deepEqual(checkSigning(dir, false), []);

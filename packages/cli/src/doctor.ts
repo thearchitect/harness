@@ -202,7 +202,7 @@ export function doctor(home: string, project: string | undefined, fix: boolean):
     ...checkPiFiles(layout.agent),
     ...walk(layout.sessions, ".jsonl").flatMap(checkSession),
     ...checkLocks(home, fix),
-    ...(process.platform === "darwin" ? checkSigning(home, fix) : []),
+    ...checkSigning(home, fix),
     ...(project !== undefined ? checkProject(project) : []),
   ];
 }
@@ -210,9 +210,17 @@ export function doctor(home: string, project: string | undefined, fix: boolean):
 /**
  * macOS: harness's signing of Harness.app (hub/macos-signing.ts), what of it is there: `macos/` 0700,
  * its keychain and password 0600, the keychain opening with the password. Apple's format: no
- * document, no format version.
+ * document, no format version. Another system has no such signing: nothing told.
  */
-export function checkSigning(home: string, fix: boolean): Finding[] {
+export function checkSigning(home: string, fix: boolean, platform: NodeJS.Platform = process.platform): Finding[] {
+  if (platform !== "darwin") {
+    return []; // harness signs nothing here
+  } else {
+    return checkMacSigning(home, fix);
+  }
+}
+
+function checkMacSigning(home: string, fix: boolean): Finding[] {
   const layout = layoutOf(home);
   const modes: [string, number][] = [
     [layout.macos, 0o700],
@@ -237,11 +245,13 @@ export function checkSigning(home: string, fix: boolean): Finding[] {
   if (existsSync(layout.signingKeychain) && existsSync(layout.signingPassword)) {
     const password = readFileSync(layout.signingPassword, "utf8").trim();
     const opened = spawnSync("/usr/bin/security", ["-i"], { input: `unlock-keychain -p ${password} "${layout.signingKeychain}"\n`, encoding: "utf8" });
-    found.push(
-      opened.status === 0 && !/returned -?\d+/.test(opened.stderr)
-        ? { level: "ok", path: layout.signingKeychain, what: "harness's signing keychain: opens with its password" }
-        : { level: "error", path: layout.signingKeychain, what: `harness's signing keychain does not open with ${layout.signingPassword}: ${opened.stderr.trim()} (Harness.app is not signed again until it does; moving both away makes a new certificate, and Harness's permissions are granted again)` },
-    );
+    if (opened.error !== undefined) {
+      found.push({ level: "error", path: layout.signingKeychain, what: `harness's signing keychain not checked: /usr/bin/security does not start (${opened.error.message})` });
+    } else if (opened.status === 0 && !/returned -?\d+/.test(opened.stderr)) {
+      found.push({ level: "ok", path: layout.signingKeychain, what: "harness's signing keychain: opens with its password" });
+    } else {
+      found.push({ level: "error", path: layout.signingKeychain, what: `harness's signing keychain does not open with ${layout.signingPassword}: ${opened.stderr.trim()} (Harness.app is not signed again until it does; moving both away makes a new certificate, and Harness's permissions are granted again)` });
+    }
   } else if (existsSync(layout.signingKeychain) || existsSync(layout.signingPassword)) {
     found.push({ level: "error", path: layout.macos, what: "harness's signing keychain and its password: one without the other (harness makes neither again over it; move both away for a new certificate)" });
   } else {
