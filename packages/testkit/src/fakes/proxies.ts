@@ -3,7 +3,10 @@
 // without Basic), and a themakers proxy's Worker (github.com/themakers/proxy, its PROTOCOL.md's
 // tunnel side: a WebSocket with the target and the token in its headers, "ok" or a failure's code,
 // then the bytes). Each resolves names of its own (`resolve`): a test's provider by a name that is
-// otherwise nowhere — so a connection that reaches it went through the proxy.
+// otherwise nowhere — so a connection that reaches it went through the proxy. Given names of its own,
+// it reaches only them and loopback: anything else (a browser's own requests to the world) is refused
+// as a target that cannot be reached, so a test never depends on the network. Every connection it
+// opens to a target is closed with it, connecting or connected.
 
 import { createServer as createHttpServer, type Server as HttpServer } from "node:http";
 import { connect, createServer, type AddressInfo, type Server, type Socket } from "node:net";
@@ -26,10 +29,39 @@ export type FakeProxyOptions = {
   auth?: { user: string; password: string };
 };
 
-/** The target as the proxy reaches it: a name of its own to its port on loopback, else as given. */
-function target(host: string, port: number, resolve: Record<string, number> | undefined): { host: string; port: number } {
+/**
+ * The target as the proxy reaches it: a name of its own to its port on loopback, else as given;
+ * undefined: one it does not reach (it was given names of its own, and this is neither one nor loopback).
+ */
+function target(host: string, port: number, resolve: Record<string, number> | undefined): { host: string; port: number } | undefined {
   const mapped = resolve?.[host];
-  return mapped !== undefined ? { host: "127.0.0.1", port: mapped } : { host, port };
+  if (mapped !== undefined) {
+    return { host: "127.0.0.1", port: mapped };
+  } else if (resolve === undefined || host === "localhost" || host === "::1" || /^127\./.test(host)) {
+    return { host, port };
+  } else {
+    return undefined; // the world: never a test's
+  }
+}
+
+/**
+ * A connection of the proxy's to its target, among the server's connections from its start: the
+ * proxy's close ends it, connecting or connected. Undefined (and `failed` told at once) for a target
+ * it does not reach.
+ */
+function dial(server: Server | HttpServer, to: { host: string; port: number } | undefined, failed: () => void): Socket | undefined {
+  if (to === undefined) {
+    failed();
+    return undefined;
+  } else {
+    const upstream = connect(to.port, to.host);
+    const sockets = taken.get(server) ?? new Set<Socket>();
+    taken.set(server, sockets);
+    sockets.add(upstream);
+    upstream.once("close", () => sockets.delete(upstream));
+    upstream.once("error", failed);
+    return upstream;
+  }
 }
 
 function joined(client: Socket, upstream: Socket, tunnels: Set<Socket>): void {
@@ -39,12 +71,16 @@ function joined(client: Socket, upstream: Socket, tunnels: Set<Socket>): void {
     client.destroy();
     upstream.destroy();
   };
-  client.on("close", done);
-  upstream.on("close", done);
-  client.on("error", done);
-  upstream.on("error", done);
-  client.pipe(upstream);
-  upstream.pipe(client);
+  if (client.destroyed) {
+    done(); // the client went while its target was dialled
+  } else {
+    client.on("close", done);
+    upstream.on("close", done);
+    client.on("error", done);
+    upstream.on("error", done);
+    client.pipe(upstream);
+    upstream.pipe(client);
+  }
 }
 
 /** Every connection a proxy took, open or not a tunnel yet: its close ends them all, as a proxy that goes away does. */
@@ -115,9 +151,9 @@ export async function startSocks5Proxy(options: FakeProxyOptions = {}): Promise<
         buffered = buffered.subarray(7 + length);
         client.off("data", onData);
         asked.push(`${host}:${port}`);
-        const to = target(host, port, options.resolve);
-        const upstream = connect(to.port, to.host);
-        upstream.once("connect", () => {
+        // refused: a connection the target refused (5)
+        const upstream = dial(server, target(host, port, options.resolve), () => client.end(Buffer.from([5, 5, 0, 1, 0, 0, 0, 0, 0, 0])));
+        upstream?.once("connect", () => {
           client.write(Buffer.from([5, 0, 0, 1, 127, 0, 0, 1, 0, 0]));
           if (buffered.length > 0) {
             upstream.write(buffered);
@@ -126,7 +162,6 @@ export async function startSocks5Proxy(options: FakeProxyOptions = {}): Promise<
           }
           joined(client, upstream, tunnels);
         });
-        upstream.once("error", () => client.end(Buffer.from([5, 5, 0, 1, 0, 0, 0, 0, 0, 0])));
       } else {
         // more to come
       }
@@ -153,9 +188,8 @@ export async function startHttpProxy(options: FakeProxyOptions = {}): Promise<Fa
     if (expected !== undefined && request.headers["proxy-authorization"] !== expected) {
       client.end("HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\n\r\n");
     } else {
-      const to = target(host, Number(port), options.resolve);
-      const upstream = connect(to.port, to.host);
-      upstream.once("connect", () => {
+      const upstream = dial(server, target(host, Number(port), options.resolve), () => client.end("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n"));
+      upstream?.once("connect", () => {
         client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
         if (head.length > 0) {
           upstream.write(head);
@@ -164,7 +198,6 @@ export async function startHttpProxy(options: FakeProxyOptions = {}): Promise<Fa
         }
         joined(client, upstream, tunnels);
       });
-      upstream.once("error", () => client.end("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n"));
     }
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -188,25 +221,25 @@ export async function startThemakersProxy(options: FakeProxyOptions & { token: s
         ws.close(1008, "client_not_allowed");
       } else {
         const [host = "", port = "0"] = authority.replace(/^\[(.*)\](?=:)/, "$1").split(/:(?=\d+$)/);
-        const to = target(host, Number(port), options.resolve);
-        const upstream = connect(to.port, to.host);
-        upstream.once("connect", () => {
-          tunnels.add(upstream);
-          ws.send("ok");
-          ws.on("message", (data, binary) => (binary ? upstream.write(data as Buffer) : ws.close(1003)));
-          upstream.on("data", (data) => ws.send(data));
-          upstream.on("end", () => ws.close(1000));
-          upstream.on("close", () => tunnels.delete(upstream));
-          ws.on("close", () => upstream.destroy());
-        });
-        upstream.once("error", () => {
-          if (!tunnels.has(upstream)) {
+        let connected = false;
+        const upstream = dial(server, target(host, Number(port), options.resolve), () => {
+          if (!connected) {
             ws.send("connect_failed");
             ws.close(1008, "connect_failed");
           } else {
             ws.close(1011, "target error");
           }
         });
+        upstream?.once("connect", () => {
+          connected = true;
+          tunnels.add(upstream);
+          ws.send("ok");
+          ws.on("message", (data, binary) => (binary ? upstream.write(data as Buffer) : ws.close(1003)));
+          upstream.on("data", (data) => ws.send(data));
+          upstream.on("end", () => ws.close(1000));
+          upstream.on("close", () => tunnels.delete(upstream));
+        });
+        ws.on("close", () => upstream?.destroy()); // the client went, connected or not
       }
     });
   });
