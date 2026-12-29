@@ -101,17 +101,22 @@ test("a redirect into a file stays as written, between the file's naming and its
     assert.deepEqual(opens(recorded.script), named, command);
     assert.equal(recorded.script.includes("__h_fe"), named.length > 0 && !command.startsWith("exec"), `${command}: its end (exec's file is followed to the command's end)`);
   }
-  // the redirect as written, inside
-  assert.match((await recording("make > out.log")).script, /__h_fo 0 1 t "\$\?" out\.log && :\n\s*make >out\.log\n\s*__h_fe 0 "\$\?" "\$\{__h_q0-\}" && :/);
+  // the redirect as written, on a group whose first command tells it was made
+  assert.match(
+    (await recording("make > out.log")).script,
+    /__h_fo 0 1 t "\$\?" out\.log && :\n\s*\{\n\s*__h_fm 0 "\$\?" "\$\{__h_q0-\}" && :\n\s*make\n\s*\} >out\.log\n\s*__h_fe 0 "\$\?" "\$\{__h_q0-\}" && :/,
+  );
+  // exec's redirect stays the shell's: made by its status, after it
+  assert.match((await recording("exec > f")).script, /__h_fo 0 1 t "\$\?" f && :\n\s*exec >f\n\s*__h_fm 0 "\$\?" "\$\{__h_q0-\}" x && :/);
 });
 
 test("a target that is not plain is expanded once, before; a plain one is passed as written", async () => {
   const impure = (await recording('make > "$(mktemp)"')).script;
   // the substitution recorded inside, as any
-  assert.match(impure, /__h_s="\$\?"\n\s*__h_p0="\$\(\{\n\s*mktemp\n\s*__h_rec 0 \$\?\n\s*\}\)" \|\| :\n\s*__h_fo 0 1 t "\$\{__h_s\}" "\$\{__h_p0\}" && :\n\s*make >"\$\{__h_p0\}"/);
+  assert.match(impure, /__h_s="\$\?"\n\s*__h_p0="\$\(\{\n\s*mktemp\n\s*__h_rec 0 \$\?\n\s*\}\)" \|\| :\n\s*__h_fo 0 1 t "\$\{__h_s\}" "\$\{__h_p0\}" && :\n\s*\{\n\s*__h_fm 0 [^\n]*\n\s*make\n\s*\} >"\$\{__h_p0\}"/);
   assert.equal((impure.match(/mktemp/g) ?? []).length, 1);
   const plain = (await recording('make > "$D/out log"')).script;
-  assert.match(plain, /__h_fo 0 1 t "\$\?" "\$D\/out log" && :\n\s*make >"\$D\/out log"/);
+  assert.match(plain, /__h_fo 0 1 t "\$\?" "\$D\/out log" && :\n\s*\{\n\s*__h_fm 0 [^\n]*\n\s*make\n\s*\} >"\$D\/out log"/);
   assert.match((await recording("make > $RANDOM")).script, /__h_p0=/, "$RANDOM changes between two expansions: expanded once");
 });
 

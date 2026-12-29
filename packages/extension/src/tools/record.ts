@@ -41,30 +41,38 @@ const RECORDER = `__h_rec() { local __h_s=$2; printf '%s\\n' "$*" >&${CHANNEL_FD
 /**
  * The files' helpers (`wrapFiles`), bash 3.2's builtins only. `__h_fo <rid> <fds> <t|a> <$?> <target…>`:
  * a target of one word, made absolute, is named on the records' channel (`f+ <rid> <fds> <mode>
- * <path>`, kept in `__h_q<rid>`) and harness's answer awaited. `__h_fe <rid> <$?> <path>`: the end
- * (`f- <rid> <path>`), harness's answer awaited. Each gives back the `$?` it was given; their own I/O
- * is silent (a `sudo` closes the channels: the command goes on unrecorded).
+ * <path>`, kept in `__h_q<rid>`) and harness's answer awaited. `__h_fm <rid> <$?> <path> [x]`: the
+ * redirect was made (`f= <rid> <path>`, from inside what it redirects; `x`: after an `exec`, when
+ * its `$?` is 0) — a file's times cannot tell it (Linux's are of a coarse clock), and a redirect
+ * that failed (`noclobber`) made none. `__h_fe <rid> <$?> <path>`: the end (`f- <rid> <path>`),
+ * harness's answer awaited. Each gives back the `$?` it was given; their own I/O is silent (a
+ * `sudo` closes the channels: the command goes on unrecorded).
  */
 const FILE_HELPERS = [
   `__h_fo() { local __h_r=$1 __h_d=$2 __h_m=$3 __h_t=$4 __h_f __h_a; shift 4; printf -v "__h_q$__h_r" '%s' ''; if [ $# -eq 1 ]; then __h_f=$1; case $__h_f in /*) ;; *) __h_f=$PWD/$__h_f ;; esac; case $__h_f in *$'\\n'*) ;; *) printf -v "__h_q$__h_r" '%s' "$__h_f"; printf 'f+ %s %s %s %s\\n' "$__h_r" "$__h_d" "$__h_m" "$__h_f" >&${CHANNEL_FDS.records} 2>/dev/null && read -r -u ${CHANNEL_FDS.acks} __h_a 2>/dev/null ;; esac; fi; return "$__h_t"; }`,
+  `__h_fm() { local __h_a; if [ -n "$3" ] && { [ "$4" != x ] || [ "$2" = 0 ]; }; then printf 'f= %s %s\\n' "$1" "$3" >&${CHANNEL_FDS.records} 2>/dev/null && read -r -u ${CHANNEL_FDS.acks} __h_a 2>/dev/null; fi; return "$2"; }`,
   `__h_fe() { local __h_a; if [ -n "$3" ]; then printf 'f- %s %s\\n' "$1" "$3" >&${CHANNEL_FDS.records} 2>/dev/null && read -r -u ${CHANNEL_FDS.acks} __h_a 2>/dev/null; fi; return "$2"; }`,
 ].join("\n");
 
 /** What every recorded command runs first, after the shell's own prefix. */
 export const RECORD_PRELUDE = `${MOVE_CHANNELS}\n${RECORDER}\n${FILE_HELPERS}`;
 
-/** A record of a file (`__h_fo`, `__h_fe`): followed from now, or to its end. */
-export type FileRecord = { kind: "open"; rid: number; fds: "1" | "2" | "12"; mode: "t" | "a"; path: string } | { kind: "end"; rid: number; path: string };
+/** A record of a file (`__h_fo`, `__h_fm`, `__h_fe`): followed from now, its redirect made, or to its end. */
+export type FileRecord = { kind: "open"; rid: number; fds: "1" | "2" | "12"; mode: "t" | "a"; path: string } | { kind: "made" | "end"; rid: number; path: string };
 
 const FILE_OPEN = /^f\+ (\d+) (1|2|12) ([ta]) (\/.*)$/;
+const FILE_MADE = /^f= (\d+) (\/.*)$/;
 const FILE_END = /^f- (\d+) (\/.*)$/;
 
 /** A line of the records' channel when it is a file's record (else a status's, or the command's own). */
 export function fileRecord(line: string): FileRecord | undefined {
   const open = FILE_OPEN.exec(line);
+  const made = FILE_MADE.exec(line);
   const end = FILE_END.exec(line);
   if (open !== null) {
     return { kind: "open", rid: Number(open[1]), fds: open[2] as "1" | "2" | "12", mode: open[3] as "t" | "a", path: open[4]! };
+  } else if (made !== null) {
+    return { kind: "made", rid: Number(made[1]), path: made[2]! };
   } else if (end !== null) {
     return { kind: "end", rid: Number(end[1]), path: end[2]! };
   } else {
@@ -431,7 +439,9 @@ async function instrument(tools: RecordTools, tree: Node, source: string, units:
   };
 
   // redirects into files: the statement, its redirects as written, between `__h_fo` for each file
-  // and `__h_fe` for each (FILE_HELPERS); a target that is not pure is expanded once, before
+  // and `__h_fe` for each (FILE_HELPERS); a target that is not pure is expanded once, before. The
+  // statement goes into a group the redirects apply to, `__h_fm` first inside it: it runs only when
+  // bash made them (an `exec`'s, after it, by its status)
   const wrapFiles = (stmt: Stmt): void => {
     const redirects = (stmt.Redirs ?? []).flatMap((redir) => {
       const file = fileRedirect(redir);
@@ -444,6 +454,7 @@ async function instrument(tools: RecordTools, tree: Node, source: string, units:
       files = true;
       const before: Stmt[] = [];
       const after: Stmt[] = [];
+      const made: Word[][] = [];
       for (const { redir, fds, mode } of redirects) {
         const rid = String(scope.rids.next);
         scope.rids.next += 1;
@@ -459,11 +470,18 @@ async function instrument(tools: RecordTools, tree: Node, source: string, units:
           target = quoted(param(`__h_p${rid}`));
         }
         before.push(quietly(call(lit("__h_fo"), lit(rid), lit(fds), lit(mode), status, target), "&&"));
-        const named: Word = { Parts: [{ Type: "DblQuoted", Parts: [{ Type: "ParamExp", Param: { Value: `__h_q${rid}` }, Exp: { Op: "-", Word: { Parts: [] } } }] }] };
-        after.unshift(quietly(call(lit("__h_fe"), lit(rid), quoted(param("?", true)), named), "&&"));
+        const named = (): Word => ({ Parts: [{ Type: "DblQuoted", Parts: [{ Type: "ParamExp", Param: { Value: `__h_q${rid}` }, Exp: { Op: "-", Word: { Parts: [] } } }] }] });
+        made.push([lit("__h_fm"), lit(rid), quoted(param("?", true)), named()]);
+        after.unshift(quietly(call(lit("__h_fe"), lit(rid), quoted(param("?", true)), named()), "&&"));
       }
-      const redirected: Stmt = { Cmd: stmt.Cmd, Redirs: stmt.Redirs };
-      stmt.Cmd = { Type: "Block", Stmts: [...before, redirected, ...(bareExec(redirected) ? [] : after)] };
+      const statement: Stmt = { Cmd: stmt.Cmd, Redirs: stmt.Redirs };
+      if (bareExec(statement)) {
+        // its redirects stay the shell's: made when its status is 0; followed to the command's end
+        stmt.Cmd = { Type: "Block", Stmts: [...before, statement, ...made.map((args) => quietly(call(...args, lit("x")), "&&"))] };
+      } else {
+        const redirected: Stmt = { Cmd: { Type: "Block", Stmts: [...made.map((args) => quietly(call(...args), "&&")), { Cmd: stmt.Cmd }] }, Redirs: stmt.Redirs };
+        stmt.Cmd = { Type: "Block", Stmts: [...before, redirected, ...after] };
+      }
       stmt.Redirs = [];
     }
   };

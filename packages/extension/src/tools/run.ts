@@ -418,10 +418,18 @@ export class CommandOutput {
       this.recordLines.push(line);
     } else {
       try {
-        if (file.kind === "open") {
-          this.taps.open(file.path, file.mode);
-        } else {
-          this.taps.end(file.path);
+        switch (file.kind) {
+          case "open":
+            this.taps.open(file.path, file.mode);
+            break;
+          case "made":
+            this.taps.made(file.path);
+            break;
+          case "end":
+            this.taps.end(file.path);
+            break;
+          default:
+            throw new Error(`unknown record of a file: ${String(file satisfies never)}`);
         }
       } finally {
         if (this.acks !== undefined && this.acks.writable) {

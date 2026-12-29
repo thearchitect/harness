@@ -68,6 +68,21 @@ export class FileTaps {
     }
   }
 
+  /**
+   * Bash made the file's redirect (opened it, truncated): what it holds from now is this command's,
+   * whatever its times say (Linux stamps a file by a coarse clock: written again, as long, within a
+   * tick, it looks unchanged). A redirect that failed (`noclobber`, no folder) makes none: the file
+   * keeps what it held, never read.
+   */
+  made(path: string): void {
+    const file = this.followed.get(path);
+    if (file === undefined) {
+      // not followed (its own logs, not a file)
+    } else {
+      file.before = undefined;
+    }
+  }
+
   /** A redirect of the file ended: read to its end; the last writer's end ends it. */
   end(path: string): void {
     const file = this.followed.get(path);

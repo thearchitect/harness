@@ -202,7 +202,8 @@ const FILE_CASES: [command: string, ok: boolean, full: string[], files?: Record<
   ["for i in 1 2; do echo $i > f$i; done; cat f2", true, ["→ f1", "1", "→ f2", "2", "2"]],
   ["g() { echo body; } > g; g; g", true, ["→ g", "body", "body"]],
   ["bash -c 'echo inner > i'; cat i", true, ["→ i", "inner", "inner"]],
-  ["echo a > /dev/stderr", true, ["a"]],
+  // not a file kept: a fifo (`/dev/stderr` is no case: on Linux node's pipes are sockets, which it cannot open)
+  ["mkfifo p; cat p & echo a > p; wait", true, ["a"]],
   ["(echo late) > bg & wait; cat bg", true, ["→ bg", "late", "late"]],
 ];
 
