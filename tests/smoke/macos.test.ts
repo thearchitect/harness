@@ -26,6 +26,8 @@ describe(
   () => {
     const root = bundle ?? "";
     const app = join(root, "share", "harness", "macos", "Harness.app");
+    /** The bundle's store path, which its entries name (HARNESS_BUNDLE may be a link to it: ./result). */
+    const store = (): string => realpathSync(root);
 
     test("no Applications/ in the bundle: a profile's manager (home-manager, nix-darwin) would copy it as a second app; the hub places the one", () => {
       assert.equal(existsSync(join(root, "Applications")), false);
@@ -71,12 +73,13 @@ describe(
       const config = realpathSync(join(root, "share", "harness", "macos", "kitty-config"));
       assert.ok(existsSync(join(config, "kitty.conf")));
       // started with no command (the Dock: Launch Services gives none): harness; harness-open gives its own
-      assert.match(readFileSync(join(config, "session.conf"), "utf8"), /^launch \S+\/bin\/harness-shell\n$/);
+      // the bundle's own harness-shell, which runs the bundle's own harness (never the inner launcher's store path)
+      assert.equal(readFileSync(join(config, "session.conf"), "utf8"), `launch ${join(store(), "libexec", "harness-shell")}\n`);
       assert.equal(existsSync(join(config, "macos-launch-services-cmdline")), false, "it would replace harness-open's directory");
       const conf = readFileSync(join(config, "kitty.conf"), "utf8");
       assert.match(conf, /^shell \.$/m, "tabs and splits: the user's own shell");
       assert.match(conf, /^startup_session session\.conf$/m);
-      assert.match(conf, /^map \S+ cmd\+n launch --type=os-window --cwd=current \S+\/bin\/harness-shell$/m, "a new window runs harness");
+      assert.ok(conf.split("\n").some((line) => /^map \S+ cmd\+n launch --type=os-window --cwd=current /.test(line) && line.endsWith(` ${join(store(), "libexec", "harness-shell")}`)), "a new window runs the bundle's harness");
       assert.match(conf, /^env KITTY_CONFIG_DIRECTORY$/m, "its programs do not inherit it");
       assert.doesNotMatch(conf, /@\w+@/, "every placeholder filled");
       // kitty's own reading of it: every key known, the values taken
@@ -142,17 +145,17 @@ describe(
         assert.deepEqual(args.slice(0, 2), ["-n", "-a"]);
         assert.match(args[2] ?? "", /\/Harness\.app$/, "the Harness app (the bundle's, none placed in this home)");
         // the bundle's own app is told its configuration (a placed copy's Info.plist names it)
-        assert.deepEqual(args.slice(3, 5), ["--env", `KITTY_CONFIG_DIRECTORY=${realpathSync(join(root, "share", "harness", "macos", "kitty-config"))}`]);
+        assert.deepEqual(args.slice(3, 5), ["--env", `KITTY_CONFIG_DIRECTORY=${join(store(), "share", "harness", "macos", "kitty-config")}`]);
         assert.deepEqual(args.slice(5, 10), ["--args", "--single-instance", "--directory", directory, "--"]);
         harnessShell = args[10] ?? "";
-        assert.match(harnessShell, /\/bin\/harness-shell$/);
+        assert.equal(harnessShell, join(store(), "libexec", "harness-shell"));
       });
 
       // the window's command: harness through the login shell, interactive
       execFileSync(harnessShell, [], { env });
       const ran = readFileSync(shellCalls, "utf8").split("\x1f").filter((part) => part !== "");
       assert.deepEqual(ran.slice(0, 3), ["-l", "-i", "-c"]);
-      assert.match(ran[3] ?? "", /^exec \S+\/bin\/harness$/);
+      assert.equal(ran[3], `exec ${join(store(), "bin", "harness")}`, "the bundle's own harness: its Harness app is found beside it");
 
       const refused = spawnSync(join(root, "bin", "harness-open"), [first, join(scratch, "missing")], { env, encoding: "utf8" });
       assert.notEqual(refused.status, 0);

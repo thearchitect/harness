@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
@@ -13,12 +13,12 @@ import { READ_KITTY_CONFIG, type KittyConfigRead } from "#testkit/fixtures/kitty
 
 const bundle = process.env.HARNESS_BUNDLE;
 
-/** The wrapper harness-open runs: harness-kitty, named in harness-open. */
+/** The wrapper harness-open runs: the bundle's own harness-kitty (libexec/), named in harness-open. */
 function harnessKitty(root: string): string {
   const open = readFileSync(join(root, "bin", "harness-open"), "utf8");
-  const found = /(\S+\/bin\/harness-kitty)/.exec(open)?.[1];
-  assert.ok(found !== undefined, "harness-open runs harness-kitty");
-  return found;
+  const found = /(\S+\/harness-kitty)\b/.exec(open)?.[1];
+  assert.equal(found, join(realpathSync(root), "libexec", "harness-kitty"), "harness-open runs the bundle's harness-kitty");
+  return found ?? "";
 }
 
 describe(

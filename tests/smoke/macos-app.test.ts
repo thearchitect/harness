@@ -10,7 +10,7 @@
 
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { promisify } from "node:util";
 import { tmpdir } from "node:os";
@@ -24,6 +24,7 @@ import { SERVICE_LABEL, serviceLog, servicePlistPath } from "#cli/hub-service.ts
 import { socketPath } from "#hub/endpoints/unix.ts";
 import { gone, until, untilValue } from "#testkit/wait.ts";
 import { parsePermissionLines, PERMISSION_SERVICES, sortPermissions } from "#protocol/permissions.ts";
+import { unregisterApps } from "#testkit/stand/launch-services.ts";
 
 const bundle = process.env.HARNESS_BUNDLE;
 const execFileAsync = promisify(execFile);
@@ -224,6 +225,86 @@ describe(
       execFileSync(join(copy, "Contents", "MacOS", "Harness"), ["--swap", one, two]);
       assert.equal(readFileSync(join(one, "name"), "utf8"), "two");
       assert.equal(readFileSync(join(two, "name"), "utf8"), "one");
+    });
+  },
+);
+
+// The bundle's real harness-setup, as an install and a home-manager activation run it, in a home of
+// its own: it places and signs Harness.app, then finds it current. A harness command away from its
+// bundle (the fault it had: the inner launcher's store path) fails, naming where it looked, instead
+// of placing nothing in silence. Its apps are unregistered from LaunchServices and its keychains
+// deleted, whatever it came to; Finder's services are not flushed (the Quick Action placed first).
+describe(
+  "harness-setup on the bundle: Harness.app placed and signed; a harness command without it beside it fails, naming where it looked",
+  { skip: process.platform !== "darwin" ? "macOS only" : bundle === undefined ? "needs a bundle: HARNESS_BUNDLE=$(nix build --print-out-paths)" : false },
+  () => {
+    const root = bundle ?? "";
+    const scratch = mkdtempSync(join(tmpdir(), "harness-setup-"));
+    const keychains: string[] = [];
+
+    /** A home of its own: the user's Finder Quick Action placed already; nothing of this process's harness in its environment. */
+    function home(name: string): { home: string; harnessHome: string; env: NodeJS.ProcessEnv } {
+      const path = join(scratch, name);
+      const services = join(path, "Library", "Services");
+      mkdirSync(services, { recursive: true });
+      execFileSync("/bin/cp", ["-RL", join(root, "share", "harness", "macos", "Harness.workflow"), join(services, "Harness.workflow")]);
+      execFileSync("/bin/chmod", ["-R", "u+w", services]);
+      const harnessHome = join(path, ".harness");
+      keychains.push(layoutOf(harnessHome).signingKeychain);
+      const env = { PATH: "/usr/bin:/bin", HOME: path, HARNESS_HOME: harnessHome, LANG: "en_US.UTF-8", USER: process.env.USER ?? "", LOGNAME: process.env.LOGNAME ?? "", TMPDIR: process.env.TMPDIR ?? tmpdir() };
+      return { home: path, harnessHome, env };
+    }
+
+    after(() => {
+      for (const keychain of keychains) {
+        spawnSync("/usr/bin/security", ["delete-keychain", keychain]);
+      }
+      unregisterApps(scratch);
+      rmSync(scratch, { recursive: true, force: true });
+    });
+
+    test("placed and signed to harness's requirement, then current: a second run changes nothing", () => {
+      const { home: path, harnessHome, env } = home("home");
+      const layout = layoutOf(harnessHome);
+      const copy = join(path, "Applications", "Harness.app");
+      const setup = join(root, "bin", "harness-setup");
+
+      const first = spawnSync(setup, [], { env, encoding: "utf8" });
+      assert.equal(first.status, 0, first.stdout + first.stderr);
+      for (const line of ["Harness signing: made", "Harness: placed", "Harness Browser: placed", "Harness kitty configuration: placed", "Finder: the Harness Quick Action is up to date"]) {
+        assert.match(first.stdout, new RegExp(`^${line}$`, "m"), first.stdout + first.stderr);
+      }
+      assert.ok(existsSync(join(copy, "Contents", "MacOS", "Harness")));
+      assert.ok(existsSync(layout.signingKeychain));
+      assert.ok(existsSync(layout.signingPassword));
+      const certificate = /SHA-1 hash: ([0-9A-F]{40})/.exec(execFileSync("/usr/bin/security", ["find-certificate", "-c", "harness code signing", "-Z", layout.signingKeychain], { encoding: "utf8" }))?.[1] ?? "";
+      assert.match(certificate, /^[0-9A-F]{40}$/);
+      const designated = spawnSync("/usr/bin/codesign", ["-d", "-r", "-", copy], { encoding: "utf8" });
+      assert.match(designated.stdout + designated.stderr, new RegExp(`designated => identifier "io\\.github\\.thearchitect\\.harness\\.app" and certificate leaf = H"${certificate.toLowerCase()}"`));
+
+      const source = join(path, "Applications", ".Harness.app.source");
+      const before = { copy: statSync(copy), source: readFileSync(source, "utf8"), sourceTime: statSync(source).mtimeMs, keychain: readFileSync(layout.signingKeychain) };
+      const second = spawnSync(setup, [], { env, encoding: "utf8" });
+      assert.equal(second.status, 0, second.stdout + second.stderr);
+      for (const line of ["Harness signing: current", "Harness: current", "Harness Browser: current", "Harness kitty configuration: current"]) {
+        assert.match(second.stdout, new RegExp(`^${line}$`, "m"), second.stdout + second.stderr);
+      }
+      const now = statSync(copy);
+      assert.deepEqual([now.ino, now.mtimeMs], [before.copy.ino, before.copy.mtimeMs], "the copy as it was");
+      assert.equal(readFileSync(source, "utf8"), before.source);
+      assert.equal(statSync(source).mtimeMs, before.sourceTime);
+      assert.ok(readFileSync(layout.signingKeychain).equals(before.keychain), "the keychain as it was");
+    });
+
+    test("a harness command away from its bundle: __apps fails, naming the Harness.app it looked for", () => {
+      const { env } = home("bare-home");
+      const bare = join(scratch, "bare", "bin", "harness");
+      mkdirSync(dirname(bare), { recursive: true });
+      execFileSync("/bin/cp", [join(root, "bin", "harness"), bare]);
+      const run = spawnSync(bare, ["__apps"], { env, encoding: "utf8" });
+      assert.notEqual(run.status, 0, run.stdout + run.stderr);
+      const looked = join(realpathSync(join(scratch, "bare")), "share", "harness", "macos", "Harness.app");
+      assert.ok(run.stderr.includes(`Harness: ${bare}: no Harness.app in its bundle (${looked})`), run.stdout + run.stderr);
     });
   },
 );

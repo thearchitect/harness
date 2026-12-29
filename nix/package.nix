@@ -974,19 +974,17 @@ let
   # (kitty/harness.conf: its first and new windows run harness through the user's login shell,
   # tabs and splits the user's shell), whatever kitty of their own the user has. Placed among the
   # system's apps by packages/hub/src/apps.ts, which finds it in this bundle.
-  executable =
-    name: file:
-    runCommand name { } ''
-      install -Dm755 ${file} $out/bin/${name}
-    '';
-  harnessShell = "${
-    executable "harness-shell" (
-      replaceVars ./harness-shell.sh {
-        inherit runtimeShell;
-        harness = "${harness}/bin/harness";
-      }
-    )
-  }/bin/harness-shell";
+  #
+  # Every entry that runs harness runs the bundle's own bin/harness, never the inner launcher's
+  # store path: its $0 is HARNESS_EXECUTABLE, through which harness finds its bundle (the Harness
+  # app, the kitty configuration). The bundle's $out cannot be named in its own inputs, so these
+  # are templates whose paths into the bundle (null: left as they are) its install phase fills in:
+  # harness-shell (libexec/), the kitty configuration, harness-kitty (libexec/, Linux),
+  # harness-open and harness-setup (bin/).
+  harnessShell = replaceVars ./harness-shell.sh {
+    inherit runtimeShell;
+    harness = null;
+  };
   # Linux: the variables harness-kitty sets for kitty alone, its windows' programs without them
   kittyEnv = lib.optionalString stdenv.hostPlatform.isLinux ''
     env __EGL_VENDOR_LIBRARY_FILENAMES
@@ -997,14 +995,12 @@ let
     env HARNESS_HOST_LD_LIBRARY_PATH
     env FONTCONFIG_FILE
   '';
-  kittyConfig = runCommand "harness-kitty-config" { } ''
-    mkdir -p $out
-    substitute ${./kitty/harness.conf} $out/kitty.conf \
-      --replace-fail @harnessShell@ ${harnessShell} \
-      --replace-fail @linuxEnv@ ${lib.escapeShellArg (kittyEnv + "env KITTY_CONFIG_DIRECTORY\n")}
-    # the first window when it is started with no command (the Dock, Spotlight, a launcher): harness
-    echo "launch ${harnessShell}" > $out/session.conf
-  '';
+  kittyConf = replaceVars ./kitty/harness.conf {
+    harnessShell = null;
+    linuxEnv = kittyEnv + "env KITTY_CONFIG_DIRECTORY\n";
+  };
+  # where the bundle keeps the kitty configuration: macOS's is found there by packages/hub/src/apps.ts
+  kittyConfigDir = if stdenv.hostPlatform.isDarwin then "share/harness/macos/kitty-config" else "share/harness/kitty-config";
   kittyApp = "${kitty}/Applications/kitty.app";
   # macOS: Harness, the app's main executable (macos-app/harness.m): the window (kitty beside it,
   # with the PATH kitty's wrapper adds, taken from the wrapper here: kitty-path.py fails the build
@@ -1058,30 +1054,27 @@ let
       <cachedir prefix="xdg">fontconfig</cachedir>
     </fontconfig>
   '';
-  harnessKitty = "${
-    executable "harness-kitty" (
-      replaceVars ./harness-kitty.sh {
-        inherit
-          runtimeShell
-          mesa
-          libglvnd
-          kitty
-          ;
-        fontsConf = kittyFonts;
-        config = kittyConfig;
-      }
-    )
-  }/bin/harness-kitty";
+  harnessKitty = replaceVars ./harness-kitty.sh {
+    inherit
+      runtimeShell
+      mesa
+      libglvnd
+      kitty
+      ;
+    fontsConf = kittyFonts;
+    config = null;
+  };
   # each platform's part alone (the other's names nothing that builds there)
   harnessOpen = replaceVars ./harness-open.sh (
     {
-      inherit runtimeShell harnessShell;
+      inherit runtimeShell;
+      harnessShell = null;
     }
     // (
       if stdenv.hostPlatform.isDarwin then
         {
           harnessApp = "${harnessApp}/Applications/Harness.app";
-          inherit kittyConfig;
+          kittyConfig = null;
           harnessKitty = "/no-kitty-wrapper-on-macos";
           setsid = "/no-setsid-on-macos";
         }
@@ -1089,7 +1082,7 @@ let
         {
           harnessApp = "/no-harness-app-on-linux";
           kittyConfig = "/no-harness-app-on-linux";
-          inherit harnessKitty;
+          harnessKitty = null;
           setsid = "${util-linux}/bin/setsid";
         }
     )
@@ -1099,7 +1092,7 @@ let
   workflow = ../macos/Harness.workflow;
   harnessSetup = replaceVars ../macos/harness-setup.sh {
     inherit runtimeShell workflow;
-    harness = "${harness}/bin/harness";
+    harness = null;
   };
 in
 assert lib.assertMsg (unknownBundled == [ ])
@@ -1155,22 +1148,40 @@ stdenvNoCC.mkDerivation {
   ) (lib.attrValues toolsOnPath)
   # the Harness app: found here by packages/hub/src/apps.ts (share/harness/macos/Harness.app, the
   # icon), which places its copy; never in Applications/, which home-manager and nix-darwin would copy too
+  #
+  # The window's entries, filled in here with this bundle's own paths (see harnessShell):
+  # libexec/harness-shell runs $out/bin/harness; the kitty configuration's first and new windows run
+  # it; harness-open opens windows with it
   + lib.optionalString desktop ''
+    install -Dm755 ${harnessShell} $out/libexec/harness-shell
+    substituteInPlace $out/libexec/harness-shell --replace-fail @harness@ $out/bin/harness
+    mkdir -p $out/${kittyConfigDir}
+    substitute ${kittyConf} $out/${kittyConfigDir}/kitty.conf --replace-fail @harnessShell@ $out/libexec/harness-shell
+    # the first window when it is started with no command (the Dock, Spotlight, a launcher): harness
+    echo "launch $out/libexec/harness-shell" > $out/${kittyConfigDir}/session.conf
     install -Dm755 ${harnessOpen} $out/bin/harness-open
+    substituteInPlace $out/bin/harness-open \
+      --replace-fail @harnessShell@ $out/libexec/harness-shell \
+      ${if stdenv.hostPlatform.isDarwin then "--replace-fail @kittyConfig@ $out/${kittyConfigDir}" else "--replace-fail @harnessKitty@ $out/libexec/harness-kitty"}
     install -Dm644 ${icons}/share/icons/hicolor/256x256/apps/harness.png $out/share/icons/hicolor/256x256/apps/harness.png
   ''
   # WSL: the Windows desktop shortcut's icon (install.sh)
   + lib.optionalString (desktop && stdenv.hostPlatform.isLinux) ''
     install -Dm644 ${icons}/Harness.ico $out/share/harness/Harness.ico
   ''
+  # Linux: the bundle's kitty with the configuration above
+  + lib.optionalString (desktop && stdenv.hostPlatform.isLinux) ''
+    install -Dm755 ${harnessKitty} $out/libexec/harness-kitty
+    substituteInPlace $out/libexec/harness-kitty --replace-fail @config@ $out/${kittyConfigDir}
+  ''
   + lib.optionalString (desktop && stdenv.hostPlatform.isDarwin) ''
-    mkdir -p $out/share/harness/macos
     ln -s ${harnessApp}/Applications/Harness.app $out/share/harness/macos/Harness.app
-    # the app's kitty configuration: ~/.harness/macos/kitty-config links here (harness __apps)
-    ln -s ${kittyConfig} $out/share/harness/macos/kitty-config
+    # the app's kitty configuration (made above, in share/harness/macos/kitty-config):
+    # ~/.harness/macos/kitty-config links here (harness __apps)
     ln -s ${kitty}/bin/kitty $out/bin/kitty
     ln -s ${kitty}/bin/kitten $out/bin/kitten
     install -Dm755 ${harnessSetup} $out/bin/harness-setup
+    substituteInPlace $out/bin/harness-setup --replace-fail @harness@ $out/bin/harness
     ln -s ${workflow} $out/share/harness/macos/Harness.workflow
   ''
   + ''

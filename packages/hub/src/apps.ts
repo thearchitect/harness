@@ -12,7 +12,8 @@
 //   kitty configuration; signed with harness's own certificate (macos-signing.ts), checked against
 //   its requirement, and swapped in at once (`Harness --swap`) — no moment without a signed app
 //   there. `.Harness.app.source` beside it names what it was made of (the bundle's app, the
-//   certificate, the configuration's link);
+//   certificate, the configuration's link); a harness command without it beside it (one run from
+//   outside its bundle) is told by `harness __apps` (missingHarnessApp), never skipped in silence;
 // - Linux: a desktop entry `harness.desktop` running the bundle's `harness-open`.
 //
 // The system's web browser that is harness's browser (docs/operations/browser.md, "Links"): every
@@ -115,15 +116,11 @@ export function browserAppPlace(env: NodeJS.ProcessEnv = process.env): BrowserAp
  * bundle's icon.
  */
 export function harnessAppOf(platform: NodeJS.Platform, executable: string): HarnessAppSource | undefined {
-  let bundle: string;
-  try {
-    bundle = dirname(dirname(realpathSync(executable)));
-  } catch {
+  const bundle = bundleOf(executable);
+  if (bundle === undefined) {
     return undefined; // no command there
-  }
-  if (platform === "darwin") {
-    const app = join(bundle, "share", "harness", "macos", "Harness.app");
-    const kittyConfig = join(bundle, "share", "harness", "macos", "kitty-config");
+  } else if (platform === "darwin") {
+    const { app, kittyConfig } = macosAppPaths(bundle);
     return existsSync(app) && existsSync(kittyConfig) ? { app: realpathSync(app), kittyConfig: realpathSync(kittyConfig) } : undefined;
   } else if (platform === "linux") {
     const open = join(dirname(executable), "harness-open");
@@ -131,6 +128,36 @@ export function harnessAppOf(platform: NodeJS.Platform, executable: string): Har
     return existsSync(open) && existsSync(icon) ? { open, icon } : undefined;
   } else {
     return undefined;
+  }
+}
+
+/** The bundle a harness command belongs to: its real path's `bin/harness`'s prefix; none when no command is there. */
+function bundleOf(executable: string): string | undefined {
+  try {
+    return dirname(dirname(realpathSync(executable)));
+  } catch {
+    return undefined; // no command there
+  }
+}
+
+/** macOS: where a bundle has its Harness app and the app's kitty configuration. */
+function macosAppPaths(bundle: string): { app: string; kittyConfig: string } {
+  return { app: join(bundle, "share", "harness", "macos", "Harness.app"), kittyConfig: join(bundle, "share", "harness", "macos", "kitty-config") };
+}
+
+/**
+ * macOS: why the harness command has no Harness app beside it (`harness __apps` fails with it,
+ * never skips it in silence: a harness run from outside its bundle places nothing); none when it
+ * has one, or on a platform whose Harness app is no app to sign (Linux's desktop entry).
+ */
+export function missingHarnessApp(place: Pick<BrowserAppPlace, "platform" | "executable" | "harness">): string | undefined {
+  if (place.platform !== "darwin" || place.harness !== undefined) {
+    return undefined;
+  } else if (place.executable === undefined) {
+    return "the harness command is not known here (no HARNESS_EXECUTABLE): run the bundle's harness";
+  } else {
+    const bundle = bundleOf(place.executable);
+    return bundle === undefined ? `${place.executable}: no such command` : `${place.executable}: no Harness.app in its bundle (${macosAppPaths(bundle).app})`;
   }
 }
 

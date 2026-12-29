@@ -13,7 +13,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { browserAppPath, browserIcon, desktopEntry, ensureApps, ensureBrowserApp, harnessAppOf, harnessDesktopEntry, makeDefaultBrowser, type BrowserAppPlace, type SystemRun } from "./apps.ts";
+import { browserAppPath, browserIcon, desktopEntry, ensureApps, ensureBrowserApp, harnessAppOf, harnessDesktopEntry, makeDefaultBrowser, missingHarnessApp, type BrowserAppPlace, type SystemRun } from "./apps.ts";
 
 /** A bundle's app as the store has it: its program, its plist, its icon in Resources; all read-only. */
 function storeApp(root: string, name: string): string {
@@ -408,6 +408,30 @@ test("macOS: Harness.app copied with its own executables, configured for this us
   assert.deepEqual(await ensureApps({ ...updated, harness: undefined }), { signing: "none", harness: "none", browser: "current", kittyConfig: "none" });
   assert.ok(existsSync(path));
 });
+
+test("macOS: a harness command without its bundle's Harness.app is told, naming where it looked; none to tell with the app beside it, or on Linux", () => {
+  const root = mkdtempSync(join(tmpdir(), "harness-app-"));
+  // the inner launcher's case: a harness alone in a bin/ of its own
+  const bare = join(root, "bare");
+  mkdirSync(join(bare, "bin"), { recursive: true });
+  writeFileSync(join(bare, "bin", "harness"), "#!/bin/sh\n");
+  const executable = join(bare, "bin", "harness");
+  assert.equal(
+    missingHarnessApp({ platform: "darwin", executable, ...optionalHarness(harnessAppOf("darwin", executable)) }),
+    `${executable}: no Harness.app in its bundle (${join(realpathSync(bare), "share", "harness", "macos", "Harness.app")})`,
+  );
+  assert.equal(missingHarnessApp({ platform: "darwin", executable: join(root, "missing", "bin", "harness") }), `${join(root, "missing", "bin", "harness")}: no such command`);
+  assert.match(missingHarnessApp({ platform: "darwin" }) ?? "", /^the harness command is not known here/);
+
+  const desktop = desktopBundle(root, "one").executable;
+  assert.equal(missingHarnessApp({ platform: "darwin", executable: desktop, ...optionalHarness(harnessAppOf("darwin", desktop)) }), undefined);
+  assert.equal(missingHarnessApp({ platform: "linux", executable }), undefined);
+});
+
+/** A place's `harness`, when there is one. */
+function optionalHarness(harness: ReturnType<typeof harnessAppOf>): { harness?: NonNullable<ReturnType<typeof harnessAppOf>> } {
+  return harness !== undefined ? { harness } : {};
+}
 
 test("macOS: a signed copy that fails its check installs nothing — the placed copy and its mark stay, nothing beside it", async () => {
   const root = mkdtempSync(join(tmpdir(), "harness-app-"));

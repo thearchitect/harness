@@ -26,7 +26,7 @@ import type { AgentInfo, HubStatus, PermissionState } from "#protocol/hub.ts";
 import { permissionLabel } from "#protocol/permissions.ts";
 import { providerProxyState } from "#client/workbench/hub-section.ts";
 import { problemText, type DocumentProblem } from "#protocol/documents/document.ts";
-import { browserAppPlace, ensureApps, makeDefaultBrowser } from "#hub/apps.ts";
+import { browserAppPlace, ensureApps, makeDefaultBrowser, missingHarnessApp } from "#hub/apps.ts";
 import { importBrowser, importPlace } from "#hub/browser-import.ts";
 import { frontThroughHolder } from "#extension/browser/holder.ts";
 import { holderPlace } from "#extension/browser/holder-place.ts";
@@ -170,8 +170,11 @@ export async function appsCommand(home: string): Promise<void> {
 }
 
 async function placeApps(): Promise<void> {
-  const outcomes = await ensureApps(browserAppPlace());
-  const failed: string[] = [];
+  const place = browserAppPlace();
+  // macOS: a harness without its bundle's Harness.app is a failure, never a silent "none"; the browser is placed all the same
+  const missing = missingHarnessApp(place);
+  const outcomes = await ensureApps(place);
+  const failed: string[] = missing !== undefined ? [`Harness: ${missing}`] : [];
   for (const [step, outcome] of [
     ["Harness signing", outcomes.signing],
     ["Harness", outcomes.harness],
@@ -181,7 +184,7 @@ async function placeApps(): Promise<void> {
     if (typeof outcome === "object") {
       failed.push(`${step}: ${outcome.failed}`);
     } else if (outcome === "none") {
-      // not on this platform, or not of this bundle
+      // not on this platform (a bundle without its Harness app is failed above)
     } else if (outcome === "skipped") {
       print(`${step}: skipped (an earlier step failed)`);
     } else if (step === "Harness" && outcome === "refreshed") {
