@@ -150,7 +150,8 @@ The hub reads the variables of its own environment when it starts. Where they ar
 - a hub inside a harness window: the window's terminal (your shell's environment);
 - a hub run by systemd as a user service: `~/.config/environment.d/*.conf` (with home-manager,
   `systemd.user.sessionVariables`), then the service started again;
-- a hub run by launchd: the `EnvironmentVariables` of its job.
+- a hub run by launchd: the `EnvironmentVariables` of its job; `harness hub service`'s also your
+  login shell's environment (`~/.zprofile`, fish's `config.fish`), then the service started again.
 
 ## Setting it
 

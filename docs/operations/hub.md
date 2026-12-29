@@ -10,6 +10,7 @@ one hub per machine. To work on another machine, connect to that machine's hub.
 |---|---|
 | `harness [-c] [--session <id>]` | The TUI. It connects to the user's hub on this machine (`~/.harness/run/hub.sock`) or holds it inside itself (below), and to every remote hub in `client/remotes.json`. |
 | `harness hub [--config F]` | The user's hub as a service, without a window. |
+| `harness hub service install [--config F]`, `status`, `remove` | macOS: the hub as a launchd service, through Harness.app ([install.md](install.md#the-hub-as-a-service-on-macos)). |
 | `harness hub attach` | Joins stdin and stdout to this machine's running hub: what a client elsewhere runs over SSH. It never starts a hub; without one it fails with `harness: no hub runs for user@host (start the service, or open harness there)`. |
 | `harness hub network [on\|off] [--listen h:p] [--proxy\|--no-proxy] [--url U]` | The hub's network access (below). |
 | `harness hub device add [--name N]`, `list`, `rename --name N --to M`, `revoke --name N` | Paired devices: a one-time pairing code (ten minutes), with its link and QR code when the hub knows its address. |
@@ -59,7 +60,8 @@ WantedBy=default.target
 ```
 
 `systemctl --user enable --now harness-hub` (and `loginctl enable-linger $USER` to keep it after
-logout). On NixOS: `services.harness.hubs.<user>` ([nixos.md](nixos.md)).
+logout). On NixOS: `services.harness.hubs.<user>` ([nixos.md](nixos.md)). On macOS: `harness hub
+service install` ([install.md](install.md#the-hub-as-a-service-on-macos)).
 
 A window refuses a local hub of another harness version and exits with the reason, for example
 `harness 7e3c99e: hub default runs harness 3bdafe7 (held by window PID 4242); close it or restart

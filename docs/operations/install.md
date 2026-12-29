@@ -204,6 +204,75 @@ hub that runs on macOS: [app.md](app.md#the-strips-and-the-panel-by-keyboard-and
   ([architecture](../architecture.md#who-answers-to-macoss-privacy-checks)): what a terminal shows is
   Harness's, not the terminal's.
 
+### The hub as a service on macOS
+
+The hub runs in one of two ways: inside the first window, or as a service, which keeps agents
+running with no window open. On macOS the service is a LaunchAgent of harness's own (on Linux:
+`systemd` and the NixOS module, [hub.md](hub.md#the-hub-inside-a-window)):
+
+```bash
+harness hub service install [--config F]   # writes and loads it
+harness hub service status                 # installed, loaded, its pid, whether the hub answers
+harness hub service remove                 # unloads and removes it
+```
+
+`install` writes `~/Library/LaunchAgents/io.github.thearchitect.harness.hub.plist` and loads it
+(`launchctl bootstrap gui/<uid>`); run again, it writes and loads it again. launchd runs
+
+```
+~/Applications/Harness.app/Contents/MacOS/Harness --launch <your profile's harness> hub service run [--config F]
+```
+
+at login and again whenever it fails (`KeepAlive.SuccessfulExit = false`, `ThrottleInterval = 2`).
+
+- **Its permissions are Harness's**: `Harness --launch` stays the hub's parent, so the hub, its agents
+  and their programs answer to Harness for macOS's privacy checks, as in a window
+  ([architecture](../architecture.md#who-answers-to-macoss-privacy-checks)). Harness.app must be
+  placed first (the first start of harness, or `harness __apps`).
+- **Your profile's harness**: the path `install` was run by (`~/.nix-profile/bin/harness`,
+  `/etc/profiles/per-user/<you>/bin/harness`), which an update moves to the new bundle; the next
+  start of the service runs the new harness. `install` refuses a harness run by its store path,
+  which would keep the service on that version.
+- **After a window's hub**: while a window holds the hub, the service waits for it to close (its log
+  says so), then takes the hub. A hub run as a service is never replaced by a window.
+- **Your login environment**: `service run` starts `harness hub` through your login shell, `-l`
+  without `-i` (no terminal to be interactive in): launchd's environment is bare, and agents need
+  your PATH and variables. zsh reads `~/.zshenv` and `~/.zprofile` then, not `~/.zshrc`; bash
+  `~/.bash_profile`; fish its `config.fish` (with `status is-login`, not `status is-interactive`).
+  `HARNESS_HOME`, when set at `install`, is kept in the job.
+- **Restart**: `restart hub` ends the hub with 75, and launchd starts it again; `remove` stops it.
+- **Its log**: `~/.harness/log/hub-service.log`, what the job prints (its start, the wait, a
+  failure before the hub's own log opens); the hub's log is `harness logs`.
+- **At login** `/nix` may be mounted after launchd starts its agents: the service fails and is
+  started again until it is.
+
+With home-manager the same job is declarative (instead of `install`: its label differs, and
+`harness hub service status` does not see it):
+
+```nix
+{ config, ... }:
+{
+  launchd.agents.harness-hub = {
+    enable = true;
+    config = {
+      ProgramArguments = [
+        "${config.home.homeDirectory}/Applications/Harness.app/Contents/MacOS/Harness"
+        "--launch"
+        "${config.home.profileDirectory}/bin/harness"
+        "hub"
+        "service"
+        "run"
+      ];
+      RunAtLoad = true;
+      KeepAlive.SuccessfulExit = false;
+      ThrottleInterval = 2;
+      StandardOutPath = "${config.home.homeDirectory}/.harness/log/hub-service.log";
+      StandardErrorPath = "${config.home.homeDirectory}/.harness/log/hub-service.log";
+    };
+  };
+}
+```
+
 ### home-manager (any Linux or macOS)
 
 ```nix

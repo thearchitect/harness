@@ -70,8 +70,11 @@ responsible process in both ways the hub runs:
 - **a window**: the Dock, Spotlight, `open` and `harness-open` start `Harness`, which `exec`s the
   `kitty` beside it (a copy inside the signed bundle): the window, the hub held inside it, its
   agents and every program they run answer to Harness;
-- **a service** (a later release's launchd job): `Harness --launch <harness hub …>` starts the hub as
-  its child and stays its parent, so the hub's tree answers to Harness too.
+- **a service** (`harness hub service install`, a LaunchAgent): launchd runs `Harness --launch
+  <the profile's harness> hub service run`, which waits while a window holds the hub and then runs
+  `harness hub` through the user's login shell; `Harness` stays the parent of that tree, so the
+  hub, its agents and their programs answer to Harness too
+  ([operations/install.md](operations/install.md#the-hub-as-a-service-on-macos)).
 
 The browser's Chrome is spawned answering for itself (above): its permissions are the browser's.
 A process started from a copy that was replaced since loses its permissions: the windows and the

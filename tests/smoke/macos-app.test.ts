@@ -3,12 +3,16 @@
 // with it, satisfying harness's requirement, its executables real copies; `Harness` with no flag
 // runs the kitty beside it with the PATH kitty's wrapper gives; `Harness --launch` answers to macOS's
 // privacy checks for its children, passes their end on; `Harness --permissions` answers for itself
-// whoever starts it, and tells every permission; `Harness --swap` exchanges two directories.
+// whoever starts it, and tells every permission; `harness hub service` loads a launchd job of
+// Harness --launch that waits for a window's hub (in a GUI session of this user only: a build user
+// has no launchd domain of its own); `Harness --swap` exchanges two directories.
 // LaunchServices is never told (lsregister stands in): this machine's database is not the test's.
 
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -16,9 +20,13 @@ import { layoutOf } from "#protocol/layout.ts";
 import { checkSigning } from "#cli/doctor.ts";
 import { ensureApps, harnessAppOf, systemRun, type BrowserAppPlace } from "#hub/apps.ts";
 import { prepareHome } from "#store/home.ts";
+import { SERVICE_LABEL, serviceLog, servicePlistPath } from "#cli/hub-service.ts";
+import { socketPath } from "#hub/endpoints/unix.ts";
+import { gone, until, untilValue } from "#testkit/wait.ts";
 import { parsePermissionLines, PERMISSION_SERVICES, sortPermissions } from "#protocol/permissions.ts";
 
 const bundle = process.env.HARNESS_BUNDLE;
+const execFileAsync = promisify(execFile);
 
 /** A plist as JSON (plutil). */
 function plist(path: string): Record<string, any> {
@@ -148,6 +156,62 @@ describe(
       );
       assert.equal(spawnSync(launcher, ["--permissions"]).status, 2);
       assert.equal(spawnSync(launcher, ["--permissions", "request", "Teleport"]).status, 2);
+    });
+
+    test("harness hub service: install, status, remove — launchd runs Harness --launch the profile's harness, which waits for the window's hub and answers to Harness", async (t) => {
+      const uid = process.getuid?.() ?? 0;
+      const domain = spawnSync("/bin/launchctl", ["print", `gui/${uid}`]);
+      const label = spawnSync("/bin/launchctl", ["print", `gui/${uid}/${SERVICE_LABEL}`]);
+      if (domain.status !== 0) {
+        t.skip(`no launchd GUI domain for uid ${uid} (a build user): the service is not run`);
+        return;
+      } else if (label.status === 0) {
+        t.skip(`${SERVICE_LABEL} is loaded already (this user's own service): never replaced by a test`);
+        return;
+      } else {
+        // a GUI session of this user, its service not there
+      }
+
+      // the profile's link to the bundle's harness; a harness home of its own, short for its socket
+      const profile = join(scratch, "profile", "bin", "harness");
+      mkdirSync(dirname(profile), { recursive: true });
+      symlinkSync(join(root, "bin", "harness"), profile);
+      const serviceHome = mkdtempSync("/tmp/hsv-");
+      // a window holds the hub there: launchd's job never runs a hub of its own (its HOME is the user's)
+      const { run, hubLock } = layoutOf(serviceHome);
+      mkdirSync(run, { recursive: true });
+      writeFileSync(hubLock, `${process.pid}\n`);
+      const window = createServer((socket) => socket.end());
+      await new Promise<void>((done) => window.listen(socketPath(serviceHome), done));
+      t.after(async () => {
+        spawnSync("/bin/launchctl", ["bootout", `gui/${uid}/${SERVICE_LABEL}`]);
+        await new Promise<void>((done) => window.close(() => done()));
+        rmSync(serviceHome, { recursive: true, force: true });
+      });
+      const env = { ...process.env, HOME: home, HARNESS_HOME: serviceHome };
+      // asynchronously: the test's "window" answers the status's look at its socket meanwhile
+      const service = async (what: string): Promise<string> => (await execFileAsync(profile, ["hub", "service", what], { env, encoding: "utf8" })).stdout;
+
+      await service("install");
+      const job = plist(servicePlistPath(home));
+      assert.deepEqual(job.ProgramArguments, [join(copy, "Contents", "MacOS", "Harness"), "--launch", profile, "hub", "service", "run"]);
+      assert.deepEqual(job.EnvironmentVariables, { HARNESS_HOME: serviceHome });
+      assert.equal(job.StandardErrorPath, serviceLog(serviceHome));
+      await until(() => existsSync(serviceLog(serviceHome)) && readFileSync(serviceLog(serviceHome), "utf8").includes("a harness window holds the hub; waiting for it to close"), "the service waiting for the window's hub");
+
+      const status = await service("status");
+      assert.match(status, new RegExp(`^installed: ${servicePlistPath(home)}$`, "m"));
+      assert.match(status, /^launchd: running, pid \d+$/m);
+      assert.match(status, /^hub: answers on /m);
+      const pid = Number.parseInt(/pid (\d+)/.exec(status)?.[1] ?? "", 10);
+      // Harness's child, the waiting `service run`, answers to Harness: launchd's job itself
+      const child = await untilValue(() => spawnSync("/usr/bin/pgrep", ["-P", String(pid)], { encoding: "utf8" }).stdout.trim().split("\n")[0] || undefined, "Harness's child");
+      assert.equal(execFileSync(manifest.bin.browserHolder, ["--responsible", child], { encoding: "utf8" }).trim(), String(pid));
+
+      await service("remove");
+      assert.equal(spawnSync("/bin/launchctl", ["print", `gui/${uid}/${SERVICE_LABEL}`]).status, 113, "not loaded");
+      assert.ok(!existsSync(servicePlistPath(home)), "its plist removed");
+      await until(() => gone(pid), "the job's Harness ended");
     });
 
     test("Harness --swap: two directories exchanged", () => {

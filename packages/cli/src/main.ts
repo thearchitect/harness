@@ -5,6 +5,7 @@
 //                                                socket, devices over the network when it is on
 //   harness hub attach                           stdio to this machine's running hub (ssh runs it)
 //   harness hub device|network …                 the devices paired with the hub, its network access
+//   harness hub service install|remove|status    the hub as a macOS service (launchd, through Harness.app)
 //   harness hub router --config <f>              a machine's router in front of its users' hubs (the Fly
 //                                                image): each connection to its hub by its credential
 //   harness connect <address>                    another machine's hub (ssh://, a pairing link)
@@ -48,6 +49,7 @@ import { machineIdentity } from "#hub/machine.ts";
 import { machineName } from "#protocol/machine.ts";
 import { appsCommand, browserAdmin, connect, hubAdmin, permissionsCommand, remoteAdmin, toldOnStderr } from "./admin.ts";
 import { helpText } from "./commands.ts";
+import { hubService } from "./hub-service.ts";
 import { completeCommand, completionScript } from "./complete.ts";
 import { mcpBridge } from "./mcp-bridge.ts";
 import { claudeBridge } from "./claude-bridge.ts";
@@ -173,7 +175,7 @@ async function runHub(args: string[]): Promise<void> {
     secrets: { root: secretsRootOf(home, config) },
     // the machine's macOS permissions, Harness.app's (none on other systems)
     permissions: platformPermissions(),
-    // hub_restart: a service exits with a failure code; its supervisor (systemd, s6) starts it again
+    // hub_restart: a service exits with a failure code; its supervisor (systemd, s6, launchd) starts it again
     restart: () => stop(EXIT_RESTART),
   });
   const server = await listenUnix(hub, path);
@@ -482,6 +484,8 @@ async function main(): Promise<void> {
         await attachHub(harnessHome());
       } else if (rest[0] === "router") {
         await runRouter(rest.slice(1));
+      } else if (rest[0] === "service") {
+        await hubService(harnessHome(), rest.slice(1));
       } else {
         await runHub(rest);
       }
