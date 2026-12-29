@@ -81,7 +81,13 @@ export function gapText(gap: { entries: number }): string {
 }
 
 /** What of the branch shown the journal holds of what is in flight (D6): answers by timestamp (the session's, each lane's by its session), tools' results by call. */
-export type Saved = { answers: ReadonlySet<number>; lanes: ReadonlyMap<string, ReadonlySet<number>>; tools: ReadonlySet<string> };
+export type Saved = {
+  answers: ReadonlySet<number>;
+  lanes: ReadonlyMap<string, ReadonlySet<number>>;
+  tools: ReadonlySet<string>;
+  /** Whether the branch shown holds the entry the answer being written follows. */
+  follows: boolean;
+};
 
 /**
  * A window of the branch shown (transcript-source.ts): its items from the branch's place `from` to
@@ -131,7 +137,7 @@ const EMPTY_WINDOW: TranscriptWindow = {
   results: new Map(),
   inventory: undefined,
   talked: false,
-  saved: { answers: new Set(), lanes: new Map(), tools: new Set() },
+  saved: { answers: new Set(), lanes: new Map(), tools: new Set(), follows: false },
   revision: 0,
 };
 
@@ -171,6 +177,18 @@ export class AgentModel {
   found: { query: string; revision: number; matches: Matches } | undefined;
   /** The message being written (or written, until the transcript holds it). */
   streaming: Message | undefined;
+  /** The agent's leaf when the message being written started: the entry it follows (null: the branch's start). */
+  private streamingAfter: string | null | undefined;
+
+  /**
+   * The message being written as the views draw it: once the branch shown holds the entry it follows
+   * (the operator's message, written before it), so what came first shows first — a store that answers
+   * later (the web's) draws the branch a moment after the stream begins.
+   */
+  get streamingShown(): Message | undefined {
+    const after = this.streamingAfter;
+    return after === undefined || after === null || this.window.count === 0 || this.window.saved.follows ? this.streaming : undefined;
+  }
   /** The message the foreground subagent is writing now, in its lane (its caller waits in the call meanwhile). */
   laneStreaming: { lane: Lane; message: Message } | undefined;
   /** Whether the message being written ended (it stays until the transcript holds it). */
@@ -187,7 +205,8 @@ export class AgentModel {
    */
   get streamingKey(): string | undefined {
     if (this.streaming !== undefined) {
-      return liveKey(this.streaming);
+      // the session's own: its row once it shows
+      return this.streamingShown !== undefined ? liveKey(this.streamingShown) : undefined;
     } else if (this.laneStreaming !== undefined) {
       return laneLiveKey(this.laneStreaming.lane.session, this.laneStreaming.message);
     } else {
@@ -510,12 +529,13 @@ export class AgentModel {
    * What is in flight, to be looked for on the branch shown (D6): the answer being written (and its
    * lane's, by its session), the tools not settled yet.
    */
-  get inFlight(): { answer: number | undefined; lane: { session: string; timestamp: number } | undefined; tools: string[] } {
+  get inFlight(): { answer: number | undefined; after: string | undefined; lane: { session: string; timestamp: number } | undefined; tools: string[] } {
     const answer = this.streaming?.timestamp;
     const lane = this.laneStreaming;
     const laneTimestamp = lane?.message.timestamp;
     return {
       answer: typeof answer === "number" ? answer : undefined,
+      after: this.streaming !== undefined && typeof this.streamingAfter === "string" ? this.streamingAfter : undefined,
       lane: lane !== undefined && typeof laneTimestamp === "number" ? { session: lane.lane.session, timestamp: laneTimestamp } : undefined,
       tools: [...this.tools.keys()],
     };
@@ -575,6 +595,7 @@ export class AgentModel {
     this.status = snapshot.status;
     this.components = snapshot.components ?? [];
     this.streaming = snapshot.partial?.message as Message | undefined;
+    this.streamingAfter = snapshot.session.leaf;
     this.streamEnded = false;
     this.noteStreamed(this.streaming);
     this.laneStreaming = snapshot.lane !== undefined && snapshot.lane.streaming !== null ? { lane: snapshot.lane.lane, message: snapshot.lane.streaming as Message } : undefined;
@@ -657,6 +678,7 @@ export class AgentModel {
       case "message_update": {
         const message = r.message as Message | undefined;
         if (message?.role === "assistant") {
+          this.streamingAfter = this.streaming?.timestamp === message.timestamp ? this.streamingAfter : this.session?.leaf;
           this.streaming = message;
           this.streamEnded = false;
           this.noteStreamed(message);
@@ -672,6 +694,7 @@ export class AgentModel {
         const message = r.message as Message;
         if (message.role === "assistant") {
           // written: shown until the transcript (the journal) holds it
+          this.streamingAfter = this.streaming?.timestamp === message.timestamp ? this.streamingAfter : this.session?.leaf;
           this.streaming = message;
           this.streamEnded = true;
           this.noteStreamed(message);

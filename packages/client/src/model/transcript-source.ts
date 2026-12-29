@@ -158,7 +158,7 @@ export class TranscriptSource {
   private talked = false;
   /** What is in flight as last looked for on the branch (D6), and what was found. */
   private looked = "";
-  private saved: Saved = { answers: new Set(), lanes: new Map(), tools: new Set() };
+  private saved: Saved = { answers: new Set(), lanes: new Map(), tools: new Set(), follows: false };
 
   constructor(model: AgentModel, sync: SessionSync, options: { hub: string; leaf: () => string | null | undefined; focus?: Focus; stored?: { sessionId: string; cwd: string } }) {
     this.model = model;
@@ -342,7 +342,7 @@ export class TranscriptSource {
   /** What is in flight, as one value to compare. */
   private inFlightKey(): string {
     const flight = this.model.inFlight;
-    return `${String(flight.answer)}|${flight.lane !== undefined ? `${flight.lane.session}:${String(flight.lane.timestamp)}` : ""}|${flight.tools.join(",")}`;
+    return `${String(flight.answer)}|${String(flight.after)}|${flight.lane !== undefined ? `${flight.lane.session}:${String(flight.lane.timestamp)}` : ""}|${flight.tools.join(",")}`;
   }
 
   /** A lane's journal read whole (its count not known yet: asked); one that cannot be read shows nothing. */
@@ -776,8 +776,9 @@ export class TranscriptSource {
   }
 
   /**
-   * What is in flight, looked for on the branch shown (D6): the answer being written by its timestamp,
-   * the lane's in its lane's journal, the tools' results (the session's, or a lane's for its tools).
+   * What is in flight, looked for on the branch shown (D6): the answer being written by its timestamp
+   * and the entry it follows, the lane's in its lane's journal, the tools' results (the session's, or a
+   * lane's for its tools).
    */
   private lookInFlight(own: string): Answer<void> {
     const flight = this.model.inFlight;
@@ -787,7 +788,12 @@ export class TranscriptSource {
     const answers = new Set<number>();
     const lanes = new Map<string, Set<number>>();
     const tools = new Set<string>();
+    let follows = false;
     return chain([
+      () =>
+        flight.after !== undefined
+          ? whenAnswered(store.numberOf(this.hub, own, flight.after), (n) => void (follows = n !== undefined && onBranch(this.branch.numbers, n)))
+          : undefined,
       () =>
         whenAnswered(store.answers(this.hub, own, flight.answer !== undefined ? [flight.answer] : []), (found) => {
           for (const answer of found) {
@@ -823,7 +829,7 @@ export class TranscriptSource {
             }
           }),
       ),
-      () => void (this.saved = { answers, lanes, tools }),
+      () => void (this.saved = { answers, lanes, tools, follows }),
     ]);
   }
 

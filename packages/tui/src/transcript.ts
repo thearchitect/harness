@@ -588,8 +588,9 @@ export class TranscriptView implements Component {
    * foreground subagent's while its caller waits in the call, in its lane.
    */
   private syncLive(store: BlockStore): void {
+    // the session's own once the branch shown holds what it follows (agent-model.ts streamingShown)
     const lane = store.model.streaming === undefined ? store.model.laneStreaming : undefined;
-    const written = store.model.streaming ?? lane?.message;
+    const written = store.model.streamingShown ?? lane?.message;
     const message = written !== undefined ? drawnLive(written) : undefined;
     const before = store.live?.components ?? [];
     if (message === undefined) {

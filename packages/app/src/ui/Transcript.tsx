@@ -660,7 +660,9 @@ export function Transcript({
   // the message being written, and its calls with their arguments so far
   // the foreground subagent's while its caller waits in the call, in its lane
   // by the keys the item and its calls get at its end: the same rows from the first token on (the place in them kept)
-  const live = agent.streaming !== undefined ? { message: agent.streaming, lane: undefined } : agent.laneStreaming;
+  // the session's own message being written once the branch shown holds what it follows; else its lane's
+  const shown = agent.streamingShown;
+  const live = agent.streaming !== undefined ? (shown !== undefined ? { message: shown, lane: undefined } : undefined) : agent.laneStreaming;
   const liveKey = agent.streamingKey ?? "streaming";
   const rows = useMemo<Row[]>(
     () =>
@@ -673,7 +675,7 @@ export function Transcript({
               .map((call): Row => ({ kind: "tool", key: `${liveKey}:${String(call.id)}`, owner: liveKey, call, result: undefined, live: agent.tools.get(String(call.id)), ...(live.lane !== undefined ? { lane: live.lane } : {}) })),
           ]
         : settled,
-    [settled, agent.streaming, agent.laneStreaming, liveKey],
+    [settled, shown, agent.streaming, agent.laneStreaming, liveKey],
   );
   // the model's rows: the room above the first, then the rows, each with its estimate until measured
   const rowsSet = useRef<{ view: TranscriptViewport; rows: Row[] } | undefined>(undefined);

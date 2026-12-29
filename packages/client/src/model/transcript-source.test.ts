@@ -321,6 +321,42 @@ test("what is in flight against the branch shown: an answer written stays until 
   assert.equal(model.items.at(-1)?.key, "live:77", "the key its row had while written");
 });
 
+test("an answer being written shows once the branch shown holds the operator's message it follows, the web's store answering later", async () => {
+  const entries = linear(2);
+  const source = hub({ "/f": { generation: "g", entries } }, pageStore());
+  const model = new AgentModel("a1");
+  let leaf = "e1";
+  const view = (at: string) => ({ type: "harness_session", session: { sessionId: "s", cwd: "/", leaf: at, thinkingLevel: "off", activity: "idle", queue: { steering: [] }, usage: { costUsd: 0 } } }) as const;
+  const transcript = shown(model, source.sync, () => leaf);
+  model.apply(view(leaf));
+  await transcript.track({ file: "/f", generation: "g", count: 2 });
+  await transcript.load();
+  // the store answers later: the branch drawn once its drawing is done
+  await new Promise<void>((resolve) => {
+    const check = (): void => (keys(model).at(-1) === "e1" ? resolve() : undefined);
+    model.onChange(check);
+    check();
+  });
+  const asked: Entry = { type: "message", id: "u", parentId: "e1", message: { role: "user", content: "what is the answer?", timestamp: 90 } };
+  entries.push(asked);
+  leaf = "u";
+  // the leaf told and the answer begun before the store has drawn the operator's message
+  model.apply(view(leaf));
+  model.apply({ type: "message_start", message: { role: "assistant", content: [{ type: "text", text: "seven" }], timestamp: 91 } } as never);
+  assert.equal(model.streaming?.timestamp, 91);
+  assert.equal(model.streamingShown, undefined, "not before what it follows");
+  assert.equal(model.streamingKey, undefined);
+  const told = source.sync.told("h", { file: "/f", generation: "g", count: 3, entries: lines([asked], 3) });
+  await new Promise<void>((resolve) => {
+    const check = (): void => (model.streamingShown !== undefined ? resolve() : undefined);
+    model.onChange(check);
+    check();
+  });
+  await told;
+  assert.equal(model.items.at(-1)?.key, "u", "the operator's message drawn first");
+  assert.equal(model.streamingKey, "live:91");
+});
+
 test("the search: the store's matches mapped to the blocks that show them, in the branch's order", async () => {
   const entries: Entry[] = [{ type: "message", id: "u", parentId: null, message: { role: "user", content: "list it", timestamp: 1 } }, call("a", "u", "c1", 2), { ...result("r", "a", "c1"), message: { role: "toolResult", toolCallId: "c1", toolName: "bash", content: [{ type: "text", text: "list of files" }], timestamp: 3 } }];
   const source = hub({ "/f": { generation: "g", entries } });
