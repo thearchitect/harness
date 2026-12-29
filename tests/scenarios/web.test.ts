@@ -309,7 +309,15 @@ export const scenario = defineScenario({
         // a × removes it
         await field.fill("/cfg:keys");
         await web.submit();
-        await web.page.getByRole("button", { name: "remove Ctrl+T" }).click();
+        // the pointer on the × selects its chip: the dialog keeps its height, the × stays under it
+        await web.page.getByText("reading the session's commands…").waitFor({ state: "detached" });
+        await web.page.getByText("press a key with ctrl or alt to add it").waitFor();
+        const remove = web.page.getByRole("button", { name: "remove ctrl+t" });
+        const before = await remove.boundingBox();
+        await remove.hover();
+        await web.page.getByText("press a key with ctrl or alt to add it").waitFor({ state: "detached" });
+        assert.deepEqual(await remove.boundingBox(), before, "the × stays under the pointer: the dialog keeps its height");
+        await remove.click();
         await web.page.getByText("ctrl+t removed from New session").waitFor();
         await until(() => kept()["keys.tabs.new"] === undefined, "the key gone from the store");
 

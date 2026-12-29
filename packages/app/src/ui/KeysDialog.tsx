@@ -3,7 +3,8 @@
 // session marked), their keys as chips — the default (struck while another action has its
 // key), its own (a × removes one by touch), the slot. In a browser every keydown is the dialog's while
 // it is drawn: Esc, ↑↓, ←→, Enter and Backspace alone are its own, any other key is set on the
-// selected chip. A click or the pointer selects a chip. The native builds take no hardware keys
+// selected chip. A click or the pointer selects a chip; the line under the rows keeps its place, so
+// a chip the pointer selects moves no row from under it. The native builds take no hardware keys
 // yet: they show the keys, remove them by touch, and say where a key is set.
 
 import { useEffect, useRef, useState, type ComponentRef } from "react";
@@ -118,8 +119,10 @@ export function KeysDialogBlock({ dialog }: { dialog: KeysDialog }) {
           </View>
         ))}
       </Scrollable>
-      {dialog.commands === undefined ? <T color="muted">reading the session's commands…</T> : null}
-      {said !== undefined ? <T color={said.level === "warning" ? "warning" : "muted"}>{said.text}</T> : null}
+      {/* its place kept when it says nothing, and one line: the rows stay under the pointer */}
+      <T color={said?.level === "warning" ? "warning" : "muted"} lines={1}>
+        {said?.text ?? "\u00a0"}
+      </T>
       <T color="dim">{dialog.hint()}</T>
     </View>
   );

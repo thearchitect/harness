@@ -178,6 +178,28 @@ test("the commands after the actions: no default, their keys set and moved as th
   assert.equal(dialog.row, dialog.rows().length - 1, "the selection stays in the rows");
 });
 
+test("the line under the rows: what the last key did first, the session's commands being read until they come, then the chip's", async () => {
+  let list: (commands: KeysCommand[]) => void = () => undefined;
+  const listed = new Promise<KeysCommand[]>((resolve) => (list = resolve));
+  const dialog = new KeysDialog({
+    keymap: () => keymapOf({}),
+    commands: () => listed,
+    save: async () => undefined,
+    changed: () => undefined,
+    close: () => undefined,
+  });
+
+  assert.deepEqual(dialog.line(), { level: "info", text: "reading the session's commands…" });
+  await dialog.press({ character: "k" });
+  assert.deepEqual(dialog.line(), { level: "warning", text: "a key is set with ctrl or alt" }, "a refusal said while they are read");
+  dialog.toSlot();
+  assert.deepEqual(dialog.line(), { level: "info", text: "reading the session's commands…" });
+
+  list([]);
+  await dialog.loaded;
+  assert.deepEqual(dialog.line(), { level: "info", text: "press a key with ctrl or alt to add it" });
+});
+
 test("rows that come while the dialog is open move no selection and no ×: both name their row", async () => {
   let list: (commands: KeysCommand[]) => void = () => undefined;
   const listed = new Promise<KeysCommand[]>((resolve) => (list = resolve));

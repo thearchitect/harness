@@ -4,7 +4,8 @@
 // its key), its own, the slot; the selected chip on the selection's background. The rows scroll with
 // the selection as a list does; a row's chips that do not fit are cut (`…`), the selected row's slide
 // to keep the selected chip in sight (`‹ ›`). Esc, ↑↓, ←→, Enter and Backspace alone are the dialog's;
-// any other key is set on the selected chip. The mouse: the pointer lights a chip, a click selects it.
+// any other key is set on the selected chip. The mouse: the pointer lights a chip, a click selects it;
+// the line under the rows keeps its place, so a chip lit moves no row from under the pointer.
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { isKeyRelease, matchesKey, visibleWidth, type Component, type Focusable, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
@@ -146,19 +147,14 @@ export class KeysDialogView implements Component, Focusable {
         this.lines.push({ row: index, target: row.target, chips: placed });
       }
     }
-    if (dialog.commands === undefined) {
-      out.push(theme.fg("muted", cut(" reading the session's commands…", width)));
-      this.lines.push(undefined);
-    } else {
-      // the commands are listed
-    }
+    // the line's place kept when it says nothing: the rows stay under the pointer
     const said = dialog.line();
     if (said !== undefined) {
       out.push(theme.fg(said.level === "warning" ? "warning" : "muted", cut(said.text, width)));
-      this.lines.push(undefined);
     } else {
-      // nothing to say
+      out.push("");
     }
+    this.lines.push(undefined);
     out.push(theme.fg("dim", cut(dialog.hint(), width)));
     this.lines.push(undefined);
     return out;

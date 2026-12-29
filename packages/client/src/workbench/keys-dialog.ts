@@ -129,12 +129,18 @@ export class KeysDialog {
     return this.rows().findIndex((row) => row.target === target);
   }
 
-  /** The line under the rows: what the last key did, else what the selected chip is. */
+  /**
+   * The line under the rows: what the last key did, else that the commands are being read, else what
+   * the selected chip is. The views keep its place when it says nothing, so the rows stay where they
+   * are under the pointer (a chip the pointer selects changes the line).
+   */
   line(): KeysLine | undefined {
     const row = this.rows()[this.row];
     const chip = row?.chips[this.chip];
     if (this.message !== undefined) {
       return this.message;
+    } else if (this.commands === undefined) {
+      return { level: "info", text: "reading the session's commands…" };
     } else if (chip?.kind === "default" && chip.takenBy !== undefined) {
       return { level: "info", text: `${hintOf(chip.key)} is ${targetLabel(chip.takenBy)}'s now: remove it there to have it back` };
     } else if (row?.kind === "command" && !row.present) {
