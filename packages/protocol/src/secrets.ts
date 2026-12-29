@@ -34,6 +34,11 @@ export function harnessSecretRef(secret: HarnessSecret, machine?: string): strin
   }
 }
 
+/** Where the store keeps a file's ciphertext, from its root: `.cage/store/files/<section>/<file>.cage` (committed). */
+export function storedSecretFile(section: SecretSection, file: string): string {
+  return `.cage/store/files/${section}/${file}.cage`;
+}
+
 /** A reference as harness's store reads it: its section, and the file's name in it (`<name>.env`). */
 export type SecretRef = { section: SecretSection; file: string; name: string };
 

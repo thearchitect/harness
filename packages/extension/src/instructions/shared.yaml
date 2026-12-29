@@ -477,6 +477,7 @@ mcp_servers:
   playwright: "Control selected tabs in the operator's running browser through the Playwright extension: snapshots, clicks, forms, screenshots, console and network"
   chromium-devtools: "Control and inspect the operator's running browser via DevTools: pages, DOM, console, network, screenshots"
   desktop: "The desktop of this machine through agent-desktop: apps' windows as accessibility trees, clicks, keys, text, screenshots. Only when the operator asks you to work in an app's window, never on your own initiative (the agent-desktop skill)"
+  telegram: "The operator's own Telegram account, logged in on this machine: chats, messages, contacts. It writes as the operator: its tools open once you have read the telegram skill, the operator's rules of its use"
 mcp_tools:
   browser:
     run:

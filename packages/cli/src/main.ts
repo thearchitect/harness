@@ -55,6 +55,7 @@ import { mcpBridge } from "./mcp-bridge.ts";
 import { claudeBridge } from "./claude-bridge.ts";
 import { keysCommand } from "./keys.ts";
 import { secretCommand } from "./secret.ts";
+import { telegramCommand } from "./telegram.ts";
 import { installSystemProxy } from "./system-proxy.ts";
 import { canExecUpdate, execUpdate, updateLines } from "./update.ts";
 import { updateCommand } from "./update/command.ts";
@@ -517,6 +518,10 @@ async function main(): Promise<void> {
     case "secret":
       await openHome(harnessHome());
       await secretCommand(harnessHome(), rest);
+      break;
+    case "telegram":
+      await openHome(harnessHome());
+      await telegramCommand(harnessHome(), rest, { machine: windowMachine });
       break;
     case "browser":
       await browserAdmin(harnessHome(), rest);

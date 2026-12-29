@@ -1,7 +1,7 @@
 // `harness secret` — the one way to the user's store of secrets (hub/secrets.ts; protocol/secrets.ts
 // for its sections), wherever the hub's configuration puts it:
 //   harness secret set <ref> <VARIABLE> --stdin   a value from stdin, never an argument
-//   harness secret run <ref>... - <command>       the command with their variables (its output masked)
+//   harness secret run [--no-mask] <ref>... - <command>   the command with their variables (its output masked, or as it is)
 //   harness secret get <ref>:<VARIABLE>           the value on stdout, for pi's `!cmd` in mcp.json
 //   harness secret list                           references and variables' names, never a value
 //   harness secret reencrypt                      every file encrypted again for every recipient (a new machine's key)
@@ -22,7 +22,7 @@ function print(text: string): void {
   process.stdout.write(`${text}\n`);
 }
 
-const USAGE = "harness secret set <ref> <VARIABLE> --stdin | run <ref>... - <command> | get <ref>:<VARIABLE> | list | reencrypt";
+const USAGE = "harness secret set <ref> <VARIABLE> --stdin | run [--no-mask] <ref>... - <command> | get <ref>:<VARIABLE> | list | reencrypt";
 
 function usage(): never {
   throw new Error(`usage: ${USAGE}`);
@@ -114,14 +114,21 @@ export async function secretCommand(home: string, args: string[], options: { std
       break;
     }
     case "run": {
-      const dash = rest.indexOf("-");
-      const refs = dash === -1 ? [] : rest.slice(0, dash);
-      const command = dash === -1 ? [] : rest.slice(dash + 1);
+      // --no-mask: the command's output as it is (a stream another program reads: an MCP server's)
+      const noMask = rest[0] === "--no-mask";
+      const args = noMask ? rest.slice(1) : rest;
+      const dash = args.indexOf("-");
+      const refs = dash === -1 ? [] : args.slice(0, dash);
+      const command = dash === -1 ? [] : args.slice(dash + 1);
       if (refs.length === 0 || command.length === 0) {
         usage();
       } else {
-        const [cage, ...cageArgs] = store.runArgs(refs, command);
+        const [cage, ...cageArgs] = store.runArgs(refs, command, { mask: !noMask });
         const child = spawn(cage ?? "cage", cageArgs, { stdio: "inherit", env });
+        // the command ends with this one: stopped as it is (a server its client closes)
+        for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
+          process.on(signal, () => child.kill(signal));
+        }
         process.exitCode = await new Promise<number>((resolve, reject) => {
           child.on("error", reject);
           child.on("exit", (code, signal) => resolve(code ?? (signal !== null ? 128 : 1)));

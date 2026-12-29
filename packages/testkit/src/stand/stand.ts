@@ -33,6 +33,8 @@ const SCENARIO_MODEL_PATH = fileURLToPath(new URL("./scenario-model.ts", import.
 const PROBE_EXTENSION_PATH = fileURLToPath(new URL("./probe-extension.ts", import.meta.url));
 const TEST_CLAUDE_PATH = fileURLToPath(new URL("../fakes/claude.ts", import.meta.url));
 export const MCP_PROBE_PATH = fileURLToPath(new URL("../fakes/mcp-server.ts", import.meta.url));
+/** The stand-in for telegram-mcp (fakes/telegram-mcp.ts): a test manifest's `bin.telegram-mcp` runs it. */
+export const TELEGRAM_MCP_FAKE_PATH = fileURLToPath(new URL("../fakes/telegram-mcp.ts", import.meta.url));
 
 /**
  * A stand's home without its hub: a temporary user (its ~/.harness with the scripted model), a
@@ -91,6 +93,11 @@ export type StandOptions = {
   account?: { user: string; hostname: string };
   /** A built bundle (its directory): agents run its sources with its manifest — packages, MCP servers, tools. */
   bundle?: string;
+  /**
+   * Without a bundle: the agents' manifest, a test's own (its MCP servers' commands), and the
+   * `harness` the servers' secrets are read through (HARNESS_EXECUTABLE, the launcher's own path in a bundle).
+   */
+  manifest?: { path: string; harness: string };
   /** The hub's clock (summaries, idle unloading, backoff); the system's by default. */
   clock?: Clock;
   maxAgents?: number;
@@ -160,7 +167,8 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
     agentEnv: {
       ...home.env,
       // agents of a stand run the checkout without the bundle's MCP servers and packages, or a bundle with all of them
-      HARNESS_MANIFEST: options.bundle !== undefined ? join(options.bundle, "share/harness/manifest.json") : "",
+      HARNESS_MANIFEST: options.bundle !== undefined ? join(options.bundle, "share/harness/manifest.json") : (options.manifest?.path ?? ""),
+      ...(options.bundle === undefined && options.manifest !== undefined ? { HARNESS_EXECUTABLE: options.manifest.harness } : {}),
       // the machine's browsers of a stand without a bundle: the development shell's bundle's browser (its holder, its fonts)
       ...(options.bundle === undefined && bundledBrowser() !== undefined ? { HARNESS_BROWSER: bundledBrowser() } : {}),
       ...(options.bundle === undefined && bundledBin("browserHolder") !== undefined ? { HARNESS_BROWSER_HOLDER: bundledBin("browserHolder") } : {}),

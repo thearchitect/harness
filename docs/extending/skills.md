@@ -25,8 +25,16 @@ A skill may open tools (`packages/extension/src/core/skill-tools.ts`): tools too
 reachable before their rules are read. They are registered unreachable; a successful `read` of the
 skill's `SKILL.md` whole (no offset, no limit) in a run opens them, with their own exposure, and the
 run's end closes them again (the skill's text may leave the context later). An agent the tools are
-not for (a subagent) never opens them. `harness-settings` opens the `harness_settings` tools
-([settings.md](../operations/settings.md#settings-from-the-agent)).
+not for (a subagent) never opens them. A gate declares the skill that opens it and what it opens:
+harness's own tools, or an MCP server's — the server registered with every tool hidden
+(`toolExposure` `"*": "hidden"`), registered again with its own configuration to open it (pi
+restarts the server's process each time), and in a subagent not registered at all. A call that still
+comes to a closed tool is refused with the skill's name. `harness-settings` opens the
+`harness_settings` tools ([settings.md](../operations/settings.md#settings-from-the-agent)); the
+operator's own skill `telegram` opens the `telegram` server's
+([tools.md](tools.md#telegram)): while he has not written it, the refusal and a failed `read` of
+`~/.harness/agent/skills/telegram/SKILL.md` say so and that the `telegram-setup` skill writes it
+with him.
 
 A new or changed skill is picked up when an agent starts (a new session, or a session opened
 again); in a running session a skill it loaded reloads by itself when its file changes (after the

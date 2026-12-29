@@ -1,11 +1,23 @@
 // The skills a bundled tool brings: the browser skill with the bundle's browser server; the
 // documents skill exactly when the documents tools are installed; none outside the bundle. The
-// desktop's MCP server exactly when agent-desktop is installed.
+// desktop's MCP server exactly when agent-desktop is installed. Telegram's exactly when the store
+// holds this machine's session: run with its secrets by `harness secret run`, nothing pi would run in
+// the agent's process to start it, never lent.
 
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { SECRETS_ROOT_ENV } from "#protocol/secrets.ts";
 import { activeInstructions } from "./core/instruction-sets.ts";
-import { bundledMcpServers, bundledSkills, type Manifest } from "./deps.ts";
+import { bundledMcpServers, bundledSkills, hereOf, type Here, type Manifest } from "./deps.ts";
+import { listing, machineServers } from "./machine-servers.ts";
+
+const dir = mkdtempSync(join(tmpdir(), "deps-"));
+after(() => rmSync(dir, { recursive: true, force: true }));
+
+const NOWHERE: Here = { machine: "alice@laptop", telegramSession: false, harness: "harness" };
 
 const manifest = (documents: "none" | "hidden" | "path" | undefined): { manifest: Manifest } => ({
   manifest: {
@@ -28,7 +40,7 @@ test("the documents skill comes with the documents tools, not without them; the 
 
 test("the desktop's server comes with agent-desktop installed, not without it", () => {
   const bin = { "agent-desktop": "/bundle/bin/agent-desktop" } as Manifest["bin"];
-  const desktop = (mode: "none" | "hidden" | "path" | undefined) => bundledMcpServers({ bin, ...(mode !== undefined ? { bundled: { "agent-desktop": { mode, bins: ["agent-desktop"] } } } : {}) })["desktop"];
+  const desktop = (mode: "none" | "hidden" | "path" | undefined) => bundledMcpServers({ bin, versions: {}, ...(mode !== undefined ? { bundled: { "agent-desktop": { mode, bins: ["agent-desktop"] } } } : {}) }, NOWHERE)["desktop"];
 
   for (const mode of ["hidden", "path"] as const) {
     const server = desktop(mode);
@@ -41,4 +53,46 @@ test("the desktop's server comes with agent-desktop installed, not without it", 
 
   assert.equal(desktop("none"), undefined, "left out: a server's bundle");
   assert.equal(desktop(undefined), undefined, "a manifest of a bundle before it");
+});
+
+test("Telegram's server comes with this machine's session in the store: run with its secrets by `harness secret run`, its device, never lent", () => {
+  const bin = { "telegram-mcp": "/bundle/bin/telegram-mcp" } as Manifest["bin"];
+  const harness = "/profile/bin/harness";
+  const here: Here = { machine: "alice@laptop", telegramSession: true, harness };
+  const telegram = (manifestBin: Manifest["bin"], at: Here) => bundledMcpServers({ bin: manifestBin, versions: { "telegram-mcp": "3.5.73" } }, at)["telegram"];
+
+  const server = telegram(bin, here);
+  assert.ok(server !== undefined && "command" in server);
+  assert.equal(server.command, harness, "the launcher's own harness");
+  assert.deepEqual(server.args, ["secret", "run", "--no-mask", "harness:telegram-app.env", "harness:telegram.alice@laptop.env", "-", "/bundle/bin/telegram-mcp"], "its output the MCP stream, as it is");
+  assert.equal(server.lend, false, "each machine its own session, behind its own rules");
+  assert.equal(server.exposure, "codemode");
+  assert.equal(server.description, activeInstructions().mcpServer("telegram"));
+  assert.deepEqual(server.env, {
+    TELEGRAM_SESSION_LOCK: "shared",
+    TELEGRAM_DEVICE_MODEL: "harness (alice@laptop)",
+    TELEGRAM_SYSTEM_VERSION: "telegram-mcp",
+    TELEGRAM_APP_VERSION: "3.5.73",
+  });
+  // nothing pi would run in the agent's process to start it (its `!command`s run synchronously there)
+  assert.ok(!Object.values(server.env ?? {}).some((value) => value.startsWith("!")), "no `!command` value");
+
+  // the machine's lending lists it as never lent
+  assert.deepEqual(
+    listing(machineServers({ telegram: server }, join(dir, "no-agent-dir"))),
+    [{ name: "telegram", description: activeInstructions().mcpServer("telegram"), lend: "never" }],
+  );
+
+  assert.equal(telegram(bin, { ...here, telegramSession: false }), undefined, "no session of this machine");
+  assert.equal(telegram({} as Manifest["bin"], here), undefined, "a bundle before it");
+});
+
+test("here, as the hub tells its children: its machine, its store's session of it, the launcher's command", () => {
+  const root = join(dir, "secrets");
+  mkdirSync(join(root, ".cage", "store", "files", "harness"), { recursive: true });
+  writeFileSync(join(root, ".cage", "store", "files", "harness", "telegram.alice@laptop.env.cage"), "");
+
+  assert.deepEqual(hereOf({ HARNESS_MACHINE: "alice@laptop", [SECRETS_ROOT_ENV]: root, HARNESS_EXECUTABLE: "/bin/harness" }), { machine: "alice@laptop", telegramSession: true, harness: "/bin/harness" });
+  assert.deepEqual(hereOf({ HARNESS_MACHINE: "alice@workstation", [SECRETS_ROOT_ENV]: root }), { machine: "alice@workstation", telegramSession: false, harness: "harness" }, "another machine's session is not this one's");
+  assert.equal(hereOf({ HARNESS_MACHINE: "alice@laptop" }).telegramSession, false, "no store");
 });

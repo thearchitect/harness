@@ -155,13 +155,38 @@ the platform the tool runs on.
 - Linux: the session's AT-SPI accessibility bus; on Wayland its clipboard needs `wl-copy` and
   `wl-paste`.
 
+## Telegram
+
+The agents reach the operator's own Telegram account through
+[telegram-mcp](https://github.com/chigwell/telegram-mcp), in every bundle (`bin.telegram-mcp` of the
+manifest, on no PATH): the MCP server `telegram` (`packages/extension/src/deps.ts`), in codemode.
+
+- It is there once the store of secrets holds this machine's session,
+  `harness:telegram.<machine>.env` (`harness telegram login`:
+  [install](../operations/install.md#telegram)); a session that comes later is taken at the next run.
+- It runs as a user's server can, under `harness secret run --no-mask harness:telegram-app.env
+  harness:telegram.<machine>.env - <telegram-mcp>` (the `harness` the launcher's own path,
+  `HARNESS_EXECUTABLE`): its own process reads `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` and
+  `TELEGRAM_SESSION_STRING`, its output the MCP stream as it is. Not pi's `!command` in its `env`:
+  pi runs those in the agent's process and waits for them at every connection, and an agent
+  stopped for seconds misses its run's deadlines (magic-context refuses the turn). Its device in Telegram's Settings →
+  Devices is `harness (<machine>)`, the same at the login and at every connection; the sessions of
+  one machine share its Telegram session (`TELEGRAM_SESSION_LOCK=shared`).
+- It writes as the operator, so its tools are closed until his own skill `telegram`
+  (`~/.harness/agent/skills/telegram/SKILL.md`: whom to write to, what only to read, what never to
+  do) is read whole in the run, and closed again at its end
+  ([skills](skills.md)); a subagent never gets them. Opening and closing restart the server's
+  process (the same Telegram session).
+- `lend: false`: each machine has its own session, and through another hub an agent would pass
+  its machine's rules by.
+
 ## MCP servers lent to other hubs
 
 A window lends this machine's MCP servers — the bundle's (`bundledMcpServers`,
 `packages/extension/src/deps.ts`) and the user's of `~/.harness/agent/mcp.json` — to the other hubs
 it reaches, where the sessions get them as `<server>-on-<machine>` (operations/browser.md). A server's
 configuration in harness takes one field beyond pi's: `lend: false`, never lent — in
-`bundledMcpServers` (`lightpanda`, `playwright`, `chromium-devtools`) or in an `mcp.json` entry
+`bundledMcpServers` (`lightpanda`, `playwright`, `chromium-devtools`, `telegram`) or in an `mcp.json` entry
 (pi keeps the field unread):
 
 ```json

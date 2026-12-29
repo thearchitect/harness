@@ -14,12 +14,16 @@
 
 import type { McpServerConfig } from "@earendil-works/pi-coding-agent";
 import type { Toolchain } from "./tools/lsp/index.ts";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { join } from "node:path";
 import { entry } from "#protocol/app-root.ts";
 import { BROWSER_TEXTS_ENV } from "#protocol/browsers.ts";
 import { THROUGH_GATE_ENV } from "#protocol/provider-gate.ts";
+import { HARNESS_SECRETS, harnessSecretRef, SECRETS_ROOT_ENV, storedSecretFile } from "#protocol/secrets.ts";
+import { TELEGRAM_SERVER, telegramDevice } from "#protocol/telegram.ts";
 import { activeInstructions } from "./core/instruction-sets.ts";
+import { hubMachine } from "./core/machine.ts";
 
 /**
  * An MCP server's configuration in harness: pi's, and `lend: false` — never lent to another hub's
@@ -27,7 +31,21 @@ import { activeInstructions } from "./core/instruction-sets.ts";
  */
 export type HarnessMcpServerConfig = McpServerConfig & { lend?: false };
 
-type BinId = "lightpanda" | "tsgo" | "gopls" | "rust-analyzer" | "shfmt" | "tee" | "playwright-mcp" | "chrome-devtools-mcp" | "node" | "browser" | "cage";
+type BinId =
+  | "lightpanda"
+  | "tsgo"
+  | "gopls"
+  | "rust-analyzer"
+  | "shfmt"
+  | "tee"
+  | "playwright-mcp"
+  | "chrome-devtools-mcp"
+  | "node"
+  | "browser"
+  | "cage"
+  // Telegram's MCP server, and its environment's Python (Telethon) the login runs with: on no PATH
+  | "telegram-mcp"
+  | "telegram-python";
 
 export type Manifest = {
   harness: string;
@@ -141,11 +159,66 @@ export function lspToolchain(manifest: Manifest): { toolchain: Toolchain } | { p
  * extension (enabled in /mcp where the agent runs on the user's machine).
  *
  * Lending: a window lends its machine's servers to the other hubs it reaches, every one but those
- * with `lend: false` — lightpanda (every machine has its own) and the servers on the user's own
- * browser (the machine's `browser` is the one lent).
+ * with `lend: false` — lightpanda (every machine has its own), the servers on the user's own
+ * browser (the machine's `browser` is the one lent) and Telegram (each machine its own session,
+ * behind its machine's rules).
  */
-export function bundledMcpServers(manifest: Pick<Manifest, "bin" | "bundled">): Record<string, HarnessMcpServerConfig> {
-  return { lightpanda: lightpandaServer(manifest.bin), browser: browserServer(manifest.bin), ...userBrowserServers(manifest.bin), ...desktopServer(manifest) };
+export function bundledMcpServers(manifest: Pick<Manifest, "bin" | "bundled" | "versions">, here: Here): Record<string, HarnessMcpServerConfig> {
+  return { lightpanda: lightpandaServer(manifest.bin), browser: browserServer(manifest.bin), ...userBrowserServers(manifest.bin), ...desktopServer(manifest), ...telegramServer(manifest, here) };
+}
+
+/**
+ * What the bundled servers depend on beyond the bundle: the hub's machine, whether the store of
+ * secrets holds its Telegram session, and the `harness` its servers' secrets are read through.
+ */
+export type Here = { machine: string; telegramSession: boolean; harness: string };
+
+/**
+ * Here as a process the hub started knows it: HARNESS_MACHINE, the store's root (HARNESS_SECRETS_ROOT;
+ * none: no session), and the launcher's own command (HARNESS_EXECUTABLE: harness is on no PATH of its
+ * own), else `harness`.
+ */
+export function hereOf(env: NodeJS.ProcessEnv = process.env): Here {
+  const machine = hubMachine(env);
+  const root = env[SECRETS_ROOT_ENV];
+  const executable = env.HARNESS_EXECUTABLE;
+  return {
+    machine,
+    telegramSession: root !== undefined && root !== "" && existsSync(join(root, storedSecretFile("harness", `${HARNESS_SECRETS.telegram.name}.${machine}.env`))),
+    harness: executable !== undefined && executable !== "" ? executable : "harness",
+  };
+}
+
+/**
+ * The operator's own Telegram (telegram-mcp), once the store holds this machine's session: run by
+ * `harness secret run --no-mask` with its secrets' variables, as a user's server could be (its output
+ * the MCP stream, as it is); its tools behind his skill (core/skill-tools.ts: the extension registers
+ * it, closed, never as the other bundled servers). Not pi's `!command` in its `env`: pi runs those
+ * synchronously in the agent's process at every connection, and seconds of an agent's stopped event
+ * loop make a run's start miss its deadlines (magic-context refuses the turn and aborts the run).
+ */
+function telegramServer(manifest: Pick<Manifest, "bin" | "versions">, here: Here): Record<string, HarnessMcpServerConfig> {
+  const command = manifest.bin["telegram-mcp"];
+  if (!here.telegramSession || command === undefined) {
+    return {}; // no session of this machine (`harness telegram login`), or a bundle from before it
+  } else {
+    return {
+      [TELEGRAM_SERVER]: {
+        lend: false,
+        description: activeInstructions().mcpServer(TELEGRAM_SERVER),
+        command: here.harness,
+        // TELEGRAM_API_ID and TELEGRAM_API_HASH, TELEGRAM_SESSION_STRING
+        args: ["secret", "run", "--no-mask", harnessSecretRef(HARNESS_SECRETS.telegramApp), harnessSecretRef(HARNESS_SECRETS.telegram, here.machine), "-", command],
+        env: {
+          // every session runs a server of its own: they share this machine's Telegram session, safely
+          TELEGRAM_SESSION_LOCK: "shared",
+          ...telegramDevice(here.machine, manifest.versions["telegram-mcp"] ?? ""),
+        },
+        timeout: 120,
+        exposure: "codemode",
+      },
+    };
+  }
 }
 
 /** The desktop of this machine through agent-desktop, where the bundle installs it. */

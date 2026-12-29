@@ -79,6 +79,9 @@ test("run gives the command the variables; its exit is the command's", async () 
     assert.equal(process.exitCode, 0);
     await secretCommand(home, ["run", "user:token.env", "-", "sh", "-c", "exit 7"], { env });
     assert.equal(process.exitCode, 7);
+    // --no-mask runs it alike (its output as it is: hub/secrets.test.ts)
+    await secretCommand(home, ["run", "--no-mask", "user:token.env", "-", "sh", "-c", 'test "$TOKEN" = the-token'], { env });
+    assert.equal(process.exitCode, 0);
   } finally {
     process.exitCode = 0;
   }

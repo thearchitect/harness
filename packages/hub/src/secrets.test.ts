@@ -1,8 +1,10 @@
 // The store of secrets on the bundle's cage: made with harness's cage.yaml, this machine's key added
 // (the operator's recipients kept), the reason when cage finds none; a value kept without its
-// plaintext copy, read, listed by name only, removed; a new machine's key taken by a reencrypt.
+// plaintext copy, read, listed by name only, run with (its output masked or as it is), removed; a new
+// machine's key taken by a reencrypt.
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -80,6 +82,14 @@ test("a value kept without its plaintext copy, read, listed by name, removed", (
   ]);
   assert.ok(!JSON.stringify(listed).includes("the-"), "no value");
   assert.throws(() => store.set("token.env", "TOKEN", "v"), /project's cage/);
+
+  // a command with the variables: its output masked, or as it is (a stream another program reads)
+  const ran = (mask: boolean): string => {
+    const [cage, ...args] = store.runArgs(["user:token.env"], ["sh", "-c", 'printf "%s" "$TOKEN"'], { mask });
+    return spawnSync(cage ?? "cage", args, { env: { ...process.env, HOME: home, CAGE_SSH_IDENTITY: "" }, encoding: "utf8" }).stdout;
+  };
+  assert.ok(!ran(true).includes("the-token"), "masked");
+  assert.equal(ran(false), "the-token", "as it is");
 
   store.remove("harness:proxy.env");
   assert.deepEqual(store.list().map((file) => file.ref), ["user:token.env"]);

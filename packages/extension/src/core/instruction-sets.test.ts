@@ -90,11 +90,16 @@ function describesTheCode(name: string): void {
 function mcpSays(name: string): void {
   const set = instructions(name);
   useInstructions(set);
-  const servers = bundledMcpServers({
-    bin: new Proxy({}, { get: (_target, property) => `/bin/${String(property)}` }) as never,
-    bundled: { "agent-desktop": { mode: "hidden", bins: ["agent-desktop"] } },
-  });
+  const servers = bundledMcpServers(
+    {
+      bin: new Proxy({}, { get: (_target, property) => `/bin/${String(property)}` }) as never,
+      versions: {},
+      bundled: { "agent-desktop": { mode: "hidden", bins: ["agent-desktop"] } },
+    },
+    { machine: "alice@laptop", telegramSession: true, harness: "harness" },
+  );
   assert.ok(servers["desktop"] !== undefined, "the desktop's server with agent-desktop installed");
+  assert.ok(servers["telegram"] !== undefined, "Telegram's server with this machine's session");
   for (const [name, server] of Object.entries(servers)) {
     assert.equal(server.description, set.mcpServer(name));
   }

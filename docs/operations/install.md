@@ -349,7 +349,11 @@ harness secret reencrypt                                                       #
 
 `get` is for pi's `!command` in an `mcp.json`, which runs it when the server starts:
 `"env": { "GITHUB_TOKEN": "!harness secret get mcp:github.env:GITHUB_TOKEN" }` (a stdio server's
-`env`, an HTTP server's `headers`). `set` adds the file to its section in `cage.yaml`, encrypts it
+`env`, an HTTP server's `headers`). pi runs a `!command` in the agent's process and waits for it,
+which stops the agent meanwhile; a stdio server can instead run under `harness secret run
+--no-mask` (`"command": "harness", "args": ["secret", "run", "--no-mask", "mcp:github.env", "-",
+"github-mcp"]`): its own process reads the secrets, and `--no-mask` leaves its output, the MCP
+stream, as it is. `set` adds the file to its section in `cage.yaml`, encrypts it
 and removes the plaintext copy: cage reads the store.
 
 The key is yours: harness creates and chooses none. cage finds it — `CAGE_SSH_IDENTITY` when set,
@@ -371,6 +375,31 @@ keeping a copy goes through your own recipients and your git.
 Not in it: a system's deployment secrets — the NixOS service's proxy credential
 (`providerProxy.file`), the remote image's per-user envs — and the signing password of the Harness
 app, which must work at the first switch, before any store.
+
+### Telegram
+
+The agents reach your own Telegram account through the bundle's telegram-mcp
+([tools](../extending/tools.md#telegram)), each machine with a session of its own (Telegram revokes a
+session it sees from two addresses at once). The `telegram-setup` skill does all of it with you; by
+hand:
+
+1. The application's keys, once for every machine: an application at
+   [my.telegram.org](https://my.telegram.org) (API development tools), its `api_id` and `api_hash`
+   kept in `harness:telegram-app.env`:
+
+   ```bash
+   printf '%s' "$API_ID" | harness secret set harness:telegram-app.env TELEGRAM_API_ID --stdin
+   printf '%s' "$API_HASH" | harness secret set harness:telegram-app.env TELEGRAM_API_HASH --stdin
+   ```
+
+2. A machine's session: `harness telegram login` on it — a QR code to scan in Telegram on your
+   phone (Settings → Devices → Link Desktop Device), or a phone number and its code; then the 2FA
+   password, read from stdin, never an argument. The session goes straight into
+   `harness:telegram.<machine>.env` and is never shown. `harness telegram login --machine
+   <user>@<host>` makes the session of another machine of the same store, from this one.
+3. Commit `.cage/cage.yaml` and `.cage/store` and bring them to the machine: its sessions get the
+   `telegram` server at their next run. Its tools open once your own skill `telegram`
+   (`~/.harness/agent/skills/telegram/SKILL.md`, your rules of its use) is read in the run.
 
 ## From an earlier install
 

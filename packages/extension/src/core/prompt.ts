@@ -30,11 +30,10 @@
 import { formatSkillsForPrompt, getDocsPath, type NormalizedBuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
 import type { RunMode } from "#protocol/state.ts";
 import { existsSync } from "node:fs";
-import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import { APP_ROOT } from "#protocol/app-root.ts";
-import { machineName } from "#protocol/machine.ts";
 import { activeInstructions, withReferences, type Instructions } from "./instruction-sets.ts";
+import { hubMachine } from "./machine.ts";
 
 /** The set's `prompt.sections`, rendered as <name> blocks in this order after <tools> and <rules>. */
 const SECTION_NAMES = ["ground_rules", "mode_policies", "engineering_principles", "code_exploration", "harness_docs"] as const;
@@ -164,15 +163,6 @@ const INCLUDED: Record<string, (run: RunTexts) => boolean> = {
   "prompt.lsp_refactoring": (run) => run.lsp,
   "prompt.lsp_file_edit": (run) => run.lsp,
 };
-
-/**
- * The hub's machine (`user@host`): the hub tells its agents (HARNESS_MACHINE); outside a hub, this
- * process's own, by the same rule.
- */
-function hubMachine(): string {
-  const told = process.env.HARNESS_MACHINE;
-  return told !== undefined && told !== "" ? told : machineName(userInfo().username, hostname());
-}
 
 /** The prompt's placeholders: paths, and the hub's machine. */
 function promptPlaceholders(workspaceRoot: string): Record<string, string> {

@@ -15,7 +15,7 @@ import type { RunMode } from "#protocol/state.ts";
 import { settingRevision, type SettingChange } from "#protocol/settings.ts";
 import { DocumentFile } from "#store/document-file.ts";
 import { AtomicSettingsStorage } from "#store/pi-files.ts";
-import { registerSkillTools } from "../core/skill-tools.ts";
+import { registerSkillGate } from "../core/skill-tools.ts";
 import { mcPaths } from "../magic-context/config.ts";
 import { SettingsOwners, settingsTools, type SettingsDeps } from "./settings.ts";
 
@@ -137,7 +137,7 @@ describe("the owners of settings", () => {
   });
 });
 
-/** The extension API as registerSkillTools uses it: the tools as last registered, the handlers by event. */
+/** The extension API as registerSkillGate uses it: the tools as last registered, the handlers by event. */
 function fakePi() {
   const tools = new Map<string, { exposure?: string }>();
   const handlers = new Map<string, ((event: unknown, ctx: unknown) => unknown)[]>();
@@ -157,7 +157,7 @@ describe("the tools a skill opens", () => {
   test("closed until the skill is read whole in the run, open until its end, closed in the next run", () => {
     const { owners: settings } = owners();
     const { pi, emit, exposures } = fakePi();
-    const open = registerSkillTools(pi, { skill: "harness-settings", path: () => SKILL, allowed: true, tools: settingsTools(settings) });
+    const open = registerSkillGate(pi, { skill: "harness-settings", path: () => SKILL, allowed: true, gated: { kind: "tools", tools: settingsTools(settings) } });
     assert.deepEqual(exposures(), ["hidden", "hidden", "hidden"], "absent before the skill is read");
     emit("tool_result", read({ path: SKILL, offset: 1, limit: 10 }));
     assert.equal(open(), false, "a partial read opens nothing");
@@ -176,7 +176,7 @@ describe("the tools a skill opens", () => {
   test("a subagent never gets them", () => {
     const { owners: settings } = owners();
     const { pi, emit, exposures } = fakePi();
-    const open = registerSkillTools(pi, { skill: "harness-settings", path: () => SKILL, allowed: false, tools: settingsTools(settings) });
+    const open = registerSkillGate(pi, { skill: "harness-settings", path: () => SKILL, allowed: false, gated: { kind: "tools", tools: settingsTools(settings) } });
     emit("tool_result", read({ path: SKILL }));
     assert.equal(open(), false);
     assert.deepEqual(exposures(), ["hidden", "hidden", "hidden"]);

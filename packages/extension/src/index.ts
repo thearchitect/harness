@@ -26,7 +26,10 @@ import { defaultsFile, saveDefault, saveModelLevel, type Defaults } from "./core
 import { problemText } from "#protocol/documents/document.ts";
 import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 import { layoutOf } from "#protocol/layout.ts";
-import { agentPackagesOf, bundledMcpServers, bundledSkills, depsReport, lspToolchain, readManifest } from "./deps.ts";
+import { agentPackagesOf, bundledMcpServers, bundledSkills, depsReport, hereOf, lspToolchain, readManifest, type Here } from "./deps.ts";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { TELEGRAM_SERVER, TELEGRAM_SETUP_SKILL, TELEGRAM_SKILL } from "#protocol/telegram.ts";
 import { claudeCommand, preflight } from "./claude/launch.ts";
 import { registerClaudeCode } from "./providers/claude-code/provider.ts";
 import { joinThinking, resolveModelRef, splitThinking, type ThinkingSuffix } from "#protocol/model-ref.ts";
@@ -67,7 +70,7 @@ import { isLspTool, registerLsp } from "./tools/lsp/index.ts";
 import { registerProjectTree } from "./tools/project_tree.ts";
 import { registerSendFile } from "./tools/send_file.ts";
 import { SettingsOwners, settingsTools } from "./tools/settings.ts";
-import { registerSkillTools } from "./core/skill-tools.ts";
+import { registerSkillGate } from "./core/skill-tools.ts";
 import { AtomicSettingsStorage, piSettings } from "#store/pi-files.ts";
 import { TASK_TOOLS, taskRenderers, taskToolRenderers } from "./presentation/task.ts";
 import { taskEnded, type TaskStopper } from "#protocol/tasks.ts";
@@ -561,7 +564,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     },
     bundledMcpServers() {
       const bundle = readManifest();
-      return "manifest" in bundle ? Object.keys(bundledMcpServers(bundle.manifest)) : [];
+      return "manifest" in bundle ? Object.keys(bundledMcpServers(bundle.manifest, hereOf())) : [];
     },
     state() {
       return store.current;
@@ -713,14 +716,24 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       instructionSets: CURRENT_SETS,
     });
     let settingsSkill: { path: string | undefined } | undefined;
-    registerSkillTools(pi, {
+    registerSkillGate(pi, {
       skill: SETTINGS_SKILL,
       path: () => {
         settingsSkill ??= { path: skillsOn(readManifest(), launch !== undefined).includes(SETTINGS_SKILL) ? activeInstructions().skillPaths(layout.run)[SETTINGS_SKILL] : undefined };
         return settingsSkill.path;
       },
       allowed: launch === undefined,
-      tools: settingsTools(settingsOwners),
+      gated: { kind: "tools", tools: settingsTools(settingsOwners) },
+    });
+    // the operator's Telegram writes as him: his own skill, his rules of its use, opens its tools
+    const telegramSkill = join(layout.agent, "skills", TELEGRAM_SKILL, "SKILL.md");
+    const telegramBundle = readManifest();
+    registerSkillGate(pi, {
+      skill: TELEGRAM_SKILL,
+      path: () => (existsSync(telegramSkill) ? telegramSkill : undefined),
+      missing: { path: telegramSkill, writtenBy: TELEGRAM_SETUP_SKILL },
+      allowed: launch === undefined,
+      gated: { kind: "server", name: TELEGRAM_SERVER, config: () => telegramServerConfig(telegramBundle, hereOf()) },
     });
     registerTaskTools(pi, {
       book,
@@ -1174,13 +1187,28 @@ function skillPathsOf(bundle: ReturnType<typeof readManifest>, runDir: string, s
   ];
 }
 
+/** The Telegram server as pi takes it (whether it is lent is its machine's hub's), where the bundle has it and the store this machine's session. */
+function telegramServerConfig(bundle: ReturnType<typeof readManifest>, here: Here): McpServerConfig | undefined {
+  const server = "manifest" in bundle ? bundledMcpServers(bundle.manifest, here)[TELEGRAM_SERVER] : undefined;
+  if (server === undefined) {
+    return undefined; // outside the bundle, or no session of this machine
+  } else {
+    const { lend: _lend, ...config } = server;
+    return config;
+  }
+}
+
 function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, builtins: BuiltinsDeps, authorize: Authorize): void {
   const { interrupts } = builtins;
   const bundle = readManifest();
   if ("manifest" in bundle) {
-    for (const [name, { lend: _lend, ...config }] of Object.entries(bundledMcpServers(bundle.manifest))) {
-      // whether it is lent is its machine's hub's to know (mcp-launch.ts), not pi's
-      pi.registerMcpServer(name, { ...config, enabled: !DISABLED_MCP_SERVERS.has(name) });
+    for (const [name, { lend: _lend, ...config }] of Object.entries(bundledMcpServers(bundle.manifest, hereOf()))) {
+      if (name === TELEGRAM_SERVER) {
+        // its skill's gate registers it (core/skill-tools.ts), closed
+      } else {
+        // whether it is lent is its machine's hub's to know (mcp-launch.ts), not pi's
+        pi.registerMcpServer(name, { ...config, enabled: !DISABLED_MCP_SERVERS.has(name) });
+      }
     }
   } else {
     // outside the bundle (tests, a checkout without the manifest): no bundled servers

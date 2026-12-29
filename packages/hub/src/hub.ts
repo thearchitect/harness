@@ -276,7 +276,8 @@ export class Hub {
     this.workspace = new Workspace(config.dataDir, report, (sessionIds) => this.keepSessions(sessionIds));
     this.workspace.onChange((workspace) => this.broadcast({ ev: "workspace", workspace }));
     this.attachments = new Attachments(config.dataDir);
-    const childEnv = { ...process.env, HARNESS_HOME: config.dataDir, ...(config.secrets !== undefined ? { [SECRETS_ROOT_ENV]: config.secrets.root } : {}), ...config.agentEnv };
+    // HARNESS_MACHINE: the servers this machine lends know its own Telegram session by it (mcp-launch)
+    const childEnv = { ...process.env, HARNESS_HOME: config.dataDir, HARNESS_MACHINE: this.machine, ...(config.secrets !== undefined ? { [SECRETS_ROOT_ENV]: config.secrets.root } : {}), ...config.agentEnv };
     // the store of secrets, in the user's environment (its key is the user's: cage finds it)
     this.secrets = config.secrets !== undefined ? new SecretsStore({ root: config.secrets.root, env: childEnv }) : undefined;
     this.browsers = new Browsers({
@@ -1437,8 +1438,10 @@ export class Hub {
       case "hub_provider_proxy_set":
         return (await this.changeProviderProxy(args as HubOps["hub_provider_proxy_set"]["args"])) as HubOps[K]["result"];
       case "secrets_check":
-        // the store as it is now (a key, a secret, a change brought by git), the proxy taken again
+        // the store as it is now (a key, a secret, a change brought by git), the proxy taken again,
+        // the machine's servers listed again (a server of a secret: Telegram once it has its session)
         this.checkSecrets();
+        this.mcp.list();
         this.applySettings();
         await this.gateApplied;
         return this.status() as HubOps[K]["result"];

@@ -119,7 +119,8 @@ export class McpChannels {
     this.list();
   }
 
-  private list(): void {
+  /** Lists this machine's servers again (one listing at a time: a call while one runs lists once more after it). */
+  list(): void {
     if (this.closed) {
       return; // the hub stops
     } else if (this.listing !== undefined) {

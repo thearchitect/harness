@@ -9,7 +9,7 @@
 import { spawn } from "node:child_process";
 import { layoutOf } from "#protocol/layout.ts";
 import { gateEnvironment, PROVIDER_GATE_ENV, THROUGH_GATE_ENV } from "#protocol/provider-gate.ts";
-import { bundledMcpServers, readManifest } from "./deps.ts";
+import { bundledMcpServers, hereOf, readManifest } from "./deps.ts";
 import { launchOf, listing, machineServers } from "./machine-servers.ts";
 
 function main(argument: string | undefined): void {
@@ -21,7 +21,7 @@ function main(argument: string | undefined): void {
     process.stderr.write("mcp-launch: HARNESS_HOME names no hub's home\n");
     process.exit(2);
   } else {
-    const servers = machineServers("manifest" in bundle ? bundledMcpServers(bundle.manifest) : {}, layoutOf(home).agent);
+    const servers = machineServers("manifest" in bundle ? bundledMcpServers(bundle.manifest, hereOf(process.env)) : {}, layoutOf(home).agent);
     if (argument === "--list") {
       process.stdout.write(`${JSON.stringify(listing(servers))}\n`);
     } else {

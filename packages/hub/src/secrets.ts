@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:f
 import { homedir } from "node:os";
 import { join } from "node:path";
 import YAML from "yaml";
-import { parseSecretRef, SECRET_SECTIONS, type SecretsStatus } from "#protocol/secrets.ts";
+import { parseSecretRef, SECRET_SECTIONS, storedSecretFile, type SecretSection, type SecretsStatus } from "#protocol/secrets.ts";
 import { writeAtomic } from "#store/atomic.ts";
 import { withFileLock } from "#store/lock.ts";
 
@@ -242,8 +242,8 @@ export class SecretsStore {
   }
 
   /** Whether the store has this file (encrypted). */
-  private stored(section: string, file: string): boolean {
-    return existsSync(join(this.dir, "store", "files", section, `${file}.cage`));
+  private stored(section: SecretSection, file: string): boolean {
+    return existsSync(join(this.root, storedSecretFile(section, file)));
   }
 
   /**
@@ -342,8 +342,8 @@ export class SecretsStore {
     }
   }
 
-  /** The arguments of cage that run a command with the references' variables (masked output), for a caller that runs it itself. */
-  runArgs(refs: string[], command: string[]): string[] {
+  /** The arguments of cage that run a command with the references' variables (its output masked, unless `mask` is false), for a caller that runs it itself. */
+  runArgs(refs: string[], command: string[], options: { mask: boolean } = { mask: true }): string[] {
     for (const ref of refs) {
       const parsed = parseSecretRef(ref);
       if ("problem" in parsed) {
@@ -352,7 +352,7 @@ export class SecretsStore {
         // a reference of the store
       }
     }
-    return [this.cage, "-wd", this.root, "run", ...refs, "-", ...command];
+    return [this.cage, "-wd", this.root, "run", ...(options.mask ? [] : ["-no-mask"]), ...refs, "-", ...command];
   }
 
   /** The files and their variables' names (never a value). */
