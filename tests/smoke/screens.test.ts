@@ -156,12 +156,16 @@ const STATES: State[] = [
       home.script([
         { toolCalls: [{ name: "task_start", args: { session: { subagent: true, name: "review", prompt: "review the change", cwd: ".", mode: "plan", expect_s: 3600 } } }], on: "operator" },
         { text: "started the review", on: "operator" },
-        { agent: "review", text: "the change looks right" },
+        // its end after the run that started it ended: an end told during that run joins it (no run of its own answers it)
+        { agent: "review", text: "the change looks right", until: "review" },
         { text: "reviewed", on: "event" },
       ]);
       await tui.type("review it");
       await tui.submit();
-      await tui.waitForText((text) => text.includes("reviewed") && agentsSettled(text));
+      await tui.waitForText((text) => /│ started the review[\s\S]*│planning finished/.test(text));
+      home.open("review");
+      // the answer to the review's end, a line of its own: "reviewed the builder's work" of the screen before is on it already
+      await tui.waitForText((text) => /(^|│)\s*reviewed\s*$/m.test(text) && agentsSettled(text));
       home.script([
         { toolCalls: [{ name: "task_start", args: { command: { name: "build", command: "printf 'compiled 3 files\\nall checks pass\\n' && \\\n  echo 'a second line of the command'", timeout_s: 60, expect_s: 60 } } }], on: "operator" },
         { text: "started the build", on: "operator" },
@@ -221,7 +225,8 @@ const STATES: State[] = [
         home.script([{ text: `the ${name} answered` }]);
         await tui.type(`the ${name} one`);
         await tui.submit();
-        await tui.waitForText((text) => text.includes(`the ${name} answered`) && agentsSettled(text));
+        // its run's end, not its answer alone: a run that ends after the window left its tab marks it unseen (✓) for good
+        await tui.waitForText((text) => text.includes(`the ${name} answered`) && text.includes("planning finished") && agentsSettled(text));
       }
       await tui.act("tabs.moveDown");
       // the strip's separator: a rule across the sessions' block, besides the two between its blocks
@@ -244,7 +249,8 @@ const STATES: State[] = [
       ]);
       await tui.type("start a reviewer");
       await tui.submit();
-      await tui.waitForText((text) => text.includes("started the reviewer") && text.includes("reviewer") && agentsSettled(text));
+      // the reviewer's own run ended too: its tab marked ✓, unseen
+      await tui.waitForText((text) => text.includes("started the reviewer") && /✓ reviewer\b/.test(text) && agentsSettled(text));
     },
     shows: "started the reviewer",
     leave: undefined,
