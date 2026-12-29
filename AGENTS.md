@@ -150,16 +150,16 @@ rollout are its part, never the operator's.
   Branches stay local. The state is read from the tasks (`task_list`,
   `task_get`) and git, never kept apart.
 - Every report of the orchestrator to the operator during the work ends
-  with the list of the plan's tasks, one line each in the plan's order: a
-  mark on the left — `[x]` done and merged, `[~]` in progress (a subagent
-  at work on it, or the orchestrator's acceptance), `[ ]` not started —
-  and its state in words (in PLAN; its plan accepted, waiting for BUILD;
-  in BUILD; waiting for the tasks it depends on), followed by the steps
-  after them (the long run and the gate, the push, the rollout's steps).
-  A line of text stands before the list (`Tasks:` in the report's
-  language): a list right after another list, with only a blank line
-  between them, is read as one list and drawn with blank lines between
-  its items.
+  with the list of the plan's tasks, one line each in the plan's order,
+  its mark on the left: `[ ]` not started, or waiting for the tasks named
+  in brackets after it; `[✎]` in PLAN; `[▷]` its plan accepted, waiting
+  for BUILD; `[▶]` in BUILD; `[●]` in acceptance, or accepted and waiting
+  to be merged; `[✓]` merged. The steps after the tasks follow in the same
+  list (the long run and the gate, the push, the rollout's steps); the
+  marks' meanings are not printed with it. A line of text stands before
+  the list (`Tasks:` in the report's language): a list right after
+  another list, with only a blank line between them, is read as one list
+  and drawn with blank lines between its items.
 - Tasks run in waves by the plan's dependencies and the files they share:
   at most six subagents at once in PLAN, at most three in BUILD, fewer
   where they meet. Golden files and baselines are made again on the
@@ -181,15 +181,33 @@ rollout are its part, never the operator's.
   task intends by the orchestrator, from the subagent's report with its
   options, written into the task file before the work goes back. Every
   decision made on the way is listed in the final report with its reason.
-- Acceptance: the report against the task file, decision by decision; the
-  diff where each decision lives, texts for the model word for word; the
-  task's checks run again by the orchestrator on the branch; the screens'
-  review read. Accepted: `git merge --ff-only` into master in the plan's
-  order (a branch behind master is rebased by its subagent). Not accepted:
+- A failure is diagnosed by reading: its log and the code of its path
+  first, then a hypothesis; a run again tests a hypothesis, never stands
+  in for one. A scenario's failure that a unit test can reach on its path
+  gets that test where it is reasonable, so it shows in seconds.
+- A subagent that ran a check twice without a new hypothesis, or saw it
+  hang until the watchdog twice, stops and reports: what it saw, its
+  hypotheses, the logs, the options; the orchestrator decides.
+- Debugging code (prints, temporary throws) never reaches a commit, and no
+  output is hidden in a file outside the task's log.
+- Every subagent's task gets expect_s by its size. Its report is what the
+  orchestrator acts on; its tasks and transcript are looked at only when
+  the report leaves a question or the task runs longer than expected —
+  then the orchestrator steers it, stops it or lets it go on, never
+  waiting blind.
+- A subagent runs the checks of what it touched: the tests of its change
+  and of its change's users named in its plan, the scenarios and screens
+  only where its task reaches them. Acceptance: the report against the
+  task file, decision by decision; the diff where each decision lives,
+  texts for the model word for word; the logs of the task's checks read,
+  run on the commit accepted (its hash in the report and the logs) — only
+  what is missing or does not agree is run again; the screens' review
+  read. Accepted: merged at once (`git merge --ff-only`; a branch behind
+  master is rebased by its subagent, its checks run again only where the
+  rebase had conflicts). Not accepted, or found broken later at any step:
   back to the same subagent (its name), each difference named with the
-  task's point. After the merge of each wave, every test of the sources
-  runs on master (`nix/check.sh` without arguments: the type check, the
-  unit tests and the scenarios, without the bundle).
+  task's point. Every test of the sources runs once, after the last task
+  is merged, before the long run.
 - Then the long run before the push, the Linux gate, the push and the
   rollout are the orchestrator's; a red run goes back to the task it
   names.
