@@ -16,6 +16,11 @@
 //   outside its bundle) is told by `harness __apps` (missingHarnessApp), never skipped in silence;
 // - Linux: a desktop entry `harness.desktop` running the bundle's `harness-open`.
 //
+// macOS's identifiers: the real ones are written into the placed copies alone (their Info.plist's
+// CFBundleIdentifier, before Harness.app is signed): the bundle's copies carry `….unplaced`, a
+// test's or a stand's its test identifiers (macos-signing.ts appIdentifier) — no other copy ever
+// presents the identifier macOS keeps the operator's grants by.
+//
 // The system's web browser that is harness's browser (docs/operations/browser.md, "Links"): every
 // link the system opens goes to the machine's shared browser through `harness browser run <link>`.
 // - macOS: the bundle's `Harness Browser.app` (nix/browser-app/), copied to ~/Applications with
@@ -33,7 +38,7 @@ import { layoutOf } from "#protocol/layout.ts";
 import { writeAtomic } from "#store/atomic.ts";
 import { withFileLockAsync } from "#store/lock.ts";
 import { harnessHome } from "./home.ts";
-import { ensureSigning, signApp, verifyApp, type Signing, type SystemRun } from "./macos-signing.ts";
+import { appIdentifier, browserIdentifier, ensureSigning, signApp, verifyApp, type AppIdentifiers, type Signing, type SystemRun } from "./macos-signing.ts";
 
 export type { SystemRun } from "./macos-signing.ts";
 
@@ -55,6 +60,8 @@ export type BrowserAppPlace = {
   harnessHome: string;
   /** macOS: the bundle's openssl (the manifest's `bin.openssl`), which makes harness's certificate. */
   openssl?: string;
+  /** macOS: the identifiers the placed copies carry (the real ones, but a test's or a stand's). */
+  identifiers: AppIdentifiers;
   run: SystemRun;
 };
 
@@ -105,6 +112,7 @@ export function browserAppPlace(env: NodeJS.ProcessEnv = process.env): BrowserAp
     ...(harness !== undefined ? { harness } : {}),
     harnessHome: harnessHome(),
     ...(openssl !== undefined ? { openssl } : {}),
+    identifiers: { app: appIdentifier(env), browser: browserIdentifier(env) },
     run: systemRun,
   };
 }
@@ -219,13 +227,18 @@ export function desktopEntry(executable: string, icon: string | undefined): stri
   ].join("\n");
 }
 
-/** Whether what is placed at `path` is what this harness would place: the bundle's app and the harness it runs. */
-function isCurrent(place: BrowserAppPlace & { executable: string }, path: string): boolean {
+/** Whether what is placed at `path` is what this harness would place: the bundle's app, the harness it runs, its identifier. */
+async function isCurrent(place: BrowserAppPlace & { executable: string }, path: string): Promise<boolean> {
   if (place.platform === "darwin") {
     const resources = join(path, "Contents", "Resources");
     const link = join(resources, "harness");
     const marker = join(resources, "source");
-    return isLink(link) && readlinkSync(link) === place.executable && existsSync(marker) && readFileSync(marker, "utf8") === place.source;
+    if (isLink(link) && readlinkSync(link) === place.executable && existsSync(marker) && readFileSync(marker, "utf8") === place.source) {
+      const identifier = await place.run(PLUTIL, ["-extract", "CFBundleIdentifier", "raw", "-o", "-", join(path, "Contents", "Info.plist")]);
+      return identifier.code === 0 && identifier.stdout.trim() === place.identifiers.browser;
+    } else {
+      return false;
+    }
   } else {
     return readFileSync(path, "utf8") === desktopEntry(place.executable, place.icon);
   }
@@ -252,7 +265,7 @@ export async function placeBrowserApp(place: BrowserAppPlace): Promise<string> {
       throw new Error("the bundle has no Harness Browser.app");
     } else {
       const executable = place.executable;
-      await copyApp(place, place.source, path, (resources) => symlinkSync(executable, join(resources, "harness")));
+      await copyApp(place, place.source, path, place.identifiers.browser, (resources) => symlinkSync(executable, join(resources, "harness")));
       return path;
     }
   } else {
@@ -262,13 +275,14 @@ export async function placeBrowserApp(place: BrowserAppPlace): Promise<string> {
 }
 
 /**
- * An app of the bundle copied to `path` (macOS), with `Contents/Resources/source` naming it and
- * what `finish` adds to its Resources, then registered with LaunchServices. Made beside it and
+ * An app of the bundle copied to `path` (macOS), carrying `identifier`, with
+ * `Contents/Resources/source` naming it and what `finish` adds to its Resources, then registered
+ * with LaunchServices. Made beside it and
  * swapped in: LaunchServices never sees half an app; what an earlier attempt left there goes
  * first, and this attempt's goes when it fails. Links stay links (an app of links into the
  * bundle's kitty stays kilobytes).
  */
-async function copyApp(place: { run: SystemRun }, source: string, path: string, finish: (resources: string) => void = () => undefined): Promise<void> {
+async function copyApp(place: { run: SystemRun }, source: string, path: string, identifier: string, finish: (resources: string) => void = () => undefined): Promise<void> {
   const next = join(dirname(path), `.${basename(path)}.next`);
   removeCopy(next);
   try {
@@ -278,6 +292,7 @@ async function copyApp(place: { run: SystemRun }, source: string, path: string, 
     const resources = join(next, "Contents", "Resources");
     mkdirSync(resources, { recursive: true });
     finish(resources);
+    await setIdentifier(place.run, next, identifier);
     writeAtomic(join(resources, "source"), source, 0o644);
     removeCopy(path);
     renameSync(next, path);
@@ -290,6 +305,18 @@ async function copyApp(place: { run: SystemRun }, source: string, path: string, 
     throw new Error(`lsregister: ${registered.stderr.trim()}`);
   } else {
     // LaunchServices knows it
+  }
+}
+
+const PLUTIL = "/usr/bin/plutil";
+
+/** The identifier a copy carries, written into its Info.plist (the bundle's carries `….unplaced`); throws plutil's failure. */
+async function setIdentifier(run: SystemRun, app: string, identifier: string): Promise<void> {
+  const set = await run(PLUTIL, ["-replace", "CFBundleIdentifier", "-string", identifier, join(app, "Contents", "Info.plist")]);
+  if (set.code !== 0) {
+    throw new Error(`plutil: ${set.stderr.trim()}`);
+  } else {
+    // the copy carries it
   }
 }
 
@@ -334,7 +361,7 @@ export async function ensureBrowserApp(place: BrowserAppPlace): Promise<"none" |
   } else if (!existsSync(path)) {
     await placeBrowserApp(place);
     return "placed";
-  } else if (isCurrent({ ...place, executable }, path)) {
+  } else if (await isCurrent({ ...place, executable }, path)) {
     return "current";
   } else {
     await placeBrowserApp(place);
@@ -408,8 +435,9 @@ function harnessAppMark(harness: { app: string }, signing: Signing, kittyConfig:
 }
 
 /**
- * macOS: Harness.app current — its mark the same and its signature satisfying harness's requirement —
- * or made again: built beside it (`.staging-Harness.app`), signed, checked, then swapped in at once
+ * macOS: Harness.app current — its mark the same and its signature satisfying harness's requirement,
+ * which names the identifier the copy carries (a copy an earlier harness placed with the same one
+ * stays) — or made again: built beside it (`.staging-Harness.app`), its identifier written, signed, checked, then swapped in at once
  * and registered; the earlier build removed after. Anything failing before the swap leaves the placed
  * copy as it was; an unsigned build never stands at its place (macOS would remember a denial for it).
  */
@@ -418,7 +446,7 @@ async function installHarnessApp(place: BrowserAppPlace, harness: { app: string;
   const mark = join(dirname(path), `.${basename(path)}.source`);
   const made = harnessAppMark(harness, signing, layout.kittyConfig);
   const existed = existsSync(path);
-  if (existed && existsSync(mark) && readFileSync(mark, "utf8") === made && (await verifyApp(place.run, signing, path)) === undefined) {
+  if (existed && existsSync(mark) && readFileSync(mark, "utf8") === made && (await verifyApp(place.run, signing, path, place.identifiers.app)) === undefined) {
     return "current";
   } else {
     const staging = join(dirname(path), `.staging-${basename(path)}`);
@@ -428,13 +456,15 @@ async function installHarnessApp(place: BrowserAppPlace, harness: { app: string;
       // its executables are real files in the bundle's app: copies here, which the signature covers
       cpSync(harness.app, staging, { recursive: true, verbatimSymlinks: true });
       makeWritable(staging);
-      const configured = await place.run("/usr/bin/plutil", ["-replace", "LSEnvironment.KITTY_CONFIG_DIRECTORY", "-string", layout.kittyConfig, join(staging, "Contents", "Info.plist")]);
+      const configured = await place.run(PLUTIL, ["-replace", "LSEnvironment.KITTY_CONFIG_DIRECTORY", "-string", layout.kittyConfig, join(staging, "Contents", "Info.plist")]);
       if (configured.code !== 0) {
         throw new Error(`plutil: ${configured.stderr.trim()}`);
       } else {
-        await signApp(place.run, signing, staging);
+        // the bundle's signature takes its identifier from the plist: written first
+        await setIdentifier(place.run, staging, place.identifiers.app);
+        await signApp(place.run, signing, staging, place.identifiers.app);
       }
-      const unsatisfied = await verifyApp(place.run, signing, staging);
+      const unsatisfied = await verifyApp(place.run, signing, staging, place.identifiers.app);
       if (unsatisfied !== undefined) {
         throw new Error(`the signed copy does not satisfy harness's requirement: ${unsatisfied}`);
       } else if (existed) {

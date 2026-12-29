@@ -26,6 +26,7 @@ import { holderPlace, readPid } from "#extension/browser/holder-place.ts";
 import { disownHome, killHolder, ownHome, processAlive, STAND_DATA_DIR, STAND_ROOT_PREFIX, sweepOrphans } from "./orphans.ts";
 import { until } from "../wait.ts";
 import { unregisterApps } from "./launch-services.ts";
+import { TEST_IDENTIFIERS_ENV } from "./app-identifiers.ts";
 import type { PermissionState } from "#protocol/hub.ts";
 import { PERMISSIONS_ENV, platformPermissions } from "#hub/macos-permissions.ts";
 
@@ -387,6 +388,8 @@ export function createStandHome(options: Pick<StandOptions, "server" | "claudeCo
       HARNESS_BROWSER_SCOPE: "session",
       // a stand's hub places no system browser: its home (a real one, for a real Claude Code) is not the stand's
       HARNESS_BROWSER_APP: "off",
+      // whatever places a stand's apps gives them test identifiers: the real ones are the operator's grants
+      ...TEST_IDENTIFIERS_ENV,
       // a stand's hub keeps no machine awake, and shows it can on every machine
       HARNESS_KEEP_AWAKE: "none",
       // a stand's hub tells the macOS permissions of its file, on every machine: none while it has none

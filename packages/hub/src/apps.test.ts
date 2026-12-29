@@ -5,7 +5,8 @@
  * command. The Harness app: on macOS harness's signing made once and opened after, the bundle's app
  * copied, configured, signed, checked and swapped in — never an unsigned copy, a failure leaving the
  * placed one as it was; on Linux a desktop entry running the bundle's harness-open; none in a bundle
- * without it.
+ * without it. The placed copies carry the identifiers of the place (a test's here), written before
+ * Harness.app is signed; a copy with another identifier is not current.
  */
 
 import assert from "node:assert/strict";
@@ -13,7 +14,38 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { browserAppPath, browserIcon, desktopEntry, ensureApps, ensureBrowserApp, harnessAppOf, harnessDesktopEntry, makeDefaultBrowser, missingHarnessApp, type BrowserAppPlace, type SystemRun } from "./apps.ts";
+import { browserAppPath, browserAppPlace, browserIcon, desktopEntry, ensureApps, ensureBrowserApp, harnessAppOf, harnessDesktopEntry, makeDefaultBrowser, missingHarnessApp, type BrowserAppPlace, type SystemRun } from "./apps.ts";
+import { appIdentifier, browserIdentifier } from "./macos-signing.ts";
+import { TEST_IDENTIFIERS, TEST_IDENTIFIERS_ENV } from "#testkit/stand/app-identifiers.ts";
+
+type Ran = { code: number; stdout: string; stderr: string };
+
+/**
+ * `plutil`, standing in: an Info.plist here is `key=value` lines (a store's `<plist/>` has none);
+ * `-replace <key> -string <value>` sets one, `-extract <key> raw -o -` prints one or fails.
+ */
+function fakePlutil(args: string[]): Ran {
+  const file = args.at(-1) ?? "";
+  const lines = readFileSync(file, "utf8")
+    .split("\n")
+    .filter((line) => line.includes("="));
+  const key = args[1] ?? "";
+  const line = lines.find((each) => each.startsWith(`${key}=`));
+  if (args[0] === "-replace") {
+    writeFileSync(file, [...lines.filter((each) => each !== line), `${key}=${args[3] ?? ""}`].join("\n"));
+    return { code: 0, stdout: "", stderr: "" };
+  } else if (args[0] === "-extract" && line !== undefined) {
+    return { code: 0, stdout: `${line.slice(key.length + 1)}\n`, stderr: "" };
+  } else {
+    return { code: 1, stdout: "", stderr: `${file}: Could not extract value, error: No value at that key path or invalid key path: ${key}` };
+  }
+}
+
+/** The identifier a fake Info.plist carries, if any. */
+function identifierIn(app: string): string | undefined {
+  const read = fakePlutil(["-extract", "CFBundleIdentifier", "raw", "-o", "-", join(app, "Contents", "Info.plist")]);
+  return read.code === 0 ? read.stdout.trim() : undefined;
+}
 
 /** A bundle's app as the store has it: its program, its plist, its icon in Resources; all read-only. */
 function storeApp(root: string, name: string): string {
@@ -47,13 +79,21 @@ function macPlace(root: string, source: string, executable: string | undefined):
     harnessHome: join(root, "harness"),
     source,
     ...(executable !== undefined ? { executable } : {}),
+    identifiers: TEST_IDENTIFIERS,
     ran,
     run: async (command, args) => {
-      ran.push([command.split("/").pop() ?? command, ...args]);
-      return { code: 0, stdout: "Harness Browser is the default web browser\n", stderr: "" };
+      const name = command.split("/").pop() ?? command;
+      ran.push([name, ...args]);
+      return name === "plutil" ? fakePlutil(args) : { code: 0, stdout: "Harness Browser is the default web browser\n", stderr: "" };
     },
   };
 }
+
+test("the placed copies' identifiers: the real ones, but a test's or a stand's, set by its environment", () => {
+  assert.deepEqual(browserAppPlace({ HOME: "/home/u" }).identifiers, { app: "io.github.thearchitect.harness.app", browser: "io.github.thearchitect.harness.browser" });
+  assert.equal(browserAppPlace({ HOME: "/home/u", HARNESS_MACOS_APP_ID: "" }).identifiers.app, "io.github.thearchitect.harness.app", "an empty variable is none");
+  assert.deepEqual(browserAppPlace({ HOME: "/home/u", ...TEST_IDENTIFIERS_ENV }).identifiers, TEST_IDENTIFIERS);
+});
 
 test("macOS: the bundle's app copied to ~/Applications, naming the harness it runs, registered; asked to be the default", async () => {
   const root = mkdtempSync(join(tmpdir(), "browser-app-"));
@@ -65,7 +105,9 @@ test("macOS: the bundle's app copied to ~/Applications, naming the harness it ru
   assert.equal(readlinkSync(join(path, "Contents", "Resources", "harness")), "/profile/bin/harness");
   assert.equal(readFileSync(join(path, "Contents", "Resources", "source"), "utf8"), place.source);
   assert.equal(readFileSync(join(path, "Contents", "Resources", "app.icns"), "utf8"), "icns", "the bundle's resources with harness's own beside them");
+  assert.equal(identifierIn(path), TEST_IDENTIFIERS.browser, "the place's identifier, never the bundle's");
   assert.deepEqual(place.ran, [
+    ["plutil", "-replace", "CFBundleIdentifier", "-string", TEST_IDENTIFIERS.browser, join(root, "home", "Applications", ".Harness Browser.app.next", "Contents", "Info.plist")],
     ["lsregister", "-f", path],
     ["harness-browser", "--set-default"],
   ]);
@@ -78,10 +120,20 @@ test("macOS: the hub's start places it, registered, not the default; keeps it cu
   const first = macPlace(root, storeApp(root, "one"), "/profile/bin/harness");
   assert.equal(await ensureBrowserApp(first), "placed");
   assert.equal(readlinkSync(join(path, "Contents", "Resources", "harness")), "/profile/bin/harness");
-  assert.deepEqual(first.ran, [["lsregister", "-f", path]], "registered, never asked to be the default");
+  assert.deepEqual(
+    first.ran.filter((run) => run[0] !== "plutil"),
+    [["lsregister", "-f", path]],
+    "registered, never asked to be the default",
+  );
 
+  first.ran.length = 0;
   assert.equal(await ensureBrowserApp(first), "current");
-  assert.equal(first.ran.length, 1, "a current one is left as it is");
+  assert.deepEqual(first.ran, [["plutil", "-extract", "CFBundleIdentifier", "raw", "-o", "-", join(path, "Contents", "Info.plist")]], "a current one is left as it is: its identifier read");
+  // another identifier (a copy an earlier harness placed with the bundle's own): made again with the place's
+  assert.equal(await ensureBrowserApp({ ...first, identifiers: { ...TEST_IDENTIFIERS, browser: "io.github.thearchitect.harness.browser.other" } }), "refreshed");
+  assert.equal(identifierIn(path), "io.github.thearchitect.harness.browser.other");
+  assert.equal(await ensureBrowserApp(first), "refreshed");
+  assert.equal(await ensureBrowserApp(first), "current");
   // an update: another bundle's app, another harness
   const updated = macPlace(root, storeApp(root, "two"), "/profile/bin/harness");
   assert.equal(await ensureBrowserApp(updated), "refreshed");
@@ -161,6 +213,7 @@ test("Linux: a desktop entry running the harness, made the default by xdg-settin
     harnessHome: join(root, "harness"),
     dataHome: join(root, "data"),
     executable: "/home/u/.nix-profile/bin/harness",
+    identifiers: TEST_IDENTIFIERS,
     run: async (command, args) => {
       ran.push([command, ...args]);
       return { code: 0, stdout: "", stderr: "" };
@@ -223,7 +276,8 @@ function bundleApp(bundle: string): string {
  * macOS's commands, standing in: `security` keeps keychains as JSON files (their password, their
  * certificate) and takes its passwords on stdin only; `openssl` writes the files it is asked for;
  * `codesign` records a signature in the bundle (`_CodeSignature/`: the certificate, kitty's
- * identifier), checked against the requirement; `plutil` writes the value it sets; `Harness --swap`
+ * identifier given, the bundle's read from its Info.plist), checked against the requirement and the
+ * identifier it names; `plutil` sets and reads a value (fakePlutil); `Harness --swap`
  * exchanges two directories; `lsregister` registers. Every call recorded, with what it was given on
  * stdin. The user's search list: the login keychain under `root`.
  */
@@ -284,19 +338,21 @@ function fakeMac(root: string): { run: SystemRun; ran: { command: string; args: 
       const certificate = args[args.indexOf("--sign") + 1] ?? "";
       const app = path.endsWith("/Contents/MacOS/kitty") ? dirname(dirname(dirname(path))) : path;
       mkdirSync(signature(app), { recursive: true });
-      writeFileSync(join(signature(app), path === app ? "app" : "kitty"), `${certificate} ${args.includes("-i") ? args[args.indexOf("-i") + 1] : ""}`);
+      const identifier = args.includes("-i") ? args[args.indexOf("-i") + 1] : identifierIn(app);
+      writeFileSync(join(signature(app), path === app ? "app" : "kitty"), `${certificate} ${identifier ?? ""}`);
       return ok();
     } else if (name === "codesign" && args[0] === "--verify") {
       const path = args.at(-1) ?? "";
       const app = path.endsWith("/Contents/MacOS/kitty") ? dirname(dirname(dirname(path))) : path;
       const requirement = args[args.indexOf("-R") + 1] ?? "";
       const certificate = /H"([0-9A-F]+)"/.exec(requirement)?.[1];
+      const identifier = /identifier "([^"]+)"/.exec(requirement)?.[1];
       const kitty = existsSync(join(signature(app), "kitty")) ? readFileSync(join(signature(app), "kitty"), "utf8") : "";
       const whole = existsSync(join(signature(app), "app")) ? readFileSync(join(signature(app), "app"), "utf8") : "";
-      return !fake.failVerify && kitty === `${certificate} io.github.thearchitect.harness.app` && whole.startsWith(`${certificate} `) ? ok() : fail(`${path}: does not satisfy its designated Requirement`);
+      const satisfied = kitty === `${certificate} ${identifier}` && whole === `${certificate} ${identifier}`;
+      return !fake.failVerify && satisfied ? ok() : fail(`${path}: does not satisfy its designated Requirement`);
     } else if (name === "plutil") {
-      writeFileSync(args.at(-1) ?? "", `${args[1]}=${args[3]}`);
-      return ok();
+      return fakePlutil(args);
     } else if (name === "Harness" && args[0] === "--swap") {
       const [a, b] = [args[1] ?? "", args[2] ?? ""];
       renameSync(a, `${a}.swapping`);
@@ -361,19 +417,20 @@ test("macOS: Harness.app copied with its own executables, configured for this us
   assert.ok(lstatSync(join(path, "Contents", "MacOS", "Harness")).isFile() && lstatSync(join(path, "Contents", "MacOS", "kitty")).isFile(), "its executables real copies");
   assert.equal(readFileSync(join(path, "Contents", "MacOS", "kitty"), "utf8"), "kitty of one");
   assert.ok(lstatSync(join(path, "Contents", "MacOS", "kitten")).isSymbolicLink(), "kitten stays a link");
-  assert.equal(readFileSync(join(path, "Contents", "Info.plist"), "utf8"), `LSEnvironment.KITTY_CONFIG_DIRECTORY=${link}`);
+  assert.equal(readFileSync(join(path, "Contents", "Info.plist"), "utf8"), `LSEnvironment.KITTY_CONFIG_DIRECTORY=${link}\nCFBundleIdentifier=${TEST_IDENTIFIERS.app}`);
+  assert.equal(readFileSync(join(path, "Contents", "_CodeSignature", "app"), "utf8").split(" ")[1], TEST_IDENTIFIERS.app, "its identifier written before the bundle is signed");
   assert.equal(readlinkSync(link), harness !== undefined && "app" in harness ? harness.kittyConfig : "");
   const keychain = JSON.parse(readFileSync(join(root, "harness", "macos", "signing.keychain-db"), "utf8")) as { certificate: string };
   const signs = fake.ran.filter((run) => run.command === "codesign" && run.args[0] === "--force");
   assert.deepEqual(
     signs.map((run) => run.args),
     [
-      ["--force", "--timestamp=none", "--keychain", join(root, "harness", "macos", "signing.keychain-db"), "--sign", keychain.certificate, "-i", "io.github.thearchitect.harness.app", join(root, "home", "Applications", ".staging-Harness.app", "Contents", "MacOS", "kitty")],
+      ["--force", "--timestamp=none", "--keychain", join(root, "harness", "macos", "signing.keychain-db"), "--sign", keychain.certificate, "-i", TEST_IDENTIFIERS.app, join(root, "home", "Applications", ".staging-Harness.app", "Contents", "MacOS", "kitty")],
       ["--force", "--timestamp=none", "--keychain", join(root, "harness", "macos", "signing.keychain-db"), "--sign", keychain.certificate, join(root, "home", "Applications", ".staging-Harness.app")],
     ],
     "kitty with the app's identifier, then the bundle without --deep",
   );
-  assert.ok(fake.ran.some((run) => run.command === "codesign" && run.args.includes(`=identifier "io.github.thearchitect.harness.app" and certificate leaf = H"${keychain.certificate}"`)), "checked against harness's requirement");
+  assert.ok(fake.ran.some((run) => run.command === "codesign" && run.args.includes(`=identifier "${TEST_IDENTIFIERS.app}" and certificate leaf = H"${keychain.certificate}"`)), "checked against harness's requirement");
   assert.ok(fake.ran.some((run) => run.command === "lsregister" && run.args[1] === path), "registered");
   assert.ok(!fake.ran.some((run) => run.command === "Harness"), "nothing to swap with: moved in");
   assert.equal(readFileSync(join(root, "home", "Applications", ".Harness.app.source"), "utf8"), `${realpathSync(bundleApp(bundle))}\n${keychain.certificate}\n${link}\n`);
@@ -399,6 +456,14 @@ test("macOS: Harness.app copied with its own executables, configured for this us
   rmSync(join(path, "Contents", "_CodeSignature", "kitty"));
   assert.equal((await ensureApps(updated)).harness, "refreshed");
   assert.equal((await ensureApps(updated)).harness, "current");
+
+  // the same copy under the same identifier stays (an earlier harness's placing keeps its grants); another identifier makes it again
+  const real = { app: appIdentifier({}), browser: browserIdentifier({}) };
+  assert.equal((await ensureApps({ ...updated, identifiers: real })).harness, "refreshed");
+  assert.equal(identifierIn(path), real.app);
+  assert.equal((await ensureApps({ ...updated, identifiers: real })).harness, "current");
+  assert.equal((await ensureApps(updated)).harness, "refreshed");
+  assert.equal(identifierIn(path), TEST_IDENTIFIERS.app);
 
   // a server's bundle, or a checkout: no Harness app of its own, what is placed stays
   const bare = join(root, "bare");
@@ -497,7 +562,7 @@ test("Linux: the Harness app is a desktop entry running the profile's harness-op
   const harness = harnessAppOf("linux", executable);
   const icon = join(realpathSync(bundle), "share", "icons", "hicolor", "256x256", "apps", "harness.png");
   assert.deepEqual(harness, { open: join(root, "profile", "bin", "harness-open"), icon });
-  const place: BrowserAppPlace = { platform: "linux", home: join(root, "home"), harnessHome: join(root, "harness"), dataHome: join(root, "data"), executable, ...(harness !== undefined ? { harness } : {}), run: async () => ({ code: 0, stdout: "", stderr: "" }) };
+  const place: BrowserAppPlace = { platform: "linux", home: join(root, "home"), harnessHome: join(root, "harness"), dataHome: join(root, "data"), executable, ...(harness !== undefined ? { harness } : {}), identifiers: TEST_IDENTIFIERS, run: async () => ({ code: 0, stdout: "", stderr: "" }) };
   assert.deepEqual(await ensureApps(place), { signing: "none", harness: "placed", browser: "placed", kittyConfig: "none" });
   const entry = readFileSync(join(root, "data", "applications", "harness.desktop"), "utf8");
   assert.equal(entry, harnessDesktopEntry(join(root, "profile", "bin", "harness-open"), icon));

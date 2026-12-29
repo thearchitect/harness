@@ -726,6 +726,7 @@ let
   # `harness browser run <link>`; its copy in ~/Applications names the harness it runs
   # (packages/hub/src/browser-app.ts). Its icon is the icon of the browser it opens (Google Chrome's:
   # unfree like Chrome itself, and like it never exported to the binary cache, which is Linux's).
+  # Its identifier here is `….unplaced`: the real one is the placed copy's alone (packages/hub/src/apps.ts).
   browserApp = stdenv.mkDerivation {
     name = "harness-browser-app"; # its sources and the browser's icon decide it, not the commit
     src = ./browser-app;

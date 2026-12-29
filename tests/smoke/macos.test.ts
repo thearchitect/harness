@@ -3,7 +3,8 @@
 // system's browser of harness, built and claiming what a browser claims; `harness-open` opens a
 // window of the Harness app running harness through the login shell in each directory it is given
 // (through `open` and the directory service, here stand-ins that record what they were asked),
-// and refuses a path that is not a directory before anything starts.
+// and refuses a path that is not a directory before anything starts. The bundle's copies carry
+// `….unplaced` identifiers: the real ones are the placed copies' alone (hub/apps.ts).
 
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -12,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { READ_KITTY_CONFIG } from "#testkit/fixtures/kitty-config.ts";
+import { refuseRealIdentifier } from "#testkit/stand/app-identifiers.ts";
 
 const bundle = process.env.HARNESS_BUNDLE;
 
@@ -38,7 +40,7 @@ describe(
       const info = plist(join(app, "Contents", "Info.plist"));
       assert.equal(info.CFBundleName, "Harness");
       assert.equal(info.CFBundleDisplayName, "Harness");
-      assert.equal(info.CFBundleIdentifier, "io.github.thearchitect.harness.app");
+      assert.equal(info.CFBundleIdentifier, "io.github.thearchitect.harness.app.unplaced", "never the real identifier: the placed copy's alone");
       assert.equal(info.CFBundleIconFile, "Harness");
       assert.equal(info.CFBundleIconName, undefined, "kitty's own icon would win");
       assert.equal(info.CFBundleURLTypes, undefined);
@@ -50,6 +52,7 @@ describe(
       assert.ok(lstatSync(join(app, "Contents", "MacOS", "Harness")).isFile());
       assert.ok(lstatSync(join(app, "Contents", "MacOS", "kitty")).isFile());
       assert.match(readlinkSync(join(app, "Contents", "MacOS", "kitten")), /kitty\.app\/Contents\/MacOS\/kitten$/);
+      refuseRealIdentifier(app);
       assert.match(execFileSync(join(app, "Contents", "MacOS", "Harness"), ["--version"], { encoding: "utf8" }), /^kitty \d+\.\d+/);
       // harness's words for what macOS asks, none of kitty's
       const usage = Object.keys(info).filter((key) => key.includes("UsageDescription"));
@@ -83,6 +86,7 @@ describe(
       assert.match(conf, /^env KITTY_CONFIG_DIRECTORY$/m, "its programs do not inherit it");
       assert.doesNotMatch(conf, /@\w+@/, "every placeholder filled");
       // kitty's own reading of it: every key known, the values taken
+      refuseRealIdentifier(app);
       const read = spawnSync(join(app, "Contents", "MacOS", "Harness"), ["+runpy", READ_KITTY_CONFIG, join(config, "kitty.conf")], { encoding: "utf8" });
       assert.equal(read.status, 0, read.stderr);
       assert.doesNotMatch(read.stderr, /Ignoring|error/i, "every key known to kitty");
@@ -104,7 +108,7 @@ describe(
       const manifest = JSON.parse(readFileSync(join(root, "share", "harness", "manifest.json"), "utf8")) as { bin: { browserApp?: string } };
       const browser = manifest.bin.browserApp ?? "";
       const info = plist(join(browser, "Contents", "Info.plist"));
-      assert.equal(info.CFBundleIdentifier, "io.github.thearchitect.harness.browser");
+      assert.equal(info.CFBundleIdentifier, "io.github.thearchitect.harness.browser.unplaced", "never the real identifier: the placed copy's alone");
       assert.equal(info.CFBundleIconFile, "app", "the icon of the browser it opens");
       assert.ok(existsSync(join(browser, "Contents", "Resources", "app.icns")));
       assert.deepEqual(info.CFBundleURLTypes?.[0]?.CFBundleURLSchemes, ["http", "https"]);

@@ -38,7 +38,11 @@
 
 #include "permissions.h"
 
-static NSString *const APP_ID = @"io.github.thearchitect.harness.app";
+/* The identifier macOS keeps this app's grants by: its own bundle's — the placed copy's real one,
+   the store copy's `….unplaced`, a test's copy's test identifier — never another copy's. */
+static NSString *ownIdentifier(void) {
+  return NSBundle.mainBundle.bundleIdentifier;
+}
 static NSString *const SYSTEM_DATABASE = @"/Library/Application Support/com.apple.TCC/TCC.db";
 static NSString *const NEEDS_FULL_DISK_ACCESS = @"needs full disk access";
 static NSString *const RESTRICTED = @"restricted by a configuration profile";
@@ -201,7 +205,7 @@ static NSDictionary *rowsAnswer(Rows rows, int auth) {
 /* harness's row for `service` in `database`: its state, `not-asked` without one */
 static NSDictionary *rowState(NSString *database, const char *service) {
   __block int auth = -1;
-  Rows rows = tccRows(database, "SELECT auth_value FROM access WHERE service = ?1 AND client = ?2 AND client_type = 0", @[ @(service), APP_ID ],
+  Rows rows = tccRows(database, "SELECT auth_value FROM access WHERE service = ?1 AND client = ?2 AND client_type = 0", @[ @(service), ownIdentifier() ],
                       ^(sqlite3_stmt *row) {
                         auth = sqlite3_column_int(row, 0);
                       });
@@ -347,7 +351,7 @@ static Rows automationRows(NSString *target, void (^each)(NSString *target, int 
   const char *all = "SELECT indirect_object_identifier, auth_value FROM access WHERE service = 'kTCCServiceAppleEvents' AND client = ?1 AND client_type = 0";
   const char *one = "SELECT indirect_object_identifier, auth_value FROM access WHERE service = 'kTCCServiceAppleEvents' AND client = ?1 AND client_type = 0 "
                     "AND indirect_object_identifier = ?2";
-  return tccRows(userDatabase(), target == nil ? all : one, target == nil ? @[ APP_ID ] : @[ APP_ID, target ], ^(sqlite3_stmt *row) {
+  return tccRows(userDatabase(), target == nil ? all : one, target == nil ? @[ ownIdentifier() ] : @[ ownIdentifier(), target ], ^(sqlite3_stmt *row) {
     const unsigned char *identifier = sqlite3_column_text(row, 0);
     each(identifier != NULL ? @((const char *)identifier) : @"", sqlite3_column_int(row, 1));
   });
@@ -674,7 +678,10 @@ int permissions(int count, char **arguments) {
     const char *mode = count >= 1 ? arguments[0] : "";
     const Service *service = count >= 2 ? serviceNamed(arguments[1]) : NULL;
     NSString *target = count >= 3 ? @(arguments[2]) : nil;
-    if (strcmp(mode, "check") == 0 && count == 1) {
+    if (ownIdentifier() == nil) {
+      fprintf(stderr, "Harness: not inside an app: no bundle identifier\n");
+      return 1;
+    } else if (strcmp(mode, "check") == 0 && count == 1) {
       return check();
     } else if (strcmp(mode, "responsible") == 0 && count == 1) {
       return responsible();

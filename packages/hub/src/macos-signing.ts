@@ -16,6 +16,12 @@
 //
 // The boundary: the key is protected by the files' permissions, like a key in ~/.ssh without a
 // passphrase; code running as this user can sign itself as Harness and get its permissions.
+//
+// The identifiers: the real ones (appIdentifier, browserIdentifier) are carried only by the copies
+// `harness __apps` places in ~/Applications — macOS keeps a grant by the identifier and the
+// signature it was granted to, and another program presenting the same identifier with another
+// signature can make it change that grant. The bundle's copies carry `….unplaced`; tests and stands
+// set test identifiers through HARNESS_MACOS_APP_ID / HARNESS_MACOS_BROWSER_ID.
 
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -34,15 +40,33 @@ export type SigningPlace = { dir: string; keychain: string; password: string };
 /** The certificate's common name. */
 export const CERTIFICATE_NAME = "harness code signing";
 
-/** The Harness app's identifier: its bundle's and its executables'. */
-export const APP_IDENTIFIER = "io.github.thearchitect.harness.app";
+/** Set by tests and stands only: the identifier the placed Harness.app carries instead of the real one. */
+export const APP_ID_ENV = "HARNESS_MACOS_APP_ID";
+
+/** Set by tests and stands only: the identifier the placed Harness Browser carries instead of the real one. */
+export const BROWSER_ID_ENV = "HARNESS_MACOS_BROWSER_ID";
+
+/** The identifiers the placed copies carry: Harness.app's (its bundle's and its executables') and Harness Browser's. */
+export type AppIdentifiers = { app: string; browser: string };
+
+/** The placed Harness.app's identifier: the real one, unless a test or a stand sets its own. */
+export function appIdentifier(env: NodeJS.ProcessEnv = process.env): string {
+  const given = env[APP_ID_ENV];
+  return given !== undefined && given !== "" ? given : "io.github.thearchitect.harness.app";
+}
+
+/** The placed Harness Browser's identifier: the real one, unless a test or a stand sets its own. */
+export function browserIdentifier(env: NodeJS.ProcessEnv = process.env): string {
+  const given = env[BROWSER_ID_ENV];
+  return given !== undefined && given !== "" ? given : "io.github.thearchitect.harness.browser";
+}
 
 const SECURITY = "/usr/bin/security";
 const CODESIGN = "/usr/bin/codesign";
 
-/** What the app's signature must satisfy: harness's identifier, signed by harness's certificate. */
-export function appRequirement(signing: Signing): string {
-  return `=identifier "${APP_IDENTIFIER}" and certificate leaf = H"${signing.certificate}"`;
+/** What the app's signature must satisfy: its identifier, signed by harness's certificate. */
+export function appRequirement(signing: Signing, identifier: string): string {
+  return `=identifier "${identifier}" and certificate leaf = H"${signing.certificate}"`;
 }
 
 /** A path for `security -i`'s command line: quoted; one it cannot quote is refused. */
@@ -179,16 +203,20 @@ async function leaveSearchList(place: SigningPlace, run: SystemRun): Promise<voi
   }
 }
 
-/** Signs an app's copy: its nested kitty with the app's identifier first, then the bundle (no --deep: it would sign kitty again under a name of its own). */
-export async function signApp(run: SystemRun, signing: Signing, app: string): Promise<void> {
+/**
+ * Signs an app's copy: its nested kitty with the app's identifier first, then the bundle, whose
+ * identifier is its Info.plist's — written there before (no --deep: it would sign kitty again under
+ * a name of its own).
+ */
+export async function signApp(run: SystemRun, signing: Signing, app: string, identifier: string): Promise<void> {
   const sign = ["--force", "--timestamp=none", "--keychain", signing.keychain, "--sign", signing.certificate];
-  await must(run, CODESIGN, [...sign, "-i", APP_IDENTIFIER, join(app, "Contents", "MacOS", "kitty")], "signing Harness.app's kitty");
+  await must(run, CODESIGN, [...sign, "-i", identifier, join(app, "Contents", "MacOS", "kitty")], "signing Harness.app's kitty");
   await must(run, CODESIGN, [...sign, app], "signing Harness.app");
 }
 
 /** Whether an app's copy satisfies harness's requirement, its kitty too: undefined, else why not. */
-export async function verifyApp(run: SystemRun, signing: Signing, app: string): Promise<string | undefined> {
-  const requirement = appRequirement(signing);
+export async function verifyApp(run: SystemRun, signing: Signing, app: string, identifier: string): Promise<string | undefined> {
+  const requirement = appRequirement(signing, identifier);
   for (const path of [app, join(app, "Contents", "MacOS", "kitty")]) {
     const checked = await run(CODESIGN, ["--verify", "--deep", "-R", requirement, path]);
     if (checked.code !== 0) {

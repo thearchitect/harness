@@ -7,6 +7,8 @@
 // Harness --launch that waits for a window's hub (in a GUI session of this user only: a build user
 // has no launchd domain of its own); `Harness --swap` exchanges two directories.
 // LaunchServices is never told (lsregister stands in): this machine's database is not the test's.
+// Every copy carries the test identifiers (TEST_IDENTIFIERS), checked before each is run: the real
+// ones are the operator's grants.
 
 import assert from "node:assert/strict";
 import { execFile, execFileSync, spawnSync } from "node:child_process";
@@ -25,6 +27,7 @@ import { socketPath } from "#hub/endpoints/unix.ts";
 import { gone, until, untilValue } from "#testkit/wait.ts";
 import { parsePermissionCheck, PERMISSION_SERVICES, sortPermissions } from "#protocol/permissions.ts";
 import { unregisterApps } from "#testkit/stand/launch-services.ts";
+import { refuseRealIdentifier, TEST_IDENTIFIERS, TEST_IDENTIFIERS_ENV } from "#testkit/stand/app-identifiers.ts";
 
 const bundle = process.env.HARNESS_BUNDLE;
 const execFileAsync = promisify(execFile);
@@ -33,6 +36,15 @@ const execFileAsync = promisify(execFile);
 function plist(path: string): Record<string, any> {
   return JSON.parse(execFileSync("/usr/bin/plutil", ["-convert", "json", "-o", "-", path], { encoding: "utf8" })) as Record<string, any>;
 }
+
+/** A copy's `Harness`, to run: refused first when the copy carries a real identifier. */
+function harnessIn(app: string): string {
+  refuseRealIdentifier(app);
+  return join(app, "Contents", "MacOS", "Harness");
+}
+
+/** The test identifier of Harness.app as a regular expression's text. */
+const TEST_APP_ID = TEST_IDENTIFIERS.app.replaceAll(".", "\\.");
 
 describe(
   "Harness.app placed and signed by harness",
@@ -55,6 +67,7 @@ describe(
       ...(manifest.bin.openssl !== undefined ? { openssl: manifest.bin.openssl } : {}),
       ...(manifest.bin.browserApp !== undefined ? { source: manifest.bin.browserApp } : {}),
       executable: join(root, "bin", "harness"),
+      identifiers: TEST_IDENTIFIERS,
       run: async (command, args, input) => {
         if (command.endsWith("/lsregister")) {
           registered.push(args.at(-1) ?? "");
@@ -82,15 +95,17 @@ describe(
 
       const certificate = /SHA-1 hash: ([0-9A-F]{40})/.exec(execFileSync("/usr/bin/security", ["find-certificate", "-c", "harness code signing", "-Z", layout.signingKeychain], { encoding: "utf8" }))?.[1] ?? "";
       assert.match(certificate, /^[0-9A-F]{40}$/);
-      const requirement = `=identifier "io.github.thearchitect.harness.app" and certificate leaf = H"${certificate}"`;
+      assert.equal(plist(join(copy, "Contents", "Info.plist")).CFBundleIdentifier, TEST_IDENTIFIERS.app);
+      assert.equal(plist(join(home, "Applications", "Harness Browser.app", "Contents", "Info.plist")).CFBundleIdentifier, TEST_IDENTIFIERS.browser);
+      const requirement = `=identifier "${TEST_IDENTIFIERS.app}" and certificate leaf = H"${certificate}"`;
       for (const path of [copy, join(copy, "Contents", "MacOS", "kitty")]) {
         const verified = spawnSync("/usr/bin/codesign", ["--verify", "--deep", "-R", requirement, path], { encoding: "utf8" });
         assert.equal(verified.status, 0, `${path}: ${verified.stderr}`);
       }
       const designated = spawnSync("/usr/bin/codesign", ["-d", "-r", "-", copy], { encoding: "utf8" });
-      assert.match(designated.stdout + designated.stderr, new RegExp(`designated => identifier "io\\.github\\.thearchitect\\.harness\\.app" and certificate leaf = H"${certificate.toLowerCase()}"`));
+      assert.match(designated.stdout + designated.stderr, new RegExp(`designated => identifier "${TEST_APP_ID}" and certificate leaf = H"${certificate.toLowerCase()}"`));
       const kitty = spawnSync("/usr/bin/codesign", ["-d", "-v", join(copy, "Contents", "MacOS", "kitty")], { encoding: "utf8" });
-      assert.match(kitty.stderr, /^Identifier=io\.github\.thearchitect\.harness\.app$/m);
+      assert.match(kitty.stderr, new RegExp(`^Identifier=${TEST_APP_ID}$`, "m"));
 
       const info = plist(join(copy, "Contents", "Info.plist"));
       assert.equal(info.CFBundleExecutable, "Harness");
@@ -104,7 +119,7 @@ describe(
     test("Harness with no flag: the kitty beside it, with the PATH kitty's own wrapper gives", () => {
       const program = "import os; from kitty.constants import kitty_exe; print(os.environ['PATH']); print(kitty_exe())";
       const env = { ...process.env, HOME: home, PATH: "/usr/bin:/bin" };
-      const ours = execFileSync(join(copy, "Contents", "MacOS", "Harness"), ["+runpy", program], { env, encoding: "utf8" }).trim().split("\n");
+      const ours = execFileSync(harnessIn(copy), ["+runpy", program], { env, encoding: "utf8" }).trim().split("\n");
       // the store's kitty through its wrapper: the PATH it gives
       const wrapper = join(dirname(readlinkSync(join(copy, "Contents", "MacOS", "kitten"))), "kitty");
       const theirs = execFileSync(wrapper, ["+runpy", program], { env, encoding: "utf8" }).trim().split("\n");
@@ -115,7 +130,7 @@ describe(
 
     test("Harness --launch: answers for its children (macOS's responsible process), LANG set when unset, their end passed on", () => {
       const holder = manifest.bin.browserHolder;
-      const launcher = join(copy, "Contents", "MacOS", "Harness");
+      const launcher = harnessIn(copy);
       // through the holder's --spawn, which disclaims: the launched Harness answers for itself, as a launchd job does
       const probe = spawnSync(holder, ["--spawn", launcher, "--launch", "/bin/sh", "-c", `echo $PPID; exec ${holder} --responsible $$`], { encoding: "utf8" });
       assert.equal(probe.status, 0, probe.stderr);
@@ -129,7 +144,7 @@ describe(
     });
 
     test("Harness --permissions: answers for itself whoever starts it; its check tells every permission, in their order", () => {
-      const launcher = join(copy, "Contents", "MacOS", "Harness");
+      const launcher = harnessIn(copy);
       // started from under this test's responsible process (its terminal, the build's daemon): re-spawned disclaimed
       const probe = spawnSync(launcher, ["--permissions", "responsible"], { encoding: "utf8" });
       assert.equal(probe.status, 0, probe.stderr);
@@ -193,6 +208,7 @@ describe(
       });
       const env = { ...process.env, HOME: home, HARNESS_HOME: serviceHome };
       // asynchronously: the test's "window" answers the status's look at its socket meanwhile
+      refuseRealIdentifier(copy); // launchd runs its Harness
       const service = async (what: string): Promise<string> => (await execFileAsync(profile, ["hub", "service", what], { env, encoding: "utf8" })).stdout;
 
       await service("install");
@@ -212,7 +228,8 @@ describe(
       assert.equal(execFileSync(manifest.bin.browserHolder, ["--responsible", child], { encoding: "utf8" }).trim(), String(pid));
 
       await service("remove");
-      assert.equal(spawnSync("/bin/launchctl", ["print", `gui/${uid}/${SERVICE_LABEL}`]).status, 113, "not loaded");
+      // launchd finishes a bootout while the job's process ends: unloaded once it ended
+      await until(() => spawnSync("/bin/launchctl", ["print", `gui/${uid}/${SERVICE_LABEL}`]).status === 113, "the job unloaded");
       assert.ok(!existsSync(servicePlistPath(home)), "its plist removed");
       await until(() => gone(pid), "the job's Harness ended");
     });
@@ -224,7 +241,7 @@ describe(
       mkdirSync(two);
       writeFileSync(join(one, "name"), "one");
       writeFileSync(join(two, "name"), "two");
-      execFileSync(join(copy, "Contents", "MacOS", "Harness"), ["--swap", one, two]);
+      execFileSync(harnessIn(copy), ["--swap", one, two]);
       assert.equal(readFileSync(join(one, "name"), "utf8"), "two");
       assert.equal(readFileSync(join(two, "name"), "utf8"), "one");
     });
@@ -253,7 +270,7 @@ describe(
       execFileSync("/bin/chmod", ["-R", "u+w", services]);
       const harnessHome = join(path, ".harness");
       keychains.push(layoutOf(harnessHome).signingKeychain);
-      const env = { PATH: "/usr/bin:/bin", HOME: path, HARNESS_HOME: harnessHome, LANG: "en_US.UTF-8", USER: process.env.USER ?? "", LOGNAME: process.env.LOGNAME ?? "", TMPDIR: process.env.TMPDIR ?? tmpdir() };
+      const env = { PATH: "/usr/bin:/bin", HOME: path, HARNESS_HOME: harnessHome, LANG: "en_US.UTF-8", USER: process.env.USER ?? "", LOGNAME: process.env.LOGNAME ?? "", TMPDIR: process.env.TMPDIR ?? tmpdir(), ...TEST_IDENTIFIERS_ENV };
       return { home: path, harnessHome, env };
     }
 
@@ -282,7 +299,8 @@ describe(
       const certificate = /SHA-1 hash: ([0-9A-F]{40})/.exec(execFileSync("/usr/bin/security", ["find-certificate", "-c", "harness code signing", "-Z", layout.signingKeychain], { encoding: "utf8" }))?.[1] ?? "";
       assert.match(certificate, /^[0-9A-F]{40}$/);
       const designated = spawnSync("/usr/bin/codesign", ["-d", "-r", "-", copy], { encoding: "utf8" });
-      assert.match(designated.stdout + designated.stderr, new RegExp(`designated => identifier "io\\.github\\.thearchitect\\.harness\\.app" and certificate leaf = H"${certificate.toLowerCase()}"`));
+      assert.match(designated.stdout + designated.stderr, new RegExp(`designated => identifier "${TEST_APP_ID}" and certificate leaf = H"${certificate.toLowerCase()}"`));
+      assert.equal(plist(join(path, "Applications", "Harness Browser.app", "Contents", "Info.plist")).CFBundleIdentifier, TEST_IDENTIFIERS.browser);
 
       const source = join(path, "Applications", ".Harness.app.source");
       const before = { copy: statSync(copy), source: readFileSync(source, "utf8"), sourceTime: statSync(source).mtimeMs, keychain: readFileSync(layout.signingKeychain) };

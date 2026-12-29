@@ -146,6 +146,13 @@ granted once, to **Harness**.
   copies inside the signed app; `kitten`, kitty's resources and frameworks are links into the bundle.
   The app's Info.plist names `~/.harness/macos/kitty-config`, a link to the bundle's kitty
   configuration, so the copy changes only when kitty or `Harness` does.
+- **Its identifier**: `io.github.thearchitect.harness.app` (and Harness Browser's
+  `io.github.thearchitect.harness.browser`) is carried only by the copy harness places in
+  `~/Applications`: `harness __apps` writes it into the copy's Info.plist before it signs it. macOS
+  keeps a grant by the identifier and the signature it was granted to, and another program with the
+  same identifier and another signature can make it change that grant: so the bundle's own copies,
+  which run from the store, carry `….unplaced`, and the tests' copies `….test` (set through
+  `HARNESS_MACOS_APP_ID` and `HARNESS_MACOS_BROWSER_ID`, which only tests set).
 - **harness's own signing**: a self-signed certificate `harness code signing` in a keychain of its
   own, `~/.harness/macos/signing.keychain-db`, its random password in `signing.password` (0600, in
   `macos/`, 0700). It is made the first time `harness __apps` or the hub needs it, with no

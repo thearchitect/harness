@@ -5,14 +5,15 @@
 // the user's database with its home, at its teardown and at the sweep alike.
 
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { holderPlace, readPid } from "#extension/browser/holder-place.ts";
 import { createStandHome, type StandHome } from "./stand.ts";
 import { sweepOrphans } from "./orphans.ts";
 import { placeApps, registeredUnder } from "./launch-services.ts";
+import { TEST_IDENTIFIERS } from "./app-identifiers.ts";
 import { until, untilValue } from "../wait.ts";
 
 /** A process with a stand whose machine's browser runs: it says the stand's data directory once its holder runs. */
@@ -108,6 +109,8 @@ test("a stand's apps leave LaunchServices with its home", { skip: launchServices
   homes.push(home);
   assert.equal((await placeApps(home)).browser, "placed");
   assert.notDeepEqual(await registeredUnder(home.root), [], "its Harness Browser is registered");
+  const plist = join(home.env.HOME ?? "", "Applications", "Harness Browser.app", "Contents", "Info.plist");
+  assert.equal(execFileSync("/usr/bin/plutil", ["-extract", "CFBundleIdentifier", "raw", "-o", "-", plist], { encoding: "utf8" }).trim(), TEST_IDENTIFIERS.browser, "a stand's copy never carries the real identifier");
 
   home.remove();
   assert.deepEqual(await registeredUnder(home.root), [], "nothing of the stand is left registered");

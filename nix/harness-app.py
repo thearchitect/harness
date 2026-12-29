@@ -4,6 +4,9 @@
 # what macOS asks the operator on behalf of the programs harness's agents run. No kitty
 # configuration here: this plist is every user's, and `harness __apps` writes the user's
 # (LSEnvironment.KITTY_CONFIG_DIRECTORY, ~/.harness/macos/kitty-config) into the copy it signs.
+# Nor the real identifier: macOS keeps the operator's grants by it and the signature they were
+# granted to, so only the copy `harness __apps` places and signs carries it (it writes it there);
+# this bundle's copy, which runs from the store unsigned by harness, carries `….unplaced`.
 #
 #   python3 harness-app.py <kitty's Info.plist> <out Info.plist>
 import plistlib
@@ -15,7 +18,7 @@ with open(source, "rb") as file:
 
 info["CFBundleName"] = "Harness"
 info["CFBundleDisplayName"] = "Harness"
-info["CFBundleIdentifier"] = "io.github.thearchitect.harness.app"
+info["CFBundleIdentifier"] = "io.github.thearchitect.harness.app.unplaced"
 info["CFBundleExecutable"] = "Harness"
 info["CFBundleIconFile"] = "Harness"
 info.pop("CFBundleIconName", None)  # kitty's icon in its Assets.car would win over Harness.icns
