@@ -11,10 +11,13 @@ export type { Transport };
 
 export class RequestError extends Error {
   readonly code: ProtocolError["code"];
+  /** The journal's generation now (generation_changed). */
+  readonly generation: string | undefined;
 
   constructor(error: ProtocolError) {
     super(error.message);
     this.code = error.code;
+    this.generation = error.generation;
   }
 }
 

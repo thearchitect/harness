@@ -48,8 +48,6 @@ export type Layout = {
   window: string;
   /** This machine's TUI's interface settings. */
   clientSettings: string;
-  /** The TUI's copies of transcripts: `<hub>/<session id>.json` (`transcript-cache`). */
-  transcriptCache: string;
   run: string;
   socket: string;
   /** Who holds the hub on this machine (a window's or a service's pid). */
@@ -103,7 +101,6 @@ export function layoutOf(home: string): Layout {
     remotes: at("client", "remotes.json"),
     window: at("client", "window.json"),
     clientSettings: at("client", "settings.json"),
-    transcriptCache: at("client", "cache"),
     run: at("run"),
     socket: at("run", "hub.sock"),
     browserProfile: at("browser", "profile"),

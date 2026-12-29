@@ -76,7 +76,7 @@ async function ask(stand: Stand, tui: TuiDriver, text: string): Promise<string> 
 
 /** What the window asked the session's agent before this is answered (one connection, the agent answers in turn). */
 async function answered(tui: TuiDriver): Promise<void> {
-  await call(tui, { type: "harness_snapshot", limit: 1 });
+  await call(tui, { type: "harness_snapshot" });
   await tui.settle();
 }
 

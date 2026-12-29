@@ -1,7 +1,7 @@
 // A subagent in the foreground (the operator asked for it; a subagent on Claude Code, through the
 // fake) has its transcript drawn in the session's own, each message after the session's entry that
-// was last when it came — live, after a client attaches again and in the hub's read of the stored
-// session alike; the agent's task text stays in the call, the operator's steering is in the lane;
+// was last when it came — live, after a client attaches again and read from the stored session's
+// journal alike; the agent's task text stays in the call, the operator's steering is in the lane;
 // without `foreground` the transcript stays in the subagent's own window; two
 // calls of one message run one after the other, their lanes apart.
 
@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AgentModel, type TranscriptItem } from "#client/model/agent-model.ts";
+import { TranscriptSource } from "#client/model/transcript-source.ts";
 import type { SnapshotData } from "#protocol/hap.ts";
 import type { RawDriver } from "#testkit/drivers/raw.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
@@ -63,11 +64,22 @@ function results(model: AgentModel): number {
 /** A task_start of a subagent on Claude Code (the fake). */
 const builder = (name: string, prompt: string, more: Record<string, unknown>) => ({ name: "task_start", args: { subagent: { name, prompt, cwd: ".", model: "claude-code/opus:medium", mode: "build", ...more } } });
 
+/** A client's model of the session drawn from its journal, to the agent's leaf (attached again) or to the file's end (stored). */
+async function fromJournal(raw: RawDriver, model: AgentModel, file: string): Promise<AgentModel> {
+  const source = new TranscriptSource(model, (path, generation, from, to) => raw.api.request("journal_read", { file: path, generation, from, to }), {
+    hub: raw.hub,
+    leaf: () => (model.agentId !== "" ? model.session?.leaf : undefined),
+  });
+  await source.track({ file, generation: "", count: 0 }, true);
+  await source.load();
+  return model;
+}
+
 async function attachedAgain(raw: RawDriver, agent: string): Promise<AgentModel> {
-  const snapshot = await raw.api.call<SnapshotData>(agent, { type: "harness_snapshot", limit: 500 });
+  const snapshot = await raw.api.call<SnapshotData>(agent, { type: "harness_snapshot" });
   const model = new AgentModel(agent);
   model.loadSnapshot(snapshot);
-  return model;
+  return fromJournal(raw, model, snapshot.journal.file);
 }
 
 /** A bash command that ends once the file exists (the test lets it go). */
@@ -139,10 +151,12 @@ export const scenario = defineScenario({
         const again = await attachedAgain(raw, agent);
         assert.deepEqual(again.items.map(signature), signatures, "the same transcript for a client that attaches again");
 
-        // the hub's read of the stored session gives the same lane
-        const read = await raw.api.request("session_read", { file: session.sessionFile, from: 0 });
-        const readIds = (read.entries as { id: string; display?: boolean }[]).filter((entry) => entry.id.startsWith("lane:") && entry.display !== false).map((entry) => entry.id);
-        assert.deepEqual(readIds, again.items.filter((item) => item.key.startsWith("lane:")).map((item) => item.key));
+        // the stored session's journal read gives the same lane
+        const stored = await fromJournal(raw, new AgentModel(""), session.sessionFile);
+        assert.deepEqual(
+          stored.items.filter((item) => item.key.startsWith("lane:")).map((item) => item.key),
+          again.items.filter((item) => item.key.startsWith("lane:")).map((item) => item.key),
+        );
         // the web draws the lane in the session's transcript, the call without its result
         await web.waitForScreen((screen) => screen.tabs.length > 0);
         await web.key("escape"); // its own new session's folder: the session's tab

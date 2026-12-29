@@ -78,7 +78,7 @@ function rows(tui: TuiDriver, title: string): string[][] {
 async function answered(tui: TuiDriver): Promise<void> {
   const tab = tui.workbench.activeTab();
   assert.ok(tab?.agent !== undefined);
-  await tui.client.connection(tab.hub).call(tab.agent.id, { type: "harness_snapshot", limit: 1 });
+  await tui.client.connection(tab.hub).call(tab.agent.id, { type: "harness_snapshot" });
   await tui.settle();
 }
 

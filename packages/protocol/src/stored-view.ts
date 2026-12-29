@@ -1,4 +1,4 @@
-// A session read from its file, without its agent (the hub's session_read): its HarnessState and
+// A session read from its journal, without its agent (the hub's journal_read): its HarnessState and
 // its view as far as its entries tell them, so a tab shows its tasks, its mode and its footer before
 // its agent starts. The agent's own snapshot replaces them when it comes.
 
@@ -80,8 +80,9 @@ export function storedState(entries: readonly StoredEntry[]): HarnessState {
 
 /**
  * The session's view from its entries: its model and thinking level (the last changes of them), its
- * name, what it cost and the context its last answer took; idle, nothing queued. How full the
- * context is needs the model's window, which only the agent knows: not said.
+ * name, what it cost and the context its last answer took; its leaf, the branch's last own entry
+ * (a lane's entries are its caller's); idle, nothing queued. How full the context is needs the
+ * model's window, which only the agent knows: not said.
  */
 export function storedSession(entries: readonly StoredEntry[], session: { sessionId: string; cwd: string; sessionFile?: string }): SessionView {
   const model = entries.findLast((entry) => entry.type === "model_change");
@@ -92,11 +93,16 @@ export function storedSession(entries: readonly StoredEntry[], session: { sessio
   const named = field(name, "name");
   const sessionName = typeof named === "string" && named.trim() !== "" ? named.trim() : undefined;
   const level = field(thinking, "thinkingLevel");
+  const leaf = field(
+    entries.findLast((entry) => field(entry, "lane") === undefined),
+    "id",
+  );
   return {
     sessionId: session.sessionId,
     ...(session.sessionFile !== undefined ? { sessionFile: session.sessionFile } : {}),
     ...(sessionName !== undefined ? { sessionName } : {}),
     cwd: session.cwd,
+    leaf: typeof leaf === "string" ? leaf : null,
     ...(model !== undefined ? { model: { provider: String(field(model, "provider")), id: String(field(model, "modelId")) } } : {}),
     thinkingLevel: typeof level === "string" ? level : "off",
     activity: "idle",

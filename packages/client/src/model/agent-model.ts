@@ -1,7 +1,10 @@
-// Everything a client knows about one attached agent, built from its snapshot and the live HAP
-// stream: the transcript, the run in flight (streaming message, tool calls), the session view, the
-// HarnessState, the open interactions, statuses, notices. Pure data and a reducer; listeners learn
-// that something changed and redraw.
+// Everything a client knows about one attached agent: the transcript, drawn from the session's
+// journal as its hub delivers it (transcript-source.ts: setTranscript); and from its snapshot and the
+// live HAP stream, what is in flight (the message being written, tool calls), the session view, the
+// HarnessState, the open interactions, statuses, notices. What is in flight is tied to the journal by
+// data, whatever comes first: a message being written shows until the transcript holds an answer of
+// its `timestamp`, a tool until it holds its result. Pure data and a reducer; listeners learn that
+// something changed and redraw.
 
 import type { BridgedComponent, HapRecord, Inventory, SessionView, SnapshotData } from "#protocol/hap.ts";
 import type { InteractionRequest } from "#protocol/interactions.ts";
@@ -24,7 +27,7 @@ export type TranscriptItem =
   | { kind: "custom"; key: string; customType: string; data: unknown; lane?: Lane }
   | { kind: "compaction"; key: string; summary: string; tokensBefore?: number; usage?: unknown; lane?: Lane }
   | { kind: "branch"; key: string; summary: string; usage?: unknown; lane?: Lane }
-  /** Entries of the branch not loaded yet, `from` to `to` (transcript-source.ts loads them). */
+  /** The branch's entries before the first read, by the journal's numbers `from` to `to` (transcript-source.ts reads them). */
   | { kind: "gap"; key: string; from: number; to: number; lane?: undefined }
   /**
    * A line about what a request cost or lost (notices.ts): derived after an answer, a compaction or a
@@ -61,13 +64,26 @@ export type TranscriptItem =
 /** This window's own items: never the session's. */
 export type WindowItem = TranscriptItem & { kind: "local" | "document" };
 
+/** The key of an answer written in this window: its row's while written, its item's once the journal holds it. */
+function liveKey(message: Message): string {
+  return `live:${String(message.timestamp)}`;
+}
+
+/** The key of a lane's answer written in this window, while written and once its lane's journal holds it. */
+function laneLiveKey(session: string, message: Message): string {
+  return `lane-live:${session}:${String(message.timestamp)}`;
+}
+
 /** What a gap of entries not loaded yet says, in every client. */
 export function gapText(gap: { from: number; to: number }): string {
   const count = gap.to - gap.from;
   return `⋯ ${count} ${count === 1 ? "entry" : "entries"} loading`;
 }
 
-/** A tool running; `startedAt`: when this client heard it start (undefined: started before it came). */
+/**
+ * A tool running, or ended and its result not in the transcript yet (`done`, `result`);
+ * `startedAt`: when this client heard it start (undefined: started before it came).
+ */
 export type ToolRun = { toolCallId: string; toolName: string; args: unknown; partialResult?: unknown; result?: unknown; isError?: boolean; done: boolean; startedAt?: number };
 
 export type Notice = { id: number; level: "info" | "warning" | "error"; message: string; at: number };
@@ -145,26 +161,36 @@ export class AgentModel {
   private readonly itemPlace = new Map<string, number>();
   /** The transcript's tool results by their call. */
   private readonly results = new Map<string, Message>();
-  /** The branch's length as last known (a snapshot, a range read); live entries come after it. */
+  /** The journal's count of entries as last copied. */
   count = 0;
-  /** The ids of the branch's entries loaded, by index: what a range read later must agree with. */
-  private readonly ids: string[] = [];
-  /** The branch index of each item made of an entry, by key (a live record's item has none: it is newer). */
-  private readonly indexOf = new Map<string, number>();
+  /** Whether the whole journal (and its lanes') is copied. */
+  complete = false;
+  /** The message being written (or written, until the transcript holds it). */
   streaming: Message | undefined;
   /** The message the foreground subagent is writing now, in its lane (its caller waits in the call meanwhile). */
   laneStreaming: { lane: Lane; message: Message } | undefined;
+  /** Whether the message being written ended (it stays until the transcript holds it). */
+  private streamEnded = false;
+  /** The timestamps of the answers written in this window: their items take the key their rows had while written. */
+  private readonly streamed = new Set<number>();
+  /** The keys of the lanes' answers written in this window (laneLiveKey). */
+  private readonly laneStreamed = new Set<string>();
+  /** The timestamps of the transcript's answers: the session's own, and each lane's by its session. */
+  private answers = new Set<number>();
+  private laneAnswers = new Map<string, Set<number>>();
+  /** Each entry's items as last made, by entry id, with what they were made of: an entry unchanged keeps its items' objects. */
+  private madeOf = new Map<string, { source: unknown; items: TranscriptItem[] }>();
 
   /**
-   * The key of the message being written: the session's is the key its item gets at its end, so a
-   * view's row is one from its first token to the item it becomes (the place in it kept); a lane's
-   * gets its key only with its end.
+   * The key of the message being written: the session's is the key its item gets when the transcript
+   * holds it (`live:<timestamp>`), so a view's row is one from its first token to the item it becomes
+   * (the place in it kept); a lane's the same way, its lane named (`lane-live:<session>:<timestamp>`).
    */
   get streamingKey(): string | undefined {
     if (this.streaming !== undefined) {
-      return `live-${this.liveCounter + 1}`;
+      return liveKey(this.streaming);
     } else if (this.laneStreaming !== undefined) {
-      return `lane-streaming:${this.laneStreaming.lane.session}`;
+      return laneLiveKey(this.laneStreaming.lane.session, this.laneStreaming.message);
     } else {
       return undefined;
     }
@@ -185,32 +211,21 @@ export class AgentModel {
   /** Counts the agent's editor texts, so a client puts each one into its editor once. */
   editorTextSeq = 0;
   private noticeCounter = 0;
-  private liveCounter = 0;
   private readonly listeners = new Set<() => void>();
   /**
    * The agent's stream as this copy keeps it (protocol/replica.ts): a snapshot, then exactly the
-   * records after it. A new model awaits its snapshot; a compaction or a reload asks for another.
+   * records after it. A new model awaits its snapshot.
    */
   private readonly replica: Replica<HapRecord & Sequenced, SnapshotData>;
-  /** Its stream needs a snapshot again: a record was lost (a gap) or the agent's state was remade (a compaction, a reload). */
-  onResync: ((why: { gap: { expected: number; got: number } } | { record: string }) => void) | undefined;
+  /** Its stream needs a snapshot again: a record was lost (a gap). */
+  onResync: ((why: { gap: { expected: number; got: number } }) => void) | undefined;
 
   constructor(agentId: string) {
     this.agentId = agentId;
     this.replica = new Replica<HapRecord & Sequenced, SnapshotData>(
       {
         load: (snapshot) => this.loadSnapshot(snapshot),
-        apply: (record) => {
-          this.apply(record);
-          const type = (record as { type?: string }).type;
-          if (type === "compaction_end" || type === "harness_reload") {
-            // the session was remade: its entries are read again, what comes after waits for them
-            this.replica.reload();
-            this.onResync?.({ record: type });
-          } else {
-            // the stream keeps the model current
-          }
-        },
+        apply: (record) => this.apply(record),
         // a record the snapshot has the state of: what it tells besides state is this client's still
         passed: (record) => {
           const r = record as { type?: string; method?: string };
@@ -429,167 +444,173 @@ export class AgentModel {
     return this.base.flatMap((item) => (item.kind === "gap" ? [{ from: item.from, to: item.to }] : []));
   }
 
-  /** Whether the whole branch is loaded (nothing loaded yet is not). */
-  get complete(): boolean {
-    return this.count > 0 || this.base.length > 0 ? this.gaps.length === 0 : false;
-  }
-
-  /** The id of the branch's entry at `index`, when loaded. */
-  idAt(index: number): string | undefined {
-    return this.ids[index];
-  }
-
-  /** The branch index of an item made of an entry (undefined: a gap, a live record's, this window's own). */
-  indexOfItem(key: string): number | undefined {
-    return this.indexOf.get(key);
-  }
-
-  /** Everything of the branch forgotten (another branch): what is loaded next starts it anew. */
-  resetBranch(): void {
-    this.ids.length = 0;
-    this.indexOf.clear();
-    this.count = 0;
-    this.inventory = undefined;
-    this.inventoryAt = -1;
-    this.setItems([]);
+  /**
+   * The branch drawn from the session's journal (transcript-source.ts): its entries from the root to
+   * the leaf, its foreground subagents' lanes among them; `below`, the number of its first entry read
+   * when the part before it is not read yet (1: from its root) — a gap stands for that part; `count`,
+   * the journal's entries; `complete`, all of it read. An entry unchanged keeps its items' objects
+   * (nothing of them is drawn again); a branch that only grew places only its new items. What is in
+   * flight goes once the transcript holds it.
+   */
+  setTranscript(transcript: { entries: readonly unknown[]; complete: boolean; below: number; count: number }): void {
+    // nothing written yet: what the agent holds unwritten is drawn instead (its file has it once written)
+    const entries = transcript.count === 0 ? this.unwritten : transcript.entries;
+    this.unwritten = transcript.count === 0 ? this.unwritten : [];
+    const made = new Map<string, { source: unknown; items: TranscriptItem[] }>();
+    const items: TranscriptItem[] = transcript.below > 1 ? [{ kind: "gap", key: "gap:1", from: 1, to: transcript.below }] : [];
+    const answers = new Set<number>();
+    const laneAnswers = new Map<string, Set<number>>();
+    let inventory: Inventory | undefined;
+    for (const entry of entries as Entry[]) {
+      // a lane's entry is made anew for each branch drawn: what it was made of is its message
+      const source = entry.lane !== undefined ? (entry.message ?? entry) : entry;
+      const known = this.madeOf.get(entry.id);
+      const entryItems = known !== undefined && known.source === source ? known.items : this.itemsOf(entry);
+      made.set(entry.id, { source, items: entryItems });
+      items.push(...entryItems);
+      const message = entry.type === "message" ? (entry.message as Message | undefined) : undefined;
+      if (message?.role === "assistant" && typeof message.timestamp === "number") {
+        const lane = entry.lane as Lane | undefined;
+        if (lane === undefined) {
+          answers.add(message.timestamp);
+        } else {
+          laneAnswers.set(lane.session, (laneAnswers.get(lane.session) ?? new Set<number>()).add(message.timestamp));
+        }
+      } else {
+        // not an answer
+      }
+      inventory = entry.lane === undefined ? (lastInventory([entry]) ?? inventory) : inventory;
+    }
+    this.madeOf = made;
+    this.answers = answers;
+    this.laneAnswers = laneAnswers;
+    this.inventory = inventory;
+    this.count = transcript.count;
+    this.complete = transcript.complete;
+    if (this.base.length <= items.length && this.base.every((item, index) => item === items[index])) {
+      this.upsertItems(items.slice(this.base.length)); // the branch grew: its new items placed
+    } else {
+      this.setItems(items);
+    }
+    this.settle();
     this.changed();
   }
 
-  /** The branch index of the entry the inventory shown came from: an older range's does not replace it. */
-  private inventoryAt = -1;
+  /** The entries the agent holds while it has written no file (its snapshot's, harness_unwritten). */
+  private unwritten: readonly unknown[] = [];
 
-  /**
-   * A range of the branch read (protocol/entries.ts): its entries from index `from` (a foreground
-   * lane's entries among them, after the entries they came after), the branch's length `count`. Its
-   * items take the place of the gap they fill, the rest stays as it is, items known keep their
-   * objects (nothing of them is drawn again). False, and nothing changed, when an entry it has is
-   * not the one loaded at its index: another branch (resetBranch, then read again).
-   */
-  placeRange(range: { from: number; entries: unknown[]; count: number }): boolean {
-    // the branch's own entries by index; a lane's go with the entry they follow (its index)
-    const indexed: { entry: Entry; index: number; own: boolean }[] = [];
-    let next = range.from;
-    for (const entry of range.entries as Entry[]) {
-      const own = entry.lane === undefined;
-      indexed.push({ entry, index: own ? next : Math.max(range.from, next - 1), own });
-      next += own ? 1 : 0;
-    }
-    if (range.count < this.count || indexed.some(({ entry, index, own }) => own && this.ids[index] !== undefined && this.ids[index] !== entry.id)) {
-      return false; // a branch only grows: another entry at a known index, or fewer, is another branch
+  /** The agent's entries not written yet: drawn while the journal has none. */
+  private takeUnwritten(entries: readonly unknown[]): void {
+    this.unwritten = entries;
+    if (this.count === 0) {
+      this.setTranscript({ entries: [], complete: true, below: 1, count: 0 });
     } else {
-      // the first run of entries not loaded yet (a range is read within a gap, or after what is loaded)
-      const start = indexed.findIndex(({ index }) => this.ids[index] === undefined);
-      const end = start >= 0 ? indexed.findIndex(({ index }, at) => at > start && this.ids[index] !== undefined) : -1;
-      const placed = start >= 0 ? indexed.slice(start, end >= 0 ? end : undefined) : [];
-      const from = placed[0]?.index ?? next;
-      const to = placed.length > 0 ? from + placed.filter(({ own }) => own).length : next;
-      const items = placed.flatMap(({ entry, index, own }) => {
-        this.ids[index] = own ? entry.id : (this.ids[index] ?? entry.id);
-        return itemsOfEntry(entry).map((item) => {
-          this.indexOf.set(item.key, index);
-          return item;
-        });
-      });
-      const inventory = placed.findLast(({ entry }) => isCustom(ENTRY_TYPES.inventory, entry));
-      if (inventory !== undefined && inventory.index >= this.inventoryAt) {
-        this.inventory = lastInventory([inventory.entry]) ?? this.inventory;
-        this.inventoryAt = inventory.index;
-      } else {
-        // none, or an older one than the inventory shown
-      }
-      const count = Math.max(this.count, range.count, next);
-      this.setItems(placed.length > 0 || count > this.count ? this.withRange(from, to, items, count) : this.base);
-      this.count = count;
-      this.changed();
-      return true;
+      // the journal is drawn: it has them
+    }
+  }
+
+  /** An entry's items; an answer written in this window keeps the key its row had while written. */
+  private itemsOf(entry: Entry): TranscriptItem[] {
+    const message = entry.type === "message" ? (entry.message as Message | undefined) : undefined;
+    const timestamp = message?.role === "assistant" ? message.timestamp : undefined;
+    const lane = entry.lane as Lane | undefined;
+    if (typeof timestamp === "number" && lane === undefined && this.streamed.has(timestamp)) {
+      return itemsOfEntry(entry).map((item) => (item.key === entry.id ? { ...item, key: liveKey(message as Message) } : item));
+    } else if (typeof timestamp === "number" && lane !== undefined && this.laneStreamed.has(laneLiveKey(lane.session, message as Message))) {
+      return itemsOfEntry(entry).map((item) => (item.key === entry.id ? { ...item, key: laneLiveKey(lane.session, message as Message) } : item));
+    } else {
+      return itemsOfEntry(entry);
     }
   }
 
   /**
-   * The session's items with a range's items in place: in the gap they fill, split around them; or
-   * after what is loaded (the branch grew since), before what came live; adjoining gaps joined.
+   * What is in flight, against the transcript: the message written (and its lane's) goes once the
+   * transcript holds an answer of its timestamp; a tool once it holds its result (written after its
+   * end: its end record may come later, or not at all for a lane's tool after its lane ended).
    */
-  private withRange(from: number, to: number, items: TranscriptItem[], count: number): TranscriptItem[] {
-    const gap = (start: number, end: number): TranscriptItem[] => (end > start ? [{ kind: "gap", key: `gap:${start}`, from: start, to: end }] : []);
-    const at = this.base.findIndex((item) => item.kind === "gap" && item.from <= from && to <= item.to);
-    const filled = at >= 0 ? this.base[at] : undefined;
-    let base: TranscriptItem[];
-    if (filled !== undefined && filled.kind === "gap") {
-      base = [...this.base.slice(0, at), ...gap(filled.from, from), ...items, ...gap(to, filled.to), ...this.base.slice(at + 1)];
-    } else if (from >= this.count) {
-      // after what is loaded: before the items that came live (newer than any range read)
-      const live = this.base.findIndex((item) => item.kind !== "gap" && !this.indexOf.has(item.key));
-      const end = live >= 0 ? live : this.base.length;
-      base = [...this.base.slice(0, end), ...gap(this.count, from), ...items, ...gap(to, count), ...this.base.slice(end)];
+  private settle(): void {
+    const written = this.streaming?.timestamp;
+    if (this.streaming !== undefined && typeof written === "number" && this.answers.has(written)) {
+      this.streaming = undefined;
     } else {
-      throw new Error(`entries ${from}–${to} are neither in a gap nor after the ${this.count} loaded`);
+      // still being written, or not in the transcript yet
     }
-    // gaps side by side are one
-    return base.reduce<TranscriptItem[]>((joined, item) => {
-      const last = joined.at(-1);
-      if (item.kind === "gap" && last?.kind === "gap" && last.to === item.from) {
-        joined[joined.length - 1] = { ...last, to: item.to };
+    const lane = this.laneStreaming;
+    const laneWritten = lane?.message.timestamp;
+    if (lane !== undefined && typeof laneWritten === "number" && this.laneAnswers.get(lane.lane.session)?.has(laneWritten) === true) {
+      this.laneStreaming = undefined;
+    } else {
+      // still being written, or not in the lane's transcript yet
+    }
+    for (const [id, tool] of this.tools) {
+      if (this.results.has(id)) {
+        this.tools.delete(id);
       } else {
-        joined.push(item);
+        // running, or its result not in the transcript yet
       }
-      return joined;
-    }, []);
+    }
   }
 
   /**
-   * A snapshot (attach, or a resync after a compaction or a reload): the newest entries of the branch.
-   * What the window loaded before them stays when the branch still has it; what came after them live
-   * is replaced by them; another branch starts anew.
+   * A snapshot (attach, or a resync after a gap): the agent's state and what is in flight; the
+   * transcript is the journal's (setTranscript), what the window drew of it stays.
    */
   loadSnapshot(snapshot: SnapshotData): void {
-    const first = (snapshot.entries as Entry[]).find((entry) => entry.lane === undefined);
-    if (first !== undefined && this.ids[snapshot.from] !== undefined && this.ids[snapshot.from] !== first.id) {
-      this.resetBranch(); // another branch
-    } else {
-      // the same branch, or nothing loaded
-    }
-    // what the window has from the snapshot's first entry on (what came live among it) is the snapshot's now
-    const known = new Map(this.base.map((item) => [item.key, item]));
-    const kept = this.base.flatMap((item): TranscriptItem[] => {
-      if (item.kind === "gap") {
-        return item.from < snapshot.from ? [{ ...item, to: Math.min(item.to, snapshot.from) }] : [];
-      } else {
-        const index = this.indexOf.get(item.key);
-        if (index !== undefined && index < snapshot.from) {
-          return [item];
-        } else {
-          this.indexOf.delete(item.key);
-          return [];
-        }
-      }
-    });
-    this.ids.length = Math.min(this.ids.length, snapshot.from);
-    this.inventoryAt = Math.min(this.inventoryAt, snapshot.from - 1);
-    this.base = kept;
-    this.count = Math.min(this.count, snapshot.from);
-    this.placeRange({ from: snapshot.from, entries: snapshot.entries, count: snapshot.count });
-    // items known keep their objects: nothing of them is drawn again
-    this.setItems(this.base.map((item) => known.get(item.key) ?? item));
+    this.takeUnwritten(snapshot.unwritten);
     this.session = snapshot.session;
     this.state = snapshot.state;
     this.interactions = snapshot.interactions;
     this.status = snapshot.status;
     this.components = snapshot.components ?? [];
     this.streaming = snapshot.partial?.message as Message | undefined;
+    this.streamEnded = false;
+    this.noteStreamed(this.streaming);
     this.laneStreaming = snapshot.lane !== undefined && snapshot.lane.streaming !== null ? { lane: snapshot.lane.lane, message: snapshot.lane.streaming as Message } : undefined;
+    if (this.laneStreaming !== undefined) {
+      this.noteLaneStreamed(this.laneStreaming.lane, this.laneStreaming.message);
+    } else {
+      // no lane's answer being written
+    }
     this.tools.clear();
     for (const tool of snapshot.partial?.tools ?? []) {
       this.tools.set(tool.toolCallId, { ...tool, done: false });
     }
+    this.settle();
     this.changed();
   }
 
-  /** A record of the foreground subagent's run: its messages join the transcript in its lane, its tools run as the session's. */
-  private applyLane(lane: Lane, record: { type: string; [key: string]: unknown }, key: string | undefined): void {
+  /** A lane's answer being written in this window (its key): its item keeps the key of its row. */
+  private noteLaneStreamed(lane: Lane, message: Message): void {
+    if (typeof message.timestamp === "number") {
+      this.laneStreamed.add(laneLiveKey(lane.session, message));
+    } else {
+      // no time to know it by
+    }
+  }
+
+  /** An answer being written in this window: its item keeps the key of its row. */
+  private noteStreamed(message: Message | undefined): void {
+    if (message !== undefined && typeof message.timestamp === "number") {
+      this.streamed.add(message.timestamp);
+    } else {
+      // nothing written, or no time to know it by
+    }
+  }
+
+  /**
+   * A record of the foreground subagent's run: the message it writes shows in its lane until the
+   * lane's transcript (its journal) holds it; its tools run as the session's.
+   */
+  private applyLane(lane: Lane, record: { type: string; [key: string]: unknown }): void {
     const message = record.message as Message | undefined;
     switch (record.type) {
       case "message_start":
-        this.laneStreaming = message?.role === "assistant" ? { lane, message } : this.laneStreaming;
+        if (message?.role === "assistant") {
+          this.laneStreaming = { lane, message };
+          this.noteLaneStreamed(lane, message);
+        } else {
+          // a user, tool or custom message: the lane's journal brings it
+        }
         break;
       case "message_update":
         if (this.laneStreaming !== undefined) {
@@ -600,14 +621,10 @@ export class AgentModel {
         break;
       case "message_end":
         if (message?.role === "assistant") {
-          this.laneStreaming = undefined;
+          this.laneStreaming = { lane, message }; // written: shown until the lane's journal holds it
+          this.noteLaneStreamed(lane, message);
         } else {
-          // a user, tool or custom message
-        }
-        if (message === undefined || key === undefined || (message.role === "custom" && message.display === false)) {
-          // hidden context (the mode selector), or not the lane's
-        } else {
-          this.upsertItems([{ kind: "message", key, message, lane }]);
+          // a user, tool or custom message: the lane's journal brings it
         }
         break;
       case "tool_execution_start":
@@ -629,6 +646,8 @@ export class AgentModel {
         const message = r.message as Message | undefined;
         if (message?.role === "assistant") {
           this.streaming = message;
+          this.streamEnded = false;
+          this.noteStreamed(message);
         } else if (r.type === "message_update" && this.streaming !== undefined) {
           // pi's JSON form strips the partial: apply the delta to the streamed copy
           this.streaming = applyDelta(this.streaming, r.assistantMessageEvent as Delta | undefined);
@@ -640,20 +659,21 @@ export class AgentModel {
       case "message_end": {
         const message = r.message as Message;
         if (message.role === "assistant") {
-          this.streaming = undefined;
+          // written: shown until the transcript (the journal) holds it
+          this.streaming = message;
+          this.streamEnded = true;
+          this.noteStreamed(message);
         } else {
-          // the run continues
-        }
-        if (message.role === "custom" && message.display === false) {
-          // hidden context (the mode selector): not drawn
-        } else {
-          this.liveCounter += 1;
-          this.upsertItems([{ kind: "message", key: `live-${this.liveCounter}`, message }]);
+          // a user, tool or custom message: the journal brings it
         }
         break;
       }
       case "tool_execution_start":
-        this.tools.set(String(r.toolCallId), { toolCallId: String(r.toolCallId), toolName: String(r.toolName), args: r.args, done: false, startedAt: Date.now() });
+        if (this.results.has(String(r.toolCallId))) {
+          // its result came first, with the journal: it has ended
+        } else {
+          this.tools.set(String(r.toolCallId), { toolCallId: String(r.toolCallId), toolName: String(r.toolName), args: r.args, done: false, startedAt: Date.now() });
+        }
         break;
       case "tool_execution_update": {
         const tool = this.tools.get(String(r.toolCallId));
@@ -664,22 +684,13 @@ export class AgentModel {
         }
         break;
       }
-      case "tool_execution_end":
-        this.tools.delete(String(r.toolCallId));
-        break;
-      case "entry_appended": {
-        const entry = r.entry as Entry;
-        const operatorCommand = entry.type === "message" && (entry.message as Message | undefined)?.role === "bashExecution";
-        if ((entry.type === "message" && !operatorCommand) || entry.type === "custom_message") {
-          // messages arrive as message_end (the operator's commands only as their entry)
+      case "tool_execution_end": {
+        // ended: its result shows until the transcript (the journal) holds it
+        const tool = this.tools.get(String(r.toolCallId));
+        if (tool !== undefined) {
+          this.tools.set(tool.toolCallId, { ...tool, done: true, result: r.result, partialResult: r.result ?? tool.partialResult, isError: r.isError === true });
         } else {
-          this.inventory = lastInventory([entry]) ?? this.inventory;
-          const items = itemsOfEntry(entry);
-          if (items.length > 0) {
-            this.upsertItems(items);
-          } else {
-            // not drawn
-          }
+          // a call this client did not see start: its result comes with the journal
         }
         break;
       }
@@ -690,8 +701,11 @@ export class AgentModel {
       case "harness_state":
         this.state = r.state as HarnessState;
         break;
+      case "harness_unwritten":
+        this.takeUnwritten(r.entries as unknown[]);
+        break;
       case "harness_lane":
-        this.applyLane(r.lane as Lane, r.record as { type: string; [key: string]: unknown }, r.key as string | undefined);
+        this.applyLane(r.lane as Lane, r.record as { type: string; [key: string]: unknown });
         break;
       case "harness_interaction_request":
         this.interactions = [...this.interactions, r.request as InteractionRequest];
@@ -712,8 +726,15 @@ export class AgentModel {
         this.components = this.components.filter((component) => component.componentId !== r.componentId);
         break;
       case "agent_settled":
-        this.streaming = undefined;
-        this.tools.clear();
+        // the run is over: what never ended goes (what ended stays until the transcript holds it)
+        this.streaming = this.streamEnded ? this.streaming : undefined;
+        for (const [id, tool] of this.tools) {
+          if (!tool.done) {
+            this.tools.delete(id);
+          } else {
+            // its result on its way through the journal
+          }
+        }
         break;
       case "extension_error":
         this.notice("error", `extension ${String(r.extensionPath)}: ${String(r.error)}`);
@@ -721,6 +742,7 @@ export class AgentModel {
       default:
         break; // other pi events change nothing a client draws
     }
+    this.settle();
     this.changed();
   }
 

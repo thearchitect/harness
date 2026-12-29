@@ -4,7 +4,7 @@
 
 Frames between a client and a hub, one JSON object per line ([behavior](../hub.md)).
 
-Protocol version: 17.
+Protocol version: 18.
 
 ## Client frames
 
@@ -177,21 +177,22 @@ The hub asks a client something of its own: its interface settings (client_setti
 
 ### `sessions_list`
 
-Sessions stored on the hub, newest first, with the agent serving each, its file's mtime (whether what a client read is current) and whether it is a subagent's. → { sessions }
+Sessions stored on the hub, newest first, with the agent serving each, its journal's generation and count of entries (what a client copied is current when both are the same), its file's mtime and whether it is a subagent's. → { sessions }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `cwd` | string |  | Only sessions of this directory |
 
-### `session_read`
+### `journal_read`
 
-A session's entries from its file, running or not: a range of the current branch, oldest first, with its foreground subagents' entries after the entries they came after; the branch's length and leaf and the file's mtime say whether what was read is current. → { entries, from, count, leaf, mtime }
+A session journal's entries by number, as its file holds them (each line as it is), at most 2000 or 8 MB (at least one) an answer: the client asks again for the rest. Another generation than the one named is the error generation_changed naming the file's. → { generation, count, entries: [{ n, line }] }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `file` | string | yes | A session file from sessions_list, or a running agent's |
-| `from` | integer | yes | The first entry's index on the current branch (negative: from its end) |
-| `to` | integer |  | The index after the last (negative: from the end); the end when absent |
+| `generation` | string | yes | The journal's generation the client copies (sessions_list, journal_appended, a snapshot's journal); empty when it knows none |
+| `from` | integer | yes | The first entry's number (the file's line, 1 the first after the header) |
+| `to` | integer | yes | The number after the last |
 
 ### `agents_list`
 
@@ -703,6 +704,19 @@ An agent's process ended; told after its last record (its stream ended).
 | `code` | integer \| null | yes |  |
 | `error` | string |  |  |
 | `seq` | integer | yes | The number of its last record |
+
+### `journal_appended`
+
+A session's journal gained entries, or is of another generation (to every client but agents): the entries inline when they are small, else the client reads what it lacks (journal_read).
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `ev` | `"journal_appended"` | yes |  |
+| `file` | string | yes | The session file |
+| `sessionId` | string | yes |  |
+| `generation` | string | yes | The journal's generation (another: the client copies it anew) |
+| `count` | integer | yes | Its entries now |
+| `entries` | { n, line }[] |  | The new entries, when they total 256 KB or less |
 
 ### `terminal_output`
 

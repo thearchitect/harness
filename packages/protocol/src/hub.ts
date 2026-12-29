@@ -69,6 +69,16 @@ export type AgentInfo = {
   summary: AgentSummary;
 };
 
+/** An entry of a session's journal: its number (the file's line, the header 0) and its line as the file holds it. */
+export type JournalLine = { n: number; line: string };
+
+/** At most this many entries, and these many bytes (at least one entry), a journal_read answers with. */
+export const JOURNAL_READ_ENTRIES = 2000;
+export const JOURNAL_READ_BYTES = 8 * 1024 * 1024;
+
+/** New entries up to this many bytes in all come inline with journal_appended; more, the hint alone. */
+export const JOURNAL_INLINE_BYTES = 256 * 1024;
+
 export type SessionListItem = {
   id: string;
   path: string;
@@ -78,8 +88,11 @@ export type SessionListItem = {
   created: number;
   /** Its last message's time (ms). */
   modified: number;
-  /** Its file's modification time (ms): a reader knows from it whether what it read is current. */
+  /** Its file's modification time (ms). */
   mtime: number;
+  /** Its journal's generation (store/session-files.ts journalGeneration) and count of entries: a copy with both the same is current. */
+  generation: string;
+  count: number;
   messageCount: number;
   firstMessage?: string;
   /** A subagent's session (its own harness-subagent entry): out of the history of folders. */
@@ -100,12 +113,12 @@ export type FileItem = { name: string; path: string; kind: "file" | "dir" | "lin
 export type HubOps = {
   sessions_list: { args: { cwd?: string }; result: { sessions: SessionListItem[] } };
   /**
-   * A session's entries from its file, running or not (protocol/entries.ts): the current branch from
-   * index `from` to `to` (Array.slice's; a negative one from the end), with the entries of its
-   * foreground subagents' lanes after the entries they came after; the branch's length and leaf, and
-   * the file's `mtime`, tell a reader whether what it read is current.
+   * A session journal's entries by number, running or not: `from` to `to` (1-based, `to` exclusive),
+   * each line as the file holds it, at most JOURNAL_READ_ENTRIES or JOURNAL_READ_BYTES (at least
+   * one) an answer. Another generation than `generation` is the error `generation_changed` naming the
+   * file's.
    */
-  session_read: { args: { file: string; from: number; to?: number }; result: { entries: unknown[]; from: number; count: number; leaf: string | null; mtime: number } };
+  journal_read: { args: { file: string; generation: string; from: number; to: number }; result: { generation: string; count: number; entries: JournalLine[] } };
   agents_list: { args: Record<string, never>; result: { agents: AgentInfo[] } };
   /** harness's documents of the hub's bundle (the help): `index.md` first, then by path. */
   docs_list: { args: Record<string, never>; result: { docs: { path: string; title: string }[] } };
@@ -450,7 +463,7 @@ export type HubOp = keyof HubOps;
 
 export const HUB_OPS: readonly HubOp[] = [
   "sessions_list",
-  "session_read",
+  "journal_read",
   "agents_list",
   "docs_list",
   "docs_read",
@@ -514,6 +527,11 @@ export type HubEvent =
   | { ev: "summary"; agent: string; summary: AgentSummary }
   /** Told after the agent's last record (its stream ended); `seq` is that record's number. */
   | { ev: "agent_exited"; agent: string; code: number | null; error?: string; seq: number }
+  /**
+   * A session's journal gained entries or is of another generation (to every client but agents):
+   * `entries`, the new ones, when they total JOURNAL_INLINE_BYTES or less; else the hint alone.
+   */
+  | { ev: "journal_appended"; file: string; sessionId: string; generation: string; count: number; entries?: JournalLine[] }
   /** Output of a session's terminal this client shows. */
   /** `seq`: its number in the terminal's stream of output and exit (terminal_open's screen names the last it includes). */
   | { ev: "terminal_output"; session: string; data: string; seq: number }

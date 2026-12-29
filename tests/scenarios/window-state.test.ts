@@ -36,7 +36,7 @@ function transcriptLines(tui: TuiDriver): string[] {
 }
 
 test("drafts and scroll stay with their tabs; a TUI started again has them, its active tab and hub", async () => {
-  const stand = await createStand({ snapshotEntries: 40 });
+  const stand = await createStand({ journalPage: { entries: 40, bytes: 8 * 1024 * 1024 } });
   stands.push(stand);
   const store = viewStoreOf(tuiClientStore(mkdtempSync(join(tmpdir(), "ws-"))));
   const start = async (): Promise<TuiDriver> => {

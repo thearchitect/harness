@@ -4,20 +4,19 @@
 
 The records harness adds to pi's RPC between a client and an agent ([behavior](../hap.md)).
 
-Protocol version: 17.
+Protocol version: 18.
 
 ## Requests
 
 ### `harness_snapshot`
 
-The agent's state for a client that attaches: entries (with the entries of its foreground subagents' lanes after the entries they came after), from (the first one's index on the branch; the older ones are read from the session's file: session_read) and count (the branch's length), the run in flight (a foreground subagent's: lane), the session view, HarnessState, open interactions and components; seq, the last record of the agent's stream it includes (every record of the stream carries its seq: 1, 2, 3… within the agent's process; answers, the log and hub frames do not), and messages, the messages of its branch.
+The agent's state for a client that attaches: its journal (file, generation, count of entries written; the entries are read through the hub: journal_read, journal_appended), the run in flight (a foreground subagent's: lane), the session view, HarnessState, open interactions and components; seq, the last record of the agent's stream it includes (every record of the stream carries its seq: 1, 2, 3… within the agent's process; answers, the log and hub frames do not), and messages, the messages of its branch.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"harness_snapshot"` | yes |  |
 | `id` | string | yes | Chosen by the client; harness_response carries it back |
 | `client` | string |  | Set by the hub as it passes the request on: the client's connection it came from |
-| `limit` | integer | yes | The newest entries to include |
 
 ### `harness_prompt`
 
@@ -208,7 +207,7 @@ The session's tree as the list one moves through (pi's /tree): a row for each us
 
 ### `harness_navigate`
 
-Moves the session to another point of its tree (pi's /tree; no summary of the branch left behind: context is magic-context's); clients reload the transcript. → { editorText?, cancelled }
+Moves the session to another point of its tree (pi's /tree; no summary of the branch left behind: context is magic-context's); the session's leaf is another (harness_session): clients draw its branch. → { editorText?, cancelled }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -353,12 +352,12 @@ The whole HarnessState after a change.
 
 ### `harness_session`
 
-pi's view of the session changed.
+pi's view of the session changed (its leaf too: a new entry, a move in its tree).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `type` | `"harness_session"` | yes |  |
-| `session` | any | yes | SessionView: id, file, name, cwd, model, thinking, activity, queue, usage |
+| `session` | any | yes | SessionView: id, file, name, cwd, leaf, model, thinking, activity, queue, usage |
 
 ### `harness_interaction_request`
 
@@ -416,6 +415,15 @@ A bridged component closed.
 |---|---|---|---|
 | `type` | `"harness_component_close"` | yes |  |
 | `componentId` | string | yes |  |
+
+### `harness_unwritten`
+
+The entries the session holds while it has written no file (before its conversation: what it loaded), whole at each change; empty once its file is written (the journal has them).
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `type` | `"harness_unwritten"` | yes |  |
+| `entries` | any[] | yes |  |
 
 ### `harness_lane`
 

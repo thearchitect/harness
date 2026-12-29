@@ -45,12 +45,12 @@ function choice(sessionsCame: Promise<void> = Promise.resolve(), from?: string):
     }
   };
   const sessions: SessionListItem[] = [
-    { id: "a", path: "/s/a", cwd: "/home/u/harness", created: 3_000, modified: 9_000, mtime: 9_000, messageCount: 2 },
-    { id: "b", path: "/s/b", cwd: "/home/u/projects/crea", created: 5_000, modified: 6_000, mtime: 6_000, messageCount: 2 },
-    { id: "c", path: "/s/c", cwd: "/home/u/harness", created: 1_000, modified: 2_000, mtime: 2_000, messageCount: 2 },
+    { id: "a", path: "/s/a", cwd: "/home/u/harness", created: 3_000, modified: 9_000, mtime: 9_000, generation: "g", count: 2, messageCount: 2 },
+    { id: "b", path: "/s/b", cwd: "/home/u/projects/crea", created: 5_000, modified: 6_000, mtime: 6_000, generation: "g", count: 2, messageCount: 2 },
+    { id: "c", path: "/s/c", cwd: "/home/u/harness", created: 1_000, modified: 2_000, mtime: 2_000, generation: "g", count: 2, messageCount: 2 },
     // subagents' sessions, the newest: neither their folder nor their time is the history's
-    { id: "d", path: "/s/d", cwd: "/home/u/notes", created: 7_000, modified: 7_000, mtime: 7_000, messageCount: 2, subagent: true },
-    { id: "e", path: "/s/e", cwd: "/home/u/harness", created: 8_000, modified: 8_000, mtime: 8_000, messageCount: 2, subagent: true },
+    { id: "d", path: "/s/d", cwd: "/home/u/notes", created: 7_000, modified: 7_000, mtime: 7_000, generation: "g", count: 2, messageCount: 2, subagent: true },
+    { id: "e", path: "/s/e", cwd: "/home/u/harness", created: 8_000, modified: 8_000, mtime: 8_000, generation: "g", count: 2, messageCount: 2, subagent: true },
   ];
   const made = new NewSession("laptop", {
     ...(from !== undefined ? { from } : {}),

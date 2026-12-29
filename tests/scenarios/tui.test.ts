@@ -15,8 +15,8 @@ import { startOAuthMcpServer } from "#testkit/fakes/mcp-oauth.ts";
 
 export const scenario = defineScenario({
   name: "tui basics",
-  // a short snapshot: a few dozen entries make a session with older entries to load
-  stand: { snapshotEntries: 8 },
+  // short pages of the journal: a few dozen entries make a session with older entries to load
+  stand: { journalPage: { entries: 8, bytes: 8 * 1024 * 1024 } },
   clients: { tui: { kind: "tui" } },
   steps: [
     {
@@ -80,31 +80,25 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "scrolling to the top of a long session loads its older entries",
+      name: "a session followed again: its journal read page by page to its beginning; Ctrl+Home goes there",
       async run({ clients: { tui } }) {
         // few runs: each is a bash on the agent, slow on a loaded machine
         for (let index = 0; index < 14; index += 1) {
           await tui.workbench.operatorBash(`echo line-${index}`, true);
         }
-        // open it again: the snapshot holds the latest 8 entries
+        // followed again: a copy of its own, read from the hub in pages of 8 entries, the newest first
         const tab = tui.workbench.activeTab();
         assert.ok(tab?.agent !== undefined);
         await tui.client.unfollow(tab.hub, tab.agent.id);
         await tui.workbench.activate(0);
-        const agent = tui.screen().agent;
-        assert.ok(agent !== undefined && agent.items.length > 0, "its newest entries");
-        const loaded = agent.items.filter((item) => item.kind !== "gap").length;
-        // page up; at the top the entries above are read first: wait for each load
-        for (let page = 0; tui.screen().agent?.complete !== true; page += 1) {
-          assert.ok(page < 2000, "the older entries never all arrived");
-          await tui.press("\x1b[5~");
-          await new Promise((resolve) => setImmediate(resolve));
-          await tui.app.olderLoad;
-        }
-        assert.ok((tui.screen().agent?.items.filter((item) => item.kind !== "gap").length ?? 0) > loaded);
-        // Ctrl+Home: the beginning (what the session loaded), the first message a few pages down
+        await tui.settle();
+        assert.equal(tui.screen().agent?.complete, true, "read whole before it is shown");
+        const items = tui.screen().agent?.items ?? [];
+        assert.ok(items.every((item) => item.kind !== "gap"), "nothing left to read");
+        assert.ok(JSON.stringify(items).includes("line-0") && JSON.stringify(items).includes("line-13"), "its first command and its last");
+        // Ctrl+Home: the beginning (what the session loaded: its commands first), the first message a few pages down
         await tui.press("\x1b[1;5H");
-        await tui.waitForText((text) => text.includes("loaded"));
+        await tui.waitForText((text) => text.includes("/probe-compact"));
         for (let page = 0; !tui.text().includes("what is the answer?"); page += 1) {
           assert.ok(page < 200, "the first message never came into view");
           await tui.press("\x1b[6~");

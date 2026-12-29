@@ -3,6 +3,9 @@
 // session list shows) and per entry its place: its line number `n` (the header is line 0), its id,
 // parent, kind and the bytes of its line. Entries are read by their places, never the whole file.
 //
+// Each pass that finds a journal gained entries, or of another generation, tells it (`onChange`): the
+// hub tells its clients (journal_appended).
+//
 // pi appends to a journal entry by entry and rewrites one in place only to migrate an earlier format
 // of its own (its header changes): a file that grew with the same header is read from where the index
 // stopped, a smaller one or one of another header (another generation) from its start. A last line
@@ -18,7 +21,7 @@ import { readdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { ownSubagentMark } from "#protocol/entry-types.ts";
-import type { SessionListItem } from "#protocol/hub.ts";
+import type { JournalLine, SessionListItem } from "#protocol/hub.ts";
 import { journalGeneration } from "#store/session-files.ts";
 
 export type SessionSummary = Omit<SessionListItem, "agent">;
@@ -29,8 +32,11 @@ export type JournalRead = { path: string; from: number; bytes: number };
 /** What the index tells the hub's log. */
 export type JournalIndexEvent = { event: "journal_index_rebuilt"; reason: string };
 
-/** An entry of a branch as the index knows it: its line number, id, kind (and a custom entry's type). */
-export type BranchRow = { n: number; id: string; type: string; customType: string | undefined };
+/** A session's journal as indexed: its session, generation and count of entries (lines after the header). */
+export type JournalState = { sessionId: string; generation: string; count: number };
+
+/** A pass found the journal gained entries from `from` on (1: of another generation, read anew). */
+export type JournalChange = JournalState & { path: string; from: number };
 
 const SCHEMA_VERSION = 1;
 
@@ -95,10 +101,8 @@ type Statements = {
   insertEntry: StatementSync;
   deleteEntries: StatementSync;
   deleteFile: StatementSync;
-  place: StatementSync;
-  lastEntry: StatementSync;
-  entryById: StatementSync;
-  branch: StatementSync;
+  places: StatementSync;
+  bytes: StatementSync;
 };
 
 /** A message's text, as pi's session list takes it: a string, or its text blocks joined. */
@@ -235,6 +239,8 @@ export class JournalIndex {
   private closed = false;
   /** Per file, its passes one after another: the last one asked, not started yet, is shared. */
   private readonly passes = new Map<string, { tail: Promise<void>; queued: Promise<void> | undefined }>();
+  /** Told of each journal that gained entries or is of another generation. */
+  private readonly changeListeners = new Set<(change: JournalChange) => void>();
 
   /**
    * `root`: the sessions directory (one directory of session files per cwd); `database`: the index's
@@ -273,11 +279,33 @@ export class JournalIndex {
       .sort((a, b) => b.modified - a.modified);
   }
 
+  /** Told of each journal a pass found gained entries, or of another generation (after the pass). */
+  onChange(listener: (change: JournalChange) => void): () => void {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
+  }
+
   /**
    * The file indexed as it is now: after the pass that starts next (one asked already and not started
-   * shares it), so what was written before this call is in.
+   * shares it), so what was written before this call is in; its journal then (undefined: no session).
    */
-  refresh(path: string): Promise<void> {
+  async refresh(path: string): Promise<JournalState | undefined> {
+    await this.schedule(path);
+    return this.closed ? undefined : this.journal(path);
+  }
+
+  /** The journal as last indexed; undefined when the file is no session or not indexed. */
+  journal(path: string): JournalState | undefined {
+    const row = this.statements.file.get(path) as FileRow | undefined;
+    if (row === undefined || row.session_id === null) {
+      return undefined;
+    } else {
+      return { sessionId: row.session_id, generation: row.generation ?? "", count: row.count };
+    }
+  }
+
+  /** A pass over the file after those before it: one asked already and not started is shared. */
+  private schedule(path: string): Promise<void> {
     const slot = this.passes.get(path) ?? { tail: Promise.resolve(), queued: undefined };
     if (slot.queued !== undefined) {
       return slot.queued; // starts later: it reads the file as it is then
@@ -313,6 +341,8 @@ export class JournalIndex {
         modified: row.modified ?? Number.NaN,
         mtime: row.mtime ?? 0,
         messageCount: row.message_count ?? 0,
+        generation: row.generation ?? "",
+        count: row.count,
         firstMessage: row.first_message !== null && row.first_message !== "" ? row.first_message : "(no messages)",
         ...(row.subagent === 1 ? { subagent: true as const } : {}),
       };
@@ -320,45 +350,39 @@ export class JournalIndex {
   }
 
   /**
-   * A session's branch as last indexed, from its root to `leafId` (default: its last entry), as pi's
-   * getBranch walks it: by parent ids, the last entry of an id taken.
+   * The entries numbered `from` to `to` (`to` exclusive) as the file holds them, each read at its
+   * place: at most `limit.entries`, and no more than `limit.bytes` but the first. A blank or malformed
+   * line has its number and no entry: it is not among them.
    */
-  branch(path: string, leafId?: string): BranchRow[] {
-    const row = this.statements.file.get(path) as FileRow | undefined;
-    if (row === undefined || row.session_id === null) {
-      return [];
-    } else {
-      const leaf = (leafId !== undefined ? this.statements.entryById.get(path, leafId) : this.statements.lastEntry.get(path)) as { n: number | null } | undefined;
-      if (leaf === undefined || leaf.n === null) {
-        return [];
-      } else {
-        const rows = this.statements.branch.all(path, leaf.n, path, path, row.count) as { n: number; id: string; type: string | null; custom_type: string | null }[];
-        return rows.map((entry) => ({ n: entry.n, id: entry.id, type: entry.type ?? "", customType: entry.custom_type ?? undefined }));
-      }
-    }
-  }
-
-  /** The lines of entries by their numbers, as the file holds them, each read at its place. */
-  readLines(path: string, numbers: readonly number[]): string[] {
-    if (numbers.length === 0) {
+  read(path: string, from: number, to: number, limit: { entries: number; bytes: number }): JournalLine[] {
+    const places = this.statements.places.all(path, from, to, limit.entries) as { n: number; offset: number; length: number }[];
+    if (places.length === 0) {
       return [];
     } else {
       const fd = openSync(path, "r");
       try {
-        return numbers.map((n) => {
-          const place = this.statements.place.get(path, n) as { offset: number; length: number } | undefined;
-          if (place === undefined) {
-            throw new Error(`no entry ${n} of ${path} in the index`);
+        const lines: JournalLine[] = [];
+        let bytes = 0;
+        for (const place of places) {
+          if (lines.length > 0 && bytes + place.length > limit.bytes) {
+            break; // the rest in the next read
           } else {
             const buffer = Buffer.allocUnsafe(place.length);
             const read = readFully(fd, buffer, place.offset);
-            return buffer.toString("utf8", 0, read);
+            lines.push({ n: place.n, line: buffer.toString("utf8", 0, read) });
+            bytes += place.length;
           }
-        });
+        }
+        return lines;
       } finally {
         closeSync(fd);
       }
     }
+  }
+
+  /** How many bytes the lines of the entries numbered `from` to `to` (exclusive) take. */
+  bytes(path: string, from: number, to: number): number {
+    return (this.statements.bytes.get(path, from, to) as { bytes: number }).bytes;
   }
 
   /** Every session file indexed once, one after another (the hub's start); what is gone forgotten. */
@@ -457,20 +481,8 @@ export class JournalIndex {
       insertEntry: db.prepare(`INSERT OR REPLACE INTO entries(path, n, id, parent_id, type, role, custom_type, ts, "offset", length) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
       deleteEntries: db.prepare("DELETE FROM entries WHERE path = ?"),
       deleteFile: db.prepare("DELETE FROM files WHERE path = ?"),
-      place: db.prepare(`SELECT "offset", length FROM entries WHERE path = ? AND n = ?`),
-      lastEntry: db.prepare("SELECT max(n) AS n FROM entries WHERE path = ? AND type IS NOT 'session'"),
-      entryById: db.prepare("SELECT max(n) AS n FROM entries WHERE path = ? AND id = ?"),
-      // from the leaf to the root by parent ids (the last entry of an id, through entries_id: no
-      // other condition, or SQLite scans the file's entries at each step), at most `count` steps
-      branch: db.prepare(`
-        WITH RECURSIVE walk(n, id, parent_id, type, custom_type, depth) AS (
-          SELECT n, id, parent_id, type, custom_type, 0 FROM entries WHERE path = ? AND n = ?
-          UNION ALL
-          SELECT e.n, e.id, e.parent_id, e.type, e.custom_type, walk.depth + 1 FROM walk
-            JOIN entries e ON e.path = ? AND e.n = (SELECT max(n) FROM entries WHERE path = ? AND id = walk.parent_id)
-            WHERE walk.depth < ?
-        )
-        SELECT n, id, type, custom_type FROM walk ORDER BY depth DESC`),
+      places: db.prepare(`SELECT n, "offset", length FROM entries WHERE path = ? AND n >= ? AND n < ? ORDER BY n LIMIT ?`),
+      bytes: db.prepare("SELECT coalesce(sum(length), 0) AS bytes FROM entries WHERE path = ? AND n >= ? AND n < ?"),
     };
   }
 
@@ -578,6 +590,9 @@ export class JournalIndex {
       let position = resumed !== undefined ? resumed.end : header.end;
       let count = resumed !== undefined ? resumed.count : 0;
       let fresh = resumed === undefined;
+      // what the pass adds: the entries after these (all of them, read anew)
+      const before = resumed !== undefined ? resumed.count : 0;
+      const anew = resumed === undefined;
       let ended = false;
       while (!ended) {
         const chunk = readChunk(fd, position, stats.size);
@@ -624,10 +639,19 @@ export class JournalIndex {
           } else {
             // on with the next chunk
           }
+        } else if (anew || count > before) {
+          // the pass is over: what it found is told
+          this.tell({ path, sessionId: state.sessionId, generation, count, from: anew ? 1 : before + 1 });
         } else {
-          // the pass is over
+          // the pass is over: nothing new (its time changed only)
         }
       }
+    }
+  }
+
+  private tell(change: JournalChange): void {
+    for (const listener of this.changeListeners) {
+      listener(change);
     }
   }
 

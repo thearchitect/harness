@@ -66,7 +66,6 @@ import { logsCommand } from "./logs.ts";
 import { LOCAL_HUB, startWindow, type HarnessWindow, type WindowStart } from "./window.ts";
 import { viewStoreOf } from "#client/settings/stores.ts";
 import { tuiClientStore } from "#tui/client-store.ts";
-import { tuiTranscriptCache } from "#tui/transcript-cache.ts";
 
 const DEFAULT_HUB = "default";
 
@@ -456,7 +455,6 @@ async function runTui(args: string[]): Promise<void> {
       ...(canExecUpdate() ? { apply: { hub: LOCAL_HUB, run: (what: "switch" | "rollback") => applyUpdate?.(what) ?? Promise.resolve() } } : {}),
     },
     viewStore: viewStoreOf(store),
-    transcriptCache: tuiTranscriptCache(home),
     ownLog: true,
     onQuit: () => void quit(false),
     onProblem: (message) => process.stderr.write(`${message}\n`),

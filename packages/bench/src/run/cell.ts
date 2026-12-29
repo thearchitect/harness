@@ -229,7 +229,7 @@ export class Conversation {
       try {
         await connection.request("agent_attach", { agent: id, level: "full" });
         await connection.call(id, { type: "harness_model_select", choice: { ref: `${parsed.provider}/${parsed.name}`, ...(parsed.thinking !== undefined ? { thinking: parsed.thinking } : {}) } });
-        const { state } = (await connection.call(id, { type: "harness_snapshot", limit: 1 })) as SnapshotData;
+        const { state } = (await connection.call(id, { type: "harness_snapshot" })) as SnapshotData;
         if (state.instructions !== options.set) {
           const before = follower.reloaded;
           await connection.call(id, { type: "harness_instructions_set", name: options.set, of: "session" });
@@ -270,7 +270,7 @@ export class Conversation {
 
   /** The session's file, as its view names it. */
   async sessionFile(): Promise<string | undefined> {
-    const snapshot = (await this.connection.call(this.agentId, { type: "harness_snapshot", limit: 1 })) as SnapshotData;
+    const snapshot = (await this.connection.call(this.agentId, { type: "harness_snapshot" })) as SnapshotData;
     return snapshot.session.sessionFile;
   }
 

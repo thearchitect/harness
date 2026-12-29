@@ -35,7 +35,7 @@ import { HubNetwork, NETWORK_DEFAULTS, pairingLink, qrModules } from "./network.
 import { Workspace } from "./workspace.ts";
 import { Attachments, ATTACHMENTS_RETENTION_DAYS, readSessionText } from "./attachments.ts";
 import { listDocs, readDoc } from "./docs.ts";
-import { HUB_OPS, type ClientAnswers, type ClientAsk } from "#protocol/hub.ts";
+import { HUB_OPS, JOURNAL_INLINE_BYTES, type ClientAnswers, type ClientAsk } from "#protocol/hub.ts";
 import { groupSettings, groupsOf, hubSettingKey, lspOn, settingEntry, settingProblem, shownSetting } from "#protocol/settings-catalog.ts";
 import type { SettingChange, SettingOutcome } from "#protocol/settings.ts";
 import { changeSubject, tabsOfEntries, type TabChange } from "#protocol/workspace-changes.ts";
@@ -43,15 +43,14 @@ import { settingRevision } from "#protocol/settings.ts";
 import { isLogLevel, LOG_RETENTION_DAYS, type LogRecord } from "#protocol/log.ts";
 import { summarize } from "./telemetry.ts";
 import { listDirs } from "./dirs.ts";
-import { SNAPSHOT_ENTRIES } from "#protocol/hap.ts";
 import { themeColors } from "./themes.ts";
 import { ClientStates, LOCAL_CLIENT } from "./client-states.ts";
 import { transcribe } from "./transcribe.ts";
 import type { SubagentLaunch } from "#protocol/state.ts";
 import { compatibleProtocol, PROTOCOL_VERSION } from "#protocol/version.ts";
 import { AgentLink, type AgentRecord } from "./agent-link.ts";
-import { forkSession, isDirectory, listSessions, readSession, SessionLocks, sessionsDir } from "./sessions.ts";
-import { JournalIndex } from "./journal-index.ts";
+import { forkSession, isDirectory, listSessions, readJournal, SessionLocks, sessionsDir } from "./sessions.ts";
+import { JournalIndex, type JournalChange } from "./journal-index.ts";
 import { Terminals } from "./terminals.ts";
 import { SettingsStore } from "./settings.ts";
 import { checkClientFrame } from "#protocol/schemas.ts";
@@ -107,8 +106,8 @@ export type HubConfig = {
   browserHostCommand?: string[];
   /** The longest a step of the hub's end is waited for (default STOP_STEP_MS). */
   stopStepMs?: number;
-  /** Entries of an attach's snapshot; older ones load page by page (default SNAPSHOT_ENTRIES). */
-  snapshotEntries?: number;
+  /** At most these many entries and bytes a journal_read answers with (a test's smaller pages; default JOURNAL_READ_ENTRIES, JOURNAL_READ_BYTES). */
+  journalPage?: { entries: number; bytes: number };
   /** Who runs the hub (welcome's `host`): a client window holding it, or a service (default). */
   host?: HubHost;
   /** The user and the machine the hub runs as, told to clients (default: the system's; a test stand's are fixed). */
@@ -272,6 +271,8 @@ export class Hub {
       log: (event) => this.telemetry.log(event),
       read: (read) => this.telemetry.debug("journal_index_read", read),
     });
+    // what a pass finds new, told to the clients
+    this.journalIndex.onChange((change) => this.journalChanged(change));
     // every session file indexed once, in chunks between the hub's other work
     void this.journalIndex.warm().catch((error: unknown) => this.telemetry.log({ event: "journal_index_failed", error: String(error) }));
     const report = (problem: DocumentProblem): void => this.documentProblem(problem);
@@ -1167,9 +1168,8 @@ export class Hub {
         const served = new Map([...this.agents.values()].map((entry) => [entry.info.sessionId, entry.info.id]));
         return { sessions: sessions.map((session) => ({ ...session, agent: served.get(session.id) })) } as HubOps[K]["result"];
       }
-      case "session_read": {
-        const { file, from, to } = args as HubOps["session_read"]["args"];
-        return (await readSession(this.journalIndex, this.config.dataDir, file, from, to)) as HubOps[K]["result"];
+      case "journal_read": {
+        return (await readJournal(this.journalIndex, this.config.dataDir, args as HubOps["journal_read"]["args"], this.config.journalPage)) as HubOps[K]["result"];
       }
       case "agents_list":
         return { agents: this.agentList() } as HubOps[K]["result"];
@@ -1881,7 +1881,7 @@ export class Hub {
       this.reportClients(entry);
       const key = `attach.${connection.id}.${id}`;
       entry.requests.set(key, { connection, id: `attach:${id}` });
-      entry.link.send({ type: "harness_snapshot", id: key, limit: this.config.snapshotEntries ?? SNAPSHOT_ENTRIES });
+      entry.link.send({ type: "harness_snapshot", id: key });
       return undefined;
     }
   }
@@ -1961,6 +1961,16 @@ export class Hub {
       return;
     } else if (record.type === "harness_provider_gate") {
       this.gateAnswered((change) => change === record.change);
+      return;
+    } else if (record.type === "harness_journal") {
+      // its session's file written up to a byte: indexed now, its clients told (journalChanged); never sent on
+      const file = entry.info.sessionFile;
+      this.telemetry.debug("journal_told", { agent: entry.info.id, bytes: record.bytes, ...(file !== undefined ? { file } : {}) });
+      if (file !== undefined) {
+        void this.journalIndex.refresh(file).catch((error: unknown) => this.telemetry.log({ event: "journal_index_failed", file, error: String(error) }));
+      } else {
+        // no file named yet: its harness_session names it before the next write is told
+      }
       return;
     } else if (record.type === "harness_limits_told") {
       // a subscription's limits an answer told: every agent's (never sent on to clients)
@@ -2211,6 +2221,35 @@ export class Hub {
       });
       this.telemetry.log({ event: "browser_sent", window: true, items: told.length, kinds: told.map((item) => item.kind) });
       active.connection.send({ k: "evt", event: { ev: "browser_sent", items: told } });
+    }
+  }
+
+  /**
+   * A journal gained entries or is of another generation (the index's pass, whoever asked for it: an
+   * agent's write, a list, a read): every client is told, the new entries inline when they are small
+   * (JOURNAL_INLINE_BYTES); agents' own connections are not (they draw nothing). Nothing is read for
+   * no client.
+   */
+  private journalChanged(change: JournalChange): void {
+    const clients = [...this.connections.values()].filter(({ connection, welcomed }) => welcomed && connection.agent === undefined).map(({ connection }) => connection);
+    if (clients.length === 0) {
+      return; // nobody to tell
+    } else {
+      const to = change.count + 1;
+      const inline = this.journalIndex.bytes(change.path, change.from, to) <= JOURNAL_INLINE_BYTES;
+      const entries = inline ? this.journalIndex.read(change.path, change.from, to, { entries: change.count, bytes: JOURNAL_INLINE_BYTES }) : undefined;
+      const event: HubEvent = {
+        ev: "journal_appended",
+        file: change.path,
+        sessionId: change.sessionId,
+        generation: change.generation,
+        count: change.count,
+        ...(entries !== undefined ? { entries } : {}),
+      };
+      this.telemetry.debug("journal_appended", { file: change.path, from: change.from, count: change.count, inline: entries?.length ?? 0, clients: clients.length });
+      for (const connection of clients) {
+        connection.send({ k: "evt", event });
+      }
     }
   }
 

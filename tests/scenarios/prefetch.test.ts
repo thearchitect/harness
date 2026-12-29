@@ -53,7 +53,7 @@ function stored(stand: Stand, name: string, turns: number): { id: string; path: 
   return { id: session.getSessionId(), path };
 }
 
-test("loading ahead: names from the lists at once, an unchanged session not read again, a grown one by its newest page", async () => {
+test("loading ahead: names from the lists at once, an unchanged session not read again, a grown one's new entries told with the hint", async () => {
   const stand = await createStand();
   stands.push(stand);
   const alpha = stored(stand, "alpha work", 5);
@@ -61,7 +61,7 @@ test("loading ahead: names from the lists at once, an unchanged session not read
   // a tab of alpha in the hub's workspace, no agent
   await (await stand.connect()).request("workspace_change", { changes: [{ kind: "open", tab: { sessionId: alpha.id, sessionFile: alpha.path, cwd: stand.project } }] });
 
-  // every session_read counted by file; alpha's held until the test lets it go
+  // every journal_read counted by file; alpha's held until the test lets it go
   const reads = new Map<string, number>();
   let release = (): void => undefined;
   const held = new Promise<void>((resolve) => (release = resolve));
@@ -74,7 +74,7 @@ test("loading ahead: names from the lists at once, an unchanged session not read
       const connection = await stand.connect("unix");
       const request = connection.request.bind(connection);
       connection.request = (async (op, args) => {
-        if (op === "session_read") {
+        if (op === "journal_read") {
           const file = (args as { file: string }).file;
           reads.set(file, (reads.get(file) ?? 0) + 1);
           return file === alpha.path ? held.then(() => request(op, args)) : request(op, args);
@@ -109,7 +109,7 @@ test("loading ahead: names from the lists at once, an unchanged session not read
   await until(() => passes.length > before, "the next pass");
   assert.deepEqual(reads, counted, "no session read again");
 
-  // alpha grows: read from its last entry read, joined to what was read
+  // alpha grows: the list's pass over it tells its new entries (journal_appended, inline), joined to what was read
   const grown = SessionManager.open(alpha.path);
   grown.appendMessage({ role: "user", content: [{ type: "text", text: "alpha question late" }], timestamp: Date.now() });
   grown.appendMessage(answer("alpha answer late"));
@@ -117,7 +117,7 @@ test("loading ahead: names from the lists at once, an unchanged session not read
   clock.advance(PREFETCH_RECHECK_MS);
   client.changed();
   await until(() => passes.length > again, "the pass after it grew");
-  assert.equal(reads.get(alpha.path), (counted.get(alpha.path) ?? 0) + 1, "one range of alpha");
+  assert.equal(reads.get(alpha.path), counted.get(alpha.path), "alpha's new entries came with the hint: not read");
   assert.equal(reads.get(beta.path), counted.get(beta.path), "beta not read");
   const items = JSON.stringify(client.storedModel("local", alpha.path)?.items ?? []);
   assert.ok(items.includes("alpha answer late") && items.includes("alpha work question 0"), "the new entries joined to the old");

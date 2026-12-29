@@ -174,20 +174,19 @@ describe("a connection being set up while its hub's agents come and go", () => {
   });
 });
 
-const runningSession = { sessionId: "s", cwd: "/p", thinkingLevel: "off", activity: "running" as const, queue: { steering: [] }, usage: { costUsd: 0 } };
+const runningSession = { sessionId: "s", cwd: "/p", leaf: null, thinkingLevel: "off", activity: "running" as const, queue: { steering: [] }, usage: { costUsd: 0 } };
 
-/** The agent's state as of its record 10: a run on, one message. */
+/** The agent's state as of its record 10: a run on, nothing written yet. */
 function snapshot(): SnapshotData {
   return {
-    entries: [{ type: "message", id: "1", message: { role: "user", content: "report later" } }],
-    from: 0,
-    count: 1,
+    journal: { file: "", generation: "", count: 0 },
+    unwritten: [],
     session: runningSession,
     state: initialHarnessState(),
     interactions: [],
     status: {},
     seq: 10,
-    messages: 1,
+    messages: 0,
   };
 }
 
@@ -225,12 +224,19 @@ function changedUntil(model: { onChange(listener: () => void): () => void }, con
   });
 }
 
-function count(model: { items: readonly { kind: string; message?: unknown }[] }, text: string): number {
-  return model.items.filter((item) => item.kind === "message" && JSON.stringify(item.message).includes(text)).length;
+type Shown = { items: readonly { kind: string; message?: unknown }[]; streaming: unknown };
+
+/** The messages the model shows: the transcript's and the one written in flight. */
+function shown(model: Shown): unknown[] {
+  return [...model.items.filter((item) => item.kind === "message").map((item) => item.message), ...(model.streaming !== undefined ? [model.streaming] : [])];
 }
 
-function says(model: { items: readonly { kind: string; message?: unknown }[] }, text: string): boolean {
-  return model.items.some((item) => item.kind === "message" && JSON.stringify(item.message).includes(text));
+function count(model: Shown, text: string): number {
+  return shown(model).filter((message) => JSON.stringify(message).includes(text)).length;
+}
+
+function says(model: Shown, text: string): boolean {
+  return count(model, text) > 0;
 }
 
 describe("following an agent", () => {
@@ -242,7 +248,7 @@ describe("following an agent", () => {
     hub.chunk({ k: "res", id: attach.id ?? "", ok: true, data: { agent: { id: "a1" }, snapshot: snapshot() } }, { k: "hap", agent: "a1", rec: answer }, { k: "hap", agent: "a1", rec: idle });
     const model = await following;
 
-    assert.ok(says(model, "background report"), "the answer after the snapshot is in the transcript");
+    assert.ok(says(model, "background report"), "the answer after the snapshot is shown");
     assert.equal(model.running, false, "the run's end after the snapshot holds");
   });
 
@@ -258,22 +264,22 @@ describe("following an agent", () => {
     assert.equal(model.running, false);
   });
 
-  test("after a compaction the snapshot asked for again and the records in its turn make one state", async () => {
+  test("after a record lost the snapshot asked for again and the records in its turn make one state", async () => {
     const { hub, client } = await connected();
     const following = client.follow("h", "a1");
     const attach = await hub.sent((frame) => frame.k === "req" && frame.op === "agent_attach");
     hub.chunk({ k: "res", id: attach.id ?? "", ok: true, data: { agent: { id: "a1" }, snapshot: snapshot() } });
     const model = await following;
-    hub.chunk({ k: "hap", agent: "a1", rec: { type: "compaction_end", seq: 11 } as HapRecord });
+    // record 11 never came
+    hub.chunk({ k: "hap", agent: "a1", rec: { type: "queue_update", seq: 12 } as HapRecord });
     const asked = await hub.sent((frame) => frame.k === "hap" && frame.rec?.type === "harness_snapshot");
-    const compacted = { ...snapshot(), seq: 11, entries: [{ type: "compaction", id: "c", summary: "s", tokensBefore: 1 }] };
     hub.chunk(
-      { k: "hap", agent: "a1", rec: { type: "harness_response", id: asked.rec?.id ?? "", ok: true, data: compacted } as HapRecord },
-      { k: "hap", agent: "a1", rec: { ...answer, seq: 12 } as HapRecord },
-      { k: "hap", agent: "a1", rec: { ...idle, seq: 13 } as HapRecord },
+      { k: "hap", agent: "a1", rec: { type: "harness_response", id: asked.rec?.id ?? "", ok: true, data: { ...snapshot(), seq: 12 } } as HapRecord },
+      { k: "hap", agent: "a1", rec: { ...answer, seq: 13 } as HapRecord },
+      { k: "hap", agent: "a1", rec: { ...idle, seq: 14 } as HapRecord },
     );
     await changedUntil(model, () => count(model, "background report") > 0);
-    assert.equal(count(model, "background report"), 1, "the answer after the compacted snapshot");
+    assert.equal(count(model, "background report"), 1, "the answer after the snapshot asked again");
     assert.equal(model.running, false);
   });
 

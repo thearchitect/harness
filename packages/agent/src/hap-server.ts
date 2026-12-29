@@ -25,8 +25,8 @@ import { login, loginProviders } from "./login.ts";
 import { ensureTheme, createUiContext } from "./ui-context.ts";
 import { ComponentBridge } from "./component-bridge.ts";
 import { getTheme } from "./theme.ts";
-import { branchRange } from "#protocol/entries.ts";
-import { laneMessages, withLanes } from "#protocol/lanes.ts";
+import { laneMessages } from "#protocol/lanes.ts";
+import { JournalTell } from "./journal.ts";
 import type { Logger } from "#protocol/log.ts";
 import { logSessionEvent } from "./agent-log.ts";
 import { inventory } from "./inventory.ts";
@@ -80,9 +80,11 @@ export class HapServer {
   private readonly hub: InteractionHub;
   private readonly harnessVersion: string;
   private readonly onNodeFrame: (frame: unknown) => void;
-  /** The last entry emitBashEntries saw. */
-  private lastBashEntry: string | undefined;
   private readonly output: Output;
+  /** What the hub is told of the journal's writes (journal.ts). */
+  private readonly journal: JournalTell;
+  /** The leaf the last harness_session told (undefined: none told yet). */
+  private toldLeaf: string | null | undefined;
   private readonly streamSeq: () => number;
   private unsubscribe: (() => void) | undefined;
   private partialMessage: unknown;
@@ -107,6 +109,10 @@ export class HapServer {
     this.onNodeFrame = options.onNodeFrame;
     this.output = options.output;
     this.streamSeq = options.streamSeq;
+    this.journal = new JournalTell(
+      (bytes) => this.output({ type: "harness_journal", bytes }),
+      (entry) => this.afterWrite(entry),
+    );
     this.bridge = new ComponentBridge((event) => this.emit(event), getTheme);
     this.agentDir = options.agentDir;
     this.settingsChanged = options.settingsChanged;
@@ -140,22 +146,103 @@ export class HapServer {
     this.output(event);
     if (event.type === "harness_state" && this.unsubscribe !== undefined) {
       // harness changes the model and thinking level too (model references), which pi reports to nobody
-      this.output({ type: "harness_session", session: this.view() });
+      this.tellSession();
     } else {
       // other records leave the session view as it is
+    }
+  }
+
+  /** The session's view, told (harness_session): its leaf is the one told last. */
+  private tellSession(): void {
+    const session = this.view();
+    this.toldLeaf = session.leaf;
+    this.output({ type: "harness_session", session });
+  }
+
+  /** The session's view told when its leaf moved since it was last told (an entry appended, a move in the tree). */
+  private tellLeaf(): void {
+    if (this.toldLeaf !== undefined && this.session.sessionManager.getLeafId() !== this.toldLeaf) {
+      this.tellSession();
+    } else {
+      // the leaf told already (or the agent not ready yet: its hello tells it)
+    }
+  }
+
+  /**
+   * An entry pi appended, told to the hub already (journal.ts): the leaf it moved to is told; an
+   * operator's command recorded before the session's file is there keeps the file now (by the
+   * invariant, a session with an entry is not empty; pi writes its file only with a conversation).
+   */
+  private afterWrite(entry: unknown): void {
+    const manager = this.session.sessionManager;
+    const message = (entry as { type?: unknown; message?: { role?: unknown } }).message;
+    const file = manager.getSessionFile();
+    if ((entry as { type?: unknown }).type === "message" && message?.role === "bashExecution" && file !== undefined && !existsSync(file)) {
+      this.keep("operator_command");
+    } else {
+      // a conversation's entry: pi wrote it (or keeps it until the conversation)
+    }
+    this.tellUnwritten();
+    this.tellLeaf();
+  }
+
+  /** Whether entries not written were told last (an empty list follows once the file is written). */
+  private unwrittenTold = false;
+
+  /** The entries pi holds while it has written no file; none once it has (the journal has them). */
+  private unwritten(): unknown[] {
+    const manager = this.session.sessionManager;
+    const file = manager.getSessionFile();
+    return file !== undefined && existsSync(file) ? [] : manager.getEntries();
+  }
+
+  /** The entries not written yet, told whole at each change; once the file is written, that they are gone. */
+  private tellUnwritten(): void {
+    const entries = this.unwritten();
+    if (this.toldLeaf === undefined) {
+      return; // the agent not ready yet: its snapshots tell them
+    } else if (entries.length > 0 || this.unwrittenTold) {
+      this.unwrittenTold = entries.length > 0;
+      this.emit({ type: "harness_unwritten", entries });
+    } else {
+      // nothing unwritten, nor told
+    }
+  }
+
+  /** The session's file written now if it is not yet (keep-session.ts); a file written is told to the hub. */
+  private keep(why: "workspace" | "operator_command"): void {
+    const manager = this.session.sessionManager;
+    try {
+      const kept = keepSession(manager);
+      this.log.info("session_keep", { kept, why, file: manager.getSessionFile() });
+      if (kept === "written") {
+        this.journal.told(manager);
+      } else {
+        // there already, or no file of its own: nothing new to tell
+      }
+    } catch (error) {
+      this.log.error("session_keep_failed", { file: manager.getSessionFile(), error: error instanceof Error ? error.message : String(error) });
     }
   }
 
   async start(): Promise<void> {
     ensureTheme();
     this.runtime.setRebindSession(async () => {
+      // another session (a new one, a fork, a switch): its view, then its state, then its file as written
       await this.bind();
-      this.emit({ type: "harness_reload" });
-      this.emit({ type: "harness_session", session: this.view() });
+      this.tellSession();
+      this.emit({ type: "harness_state", state: this.controller.state() });
+      this.unwrittenTold = true; // the session before may have told some: told again, whole
+      this.tellUnwritten();
+      this.journal.told(this.session.sessionManager);
     });
     await this.bind();
-    this.emit({ type: "harness_hello", protocol: PROTOCOL_VERSION, harness: this.harnessVersion, session: this.view() });
+    const session = this.view();
+    this.toldLeaf = session.leaf;
+    this.emit({ type: "harness_hello", protocol: PROTOCOL_VERSION, harness: this.harnessVersion, session });
     this.emit({ type: "harness_state", state: this.controller.state() });
+    // the file as pi opened it (a migration, a fork written before any method of the instance ran)
+    this.journal.told(this.session.sessionManager);
   }
 
   private async bind(): Promise<void> {
@@ -163,6 +250,8 @@ export class HapServer {
     this.partialMessage = undefined;
     this.tools.clear();
     const session = this.session;
+    // its writes told to the hub from here (the instance's own methods, once per instance)
+    this.journal.watch(session.sessionManager);
     this.unsubscribe = session.subscribe((event) => {
       logSessionEvent(this.log, event);
       this.onSessionEvent(event);
@@ -176,9 +265,12 @@ export class HapServer {
         newSession: async (options) => this.runtime.newSession(options),
         fork: async (entryId, forkOptions) => ({ cancelled: (await this.runtime.fork(entryId, forkOptions)).cancelled }),
         // no summary of the branch left behind: context is magic-context's, the model is asked nothing
-        navigateTree: async (targetId, options) => ({
-          cancelled: (await session.navigateTree(targetId, { summarize: false, label: options?.label })).cancelled,
-        }),
+        navigateTree: async (targetId, options) => {
+          const { cancelled } = await session.navigateTree(targetId, { summarize: false, label: options?.label });
+          // a move in the tree is a new leaf: the clients draw its branch
+          this.tellLeaf();
+          return { cancelled };
+        },
         switchSession: async (sessionPath, options) => this.runtime.switchSession(sessionPath, options),
         // `/reload`, `/packages`: what the session loaded, loaded again; the clients show what changed
         reload: async () => this.reloadResources(),
@@ -220,7 +312,7 @@ export class HapServer {
       this.resources.reset(session, this.agentDir);
       this.log.info("resources_reloaded", {});
       this.recordInventory();
-      this.emit({ type: "harness_session", session: this.view() });
+      this.tellSession();
       this.emit({ type: "harness_ui", method: "notify", message: "reloaded", level: "info" });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -231,7 +323,8 @@ export class HapServer {
 
   /**
    * What the session loaded, into the session (inventory.ts of the protocol): an entry when the set
-   * differs from the last one recorded, never the model's; the clients get it as any entry.
+   * differs from the last one recorded, never the model's; the clients get it from the journal, as
+   * any entry.
    */
   private recordInventory(): void {
     const manager = this.session.sessionManager;
@@ -240,8 +333,7 @@ export class HapServer {
     const talked = branch.some((entry) => entry.type === "message");
     const next = nextInventoryEntry(previous, inventory(this.session, this.controller), talked);
     if (next !== undefined) {
-      const entry = manager.getEntry(manager.appendCustomEntry(INVENTORY_ENTRY, writeEntry(ENTRY_TYPES.inventory, next)));
-      this.output({ type: "entry_appended", entry });
+      manager.appendCustomEntry(INVENTORY_ENTRY, writeEntry(ENTRY_TYPES.inventory, next));
     } else {
       // the set recorded last
     }
@@ -294,37 +386,13 @@ export class HapServer {
       case "thinking_level_changed":
       case "session_info_changed":
       case "turn_end":
-        this.emit({ type: "harness_session", session: this.view() });
-        break;
-      case "agent_end":
-        this.emitBashEntries(); // pi appends the operator's commands of a run at its end
+        this.tellSession();
         break;
       default:
-        break; // the session view did not change
-    }
-  }
-
-  /**
-   * pi records the operator's commands (bashExecution messages) without an event: the latest
-   * entries are scanned back to the last one sent, and the new ones go out as entry_appended.
-   */
-  private emitBashEntries(): void {
-    const entries = this.session.sessionManager.getEntries();
-    const fresh: typeof entries = [];
-    for (let index = entries.length - 1; index >= 0; index -= 1) {
-      const entry = entries[index];
-      if (entry === undefined || entry.id === this.lastBashEntry) {
+        // the session view did not change but by its leaf (an entry appended meanwhile, an event that moved it)
+        this.tellLeaf();
         break;
-      } else if (entry.type === "message" && entry.message.role === "bashExecution") {
-        fresh.unshift(entry);
-      } else {
-        // another kind of entry: pi reports those itself
-      }
     }
-    for (const entry of fresh) {
-      this.output({ type: "entry_appended", entry });
-    }
-    this.lastBashEntry = entries.at(-1)?.id ?? this.lastBashEntry;
   }
 
   view(): SessionView {
@@ -335,6 +403,7 @@ export class HapServer {
       sessionFile: session.sessionFile,
       sessionName: session.sessionName,
       cwd: session.sessionManager.getCwd(),
+      leaf: session.sessionManager.getLeafId(),
       model: session.model !== undefined ? { provider: session.model.provider, id: session.model.id, contextWindow: session.model.contextWindow } : undefined,
       thinkingLevel: session.thinkingLevel,
       activity: session.isCompacting ? "compacting" : session.isIdle ? "idle" : "running",
@@ -366,7 +435,7 @@ export class HapServer {
         if (request.type === "harness_snapshot") {
           // made and written in one step: the hub passes on what follows its answer, so an event written
           // between the two (an await apart) would be in neither
-          this.output({ type: "harness_response", id: request.id, ok: true, data: this.snapshot(request.limit) });
+          this.output({ type: "harness_response", id: request.id, ok: true, data: this.snapshot() });
         } else {
           const data = await this.handleHarness(request);
           this.output({ type: "harness_response", id: request.id, ok: true, data });
@@ -399,12 +468,9 @@ export class HapServer {
       this.controller.subscriptionLimits((record.providers ?? {}) as ProviderLimits);
     } else if (record.type === "harness_keep") {
       // the session joined its hub's workspace: its file now, conversation or not (keep-session.ts)
-      try {
-        const kept = keepSession(this.session.sessionManager);
-        this.log.info("session_keep", { kept, file: this.session.sessionManager.getSessionFile() });
-      } catch (error) {
-        this.log.error("session_keep_failed", { file: this.session.sessionManager.getSessionFile(), error: error instanceof Error ? error.message : String(error) });
-      }
+      this.keep("workspace");
+      this.tellUnwritten();
+      this.tellLeaf();
     } else if (record.type === "harness_secrets_get" || record.type === "harness_secret_take") {
       // the hub's own question about the session's secrets: answered to it alone, the values never logged
       const id = String(record.id);
@@ -536,8 +602,8 @@ export class HapServer {
       }
       case "harness_navigate": {
         const result = await this.session.navigateTree(request.entryId, { summarize: false });
-        this.emit({ type: "harness_reload" });
-        this.emit({ type: "harness_session", session: this.view() });
+        // another leaf: the clients draw its branch from their copies of the journal
+        this.tellSession();
         return { editorText: result.editorText, cancelled: result.cancelled };
       }
       case "harness_login_providers":
@@ -571,7 +637,7 @@ export class HapServer {
       }
       case "harness_model_select": {
         const selected = await this.controller.selectModel(request.choice);
-        this.emit({ type: "harness_session", session: this.view() });
+        this.tellSession();
         return selected;
       }
       case "harness_favorite": {
@@ -602,20 +668,19 @@ export class HapServer {
     }
   }
 
-  private snapshot(limit: number): SnapshotData {
-    const branch = this.session.sessionManager.getBranch();
-    // the older entries are read from the session's file; pi writes it at the first message, so a
-    // session without one yet (the operator's commands alone) comes whole
-    const file = this.session.sessionManager.getSessionFile();
-    const range = branchRange(branch, file !== undefined && existsSync(file) ? -limit : 0);
+  private snapshot(): SnapshotData {
+    const manager = this.session.sessionManager;
     const lane = this.controller.laneLive();
+    const session = this.view();
+    this.toldLeaf = session.leaf;
+    const unwritten = this.unwritten();
+    this.unwrittenTold = this.unwrittenTold || unwritten.length > 0;
     return {
-      // with its foreground subagents' entries after the entries they came after
-      entries: withLanes(branch, { entries: range.entries, first: range.from === 0 }, (file) => this.controller.laneBranch(file)),
-      from: range.from,
-      count: range.count,
+      // what is written: its entries go through the hub (journal_read, journal_appended)
+      journal: this.journal.of(manager),
+      unwritten,
       partial: this.partialMessage !== undefined || this.tools.size > 0 ? { message: this.partialMessage, tools: [...this.tools.values()] } : undefined,
-      session: this.view(),
+      session,
       state: this.controller.state(),
       interactions: this.hub.open(),
       status: { ...this.status },
@@ -623,7 +688,8 @@ export class HapServer {
       ...(lane !== undefined ? { lane } : {}),
       // taken and answered in one step: the last record written is the last one it includes
       seq: this.streamSeq(),
-      messages: laneMessages(branch).length,
+      // a foreground lane's next place, for the caller agent (lanes.ts laneMessages)
+      messages: laneMessages(manager.getBranch()).length,
     };
   }
 
@@ -687,7 +753,7 @@ export class HapServer {
           return fail(`Model not found: ${command.provider}/${command.modelId}`);
         } else {
           await session.setModel(model);
-          this.emit({ type: "harness_session", session: this.view() });
+          this.tellSession();
           return ok(model);
         }
       }
@@ -698,12 +764,12 @@ export class HapServer {
         return ok(await modelListing(session, this.controller));
       case "set_thinking_level":
         session.setThinkingLevel(command.level);
-        this.emit({ type: "harness_session", session: this.view() });
+        this.tellSession();
         return ok();
       case "cycle_thinking_level": {
         const level = session.cycleThinkingLevel();
         // clients show the level in their footers
-        this.emit({ type: "harness_session", session: this.view() });
+        this.tellSession();
         return ok(level === undefined ? null : { level });
       }
       case "get_available_thinking_levels":
@@ -729,8 +795,7 @@ export class HapServer {
           eventResult?.result !== undefined
             ? (session.recordBashResult(command.command, eventResult.result, { excludeFromContext: command.excludeFromContext }), eventResult.result)
             : await session.executeBash(command.command, undefined, { excludeFromContext: command.excludeFromContext, id, operations: eventResult?.operations });
-        // recorded now, or at the end of the run in flight
-        this.emitBashEntries();
+        // recorded now, or at the end of the run in flight: the journal tells it
         return ok(result);
       }
       case "abort_bash":

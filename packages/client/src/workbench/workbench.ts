@@ -463,7 +463,8 @@ function keptLines(text: string): string {
 
 /** Whether a session's transcript has a message of its conversation (the user's or the assistant's). */
 function talked(model: AgentModel | undefined): boolean {
-  return model?.items.some((item) => item.kind === "message" && (item.message.role === "user" || item.message.role === "assistant")) ?? false;
+  // the operator's own command is the session's too: it has an entry (its file is kept for it)
+  return model?.items.some((item) => item.kind === "message" && (item.message.role === "user" || item.message.role === "assistant" || item.message.role === "bashExecution")) ?? false;
 }
 
 export type WorkbenchOptions = {

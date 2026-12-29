@@ -25,9 +25,9 @@ function answer(id: string, at: number, usage: { input: number; cacheRead: numbe
   };
 }
 
-/** A session's whole branch, read in one range. */
+/** A session's whole branch, drawn from its journal. */
 function load(model: AgentModel, entries: unknown[]): void {
-  model.placeRange({ from: 0, entries, count: entries.length });
+  model.setTranscript({ entries, complete: true, below: 1, count: entries.length });
 }
 
 function notices(model: AgentModel): string[] {

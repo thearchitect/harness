@@ -101,6 +101,21 @@ type Block = {
   lane?: Lane;
 };
 
+/**
+ * Calls' components no longer drawn (a live block's message gone into the transcript, a block made
+ * again): each told it is over, so that a renderer's clock of a running call stops; the call's row
+ * drawn from now on is another component.
+ */
+function releaseCalls(before: readonly Component[], after: readonly Component[]): void {
+  for (const component of before) {
+    if (component instanceof ToolExecutionComponent && !after.includes(component)) {
+      component.updateResult({ content: [], isError: false }, false);
+    } else {
+      // the message itself, or still drawn
+    }
+  }
+}
+
 /** An agent's blocks and the transcript's lines made of them. */
 class BlockStore {
   readonly model: AgentModel;
@@ -332,6 +347,10 @@ export class TranscriptView implements Component {
   /** Forgets a store's components and lines (they are made again when seen). */
   private drop(store: BlockStore): void {
     this.forget(store);
+    releaseCalls(
+      [...store.tools.values()].map((waiting) => waiting.component),
+      [],
+    );
     store.tools.clear();
     for (const block of store.blocks) {
       block.components = undefined;
@@ -409,6 +428,10 @@ export class TranscriptView implements Component {
         const kept = new Map(store.blocks.filter((block) => ![...store.tools.values()].some((tool) => tool.block === block)).map((block) => [block.item, block]));
         store.blocks = [];
         store.byKey.clear();
+        releaseCalls(
+          [...store.tools.values()].map((waiting) => waiting.component),
+          [],
+        );
         store.tools.clear();
         store.calls.clear();
         for (const item of items) {
@@ -500,6 +523,7 @@ export class TranscriptView implements Component {
       const redraw = (target: Block): void => {
         for (const [callId, waiting] of store.tools) {
           if (waiting.block === target) {
+            releaseCalls([waiting.component], []);
             store.tools.delete(callId); // its component goes: made again with the block
           } else {
             // another block's call
@@ -533,8 +557,10 @@ export class TranscriptView implements Component {
     const lane = store.model.streaming === undefined ? store.model.laneStreaming : undefined;
     const written = store.model.streaming ?? lane?.message;
     const message = written !== undefined ? drawnLive(written) : undefined;
+    const before = store.live?.components ?? [];
     if (message === undefined) {
       store.live = undefined;
+      releaseCalls(before, []);
     } else {
       const key = store.model.streamingKey ?? "live";
       const kept = store.live !== undefined && store.live.lane?.session === lane?.lane.session && store.live.key === key ? store.live : undefined;
@@ -565,6 +591,7 @@ export class TranscriptView implements Component {
       live.components = [components[0] as Component, ...calls];
       live.lines = undefined;
       store.live = live;
+      releaseCalls(before, live.components);
     }
   }
 

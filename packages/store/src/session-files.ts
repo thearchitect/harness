@@ -32,21 +32,47 @@ export function journalGeneration(headerLine: string): string {
   return createHash("sha256").update(headerLine, "utf8").digest("hex").slice(0, 16);
 }
 
-/** The header of a session file: its first line, parsed; undefined when it has none. */
-export function sessionHeader(path: string): { version?: unknown; id?: unknown; type?: unknown; cwd?: unknown } | undefined {
+/** How far a header's end is looked for (pi's own limit of a header's scan). */
+const HEADER_SCAN_BYTES = 1024 * 1024;
+
+/**
+ * A session file's first line, without its newline, read piece by piece up to it (never the rest of
+ * the file); undefined when the file has no whole first line within pi's scan.
+ */
+export function sessionHeaderLine(path: string): string | undefined {
   const fd = openSync(path, "r");
   try {
-    const buffer = Buffer.alloc(64 * 1024);
-    const read = readSync(fd, buffer, 0, buffer.length, 0);
-    const line = buffer.subarray(0, read).toString("utf8").split("\n")[0] ?? "";
+    const pieces: Buffer[] = [];
+    let length = 0;
+    let newline = -1;
+    let ended = false;
+    while (newline < 0 && !ended) {
+      const piece = Buffer.allocUnsafe(64 * 1024);
+      const read = readSync(fd, piece, 0, piece.length, length);
+      const found = piece.subarray(0, read).indexOf(0x0a);
+      newline = found >= 0 ? length + found : -1;
+      pieces.push(piece.subarray(0, read));
+      length += read;
+      ended = read === 0 || length >= HEADER_SCAN_BYTES;
+    }
+    return newline >= 0 ? Buffer.concat(pieces).toString("utf8", 0, newline) : undefined;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** The header of a session file: its first line, parsed; undefined when it has none. */
+export function sessionHeader(path: string): { version?: unknown; id?: unknown; type?: unknown; cwd?: unknown } | undefined {
+  const line = sessionHeaderLine(path);
+  if (line === undefined) {
+    return undefined; // no whole first line
+  } else {
     try {
       const header = JSON.parse(line) as { type?: unknown };
       return typeof header === "object" && header !== null && header.type === "session" ? header : undefined;
     } catch {
       return undefined; // not a session's first line
     }
-  } finally {
-    closeSync(fd);
   }
 }
 

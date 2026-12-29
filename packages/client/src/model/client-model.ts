@@ -2,7 +2,7 @@
 // summaries, the user's settings, and the agents followed in full (the active tab and a few
 // recently visited ones; the rest at summary level). Isomorphic: no Node API.
 
-import { SNAPSHOT_ENTRIES, type HapRecord, type SnapshotData } from "#protocol/hap.ts";
+import type { HapRecord, SnapshotData } from "#protocol/hap.ts";
 import type { AgentInfo, AgentSummary, BrowserItem, ClientAsk, HubEvent, HubOp, HubOps, HubStatus, SessionListItem, WorkspaceData } from "#protocol/hub.ts";
 
 /** An agent as this client knows it: its hub's account of it, and which of this client's hubs it is. */
@@ -11,7 +11,7 @@ import { errorFields, Logger } from "#protocol/log.ts";
 import { RequestError, type HubConnection } from "../connection.ts";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { AgentModel } from "./agent-model.ts";
-import { TranscriptSource, type SessionCache, type TranscriptCache } from "./transcript-source.ts";
+import { TranscriptSource } from "./transcript-source.ts";
 import { storedSession, storedState, type StoredEntry } from "#protocol/stored-view.ts";
 import { TerminalModel } from "./terminal-model.ts";
 import { McpLending, withheldSetting } from "./mcp-lending.ts";
@@ -109,34 +109,6 @@ export class ClientModel {
 
   /** This machine's MCP servers lent to the other hubs this client reaches (mcp-lending.ts). */
   private readonly lending: McpLending;
-
-  /** Where this client keeps its copies of transcripts between its runs (none: read from the hubs each time). */
-  transcriptCache: TranscriptCache | undefined;
-
-  /** A session's copy in the client's cache; its id read when the copy is used (an agent's comes with its snapshot). */
-  private sessionCache(node: string, sessionId: () => string | undefined): SessionCache | undefined {
-    const cache = this.transcriptCache;
-    const failed = (action: string) => (error: unknown): undefined => {
-      this.log.warn("transcript_cache_failed", { hub: node, sessionId: sessionId(), action, ...errorFields(error) });
-      return undefined;
-    };
-    return cache !== undefined
-      ? {
-          load: async () => {
-            const id = sessionId();
-            return id !== undefined ? await cache.load(node, id).catch(failed("load")) : undefined;
-          },
-          save: async (branch) => {
-            const id = sessionId();
-            await (id !== undefined ? cache.save(node, id, branch).catch(failed("save")) : undefined);
-          },
-          drop: async () => {
-            const id = sessionId();
-            await (id !== undefined ? cache.drop(node, id).catch(failed("drop")) : undefined);
-          },
-        }
-      : undefined;
-  }
 
   /** Every hub this client reaches, by name. */
   readonly connections = new Map<string, HubApi>();
@@ -579,6 +551,16 @@ export class ClientModel {
       case "settings":
         this.onSettingsChanged?.(node, event.group, event.keys);
         break;
+      case "journal_appended":
+        // a session's journal grew: each copy of it on this hub takes it (its model tells what changed)
+        for (const source of this.sources.values()) {
+          if (source.hub === node) {
+            source.appended(event);
+          } else {
+            // another hub's session
+          }
+        }
+        return;
       default:
         break; // an event of a newer node
     }
@@ -692,14 +674,14 @@ export class ClientModel {
         const source = this.sources.get(storedKey(node, file));
         this.stored.delete(storedKey(node, file));
         this.sources.delete(storedKey(node, file));
-        this.sources.set(key, source ?? this.agentSource(node, model));
+        this.sources.set(key, source ?? this.sourceFor(node, model));
       } else {
-        this.sources.set(key, this.agentSource(node, model));
+        this.sources.set(key, this.sourceFor(node, model));
       }
       // following before the attach: its records from now on wait in its replica for the snapshot
       model.reload();
       model.onResync = (why) => {
-        this.log.info("replica_resync", { hub: node, agent: agentId, ...("gap" in why ? { gap: why.gap } : { record: why.record }) });
+        this.log.info("replica_resync", { hub: node, agent: agentId, gap: why.gap });
         void this.resync(node, agentId);
       };
       this.full.set(key, model);
@@ -708,6 +690,8 @@ export class ClientModel {
           const { snapshot } = await this.connection(node).request("agent_attach", { agent: agentId, level: "full" });
           if (snapshot !== undefined) {
             model.loaded(snapshot);
+            // the page the window looks at, read before the follow is done (what the transcript holds decides what a tab shows)
+            await this.trackJournal(node, key, snapshot);
           } else {
             throw new Error(`hub ${node} attached ${agentId} without a snapshot`);
           }
@@ -756,10 +740,11 @@ export class ClientModel {
     const model = this.full.get(key);
     if (model !== undefined) {
       try {
-        const snapshot = await this.connection(node).call<SnapshotData>(agentId, { type: "harness_snapshot", limit: SNAPSHOT_ENTRIES });
+        const snapshot = await this.connection(node).call<SnapshotData>(agentId, { type: "harness_snapshot" });
         if (this.full.get(key) === model) {
           // another answer may have loaded it already: then this one changes nothing
           model.loaded(snapshot);
+          await this.trackJournal(node, key, snapshot);
         } else {
           // no longer followed meanwhile
         }
@@ -785,21 +770,23 @@ export class ClientModel {
     return [...this.sources.values()].find((source) => source.model === model);
   }
 
-  /** A followed agent's source: its older entries read from its session's file. */
-  private agentSource(node: string, model: AgentModel): TranscriptSource {
-    return new TranscriptSource(
-      model,
-      (from, to) => {
-        const file = model.session?.sessionFile;
-        if (file === undefined) {
-          throw new Error(`agent ${model.agentId} of ${node} has no session file to read`);
-        } else {
-          return this.connection(node).request("session_read", { file, from, ...(to !== undefined ? { to } : {}) });
-        }
-      },
-      "end",
-      this.sessionCache(node, () => model.session?.sessionId),
-    );
+  /**
+   * A session's source on its hub: its journal read through the hub; its branch drawn to the agent's
+   * leaf once the model is an agent's (a stored session's: to its file's last entry).
+   */
+  private sourceFor(node: string, model: AgentModel): TranscriptSource {
+    return new TranscriptSource(model, (file, generation, from, to) => this.connection(node).request("journal_read", { file, generation, from, to }), {
+      hub: node,
+      leaf: () => (model.agentId !== "" ? model.session?.leaf : undefined),
+    });
+  }
+
+  /** The journal a followed agent's snapshot names: its source reads what it lacks. */
+  private async trackJournal(node: string, key: string, snapshot: SnapshotData): Promise<void> {
+    await this.sources
+      .get(key)
+      ?.track(snapshot.journal)
+      .catch((error: unknown) => this.log.warn("journal_read_failed", { hub: node, file: snapshot.journal.file, ...errorFields(error) }));
   }
 
   /** Every entry of a followed agent's branch, the nearest to where its window looks first. */
@@ -807,15 +794,15 @@ export class ClientModel {
     await this.sources.get(agentKey(node, agentId))?.load();
   }
 
-  /** Stored sessions read without their agents (session_read), by node and file: when they were last checked. */
+  /** Stored sessions read without their agents (journal_read), by node and file: when they were last checked. */
   readonly stored = new Map<string, { model: AgentModel; checked: number }>();
 
-  /** The file's modification time a stored session was read at (undefined: not read). */
-  storedMtime(node: string, file: string): number | undefined {
-    return this.sources.get(storedKey(node, file))?.mtime;
+  /** A stored session's journal as copied: its generation and count (undefined: not read). */
+  storedJournal(node: string, file: string): { generation: string; count: number } | undefined {
+    return this.sources.get(storedKey(node, file))?.journal();
   }
 
-  /** The hubs' lists of stored sessions as last read (sessions_list), by node and file: names, files' mtimes. */
+  /** The hubs' lists of stored sessions as last read (sessions_list), by node and file: names, journals' generations and counts. */
   readonly listed = new Map<string, SessionListItem>();
 
   /** A hub's list read (sessions_list): kept for the sessions' names and their files' mtimes. */
@@ -841,45 +828,41 @@ export class ClientModel {
   }
 
   /**
-   * Reads a stored session whole (transcript-source.ts), the part the window looks at first, unless
-   * what was read is current (its file's mtime on its hub's list); a changed file is read on from
-   * what was read (another branch anew). Its state and view come from its entries
-   * (protocol/stored-view.ts) as the ranges arrive. `session`: its id and folder.
+   * Reads a stored session's journal whole (transcript-source.ts), the part the window looks at
+   * first, unless what was copied is current (its generation and count on its hub's list); what it
+   * gained is read on (another generation anew). Its state and view come from its branch
+   * (protocol/stored-view.ts) as it is drawn. `session`: its id and folder.
    */
   async readStored(node: string, file: string, now: number, session: { sessionId: string; cwd: string }): Promise<void> {
     const key = storedKey(node, file);
     const known = this.sources.get(key);
-    const listed = this.listed.get(key)?.mtime;
+    const listed = this.listed.get(key);
     const stored = this.stored.get(key);
+    const journal = { file, generation: listed?.generation ?? "", count: listed?.count ?? 0 };
     if (known !== undefined && stored !== undefined) {
       stored.checked = now;
-      if (listed !== undefined && known.mtime === listed && known.model.complete) {
-        return; // the file is as it was read (its hub's list says)
+      const copied = known.journal();
+      if (listed !== undefined && copied?.generation === listed.generation && copied.count === listed.count && known.whole) {
+        return; // the journal is as it was copied (its hub's list says)
       } else {
-        await (known.mtime !== undefined && known.mtime !== listed ? known.refresh() : known.load());
+        await known.track(journal, listed === undefined);
+        await known.load();
       }
     } else {
       const model = new AgentModel("");
-      const source = new TranscriptSource(
-        model,
-        (from, to) => this.connection(node).request("session_read", { file, from, ...(to !== undefined ? { to } : {}) }),
-        "end",
-        this.sessionCache(node, () => session.sessionId),
-      );
-      // its state and view from every entry read, in the branch's order
-      const ranges = new Map<number, StoredEntry[]>();
-      source.onRange((range) => {
-        if (range === undefined) {
-          ranges.clear();
+      const source = this.sourceFor(node, model);
+      // its state and view from its branch, as it is drawn, until an agent serves it (its snapshot tells them then)
+      source.onBranch((entries) => {
+        if (model.agentId === "") {
+          model.setStored(storedState(entries as readonly StoredEntry[]), storedSession(entries as readonly StoredEntry[], { ...session, sessionFile: file }));
         } else {
-          ranges.set(range.from, range.entries as StoredEntry[]);
-          const entries = [...ranges].sort(([a], [b]) => a - b).flatMap(([, part]) => part);
-          model.setStored(storedState(entries), storedSession(entries, { ...session, sessionFile: file }));
+          // an agent's now
         }
       });
       this.sources.set(key, source);
       this.stored.set(key, { model, checked: now });
       model.onChange(() => this.changed());
+      await source.track(journal, listed === undefined);
       await source.load();
     }
   }

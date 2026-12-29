@@ -19,12 +19,15 @@ export const ERROR_CODES = [
   "not_listening",
   /** An operation this hub cannot do on its machine (permissions_request where it is not macOS). */
   "unsupported",
+  /** A journal read under a generation its file no longer has (journal_read): `generation` names the file's. */
+  "generation_changed",
   "internal",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
-export type ProtocolError = { code: ErrorCode; message: string };
+/** `generation`: the journal's generation now (generation_changed). */
+export type ProtocolError = { code: ErrorCode; message: string; generation?: string };
 
 export function protocolError(code: ErrorCode, message: string): ProtocolError {
   return { code, message };
@@ -33,16 +36,19 @@ export function protocolError(code: ErrorCode, message: string): ProtocolError {
 /** An Error carrying a protocol code, thrown inside endpoints and turned into a response. */
 export class HarnessError extends Error {
   readonly code: ErrorCode;
+  /** What the code names besides its message (generation_changed: the journal's generation now). */
+  readonly generation: string | undefined;
 
-  constructor(code: ErrorCode, message: string) {
+  constructor(code: ErrorCode, message: string, details?: { generation?: string }) {
     super(message);
     this.code = code;
+    this.generation = details?.generation;
   }
 }
 
 export function toProtocolError(error: unknown): ProtocolError {
   if (error instanceof HarnessError) {
-    return { code: error.code, message: error.message };
+    return { code: error.code, message: error.message, ...(error.generation !== undefined ? { generation: error.generation } : {}) };
   } else if (error instanceof Error) {
     return { code: "internal", message: error.message };
   } else {

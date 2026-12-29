@@ -82,14 +82,18 @@ const Mode = Type.Union([Type.Literal("plan"), Type.Literal("build")], { descrip
 const Level = Type.Union([Type.Literal("full"), Type.Literal("summary")], { description: "full: snapshot and live stream; summary: summaries only" });
 
 export const OP_SCHEMAS: Record<HubOp, TSchema> = {
-  sessions_list: Obj({ cwd: Opt(Str("Only sessions of this directory")) }, "Sessions stored on the hub, newest first, with the agent serving each, its file's mtime (whether what a client read is current) and whether it is a subagent's. → { sessions }"),
-  session_read: Obj(
+  sessions_list: Obj(
+    { cwd: Opt(Str("Only sessions of this directory")) },
+    "Sessions stored on the hub, newest first, with the agent serving each, its journal's generation and count of entries (what a client copied is current when both are the same), its file's mtime and whether it is a subagent's. → { sessions }",
+  ),
+  journal_read: Obj(
     {
       file: Str("A session file from sessions_list, or a running agent's"),
-      from: Type.Integer({ description: "The first entry's index on the current branch (negative: from its end)" }),
-      to: Opt(Type.Integer({ description: "The index after the last (negative: from the end); the end when absent" })),
+      generation: Str("The journal's generation the client copies (sessions_list, journal_appended, a snapshot's journal); empty when it knows none"),
+      from: Type.Integer({ description: "The first entry's number (the file's line, 1 the first after the header)" }),
+      to: Type.Integer({ description: "The number after the last" }),
     },
-    "A session's entries from its file, running or not: a range of the current branch, oldest first, with its foreground subagents' entries after the entries they came after; the branch's length and leaf and the file's mtime say whether what was read is current. → { entries, from, count, leaf, mtime }",
+    "A session journal's entries by number, as its file holds them (each line as it is), at most 2000 or 8 MB (at least one) an answer: the client asks again for the rest. Another generation than the one named is the error generation_changed naming the file's. → { generation, count, entries: [{ n, line }] }",
   ),
   agents_list: Obj({}, "The agents running on the hub with their summaries. → { agents }"),
   docs_list: Obj({}, "harness's documents of the hub's bundle, for the operator's help: index.md first, then by path. → { docs: [{ path, title }] }"),
@@ -334,8 +338,8 @@ const Request = <P extends Record<string, TSchema>>(type: HapRequestType, proper
 export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
   harness_snapshot: Request(
     "harness_snapshot",
-    { limit: Int("The newest entries to include") },
-    "The agent's state for a client that attaches: entries (with the entries of its foreground subagents' lanes after the entries they came after), from (the first one's index on the branch; the older ones are read from the session's file: session_read) and count (the branch's length), the run in flight (a foreground subagent's: lane), the session view, HarnessState, open interactions and components; seq, the last record of the agent's stream it includes (every record of the stream carries its seq: 1, 2, 3… within the agent's process; answers, the log and hub frames do not), and messages, the messages of its branch.",
+    {},
+    "The agent's state for a client that attaches: its journal (file, generation, count of entries written; the entries are read through the hub: journal_read, journal_appended), the run in flight (a foreground subagent's: lane), the session view, HarnessState, open interactions and components; seq, the last record of the agent's stream it includes (every record of the stream carries its seq: 1, 2, 3… within the agent's process; answers, the log and hub frames do not), and messages, the messages of its branch.",
   ),
   harness_prompt: Request(
     "harness_prompt",
@@ -401,7 +405,7 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
   harness_navigate: Request(
     "harness_navigate",
     { entryId: Str() },
-    "Moves the session to another point of its tree (pi's /tree; no summary of the branch left behind: context is magic-context's); clients reload the transcript. → { editorText?, cancelled }",
+    "Moves the session to another point of its tree (pi's /tree; no summary of the branch left behind: context is magic-context's); the session's leaf is another (harness_session): clients draw its branch. → { editorText?, cancelled }",
   ),
   harness_logout: Request("harness_logout", { provider: Str() }, "Removes a provider's stored login on the agent's machine. → {}"),
   harness_secret_give: Request(
@@ -486,6 +490,17 @@ export const HUB_EVENT_SCHEMAS = {
     { ev: Type.Literal("agent_exited"), agent: Str(), code: Type.Union([Type.Integer(), Type.Null()]), error: Opt(Str()), seq: Int("The number of its last record") },
     "An agent's process ended; told after its last record (its stream ended).",
   ),
+  journal_appended: Obj(
+    {
+      ev: Type.Literal("journal_appended"),
+      file: Str("The session file"),
+      sessionId: Str(),
+      generation: Str("The journal's generation (another: the client copies it anew)"),
+      count: Int("Its entries now"),
+      entries: Opt(Type.Array(Obj({ n: Int("The entry's number"), line: Str("Its line as the file holds it") }, "An entry"), { description: "The new entries, when they total 256 KB or less" })),
+    },
+    "A session's journal gained entries, or is of another generation (to every client but agents): the entries inline when they are small, else the client reads what it lacks (journal_read).",
+  ),
   terminal_output: Obj(
     { ev: Type.Literal("terminal_output"), session: Str(), data: Str("Bytes of the shell as text"), seq: Int("Its number in the terminal's stream of output and exit") },
     "Output of a session's terminal this client shows.",
@@ -528,13 +543,17 @@ export const HAP_EVENT_SCHEMAS = {
   harness_hello: Obj({ type: Type.Literal("harness_hello"), protocol: Type.Integer(), harness: Str(), session: Any("SessionView") }, "The agent is ready (hub only)."),
   harness_response: Obj({ type: Type.Literal("harness_response"), id: Str(), ok: Type.Boolean(), data: Opt(Any("The result")), error: Opt(Any("{ code, message }")) }, "The answer to a harness request."),
   harness_state: Obj({ type: Type.Literal("harness_state"), state: Any("HarnessState: madness, mode, model, tasks") }, "The whole HarnessState after a change."),
-  harness_session: Obj({ type: Type.Literal("harness_session"), session: Any("SessionView: id, file, name, cwd, model, thinking, activity, queue, usage") }, "pi's view of the session changed."),
+  harness_session: Obj({ type: Type.Literal("harness_session"), session: Any("SessionView: id, file, name, cwd, leaf, model, thinking, activity, queue, usage") }, "pi's view of the session changed (its leaf too: a new entry, a move in its tree)."),
   harness_interaction_request: Obj({ type: Type.Literal("harness_interaction_request"), request: Any("InteractionRequest: id, kind, payload, toolCallId?, openedAt") }, "An interaction opens for the operator."),
   harness_interaction_closed: Obj({ type: Type.Literal("harness_interaction_closed"), interactionId: Str(), reason: Str("answered, cancelled, expired or ended") }, "An interaction closed."),
   harness_ui: Obj({ type: Type.Literal("harness_ui"), method: Str("notify, status, widget, editor_text, title, open_url") }, "An extension's UI call that every client can show (the method's fields follow)."),
   harness_component_open: Obj({ type: Type.Literal("harness_component_open"), componentId: Str(), overlay: Type.Boolean() }, "A bridged component opens (terminal clients)."),
   harness_component_render: Obj({ type: Type.Literal("harness_component_render"), componentId: Str(), lines: Type.Array(Str(), { description: "ANSI lines" }) }, "A bridged component's new lines."),
   harness_component_close: Obj({ type: Type.Literal("harness_component_close"), componentId: Str() }, "A bridged component closed."),
+  harness_unwritten: Obj(
+    { type: Type.Literal("harness_unwritten"), entries: Type.Array(Any("A session entry")) },
+    "The entries the session holds while it has written no file (before its conversation: what it loaded), whole at each change; empty once its file is written (the journal has them).",
+  ),
   harness_lane: Obj(
     {
       type: Type.Literal("harness_lane"),

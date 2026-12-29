@@ -1,9 +1,9 @@
 // The hub's index of the sessions' journals (journal-index.ts): what it lists is what pi's own session
 // list says of the same files; a file that grew is read on from where the index stopped (its reads, as
 // it tells them), a last line without its newline waits for it, a smaller file or one of another
-// header is read anew; a database of another schema or a broken one is built again; session_read
-// answers from it as it did from pi's branch; a big pass yields to the loop and stops where the hub's
-// end finds it, to go on from there.
+// header is read anew; a database of another schema or a broken one is built again; journal_read
+// answers from it by number, page by page; each pass that finds entries tells them; a big pass yields
+// to the loop and stops where the hub's end finds it, to go on from there.
 
 import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
@@ -13,11 +13,10 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
-import { branchRange } from "#protocol/entries.ts";
-import { LANE_ENTRY, withLanes, type LaneAnchor } from "#protocol/lanes.ts";
 import { cwdSessionsDir, layoutOf } from "#protocol/layout.ts";
-import { JournalIndex, type JournalIndexEvent, type JournalRead } from "./journal-index.ts";
-import { readSession } from "./sessions.ts";
+import { journalGeneration } from "#store/session-files.ts";
+import { JournalIndex, type JournalChange, type JournalIndexEvent, type JournalRead } from "./journal-index.ts";
+import { readJournal } from "./sessions.ts";
 
 const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 
@@ -56,6 +55,12 @@ function indexOf(root: string): { index: JournalIndex; reads: JournalRead[]; eve
   return { index, reads, events };
 }
 
+/** The ids of a journal's entries as the index reads them at their places, in order. */
+function ids(index: JournalIndex, file: string): string[] {
+  const count = index.journal(file)?.count ?? 0;
+  return index.read(file, 1, count + 1, { entries: count + 1, bytes: Number.MAX_SAFE_INTEGER }).map((entry) => (JSON.parse(entry.line) as { id: string }).id);
+}
+
 /** Where a journal's first entry begins: after its header line. */
 function headerEnd(file: string): number {
   return readFileSync(file).indexOf(0x0a) + 1;
@@ -68,7 +73,7 @@ test("the index lists what pi's own session list says of the same files", async 
   const expected = pi
     .map((info) => ({ id: info.id, path: info.path, cwd: info.cwd, ...(info.name !== undefined ? { name: info.name } : {}), created: info.created.getTime(), modified: info.modified.getTime(), messageCount: info.messageCount, firstMessage: info.firstMessage }))
     .sort((a, b) => b.modified - a.modified);
-  const listed = (await index.list()).map(({ mtime: _mtime, ...summary }) => summary);
+  const listed = (await index.list()).map(({ mtime: _mtime, generation: _generation, count: _count, ...summary }) => summary);
   assert.deepEqual(listed, expected);
 
   const ofA = await index.list({ dir: cwdSessionsDir(root, resolve(projects[0] ?? "")), cwd: projects[0] ?? "" });
@@ -128,12 +133,12 @@ test("a file that grew is read from where the index stopped; an unchanged one no
   const after = await index.list();
   assert.deepEqual([...reads], [{ path: files[0], from: before, bytes: statSync(files[0] ?? "").size - before }]);
   assert.equal(after.find((summary) => summary.path === files[0])?.messageCount, 5);
-  assert.equal(index.branch(files[0] ?? "").at(-1)?.id, managers[0]?.getLeafId(), "the new leaf");
+  assert.equal(ids(index, files[0] ?? "").at(-1), managers[0]?.getLeafId(), "the new entry");
 
   rmSync(files[2] ?? "");
   assert.deepEqual((await index.list()).map((summary) => summary.path).sort(), [files[0], files[1]].sort());
   assert.equal(index.summary(files[2] ?? ""), undefined);
-  assert.deepEqual(index.branch(files[2] ?? ""), []);
+  assert.equal(index.journal(files[2] ?? ""), undefined);
   index.close();
   rmSync(root, { recursive: true, force: true });
 });
@@ -153,7 +158,7 @@ test("a last line without its newline is pi still writing: indexed once it ends"
   appendFileSync(file, line.slice(0, 40));
   await index.refresh(file);
   assert.equal(index.summary(file)?.messageCount, 4, "not counted yet");
-  assert.equal(index.branch(file).at(-1)?.id, leaf);
+  assert.equal(ids(index, file).at(-1), leaf);
   assert.deepEqual([...reads], [{ path: file, from: end, bytes: 40 }]);
 
   reads.length = 0;
@@ -161,8 +166,9 @@ test("a last line without its newline is pi still writing: indexed once it ends"
   await index.refresh(file);
   assert.deepEqual([...reads], [{ path: file, from: end, bytes: line.length + 1 }], "read again from where the whole lines ended");
   assert.equal(index.summary(file)?.messageCount, 5);
-  assert.equal(index.branch(file).at(-1)?.id, "half0001");
-  assert.deepEqual(index.readLines(file, [index.branch(file).at(-1)?.n ?? 0]), [line]);
+  assert.equal(ids(index, file).at(-1), "half0001");
+  const count = index.journal(file)?.count ?? 0;
+  assert.deepEqual(index.read(file, count, count + 1, { entries: 1, bytes: 1 }), [{ n: count, line }], "its line as the file holds it");
   index.close();
   rmSync(root, { recursive: true, force: true });
 });
@@ -183,9 +189,9 @@ test("a smaller file, or one of another header at the same length, is read anew 
   assert.equal(index.summary(file)?.messageCount, pi?.messageCount);
   assert.equal(index.summary(file)?.messageCount, 2);
   assert.deepEqual(
-    index.branch(file).map((row) => row.id),
+    ids(index, file),
     SessionManager.open(file)
-      .getBranch()
+      .getEntries()
       .map((entry) => entry.id),
   );
 
@@ -200,7 +206,8 @@ test("a smaller file, or one of another header at the same length, is read anew 
   await index.refresh(file);
   assert.deepEqual([...reads], [{ path: file, from: headerEnd(file), bytes: size - headerEnd(file) }]);
   assert.equal(index.summary(file)?.id, other);
-  assert.equal(index.branch(file).length, 2);
+  assert.equal(index.journal(file)?.count, 2);
+  assert.equal(index.journal(file)?.generation, journalGeneration((lines[0] ?? "").replace(header.id, other)), "another generation");
   index.close();
   rmSync(root, { recursive: true, force: true });
 });
@@ -231,71 +238,68 @@ test("a database that does not open, or of another schema, is removed and built 
   rmSync(root, { recursive: true, force: true });
 });
 
-test("session_read answers from the index as it did from pi's branch: ranges, lanes, another branch's leaf", async () => {
+test("journal_read answers by number with the file's lines, page by page; another generation is told; only session files", async () => {
   const home = mkdtempSync(join(tmpdir(), "journal-index-"));
   const root = layoutOf(home).sessions;
   const project = join(home, "project");
   mkdirSync(root, { recursive: true });
-  const builder = session(root, project, 2);
-  const mapper = session(root, project, 1);
-  const parent = SessionManager.create(project, cwdSessionsDir(root, resolve(project)));
-  const user = (text: string, at: number): string => parent.appendMessage({ role: "user", content: [{ type: "text", text }], timestamp: at });
-  const answer = (text: string, at: number): string => parent.appendMessage({ role: "assistant", content: [{ type: "text", text }], api: "openai-completions", provider: "test", model: "test", usage, stopReason: "stop", timestamp: at } as never);
-  const anchor = (data: LaneAnchor): string => parent.appendCustomEntry(LANE_ENTRY, writeEntry<LaneAnchor>(ENTRY_TYPES.lane, data));
-  const builderLane = { session: builder.getSessionId(), name: "builder" };
-  const mapperLane = { session: mapper.getSessionId(), name: "mapper" };
-
-  const first = user("first", 1_000);
-  const old = answer("the old way", 2_000);
-  parent.branch(first);
-  anchor({ lane: builderLane, file: builder.getSessionFile() ?? "", at: 0, after: null });
-  const second = answer("the new way", 2_100);
-  anchor({ lane: mapperLane, file: mapper.getSessionFile() ?? "", at: 0, after: second });
-  const third = user("go on", 3_000);
-  anchor({ lane: builderLane, file: builder.getSessionFile() ?? "", at: 2, after: third });
-  anchor({ lane: builderLane, file: builder.getSessionFile() ?? "", at: 4, end: true });
-  anchor({ lane: { session: "gone", name: "gone" }, file: join(cwdSessionsDir(root, resolve(project)), "gone.jsonl"), at: 0, after: third });
-  anchor({ lane: { session: "elsewhere", name: "elsewhere" }, file: join(home, "elsewhere.jsonl"), at: 0, after: third });
-  answer("done", 4_000);
-  const file = parent.getSessionFile() ?? "";
-
-  // what session_read gave before: pi's branch, its children's branches through pi
-  const branchOf = (path: string): { id: string; type: string }[] | undefined => {
-    try {
-      return statSync(path).isFile() ? (SessionManager.open(path).getBranch() as { id: string; type: string }[]) : undefined;
-    } catch {
-      return undefined; // gone
-    }
-  };
-  const expected = (from: number, to?: number): unknown => {
-    const branch = branchOf(file) ?? [];
-    const range = branchRange(branch, from, to);
-    return { ...range, entries: withLanes(branch, { entries: range.entries, first: range.from === 0 }, branchOf) };
-  };
-
+  const manager = session(root, project, 3);
+  const file = manager.getSessionFile() ?? "";
+  const lines = readFileSync(file, "utf8").split("\n").slice(1, -1);
+  const generation = journalGeneration(readFileSync(file, "utf8").split("\n")[0] ?? "");
   const { index } = indexOf(root);
-  for (const [from, to] of [[0, undefined], [-3, undefined], [2, 5], [1, -1]] as [number, number | undefined][]) {
-    const { mtime: _mtime, ...read } = await readSession(index, home, file, from, to);
-    assert.deepEqual(read, expected(from, to), `from ${from} to ${to}`);
-  }
-  const whole = await readSession(index, home, file, 0, undefined);
-  assert.ok(whole.entries.some((entry) => (entry as { id: string }).id.startsWith(`lane:${builderLane.session}:`)), "the builder's lane");
-  assert.ok(whole.entries.some((entry) => (entry as { id: string }).id.startsWith(`lane:${mapperLane.session}:`)), "the mapper's lane");
 
-  // another branch's leaf: as pi walks it
-  assert.deepEqual(
-    index.branch(file, old).map((row) => row.id),
-    SessionManager.open(file)
-      .getBranch(old)
-      .map((entry) => entry.id),
-  );
+  const whole = await readJournal(index, home, { file, generation: "", from: 1, to: 100 });
+  assert.deepEqual(whole, { generation, count: 6, entries: lines.map((line, at) => ({ n: at + 1, line })) }, "none known: the file's generation, every line as it is");
+  assert.deepEqual(await readJournal(index, home, { file, generation, from: 3, to: 5 }), { generation, count: 6, entries: lines.slice(2, 4).map((line, at) => ({ n: at + 3, line })) });
+  assert.deepEqual((await readJournal(index, home, { file, generation, from: 2, to: 7 }, { entries: 2, bytes: Number.MAX_SAFE_INTEGER })).entries.map((entry) => entry.n), [2, 3], "at most a page's entries");
+  assert.deepEqual((await readJournal(index, home, { file, generation, from: 2, to: 7 }, { entries: 100, bytes: 1 })).entries.map((entry) => entry.n), [2], "at least one, past its bytes");
+  assert.deepEqual((await readJournal(index, home, { file, generation, from: 7, to: 9 })).entries, [], "beyond its end: none");
 
-  await assert.rejects(readSession(index, home, "/etc/hosts", 0, undefined), (error: unknown) => (error as { code?: string }).code === "forbidden");
-  await assert.rejects(readSession(index, home, join(root, "none.jsonl"), 0, undefined), (error: unknown) => (error as { code?: string }).code === "not_found");
+  // what was written since is read with it
+  manager.appendMessage({ role: "user", content: [{ type: "text", text: "more" }], timestamp: 9_000 });
+  const grown = await readJournal(index, home, { file, generation, from: 7, to: 8 });
+  assert.equal(grown.count, 7);
+  assert.equal((JSON.parse(grown.entries[0]?.line ?? "{}") as { id?: string }).id, manager.getLeafId());
+
+  await assert.rejects(readJournal(index, home, { file, generation: "0000000000000000", from: 1, to: 2 }), (error: unknown) => (error as { code?: string; generation?: string }).code === "generation_changed" && (error as { generation?: string }).generation === generation);
+  await assert.rejects(readJournal(index, home, { file: "/etc/hosts", generation: "", from: 1, to: 2 }), (error: unknown) => (error as { code?: string }).code === "forbidden");
+  await assert.rejects(readJournal(index, home, { file: join(root, "none.jsonl"), generation: "", from: 1, to: 2 }), (error: unknown) => (error as { code?: string }).code === "not_found");
   writeFileSync(join(root, "plain.jsonl"), '{"not":"a session"}\n');
-  await assert.rejects(readSession(index, home, join(root, "plain.jsonl"), 0, undefined), (error: unknown) => (error as { code?: string }).code === "not_found");
+  await assert.rejects(readJournal(index, home, { file: join(root, "plain.jsonl"), generation: "", from: 1, to: 2 }), (error: unknown) => (error as { code?: string }).code === "not_found");
   index.close();
   rmSync(home, { recursive: true, force: true });
+});
+
+test("each pass that finds a journal grew, or of another generation, tells it once; the list's summaries carry generation and count", async () => {
+  const { root, managers } = fixture();
+  const { index } = indexOf(root);
+  const changes: JournalChange[] = [];
+  index.onChange((change) => changes.push(change));
+  const file = managers[0]?.getSessionFile() ?? "";
+  const generation = journalGeneration(readFileSync(file, "utf8").split("\n")[0] ?? "");
+
+  const listed = await index.list();
+  assert.equal(changes.length, 3, "each file new to the index: told once");
+  assert.deepEqual(
+    changes.find((change) => change.path === file),
+    { path: file, sessionId: managers[0]?.getSessionId(), generation, count: 5, from: 1 },
+  );
+  assert.deepEqual(
+    listed.map((summary) => ({ generation: summary.generation, count: summary.count })).find((_, at) => listed[at]?.path === file),
+    { generation, count: 5 },
+  );
+
+  changes.length = 0;
+  await index.list();
+  assert.deepEqual(changes, [], "nothing new: nothing told");
+
+  managers[0]?.appendMessage({ role: "user", content: [{ type: "text", text: "next" }], timestamp: 6_000 });
+  managers[0]?.appendMessage({ role: "user", content: [{ type: "text", text: "and next" }], timestamp: 6_001 });
+  assert.deepEqual(await index.refresh(file), { sessionId: managers[0]?.getSessionId(), generation, count: 7 });
+  assert.deepEqual(changes, [{ path: file, sessionId: managers[0]?.getSessionId(), generation, count: 7, from: 6 }], "what it gained, from its first new entry");
+  index.close();
+  rmSync(root, { recursive: true, force: true });
 });
 
 /** A session of `lines` entries of about 64 KB each, written whole (about `lines` × 64 KB). */
@@ -342,7 +346,7 @@ test("a pass over a big journal yields to the loop between its chunks", async ()
   assert.equal(reads[0]?.from, headerEnd(file));
   assert.equal((reads.at(-1)?.from ?? 0) + (reads.at(-1)?.bytes ?? 0), statSync(file).size, "read to its end");
   assert.equal(index.summary(file)?.messageCount, 800);
-  assert.equal(index.branch(file).length, 800);
+  assert.equal(index.journal(file)?.count, 800);
   index.close();
   rmSync(root, { recursive: true, force: true });
 });
@@ -369,7 +373,7 @@ test("the index closed during its first pass stops at its next yield; the next o
   assert.ok((again.reads[0]?.from ?? 0) > headerEnd(file), "on from where the first pass stopped");
   assert.equal(again.index.summary(file)?.messageCount, 200);
   assert.deepEqual(
-    again.index.branch(file).map((row) => row.id),
+    ids(again.index, file),
     Array.from({ length: 200 }, (_, at) => `e${at}`),
   );
   again.index.close();

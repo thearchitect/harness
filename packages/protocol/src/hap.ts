@@ -18,7 +18,7 @@ export type ImageAttachment = { type: "image"; data: string; mimeType: string };
 
 /** Requests a client sends to the agent; each gets one harness_response with the same id. */
 export type HapRequest =
-  | { type: "harness_snapshot"; id: string; limit: number }
+  | { type: "harness_snapshot"; id: string }
   /** `machine`: the operator's machine, set by the hub (from an agent: that agent's operator's). */
   | { type: "harness_prompt"; id: string; text: string; mode?: RunMode; images?: ImageAttachment[]; machine?: string }
   /** `model`: a model reference (model-ref.ts) the session selects and follows. */
@@ -186,6 +186,8 @@ export type SessionView = {
   sessionFile?: string;
   sessionName?: string;
   cwd: string;
+  /** The session's current entry (pi's leaf): its branch is the path from it to the root; null before the first. */
+  leaf: string | null;
   model?: { provider: string; id: string; contextWindow?: number };
   thinkingLevel: string;
   activity: AgentActivity;
@@ -194,16 +196,20 @@ export type SessionView = {
   usage: { costUsd: number; contextTokens?: number; contextPercent?: number };
 };
 
-/** The latest entries a snapshot brings by default: a screen and some scrolling. */
-export const SNAPSHOT_ENTRIES = 200;
+/**
+ * A session's journal as its agent wrote it: its file, its generation (store/session-files.ts
+ * journalGeneration) and its count of entries. Before pi writes the file: an empty generation, none.
+ */
+export type JournalRef = { file: string; generation: string; count: number };
 
 export type SnapshotData = {
-  /** The newest `limit` session entries of the current branch, oldest first. */
-  entries: unknown[];
-  /** The index on the branch of the first of them; the older ones are read from the session's file (session_read). */
-  from: number;
-  /** The branch's length. */
-  count: number;
+  /** The journal written so far: its entries are read through the hub (journal_read, journal_appended), never carried here. */
+  journal: JournalRef;
+  /**
+   * The entries pi holds while it has written no file (a session before its conversation: what it
+   * loaded, its model): in flight until the journal is written with them; empty once it is.
+   */
+  unwritten: unknown[];
   /** The assistant message being streamed and the tool executions in flight, if a run is on. */
   partial?: { message?: unknown; tools: { toolCallId: string; toolName: string; args: unknown; partialResult?: unknown }[] };
   session: SessionView;
@@ -223,7 +229,7 @@ export type SnapshotData = {
 /**
  * Whether a record the agent writes belongs to its numbered stream: everything but answers
  * (harness_response, pi's response), its log, its hub frames and what it tells its hub alone
- * (harness_provider_gate, harness_limits_told). Each such record carries `seq`:
+ * (harness_provider_gate, harness_limits_told, harness_journal). Each such record carries `seq`:
  * 1, 2, 3… within the agent's process (a new process, a new agent id, starts again).
  */
 export function isStreamRecord(record: { type?: unknown }): boolean {
@@ -233,7 +239,8 @@ export function isStreamRecord(record: { type?: unknown }): boolean {
     record.type !== "harness_log" &&
     record.type !== "harness_hub" &&
     record.type !== "harness_provider_gate" &&
-    record.type !== "harness_limits_told"
+    record.type !== "harness_limits_told" &&
+    record.type !== "harness_journal"
   );
 }
 
@@ -260,8 +267,8 @@ export type HapEvent =
   | { type: "harness_component_open"; componentId: string; overlay: boolean }
   | { type: "harness_component_render"; componentId: string; lines: string[] }
   | { type: "harness_component_close"; componentId: string }
-  /** The transcript changed other than by appending (another branch, another session): take a new snapshot. */
-  | { type: "harness_reload" };
+  /** The entries pi holds while it has written no file, whole, at each change (empty once the file is written: the journal has them). */
+  | { type: "harness_unwritten"; entries: unknown[] };
 
 /**
  * Hub → agent: the clients attached in full; and the hub's frames for the agent's own connection
@@ -306,6 +313,11 @@ export type AgentToHubRecord =
   | { type: "harness_provider_gate"; change: number }
   /** A provider's answer told its subscription's limits, at `at` (epoch ms): the hub keeps the latest and tells every agent (harness_limits). */
   | { type: "harness_limits_told"; provider: LimitedProvider; limits: Limits; at: number }
+  /**
+   * The session's file is written up to byte `bytes` (pi's write, a rewrite of pi's, the file kept
+   * before the conversation): the hub indexes what it gained and tells its clients (journal_appended).
+   */
+  | { type: "harness_journal"; bytes: number }
   /** The answer to the hub's own question (harness_secrets_get, harness_secret_take): the hub's alone, never sent on. */
   | ({ type: "harness_hub_answer"; id: string } & ({ ok: true; data: unknown } | { ok: false; error: string }));
 

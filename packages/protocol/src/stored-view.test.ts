@@ -47,6 +47,7 @@ test("the view: model, level, name, cost, context tokens; idle; no context share
     sessionFile: "/f.jsonl",
     sessionName: "named",
     cwd: "/p",
+    leaf: null,
     model: { provider: "scenario", id: "probe-1" },
     thinkingLevel: "low",
     activity: "idle",

@@ -5,7 +5,7 @@
 // that folder still exists — never to be changed then — and where the session works now.
 
 import { existsSync } from "node:fs";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { sessionCwd } from "#store/session-files.ts";
 
 export const MOVED_MESSAGE_TYPE = "harness-session-moved";
 
@@ -32,7 +32,8 @@ export function movedSession(header: { parentSession?: string } | null | undefin
   if (parent === undefined || parent === "" || !existsSync(parent)) {
     return undefined; // no fork, or its parent is gone: nothing to tell from
   } else {
-    const from = SessionManager.open(parent).getCwd();
+    // the parent's folder from its header alone (its first line), never its entries
+    const from = sessionCwd(parent) ?? "";
     const told = entries.some((entry) => entry.type === "custom_message" && entry.customType === MOVED_MESSAGE_TYPE && (entry.details as { to?: string } | undefined)?.to === cwd);
     return from !== "" && from !== cwd && !told ? { from, to: cwd, fromExists: existsSync(from) } : undefined;
   }

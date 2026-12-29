@@ -98,6 +98,28 @@ gone is refused with `folder_gone`: it goes on forked into another, `session_for
 whole history, its header's parent the original, which stays as it was; its agent starts on it as
 on any stored session ([operations/sessions.md](../operations/sessions.md)).
 
+## Journals
+
+A session's journal is its file, as pi writes it in its agent; what is written reaches a client from
+it alone ([hap.md](hap.md#snapshot-and-stream)). An entry is named by its file, the journal's
+generation and its number `n`: its line in the file, from 1 (the header is line 0). The generation
+is the first 16 hex characters of the SHA-256 of the header line: another one is another file at
+that path (a rewrite of pi's), which a client copies anew.
+
+`journal_read { file, generation, from, to }` answers with the entries numbered `from` to `to`
+(`to` exclusive), each `{ n, line }`, `line` the file's line as it is, with the journal's generation
+and count: at most 2000 entries or 8 MB (one at least) an answer, the client asks again for the
+rest; a blank or malformed line has its number and no entry. Another generation than the one named
+(empty: none known) is the error `generation_changed`, which names the file's (`generation`).
+
+The hub indexes the journals (`~/.harness/hub/index.db`: each entry's place, never its text) and
+tells every client — not the agents' own connections — what a pass over a journal found new:
+`journal_appended { file, sessionId, generation, count, entries? }`, the new entries inline when they
+take 256 KB or less, else the hint alone and the client reads what it lacks. A pass follows each
+write an agent tells (`harness_journal`), a read and a list: so a session without an agent is told
+too, when the list finds its file changed. `sessions_list` names each session's `generation` and
+`count`: a copy with both the same is current, and a lost hint is made good by the next list.
+
 ## Browsers
 
 The machine's browser is the hub's browser host's ([operations/browser.md](../operations/browser.md)):

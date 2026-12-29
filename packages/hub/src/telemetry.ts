@@ -30,8 +30,8 @@ export type TelemetryEvent =
   | { event: "session_lock_stale"; session: string; pid: number }
   /** The index of the sessions' journals removed and built again from them (journal-index.ts): of another schema, unreadable or broken. */
   | { event: "journal_index_rebuilt"; reason: string }
-  /** The index's pass over every journal at the hub's start failed (journal-index.ts). */
-  | { event: "journal_index_failed"; error: string }
+  /** The index's pass over every journal at the hub's start failed, or over one journal an agent told written (`file`; journal-index.ts). */
+  | { event: "journal_index_failed"; error: string; file?: string }
   /** A document of the hub that did not decode (set aside, restored or started anew) or of a newer format (store/document-file.ts). */
   | ({ event: "document_problem" } & DocumentProblem)
   /** `machine`: the client's machine (hello's, a device's name, or the hub's own for its agents and its window). */

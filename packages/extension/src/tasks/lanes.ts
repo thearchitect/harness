@@ -5,8 +5,7 @@
 // caller's transcript reads the same later. The caller's task text stays in its call: the lane
 // begins after it.
 
-import { statSync } from "node:fs";
-import { SessionManager, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { applyDelta, type Delta, type StreamedMessage } from "#protocol/delta.ts";
 import { LANE_ENTRY, laneKey, type LaneAnchor } from "#protocol/lanes.ts";
 import type { Lane } from "#protocol/state.ts";
@@ -17,28 +16,6 @@ import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 export type LaneRecord = { lane: Lane; record: ChildRecord; key?: string };
 
 export type LanePublish = (record: LaneRecord) => void;
-
-/** Child sessions' branches read last, by file (a snapshot and its pages read them one after another). */
-const READ = new Map<string, { mtime: number; branch: readonly { id: string; type: string }[] }>();
-const READ_KEPT = 8;
-
-/** A subagent session's branch as its file holds it now; undefined: no such file. */
-export function laneBranch(file: string): readonly { id: string; type: string }[] | undefined {
-  let mtime: number;
-  try {
-    mtime = statSync(file).mtimeMs;
-  } catch {
-    return undefined; // not written yet, or gone
-  }
-  const known = READ.get(file);
-  const branch = known !== undefined && known.mtime === mtime ? known.branch : SessionManager.open(file).getBranch();
-  READ.delete(file);
-  READ.set(file, { mtime, branch });
-  for (const old of [...READ.keys()].slice(0, Math.max(0, READ.size - READ_KEPT))) {
-    READ.delete(old);
-  }
-  return branch;
-}
 
 export class ForegroundLane {
   readonly lane: Lane;

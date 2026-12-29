@@ -4,8 +4,7 @@
 // (`<name>.v<N>.bak`) — unless the file is shared (a project's, a system's: migrated in memory only).
 // A newer format is read-only to this version. A file that does not decode is set aside
 // (`<name>.corrupt-<time>`), its last good copy restored or its initial state taken, and the
-// problem reported; never silently reset. A cache (`cache: true`, a copy of what is kept elsewhere)
-// keeps no copies: one in another format or that does not decode is removed, its initial state taken.
+// problem reported; never silently reset.
 
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
@@ -19,8 +18,6 @@ export type DocumentFileOptions = {
   report: (problem: DocumentProblem) => void;
   /** A file harness does not own alone (a project's in git, a system's): migrated in memory, never written back or set aside. */
   shared?: boolean;
-  /** A copy of what is kept elsewhere: no last good copy, nothing set aside or told; what is not current is removed. */
-  cache?: boolean;
   mode?: number;
 };
 
@@ -42,32 +39,6 @@ export class DocumentFile<S extends TSchema> {
 
   /** The document as it is now: its initial state when there is no file yet. */
   read(): Static<S> {
-    return this.options.cache === true ? this.readCache() : this.readOwn();
-  }
-
-  /** A cache as it is: its initial state when it is not there, or not in the current format (removed then). */
-  private readCache(): Static<S> {
-    let raw: unknown;
-    try {
-      raw = JSON.parse(readFileSync(this.path, "utf8"));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        return this.def.initial();
-      } else {
-        rmSync(this.path, { force: true }); // unreadable or not JSON: what it copies is elsewhere
-        return this.def.initial();
-      }
-    }
-    const decoded = decode(this.def, raw);
-    if (decoded.ok && decoded.from === this.def.version) {
-      return decoded.value;
-    } else {
-      rmSync(this.path, { force: true }); // another format, or broken: read anew from where it is kept
-      return this.def.initial();
-    }
-  }
-
-  private readOwn(): Static<S> {
     let text: string;
     try {
       text = readFileSync(this.path, "utf8");
@@ -115,16 +86,12 @@ export class DocumentFile<S extends TSchema> {
       throw new Error(`${this.path}: a shared file is not written by harness`);
     } else {
       const text = jsonText(encode(this.def, value));
-      if (this.options.cache !== true) {
-        keepLastGood(this.path);
-      } else {
-        // a cache keeps no copy: what it copies is elsewhere
-      }
+      keepLastGood(this.path);
       writeAtomic(this.path, text, this.options.mode);
     }
   }
 
-  /** Removes the file (a cache found stale). */
+  /** Removes the file. */
   remove(): void {
     rmSync(this.path, { force: true });
   }

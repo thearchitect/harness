@@ -6,12 +6,11 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createLock, lockIdentity, lockNonce, removeLock } from "./lockfile.ts";
-import { branchRange } from "#protocol/entries.ts";
-import { LANE_ENTRY, laneAnchors, withLanes } from "#protocol/lanes.ts";
 import { join, resolve } from "node:path";
 import { HarnessError } from "#protocol/errors.ts";
+import { JOURNAL_READ_BYTES, JOURNAL_READ_ENTRIES, type HubOps } from "#protocol/hub.ts";
 import { cwdSessionsDir as cwdSessionsDirOf, layoutOf } from "#protocol/layout.ts";
-import type { BranchRow, JournalIndex, SessionSummary } from "./journal-index.ts";
+import type { JournalIndex, SessionSummary } from "./journal-index.ts";
 
 export function sessionsDir(dataDir: string): string {
   return layoutOf(dataDir).sessions;
@@ -31,70 +30,32 @@ export function listSessions(index: JournalIndex, dataDir: string, cwd?: string)
 }
 
 /**
- * A session's entries from its file (session_read): a range of its current branch, as
- * harness_snapshot gives its newest (protocol/entries.ts). Only files under the sessions directory.
- * The branch comes from the index, its entries are read at their places in the file.
+ * A session journal's entries by number (journal_read): `from` to `to` (1-based, `to` exclusive), each
+ * line as the file holds it, read at its place the index keeps, at most JOURNAL_READ_ENTRIES or
+ * JOURNAL_READ_BYTES (at least one; `page`, a test's smaller ones) — the client asks again for the
+ * rest. The file indexed as it is now first. Another generation than the one named (empty: none
+ * known) is `generation_changed`. Only files under the sessions directory.
  */
-export async function readSession(index: JournalIndex, dataDir: string, file: string, from: number, to: number | undefined): Promise<{ entries: unknown[]; from: number; count: number; leaf: string | null; mtime: number }> {
-  const path = resolve(file);
+export async function readJournal(
+  index: JournalIndex,
+  dataDir: string,
+  args: HubOps["journal_read"]["args"],
+  page: { entries: number; bytes: number } = { entries: JOURNAL_READ_ENTRIES, bytes: JOURNAL_READ_BYTES },
+): Promise<HubOps["journal_read"]["result"]> {
+  const path = resolve(args.file);
   if (!isSessionFile(dataDir, path)) {
-    throw new HarnessError("forbidden", `${file} is not a session file of this node`);
+    throw new HarnessError("forbidden", `${args.file} is not a session file of this node`);
   } else {
-    let mtime: number;
-    try {
-      mtime = statSync(path).mtimeMs;
-    } catch {
-      throw new HarnessError("not_found", `no session file ${file}`);
-    }
-    await index.refresh(path);
-    if (index.summary(path) === undefined) {
-      throw new HarnessError("not_found", `${file} is no session file`);
+    const journal = await index.refresh(path);
+    if (journal === undefined) {
+      throw new HarnessError("not_found", `no session file ${args.file}`);
+    } else if (args.generation !== "" && args.generation !== journal.generation) {
+      throw new HarnessError("generation_changed", `${args.file} is of generation ${journal.generation} now, not ${args.generation}`, { generation: journal.generation });
     } else {
-      const branch = index.branch(path);
-      const range = branchRange(branch, from, to);
-      const page = parsedLines(index, path, range.entries);
-      // the anchors of its foreground subagents' lanes, read whole; the rest of the branch as the index knows it
-      const anchorRows = branch.filter((row) => row.type === "custom" && row.customType === LANE_ENTRY);
-      const anchors = new Map(parsedLines(index, path, anchorRows).map((entry, at) => [anchorRows[at]?.n, entry]));
-      const lanesBranch = branch.map((row) => anchors.get(row.n) ?? { id: row.id, type: row.type });
-      // each subagent's messages, as its agent gives them (undefined: its file is gone, or no session here)
-      const children = new Map<string, LaneSource[] | undefined>();
-      for (const anchor of laneAnchors(lanesBranch)) {
-        if ("end" in anchor || children.has(anchor.file)) {
-          // no messages from it, or read already
-        } else {
-          children.set(anchor.file, await childMessages(index, dataDir, anchor.file));
-        }
-      }
-      const entries = withLanes(lanesBranch, { entries: page, first: range.from === 0 }, (child) => children.get(child));
-      return { entries, from: range.from, count: range.count, leaf: range.leaf, mtime };
-    }
-  }
-}
-
-/** An entry of a branch as a lane takes it: the file's entry, parsed. */
-type LaneSource = { id: string; type: string; [key: string]: unknown };
-
-/** The entries of rows as the file holds them, parsed. */
-function parsedLines(index: JournalIndex, path: string, rows: readonly BranchRow[]): LaneSource[] {
-  return index.readLines(
-    path,
-    rows.map((row) => row.n),
-  ).map((line) => JSON.parse(line) as LaneSource);
-}
-
-/** A subagent's session's messages on its branch (what its lane shows); undefined when it is no session file of this node. */
-async function childMessages(index: JournalIndex, dataDir: string, file: string): Promise<LaneSource[] | undefined> {
-  const path = resolve(file);
-  if (!isSessionFile(dataDir, path)) {
-    return undefined; // not this node's
-  } else {
-    await index.refresh(path);
-    if (index.summary(path) === undefined) {
-      return undefined; // gone, or no session
-    } else {
-      const messages = index.branch(path).filter((row) => row.type === "message" || row.type === "custom_message");
-      return parsedLines(index, path, messages);
+      const from = Math.max(1, args.from);
+      const to = Math.min(args.to, journal.count + 1);
+      const entries = from < to ? index.read(path, from, to, page) : [];
+      return { generation: journal.generation, count: journal.count, entries };
     }
   }
 }

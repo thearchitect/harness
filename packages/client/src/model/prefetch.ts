@@ -2,8 +2,9 @@
 // the operator may open is in memory, whole, before it is opened. In order: the active tab; the
 // window's other tabs, most recently used first; then the stored sessions of the hubs' lists, most
 // recently changed first. A running agent is followed (live) and its older entries loaded to the
-// beginning; a session without one is read from its file (session_read) and read again when the file
-// changed (checked when the lists are read, at most once a minute). `ui.prefetch`: `all` (default),
+// beginning; a session without one is read from its journal (journal_read) and read on when the
+// journal grew or is of another generation (its list says; checked when the lists are read, at most
+// once a minute). `ui.prefetch`: `all` (default),
 // `tabs` (the window's tabs only), `off`.
 
 import { RequestError } from "../connection.ts";
@@ -153,11 +154,14 @@ export class Prefetch {
       await this.client.follow(target.hub, target.agent);
       await this.client.loadAll(target.hub, target.agent);
     } else if (target.file !== undefined) {
-      // read when not read yet or its file changed (its mtime on the hub's list), else checked once a minute
+      // read when not read yet or its journal changed (its generation and count on the hub's list), else checked once a minute
       const known = this.client.stored.get(storedKey(target.hub, target.file));
-      const mtime = this.client.listed.get(storedKey(target.hub, target.file))?.mtime;
-      const read = this.client.storedMtime(target.hub, target.file);
-      const changed = known === undefined || !known.model.complete || (mtime !== undefined ? mtime !== read : this.now() - known.checked >= PREFETCH_RECHECK_MS);
+      const listed = this.client.listed.get(storedKey(target.hub, target.file));
+      const copied = this.client.storedJournal(target.hub, target.file);
+      const changed =
+        known === undefined ||
+        !known.model.complete ||
+        (listed !== undefined ? listed.generation !== copied?.generation || listed.count !== copied.count : this.now() - known.checked >= PREFETCH_RECHECK_MS);
       if (changed) {
         this.loaded += 1;
         await this.client.readStored(target.hub, target.file, this.now(), { sessionId: target.sessionId, cwd: target.cwd });

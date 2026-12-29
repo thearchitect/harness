@@ -102,8 +102,8 @@ export type StandOptions = {
   /** The hub's clock (summaries, idle unloading, backoff); the system's by default. */
   clock?: Clock;
   maxAgents?: number;
-  /** Entries of an attach's snapshot (the hub's default when absent): small, to test loading older ones. */
-  snapshotEntries?: number;
+  /** At most these many entries and bytes a journal_read answers with (the hub's default when absent): small, to test loading a session page by page. */
+  journalPage?: { entries: number; bytes: number };
   /** A hub declared a shared server (its agents get the `server` skill). */
   server?: boolean;
   /** Claude Code on Anthropic's API with the user's login (the live check, tests/live/): its path. */
@@ -179,7 +179,7 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
     summaryIntervalMs: 20,
     clock: options.clock,
     maxAgents: options.maxAgents,
-    snapshotEntries: options.snapshotEntries,
+    journalPage: options.journalPage,
     ...(options.route !== undefined ? { route: options.route } : {}),
     ...(options.idleMarker !== undefined ? { idleMarker: options.idleMarker } : {}),
     ...(options.providerProxy !== undefined ? { providerProxy: options.providerProxy } : {}),

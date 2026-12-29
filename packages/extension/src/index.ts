@@ -56,7 +56,6 @@ import { lastData, sessionCost, storedState, type StoredEntry } from "#protocol/
 import { Commands } from "./tasks/command.ts";
 import { receiveExtensionEvents } from "./tasks/extensions.ts";
 import { Journal, runModeOf } from "./tasks/journal.ts";
-import { laneBranch } from "./tasks/lanes.ts";
 import { Subagents } from "./tasks/subagent.ts";
 import { TaskBook } from "./tasks/tasks.ts";
 import { registerTaskTools } from "./tasks/tools.ts";
@@ -135,8 +134,6 @@ export type HarnessController = {
   report(): Promise<string>;
   /** The MCP servers the bundle registers (by name). */
   bundledMcpServers(): string[];
-  /** A subagent session's branch from its file (a foreground run's messages in this session's transcript). */
-  laneBranch(file: string): readonly { id: string; type: string }[] | undefined;
   /** The foreground subagent's run in flight: its lane and the message it is writing. */
   laneLive(): { lane: Lane; streaming: unknown } | undefined;
   state(): HarnessState;
@@ -555,9 +552,6 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       ].join("\n");
     },
 
-    laneBranch(file) {
-      return laneBranch(file);
-    },
     laneLive() {
       const foreground = subagents.foreground();
       return foreground !== undefined ? { lane: foreground.lane.lane, streaming: foreground.lane.streaming ?? null } : undefined;
