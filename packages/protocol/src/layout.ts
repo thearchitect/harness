@@ -4,7 +4,8 @@
 //   agent/    the agent library's directory (AGENT_DIR_ENV): settings.json, auth.json, models.json,
 //             mcp*.json, themes/, extensions/, skills/, subagents/
 //   hub/      the hub's: settings.json, defaults.json, workspace.json, devices.json, pairings.json,
-//             config.json, sessions/, attachments/, clients/ (the web clients' stores)
+//             config.json, sessions/, index.db (the sessions' journals' index), attachments/,
+//             clients/ (the web clients' stores)
 //   client/   this machine's clients': remotes.json, window.json, settings.json, cache/ (transcripts)
 //   browser/  the machine's browser (the hub's browser host): profile/ (Chrome's user data directory)
 //   run/      what lives while processes do: hub.sock, hub.lock, locks/, browser/ (the machine's
@@ -37,6 +38,8 @@ export type Layout = {
   /** A service's configuration when `--config` names none. */
   hubConfig: string;
   sessions: string;
+  /** The hub's index of the sessions' journals: derived, built again from them (journal-index.ts). */
+  hubIndex: string;
   attachments: string;
   /** The stores of the web clients this hub serves, one per client (`<id>/settings.json`, `window.json`, `remotes.json`). */
   clients: string;
@@ -93,6 +96,7 @@ export function layoutOf(home: string): Layout {
     workspace: at("hub", "workspace.json"),
     hubConfig: at("hub", "config.json"),
     sessions: at("hub", "sessions"),
+    hubIndex: at("hub", "index.db"),
     attachments: at("hub", "attachments"),
     clients: at("hub", "clients"),
     client: at("client"),

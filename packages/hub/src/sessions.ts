@@ -7,11 +7,11 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createLock, lockIdentity, lockNonce, removeLock } from "./lockfile.ts";
 import { branchRange } from "#protocol/entries.ts";
-import { withLanes } from "#protocol/lanes.ts";
+import { LANE_ENTRY, laneAnchors, withLanes } from "#protocol/lanes.ts";
 import { join, resolve } from "node:path";
 import { HarnessError } from "#protocol/errors.ts";
 import { cwdSessionsDir as cwdSessionsDirOf, layoutOf } from "#protocol/layout.ts";
-import type { SessionIndex, SessionSummary } from "./session-index.ts";
+import type { BranchRow, JournalIndex, SessionSummary } from "./journal-index.ts";
 
 export function sessionsDir(dataDir: string): string {
   return layoutOf(dataDir).sessions;
@@ -24,19 +24,20 @@ function cwdSessionsDir(dataDir: string, cwd: string): string {
 
 /**
  * The user's saved sessions: of one cwd, or all. pi keeps them per cwd (sessions/--<cwd>--/*.jsonl);
- * the index reads only the files changed since it last did.
+ * the index reads only what the files gained since it last did.
  */
-export function listSessions(index: SessionIndex, dataDir: string, cwd?: string): Promise<SessionSummary[]> {
+export function listSessions(index: JournalIndex, dataDir: string, cwd?: string): Promise<SessionSummary[]> {
   return index.list(cwd !== undefined ? { dir: cwdSessionsDir(dataDir, cwd), cwd } : undefined);
 }
 
 /**
  * A session's entries from its file (session_read): a range of its current branch, as
  * harness_snapshot gives its newest (protocol/entries.ts). Only files under the sessions directory.
+ * The branch comes from the index, its entries are read at their places in the file.
  */
-export function readSession(index: SessionIndex, dataDir: string, file: string, from: number, to: number | undefined): { entries: unknown[]; from: number; count: number; leaf: string | null; mtime: number } {
+export async function readSession(index: JournalIndex, dataDir: string, file: string, from: number, to: number | undefined): Promise<{ entries: unknown[]; from: number; count: number; leaf: string | null; mtime: number }> {
   const path = resolve(file);
-  if (!path.startsWith(`${resolve(sessionsDir(dataDir))}/`) || !path.endsWith(".jsonl")) {
+  if (!isSessionFile(dataDir, path)) {
     throw new HarnessError("forbidden", `${file} is not a session file of this node`);
   } else {
     let mtime: number;
@@ -45,16 +46,62 @@ export function readSession(index: SessionIndex, dataDir: string, file: string, 
     } catch {
       throw new HarnessError("not_found", `no session file ${file}`);
     }
-    const branch = index.branch(path) as { id: string; type: string }[] | undefined;
-    if (branch === undefined) {
+    await index.refresh(path);
+    if (index.summary(path) === undefined) {
       throw new HarnessError("not_found", `${file} is no session file`);
     } else {
+      const branch = index.branch(path);
       const range = branchRange(branch, from, to);
-      // its foreground subagents' entries, as its agent gives them (undefined: the subagent's file is gone)
-      const entries = withLanes(branch, { entries: range.entries, first: range.from === 0 }, (child) => index.branch(child) as { id: string; type: string }[] | undefined);
-      return { ...range, entries, mtime };
+      const page = parsedLines(index, path, range.entries);
+      // the anchors of its foreground subagents' lanes, read whole; the rest of the branch as the index knows it
+      const anchorRows = branch.filter((row) => row.type === "custom" && row.customType === LANE_ENTRY);
+      const anchors = new Map(parsedLines(index, path, anchorRows).map((entry, at) => [anchorRows[at]?.n, entry]));
+      const lanesBranch = branch.map((row) => anchors.get(row.n) ?? { id: row.id, type: row.type });
+      // each subagent's messages, as its agent gives them (undefined: its file is gone, or no session here)
+      const children = new Map<string, LaneSource[] | undefined>();
+      for (const anchor of laneAnchors(lanesBranch)) {
+        if ("end" in anchor || children.has(anchor.file)) {
+          // no messages from it, or read already
+        } else {
+          children.set(anchor.file, await childMessages(index, dataDir, anchor.file));
+        }
+      }
+      const entries = withLanes(lanesBranch, { entries: page, first: range.from === 0 }, (child) => children.get(child));
+      return { entries, from: range.from, count: range.count, leaf: range.leaf, mtime };
     }
   }
+}
+
+/** An entry of a branch as a lane takes it: the file's entry, parsed. */
+type LaneSource = { id: string; type: string; [key: string]: unknown };
+
+/** The entries of rows as the file holds them, parsed. */
+function parsedLines(index: JournalIndex, path: string, rows: readonly BranchRow[]): LaneSource[] {
+  return index.readLines(
+    path,
+    rows.map((row) => row.n),
+  ).map((line) => JSON.parse(line) as LaneSource);
+}
+
+/** A subagent's session's messages on its branch (what its lane shows); undefined when it is no session file of this node. */
+async function childMessages(index: JournalIndex, dataDir: string, file: string): Promise<LaneSource[] | undefined> {
+  const path = resolve(file);
+  if (!isSessionFile(dataDir, path)) {
+    return undefined; // not this node's
+  } else {
+    await index.refresh(path);
+    if (index.summary(path) === undefined) {
+      return undefined; // gone, or no session
+    } else {
+      const messages = index.branch(path).filter((row) => row.type === "message" || row.type === "custom_message");
+      return parsedLines(index, path, messages);
+    }
+  }
+}
+
+/** Whether a path is a session file under this node's sessions directory. */
+function isSessionFile(dataDir: string, path: string): boolean {
+  return path.startsWith(`${resolve(sessionsDir(dataDir))}/`) && path.endsWith(".jsonl");
 }
 
 /** Whether a path is a directory there now. */
@@ -75,7 +122,7 @@ export function isDirectory(path: string): boolean {
 export function forkSession(dataDir: string, file: string, cwd: string): { sessionId: string; sessionFile: string; cwd: string } {
   const source = resolve(file);
   const target = resolve(cwd);
-  if (!source.startsWith(`${resolve(sessionsDir(dataDir))}/`) || !source.endsWith(".jsonl")) {
+  if (!isSessionFile(dataDir, source)) {
     throw new HarnessError("forbidden", `${file} is not a session file of this node`);
   } else if (!isFile(source)) {
     throw new HarnessError("not_found", `no session file ${file}`);

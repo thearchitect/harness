@@ -4,6 +4,7 @@
 // A session kept before its conversation (agent/keep-session.ts) has its first file written here:
 // pi's own lines, whole, atomically — never over a file that is there.
 
+import { createHash } from "node:crypto";
 import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
 import { CURRENT_SESSION_VERSION } from "@earendil-works/pi-coding-agent";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
@@ -20,6 +21,15 @@ export function writeFirstSessionFile(path: string, entries: readonly unknown[])
     writeAtomic(path, entries.map((entry) => `${JSON.stringify(entry)}\n`).join(""));
     return true;
   }
+}
+
+/**
+ * A session file's generation: what tells one file at a path from another written there in its place
+ * (a rewrite of pi's, a new header). The first 16 hex characters of the SHA-256 of its header line
+ * (the first line, without its newline); the hub's index and the agent name it alike.
+ */
+export function journalGeneration(headerLine: string): string {
+  return createHash("sha256").update(headerLine, "utf8").digest("hex").slice(0, 16);
 }
 
 /** The header of a session file: its first line, parsed; undefined when it has none. */

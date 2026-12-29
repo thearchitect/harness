@@ -51,7 +51,7 @@ import type { SubagentLaunch } from "#protocol/state.ts";
 import { compatibleProtocol, PROTOCOL_VERSION } from "#protocol/version.ts";
 import { AgentLink, type AgentRecord } from "./agent-link.ts";
 import { forkSession, isDirectory, listSessions, readSession, SessionLocks, sessionsDir } from "./sessions.ts";
-import { SessionIndex } from "./session-index.ts";
+import { JournalIndex } from "./journal-index.ts";
 import { Terminals } from "./terminals.ts";
 import { SettingsStore } from "./settings.ts";
 import { checkClientFrame } from "#protocol/schemas.ts";
@@ -215,8 +215,8 @@ export class Hub {
   private readonly clientAsks = new Map<string, { connection: string; waiter: PromiseWithResolvers<unknown> }>();
   private clientAskCount = 0;
   private readonly locks: SessionLocks;
-  /** What the hub read of the session files, read again only when one changed. */
-  private readonly sessionIndex: SessionIndex;
+  /** The index of the session files (SQLite): their summaries and their entries' places, each file read on from where it was. */
+  private readonly journalIndex: JournalIndex;
   readonly settings: SettingsStore;
   private counter = 0;
   readonly clock: Clock;
@@ -266,7 +266,14 @@ export class Hub {
     );
     this.scheduleUnload();
     this.locks = new SessionLocks(config.dataDir, (session, pid) => this.telemetry.log({ event: "session_lock_stale", session, pid }));
-    this.sessionIndex = new SessionIndex(sessionsDir(config.dataDir), (read) => this.telemetry.debug("session_index_read", read));
+    this.journalIndex = new JournalIndex({
+      root: sessionsDir(config.dataDir),
+      database: layoutOf(config.dataDir).hubIndex,
+      log: (event) => this.telemetry.log(event),
+      read: (read) => this.telemetry.debug("journal_index_read", read),
+    });
+    // every session file indexed once, in chunks between the hub's other work
+    void this.journalIndex.warm().catch((error: unknown) => this.telemetry.log({ event: "journal_index_failed", error: String(error) }));
     const report = (problem: DocumentProblem): void => this.documentProblem(problem);
     this.settings = new SettingsStore(config.dataDir, report);
     this.auth = new HubAuth(config.dataDir, report, config.route, () => this.tellDevices());
@@ -534,7 +541,7 @@ export class Hub {
   private async sweepAttachments(): Promise<void> {
     const days = this.settings.read()["attachments.retentionDays"];
     const drafts = tabsOfEntries(this.workspace.read().entries).flatMap((tab) => (tab.draft !== undefined ? [tab.draft.text] : []));
-    const sessions = new Map((await listSessions(this.sessionIndex, this.config.dataDir).catch(() => [])).map((session) => [session.id, session.path]));
+    const sessions = new Map((await listSessions(this.journalIndex, this.config.dataDir).catch(() => [])).map((session) => [session.id, session.path]));
     const removed = await this.attachments
       .sweep(typeof days === "number" && days > 0 ? days : ATTACHMENTS_RETENTION_DAYS, this.clock.now(), drafts, (session) => readSessionText(sessions.get(session)))
       .catch(() => []);
@@ -1156,13 +1163,13 @@ export class Hub {
     switch (op) {
       case "sessions_list": {
         const { cwd } = args as HubOps["sessions_list"]["args"];
-        const sessions = await listSessions(this.sessionIndex, this.config.dataDir, cwd);
+        const sessions = await listSessions(this.journalIndex, this.config.dataDir, cwd);
         const served = new Map([...this.agents.values()].map((entry) => [entry.info.sessionId, entry.info.id]));
         return { sessions: sessions.map((session) => ({ ...session, agent: served.get(session.id) })) } as HubOps[K]["result"];
       }
       case "session_read": {
         const { file, from, to } = args as HubOps["session_read"]["args"];
-        return readSession(this.sessionIndex, this.config.dataDir, file, from, to) as HubOps[K]["result"];
+        return (await readSession(this.journalIndex, this.config.dataDir, file, from, to)) as HubOps[K]["result"];
       }
       case "agents_list":
         return { agents: this.agentList() } as HubOps[K]["result"];
@@ -2261,6 +2268,8 @@ export class Hub {
     for (const { connection } of this.connections.values()) {
       connection.close();
     }
+    // its pass stops at its next yield; the next start goes on from there
+    this.journalIndex.close();
   }
 
   /**

@@ -45,6 +45,16 @@ Nothing outside `packages/store` writes a file harness keeps (`tests/store-only.
 The same for an entry or a detail in `entries.ts` (`tests/fixtures/entries.json`). An entry is
 migrated when read, never rewritten: session files are only appended to.
 
+## Derived databases
+
+`~/.harness/hub/index.db` is the hub's index of the sessions' journals: each file's summary and each
+entry's place in its file (its line, id, parent, kind; no texts), kept in SQLite by
+`packages/hub/src/journal-index.ts` and read on from where it stopped as pi appends. It is no
+document: no format version in a declaration, no migrations, no last good copy. Its schema's version
+is SQLite's `user_version`; a database of another schema, or one that does not open or breaks, is
+removed and built again from the journals, and the hub's log says so (`journal_index_rebuilt`). The
+hub makes it when it is missing; no layout step moves it.
+
 ## The store of secrets
 
 The user's secrets are not harness's documents: they are a cage at the root the hub's configuration

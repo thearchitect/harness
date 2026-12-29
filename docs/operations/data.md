@@ -30,7 +30,8 @@ format, what happens to a broken file, and how to check a home (`harness doctor`
 | Your store of secrets ([install.md](install.md#secrets)) | `<secrets.root>/.cage/` (`cage.yaml`, `store/`; `~/.harness/.cage/` by default) | cage's; harness keeps `cage.yaml`'s sections and adds this machine's key |
 
 Not data: `~/.harness/run/` (the socket and locks of running processes), `~/.harness/log/` (kept
-three days), `~/.harness/hub/attachments/` (files by their content's hash).
+three days), `~/.harness/hub/attachments/` (files by their content's hash), `~/.harness/hub/index.db`
+(the hub's index of the sessions, built again from them).
 
 ## Versions
 
