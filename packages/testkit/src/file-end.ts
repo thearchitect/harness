@@ -179,7 +179,8 @@ function otherEnd(fd: number, own: Address, peer: Address, table: Open[] | strin
     return table; // the system's list could not be read: why
   } else {
     const mine = table.find((open) => open.pid === process.pid && open.fd === String(fd));
-    let ends: Open[];
+    // the processes found, or why there is no way to know
+    let ends: Open[] | string;
     if (peer.port !== undefined) {
       // a TCP connection: the socket from its peer's address to this one's
       const reverse = `${shown(peer)}->${shown(own)}`;
@@ -187,16 +188,49 @@ function otherEnd(fd: number, own: Address, peer: Address, table: Open[] | strin
       ends = table.filter((open) => (process.platform === "linux" ? inode !== undefined && open.device === inode : open.name === reverse));
     } else if (mine === undefined) {
       ends = [];
+    } else if (process.platform === "linux" && mine.device.startsWith("socket:")) {
+      // a unix socket (a child's stdio): /proc names no peer, the kernel's socket table through ss does
+      const peers = unixPeers();
+      const peerInode = peers?.get(mine.device.slice("socket:[".length, -1));
+      ends = peers === undefined ? "unknown on this system (unix socket)" : table.filter((open) => peerInode !== undefined && open.device === `socket:[${peerInode}]`);
     } else if (process.platform === "linux") {
-      // a pipe: the same pipe:[inode] in another process (a unix socket's peer is not in /proc)
+      // a pipe: the same pipe:[inode] in another process
       ends = table.filter((open) => open.device === mine.device && open.device.startsWith("pipe:") && open !== mine);
     } else {
       // macOS: a pipe or unix socket names its peer's address (`->0x…`), the peer's device is that address
       const peerDevice = mine.name.startsWith("->") ? mine.name.slice(2) : undefined;
       ends = table.filter((open) => peerDevice !== undefined && open.device === peerDevice);
     }
-    const told = ends.map((open) => `pid ${open.pid}${open.pid === process.pid ? " (this process)" : ""} ${open.command} (fd ${open.fd})`);
-    return told.length > 0 ? told.join(", ") : `not found${mine !== undefined ? ` (${mine.type} ${mine.name || mine.device})` : ""}`;
+    if (typeof ends === "string") {
+      return ends;
+    } else {
+      const told = ends.map((open) => `pid ${open.pid}${open.pid === process.pid ? " (this process)" : ""} ${open.command} (fd ${open.fd})`);
+      return told.length > 0 ? told.join(", ") : `not found${mine !== undefined ? ` (${mine.type} ${mine.name || mine.device})` : ""}`;
+    }
+  }
+}
+
+/**
+ * Linux: each unix socket's inode to its peer's, from `ss -x` (iproute2's view of the kernel's
+ * sock_diag); undefined where there is no ss to tell it (a build's sandbox).
+ */
+function unixPeers(): Map<string, string> | undefined {
+  const listed = spawnSync("ss", ["-xaH"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (listed.error !== undefined || listed.status !== 0) {
+    return undefined;
+  } else {
+    // `u_str ESTAB 0 0 <local address> <inode> <peer address> <peer's inode>`: from the end, an address may hold spaces
+    const peers = new Map<string, string>();
+    for (const fields of listed.stdout.split("\n").map((line) => line.trim().split(/\s+/))) {
+      const inode = fields.at(-3);
+      const peerInode = fields.at(-1);
+      if (fields.length >= 8 && inode !== undefined && peerInode !== undefined && /^\d+$/.test(inode) && /^[1-9]\d*$/.test(peerInode)) {
+        peers.set(inode, peerInode);
+      } else {
+        // a listening socket, or one with no peer (0)
+      }
+    }
+    return peers;
   }
 }
 

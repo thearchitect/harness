@@ -5,7 +5,7 @@
 // runner of its own, with a bound of silence of a few ticks.
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
@@ -51,7 +51,13 @@ test("a file whose process a socket and a child process hold ends failed, the re
   assert.match(output, /a TCP socket, fd \d+, 127\.0\.0\.1:\d+ → 127\.0\.0\.1:\d+, made at .*fixtures\/file-end\/held\.ts:20/, output);
   // the connection's other end and the pipes' are the child's: the line after the handle's (and its site's frames)
   assert.match(output, new RegExp(`a TCP socket, .*(?:\\n {6}\\S.*)*\\n {4}the other end: pid ${child} `), output);
-  assert.match(output, new RegExp(`a pipe or a unix socket, .*(?:\\n {6}\\S.*)*\\n {4}the other end: pid ${child} `), output);
+  if (process.platform === "darwin" || spawnSync("ss", ["-V"]).error === undefined) {
+    // the system tells a unix socket's peer: macOS's lsof, Linux's ss
+    assert.match(output, new RegExp(`a pipe or a unix socket, .*(?:\\n {6}\\S.*)*\\n {4}the other end: pid ${child} `), output);
+  } else {
+    // Linux without ss (a build's sandbox): a child's stdio is unix sockets, and the report says why their peer is not known
+    assert.match(output, /a pipe or a unix socket, .*(?:\n {6}\S.*)*\n {4}the other end: unknown on this system \(unix socket\)/, output);
+  }
 });
 
 test("a file that leaves nothing behind ends as it would, with no report", async () => {
