@@ -11,7 +11,9 @@
 // stopped, a smaller one or one of another header (another generation) from its start. A last line
 // without its newline is pi still writing: it is indexed once it ends. A pass reads at most
 // CHUNK_BYTES between yields to the loop, each chunk one transaction, so the index is whole at every
-// yield and a pass stopped there goes on from it.
+// yield and a pass stopped there goes on from it. A pass yields after each chunk it parsed, its last
+// too, and a list or the first pass after every FILES_PER_TURN files it looked at: a first pass or a
+// list over many journals holds the loop for one chunk at a time, never for the whole home.
 //
 // The database is derived: one of another schema, or one that does not open or breaks, is removed and
 // built again from the journals (docs/extending/data.md).
@@ -42,6 +44,13 @@ const SCHEMA_VERSION = 1;
 
 /** At most this much of a journal parsed between yields to the loop (one line longer is read whole). */
 const CHUNK_BYTES = 4 * 1024 * 1024;
+
+/**
+ * At most this many files looked at between yields of a list or the first pass, changed or not: an
+ * unchanged file costs a stat and a row (some microseconds), so a turn stays far below a stall's
+ * 100 ms however many sessions the home holds.
+ */
+const FILES_PER_TURN = 256;
 
 /** How far a header's end is looked for (pi's own limit of a header's scan). */
 const HEADER_SCAN_BYTES = 1024 * 1024;
@@ -266,9 +275,7 @@ export class JournalIndex {
     const dirs = cwdDir !== undefined ? [cwdDir.dir] : await this.dirs();
     const paths = (await Promise.all(dirs.map((dir) => this.filesOf(dir)))).flat();
     this.forget(new Set(paths), cwdDir?.dir);
-    for (const path of paths) {
-      await this.refresh(path);
-    }
+    await this.refreshAll(paths);
     const wanted = cwdDir !== undefined ? resolve(cwdDir.cwd) : undefined;
     return paths
       .flatMap((path) => {
@@ -394,11 +401,23 @@ export class JournalIndex {
       return; // the hub ended meanwhile
     } else {
       this.forget(new Set(paths), undefined);
-      for (const path of paths) {
-        if (this.closed) {
-          break; // the hub ended: the rest at its next start
+      await this.refreshAll(paths);
+    }
+  }
+
+  /** Each file indexed as it is now, one after another, a yield after every FILES_PER_TURN; stops when the index closes (the rest at the next start). */
+  private async refreshAll(paths: string[]): Promise<void> {
+    let looked = 0;
+    for (const path of paths) {
+      if (this.closed) {
+        break; // the hub ended: the rest at its next start
+      } else {
+        await this.refresh(path);
+        looked += 1;
+        if (looked % FILES_PER_TURN === 0) {
+          await yieldToLoop();
         } else {
-          await this.refresh(path);
+          // within this turn's files
         }
       }
     }
@@ -631,15 +650,21 @@ export class JournalIndex {
         });
         fresh = false;
         ended = chunk.ended;
-        if (!ended) {
+        if (chunk.buffer.length > 0) {
+          // the chunk parsed: the loop's turn before anything more, the file's last chunk too
           await yieldToLoop();
           if (this.closed) {
             return; // the hub ended: the next start goes on from here
           } else if (this.epoch !== epoch) {
             return this.passOnce(path); // the database built again meanwhile: from the start
           } else {
-            // on with the next chunk
+            // on with the pass
           }
+        } else {
+          // nothing parsed: the turn was not held
+        }
+        if (!ended) {
+          // on with the next chunk
         } else if (anew || count > before) {
           // the pass is over: what it found is told
           this.tell({ path, sessionId: state.sessionId, generation, count, from: anew ? 1 : before + 1 });

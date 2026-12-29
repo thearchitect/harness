@@ -7,6 +7,7 @@
 
 import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -352,6 +353,89 @@ test("a pass over a big journal yields to the loop between its chunks", async ()
   assert.equal((reads.at(-1)?.from ?? 0) + (reads.at(-1)?.bytes ?? 0), statSync(file).size, "read to its end");
   assert.equal(index.summary(file)?.messageCount, 800);
   assert.equal(index.journal(file)?.count, 800);
+  index.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("a first pass over many small journals yields to the loop after each of them", async () => {
+  const root = mkdtempSync(join(tmpdir(), "journal-index-"));
+  for (let at = 0; at < 5; at += 1) {
+    session(root, join(root, `project-${at}`), 2);
+  }
+  const turned = new Set<number>();
+  const turnBefore: boolean[] = [];
+  const reads: JournalRead[] = [];
+  const index = new JournalIndex({
+    root,
+    database: join(root, "index.db"),
+    log: () => undefined,
+    read: (read) => {
+      reads.push(read);
+      const nth = reads.length;
+      if (nth > 1) {
+        turnBefore.push(turned.has(nth - 1));
+      } else {
+        // the first read: no turn asked before it
+      }
+      setImmediate(() => turned.add(nth)); // a turn of the loop asked during this journal's one chunk
+    },
+  });
+
+  await index.warm();
+  assert.equal(reads.length, 5, "each journal read in one chunk");
+  assert.deepEqual(turnBefore, [true, true, true, true], "the loop's turn came after each journal, before the next one was read");
+  index.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("a list over many unchanged journals yields to the loop after every 256 files it looked at", async () => {
+  const root = mkdtempSync(join(tmpdir(), "journal-index-"));
+  const dir = join(root, "--many--");
+  mkdirSync(dir, { recursive: true });
+  for (let at = 0; at < 600; at += 1) {
+    const header = JSON.stringify({ type: "session", version: 3, id: `s${at}`, timestamp: new Date(1_000).toISOString(), cwd: "/many" });
+    writeFileSync(join(dir, `s${at}.jsonl`), `${header}\n`);
+  }
+  const reads: JournalRead[] = [];
+  let turns = 0;
+  let counting = false;
+  const tick = (): void => {
+    if (counting) {
+      turns += 1;
+      setImmediate(tick);
+    } else {
+      // the count is over
+    }
+  };
+  const index = new JournalIndex({
+    root,
+    database: join(root, "index.db"),
+    log: () => undefined,
+    read: (read) => {
+      reads.push(read);
+      if (reads.length === 1) {
+        counting = true; // the loop's turns from the first file looked at to the last
+        setImmediate(tick);
+      } else if (reads.length === 2) {
+        counting = false;
+      } else {
+        // no other file changed
+      }
+    },
+  });
+  await index.list();
+
+  // the first and the last file the list looks at (the directory's order) gain an entry; the 598 between are unchanged
+  const names = (await readdir(dir)).filter((name) => name.endsWith(".jsonl"));
+  const entry = (id: string): string => `${JSON.stringify({ type: "message", id, parentId: null, timestamp: new Date(2_000).toISOString(), message: { role: "user", content: "more", timestamp: 2_000 } })}\n`;
+  appendFileSync(join(dir, names[0] ?? ""), entry("first"));
+  appendFileSync(join(dir, names.at(-1) ?? ""), entry("last"));
+  reads.length = 0;
+  turns = 0;
+
+  await index.list();
+  assert.equal(reads.length, 2, "only the two changed files read");
+  assert.ok(turns >= 3, `the loop turned ${turns} times over the 598 unchanged files: once after the first file's chunk, then after every 256 files`);
   index.close();
   rmSync(root, { recursive: true, force: true });
 });
