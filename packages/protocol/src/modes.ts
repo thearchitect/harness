@@ -51,22 +51,31 @@ function machineAttribute(machine: string | undefined): string {
   if (machine === undefined) {
     return "";
   } else {
-    const escaped = machine.replace(/[&"<>]/g, (character) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[character] ?? character);
-    return ` machine="${escaped}"`;
+    return ` machine="${escapedAttribute(machine)}"`;
   }
+}
+
+/** The session a message came from as the selector names it: ` from="name"` (its value escaped), nothing for the operator's own. */
+function fromAttribute(from: string | undefined): string {
+  return from === undefined ? "" : ` from="${escapedAttribute(from)}"`;
+}
+
+function escapedAttribute(value: string): string {
+  return value.replace(/[&"<>]/g, (character) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[character] ?? character);
 }
 
 /**
  * The selector message that opens each run: the system prompt applies the named mode policy, a
  * subagent's role with it, the machine the operator writes from (a subagent's: its agent's
- * operator's), and what started the run.
+ * operator's), what started the run, and the session whose message started or steered it (`from`:
+ * another session's words, never the operator's).
  */
-export function modeSelector(mode: RunMode, role: SessionRole, cause?: RunCause, machine?: string): string {
+export function modeSelector(mode: RunMode, role: SessionRole, cause?: RunCause, machine?: string, from?: string): string {
   switch (role.kind) {
     case "agent":
-      return `<active-mode mode="${mode}"${machineAttribute(machine)}${causeAttribute(cause)} />`;
+      return `<active-mode mode="${mode}"${machineAttribute(machine)}${fromAttribute(from)}${causeAttribute(cause)} />`;
     case "subagent":
-      return `<active-mode mode="${mode}" role="subagent" name="${role.name}"${machineAttribute(machine)}${causeAttribute(cause)} />`;
+      return `<active-mode mode="${mode}" role="subagent" name="${role.name}"${machineAttribute(machine)}${fromAttribute(from)}${causeAttribute(cause)} />`;
     default:
       throw new Error(`unknown session role: ${JSON.stringify(role satisfies never)}`);
   }

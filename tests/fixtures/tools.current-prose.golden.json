@@ -432,7 +432,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "description": "An event's id (e12)"
+          "description": "An event: yours (e12), your subagent's (t3/e2), or any session's (<session>/e2)"
         }
       }
     }
@@ -443,6 +443,10 @@
     "parameters": {
       "type": "object",
       "properties": {
+        "session": {
+          "type": "string",
+          "description": "Another session of this hub: its id (or its first 8 characters or more), or your subagent's task (t3)"
+        },
         "since": {
           "type": "string"
         },
@@ -518,6 +522,32 @@
     }
   },
   {
+    "name": "session_list",
+    "description": "The sessions of this hub, the newest first: a row each, its id, name, folder, last change, whether it works now, and the session that started it (a subagent's). `grep`: a regular expression over the name, the first message and the folder; `from`: how many rows to skip (`next` continues).\n\nCodemode: `tools.session_list(args)` resolves to `{ sessions, next? }`.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "cwd": {
+          "type": "string",
+          "description": "Only the sessions of this folder"
+        },
+        "grep": {
+          "type": "string"
+        },
+        "from": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Rows to skip: the `next` of the previous list continues"
+        },
+        "limit": {
+          "type": "number",
+          "minimum": 1,
+          "description": "Rows at most (50 when absent, 200 at most)"
+        }
+      }
+    }
+  },
+  {
     "name": "task_get",
     "description": "One task of the session whole, with its events.\n\nCodemode: `tools.task_get(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts }, events }`.",
     "parameters": {
@@ -528,7 +558,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "description": "A task's id (t3)"
+          "description": "A task: yours (t3), your subagent's (t3/t1: task t1 of the subagent of t3), or any session's (<session>/t1)"
         }
       }
     }
@@ -550,10 +580,15 @@
   },
   {
     "name": "task_list",
-    "description": "The session's tasks, the newest first: a row each, its id, name and state. task_get shows one whole.\n\nCodemode: `tools.task_list(args)` resolves to `{ tasks }`.",
+    "description": "The session's tasks, the newest first: a row each, its id, name and state. task_get shows one whole. `session`: another session's tasks, read from its journal.\n\nCodemode: `tools.task_list(args)` resolves to `{ tasks }`.",
     "parameters": {
       "type": "object",
-      "properties": {}
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "Another session of this hub: its id (or its first 8 characters or more), or your subagent's task (t3)"
+        }
+      }
     }
   },
   {
@@ -566,7 +601,8 @@
       ],
       "properties": {
         "id": {
-          "type": "string"
+          "type": "string",
+          "description": "A command task: yours (t3), your subagent's (t3/t1), or any session's (<session>/t1)"
         },
         "offset": {
           "type": "number",
@@ -584,7 +620,7 @@
   },
   {
     "name": "task_send",
-    "description": "Text for a running task: a command's stdin as given (add \\n for a line), a subagent's next message.\n\nCodemode: `tools.task_send(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts } }`.",
+    "description": "Text for a running task: a command's stdin as given (add \\n for a line), a subagent's next message. Or for any other session of this hub, by its id: a message as from the operator, marked with your session — it steers a run going on, or starts one.\n\nCodemode: `tools.task_send(args)` resolves to `{ task?: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts }, session?: { id, name?, cwd? }, delivered? }`.",
     "parameters": {
       "type": "object",
       "required": [
@@ -593,7 +629,8 @@
       ],
       "properties": {
         "id": {
-          "type": "string"
+          "type": "string",
+          "description": "A task of yours (t3), or a session of this hub: its id, or its first 8 characters or more"
         },
         "text": {
           "type": "string"
@@ -603,7 +640,7 @@
   },
   {
     "name": "task_start",
-    "description": "Start a task: `command` (a shell command in its own process group with the session's environment and secrets, recorded as bash's: its whole output in a directory of its own; its end event gives the same block as bash's answer: the verdict, the last lines of what it showed, the path of its whole log) or `subagent` (a task for a named subagent: a session like yours, on the same hub, that sees nothing of this conversation). Exactly one of the two. Returns the task at once (a subagent in the `foreground`: after its end); its end comes as an event.\n\nCodemode: `tools.task_start(args)` resolves to `{ task: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts }, ended?, event?: { id, at, source, text, facts?, task? } }`.",
+    "description": "Start a task: `command` (a shell command in its own process group with the session's environment and secrets, recorded as bash's: its whole output in a directory of its own; its end event gives the same block as bash's answer: the verdict, the last lines of what it showed, the path of its whole log) or `session` (a session like yours, on the same hub, that sees nothing of this conversation: with `subagent: true` a task for a named subagent; with `subagent: false` a session of the workspace, a tab as if the operator had opened it, and no task). Exactly one of the two. Returns the task at once (a subagent in the `foreground`: after its end), or the session of the workspace; a task's end comes as an event.\n\nCodemode: `tools.task_start(args)` resolves to `{ task?: { id, kind, name?, title, state, result, started, seconds, resultMode?, facts }, ended?, event?: { id, at, source, text, facts?, task? }, session?: { id, name?, cwd? } }`.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -660,34 +697,31 @@
             }
           }
         },
-        "subagent": {
+        "session": {
           "type": "object",
           "required": [
+            "subagent",
             "name",
             "prompt",
             "cwd",
             "mode"
           ],
           "properties": {
+            "subagent": {
+              "type": "boolean",
+              "description": "true: a subagent, your task, its end an event; false: a session of the workspace, as if the operator had opened it: no task, no event. No default"
+            },
             "name": {
               "type": "string",
-              "description": "The subagent's short name (lowercase letters, digits, dashes; at most 20): the operator sees @name; its next work under the same name continues its task and session"
+              "description": "A subagent's short name (lowercase letters, digits, dashes; at most 20): the operator sees @name; its next work under the same name continues its task and session. A session of the workspace: its name in the tabs"
             },
             "prompt": {
               "type": "string",
-              "description": "The whole task: the subagent sees nothing of this conversation"
+              "description": "The whole task: the session sees nothing of this conversation"
             },
             "cwd": {
               "type": "string",
-              "description": "Its working directory: absolute, or relative to the session cwd (`.` is it); a later task of the same name names the same one"
-            },
-            "fork": {
-              "type": "string",
-              "description": "The name of an earlier subagent of this session whose history the new one starts with, in its own cwd; that one goes on unchanged"
-            },
-            "model": {
-              "type": "string",
-              "description": "A model reference (provider/family[:thinking]); yours when absent"
+              "description": "Its working directory: absolute, or relative to the session cwd (`.` is it); a later task of the same subagent names the same one"
             },
             "mode": {
               "anyOf": [
@@ -702,9 +736,27 @@
               ],
               "description": "The mode its own work runs in, whatever yours: build when it is to make changes (they still ask the operator), plan for investigation, review or a plan"
             },
+            "model": {
+              "type": "string",
+              "description": "A model reference (provider/family[:thinking]); when absent, yours for a subagent, the defaults of new sessions for a session of the workspace"
+            },
+            "fork": {
+              "type": "string",
+              "description": "A subagent's only: the name of an earlier subagent of this session whose history the new one starts with, in its own cwd; that one goes on unchanged"
+            },
             "foreground": {
               "type": "boolean",
-              "description": "Only when the operator asks for it: its transcript is drawn in this session's, and the call waits for its end"
+              "description": "A subagent's only, and only when the operator asks for it: its transcript is drawn in this session's, and the call waits for its end"
+            },
+            "expect_s": {
+              "type": "number",
+              "minimum": 1,
+              "description": "A subagent's, required: how long its work should take, in seconds. Past it, and each time the time doubles, an event says it runs longer than expected: how long, its cost, its last line, its own tasks with their logs"
+            },
+            "timeout_s": {
+              "type": "number",
+              "minimum": 1,
+              "description": "A subagent's: its work is stopped past this many seconds, and its end comes as an event"
             }
           }
         }
@@ -722,6 +774,64 @@
       "properties": {
         "id": {
           "type": "string"
+        }
+      }
+    }
+  },
+  {
+    "name": "transcript_get",
+    "description": "One entry of a session's journal whole, by its number (transcript_list's `n`): images named by their type and size.",
+    "parameters": {
+      "type": "object",
+      "required": [
+        "session",
+        "n"
+      ],
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "A session of this hub: its id, or its first 8 characters or more, or your subagent's task (t3)"
+        },
+        "n": {
+          "type": "number",
+          "minimum": 1,
+          "description": "The entry's number"
+        }
+      }
+    }
+  },
+  {
+    "name": "transcript_list",
+    "description": "A session's journal in compact rows, one line each: `n` (the entry's number, transcript_get takes it), its time, its kind (user, assistant, call, result, bash, task, event, custom, other) and its text — a message's first line, a call's name with its arguments, a result's first line and its size. A message of another session is a user row `from <name>: …`. `from`: an entry's number, negative from the end; the last entries when absent; `next` continues.\n\nCodemode: `tools.transcript_list(args)` resolves to `{ session, count, rows, next? }`.",
+    "parameters": {
+      "type": "object",
+      "required": [
+        "session"
+      ],
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "A session of this hub (yours too): its id, or its first 8 characters or more, or your subagent's task (t3)"
+        },
+        "from": {
+          "type": "number",
+          "description": "The entry to start at: its number, or negative from the end (-20: the last twenty)"
+        },
+        "limit": {
+          "type": "number",
+          "minimum": 1,
+          "description": "Rows at most (50 when absent, 200 at most)"
+        },
+        "grep": {
+          "type": "string",
+          "description": "A regular expression over the rows' texts"
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Only rows of these kinds; all but `other` (what only keeps the session's state) when absent"
         }
       }
     }

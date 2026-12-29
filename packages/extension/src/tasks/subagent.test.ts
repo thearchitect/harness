@@ -15,6 +15,8 @@ import type { ChildAgent, ChildAgents, ChildLaunch, ChildRecord } from "../host.
 import { Journal } from "./journal.ts";
 import { lastRunOutcome, Subagents, type SubagentStartOptions } from "./subagent.ts";
 import { TaskBook } from "./tasks.ts";
+import { ManualClock } from "#protocol/clock.ts";
+import { until } from "#testkit/wait.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "subagent-test-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -27,8 +29,10 @@ function storedSession(file: string, cwd: string): void {
 }
 
 /** Subagents over children the test plays: each launch is kept, a new session gets a stored file in its cwd, every prompt is kept. */
-function setup() {
+function setup(clock?: ManualClock) {
   const root = mkdtempSync(join(dir, "case-"));
+  const calls: string[] = [];
+  const entries: { customType: string; data: unknown }[] = [];
   const sessionsDir = join(root, "sessions");
   const launches: ChildLaunch[] = [];
   const prompts: string[] = [];
@@ -51,6 +55,7 @@ function setup() {
         sessionFile,
         onExit: () => () => undefined,
         call: (record) => {
+          calls.push(record.type);
           if (record.type === "harness_prompt") {
             prompts.push(String(record.text));
           } else {
@@ -66,17 +71,17 @@ function setup() {
       return Promise.resolve(agent);
     },
   };
-  const pi = { sendMessage: () => undefined, appendEntry: () => undefined } as unknown as ExtensionAPI;
+  const pi = { sendMessage: () => undefined, appendEntry: (customType: string, data: unknown) => entries.push({ customType, data }) } as unknown as ExtensionAPI;
   const ctx = { cwd: root, sessionManager: { getBranch: () => [] }, isIdle: () => true } as unknown as ExtensionContext;
   const book = new TaskBook(() => undefined);
   const journal = new Journal();
   book.attach(pi);
   journal.attach(pi, ctx);
-  const subagents = new Subagents({ book, journal, mode: () => "build", children: childAgents, madness: () => false, publishLane: () => undefined, sessionsDir });
+  const subagents = new Subagents({ book, journal, mode: () => "build", children: childAgents, madness: () => false, publishLane: () => undefined, sessionsDir, ...(clock !== undefined ? { clock } : {}) });
 
   /** A task begun: its prompt sent. */
-  const start = async (options: Pick<SubagentStartOptions, "name" | "cwd" | "fork">) => {
-    const task = await subagents.start({ prompt: "the task", mode: "build", resultMode: "build", foreground: false, pi, ctx, ...options });
+  const start = async (options: Pick<SubagentStartOptions, "name" | "cwd" | "fork"> & Partial<Pick<SubagentStartOptions, "expectMs" | "timeoutMs">>) => {
+    const task = await subagents.start({ prompt: "the task", mode: "build", resultMode: "build", foreground: false, expectMs: 3_600_000, pi, ctx, ...options });
     await subagents.begin(task.id);
     return task;
   };
@@ -90,8 +95,76 @@ function setup() {
       { type: "agent_settled", aborted: false },
       { type: "harness_state", state: initialHarnessState() },
     );
-  return { root, sessionsDir, launches, prompts, start, ends, book };
+  /** The texts of the events the journal recorded. */
+  const events = () => entries.filter((entry) => entry.customType === "harness-event").map((entry) => String((entry.data as { text?: unknown }).text));
+  return { root, sessionsDir, launches, prompts, calls, children, start, ends, book, events };
 }
+
+test("past its expected time, and each time the time doubles, a subagent's event says how long it ran, its cost, its last line, its own tasks with their logs", async () => {
+  const clock = new ManualClock(1_000_000);
+  const { root, start, children, events } = setup(clock);
+  const log = join(root, "tests.log");
+  writeFileSync(log, "+00:00:01.000 compiling\n+00:00:02.000 3 passed\n+00:00:03.000 waiting for the server\n");
+  const command = (id: string, name: string, state: "running" | "failed" | "done") => ({
+    id,
+    kind: "command" as const,
+    name,
+    title: name,
+    state,
+    startedAt: clock.now(),
+    resultMode: "build" as const,
+    facts: { command: name, cwd: root, log, outputBytes: 0, outputLines: 3, ...(state === "failed" ? { exitCode: 2 } : {}) },
+  });
+  const task = await start({ name: "long", cwd: root, expectMs: 600_000 });
+  children.at(-1)?.say(
+    { type: "agent_start" },
+    { type: "harness_state", state: { ...initialHarnessState(), settled: false, tasks: [command("t1", "tests", "running"), command("t2", "lint", "failed"), command("t3", "build", "done")] } },
+    { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Looking.\nRunning the tests again." }], usage: { cost: { total: 1.25 } }, stopReason: "toolUse" } },
+  );
+  assert.deepEqual(events(), [], "nothing before its expected time");
+
+  clock.advance(600_000);
+  await until(() => events().length === 1, "the event past its expected time");
+  assert.equal(
+    events()[0],
+    [
+      `${task.id} @long: running past its expected 600.0 s · 600.0 s · $1.250`,
+      "its last line: Running the tests again.",
+      "its tasks:",
+      `  t1 tests: running · 600.0 s · log ${log}`,
+      "    +00:00:01.000 compiling",
+      "    +00:00:02.000 3 passed",
+      "    +00:00:03.000 waiting for the server",
+      `  t2 lint: failed (exit 2) · log ${log}`,
+    ].join("\n"),
+  );
+
+  // 2×, 4×: one more each time the time doubles, none between
+  clock.advance(500_000);
+  clock.advance(100_000);
+  await until(() => events().length === 2, "the event at twice its expected time");
+  clock.advance(1_199_999);
+  clock.advance(1);
+  await until(() => events().length === 3, "the event at four times its expected time");
+  assert.match(events()[2] ?? "", /running past its expected 600\.0 s · 2400\.0 s/);
+});
+
+test("a subagent's timeout stops its work: its end says it was stopped by its timeout", async () => {
+  const clock = new ManualClock(1_000_000);
+  const { root, start, children, calls, book, events } = setup(clock);
+  const task = await start({ name: "bounded", cwd: root, expectMs: 3_600_000, timeoutMs: 60_000 });
+  children.at(-1)?.say({ type: "agent_start" }, { type: "harness_state", state: { ...initialHarnessState(), settled: false } });
+  clock.advance(60_000);
+  await until(() => calls.includes("harness_work_stop"), "its work stopped at its timeout");
+  children.at(-1)?.say(
+    { type: "agent_end", messages: [{ role: "assistant", content: [], stopReason: "aborted" }] },
+    { type: "agent_settled", aborted: true },
+    { type: "harness_state", state: initialHarnessState() },
+  );
+  assert.equal(book.get(task.id)?.state, "stopped");
+  assert.equal(book.get(task.id)?.stoppedBy, "timeout");
+  assert.match(events().at(-1) ?? "", /stopped by its timeout \(60 s\)/);
+});
 
 test("a later work of the same name continues its task (its id) and its session in its directory; another directory is refused with the fork named", async () => {
   const { root, launches, start, ends, book } = setup();

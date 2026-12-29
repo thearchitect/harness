@@ -62,7 +62,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { tui } }) {
         const never = join(stand.root, "never");
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { subagent: { name: "busy", prompt: "Work.", cwd: ".", mode: "build" } } }] },
+          { toolCalls: [{ name: "task_start", args: { session: { subagent: true, name: "busy", prompt: "Work.", cwd: ".", mode: "build", expect_s: 3600 } } }] },
           { text: "busy started" },
           { agent: "busy", toolCalls: [{ name: "task_start", args: { command: { command: `while [ ! -e ${never} ]; do sleep 0.05; done`, name: "its-job", timeout_s: 600, expect_s: 600 } } }] },
           { agent: "busy", text: "waiting for its job" },

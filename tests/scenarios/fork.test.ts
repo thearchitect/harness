@@ -227,7 +227,7 @@ describe("subagents' folders", () => {
     const main = workbench.activeTab();
     const model = () => client.full.get(`local/${main?.agent?.id ?? ""}`);
     const answered = (text: string) => () => JSON.stringify(model()?.items ?? []).includes(text) && model()?.running === false;
-    const task = (name: string, args: Record<string, unknown>) => ({ name: "task_start", args: { subagent: { name, prompt: "Map it.", mode: "build", ...args } } });
+    const task = (name: string, args: Record<string, unknown>) => ({ name: "task_start", args: { session: { subagent: true, name, prompt: "Map it.", mode: "build", expect_s: 3600, ...args } } });
     stand.script([
       { toolCalls: [task("mapper", { cwd: tree })] },
       { text: "delegated" },

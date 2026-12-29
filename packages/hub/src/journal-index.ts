@@ -345,6 +345,7 @@ export class JournalIndex {
         count: row.count,
         firstMessage: row.first_message !== null && row.first_message !== "" ? row.first_message : "(no messages)",
         ...(row.subagent === 1 ? { subagent: true as const } : {}),
+        ...(row.subagent === 1 && row.parent_session !== null ? { parentSession: row.parent_session } : {}),
       };
     }
   }

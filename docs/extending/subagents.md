@@ -95,18 +95,60 @@ pi.events.emit("harness:event", { source: "quake-alerts", text: "M6.1 near Tokyo
 
 | Tool | What it does |
 |---|---|
-| `task_start` | starts a task and answers at once: exactly one of `command: { command, timeout_s, expect_s, cwd?, name?, watch? }` (`timeout_s` and `expect_s` numbers, or `null` for a background process) and `subagent: { name, prompt, cwd, mode, fork?, model?, foreground? }`; its end is handled in the mode of the run that starts it |
+| `task_start` | starts a task and answers at once: exactly one of `command: { command, timeout_s, expect_s, cwd?, name?, watch? }` (`timeout_s` and `expect_s` numbers, or `null` for a background process) and `session: { subagent, name, prompt, cwd, mode, model?, fork?, foreground?, expect_s?, timeout_s? }`; a task's end is handled in the mode of the run that starts it |
 | `task_handle_result_in_plan` | a running task's end is handled in PLAN (the operator asked not to act on it) |
-| `task_list` | the tasks, the newest first, a row each: `id`, `name`, `state` |
-| `task_get` | one task whole by its `id`, with its events |
-| `task_send` | a command's stdin as given; a subagent's next message |
+| `task_list` | the tasks, the newest first, a row each: `id`, `name`, `state`; `session`: another session's |
+| `task_get` | one task whole by its reference, with its events |
+| `task_send` | a command's stdin as given; a subagent's next message; any other session's message, by its id |
 | `task_stop` | stops a command's process group, or a subagent's work: its run and all its tasks |
 | `task_output` | a command's block, running or ended, as its events tell it; asked for lines, from its whole log, stamped: a page of whole lines from a byte `offset`, the last lines, or the lines matching `grep` (after the stamp) |
-| `event_list` | the journal in order, a row each (`id`, `at`, `source`, `task`): `since` (an event's id or a time), `source`, `task` |
-| `event_get` | one event whole by its `id` |
+| `event_list` | the journal in order, a row each (`id`, `at`, `source`, `task`): `since` (an event's id or a time), `source`, `task`; `session`: another session's |
+| `event_get` | one event whole by its reference |
+| `session_list` | the hub's sessions, the newest first, a row each: `session`, `name`, `cwd`, `modified`, `running`, `parent` (the session that started a subagent's); `cwd`, `grep`, `from` (an offset; `next` continues), `limit` |
+| `transcript_list` | a session's journal in compact rows `{ n, at, kind, text }` (`n` the entry's number; `kind` user, assistant, call, result, bash, task, event, custom or other); `from` an entry's number (negative: from the end; the last entries when absent), `limit`, `grep`, `kinds`; `next` continues |
+| `transcript_get` | one entry of a session's journal whole, by its number (images named by their type and size) |
 
-A list holds rows, its items are got whole by id: a list that grows with the session never fills
-the model's context.
+A list holds rows, its items are got whole by reference: a list that grows with the session never
+fills the model's context.
+
+### Sessions, one kind of thing
+
+`session` starts a session like the agent's, on the same hub; `subagent` says which kind, with no
+default, since a mistake either way costs (a tab the operator did not want, or a task nobody
+waits for):
+
+- `subagent: true` — a subagent: a task `tN` the agent follows, its end an event (below). It
+  names `expect_s`, how long its work should take: past it, and each time the time doubles (1×,
+  2×, 4×), an event says it runs longer than expected — how long it has run, its cost, the last
+  line of its report, its own tasks (the running ones with their last lines, the failed ones, each
+  with its log); none while it is in the foreground (the operator watches it), again after
+  `/background`. `timeout_s` stops its work past it (`stoppedBy: timeout`). A subagent starts none.
+- `subagent: false` — a session of the workspace, as if the operator had opened it, by the
+  operations a window uses through the agent's own hub connection: `session_new` in `cwd`, its
+  agent (the hub's defaults of new sessions, `model` over them), its name, its first message
+  (`prompt`, in `mode`), and its tab at the end of the first block, where "+ new" puts one. It is
+  no task: the answer is `{ session }`, no event comes of it; `foreground`, `expect_s`, `timeout_s`
+  and `fork` are refused. A subagent may start one.
+
+Every session of the hub reads alike, live or stored, this one or another: the tools read the hub's
+list (`sessions_list` with `agents_list`), a journal by its entries' numbers (`journal_read`, page by
+page) and a command's log by its path; a session's tasks and events are its journal's records. One
+grammar of references for every tool: a session by its id, a unique prefix of it of at least eight
+characters, or one of the agent's subagents' tasks (`t3`: its session); a task `t3` (own), `t3/t1`
+(task `t1` of the subagent of `t3`), `<session>/t1` (any session's); an event the same with `eN`.
+
+`task_send` to a session (by its id) writes a message as from the operator: into a run going on as
+steering, else it starts one (a stored session's agent is started first). It is HAP `harness_prompt`
+with `from: { session, name }` — the hub drops a `from` a client names and sets its `session` to the
+writing agent's own — and the session records it as a `harness-message` custom message marked with
+its sender, which every client draws as the operator's message under a muted `from <name>`; the
+selector of the run it starts or steers names it (`from="<name>"`), so the model never takes
+another session's words for the operator's. The name is a subagent's `@name`, else the session's
+name, else its first message's first line, else the start of its id.
+
+The rule of their use is the prompt's: any of this only when the operator asks for it or agrees to
+it in the chat; one's own subagents' sessions are one's own to look into when the work needs it.
+No gate guards it: the agent can read any file anyway.
 
 Each answers with a typed object (`structuredContent`: what codemode scripts get) and the same
 object as YAML. The rules of their use are the prompt's (`tool_guidelines.task_start`): a subagent

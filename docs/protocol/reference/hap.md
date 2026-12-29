@@ -31,6 +31,7 @@ A message in an explicit mode; steers when a run is on. Answered after pi's pref
 | `mode` | `"plan"` \| `"build"` |  | The run's mode |
 | `images` | { type, data, mimeType }[] |  | Attached images |
 | `machine` | string |  | Set by the hub as it passes the request on: the machine of the operator's connection it came from; from an agent (its subagent's work), that agent's own operator's machine |
+| `from` | { session, name } |  | Another session's message (task_send, task_start): dropped by the hub from a client's connection; the agent records it as a harness-message marked with its sender |
 
 ### `harness_set`
 

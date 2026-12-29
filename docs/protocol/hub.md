@@ -118,7 +118,14 @@ tells every client — not the agents' own connections — what a pass over a jo
 take 256 KB or less, else the hint alone and the client reads what it lacks. A pass follows each
 write an agent tells (`harness_journal`), a read and a list: so a session without an agent is told
 too, when the list finds its file changed. `sessions_list` names each session's `generation` and
-`count`: a copy with both the same is current, and a lost hint is made good by the next list.
+`count`: a copy with both the same is current, and a lost hint is made good by the next list. A
+subagent's session names `parentSession`, the session file of the agent that started it.
+
+An agent is a client of its hub too, over its own connection: it reads any session (`sessions_list`,
+`agents_list`, `journal_read`), starts one as a window does (`session_new`, `agent_start`,
+`workspace_change`) and writes to another's agent (`harness_prompt`). Its `harness_prompt` may
+name `from: { session, name }`, another session's message: the hub sets `from.session` to the
+writing agent's own session, and drops a `from` that a client's connection names.
 
 ## Browsers
 

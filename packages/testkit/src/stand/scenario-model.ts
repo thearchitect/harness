@@ -35,6 +35,8 @@ import {
 export type ScriptedTurn = {
   /** "main" (default): a session's own agent; otherwise the name of the subagent that plays it. */
   agent?: string;
+  /** Played only in a session whose messages (the user's role: the operator's, another session's, the project's instructions) hold this text (of several sessions that play "main": which one). */
+  session?: string;
   thinking?: string;
   text?: string;
   toolCalls?: { name: string; args: Record<string, unknown> }[];
@@ -93,6 +95,13 @@ function startedByEvent(context: { messages: Message[] }): boolean {
   return false;
 }
 
+/** The texts of the request's user messages: what tells sessions that play "main" apart. */
+function userTexts(context: { messages: Message[] }): string {
+  return context.messages
+    .flatMap((message) => (message.role !== "user" ? [] : typeof message.content === "string" ? [message.content] : message.content.map((block) => (block.type === "text" ? block.text : ""))))
+    .join("\n");
+}
+
 /** Claims turn `index` for this process; false when another agent played it. */
 function claim(scenarioPath: string, index: number): boolean {
   const dir = `${scenarioPath}.played`;
@@ -110,14 +119,14 @@ export default function scenarioModel(pi: ExtensionAPI): void {
   const requestsPath = process.env.HARNESS_TEST_REQUESTS;
   // read at every request: a test adds turns while the agent runs
   const turns = (): ScriptedTurn[] => (scenarioPath !== undefined && scenarioPath !== "" ? (JSON.parse(readFileSync(scenarioPath, "utf8")) as ScriptedTurn[]) : []);
-  const nextTurn = (me: string, run: "operator" | "event"): ScriptedTurn | undefined => {
+  const nextTurn = (me: string, run: "operator" | "event", session: string): ScriptedTurn | undefined => {
     if (scenarioPath === undefined || scenarioPath === "") {
       return undefined;
     } else {
       const list = turns();
       for (let index = 0; index < list.length; index += 1) {
         const turn = list[index];
-        if (turn !== undefined && (turn.agent ?? "main") === me && (turn.on === undefined || turn.on === run) && claim(scenarioPath, index)) {
+        if (turn !== undefined && (turn.agent ?? "main") === me && (turn.on === undefined || turn.on === run) && (turn.session === undefined || session.includes(turn.session)) && claim(scenarioPath, index)) {
           return turn;
         } else {
           // another agent's turn, or played already
@@ -146,7 +155,7 @@ export default function scenarioModel(pi: ExtensionAPI): void {
     } else {
       // requests are not recorded
     }
-    const turn = nextTurn(me, startedByEvent(context) ? "event" : "operator");
+    const turn = nextTurn(me, startedByEvent(context) ? "event" : "operator", userTexts(context));
     if (turn === undefined) {
       return fauxAssistantMessage("(no scripted turn)");
     } else {

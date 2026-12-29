@@ -508,6 +508,15 @@ export class HapServer {
       case "harness_prompt": {
         // one after another: a message's mode is taken with that message, before the next one sets its own
         const session = this.session;
+        const from = request.from;
+        if (from !== undefined) {
+          // another session's message: marked with its sender, in turn with the operator's (a run it starts is active at once: the next one steers)
+          const sent = this.prompts.then(() => ({ delivered: this.controller.messageFrom({ text: request.text, from, ...(request.mode !== undefined ? { mode: request.mode } : {}), ...(request.machine !== undefined ? { machine: request.machine } : {}) }) }));
+          this.prompts = sent.catch(() => undefined);
+          return sent;
+        } else {
+          // the operator's message
+        }
         const name = /^\/(\S+)/.exec(request.text)?.[1];
         if (name !== undefined && session.extensionRunner.getRegisteredCommands().some((command) => command.invocationName === name)) {
           if (request.machine !== undefined) {

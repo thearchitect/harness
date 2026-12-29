@@ -28,6 +28,8 @@ import { ForegroundLane, type LanePublish } from "./lanes.ts";
 import { SubagentSession } from "./subagent-session.ts";
 import type { TaskEntryData } from "#protocol/entry-types.ts";
 import type { TaskBook } from "./tasks.ts";
+import { readLog } from "./log-read.ts";
+import { commandSeconds } from "../tools/command-result.ts";
 
 export type SubagentStartOptions = {
   name: string;
@@ -43,6 +45,10 @@ export type SubagentStartOptions = {
   resultMode: RunMode;
   /** The operator asked for it in the foreground: the call waits for its end, its transcript drawn in the caller's. */
   foreground: boolean;
+  /** How long its work should take: past it, and each time the time doubles, an event says so. */
+  expectMs: number;
+  /** Its work is stopped past it; undefined: none. */
+  timeoutMs?: number;
   pi: ExtensionAPI;
   ctx: ExtensionContext;
 };
@@ -65,6 +71,9 @@ type Run = {
   endEvent?: HarnessEvent;
   /** The task's prompt until it begins. */
   prompt?: string;
+  /** The next look past its expected time, and its timeout, while its work goes on. */
+  expectTimer?: unknown;
+  timeoutTimer?: unknown;
   off: () => void;
 };
 
@@ -108,6 +117,12 @@ export function lastRunOutcome(branch: readonly BranchEntry[]): { outcome: "done
   } else {
     return { outcome: "done" };
   }
+}
+
+/** A timer of a task's times holds nothing open: the agent lives by its own work, not by a look ahead. */
+function unheld(timer: unknown): unknown {
+  (timer as { unref?: () => void } | undefined)?.unref?.();
+  return timer;
 }
 
 export class Subagents {
@@ -160,7 +175,14 @@ export class Subagents {
         // a new follow took the model at its start, or the model it has
       }
       const title = options.prompt.split("\n").find((line) => line.trim() !== "")?.trim() ?? options.prompt;
-      const facts = { session: session.info.session, agentId: session.info.agentId, mode: options.mode, ...(options.foreground ? { foreground: true as const } : {}) };
+      const facts = {
+        session: session.info.session,
+        agentId: session.info.agentId,
+        mode: options.mode,
+        expectS: Math.round(options.expectMs / 1000),
+        ...(options.timeoutMs !== undefined ? { timeoutS: Math.round(options.timeoutMs / 1000) } : {}),
+        ...(options.foreground ? { foreground: true as const } : {}),
+      };
       // its earlier work's task continued: the same id and row, what it did so far (cost, files) kept
       const task: SubagentTask =
         last?.kind === "subagent"
@@ -170,7 +192,7 @@ export class Subagents {
               state: "running" as const,
               startedAt: this.clock.now(),
               resultMode: options.resultMode,
-              facts: (({ report: _report, foreground: _foreground, ...kept }) => ({ ...kept, ...facts, tasks: session.info.tasks }))(last.facts),
+              facts: (({ report: _report, foreground: _foreground, timeoutS: _timeout, ...kept }) => ({ ...kept, ...facts, tasks: session.info.tasks }))(last.facts),
             }))(last)
           : {
               id: this.deps.book.nextId(),
@@ -193,6 +215,7 @@ export class Subagents {
       }
       const run = this.follow(task, session, lane, background);
       run.prompt = placement.preface !== undefined ? `${placement.preface}\n\n${options.prompt}` : options.prompt;
+      this.arm(run);
       return run.task;
     }
   }
@@ -286,6 +309,7 @@ export class Subagents {
           const { endedAt: _ended, stoppedBy: _stopped, ...rest } = run.task;
           const { report: _report, ...facts } = run.task.facts;
           this.change(run, { ...rest, state: "running", startedAt: this.clock.now(), facts }, true);
+          this.arm(run);
           break;
         }
         case "result":
@@ -313,7 +337,98 @@ export class Subagents {
     }
   }
 
+  /**
+   * Its times from its start: a look past its expected time, again each time the time doubles (1×,
+   * 2×, 4×: as a command's), and its timeout, which stops its work.
+   */
+  private arm(run: Run): void {
+    this.disarm(run);
+    const expectS = run.task.facts.expectS;
+    const timeoutS = run.task.facts.timeoutS;
+    if (expectS !== undefined) {
+      const expectMs = expectS * 1000;
+      const look = (times: number): void => {
+        run.expectTimer = unheld(
+          this.clock.setTimeout(
+            () => {
+              void this.overrun(run, expectMs);
+              look(times * 2);
+            },
+            expectMs * times - (this.clock.now() - run.task.startedAt),
+          ),
+        );
+      };
+      look(1);
+    } else {
+      // a task of an earlier harness: no time expected
+    }
+    if (timeoutS !== undefined) {
+      run.timeoutTimer = unheld(
+        this.clock.setTimeout(
+          () => void this.stop(run.task.id, "timeout").catch(() => undefined),
+          timeoutS * 1000 - (this.clock.now() - run.task.startedAt),
+        ),
+      );
+    } else {
+      // no timeout: until its end
+    }
+  }
+
+  private disarm(run: Run): void {
+    for (const timer of [run.expectTimer, run.timeoutTimer]) {
+      if (timer !== undefined) {
+        this.clock.clearTimeout(timer);
+      } else {
+        // not set
+      }
+    }
+    run.expectTimer = undefined;
+    run.timeoutTimer = undefined;
+  }
+
+  /**
+   * Its work runs past its expected time: an event with how long it has run, its cost, the last line
+   * it said, and its own tasks — the running ones with their last lines, the failed ones — each with
+   * its log. None while it is in the foreground (the call waits for it, the operator watches it).
+   */
+  private async overrun(run: Run, expectMs: number): Promise<void> {
+    const task = run.task;
+    if (task.endedAt !== undefined || task.state !== "running" || run.lane !== undefined) {
+      return; // ended, waiting for the operator, or watched in the foreground
+    } else {
+      const now = this.clock.now();
+      const said = (task.facts.report ?? "").split("\n").findLast((line) => line.trim() !== "")?.trim();
+      const own: string[] = [];
+      for (const child of task.facts.tasks ?? []) {
+        if (child.kind !== "command") {
+          // a subagent's tasks are commands
+        } else if (!taskEnded(child)) {
+          const tail = await readLog(child.facts.log, { tailLines: 3 }).then(
+            (page) => page.text,
+            () => "",
+          );
+          own.push(`  ${child.id} ${taskLabel(child)}: running · ${commandSeconds(now - child.startedAt)} · log ${child.facts.log}`, ...tail.split("\n").filter((line) => line.trim() !== "").map((line) => `    ${line}`));
+        } else if (child.state === "failed") {
+          own.push(`  ${child.id} ${taskLabel(child)}: ${taskResult(child, "you")} · log ${child.facts.log}`);
+        } else {
+          // ended well, or stopped: nothing to look at
+        }
+      }
+      const lines = [
+        `${task.id} ${taskLabel(task)}: running past its expected ${commandSeconds(expectMs)} · ${commandSeconds(now - task.startedAt)} · $${task.facts.costUsd.toFixed(3)}`,
+        `its last line: ${said ?? "(nothing said yet)"}`,
+        ...(own.length > 0 ? ["its tasks:", ...own] : []),
+      ];
+      if (run.task.endedAt === undefined) {
+        this.deps.journal.emit({ source: "task", text: lines.join("\n"), facts: { expectS: Math.round(expectMs / 1000), costUsd: task.facts.costUsd }, task: run.task, mode: run.task.resultMode });
+      } else {
+        // it ended while its tasks' logs were read: its end tells it
+      }
+    }
+  }
+
   private finish(run: Run, outcome: "done" | "stopped" | "failed", text: string, error: string | undefined): void {
+    this.disarm(run);
     const report = text !== "" ? text : run.task.facts.report;
     run.task = {
       ...run.task,
@@ -480,7 +595,8 @@ export class Subagents {
             this.finish(run, ended.outcome, await session.lastText(), ended.outcome === "failed" ? ended.error : undefined);
             await session.close();
           } else {
-            // still running: its end is told as usual
+            // still running: its end is told as usual, its times from its start
+            this.arm(run);
           }
         } catch (error) {
           this.stopped(task, `not followed again: ${error instanceof Error ? error.message : String(error)}`);

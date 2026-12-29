@@ -81,7 +81,7 @@ describe("what the bundle sends to models", { skip }, () => {
     stand.script([
       { toolCalls: [{ name: "codemode", args: { code: 'const r = await tools.mcp__probe__echo({ text: "hi" }); text(r.content[0].text);' } }] },
       // in the foreground: its result comes back in the call
-      { toolCalls: [{ name: "task_start", args: { subagent: { name: "builder", prompt: "Do it.", cwd: ".", mode: "build", model: "claude-code/opus:medium", foreground: true } } }] },
+      { toolCalls: [{ name: "task_start", args: { session: { subagent: true, name: "builder", prompt: "Do it.", cwd: ".", mode: "build", model: "claude-code/opus:medium", foreground: true, expect_s: 3600 } } }] },
       { text: "done" },
     ]);
     stand.claude([{ toolCalls: [{ name: "bash", args: { command: "echo from claude", timeout: 600 } }] }, { text: "built" }]);

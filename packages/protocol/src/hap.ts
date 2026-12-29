@@ -10,6 +10,7 @@ import type { ProtocolError } from "./errors.ts";
 import type { LogRecord } from "./log.ts";
 import type { ProviderGatePolicy } from "./provider-gate.ts";
 import type { LimitedProvider, Limits, ProviderLimits } from "./limits.ts";
+import type { SentFrom } from "./entry-types.ts";
 
 /** A pi RPC command, response, session event or extension_ui record. */
 export type PiRecord = { type: string; id?: string; [field: string]: unknown };
@@ -19,8 +20,11 @@ export type ImageAttachment = { type: "image"; data: string; mimeType: string };
 /** Requests a client sends to the agent; each gets one harness_response with the same id. */
 export type HapRequest =
   | { type: "harness_snapshot"; id: string }
-  /** `machine`: the operator's machine, set by the hub (from an agent: that agent's operator's). */
-  | { type: "harness_prompt"; id: string; text: string; mode?: RunMode; images?: ImageAttachment[]; machine?: string }
+  /**
+   * `machine`: the operator's machine, set by the hub (from an agent: that agent's operator's).
+   * `from`: another session's message (its id the hub's word, never a client's).
+   */
+  | { type: "harness_prompt"; id: string; text: string; mode?: RunMode; images?: ImageAttachment[]; machine?: string; from?: SentFrom }
   /** `model`: a model reference (model-ref.ts) the session selects and follows. */
   | { type: "harness_set"; id: string; madness?: boolean; model?: string }
   | { type: "harness_interrupt"; id: string; reason: string }

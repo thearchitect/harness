@@ -78,7 +78,7 @@ function taskId(model: AgentModel, name: string): string {
   return model.state.tasks.find((task) => task.name === name)?.id ?? "";
 }
 
-const subagent = (name: string, prompt: string, more: Record<string, unknown> = {}) => ({ name: "task_start", args: { subagent: { name, prompt, cwd: ".", mode: "build", ...more } } });
+const subagent = (name: string, prompt: string, more: Record<string, unknown> = {}) => ({ name: "task_start", args: { session: { subagent: true, name, prompt, cwd: ".", mode: "build", expect_s: 3600, ...more } } });
 
 /** The task of that name, once it has ended. */
 function ended(model: AgentModel, name: string): boolean {
@@ -182,8 +182,8 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw }, memo }) {
         const main = memo.main as { id: string; model: AgentModel };
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { subagent: { name: "thinker", prompt: "Think long.", cwd: ".", mode: "build" } } }] },
-          { toolCalls: [{ name: "task_start", args: { subagent: { name: "thinker", prompt: "Again.", cwd: ".", mode: "build" } } }] },
+          { toolCalls: [subagent("thinker", "Think long.")] },
+          { toolCalls: [subagent("thinker", "Again.")] },
           { text: "started" },
           { agent: "thinker", toolCalls: [{ name: "bash", args: { command: "echo looking", timeout: 600 } }], until: "steered" },
           { agent: "thinker", text: "steered answer" },
@@ -303,7 +303,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw }, memo }) {
         const main = memo.main as { id: string; model: AgentModel };
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { subagent: { name: "doomed", prompt: "Work.", cwd: ".", mode: "build" } } }] },
+          { toolCalls: [subagent("doomed", "Work.")] },
           { text: "started doomed" },
           // its own agent killed under it: no end of its run will come from it
           { agent: "doomed", toolCalls: [{ name: "bash", args: { command: "kill -9 $PPID", timeout: 600 } }] },
@@ -360,7 +360,7 @@ export const scenario = defineScenario({
         stand.script([
           { toolCalls: [subagent("parent", "Delegate further.")] },
           { text: "delegated" },
-          { agent: "parent", toolCalls: [{ name: "task_start", args: { subagent: { name: "grandchild", prompt: "x", cwd: ".", mode: "build" } } }] },
+          { agent: "parent", toolCalls: [subagent("grandchild", "x")] },
           { agent: "parent", text: "could not delegate" },
           { text: "parent could not delegate", on: "event" },
         ]);
@@ -493,7 +493,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw }, memo }) {
         const main = memo.main as { id: string; model: AgentModel };
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { subagent: { name: "implementer", prompt: "Implement the agreed plan.", cwd: ".", mode: "build" } } }], on: "operator" },
+          { toolCalls: [subagent("implementer", "Implement the agreed plan.")], on: "operator" },
           { text: "handed it over", on: "operator" },
           { agent: "implementer", text: "implemented", until: "handed over" },
           { text: "reviewing the implementation", on: "event" },
@@ -549,7 +549,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw }, memo }) {
         const main = memo.main as { id: string; model: AgentModel; info: AgentInfo };
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { subagent: { name: "later", prompt: "Report later.", cwd: ".", mode: "build" } } }, { name: "task_start", args: { command: { command: "sleep 600", name: "server", timeout_s: null, expect_s: null } } }] },
+          { toolCalls: [subagent("later", "Report later."), { name: "task_start", args: { command: { command: "sleep 600", name: "server", timeout_s: null, expect_s: null } } }] },
           { text: "started them" },
           { agent: "later", text: "background report", until: "agent closed" },
           { text: "read the report" },
@@ -578,7 +578,7 @@ export const scenario = defineScenario({
       async run({ stand, clients: { raw } }) {
         const main = await session(raw, { cwd: stand.project });
         stand.script([
-          { toolCalls: [{ name: "task_start", args: { subagent: { name: "sleeper", prompt: "Work long.", cwd: ".", mode: "build" } } }] },
+          { toolCalls: [subagent("sleeper", "Work long.")] },
           { text: "left it working" },
           { agent: "sleeper", text: "halfway there", toolCalls: [{ name: "bash", args: { command: "sleep 600", timeout: 600 } }] },
         ]);

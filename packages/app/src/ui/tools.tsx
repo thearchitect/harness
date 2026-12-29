@@ -68,11 +68,18 @@ export function toolTitle(name: string, args: Args): ToolTitle {
       return { head: "display_file", rest: `${str(args.path) ?? ""}${range}` };
     }
     case "task_start": {
-      const subagent = typeof args.subagent === "object" && args.subagent !== null ? (args.subagent as Args) : undefined;
+      // a session: a subagent's `@name`, a session of the workspace's `session <name>`; `subagent`: an earlier harness's calls, a subagent's start
+      const session =
+        typeof args.session === "object" && args.session !== null
+          ? (args.session as Args)
+          : typeof args.subagent === "object" && args.subagent !== null
+            ? { ...(args.subagent as Args), subagent: true }
+            : undefined;
       const command = typeof args.command === "object" && args.command !== null ? (args.command as Args) : undefined;
-      if (subagent !== undefined) {
-        const how = [str(subagent.mode), str(subagent.model), subagent.foreground === true ? "foreground" : undefined].filter((part): part is string => part !== undefined);
-        return { head: "task_start", rest: `@${str(subagent.name) ?? ""}${how.length > 0 ? ` · ${how.join(" · ")}` : ""}` };
+      if (session !== undefined) {
+        const how = [str(session.mode), str(session.model), session.foreground === true ? "foreground" : undefined].filter((part): part is string => part !== undefined);
+        const named = session.subagent === false ? `session ${str(session.name) ?? ""}` : `@${str(session.name) ?? ""}`;
+        return { head: "task_start", rest: `${named}${how.length > 0 ? ` · ${how.join(" · ")}` : ""}` };
       } else {
         const notes = [str(command?.name), timeoutLabel(command?.timeout_s as number | null | undefined)].filter((part): part is string => part !== undefined);
         return { head: "task_start", rest: `${str(command?.command)?.split("\n")[0] ?? ""}${notes.length > 0 ? ` · ${notes.join(" · ")}` : ""}` };
@@ -86,7 +93,20 @@ export function toolTitle(name: string, args: Args): ToolTitle {
 }
 
 /** The task tools whose result is their YAML (the TUI shows it whole). */
-export const TASK_TOOLS: ReadonlySet<string> = new Set(["task_start", "task_list", "task_get", "task_send", "task_stop", "task_handle_result_in_plan", "task_output", "event_list", "event_get"]);
+export const TASK_TOOLS: ReadonlySet<string> = new Set([
+  "task_start",
+  "task_list",
+  "task_get",
+  "task_send",
+  "task_stop",
+  "task_handle_result_in_plan",
+  "task_output",
+  "event_list",
+  "event_get",
+  "session_list",
+  "transcript_list",
+  "transcript_get",
+]);
 
 type TaskFacts = { id?: unknown; state?: unknown; result?: unknown; seconds?: unknown; facts?: { exitCode?: unknown; log?: unknown } };
 
@@ -94,7 +114,15 @@ type EventFacts = { id?: unknown; source?: unknown; task?: { id?: unknown } };
 
 /** A task tool's result in one line: the task's id, state and result, its time and exit code; an event's id, source and task; a list's count. */
 export function taskSummary(details: unknown): string {
-  const value = (typeof details === "object" && details !== null ? details : {}) as { task?: TaskFacts; event?: EventFacts; tasks?: unknown[]; events?: unknown[] };
+  const value = (typeof details === "object" && details !== null ? details : {}) as {
+    task?: TaskFacts;
+    event?: EventFacts;
+    tasks?: unknown[];
+    events?: unknown[];
+    session?: unknown;
+    sessions?: unknown[];
+    rows?: unknown[];
+  };
   const task = value.task;
   const event = value.event;
   const parts = [
@@ -109,6 +137,9 @@ export function taskSummary(details: unknown): string {
       : []),
     Array.isArray(value.tasks) ? `${value.tasks.length} task${value.tasks.length === 1 ? "" : "s"}` : undefined,
     Array.isArray(value.events) ? `${value.events.length} event${value.events.length === 1 ? "" : "s"}` : undefined,
+    Array.isArray(value.sessions) ? `${value.sessions.length} session${value.sessions.length === 1 ? "" : "s"}` : undefined,
+    Array.isArray(value.rows) ? `${value.rows.length} row${value.rows.length === 1 ? "" : "s"}` : undefined,
+    typeof value.session === "object" && value.session !== null ? `session ${String((value.session as { name?: unknown; id?: unknown }).name ?? (value.session as { id?: unknown }).id ?? "")}` : undefined,
   ].filter((part): part is string => part !== undefined && part !== "");
   return parts.join(" · ");
 }

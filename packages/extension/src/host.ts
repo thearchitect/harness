@@ -12,6 +12,8 @@ import type { AgentSettingGroup, HubOp, HubOps } from "#protocol/hub.ts";
 /** The agent's own operations on its hub (the agent is a client of it). */
 export interface HubRequests {
   request<K extends HubOp>(op: K, args: HubOps[K]["args"]): Promise<HubOps[K]["result"]>;
+  /** A HAP request or pi command for another agent of the hub (a session it writes to or starts); resolves with its answer. */
+  call<T = unknown>(agent: string, record: { type: string; [key: string]: unknown }): Promise<T>;
 }
 
 export type AskOptions = {

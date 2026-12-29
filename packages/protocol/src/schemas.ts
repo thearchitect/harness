@@ -348,6 +348,12 @@ export const HAP_REQUEST_SCHEMAS: Record<HapRequestType, TSchema> = {
       mode: Opt(Mode),
       images: Opt(Type.Array(Image, { description: "Attached images" })),
       machine: Opt(Str("Set by the hub as it passes the request on: the machine of the operator's connection it came from; from an agent (its subagent's work), that agent's own operator's machine")),
+      from: Opt(
+        Type.Object(
+          { session: Str("The writing session's id: set by the hub from the agent's connection it came over"), name: Str("The writing session's name as it calls itself") },
+          { description: "Another session's message (task_send, task_start): dropped by the hub from a client's connection; the agent records it as a harness-message marked with its sender" },
+        ),
+      ),
     },
     "A message in an explicit mode; steers when a run is on. Answered after pi's preflight with { disposition }.",
   ),

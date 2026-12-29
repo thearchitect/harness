@@ -1,11 +1,15 @@
-// The model's tools for the session's tasks and journal, and the operator's commands that show
-// them. One tool starts a task of either kind (`task_start`: a command or a subagent); the others
-// act on a task by its id or read the journal. A list is of rows (`task_list`, `event_list`: ids and
-// what tells them apart), its items are got whole by id (`task_get`, `event_get`): a list that grows
-// with the session never floods the model's context. Every result is a typed object
-// (structuredContent: what codemode scripts get) and the same object as YAML text (what the model
-// reads). Their texts, the rules of their use among them, are the instruction sets' (`tools.task_*`,
-// `tools.event_*`).
+// The model's tools for the session's tasks and journal, the hub's other sessions, and the
+// operator's commands that show them. One tool starts a task (`task_start`: a command, or a
+// session — a subagent's task, or a session of the workspace that is no task); the others act on a
+// task by its reference or read a journal. Every session of the hub reads alike, live or stored,
+// this one or another (sessions.ts; references: refs.ts), and any of them takes a message
+// (`task_send`), marked with the session that wrote it. A list is of rows (`task_list`,
+// `event_list`, `session_list`, `transcript_list`: what tells them apart), its items are got whole by
+// reference (`task_get`, `event_get`, `transcript_get`): a list that grows with the session never
+// floods the model's context. Every result is a typed object (structuredContent: what codemode
+// scripts get) and the same object as YAML text (what the model reads). Their texts, the rules of
+// their use among them, are the instruction sets' (`tools.task_*`, `tools.event_*`,
+// `tools.session_list`, `tools.transcript_*`).
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { resolve } from "node:path";
@@ -27,6 +31,14 @@ import { readLog } from "./log-read.ts";
 import type { Subagents, SubagentWaitOutcome } from "./subagent.ts";
 import type { TaskBook } from "./tasks.ts";
 import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
+import type { SentFrom } from "#protocol/entry-types.ts";
+import { taskLabel } from "#protocol/tasks.ts";
+import type { HubRequests } from "../host.ts";
+import { filteredEvents } from "./journal.ts";
+import { isTaskId, parseItemRef } from "./refs.ts";
+import { HubSessions, running, type HubSession, type JournalWork } from "./sessions.ts";
+import { DEFAULT_KINDS, entryRows, entryWhole, ROW_KINDS, type RowKind, type TranscriptRow } from "./transcript-rows.ts";
+import { startWorkspaceSession } from "./workspace-session.ts";
 
 const MODE = Type.Union([Type.Literal("plan"), Type.Literal("build")]);
 
@@ -79,11 +91,55 @@ const EVENT_ROW_SCHEMA = named(
   }),
 );
 
+// a session the tools name: its texts are the instruction set's `schemas.session_ref`
+const SESSION_REF_SCHEMA = named(
+  "session_ref",
+  Type.Object({
+    id: Type.String(),
+    name: Type.Optional(Type.String()),
+    cwd: Type.Optional(Type.String()),
+  }),
+);
+
+// the rows of the hub's sessions and of a transcript: their texts are `schemas.session_row` and `schemas.transcript_row`
+const SESSION_ROW_SCHEMA = named(
+  "session_row",
+  Type.Object({
+    session: Type.String(),
+    name: Type.Optional(Type.String()),
+    cwd: Type.String(),
+    modified: Type.String(),
+    running: Type.Boolean(),
+    parent: Type.Optional(Type.String()),
+  }),
+);
+
+const TRANSCRIPT_ROW_SCHEMA = named(
+  "transcript_row",
+  Type.Object({
+    n: Type.Number(),
+    at: Type.String(),
+    kind: Type.String(),
+    text: Type.String(),
+  }),
+);
+
 const TASK_RESULT_SCHEMA = Type.Object({
-  task: TASK_SCHEMA,
+  task: optional(TASK_SCHEMA),
   ended: Type.Optional(Type.String()),
   event: optional(EVENT_SCHEMA),
+  session: optional(SESSION_REF_SCHEMA),
 });
+
+/** Rows a list answers with when it names no limit, and at most. */
+const LIST_ROWS = 50;
+const LIST_ROWS_MAX = 200;
+
+/** Entries of a journal read at once while a transcript's rows are collected. */
+const TRANSCRIPT_WINDOW = 500;
+
+/** Lines of another session's running command its task_output shows, when it names none. */
+const OUTPUT_TAIL_LINES = 20;
 
 export type TaskToolsDeps = {
   book: TaskBook;
@@ -101,6 +157,12 @@ export type TaskToolsDeps = {
   model: (ctx: ExtensionContext) => string | undefined;
   /** This session is a subagent: it starts no subagents. */
   subagent: boolean;
+  /** The agent's hub: the sessions it reads, writes to and starts. */
+  hub: HubRequests;
+  /** The machine the operator writes from, as this session knows it: a session it writes to or starts takes it. */
+  operatorMachine: () => string | undefined;
+  /** The name this session signs its messages to other sessions with. */
+  senderName: (ctx: ExtensionContext) => string;
 };
 
 function regex(pattern: string): RegExp {
@@ -153,6 +215,67 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     }
   };
 
+  const sessions = new HubSessions(deps.hub);
+
+  /** The session one of this session's subagents' tasks names (`t3`); undefined for any other reference. */
+  const subagentSession = (ref: string): string | undefined => {
+    if (!isTaskId(ref)) {
+      return undefined;
+    } else {
+      const task = require(ref);
+      if (task.kind !== "subagent") {
+        throw new Error(`${ref} is a command: a session is named by its id, or by its subagent's task`);
+      } else {
+        return task.facts.session;
+      }
+    }
+  };
+
+  /** The session a reference names: this one (`own`), or another of the hub. */
+  const locateSession = async (ref: string, ctx: ExtensionContext): Promise<{ own: true } | { own: false; session: HubSession }> => {
+    const session = await sessions.find(ref, subagentSession);
+    return session.id === ctx.sessionManager.getSessionId() ? { own: true } : { own: false, session };
+  };
+
+  /**
+   * The task or event a reference names: this session's own (`tN`), or of another session (`tN/tM`:
+   * the subagent of task `tN`'s; `<session>/tM`), with that session's journal of work.
+   */
+  const locateItem = async (ref: string, item: "task" | "event", ctx: ExtensionContext): Promise<{ own: true; id: string } | { own: false; id: string; session: HubSession; work: JournalWork }> => {
+    const parsed = parseItemRef(ref, item);
+    switch (parsed.kind) {
+      case "own":
+        return { own: true, id: parsed.id };
+      case "subagent":
+      case "session": {
+        const at = await locateSession(parsed.kind === "subagent" ? parsed.via : parsed.session, ctx);
+        if (at.own) {
+          return { own: true, id: parsed.id };
+        } else {
+          return { own: false, id: parsed.id, session: at.session, work: await sessions.work(at.session) };
+        }
+      }
+      default:
+        throw new Error(`unknown reference: ${JSON.stringify(parsed satisfies never)}`);
+    }
+  };
+
+  /** A task of another session's journal, by its id there. */
+  const foreignTask = (work: JournalWork, id: string, session: HubSession): Task => {
+    const task = work.tasks.find((candidate) => candidate.id === id);
+    if (task === undefined) {
+      throw new Error(`no task ${id} in session ${session.id}: task_list { session: "${session.id}" } lists its tasks`);
+    } else {
+      return task;
+    }
+  };
+
+  /** A list's slice: from an offset, at most `limit` rows (LIST_ROWS when none, never more than LIST_ROWS_MAX). */
+  const rowsLimit = (limit: number | undefined): number => Math.max(1, Math.min(LIST_ROWS_MAX, Math.floor(limit ?? LIST_ROWS)));
+
+  /** This session as it signs a message to another. */
+  const sender = (ctx: ExtensionContext): SentFrom => ({ session: ctx.sessionManager.getSessionId(), name: deps.senderName(ctx) });
+
   registerOwnTool(pi, {
     name: "task_start",
     label: "Start task",
@@ -167,15 +290,18 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           expect_s: Type.Union([Type.Number({ minimum: 1 }), Type.Null()]),
         }),
       ),
-      subagent: Type.Optional(
+      session: Type.Optional(
         Type.Object({
+          subagent: Type.Boolean(),
           name: Type.String(),
           prompt: Type.String(),
           cwd: Type.String(),
-          fork: Type.Optional(Type.String()),
-          model: Type.Optional(Type.String()),
           mode: Type.Union([Type.Literal("plan"), Type.Literal("build")]),
+          model: Type.Optional(Type.String()),
+          fork: Type.Optional(Type.String()),
           foreground: Type.Optional(Type.Boolean()),
+          expect_s: Type.Optional(Type.Number({ minimum: 1 })),
+          timeout_s: Type.Optional(Type.Number({ minimum: 1 })),
         }),
       ),
     }),
@@ -184,8 +310,8 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     async execute(toolCallId, params, signal, _onUpdate, ctx) {
       // its end is handled in the mode of this run, never in a higher one
       const resultMode = deps.mode();
-      if ((params.command === undefined) === (params.subagent === undefined)) {
-        throw new Error("task_start takes exactly one of `command` and `subagent`");
+      if ((params.command === undefined) === (params.session === undefined)) {
+        throw new Error("task_start takes exactly one of `command` and `session`");
       } else if (params.command !== undefined && typeof params.command.timeout_s === "number" && typeof params.command.expect_s !== "number") {
         throw new Error("command.expect_s: how long the work should take, in seconds — a task with a result (a timeout_s) has one");
       } else if (params.command !== undefined) {
@@ -205,19 +331,38 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           ...(typeof params.command.timeout_s === "number" && typeof params.command.expect_s === "number" ? { expectMs: params.command.expect_s * 1000 } : {}),
         });
         return result({ task: taskView(task) });
-      } else if (deps.subagent) {
-        throw new Error("a subagent starts no subagents of its own");
       } else {
-        const options = params.subagent;
+        const options = params.session;
+        const mode: unknown = options?.mode;
+        const subagent: unknown = options?.subagent;
         if (options === undefined) {
-          throw new Error("task_start takes exactly one of `command` and `subagent`");
+          throw new Error("task_start takes exactly one of `command` and `session`");
+        } else if (typeof subagent !== "boolean") {
+          throw new Error("session.subagent: true for a subagent you follow as your task, false for a session of the workspace (no default: say which)");
+        } else if (!isRunMode(mode)) {
+          throw new Error("session.mode: plan or build — the mode its own work runs in");
+        } else if (!subagent && options.foreground !== undefined) {
+          throw new Error("session.foreground: a session of the workspace is no task — nothing waits for it");
+        } else if (!subagent && (options.expect_s !== undefined || options.timeout_s !== undefined)) {
+          throw new Error("session.expect_s, session.timeout_s: a session of the workspace is no task — no event comes of it");
+        } else if (!subagent && options.fork !== undefined) {
+          throw new Error("session.fork: fork is a subagent's");
+        } else if (!subagent) {
+          const started = await startWorkspaceSession(deps.hub, {
+            cwd: resolve(ctx.cwd, options.cwd),
+            name: options.name,
+            prompt: options.prompt,
+            mode,
+            ...(options.model !== undefined ? { model: options.model } : {}),
+            from: sender(ctx),
+            ...(deps.operatorMachine() !== undefined ? { machine: deps.operatorMachine() } : {}),
+          });
+          return result({ session: started });
+        } else if (deps.subagent) {
+          throw new Error("a subagent starts no subagents of its own");
+        } else if (options.expect_s === undefined) {
+          throw new Error("session.expect_s: how long its work should take, in seconds — a subagent has one");
         } else {
-          const mode: unknown = options.mode;
-          if (!isRunMode(mode)) {
-            throw new Error("subagent.mode: plan or build — the mode its own work runs in");
-          } else {
-            // named
-          }
           const model = options.model ?? deps.model(ctx);
           const foreground = options.foreground === true;
           const task = await subagents.start({
@@ -229,6 +374,8 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
             ...(model !== undefined ? { model } : {}),
             resultMode,
             foreground,
+            expectMs: options.expect_s * 1000,
+            ...(options.timeout_s !== undefined ? { timeoutMs: options.timeout_s * 1000 } : {}),
             pi,
             ctx,
           });
@@ -264,11 +411,18 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
   registerOwnTool(pi, {
     name: "task_list",
     label: "Tasks",
-    parameters: Type.Object({}),
+    parameters: Type.Object({ session: Type.Optional(Type.String()) }),
     outputSchema: Type.Object({ tasks: Type.Array(TASK_ROW_SCHEMA) }) as TSchema,
     executionMode: "parallel",
-    async execute() {
-      return result({ tasks: book.list().map(taskRow) });
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const at = params.session !== undefined ? await locateSession(params.session, ctx) : ({ own: true } as const);
+      if (at.own) {
+        return result({ tasks: book.list().map(taskRow) });
+      } else {
+        // the newest first, as this session's own
+        const tasks = (await sessions.work(at.session)).tasks;
+        return result({ tasks: [...tasks].sort((a, b) => b.startedAt - a.startedAt).map(taskRow) });
+      }
     },
   });
 
@@ -278,8 +432,13 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     parameters: Type.Object({ id: Type.String() }),
     outputSchema: Type.Object({ task: TASK_SCHEMA, events: Type.Array(EVENT_SCHEMA) }) as TSchema,
     executionMode: "parallel",
-    async execute(_toolCallId, params) {
-      return result({ task: taskView(require(params.id)), events: journal.list({ task: params.id }).map(eventView) });
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const at = await locateItem(params.id, "task", ctx);
+      if (at.own) {
+        return result({ task: taskView(require(at.id)), events: journal.list({ task: at.id }).map(eventView) });
+      } else {
+        return result({ task: taskView(foreignTask(at.work, at.id, at.session)), events: filteredEvents(at.work.events, { task: at.id }).map(eventView) });
+      }
     },
   });
 
@@ -287,21 +446,46 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     name: "task_send",
     label: "Write to task",
     parameters: Type.Object({ id: Type.String(), text: Type.String() }),
-    outputSchema: Type.Object({ task: TASK_SCHEMA }) as TSchema,
+    outputSchema: Type.Object({
+      task: optional(TASK_SCHEMA),
+      session: optional(SESSION_REF_SCHEMA),
+      delivered: Type.Optional(Type.Union([Type.Literal("steer"), Type.Literal("start")])),
+    }) as TSchema,
     executionMode: "sequential",
-    async execute(_toolCallId, params) {
-      const task = require(params.id);
-      switch (task.kind) {
-        case "command":
-          commands.send(task.id, params.text);
-          break;
-        case "subagent":
-          await subagents.send(task.id, params.text, "agent");
-          break;
-        default:
-          throw new Error(`unknown task kind: ${JSON.stringify(task satisfies never)}`);
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      if (isTaskId(params.id)) {
+        const task = require(params.id);
+        switch (task.kind) {
+          case "command":
+            commands.send(task.id, params.text);
+            break;
+          case "subagent":
+            await subagents.send(task.id, params.text, "agent");
+            break;
+          default:
+            throw new Error(`unknown task kind: ${JSON.stringify(task satisfies never)}`);
+        }
+        return result({ task: taskView(require(params.id)) });
+      } else {
+        // a session of the hub: a message as from the operator, marked with this session
+        const at = await locateSession(params.id, ctx);
+        if (at.own) {
+          throw new Error(`${params.id} is this session: a message to it is your own answer`);
+        } else {
+          const session = at.session;
+          const agent = session.agent?.id ?? (session.path !== undefined ? (await deps.hub.request("agent_start", { sessionFile: session.path })).agent.id : undefined);
+          if (agent === undefined) {
+            throw new Error(`session ${session.id} has neither an agent nor a journal`);
+          } else {
+            const machine = deps.operatorMachine();
+            const answer = await deps.hub.call<{ delivered?: unknown }>(agent, { type: "harness_prompt", text: params.text, from: sender(ctx), ...(machine !== undefined ? { machine } : {}) });
+            return result({
+              session: { id: session.id, ...(session.name !== undefined ? { name: session.name } : {}) },
+              ...(answer.delivered === "steer" || answer.delivered === "start" ? { delivered: answer.delivered } : {}),
+            });
+          }
+        }
       }
-      return result({ task: taskView(require(params.id)) });
     },
   });
 
@@ -359,15 +543,23 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
       grep: Type.Optional(Type.String()),
     }),
     executionMode: "parallel",
-    async execute(_toolCallId, params) {
-      const task = require(params.id);
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const at = await locateItem(params.id, "task", ctx);
+      const task = at.own ? require(at.id) : foreignTask(at.work, at.id, at.session);
       if (task.kind !== "command") {
-        throw new Error(`${task.id} is a subagent's task: its result is its report (task_get { id: "${task.id}" })`);
+        throw new Error(`${params.id} is a subagent's task: its result is its report (task_get { id: "${params.id}" })`);
       } else {
-        // the block its events tell, as it is now; asked for lines, they come from its whole log
-        const block = commands.has(task.id) ? commands.block(task.id) : (journal.list({ task: task.id }).at(-1)?.text ?? `${task.id}: ${task.state}`);
+        // the block its events tell, as it is now; another session's running command: its last lines; asked for lines, they come from its whole log
+        const lastEvent = at.own ? journal.list({ task: task.id }).at(-1) : filteredEvents(at.work.events, { task: task.id }).at(-1);
+        const block =
+          at.own && commands.has(task.id)
+            ? commands.block(task.id)
+            : (lastEvent?.text ??
+              (at.own
+                ? `${task.id}: ${task.state}`
+                : `${params.id} ${taskLabel(task)}: ${task.state}\nlog: ${task.facts.log}\n\n${(await readLog(task.facts.log, { tailLines: OUTPUT_TAIL_LINES }).catch((error: unknown) => ({ text: `(its log is not read: ${error instanceof Error ? error.message : String(error)})` }))).text}`));
         if (params.offset === undefined && params.tail_lines === undefined && params.grep === undefined) {
-          return { content: [{ type: "text", text: block }], details: { id: task.id } as { id: string; next?: number } };
+          return { content: [{ type: "text", text: block }], details: { id: params.id } as { id: string; next?: number } };
         } else {
           const read = await readLog(task.facts.log, {
             offset: params.offset,
@@ -376,7 +568,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           });
           const head = block.split("\n\n")[0] ?? block;
           const text = `${head}\nread: ${params.grep !== undefined ? `the lines matching ${params.grep}` : params.offset !== undefined ? `from offset ${params.offset}` : `the last ${params.tail_lines} lines`} · next offset: ${read.next}\n\n${read.text}`;
-          return { content: [{ type: "text", text }], details: { id: task.id, next: read.next } };
+          return { content: [{ type: "text", text }], details: { id: params.id, next: read.next } };
         }
       }
     },
@@ -386,14 +578,21 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     name: "event_list",
     label: "Events",
     parameters: Type.Object({
+      session: Type.Optional(Type.String()),
       since: Type.Optional(Type.String()),
       source: Type.Optional(Type.String()),
       task: Type.Optional(Type.String()),
     }),
     outputSchema: Type.Object({ events: Type.Array(EVENT_ROW_SCHEMA) }) as TSchema,
     executionMode: "parallel",
-    async execute(_toolCallId, params) {
-      return result({ events: journal.list({ ...(params.since !== undefined ? { since: params.since } : {}), ...(params.source !== undefined ? { source: params.source } : {}), ...(params.task !== undefined ? { task: params.task } : {}) }).map(eventRow) });
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const filter = { ...(params.since !== undefined ? { since: params.since } : {}), ...(params.source !== undefined ? { source: params.source } : {}), ...(params.task !== undefined ? { task: params.task } : {}) };
+      const at = params.session !== undefined ? await locateSession(params.session, ctx) : ({ own: true } as const);
+      if (at.own) {
+        return result({ events: journal.list(filter).map(eventRow) });
+      } else {
+        return result({ events: filteredEvents((await sessions.work(at.session)).events, filter).map(eventRow) });
+      }
     },
   });
 
@@ -403,12 +602,107 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     parameters: Type.Object({ id: Type.String() }),
     outputSchema: Type.Object({ event: EVENT_SCHEMA }) as TSchema,
     executionMode: "parallel",
-    async execute(_toolCallId, params) {
-      const event = journal.get(params.id);
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const at = await locateItem(params.id, "event", ctx);
+      const event = at.own ? journal.get(at.id) : at.work.events.find((candidate) => candidate.id === at.id);
       if (event === undefined) {
-        throw new Error(`no event ${params.id}: event_list lists the events of this session`);
+        throw new Error(`no event ${params.id}: event_list lists the events of ${at.own ? "this session" : `session ${at.session.id}`}`);
       } else {
         return result({ event: eventView(event) });
+      }
+    },
+  });
+
+  registerOwnTool(pi, {
+    name: "session_list",
+    label: "Sessions",
+    parameters: Type.Object({
+      cwd: Type.Optional(Type.String()),
+      grep: Type.Optional(Type.String()),
+      from: Type.Optional(Type.Number({ minimum: 0 })),
+      limit: Type.Optional(Type.Number({ minimum: 1 })),
+    }),
+    outputSchema: Type.Object({ sessions: Type.Array(SESSION_ROW_SCHEMA), next: Type.Optional(Type.Number()) }) as TSchema,
+    executionMode: "parallel",
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const pattern = params.grep !== undefined ? regex(params.grep) : undefined;
+      const cwd = params.cwd !== undefined ? resolve(ctx.cwd, params.cwd) : undefined;
+      const all = (await sessions.list()).filter(
+        (session) => (cwd === undefined || resolve(session.cwd) === cwd) && (pattern === undefined || [session.name, session.firstMessage, session.cwd].some((text) => text !== undefined && pattern.test(text))),
+      );
+      const from = Math.floor(params.from ?? 0);
+      const shown = all.slice(from, from + rowsLimit(params.limit));
+      const rows = shown.map((session) => ({
+        session: session.id,
+        ...(session.name !== undefined ? { name: session.name } : {}),
+        cwd: session.cwd,
+        modified: new Date(session.modified).toISOString(),
+        running: running(session),
+        ...(session.parent !== undefined ? { parent: session.parent } : {}),
+      }));
+      return result({ sessions: rows, ...(from + shown.length < all.length ? { next: from + shown.length } : {}) });
+    },
+  });
+
+  registerOwnTool(pi, {
+    name: "transcript_list",
+    label: "Transcript",
+    parameters: Type.Object({
+      session: Type.String(),
+      from: Type.Optional(Type.Number()),
+      limit: Type.Optional(Type.Number({ minimum: 1 })),
+      grep: Type.Optional(Type.String()),
+      kinds: Type.Optional(Type.Array(Type.String())),
+    }),
+    outputSchema: Type.Object({ session: Type.String(), count: Type.Number(), rows: Type.Array(TRANSCRIPT_ROW_SCHEMA), next: Type.Optional(Type.Number()) }) as TSchema,
+    executionMode: "parallel",
+    async execute(_toolCallId, params) {
+      const unknownKinds = (params.kinds ?? []).filter((kind) => !(ROW_KINDS as readonly string[]).includes(kind));
+      if (unknownKinds.length > 0) {
+        throw new Error(`kinds: ${unknownKinds.join(", ")} — the kinds are ${ROW_KINDS.join(", ")}`);
+      } else {
+        const session = await sessions.find(params.session, subagentSession);
+        const kinds = new Set<string>(params.kinds ?? DEFAULT_KINDS);
+        const pattern = params.grep !== undefined ? regex(params.grep) : undefined;
+        const limit = rowsLimit(params.limit);
+        const end = session.count + 1;
+        // an entry number; negative counts from the end; none: the last `limit` entries
+        const start = params.from === undefined ? Math.max(1, end - limit) : params.from < 0 ? Math.max(1, end + Math.floor(params.from)) : Math.max(1, Math.floor(params.from));
+        const rows: TranscriptRow[] = [];
+        let next: number | undefined;
+        let at = start;
+        while (next === undefined && at < end) {
+          const { entries } = await sessions.entries(session, at, Math.min(end, at + TRANSCRIPT_WINDOW));
+          for (const line of entries) {
+            const kept = entryRows(line).filter((row) => kinds.has(row.kind as RowKind) && (pattern === undefined || pattern.test(row.text)));
+            if (next !== undefined) {
+              // the answer is full: its rows end before this entry
+            } else if (rows.length > 0 && rows.length + kept.length > limit) {
+              next = line.n;
+            } else {
+              rows.push(...kept);
+            }
+          }
+          at = entries.length > 0 ? (entries.at(-1)?.n ?? at) + 1 : end;
+        }
+        return result({ session: session.id, count: session.count, rows, ...(next !== undefined ? { next } : {}) });
+      }
+    },
+  });
+
+  registerOwnTool(pi, {
+    name: "transcript_get",
+    label: "Transcript entry",
+    parameters: Type.Object({ session: Type.String(), n: Type.Number({ minimum: 1 }) }),
+    executionMode: "parallel",
+    async execute(_toolCallId, params) {
+      const session = await sessions.find(params.session, subagentSession);
+      const n = Math.floor(params.n);
+      const line = (await sessions.entries(session, n, n + 1)).entries.find((entry) => entry.n === n);
+      if (line === undefined) {
+        throw new Error(`session ${session.id} has no entry ${n} (its entries: 1 to ${session.count})`);
+      } else {
+        return result({ session: session.id, ...entryWhole(line) });
       }
     },
   });

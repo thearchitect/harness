@@ -16,6 +16,7 @@ import { columnWidths, TABLE_NARROW, TABLE_SHARE } from "#client/model/tables.ts
 import { matchOffset, paintSearch } from "./search-marks";
 import { CLOCK_TICK_MS, formatDuration } from "#client/spinner.ts";
 import { MODE_TEXT, readRunMode } from "#protocol/modes.ts";
+import { sentFrom } from "#protocol/entry-types.ts";
 import type { Lane } from "#protocol/state.ts";
 import { charWidth, lineHeight, useTheme, type Token } from "../theme/theme.tsx";
 import { layoutHeight, ownScrolling } from "./web-events";
@@ -48,12 +49,17 @@ function textOf(content: unknown): string {
     .join("\n");
 }
 
-/** The most telling argument of a tool call, for its row's title (task_start's: its command, or its subagent's `@name`). */
+/**
+ * The most telling argument of a tool call, for its row's title (task_start's: its command, its
+ * subagent's `@name` or its session's `session <name>`; an earlier harness's `subagent` object a
+ * subagent's start; a session named by its id).
+ */
 export function argumentSummary(args: unknown): string {
   const record = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
   const command = typeof record.command === "object" && record.command !== null ? (record.command as { command?: unknown }).command : record.command;
-  const subagent = typeof record.subagent === "object" && record.subagent !== null ? `@${String((record.subagent as { name?: unknown }).name ?? "")}` : undefined;
-  const first = record.path ?? command ?? subagent ?? record.pattern ?? record.query ?? record.url ?? record.file ?? record.code ?? record.description;
+  const started = typeof record.session === "object" && record.session !== null ? (record.session as { subagent?: unknown; name?: unknown }) : typeof record.subagent === "object" && record.subagent !== null ? { ...(record.subagent as { name?: unknown }), subagent: true } : undefined;
+  const session = started === undefined ? record.session : started.subagent === false ? `session ${String(started.name ?? "")}` : `@${String(started.name ?? "")}`;
+  const first = record.path ?? command ?? session ?? record.pattern ?? record.query ?? record.url ?? record.file ?? record.code ?? record.description;
   return typeof first === "string" ? first.split("\n")[0]?.slice(0, 160) ?? "" : "";
 }
 
@@ -454,17 +460,32 @@ function ItemView({ item }: { item: TranscriptItem }) {
             </View>
           );
         }
-        case "custom":
-          return (
-            <View style={{ backgroundColor: theme.colors.customMessageBg, paddingHorizontal: 8, paddingVertical: 3 }}>
-              <T zone="chat" color="customMessageLabel" bold>
-                {String(message.customType ?? "message")}
-              </T>
-              <T zone="chat" color="customMessageText" selectable>
-                {textOf(message.content)}
-              </T>
-            </View>
-          );
+        case "custom": {
+          const from = sentFrom(message);
+          if (from !== undefined) {
+            // another session's message: the operator's look, its sender over it
+            return (
+              <View style={{ backgroundColor: theme.colors.userMessageBg, paddingHorizontal: 8, paddingVertical: 4 }}>
+                <T zone="chat" color="muted">{`from ${from.name}`}</T>
+                <T zone="chat" color="userMessageText" selectable>
+                  {textOf(message.content)}
+                </T>
+              </View>
+            );
+          } else {
+            // another extension's message: its type over its text
+            return (
+              <View style={{ backgroundColor: theme.colors.customMessageBg, paddingHorizontal: 8, paddingVertical: 3 }}>
+                <T zone="chat" color="customMessageLabel" bold>
+                  {String(message.customType ?? "message")}
+                </T>
+                <T zone="chat" color="customMessageText" selectable>
+                  {textOf(message.content)}
+                </T>
+              </View>
+            );
+          }
+        }
         default:
           return null; // tool results: in their call's row; others are not drawn
       }

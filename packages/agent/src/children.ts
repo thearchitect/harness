@@ -65,6 +65,11 @@ export class HubChildren implements ChildAgents {
     return (await this.connect()).request(op, args);
   }
 
+  /** A record of this agent's own for another agent of its hub (a session it writes to or starts). */
+  async call<T = unknown>(agent: string, record: { type: string; [key: string]: unknown }): Promise<T> {
+    return (await this.connect()).call<T>(agent, record);
+  }
+
   async start(launch: ChildLaunch, follower: ChildFollower): Promise<ChildAgent> {
     const connection = await this.connect();
     const { agent } = await connection.request("agent_start", {

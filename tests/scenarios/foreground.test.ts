@@ -62,7 +62,7 @@ function results(model: AgentModel): number {
 }
 
 /** A task_start of a subagent on Claude Code (the fake). */
-const builder = (name: string, prompt: string, more: Record<string, unknown>) => ({ name: "task_start", args: { subagent: { name, prompt, cwd: ".", model: "claude-code/opus:medium", mode: "build", ...more } } });
+const builder = (name: string, prompt: string, more: Record<string, unknown>) => ({ name: "task_start", args: { session: { subagent: true, name, prompt, cwd: ".", model: "claude-code/opus:medium", mode: "build", expect_s: 3600, ...more } } });
 
 /** A client's model of the session drawn from its journal, to the agent's leaf (attached again) or to the file's end (stored). */
 async function fromJournal(raw: RawDriver, model: AgentModel, file: string): Promise<AgentModel> {

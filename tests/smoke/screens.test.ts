@@ -130,7 +130,7 @@ const STATES: State[] = [
     async setup(tui, home) {
       home.claude([{ text: "Reading the plan: two files to change.", toolCalls: [{ name: "bash", args: { command: "echo checks pass", timeout: 600 } }] }, { text: "Implemented both parts; the checks pass." }]);
       home.script([
-        { toolCalls: [{ name: "task_start", args: { subagent: { name: "builder", prompt: "implement the plan", cwd: ".", model: "claude-code/opus:medium", mode: "build", foreground: true } } }] },
+        { toolCalls: [{ name: "task_start", args: { session: { subagent: true, name: "builder", prompt: "implement the plan", cwd: ".", model: "claude-code/opus:medium", mode: "build", foreground: true, expect_s: 3600 } } }] },
         { text: "reviewed the builder's work" },
       ]);
       await tui.type("delegate the plan");
@@ -154,7 +154,7 @@ const STATES: State[] = [
     async setup(tui, home) {
       // the review first, to its end; then the build
       home.script([
-        { toolCalls: [{ name: "task_start", args: { subagent: { name: "review", prompt: "review the change", cwd: ".", mode: "plan" } } }], on: "operator" },
+        { toolCalls: [{ name: "task_start", args: { session: { subagent: true, name: "review", prompt: "review the change", cwd: ".", mode: "plan", expect_s: 3600 } } }], on: "operator" },
         { text: "started the review", on: "operator" },
         { agent: "review", text: "the change looks right" },
         { text: "reviewed", on: "event" },
@@ -231,6 +231,40 @@ const STATES: State[] = [
     },
     shows: "the table ends here",
     leave: undefined,
+  },
+  // a session of the workspace the agent started: its call (`session reviewer · plan`), its tab at the
+  // end of the first block, named; the reviewer's turn only in its own session (its first message)
+  {
+    name: "session-started",
+    async setup(tui, home) {
+      home.script([
+        { toolCalls: [{ name: "task_start", args: { session: { subagent: false, name: "reviewer", prompt: "review the plan", cwd: ".", mode: "plan" } } }] },
+        { session: "review the plan", text: "the plan holds" },
+        { text: "started the reviewer" },
+      ]);
+      await tui.type("start a reviewer");
+      await tui.submit();
+      await tui.waitForText((text) => text.includes("started the reviewer") && text.includes("reviewer") && agentsSettled(text));
+    },
+    shows: "started the reviewer",
+    leave: undefined,
+  },
+  // another session's message: the operator's look, `from <its name>` muted over it; the reviewer's
+  // tab moved up beside the first session (the hub's order: both clients reach it by the next tab)
+  {
+    name: "session-message",
+    async setup(tui) {
+      await tui.act("tabs.next");
+      await tui.act("tabs.next");
+      await tui.waitForText((text) => text.includes("the plan holds"));
+      await tui.act("tabs.moveUp");
+      await tui.act("tabs.prev");
+      await tui.waitForText((text) => text.includes("started the reviewer"));
+    },
+    action: "tabs.next",
+    shows: "the plan holds",
+    ready: { tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("from ")), web: (page) => page.getByText(/^from /).first().waitFor() },
+    leave: "tabs.prev",
   },
 ];
 

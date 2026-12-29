@@ -1900,9 +1900,20 @@ export class Hub {
         // the operator's message: its client is the session's (the client of its agent's interface
         // settings), its machine the one the operator writes from — the hub's word, never the client's
         this.promptClients.set(entry.info.sessionId, connection.id);
+        // a client never speaks for another session: a `from` it names is dropped
         const machine = this.connectionMachine(connection.id);
-        const { machine: _told, ...rest } = record;
+        const { machine: _told, from: _from, ...rest } = record;
         passed = { ...rest, ...(machine !== undefined ? { machine } : {}) };
+      } else if (record.type === "harness_prompt" && record.from !== undefined) {
+        // another session's message: its session is the writing agent's own, the hub's word
+        const sender = connection.agent !== undefined ? this.agents.get(connection.agent) : undefined;
+        const name = (record.from as { name?: unknown }).name;
+        if (sender === undefined) {
+          const { from: _from, ...rest } = record;
+          passed = rest; // its agent is gone: no session to name
+        } else {
+          passed = { ...record, from: { session: sender.info.sessionId, name: typeof name === "string" ? name : sender.info.sessionId } };
+        }
       } else {
         // not the operator's message, or a parent agent's to its subagent (its operator's machine, as that agent knows it)
         passed = record;

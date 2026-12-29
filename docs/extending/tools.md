@@ -133,7 +133,9 @@ and where the whole log is. These deviate from pi's bash, whose answer is the la
 
 A command task with a result has `expect_s`, how long its work should take: past it, and each time
 the time doubles, an event tells its block with how long it has been quiet (or how many lines the
-last five minutes brought) — a hang and a loop that prints alike, by the model's own estimate.
+last five minutes brought) — a hang and a loop that prints alike, by the model's own estimate. A
+subagent's task has its `expect_s` too: its event tells how long it has run, its cost, its last
+line and its own tasks with their logs ([subagents.md](subagents.md)).
 
 ## The desktop of this machine
 

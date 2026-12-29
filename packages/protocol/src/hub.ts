@@ -97,6 +97,8 @@ export type SessionListItem = {
   firstMessage?: string;
   /** A subagent's session (its own harness-subagent entry): out of the history of folders. */
   subagent?: true;
+  /** A subagent's session: the session file of the agent that started it (its header's parent). */
+  parentSession?: string;
   /** The agent serving it now, if any. */
   agent?: string;
 };

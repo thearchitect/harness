@@ -25,6 +25,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Container, Markdown, sliceByColumn, Spacer, Text, type Component, type MarkdownTheme, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { gapText, type AgentModel, type Message, type TranscriptItem } from "#client/model/agent-model.ts";
+import { sentFrom } from "#protocol/entry-types.ts";
 import { TranscriptViewport, type ViewportJump } from "#client/model/transcript-viewport.ts";
 import type { ScrollAnchor } from "#client/workbench/view-state.ts";
 import type { Lane } from "#protocol/state.ts";
@@ -764,7 +765,12 @@ export class TranscriptView implements Component {
       case "toolResult":
         break; // drawn with its call
       case "custom": {
-        if (message.display !== false) {
+        const from = sentFrom(message);
+        if (from !== undefined) {
+          // another session's message: the operator's look, its sender over it
+          const [, pad] = this.md();
+          out.push(new Spacer(1), new Text(this.theme().fg("muted", `from ${from.name}`), pad, 0), new UserMessageComponent(userText(message), ...this.md()));
+        } else if (message.display !== false) {
           const component = new CustomMessageComponent(message as never, this.renderers.messages.get(String(message.customType)), ...this.md());
           component.setExpanded(store.expanded);
           out.push(component);

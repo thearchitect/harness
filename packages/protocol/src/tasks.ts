@@ -84,6 +84,10 @@ export type SubagentFacts = {
   report?: string;
   /** Its own tasks, as its session has them (a subagent's are commands). */
   tasks?: Task[];
+  /** How long its work was expected to take, in seconds: past it, and each time the time doubles, an event says so (tasks before it was asked have none). */
+  expectS?: number;
+  /** Its timeout, in seconds: its work is stopped when it is over. */
+  timeoutS?: number;
   /** Its transcript is drawn in the agent's (the operator asked for it). */
   foreground?: true;
 };
@@ -154,7 +158,7 @@ export function taskResult(task: Task, you: "you" | "the model" = "the model"): 
     case "stopped": {
       const how = task.kind === "command" && task.facts.signal !== undefined ? ` (${task.facts.signal})` : task.kind === "command" && task.facts.exitCode !== undefined ? ` (exit ${task.facts.exitCode})` : "";
       if (task.stoppedBy === "timeout") {
-        return `stopped by its timeout (${task.kind === "command" ? (task.facts.timeoutS ?? "?") : "?"} s)${how}`;
+        return `stopped by its timeout (${task.facts.timeoutS ?? "?"} s)${how}`;
       } else {
         const by = task.stoppedBy === "operator" ? "the operator" : task.stoppedBy === "model" ? you : task.stoppedBy === "agent" ? "the agent that gave the work" : "the session's end";
         return `stopped by ${by}${how}`;

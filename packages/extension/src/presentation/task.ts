@@ -8,16 +8,32 @@ import { highlightCode, type Theme, type ToolRenderers, type ToolRenderResultOpt
 import { Container, Text, type Component } from "@earendil-works/pi-tui";
 import { timeoutLabel } from "#protocol/task-labels.ts";
 
+type SessionArgs = { subagent?: boolean; name?: string; prompt?: string; mode?: string; model?: string; foreground?: boolean };
+
+/** `subagent`: the object of an earlier harness's calls, kept in stored sessions: a subagent's start. */
 type TaskStartArgs = {
   command?: { command?: string; name?: string; timeout_s?: number | null };
-  subagent?: { name?: string; prompt?: string; mode?: string; model?: string; foreground?: boolean };
+  session?: SessionArgs;
+  subagent?: Omit<SessionArgs, "subagent">;
 };
 
 
 type ResultLike = { content: { type: string; text?: string }[]; details?: unknown };
 
 /** The task tools whose result is drawn as their YAML (`task_start` has its call drawn too). */
-export const TASK_TOOLS: ReadonlySet<string> = new Set(["task_list", "task_get", "task_send", "task_stop", "task_handle_result_in_plan", "task_output", "event_list", "event_get"]);
+export const TASK_TOOLS: ReadonlySet<string> = new Set([
+  "task_list",
+  "task_get",
+  "task_send",
+  "task_stop",
+  "task_handle_result_in_plan",
+  "task_output",
+  "event_list",
+  "event_get",
+  "session_list",
+  "transcript_list",
+  "transcript_get",
+]);
 
 /** A task tool's result: its text whole, highlighted as YAML; an error in the error color. */
 function yamlResult(result: ResultLike, theme: Theme, isError: boolean): Component {
@@ -36,14 +52,15 @@ export function taskToolRenderers(next: ToolRenderers | undefined): ToolRenderer
 export const taskRenderers = {
   renderCall(args: TaskStartArgs, theme: Theme): Component {
     const title = theme.fg("toolTitle", theme.bold("task_start "));
-    if (args.subagent !== undefined) {
-      const how = [args.subagent.mode, args.subagent.model, args.subagent.foreground === true ? "foreground" : undefined].filter(
-        (part): part is string => part !== undefined,
-      );
+    // a session: a subagent's `@name`, a session of the workspace's `session <name>`
+    const session = args.session ?? (args.subagent !== undefined ? { ...args.subagent, subagent: true } : undefined);
+    if (session !== undefined) {
+      const how = [session.mode, session.model, session.foreground === true ? "foreground" : undefined].filter((part): part is string => part !== undefined);
+      const named = session.subagent === false ? `session ${session.name ?? ""}` : `@${session.name ?? ""}`;
       return new Text(
         [
-          `${title}${theme.fg("accent", `@${args.subagent.name ?? ""}`)}${how.length > 0 ? theme.fg("muted", ` · ${how.join(" · ")}`) : ""}`,
-          ...(args.subagent.prompt !== undefined && args.subagent.prompt !== "" ? [theme.fg("toolOutput", args.subagent.prompt)] : []),
+          `${title}${theme.fg("accent", named)}${how.length > 0 ? theme.fg("muted", ` · ${how.join(" · ")}`) : ""}`,
+          ...(session.prompt !== undefined && session.prompt !== "" ? [theme.fg("toolOutput", session.prompt)] : []),
         ].join("\n"),
         0,
         0,

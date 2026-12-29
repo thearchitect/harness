@@ -17,7 +17,24 @@ export const ENTRY = {
   modeSelector: "harness-active-mode",
   task: ENTRY_TYPES.task.type,
   prefixChange: ENTRY_TYPES.prefixChange.type,
+  /** A message's customType: another session's message, as from the operator (task_send, task_start), marked with its sender. */
+  sent: "harness-message",
 } as const;
+
+/** The session a message came from: its id (the hub's word) and its name. */
+export type SentFrom = { session: string; name: string };
+
+/** The sender of a message another session wrote (`harness-message`); undefined for any other message. */
+export function sentFrom(message: { role?: unknown; customType?: unknown; details?: unknown } | undefined): SentFrom | undefined {
+  const from = (message?.details as { from?: { session?: unknown; name?: unknown } } | undefined)?.from;
+  if (message?.role !== "custom" || message.customType !== ENTRY.sent || from === undefined) {
+    return undefined;
+  } else if (typeof from.session === "string" && typeof from.name === "string") {
+    return { session: from.session, name: from.name };
+  } else {
+    return undefined; // not a sender's mark
+  }
+}
 
 /** A subagent's session: its name, the agent's session file, the id of the session it was written in. */
 export type SubagentEntryData = { name: string; parent?: string; session: string };

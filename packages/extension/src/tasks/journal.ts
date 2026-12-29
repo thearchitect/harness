@@ -237,9 +237,14 @@ export class Journal {
     const all = (this.ctx?.sessionManager.getBranch() ?? [])
       .map((entry) => customData<HarnessEvent>(ENTRY_TYPES.event, entry))
       .filter((event): event is HarnessEvent => event !== undefined);
-    const from = filter.since !== undefined ? sinceIndex(all, filter.since) : 0;
-    return all.slice(from).filter((event) => (filter.source === undefined || event.source === filter.source) && (filter.task === undefined || event.task?.id === filter.task));
+    return filteredEvents(all, filter);
   }
+}
+
+/** A journal's events, in order, as selected: this session's, or another's read from its journal. */
+export function filteredEvents(all: HarnessEvent[], filter: EventFilter): HarnessEvent[] {
+  const from = filter.since !== undefined ? sinceIndex(all, filter.since) : 0;
+  return all.slice(from).filter((event) => (filter.source === undefined || event.source === filter.source) && (filter.task === undefined || event.task?.id === filter.task));
 }
 
 /**

@@ -107,6 +107,11 @@ test("a session with its own subagent's mark is a subagent's; a fork is not, tho
   assert.equal(await subagentOf(later), undefined);
   mark(later, "late");
   assert.equal(await subagentOf(later), true, "the changed file read on");
+  // a subagent's session names the session that started it (its header's parent); the operator's fork names none
+  const parentOf = async (manager: SessionManager): Promise<string | undefined> => (await index.list()).find((summary) => summary.path === manager.getSessionFile())?.parentSession;
+  mark(copied, "surveyor");
+  assert.equal(await parentOf(copied), marked.getSessionFile());
+  assert.equal(await parentOf(forked), undefined);
   index.close();
   rmSync(root, { recursive: true, force: true });
 });

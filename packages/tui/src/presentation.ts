@@ -141,6 +141,9 @@ export async function loadRenderers(cwd: string, extensionPaths: readonly string
       request: async () => {
         throw new Error("presentation only");
       },
+      call: async () => {
+        throw new Error("presentation only");
+      },
     },
     settingsChanged: () => {},
     subagent: undefined,

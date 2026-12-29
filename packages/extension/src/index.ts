@@ -18,7 +18,7 @@ import { MOVED_MESSAGE_TYPE, movedMessage, movedSession } from "./core/moved.ts"
 import type { ExtensionHost } from "./host.ts";
 import { createAuthorizer, isScratchPath, scratchWorkspaceRoot, type Authorize } from "./core/authorize.ts";
 import { Interrupts } from "./core/interrupts.ts";
-import { modeOfText, modeSelector } from "#protocol/modes.ts";
+import { modeOfText, modeSelector, type RunCause } from "#protocol/modes.ts";
 import { lentServerName } from "#protocol/machine.ts";
 import { activeInstructions, CURRENT_SETS, DEFAULT_INSTRUCTIONS, fillValues, instructions, instructionsStatus, isCurrentSet, sessionInstructions, useInstructions } from "./core/instruction-sets.ts";
 import { assembleSystemPrompt, systemPromptProblem } from "./core/prompt.ts";
@@ -40,7 +40,7 @@ import { mcCompactionOff, mcGiveHistorian, mcHistorianMissing, mcPaths, mcRefres
 import { entryRenderers, type FinishedEntryData, type ModeEntryData, type SystemPromptEntryData } from "./presentation/modes.ts";
 import { lastModelRef, ModelRefs } from "./models/refs.ts";
 import { StateStore } from "./state/store.ts";
-import { ENTRY, ownSubagentMark, type PrefixChangeEntry, type TaskEntryData } from "#protocol/entry-types.ts";
+import { ENTRY, ownSubagentMark, sentFrom, type PrefixChangeEntry, type SentFrom, type TaskEntryData } from "#protocol/entry-types.ts";
 import { PrefixWatch } from "./core/prefix-change.ts";
 import { withThinkingTitles } from "./core/thinking-titles.ts";
 import { HUB_SETTINGS } from "#protocol/documents/kinds.ts";
@@ -77,6 +77,9 @@ import { taskEnded, type TaskStopper } from "#protocol/tasks.ts";
 /** The skill that opens the harness_settings tools (core/skill-tools.ts). */
 const SETTINGS_SKILL = "harness-settings";
 
+/** At most this many characters of a session's first line sign its messages to other sessions. */
+const SENDER_NAME_MAX = 40;
+
 /** The status line of a session on another instruction set than the default one. */
 const INSTRUCTIONS_STATUS = "instructions";
 
@@ -89,6 +92,11 @@ export type HarnessController = {
   setNextMode(mode: RunMode): void;
   /** The machine the operator's message came from (harness_prompt's, the hub's word): the session's from now on, named by the selectors of its runs. */
   setOperatorMachine(machine: string): void;
+  /**
+   * Another session's message (harness_prompt `from`): a `harness-message` marked with its sender,
+   * as from the operator — it starts a run (in `mode`, else the session's) or steers the one going on.
+   */
+  messageFrom(message: { text: string; from: SentFrom; mode?: RunMode; machine?: string }): "start" | "steer";
   set(change: { madness?: boolean }): void;
   /** Selects the model a reference (plan 6.2) names now; the session follows the reference. */
   setModelRef(ref: string): Promise<{ resolved: string }>;
@@ -248,6 +256,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   let nextMode: RunMode | undefined;
   /** The mode the operator's message asks for its run, until that run starts. */
   let requestedMode: RunMode | undefined;
+  /** What started the run going on, when no message of the operator's did: a selector steered into it names it again. */
+  let runCause: RunCause | undefined;
   let modelRefs: ModelRefs | undefined;
   const launch = host.subagent;
   /** What was wrong with the set the session named: in its status line until another set is chosen (recordInstructions). */
@@ -298,6 +308,43 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     }
   }
 
+  /**
+   * The name this session signs its messages to other sessions with: a subagent's `@name`, the
+   * session's name, its first message's first line, or the start of its id.
+   */
+  function senderName(ctx: ExtensionContext): string {
+    const first = ctx.sessionManager
+      .getBranch()
+      .flatMap((entry) => (entry.type === "message" && entry.message.role === "user" ? [entry.message.content] : []))
+      .map((content) => (typeof content === "string" ? content : content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join(" ")))
+      .map((text) => text.split("\n").find((line) => line.trim() !== "")?.trim() ?? "")
+      .find((line) => line !== "");
+    if (launch !== undefined) {
+      return `@${launch.name}`;
+    } else if (ctx.sessionManager.getSessionName() !== undefined) {
+      return ctx.sessionManager.getSessionName() ?? "";
+    } else if (first !== undefined) {
+      return first.length > SENDER_NAME_MAX ? `${first.slice(0, SENDER_NAME_MAX - 1)}…` : first;
+    } else {
+      return ctx.sessionManager.getSessionId().slice(0, 8);
+    }
+  }
+
+  /**
+   * The selector of the run going on (the system prompt applies its mode policy): its mode, the
+   * session's role, the operator's machine, what started the run, and the session whose message
+   * started or steers it (`from`).
+   */
+  function selectorMessage(from: SentFrom | undefined): { customType: string; content: string; display: false; details: ModeEntryData } {
+    const mode = store.current.mode;
+    return {
+      customType: ENTRY.modeSelector,
+      content: modeSelector(mode, launch !== undefined ? { kind: "subagent", name: launch.name } : { kind: "agent" }, runCause, operatorMachine, from?.name),
+      display: false,
+      details: { mode, ...(runCause !== undefined ? { cause: runCause } : {}), ...(operatorMachine !== undefined ? { machine: operatorMachine } : {}) },
+    };
+  }
+
   function recordInstructions(pi: ExtensionAPI, ctx: ExtensionContext): void {
     const set = activeInstructions();
     const recorded = ctx.sessionManager.getBranch().some((entry) => entry.type === "custom" && entry.customType === ENTRY.instructions);
@@ -337,6 +384,32 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
 
     setOperatorMachine(machine) {
       operatorMachine = machine;
+    },
+
+    messageFrom({ text, from, mode, machine }) {
+      const pi = live?.pi;
+      const ctx = live?.ctx;
+      if (pi === undefined || ctx === undefined) {
+        throw new Error("the session is not open yet: no message is taken");
+      } else {
+        if (machine !== undefined) {
+          operatorMachine = machine;
+        } else {
+          // no machine told: the session's stays
+        }
+        const message = { customType: ENTRY.sent, content: text, display: true, details: { from } };
+        if (ctx.isIdle()) {
+          // it starts a run, in the mode it names (else the session's), its selector naming its sender (before_agent_start)
+          requestedMode = mode;
+          pi.sendMessage(message, { triggerTurn: true });
+          return "start";
+        } else {
+          // into the run going on, in its mode: a selector naming its sender before it
+          pi.sendMessage(selectorMessage(from), { triggerTurn: true, deliverAs: "steer" });
+          pi.sendMessage(message, { triggerTurn: true, deliverAs: "steer" });
+          return "steer";
+        }
+      }
     },
 
     set(change) {
@@ -740,6 +813,9 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       mode: () => store.current.mode,
       model: (ctx) => store.current.model?.ref ?? (ctx.model !== undefined ? `${ctx.model.provider}/${ctx.model.id}` : undefined),
       subagent: launch !== undefined,
+      hub: host.hub,
+      operatorMachine: () => operatorMachine,
+      senderName,
     });
     const offExtensionEvents = receiveExtensionEvents(pi, journal, (message) => {
       console.error(`[harness] ${message}`);
@@ -914,6 +990,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       // the run's mode, one for the whole run: an event's that starts it, else the operator's request
       const run = runModeOf(event, requestedMode ?? store.current.mode);
       requestedMode = undefined;
+      runCause = run.cause;
       store.update({ mode: run.mode });
       const machine = operatorMachine !== undefined ? { machine: operatorMachine } : {};
       pi.appendEntry<ModeEntryData>(ENTRY.mode, writeEntry(ENTRY_TYPES.mode, { mode: run.mode, ...(run.cause !== undefined ? { cause: run.cause } : {}), ...machine }));
@@ -948,14 +1025,9 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       } else {
         // the harness prompt alone
       }
-      return {
-        message: {
-          customType: ENTRY.modeSelector,
-          content: modeSelector(store.current.mode, launch !== undefined ? { kind: "subagent", name: launch.name } : { kind: "agent" }, run.cause, operatorMachine),
-          display: false,
-          details: { mode: store.current.mode, ...(run.cause !== undefined ? { cause: run.cause } : {}), ...machine } satisfies ModeEntryData,
-        },
-      };
+      // another session's message that starts the run: the selector names its sender
+      const from = event.messageType === "custom" ? sentFrom(event.message as { role?: unknown; customType?: unknown; details?: unknown }) : undefined;
+      return { message: selectorMessage(from) };
     });
 
     pi.on("agent_start", (_event, ctx) => {

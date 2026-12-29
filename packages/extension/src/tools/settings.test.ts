@@ -36,6 +36,7 @@ function owners(options: { mode?: RunMode; hub?: Partial<{ [K in HubOp]: (args: 
         const handler = options.hub?.[op] as ((args: unknown) => Promise<never>) | undefined;
         return handler !== undefined ? handler(args) : Promise.reject(new Error(`no ${op} here`));
       },
+      call: async () => Promise.reject(new Error("no agent here")),
     },
     settingsChanged: (group, keys) => told.push({ group, keys }),
     mode: () => options.mode ?? "build",
