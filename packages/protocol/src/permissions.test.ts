@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PermissionState } from "./hub.ts";
-import { parsePermissionLines, permissionLabel, permissionRowId, requestWay, sortPermissions } from "./permissions.ts";
+import { parsePermissionCheck, parsePermissionLines, permissionLabel, permissionRowId, requestWay, sortPermissions } from "./permissions.ts";
 
 test("Harness's lines parsed: every field kept, a line that is no permission named", () => {
   const text = [
@@ -17,6 +17,18 @@ test("Harness's lines parsed: every field kept, a line that is no permission nam
   assert.throws(() => parsePermissionLines('{"service":"Camera","state":"maybe"}'), /not a permission's state/);
   assert.throws(() => parsePermissionLines('{"service":"Camera","state":"granted","reason":3}'), /not a permission: /);
   assert.throws(() => parsePermissionLines("Harness: oops"), /not a permission: Harness: oops/);
+});
+
+test("Harness's check parsed: its system line first, or none from an earlier Harness; a system line that is none named", () => {
+  const permission = '{"service":"Camera","state":"granted"}';
+  assert.deepEqual(parsePermissionCheck(`{"system":{"macos":"27.2.1","trusted":true,"trustedEveryApp":false}}\n${permission}\n`), {
+    system: { macos: "27.2.1", trusted: true, trustedEveryApp: false },
+    permissions: [{ service: "Camera", state: "granted" }],
+  });
+  assert.deepEqual(parsePermissionCheck(`${permission}\n`), { system: undefined, permissions: [{ service: "Camera", state: "granted" }] });
+  assert.deepEqual(parsePermissionCheck(""), { system: undefined, permissions: [] });
+  assert.throws(() => parsePermissionCheck(`{"system":{"macos":27}}\n${permission}`), /not the system's line: /);
+  assert.throws(() => parsePermissionCheck("Harness: oops"), /not a permission: Harness: oops/);
 });
 
 test("the order: the switches, the dialogs, Automation's main targets, the asked ones by name, other apps last", () => {

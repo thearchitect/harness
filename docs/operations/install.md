@@ -178,8 +178,8 @@ hub that runs on macOS: [app.md](app.md#the-strips-and-the-panel-by-keyboard-and
 |---|---|---|---|
 | full disk access | `FullDiskAccess` | the pane | Full Disk Access |
 | app management | `AppManagement` | the pane | App Management |
-| accessibility | `Accessibility` | macOS's question | Accessibility (macOS 27: Device Control and Data Access) |
-| post events | `PostEvent` | macOS's question | the same pane, its Events |
+| accessibility | `Accessibility` | macOS's question (macOS 27.3: the pane) | Accessibility (macOS 27.0–27.2: Device Control and Data Access; 27.3: System & App Protection Override, Harness added with +) |
+| post events | `PostEvent` | macOS's question (macOS 27.3: the pane) | the same pane, its Events (macOS 27.3: the same grant as accessibility, for every app) |
 | screen recording | `ScreenCapture` | macOS's question | Screen & System Audio Recording |
 | listen events | `ListenEvent` | macOS's question | Input Monitoring |
 | developer tools | `DeveloperTool` | the pane | Developer Tools |
@@ -194,8 +194,15 @@ hub that runs on macOS: [app.md](app.md#the-strips-and-the-panel-by-keyboard-and
 - **The states**: `✓ granted`; `✗ denied`; `✗ not granted` (a switch macOS tells only as on or off;
   with full disk access the TCC database tells a refusal from no answer); `· not asked`; `? unknown`,
   with why: app management, developer tools and the apps asked during work are read from the TCC
-  databases, which open only with full disk access; local network is told only by asking; System
-  Events or Finder not running.
+  databases, which open only with full disk access, and a database that is not there tells nothing;
+  from macOS 27 app management and the apps asked during work are out of any app's reach (the
+  user's TCC database moved): check them in System Settings; local network is told only by asking;
+  System Events or Finder not running. Accessibility not granted names its pane as the running
+  macOS calls it.
+- **macOS 27.3** grants accessibility for every app or for chosen apps only: `✓ granted` with
+  `chosen apps only`, and post events `✗ not granted` (macOS drops the agents' input) — the agents
+  need every app. macOS asks no question for it there: `enter` opens the pane, where Harness is
+  added with +.
 - **Automation** is granted per app: System Events (agent-desktop needs it) and Finder are always
   listed; another app is listed once an agent's program asked to control it (macOS asked then).
   Harness Browser and Harness.app have no AppleScript dictionary: agents drive the browser through

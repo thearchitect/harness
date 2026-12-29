@@ -129,7 +129,36 @@ export function requestWay(permission: Pick<PermissionState, "service" | "target
   }
 }
 
-/** `Harness --permissions check`'s output: a line of JSON per permission; a line that is none fails, named. */
+/**
+ * What `Harness --permissions check` tells of the system before the permissions: the running macOS's
+ * version (`27.3.0`), `AXIsProcessTrusted()`, and whether that trust reaches every app (macOS 27.3
+ * lets it be given for chosen apps only; earlier, the same answer).
+ */
+export type PermissionSystem = { macos: string; trusted: boolean; trustedEveryApp: boolean };
+
+/** `Harness --permissions check`'s output: its system line (none from a Harness placed before it told one), then the permissions. */
+export function parsePermissionCheck(text: string): { system: PermissionSystem | undefined; permissions: PermissionState[] } {
+  const lines = text.split("\n").filter((line) => line.trim() !== "");
+  const [first = "", ...rest] = lines;
+  let value: unknown;
+  try {
+    value = JSON.parse(first);
+  } catch {
+    value = undefined; // no system line: the permissions say why they are none
+  }
+  if (typeof value !== "object" || value === null || !("system" in value)) {
+    return { system: undefined, permissions: parsePermissionLines(text) };
+  } else {
+    const system = value.system as Record<string, unknown> | null;
+    if (typeof system !== "object" || system === null || typeof system.macos !== "string" || typeof system.trusted !== "boolean" || typeof system.trustedEveryApp !== "boolean") {
+      throw new Error(`not the system's line: ${first}`);
+    } else {
+      return { system: { macos: system.macos, trusted: system.trusted, trustedEveryApp: system.trustedEveryApp }, permissions: parsePermissionLines(rest.join("\n")) };
+    }
+  }
+}
+
+/** `Harness --permissions check`'s permissions: a line of JSON per permission; a line that is none fails, named. */
 export function parsePermissionLines(text: string): PermissionState[] {
   return text
     .split("\n")

@@ -4,15 +4,19 @@
  * there are, and how each is asked for, is packages/protocol/src/permissions.ts's to decide (the
  * hub asks); this program tells their states and does what it is told:
  *
- *   check                          a line of JSON per permission: { service, target?, name?, state,
- *                                  reason? }, asking nothing
+ *   check                          first { system: { macos, trusted, trustedEveryApp } }: the running
+ *                                  macOS's version and Accessibility's two answers, which the hub
+ *                                  reads by that version (hub/macos-permissions.ts
+ *                                  decidePermissions); then a line of JSON per permission:
+ *                                  { service, target?, name?, state, reason? }, asking nothing
  *   request <service> [target]     macOS's question, answered when its dialog closed
  *   settings <service> [target]    its System Settings pane opened
  *   responsible                    { pid, responsible }: whom macOS asks for this process
  *
  * What the system calls do not tell, the TCC databases do, read-only: the system's
  * (/Library/Application Support/com.apple.TCC) and the user's (~/Library/Application Support/
- * com.apple.TCC), each readable only with full disk access.
+ * com.apple.TCC), each readable only with full disk access. macOS 27 moved the user's out of any
+ * app's reach: a database not there, or not opening, tells nothing (unknown), never "not asked".
  */
 #import <AVFoundation/AVFoundation.h>
 #import <AppKit/AppKit.h>
@@ -38,6 +42,8 @@ static NSString *const APP_ID = @"io.github.thearchitect.harness.app";
 static NSString *const SYSTEM_DATABASE = @"/Library/Application Support/com.apple.TCC/TCC.db";
 static NSString *const NEEDS_FULL_DISK_ACCESS = @"needs full disk access";
 static NSString *const RESTRICTED = @"restricted by a configuration profile";
+static NSString *const DATABASE_MISSING = @"its TCC database is not there";
+static NSString *const DATABASE_UNREADABLE = @"its TCC database does not open";
 static const int64_t ANSWER_WAIT = 300; /* seconds a dialog may wait for its answer */
 
 /* Each permission: its name for harness, its TCC service, its System Settings pane (none: local network) */
@@ -108,7 +114,7 @@ static void line(NSString *service, NSDictionary *state, NSDictionary *more) {
 
 /* ---- the TCC databases, read-only */
 
-typedef enum { ROWS_SOME, ROWS_NONE, ROWS_UNREADABLE } Rows;
+typedef enum { ROWS_SOME, ROWS_NONE, ROWS_MISSING, ROWS_UNREADABLE } Rows;
 
 static NSString *userDatabase(void) {
   struct passwd *user = getpwuid(getuid());
@@ -127,10 +133,10 @@ static BOOL fullDiskAccess(void) {
   }
 }
 
-/* `sql`'s rows, its parameters `values` (?1, ?2…), each given to `each`; a database not there has none */
+/* `sql`'s rows, its parameters `values` (?1, ?2…), each given to `each`; a database not there is missing */
 static Rows tccRows(NSString *database, const char *sql, NSArray<NSString *> *values, void (^each)(sqlite3_stmt *row)) {
   if (access(database.fileSystemRepresentation, F_OK) != 0 && errno == ENOENT) {
-    return ROWS_NONE; /* nothing was ever asked there */
+    return ROWS_MISSING; /* never created, or out of reach (macOS 27 moved the user's) */
   } else {
     NSString *uri = [NSString stringWithFormat:@"%@?mode=ro&immutable=1", [NSURL fileURLWithPath:database].absoluteString];
     sqlite3 *connection = NULL;
@@ -176,6 +182,22 @@ static NSDictionary *stateOfAuth(int auth) {
   }
 }
 
+/* What rows read tell: the last row's state, `not-asked` with none; a database not there or not opening, nothing */
+static NSDictionary *rowsAnswer(Rows rows, int auth) {
+  switch (rows) {
+    case ROWS_SOME:
+      return stateOfAuth(auth);
+    case ROWS_NONE:
+      return answer(@"not-asked", nil);
+    case ROWS_MISSING:
+      return answer(@"unknown", DATABASE_MISSING);
+    case ROWS_UNREADABLE:
+      return answer(@"unknown", DATABASE_UNREADABLE);
+    default:
+      abort(); /* unreachable: every Rows is above */
+  }
+}
+
 /* harness's row for `service` in `database`: its state, `not-asked` without one */
 static NSDictionary *rowState(NSString *database, const char *service) {
   __block int auth = -1;
@@ -183,16 +205,7 @@ static NSDictionary *rowState(NSString *database, const char *service) {
                       ^(sqlite3_stmt *row) {
                         auth = sqlite3_column_int(row, 0);
                       });
-  switch (rows) {
-    case ROWS_SOME:
-      return stateOfAuth(auth);
-    case ROWS_NONE:
-      return answer(@"not-asked", nil);
-    case ROWS_UNREADABLE:
-      return answer(@"unknown", @"its TCC database does not open");
-    default:
-      abort(); /* unreachable: every Rows is above */
-  }
+  return rowsAnswer(rows, auth);
 }
 
 /* ---- System Settings' switches */
@@ -370,16 +383,7 @@ static NSDictionary *automation(NSString *bundleId, BOOL readable) {
         Rows rows = automationRows(bundleId, ^(NSString *target __unused, int value) {
           auth = value;
         });
-        switch (rows) {
-          case ROWS_SOME:
-            return stateOfAuth(auth);
-          case ROWS_NONE:
-            return answer(@"not-asked", nil);
-          case ROWS_UNREADABLE:
-            return answer(@"unknown", @"its TCC database does not open");
-          default:
-            abort(); /* unreachable: every Rows is above */
-        }
+        return rowsAnswer(rows, auth);
       }
     }
     default:
@@ -389,8 +393,29 @@ static NSDictionary *automation(NSString *bundleId, BOOL readable) {
 
 /* ---- check */
 
+/* Trusted for every app, not the chosen ones alone (macOS 27.3); earlier, AXIsProcessTrusted's answer. The prompt's
+ * option is given: without it the call crashes when not trusted (macOS 27.2) */
+static BOOL trustedForEveryApp(void) {
+  NSDictionary *options = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt : @NO, @"AXTrustedCheckOptionTargetBundleIdentifier" : @"*"};
+  return AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
+}
+
+/* The running macOS's version and Accessibility's two answers: every app's control, or the apps chosen (macOS 27.3) */
+static void systemLine(void) {
+  NSOperatingSystemVersion version = NSProcessInfo.processInfo.operatingSystemVersion;
+  BOOL trusted = AXIsProcessTrusted();
+  BOOL everyApp = trusted && trustedForEveryApp();
+  NSString *macos = [NSString stringWithFormat:@"%ld.%ld.%ld", (long)version.majorVersion, (long)version.minorVersion, (long)version.patchVersion];
+  NSDictionary *record = @{@"system" : @{@"macos" : macos, @"trusted" : @(trusted), @"trustedEveryApp" : @(everyApp)}};
+  NSData *json = [NSJSONSerialization dataWithJSONObject:record options:NSJSONWritingWithoutEscapingSlashes error:nil];
+  fwrite(json.bytes, 1, json.length, stdout);
+  fputc('\n', stdout);
+  fflush(stdout);
+}
+
 static int check(void) {
   BOOL readable = fullDiskAccess();
+  systemLine();
   line(@"FullDiskAccess", answer(readable ? @"granted" : @"not-granted", nil), nil);
   line(@"AppManagement", settingsOnly(userDatabase(), "kTCCServiceSystemPolicyAppBundles", readable), nil);
   line(@"Accessibility", switchState("kTCCServiceAccessibility", AXIsProcessTrusted(), readable), nil);
@@ -421,8 +446,8 @@ static int check(void) {
         line(@"Automation", stateOfAuth(auth), @{@"target" : target, @"name" : appName(target)});
       }
     });
-    if (rows == ROWS_UNREADABLE) {
-      line(@"Automation", answer(@"unknown", @"its TCC database does not open"), nil);
+    if (rows == ROWS_UNREADABLE || rows == ROWS_MISSING) {
+      line(@"Automation", rowsAnswer(rows, -1), nil);
     } else {
       /* every app asked is shown, or none was */
     }
@@ -543,10 +568,20 @@ static BOOL isSwitch(const char *service) {
          strcmp(service, "ListenEvent") == 0;
 }
 
+/* macOS 27.3 asks no question for Accessibility (nor for posting events, the same grant there): harness is added in its pane */
+static BOOL accessibilityInSettingsOnly(const char *service) {
+  BOOL accessibility = strcmp(service, "Accessibility") == 0 || strcmp(service, "PostEvent") == 0;
+  return accessibility && [NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){27, 3, 0}];
+}
+
+static int openPane(const Service *service);
+
 static int ask(const Service *service, NSString *target) {
   NSString *name = @(service->name);
   dispatch_semaphore_t done = dispatch_semaphore_create(0);
-  if (isSwitch(service->name)) {
+  if (accessibilityInSettingsOnly(service->name)) {
+    return openPane(service);
+  } else if (isSwitch(service->name)) {
     askSwitch(service->name);
   } else if ([name isEqualToString:@"Camera"] || [name isEqualToString:@"Microphone"]) {
     [AVCaptureDevice requestAccessForMediaType:[name isEqualToString:@"Camera"] ? AVMediaTypeVideo : AVMediaTypeAudio
@@ -602,7 +637,9 @@ static int openPane(const Service *service) {
     fprintf(stderr, "Harness: %s has no System Settings pane of its own: macOS asks for it (request)\n", service->name);
     return 2;
   } else {
-    if (isSwitch(service->name) && !fullDiskAccess()) {
+    if (accessibilityInSettingsOnly(service->name)) {
+      /* no question there: the operator adds harness with + */
+    } else if (isSwitch(service->name) && !fullDiskAccess()) {
       /* whether it was ever asked is not known here: asked, macOS lists harness in the pane */
       askSwitch(service->name);
     } else {

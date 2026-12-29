@@ -13,7 +13,7 @@ import type { HubStatus, PermissionState } from "#protocol/hub.ts";
 import { until } from "#testkit/wait.ts";
 import { watched } from "#testkit/watchdog.ts";
 import { Hub } from "./hub.ts";
-import { harnessAppPermissions, platformPermissions, standPermissions, unknownPermissions, type PermissionsRunner, type Run } from "./macos-permissions.ts";
+import { decidePermissions, harnessAppPermissions, platformPermissions, standPermissions, unknownPermissions, type PermissionsRunner, type Run } from "./macos-permissions.ts";
 
 function scratch(): string {
   return mkdtempSync(join(tmpdir(), "macos-permissions-"));
@@ -51,6 +51,60 @@ test("Harness's answer: its lines read; failing, every permission unknown with w
 
   answer = { code: 0, stdout: "not json\n", stderr: "" };
   assert.equal((await runner.check())?.[0]?.reason, "Harness --permissions failed: not a permission: not json");
+
+  answer = { code: 0, stdout: '{"system":{"macos":"27.2.1","trusted":true,"trustedEveryApp":true}}\n{"service":"AppManagement","state":"unknown","reason":"its TCC database is not there"}\n', stderr: "" };
+  assert.deepEqual(await runner.check(), [{ service: "AppManagement", state: "unknown", reason: "macOS 27 keeps it out of any app's reach: check it in System Settings" }]);
+});
+
+test("Harness's answers read by the running macOS: app management and the apps asked out of reach from 27, Accessibility one grant for every app or the chosen ones from 27.3, its pane named", () => {
+  const outOfReach = "macOS 27 keeps it out of any app's reach: check it in System Settings";
+  const read: PermissionState[] = [
+    { service: "AppManagement", state: "unknown", reason: "its TCC database is not there" },
+    { service: "Accessibility", state: "granted" },
+    { service: "PostEvent", state: "granted" },
+    { service: "Camera", state: "denied" },
+    { service: "Automation", target: "com.apple.systemevents", name: "System Events", state: "unknown", reason: "its TCC database is not there" },
+    { service: "Automation", target: "com.apple.finder", name: "Finder", state: "granted" },
+    { service: "Automation", state: "unknown", reason: "its TCC database does not open" },
+  ];
+  const system = (macos: string, trusted: boolean, trustedEveryApp: boolean) => ({ macos, trusted, trustedEveryApp });
+  const one = (permissions: PermissionState[], service: string, target?: string) => permissions.find((permission) => permission.service === service && permission.target === target);
+
+  // 26: as Harness read them
+  assert.deepEqual(decidePermissions(system("26.4", true, true), read), read);
+  const notGranted26 = decidePermissions(system("26.4.1", false, false), [{ service: "Accessibility", state: "not-granted" }]);
+  assert.deepEqual(notGranted26, [{ service: "Accessibility", state: "not-granted", reason: "switch it on in System Settings: Accessibility" }]);
+
+  // 27.0–27.2: out of reach; the switches as read; the pane's name of these versions
+  for (const macos of ["27.0.0", "27.2.1"]) {
+    const decided = decidePermissions(system(macos, true, true), read);
+    assert.deepEqual(one(decided, "AppManagement"), { service: "AppManagement", state: "unknown", reason: outOfReach });
+    assert.deepEqual(one(decided, "Accessibility"), { service: "Accessibility", state: "granted" });
+    assert.deepEqual(one(decided, "PostEvent"), { service: "PostEvent", state: "granted" });
+    assert.deepEqual(one(decided, "Camera"), { service: "Camera", state: "denied" });
+    assert.deepEqual(one(decided, "Automation", "com.apple.systemevents"), { service: "Automation", target: "com.apple.systemevents", name: "System Events", state: "unknown", reason: outOfReach });
+    assert.deepEqual(one(decided, "Automation", "com.apple.finder"), { service: "Automation", target: "com.apple.finder", name: "Finder", state: "granted" });
+    assert.deepEqual(one(decided, "Automation"), { service: "Automation", state: "unknown", reason: "its TCC database does not open" });
+  }
+  const unreadable27 = decidePermissions(system("27.2.1", false, false), [{ service: "Accessibility", state: "unknown", reason: "its TCC database does not open" }]);
+  assert.deepEqual(unreadable27, [{ service: "Accessibility", state: "unknown", reason: "its TCC database does not open; switch it on in System Settings: Device Control and Data Access" }]);
+
+  // 27.3 and later: Accessibility and posting events from the two answers, whatever was read
+  const pane273 = "add Harness with + in System Settings: System & App Protection Override";
+  for (const macos of ["27.3.0", "28.0"]) {
+    const none = decidePermissions(system(macos, false, false), read);
+    assert.deepEqual(one(none, "Accessibility"), { service: "Accessibility", state: "not-granted", reason: pane273 });
+    assert.deepEqual(one(none, "PostEvent"), { service: "PostEvent", state: "not-granted" });
+    assert.deepEqual(one(none, "AppManagement"), { service: "AppManagement", state: "unknown", reason: outOfReach });
+
+    const every = decidePermissions(system(macos, true, true), read);
+    assert.deepEqual(one(every, "Accessibility"), { service: "Accessibility", state: "granted" });
+    assert.deepEqual(one(every, "PostEvent"), { service: "PostEvent", state: "granted" });
+
+    const chosen = decidePermissions(system(macos, true, false), read);
+    assert.deepEqual(one(chosen, "Accessibility"), { service: "Accessibility", state: "granted", reason: "chosen apps only" });
+    assert.deepEqual(one(chosen, "PostEvent"), { service: "PostEvent", state: "not-granted", reason: "chosen apps only: macOS drops the agents' input" });
+  }
 });
 
 test("this machine's: none, a stand's file on any system, Harness.app's on macOS alone", async () => {

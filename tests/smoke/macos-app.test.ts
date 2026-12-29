@@ -3,7 +3,7 @@
 // with it, satisfying harness's requirement, its executables real copies; `Harness` with no flag
 // runs the kitty beside it with the PATH kitty's wrapper gives; `Harness --launch` answers to macOS's
 // privacy checks for its children, passes their end on; `Harness --permissions` answers for itself
-// whoever starts it, and tells every permission; `harness hub service` loads a launchd job of
+// whoever starts it, and tells the running macOS and every permission; `harness hub service` loads a launchd job of
 // Harness --launch that waits for a window's hub (in a GUI session of this user only: a build user
 // has no launchd domain of its own); `Harness --swap` exchanges two directories.
 // LaunchServices is never told (lsregister stands in): this machine's database is not the test's.
@@ -23,7 +23,7 @@ import { prepareHome } from "#store/home.ts";
 import { SERVICE_LABEL, serviceLog, servicePlistPath } from "#cli/hub-service.ts";
 import { socketPath } from "#hub/endpoints/unix.ts";
 import { gone, until, untilValue } from "#testkit/wait.ts";
-import { parsePermissionLines, PERMISSION_SERVICES, sortPermissions } from "#protocol/permissions.ts";
+import { parsePermissionCheck, PERMISSION_SERVICES, sortPermissions } from "#protocol/permissions.ts";
 import { unregisterApps } from "#testkit/stand/launch-services.ts";
 
 const bundle = process.env.HARNESS_BUNDLE;
@@ -141,7 +141,9 @@ describe(
 
       const checked = spawnSync(launcher, ["--permissions", "check"], { encoding: "utf8" });
       assert.equal(checked.status, 0, checked.stderr);
-      const permissions = parsePermissionLines(checked.stdout);
+      const { system, permissions } = parsePermissionCheck(checked.stdout);
+      const macos = execFileSync("/usr/bin/sw_vers", ["-productVersion"], { encoding: "utf8" }).trim();
+      assert.ok(system !== undefined && `${system.macos}.`.startsWith(`${macos}.`), `the running macOS told: ${system?.macos} of ${macos}`);
       assert.deepEqual(
         permissions.map((permission) => permission.service),
         sortPermissions(permissions).map((permission) => permission.service),
