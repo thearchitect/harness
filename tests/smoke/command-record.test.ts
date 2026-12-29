@@ -3,7 +3,9 @@
 // filters and hides its output and goes on after a failure answers with the failed verdict, the
 // last lines its filter let through, stamped, and the whole log, which holds what was filtered; a
 // command task's end tells the same block, and task_output gives it again; a codemode script's bash
-// gets what the command showed, exactly as printed.
+// gets what the command showed, exactly as printed. A redirect into a file is in the log, after a
+// line naming the file, and the file keeps its bytes; output that is not text is the mark of where
+// it went and how many bytes it was, in the log, the answer and a script's stdout alike.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -78,5 +80,61 @@ describe("commands are recorded whole", { skip }, () => {
     const output = ends.find((end) => end.toolName === "task_output");
     assert.match(output?.text ?? "", /^t1 head: done \(exit 0\) · \d+\.\d s\nlog: .+\/combined\.log · \d+ lines · shown: .+\/view\.log · 2 lines\n\n/);
     assert.match(output?.text ?? "", STAMPED("2"));
+  });
+
+  test("a redirect into a file and binary output: the file's text in the log after its name, the file's bytes its own, binary only as its mark", async () => {
+    const stand = await createStand({ bundle: bundle ?? "" });
+    stands.push(stand);
+    stand.script([
+      {
+        toolCalls: [
+          { name: "bash", args: { command: "seq 1 3 > out.txt; printf 'a\\0b' > bin; echo after", timeout: 600 } },
+          { name: "codemode", args: { code: "const r = await tools.bash({ command: \"printf 'ok\\\\n'; printf '\\\\0\\\\001'\", timeout: 600 }); text(r.stdout);" } },
+          { name: "task_start", args: { command: { command: "echo hidden > hidden.log 2>&1; echo shown", name: "redirect", timeout_s: 60, expect_s: 30 } } },
+        ],
+      },
+      { text: "read" },
+      { toolCalls: [{ name: "task_output", args: { id: "t1" } }], on: "event" },
+      { text: "done" },
+    ]);
+    const client = await stand.connect();
+    const { agent } = await client.request("agent_start", { cwd: stand.project });
+    await client.request("agent_attach", { agent: agent.id, level: "full" });
+    const ends: ToolEnd[] = [];
+    const off = client.onHap((from, record) => {
+      const end = record as { type: string; toolName?: string; isError?: boolean; result?: { content?: { type: string; text?: string }[] } };
+      if (from === agent.id && end.type === "tool_execution_end") {
+        ends.push({ toolName: end.toolName ?? "", isError: end.isError === true, text: (end.result?.content ?? []).map((block) => block.text ?? "").join("\n") });
+      } else {
+        // another record
+      }
+    });
+    await client.call(agent.id, { type: "harness_prompt", text: "run them", mode: "build" });
+    await until(() => ends.some((end) => end.toolName === "task_output"), "the calls' ends and task_output's");
+    off();
+
+    // bash: the files' text in the whole log after their names; the binary file's bytes its own, its text a mark
+    const bash = ends.find((end) => end.toolName === "bash");
+    assert.equal(bash?.isError, false, JSON.stringify(ends, null, 2));
+    const log = /log: (.+\/combined\.log)/.exec(bash?.text ?? "")?.[1] ?? "";
+    const full = readFileSync(log, "utf8");
+    const lines = full.split("\n").map((line) => line.replace(/^\+\S+ /, ""));
+    const named = lines.findIndex((line) => /^→ .+\/out\.txt$/.test(line));
+    assert.deepEqual(lines.slice(named, named + 4).map((line) => line.replace(/^→ .+\//, "→ ")), ["→ out.txt", "1", "2", "3"], full);
+    assert.match(full, STAMPED("\\[binary → .+/bin: 2 bytes\\]"));
+    assert.match(full, STAMPED("after"));
+    assert.deepEqual(readFileSync(`${stand.project}/bin`), Buffer.from("a\0b"));
+
+    // a script's bash: the text, then the mark
+    const script = ends.find((end) => end.toolName === "codemode");
+    assert.match(script?.text ?? "", /\nOutput:\n\nok\n\[binary → stdout: 2 bytes\]\n\[binary → stdout: 2 bytes\]\n$/);
+
+    // the task: what it hid in a file is in its log; what it showed is its view
+    const output = ends.find((end) => end.toolName === "task_output");
+    assert.match(output?.text ?? "", STAMPED("shown"));
+    const taskLog = readFileSync(/log: (.+\/combined\.log)/.exec(output?.text ?? "")?.[1] ?? "", "utf8");
+    assert.match(taskLog, STAMPED("→ .+/hidden\\.log"));
+    assert.match(taskLog, STAMPED("hidden"));
+    assert.equal(readFileSync(`${stand.project}/hidden.log`, "utf8"), "hidden\n");
   });
 });

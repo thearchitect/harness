@@ -37,7 +37,7 @@ const ROLES: [string, Role[][], boolean][] = [
   ["git diff --quiet; diff a b", [["answer-one"], ["answer-one"]], false],
   ["( make; true )", [["work"], ["answer"], ["compound"]], false],
   ["make 2>/dev/null", [["work"]], true],
-  ["make > out.log", [["work"]], false],
+  ["make > out.log", [["work"]], true],
   ["x=$(git log | wc -l)", [["work", "view"], ["compound"]], true],
   ["f=$(rg x | head)", [["answer-one", "view"], ["compound"]], true],
   ["x=1 make", [["work"]], false],
@@ -67,6 +67,67 @@ test("a pipeline's commands are named as written; a bash -c literal is recorded 
     [["make", "tail -1"], ["nix develop --command bash -c 'make | tail -1; true'"], ["true"]],
   );
   assert.equal(inner.filters, true);
+});
+
+/** Each file redirect's `__h_fo` in a recorded text: its fds and mode, as named. */
+const opens = (script: string): string[] => [...script.matchAll(/__h_fo \d+ (1|2|12) ([ta]) /g)].map((found) => `${found[1]} ${found[2]}`);
+
+test("a redirect into a file stays as written, between the file's naming and its end; only stdout and stderr, never a duplication", async () => {
+  const FORMS: [string, string[]][] = [
+    ["make > f", ["1 t"]],
+    ["make >> f", ["1 a"]],
+    ["make >| f", ["1 t"]],
+    ["make 1> f", ["1 t"]],
+    ["make 2> f", ["2 t"]],
+    ["make 2>> f", ["2 a"]],
+    ["make &> f", ["12 t"]],
+    ["make &>> f", ["12 a"]],
+    ["make >& f", ["12 t"]],
+    ["make > f 2>&1", ["1 t"]],
+    ["make > o 2> e", ["1 t", "2 t"]],
+    ["make 3> f", []],
+    ["make 2>&1", []],
+    ["make >&2", []],
+    ["make < f", []],
+    ["make > /dev/null", []],
+    ["time make > f", ["1 t"]],
+    ["if true; then make; fi > f", ["1 t"]],
+    ["g() { make; } > f; g", ["1 t"]],
+    ["exec > f", ["1 t"]],
+    ["exec 2> f", ["2 t"]],
+  ];
+  for (const [command, named] of FORMS) {
+    const recorded = await recording(command);
+    assert.deepEqual(opens(recorded.script), named, command);
+    assert.equal(recorded.script.includes("__h_fe"), named.length > 0 && !command.startsWith("exec"), `${command}: its end (exec's file is followed to the command's end)`);
+  }
+  // the redirect as written, inside
+  assert.match((await recording("make > out.log")).script, /__h_fo 0 1 t "\$\?" out\.log && :\n\s*make >out\.log\n\s*__h_fe 0 "\$\?" "\$\{__h_q0-\}" && :/);
+});
+
+test("a target that is not plain is expanded once, before; a plain one is passed as written", async () => {
+  const impure = (await recording('make > "$(mktemp)"')).script;
+  // the substitution recorded inside, as any
+  assert.match(impure, /__h_s="\$\?"\n\s*__h_p0="\$\(\{\n\s*mktemp\n\s*__h_rec 0 \$\?\n\s*\}\)" \|\| :\n\s*__h_fo 0 1 t "\$\{__h_s\}" "\$\{__h_p0\}" && :\n\s*make >"\$\{__h_p0\}"/);
+  assert.equal((impure.match(/mktemp/g) ?? []).length, 1);
+  const plain = (await recording('make > "$D/out log"')).script;
+  assert.match(plain, /__h_fo 0 1 t "\$\?" "\$D\/out log" && :\n\s*make >"\$D\/out log"/);
+  assert.match((await recording("make > $RANDOM")).script, /__h_p0=/, "$RANDOM changes between two expansions: expanded once");
+});
+
+test("a bash -c literal follows its files with the helpers defined inside; sh -c, and bash -c given to xargs, do not", async () => {
+  const bash = (await recording("bash -c 'make > f'")).script;
+  assert.match(bash, /__h_fo\(\)/);
+  assert.match(bash, /__h_fo 0 1 t/);
+  const sh = (await recording("sh -c 'make > f'")).script;
+  assert.ok(!sh.includes("__h_fo"), sh);
+  const xargs = (await recording("xargs -I{} bash -c 'echo {} > x{}'")).script;
+  assert.ok(!xargs.includes("__h_fo"), xargs);
+  assert.match(xargs, /__h_rec\(\)/);
+  const timeout = (await recording("timeout 5 bash -c 'make > f'")).script;
+  assert.match(timeout, /__h_fo 0 1 t/);
+  const plain = (await recording("bash -c 'make'")).script;
+  assert.ok(!plain.includes("__h_fo"), "no file: no helpers");
 });
 
 test("another shell, or a text the parser does not take, runs as it is, saying why", async () => {

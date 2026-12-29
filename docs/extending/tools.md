@@ -96,11 +96,20 @@ back, are checked when the bundle builds), changed, printed back and run by bash
 - before every command after a pipe, GNU `tee` (the bundle's) copies what flows into it to the full
   log; the pipeline's last command, when it prints to the command's own output, prints into the
   view's channel;
-- output sent to `/dev/null` goes to the full log instead, out of the view. Output sent to a file
-  stays the file's.
+- output sent to `/dev/null` goes to the full log instead, out of the view;
+- a redirect into a file (`>`, `>>`, `>|`, `&>`, `&>>`, `>& file`, `1>`, `2>`, and `exec >`/`exec 2>`)
+  stays as written, so the file gets its bytes, errors and statuses as always; the statement runs
+  between `__h_fo` and `__h_fe`, which name the file on the records' channel and wait for harness's
+  answer on the acks' channel: harness follows the file before bash opens it, reads what it gets as
+  it grows (`tools/file-taps.ts`), and, at its end, reads it to its end before the statement goes
+  on (a later `cat f` sees what the log has). Its text goes to the full log, after a line naming it
+  (`→ <path>`), out of the view; `exec >` is followed to the command's end. A target that is not
+  plain (`$(…)`, `$((…))`) is expanded once, before. Only regular files are followed, never the
+  command's own logs.
 
-The channels come to the shell as fds 3…6 and move to 90…93 before the command (the tap through a
-pipe: tee opens it by its path, which a socket cannot be on Linux). The verdict is decided from the
+The channels come to the shell as fds 3…7 and move to 90…94 before the command (the tap through a
+pipe: tee opens it by its path, which a socket cannot be on Linux); the last, the acks', is
+harness's to write. The verdict is decided from the
 records, outside the shell: the command failed when any command in it failed, whatever came after
 (`; echo`, `|| true`, `exit 0`, `set +o pipefail`); an answer is no failure — a test (`[`, `[[`,
 `test`, `(( ))`), `command -v`, `type`, `read`, `true`/`false`, status 1 of a search or a comparison
@@ -108,11 +117,15 @@ records, outside the shell: the command failed when any command in it failed, wh
 ahead of a filter that stopped reading; a compound command decides only what no record from inside
 it explains, the shell's exit only what no record explains (`exit 3`, `set -e`). Not recorded, and
 their status their own: a script file, another machine (`ssh h '…'`), a session whose shell is not
-bash, a text the parser does not take (the shell tells its error) — the answer says so.
+bash, a text the parser does not take (the shell tells its error) — the answer says so. Outside the
+record too: the log files programs write themselves (`--log-file`, `tee f`), and the redirects into
+files inside an `sh -c` literal (sh may be dash, without the builtins the files' helpers use) or a
+`bash -c` literal given to `xargs` (macOS's `-I` takes an argument of at most 255 bytes, which the
+helpers would overflow) — their pipelines' statuses are recorded all the same.
 
 Each call's output goes whole into a directory of its own, `<session workspace>/bash/<time>-<call>/`
 (a task's: `tasks/`), line by line as it comes: `stdout.log` and `stderr.log` the program's exact
-bytes; `combined.log` everything in the order it came, each line stamped with the time since the
+text, or the mark; `combined.log` everything in the order it came, each line stamped with the time since the
 command started (`+HH:MM:SS.mmm `, the time harness received it: a program that buffers its output
 shows lines in bursts, and Python is told not to: `PYTHONUNBUFFERED=1`); `view.log`, for a command
 that filters or hides output, what it showed, stamped. A line that has not ended is written after a
@@ -127,6 +140,12 @@ sequences and control characters show nothing): drawn raw, a progress line's car
 would take the cursor out of its place on the screen. The logs keep the output as it was written,
 and scripts' `stdout`/`stderr` too: what the command showed, exactly as printed. Scripts get
 `exit_code` (the verdict's), `failed`, `logs`, `sizes` and `stdout`/`stderr` whole up to 1 MB each.
+Text is kept whole, with no ceiling; output that is not text never is (`tools/text-guard.ts`): a
+stream (stdout, stderr, a file's) in which a NUL or bytes that are not UTF-8 appear — a character
+left incomplete at its end included — turns binary for good, and from then on every log, the view,
+the answer and scripts' `stdout`/`stderr` get `[binary → <where>: N bytes]` (where: `stdout`,
+`stderr` or the file's path; N the bytes not kept) at the switch and with its total at the end,
+never the bytes. Bytes redirected into a file stay in that file; bytes printed are kept nowhere.
 The operator's row draws the result's details (`DETAIL_TYPES.bash`): the lines the model is shown
 and where the whole log is. These deviate from pi's bash, whose answer is the last 2000 lines or
 50 KB of one merged stream.

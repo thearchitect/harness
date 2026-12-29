@@ -250,10 +250,12 @@ if (hits.status === "fulfilled") {
   - Calls passed together to `Promise.all` or `Promise.allSettled` run at the same time. Only `tools.bash`, `tools.write` and `tools.edit` wait for one another.
   - A call that needs the effect of another call (reading a file a command creates, checking what a command changed) comes after it, with its own `await`. Never put the two in the same `Promise.all`.
 - Command output:
-  - harness runs your command as written, in bash, and records it whole: the status of every command in it, and its whole output — what your pipes filter and what goes to /dev/null included. Your filters and redirects shape only what you are shown.
+  - harness runs your command as written, in bash, and records it whole: the status of every command in it and everything it prints — what your pipes filter, what goes to /dev/null and what you redirect into a file included. Your filters and redirects shape only what you are shown; a file you redirect to gets its bytes as always.
   - You get back the same block from bash, a task's end and task_output: the verdict (and which command failed), the last 20 lines of what the command showed (at most 4000 characters), and the path of the whole log, always.
-  - The log: combined.log has everything in order, each line stamped with the time since the command started (`+HH:MM:SS.mmm `); stdout.log and stderr.log keep the program's exact output. A time is when harness received the line: a program that buffers its output shows lines in bursts.
+  - The log: combined.log has everything in order, each line stamped with the time since the command started (`+HH:MM:SS.mmm `); stdout.log and stderr.log keep the program's exact text. A time is when harness received the line: a program that buffers its output shows lines in bursts.
+  - Output that is not text (binary) is never kept: the log notes where it went and how many bytes it was; bytes you redirect into a file stay in that file.
   - The verdict counts every command that ran: the command fails when any command in it failed, and nothing after it changes that (`; echo …`, `|| true`, `if …`, `exit 0`, `set +o pipefail`). An answer is no failure: a test (`[ … ]`, `test`), `command -v`, a search that found nothing (status 1), a difference found (status 1).
+  - Never hide a command's output from its log: no redirect into a file of your own to read later, no flag that silences a build or a test run to save your context. The log already is that file: harness keeps it, gives you its end, and the operator and the agent that gave you the work watch it while the command runs.
   - Why: the log is the evidence — from it you find the cause of a failure without running again, and the operator reads the same log in the task's output; the verdict is what you and the operator rely on.
   - So filter as you like to see what matters, and read the log for more.
 - Long work:

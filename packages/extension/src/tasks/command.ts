@@ -13,7 +13,7 @@ import type { RunMode } from "#protocol/state.ts";
 import { taskLabel, taskResult, type CommandTask, type HarnessEvent, type TaskStopper } from "#protocol/tasks.ts";
 import { commandBlockText, commandSeconds } from "../tools/command-result.ts";
 import type { Prepared } from "../tools/record.ts";
-import { channelsOf, CommandOutput, EXIT_QUIET_MS, killGroup, RECENT_MS, spawnShell, STOP_GRACE_MS, type Channel, type OpenLog, type Spawner } from "../tools/run.ts";
+import { acksOf, channelsOf, CommandOutput, EXIT_QUIET_MS, killGroup, letGo, RECENT_MS, spawnShell, STOP_GRACE_MS, type Channel, type OpenLog, type Spawner } from "../tools/run.ts";
 import type { ShellLaunch } from "../tools/shell.ts";
 import type { Journal } from "./journal.ts";
 import type { TaskEntryData } from "#protocol/entry-types.ts";
@@ -119,6 +119,7 @@ export class Commands {
   start(options: StartOptions): CommandTask {
     const output = new CommandOutput(options.logDir, options.prepared, { ...(this.openLog !== undefined ? { openLog: this.openLog } : {}), clock: this.clock });
     const child = this.spawner(options.command, { cwd: options.cwd, env: options.env, shell: options.shell, prepared: options.prepared });
+    output.answerOn(acksOf(child));
     const name = options.name?.trim();
     return this.run({
       command: options.command,
@@ -257,9 +258,7 @@ export class Commands {
           } else if (proc.received !== seen) {
             this.drain(proc, exitCode, signal, proc.received); // more came: quiet again
           } else {
-            for (const [, stream] of channelsOf(proc.process)) {
-              stream.destroy();
-            }
+            letGo(proc.process);
             this.finish(proc, exitCode, signal);
           }
         }),

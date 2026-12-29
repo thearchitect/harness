@@ -1,17 +1,18 @@
 // A command of the session runs in its own process group, recorded (record.ts), and keeps its output
 // whole: each stream's exact bytes in its own log, everything in the order it came in the combined
 // one, each line stamped; what the command shows is what it would show unrecorded, and so is its
-// `$?`; what its filters and /dev/null took is in the full log; its verdict counts every command.
+// `$?`; what its filters, /dev/null and its files took is in the full log, the files' bytes their
+// own; output that is not text is a mark everywhere; its verdict counts every command.
 // A line that has not ended is written after a quiet; the answer's block is the last lines of what
 // the command showed. A stop ends the whole group; a descendant left holding the pipes does not
 // hold the end.
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { after, test } from "node:test";
 import { ManualClock } from "#protocol/clock.ts";
 import { gone, until } from "#testkit/wait.ts";
@@ -34,13 +35,33 @@ after(() => rmSync(dir, { recursive: true, force: true }));
 const shell = shellLaunch(dir, dir);
 let n = 0;
 
-/** The command run recorded (`plain`: as it is, as an unrecorded shell would run it). */
-async function run(command: string, options: Partial<RunOptions> & { plain?: boolean } = {}): Promise<{ output: CommandOutput; end: Promise<RunEnd> }> {
+/** The command run recorded (`plain`: as it is, as an unrecorded shell would run it), in a folder of its own holding `files` first. */
+async function run(
+  command: string,
+  options: Partial<RunOptions> & { plain?: boolean; files?: Record<string, string> } = {},
+): Promise<{ output: CommandOutput; end: Promise<RunEnd>; cwd: string }> {
   const cwd = join(dir, `cwd-${++n}`);
-  execFileSync("mkdir", ["-p", cwd]);
+  mkdirSync(cwd, { recursive: true });
+  for (const [name, content] of Object.entries(options.files ?? {})) {
+    writeFileSync(join(cwd, name), content);
+  }
   const prepared = options.plain === true ? { command, plain: "a test's" } : await prepareRun(command, shell);
   const output = new CommandOutput(join(dir, `run-${n}`), prepared);
-  return { output, end: runToEnd({ command, cwd, shell, env: process.env, output, ...options }).then(ended) };
+  return { output, end: runToEnd({ command, cwd, shell, env: process.env, output, ...options }).then(ended), cwd: realpathSync(cwd) };
+}
+
+/** A folder's files and their bytes (base64), by their paths in it. */
+function filesIn(folder: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  for (const entry of readdirSync(folder, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile()) {
+      const path = join(entry.parentPath, entry.name);
+      files[relative(folder, path)] = readFileSync(path).toString("base64");
+    } else {
+      // a folder: its files are listed
+    }
+  }
+  return files;
 }
 
 const STAMP = /^\+\d{2}:\d{2}:\d{2}\.\d{3} /;
@@ -151,6 +172,101 @@ test("recorded, a command shows what it shows as it is, with the same $?; its fu
     const verdict = recorded.output.verdict(recordedEnd.exitCode);
     assert.equal(verdict.failed === undefined, ok, `${command}: the verdict ${JSON.stringify(verdict)}`);
   }
+});
+
+/**
+ * Redirects into files, recorded and as they are: what the command shows, its `$?` and every file's
+ * bytes the same; the full log is `full` exactly (a case's lines come on one stream and the files:
+ * two streams' order is their pipes') (`→ <name>`: the line naming the file in the
+ * command's folder, before its text); the verdict as said. `files`: what the folder holds first.
+ */
+const FILE_CASES: [command: string, ok: boolean, full: string[], files?: Record<string, string>][] = [
+  ["seq 1 3 > out.txt; cat out.txt", true, ["→ out.txt", "1", "2", "3", "1", "2", "3"]],
+  ["echo a > f; echo b >> f; cat f", true, ["→ f", "a", "b", "a", "b"]],
+  ["echo new >> f; cat f", true, ["→ f", "new", "old", "new"], { f: "old\n" }],
+  ["echo new > f; cat f", true, ["→ f", "new", "new"], { f: "old text\n" }],
+  ["echo x >| f; cat f", true, ["→ f", "x", "x"]],
+  ["echo o 1> o; echo e 2> e >&2", true, ["→ o", "o", "→ e", "e"]],
+  ["cat /nonexistent-x &> f; echo $?", false, ["→ f", "cat: /nonexistent-x: No such file or directory", "1"]],
+  ["{ echo o; echo e >&2; } > f 2>&1; echo done", true, ["→ f", "o", "e", "done"]],
+  ["echo a >& f", true, ["→ f", "a"]],
+  ["cat /nonexistent-x 2> err || echo failed", false, ["→ err", "cat: /nonexistent-x: No such file or directory", "failed"]],
+  ["cat /nonexistent-x 2>> err", false, ["→ err", "cat: /nonexistent-x: No such file or directory"], { err: "before\n" }],
+  ["exec > f; echo one; echo three", true, ["→ f", "one", "three"]],
+  ["exec 2> e; cat /nonexistent-x", false, ["→ e", "cat: /nonexistent-x: No such file or directory"]],
+  ["false; echo $? > f; cat f", true, ["→ f", "1", "1"]],
+  ['n=0; echo hi > "f$((n+=1))"; echo $n; cat f1', true, ["→ f1", "hi", "1", "hi"]],
+  ['x="a b"; echo a > $x; echo st=$? >&2', false, ["bash: line N: $x: ambiguous redirect", "st=1"]],
+  ["echo a > /nonexistent-dir/f; echo st=$? >&2", false, ["bash: line N: /nonexistent-dir/f: No such file or directory", "st=1"]],
+  ["set -o noclobber; echo a > g; echo b > g; echo st=$? >&2", false, ["→ g", "a", "bash: line N: g: cannot overwrite existing file", "st=1"]],
+  ["for i in 1 2; do echo $i > f$i; done; cat f2", true, ["→ f1", "1", "→ f2", "2", "2"]],
+  ["g() { echo body; } > g; g; g", true, ["→ g", "body", "body"]],
+  ["bash -c 'echo inner > i'; cat i", true, ["→ i", "inner", "inner"]],
+  ["echo a > /dev/stderr", true, ["a"]],
+  ["(echo late) > bg & wait; cat bg", true, ["→ bg", "late", "late"]],
+];
+
+/** A full log's lines with the command's folder taken out of them, and a shell's line number. */
+function fullOf(output: CommandOutput, cwd: string): string[] {
+  return unstamped(output.logs.combined).map((line) => line.replace(`→ ${cwd}/`, "→ ").replace(/^.*bash: line \d+: /, "bash: line N: "));
+}
+
+test("a redirect into a file is recorded: the file gets its bytes as always, the full log its text after a line naming it, the statuses and verdict as they were", async () => {
+  for (const [command, ok, full, files] of FILE_CASES) {
+    const recorded = await run(command, { ...(files !== undefined ? { files } : {}) });
+    const plain = await run(command, { plain: true, ...(files !== undefined ? { files } : {}) });
+    const [recordedEnd, plainEnd] = await Promise.all([recorded.end, plain.end]);
+    assert.equal(recordedEnd.exitCode, plainEnd.exitCode, `${command}: $?`);
+    const shown = (output: CommandOutput, cwd: string): string[] => sorted(`${output.shownStream("stdout")}${output.shownStream("stderr")}`.replace(/bash: line \d+: /g, "").replaceAll(cwd, ""));
+    assert.deepEqual(shown(recorded.output, recorded.cwd), shown(plain.output, plain.cwd), `${command}: what it shows`);
+    assert.deepEqual(filesIn(recorded.cwd), filesIn(plain.cwd), `${command}: the files' bytes`);
+    assert.deepEqual(fullOf(recorded.output, recorded.cwd), full, `${command}: the full log`);
+    const verdict = recorded.output.verdict(recordedEnd.exitCode);
+    assert.equal(verdict.failed === undefined, ok, `${command}: the verdict ${JSON.stringify(verdict)}`);
+  }
+});
+
+test("a redirect into the command's own logs is not followed: the log never feeds itself", async () => {
+  const logDir = join(dir, "own-logs");
+  const command = `echo once >> ${join(logDir, "combined.log")}; echo after`;
+  const output = new CommandOutput(logDir, await prepareRun(command, shell));
+  ended(await runToEnd({ command, cwd: dir, shell, env: process.env, output }));
+  assert.equal(readFileSync(output.logs.stdout, "utf8"), "after\n");
+  assert.equal(readFileSync(output.logs.combined, "utf8").split("\n").filter((line) => line.includes("once")).length, 1, "once, as the command wrote it");
+});
+
+test("binary output is never kept: stdout, stderr and a file's copy get the mark of where it went and how many bytes, at the switch and its total at the end", async () => {
+  const out = await run("printf 'text\\n'; printf '\\0\\001'");
+  await out.end;
+  const mark = "[binary → stdout: 2 bytes]";
+  assert.equal(readFileSync(out.output.logs.stdout, "utf8"), `text\n${mark}\n${mark}\n`);
+  assert.deepEqual(unstamped(out.output.logs.combined), ["text", mark, mark]);
+  assert.equal(out.output.shownStream("stdout"), `text\n${mark}\n${mark}\n`);
+  assert.deepEqual(out.output.block("done", undefined).lines.map((line) => line.replace(STAMP, "")), ["text", mark, mark]);
+
+  const err = await run("printf '\\377' >&2");
+  await err.end;
+  assert.equal(readFileSync(err.output.logs.stderr, "utf8"), "[binary → stderr: 1 bytes]\n[binary → stderr: 1 bytes]\n");
+  assert.equal(err.output.shownStream("stderr"), "[binary → stderr: 1 bytes]\n[binary → stderr: 1 bytes]\n");
+
+  const file = await run("printf 'a\\nb\\0c' > bin; wc -c < bin");
+  await file.end;
+  assert.deepEqual(readFileSync(join(file.cwd, "bin")), Buffer.from("a\nb\0c"), "the file keeps its bytes");
+  const fileMark = `[binary → ${join(file.cwd, "bin")}: 2 bytes]`;
+  assert.deepEqual(unstamped(file.output.logs.combined).filter((line) => !/^\s*5$/.test(line)), [`→ ${join(file.cwd, "bin")}`, "a", "b", fileMark, fileMark]);
+});
+
+test("a stream turning binary midway keeps its text before and only counts after; a character left incomplete at its end is binary", async () => {
+  const clock = new ManualClock(0);
+  const output = new CommandOutput(join(dir, "midway"), { command: "m", plain: "a test's" }, { clock });
+  assert.equal(output.write("stdout", Buffer.from("line\nab")), "line\nab");
+  assert.equal(output.write("stdout", Buffer.from("\0cd")), "[binary → stdout: 3 bytes]\n");
+  assert.equal(output.write("stdout", Buffer.from("more text\n")), "");
+  output.write("stderr", Buffer.from([0x6f, 0x6b, 0x0a, 0x61, 0xc3]));
+  await output.close();
+  assert.equal(readFileSync(output.logs.stdout, "utf8"), "line\nab\n[binary → stdout: 3 bytes]\n[binary → stdout: 13 bytes]\n");
+  assert.equal(readFileSync(output.logs.stderr, "utf8"), "ok\na[binary → stderr: 1 bytes]\n");
+  assert.equal(output.shownStream("stdout"), "line\nab[binary → stdout: 3 bytes]\n[binary → stdout: 13 bytes]\n");
 });
 
 test("an assignment's failure is its substitution's: the failed command named is the one inside", async () => {

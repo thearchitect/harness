@@ -9,7 +9,11 @@
 // - what flows into a pipe's next command is copied whole to the full log first (GNU tee into the
 //   tap's channel); the pipeline's last command, when it prints to the command's own output, prints
 //   into the view's channel: the model's filters shape what it is shown, never what is kept;
-// - output sent to /dev/null goes to the full log instead (the tap's channels), out of the view.
+// - output sent to /dev/null goes to the full log instead (the tap's channels), out of the view;
+// - a redirect into a file stays as written, so the file gets its bytes, errors and statuses as
+//   always; the statement around it names the file on the records' channel first (`__h_fo`) and
+//   waits for harness's answer on the acks' channel, so harness follows the file before bash opens
+//   it, and after it (`__h_fe`) waits until harness has read the file to its end (tools/file-taps.ts).
 //
 // The verdict is decided from the records, outside the shell: the command failed when any command
 // in it failed, whatever came after (`; echo`, `|| true`, `exit 0`, `set +o pipefail`). A status
@@ -17,22 +21,56 @@
 // found (status 1), a filter's after a pipe, SIGPIPE ahead of a filter that stopped reading.
 //
 // Only what this command's own text runs is recorded: a script file, another machine (`ssh h '…'`)
-// and another shell run as they are, their status their own.
+// and another shell run as they are, their status their own. Files are followed only through the
+// redirects of bash's own text: not in an `sh -c` literal (sh may be dash, without the helpers'
+// builtins), nor in a `bash -c` literal given to `xargs` (its `-I` takes an argument of at most 255
+// bytes on macOS, which the helpers would overflow); a program's own log file is its own.
 
 import { spawn } from "node:child_process";
 import { basename } from "node:path";
 
-/** The channels' descriptors in the shell: high, out of the command's way (they come as 3…6 and are moved). */
-export const CHANNEL_FDS = { tapOut: 90, tapErr: 91, view: 92, records: 93 } as const;
+/** The channels' descriptors in the shell: high, out of the command's way (they come as 3…7 and are moved). */
+export const CHANNEL_FDS = { tapOut: 90, tapErr: 91, view: 92, records: 93, acks: 94 } as const;
 
-/** How the channels given as fds 3…6 reach their numbers: the tap through a pipe, which tee can open by its path (a socket cannot be, on Linux). */
-const MOVE_CHANNELS = `exec ${CHANNEL_FDS.tapOut}> >(exec cat >&3) ${CHANNEL_FDS.tapErr}>&4 ${CHANNEL_FDS.view}>&5 ${CHANNEL_FDS.records}>&6 3>&- 4>&- 5>&- 6>&-`;
+/** How the channels given as fds 3…7 reach their numbers: the tap through a pipe, which tee can open by its path (a socket cannot be, on Linux). */
+const MOVE_CHANNELS = `exec ${CHANNEL_FDS.tapOut}> >(exec cat >&3) ${CHANNEL_FDS.tapErr}>&4 ${CHANNEL_FDS.view}>&5 ${CHANNEL_FDS.records}>&6 ${CHANNEL_FDS.acks}<&7 3>&- 4>&- 5>&- 6>&- 7<&-`;
 
 /** The recorder: its arguments to the records' channel, its second (the pipeline's `$?`) given back. */
 const RECORDER = `__h_rec() { local __h_s=$2; printf '%s\\n' "$*" >&${CHANNEL_FDS.records}; return "$__h_s"; }`;
 
+/**
+ * The files' helpers (`wrapFiles`), bash 3.2's builtins only. `__h_fo <rid> <fds> <t|a> <$?> <target…>`:
+ * a target of one word, made absolute, is named on the records' channel (`f+ <rid> <fds> <mode>
+ * <path>`, kept in `__h_q<rid>`) and harness's answer awaited. `__h_fe <rid> <$?> <path>`: the end
+ * (`f- <rid> <path>`), harness's answer awaited. Each gives back the `$?` it was given; their own I/O
+ * is silent (a `sudo` closes the channels: the command goes on unrecorded).
+ */
+const FILE_HELPERS = [
+  `__h_fo() { local __h_r=$1 __h_d=$2 __h_m=$3 __h_t=$4 __h_f __h_a; shift 4; printf -v "__h_q$__h_r" '%s' ''; if [ $# -eq 1 ]; then __h_f=$1; case $__h_f in /*) ;; *) __h_f=$PWD/$__h_f ;; esac; case $__h_f in *$'\\n'*) ;; *) printf -v "__h_q$__h_r" '%s' "$__h_f"; printf 'f+ %s %s %s %s\\n' "$__h_r" "$__h_d" "$__h_m" "$__h_f" >&${CHANNEL_FDS.records} 2>/dev/null && read -r -u ${CHANNEL_FDS.acks} __h_a 2>/dev/null ;; esac; fi; return "$__h_t"; }`,
+  `__h_fe() { local __h_a; if [ -n "$3" ]; then printf 'f- %s %s\\n' "$1" "$3" >&${CHANNEL_FDS.records} 2>/dev/null && read -r -u ${CHANNEL_FDS.acks} __h_a 2>/dev/null; fi; return "$2"; }`,
+].join("\n");
+
 /** What every recorded command runs first, after the shell's own prefix. */
-export const RECORD_PRELUDE = `${MOVE_CHANNELS}\n${RECORDER}`;
+export const RECORD_PRELUDE = `${MOVE_CHANNELS}\n${RECORDER}\n${FILE_HELPERS}`;
+
+/** A record of a file (`__h_fo`, `__h_fe`): followed from now, or to its end. */
+export type FileRecord = { kind: "open"; rid: number; fds: "1" | "2" | "12"; mode: "t" | "a"; path: string } | { kind: "end"; rid: number; path: string };
+
+const FILE_OPEN = /^f\+ (\d+) (1|2|12) ([ta]) (\/.*)$/;
+const FILE_END = /^f- (\d+) (\/.*)$/;
+
+/** A line of the records' channel when it is a file's record (else a status's, or the command's own). */
+export function fileRecord(line: string): FileRecord | undefined {
+  const open = FILE_OPEN.exec(line);
+  const end = FILE_END.exec(line);
+  if (open !== null) {
+    return { kind: "open", rid: Number(open[1]), fds: open[2] as "1" | "2" | "12", mode: open[3] as "t" | "a", path: open[4]! };
+  } else if (end !== null) {
+    return { kind: "end", rid: Number(end[1]), path: end[2]! };
+  } else {
+    return undefined;
+  }
+}
 
 /** What a command's status means. */
 export type Role = "work" | "view" | "answer" | "answer-one" | "compound";
@@ -198,6 +236,61 @@ function stdoutRedirected(redirs: Node[] | undefined): boolean {
   });
 }
 
+const FILE_OPS = new Set([">", ">>", ">|", "&>", "&>>"]);
+
+/** A redirect of stdout or stderr into a file: which fds, truncating or appending. */
+function fileRedirect(redir: Node): { fds: "1" | "2" | "12"; mode: "t" | "a" } | undefined {
+  const op = redir.Op as string;
+  const fd = (redir.N as { Value?: string } | undefined)?.Value;
+  if (op === ">&") {
+    // `>& word` with no number is bash's `&>`; a number or `-` is a duplication, no file
+    const target = literal(redir.Word);
+    return fd === undefined && target !== undefined && !/^([0-9]+-?|-)$/.test(target) ? { fds: "12", mode: "t" } : undefined;
+  } else if (!FILE_OPS.has(op)) {
+    return undefined; // an input, a here-document, another operator
+  } else if (op.startsWith("&")) {
+    return fd === undefined ? { fds: "12", mode: op === "&>>" ? "a" : "t" } : undefined;
+  } else if (fd === undefined || fd === "1" || fd === "2") {
+    return { fds: fd === "2" ? "2" : "1", mode: op === ">>" ? "a" : "t" };
+  } else {
+    return undefined; // another descriptor: the command's own
+  }
+}
+
+/** Parameters whose value changes between two expansions. */
+const VOLATILE = new Set(["RANDOM", "SRANDOM", "SECONDS", "BASHPID", "LINENO", "EPOCHREALTIME", "EPOCHSECONDS", "_"]);
+/** The fields of a plain parameter's expansion (`$x`, `${x}`): no operator, index or length. */
+const PLAIN_PARAM = new Set(["Type", "Dollar", "Rbrace", "Short", "Param", "Pos", "End"]);
+
+/** Whether a word expands to the same twice, with no effects: literals, quotes, plain parameters. */
+function pureWord(word: Word | undefined): boolean {
+  const pure = (part: Node): boolean => {
+    if (part.Type === "Lit" || part.Type === "SglQuoted") {
+      return true;
+    } else if (part.Type === "DblQuoted") {
+      return ((part.Parts as Node[] | undefined) ?? []).every(pure);
+    } else if (part.Type === "ParamExp") {
+      return Object.keys(part).every((key) => PLAIN_PARAM.has(key)) && !VOLATILE.has(String((part.Param as { Value?: string } | undefined)?.Value));
+    } else {
+      return false; // a substitution, arithmetic, an expansion with an operator
+    }
+  };
+  return (word?.Parts ?? []).every(pure);
+}
+
+const param = (name: string, short = false): Node => ({ Type: "ParamExp", ...(short ? { Short: true } : {}), Param: { Value: name } });
+const quoted = (...parts: Node[]): Word => ({ Parts: [{ Type: "DblQuoted", Parts: parts }] });
+const call = (...args: Word[]): Stmt => ({ Cmd: { Type: "CallExpr", Args: args } });
+const assign = (name: string, value: Word): Stmt => ({ Cmd: { Type: "CallExpr", Assigns: [{ Name: { Value: name }, Value: value }] } });
+/** `X && :` (`X || :`): X's status stays `$?`, and neither `set -e` nor an ERR trap takes it. */
+const quietly = (stmt: Stmt, op: "&&" | "||"): Stmt => ({ Cmd: { Type: "BinaryCmd", Op: op, X: stmt, Y: call(lit(":")) } });
+
+/** `exec` with redirects only: they stay for the rest of the shell, the file followed to the command's end. */
+function bareExec(stmt: Stmt): boolean {
+  const args = (stmt.Cmd?.Args as unknown[] | undefined) ?? [];
+  return stmt.Cmd?.Type === "CallExpr" && args.length === 1 && literal(args[0]) === "exec";
+}
+
 const BASH_C = /^-[a-zA-Z]*c[a-zA-Z]*$/;
 
 function ansiQuote(text: string): string {
@@ -215,10 +308,17 @@ function sourceText(source: Buffer, node: Stmt): string {
   }
 }
 
-/** Instruments a parsed command (and the commands inside its `bash -c` literals), its units appended to `units`. */
-async function instrument(tools: RecordTools, tree: Node, source: string, units: Unit[]): Promise<{ tree: Node; filters: boolean }> {
+/** What an instrumented text may use: the files' helpers (bash's own text), the files' ids (one counter for the command and its inner shells). */
+type Scope = { files: boolean; rids: { next: number } };
+
+/**
+ * Instruments a parsed command (and the commands inside its `bash -c` literals), its units appended
+ * to `units`; whether it follows files (its text then needs the files' helpers).
+ */
+async function instrument(tools: RecordTools, tree: Node, source: string, units: Unit[], scope: Scope): Promise<{ tree: Node; filters: boolean; files: boolean }> {
   const text = Buffer.from(source, "utf8");
   let filters = false;
+  let files = false;
   const inners: Promise<void>[] = [];
 
   const walkStmts = (stmts: unknown, terminal: boolean): Stmt[] => ((stmts as Stmt[] | undefined) ?? []).map((stmt) => walkStmt(stmt, terminal));
@@ -248,22 +348,25 @@ async function instrument(tools: RecordTools, tree: Node, source: string, units:
   };
 
   // `bash -c '<literal>'` anywhere among a command's words: its text is recorded too, the recorder
-  // defined inside (the channels are inherited)
+  // (and, bash's following files, the files' helpers) defined inside (the channels are inherited)
   const walkInnerShell = (args: Node[]): void => {
+    const underXargs = basename(literal(args[0]) ?? "") === "xargs";
     for (let i = 0; i + 2 < args.length; i += 1) {
       const name = literal(args[i]);
       const flag = literal(args[i + 1]);
       const body = literal(args[i + 2]);
       if (name !== undefined && ["bash", "sh"].includes(basename(name)) && flag !== undefined && BASH_C.test(flag) && body !== undefined) {
         const at = i + 2;
+        const innerScope: Scope = { files: basename(name) === "bash" && !(underXargs && i > 0), rids: scope.rids };
         inners.push(
           parse(tools.shfmt, body).then(async (inner) => {
             if (inner === undefined) {
               // the inner shell tells its own syntax error
             } else {
-              const recorded = await instrument(tools, inner, body, units);
+              const recorded = await instrument(tools, inner, body, units, innerScope);
               filters ||= recorded.filters;
-              const printed = `${RECORDER}\n${await print(tools.shfmt, recorded.tree)}`;
+              const helpers = recorded.files ? `${RECORDER}\n${FILE_HELPERS}` : RECORDER;
+              const printed = `${helpers}\n${await print(tools.shfmt, recorded.tree)}`;
               args[at] = { Parts: [{ Type: "SglQuoted", Dollar: true, Value: ansiQuote(printed) }] };
             }
           }),
@@ -310,6 +413,9 @@ async function instrument(tools: RecordTools, tree: Node, source: string, units:
           item.Stmts = walkStmts(item.Stmts, inner);
         }
         break;
+      case "TimeClause":
+        cmd.Stmt = walkStmt(cmd.Stmt as Stmt, inner);
+        break;
       case "FuncDecl":
         cmd.Body = walkStmt(cmd.Body as Stmt, true);
         break;
@@ -320,6 +426,45 @@ async function instrument(tools: RecordTools, tree: Node, source: string, units:
         break;
       default:
         walkWords(cmd);
+    }
+    wrapFiles(stmt);
+  };
+
+  // redirects into files: the statement, its redirects as written, between `__h_fo` for each file
+  // and `__h_fe` for each (FILE_HELPERS); a target that is not pure is expanded once, before
+  const wrapFiles = (stmt: Stmt): void => {
+    const redirects = (stmt.Redirs ?? []).flatMap((redir) => {
+      const file = fileRedirect(redir);
+      return file === undefined ? [] : [{ redir, ...file }];
+    });
+    if (!scope.files || redirects.length === 0) {
+      return; // no file, or a shell without the helpers
+    } else {
+      filters = true;
+      files = true;
+      const before: Stmt[] = [];
+      const after: Stmt[] = [];
+      for (const { redir, fds, mode } of redirects) {
+        const rid = String(scope.rids.next);
+        scope.rids.next += 1;
+        let status = quoted(param("?", true));
+        let target: Word;
+        if (pureWord(redir.Word as Word | undefined)) {
+          target = structuredClone(redir.Word as Word);
+        } else {
+          // the status before, then the target's one expansion (its substitution's failure the redirect's own)
+          before.push(assign("__h_s", status), quietly(assign(`__h_p${rid}`, redir.Word as Word), "||"));
+          status = quoted(param("__h_s"));
+          redir.Word = quoted(param(`__h_p${rid}`));
+          target = quoted(param(`__h_p${rid}`));
+        }
+        before.push(quietly(call(lit("__h_fo"), lit(rid), lit(fds), lit(mode), status, target), "&&"));
+        const named: Word = { Parts: [{ Type: "DblQuoted", Parts: [{ Type: "ParamExp", Param: { Value: `__h_q${rid}` }, Exp: { Op: "-", Word: { Parts: [] } } }] }] };
+        after.unshift(quietly(call(lit("__h_fe"), lit(rid), quoted(param("?", true)), named), "&&"));
+      }
+      const redirected: Stmt = { Cmd: stmt.Cmd, Redirs: stmt.Redirs };
+      stmt.Cmd = { Type: "Block", Stmts: [...before, redirected, ...(bareExec(redirected) ? [] : after)] };
+      stmt.Redirs = [];
     }
   };
 
@@ -380,7 +525,7 @@ async function instrument(tools: RecordTools, tree: Node, source: string, units:
 
   tree.Stmts = walkStmts(tree.Stmts, true);
   await Promise.all(inners);
-  return { tree, filters };
+  return { tree, filters, files };
 }
 
 /** Whether the session's shell is bash: only bash's commands are recorded. */
@@ -403,7 +548,7 @@ export async function prepareCommand(tools: RecordTools | undefined, shellPath: 
       return { command, plain: "the parser did not take its text: the shell tells why" };
     } else {
       const units: Unit[] = [];
-      const recorded = await instrument(tools, tree, command, units);
+      const recorded = await instrument(tools, tree, command, units, { files: true, rids: { next: 0 } });
       return { command, recording: { script: await print(tools.shfmt, recorded.tree), units, filters: recorded.filters } };
     }
   }

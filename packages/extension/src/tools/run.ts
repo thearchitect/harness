@@ -1,25 +1,30 @@
 // How a command of the session runs, for bash and command tasks alike: in the session's shell
 // (shell.ts) and its own process group, with the session's environment and secrets, recorded
 // (record.ts) when the shell is bash. Its output is kept whole in a directory of its own, line by
-// line as it comes from its channels: stdout.log and stderr.log the program's exact bytes;
+// line as it comes from its channels: stdout.log and stderr.log the program's exact text;
 // combined.log the whole output in the order it came, each line stamped with the time since the
-// command started — what the model's pipes filtered and what went to /dev/null included; view.log
-// (a command that filters) what the command showed, stamped too. What the model is told of it is
-// command-result.ts's: the verdict, the last lines of what the command showed, the log.
+// command started — what the model's pipes filtered, what went to /dev/null and what it redirected
+// into files (file-taps.ts, each file's text after a line naming it) included; view.log (a command
+// that filters) what the command showed, stamped too. Output that is not text is never kept
+// (text-guard.ts): every log and what the command showed get the mark of where it went and how
+// many bytes it was. What the model is told of it is command-result.ts's: the verdict, the last
+// lines of what the command showed, the log.
 
 import { getShellConfig, SHELL_COMMAND_ENV_VAR, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
 import { createWriteStream, mkdirSync, type WriteStream } from "node:fs";
 import { delimiter, join } from "node:path";
-import type { Readable } from "node:stream";
+import type { Readable, Writable } from "node:stream";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import { OUTPUT_STAMP, stampedTerminalText } from "#protocol/terminal-text.ts";
 import { ANSWER_CHARS, ANSWER_LINES, STRUCTURED_STREAM_MAX_BYTES, type CommandBlock } from "./command-result.ts";
 import { operatorEnv } from "../core/provider-gate.ts";
 import { readManifest } from "../deps.ts";
-import { prepareCommand, RECORD_PRELUDE, verdict, type Prepared, type Verdict } from "./record.ts";
+import { FileTaps } from "./file-taps.ts";
+import { fileRecord, prepareCommand, RECORD_PRELUDE, verdict, type Prepared, type Verdict } from "./record.ts";
 import { sessionSecrets } from "./secrets.ts";
 import type { ShellLaunch } from "./shell.ts";
+import { binaryMark, TextGuard } from "./text-guard.ts";
 
 export type OutputStream = "stdout" | "stderr";
 
@@ -30,8 +35,11 @@ export type OutputStream = "stdout" | "stderr";
  */
 export type Channel = OutputStream | "tapOut" | "tapErr" | "view" | "records";
 
-/** The channels after the streams, as the shell gets them: fds 3…6 (record.ts moves them). */
+/** The channels after the streams, as the shell gets them: fds 3…6 (record.ts moves them); fd 7, the acks, is harness's to write. */
 const EXTRA_CHANNELS: Channel[] = ["tapOut", "tapErr", "view", "records"];
+
+/** The fd of the acks' channel as the shell gets it (record.ts `CHANNEL_FDS.acks` once moved). */
+const ACKS_FD = 3 + EXTRA_CHANNELS.length;
 
 /** A command's logs: one per stream, everything stamped in order, what it showed. */
 export type LogStream = OutputStream | "combined";
@@ -60,8 +68,8 @@ export const PARTIAL_LINE_MS = 1000;
 /** The lines kept in memory for the answers (the logs keep everything). */
 const KEPT_LINES = 200;
 
-/** A line as it is written: its channel, its text, stamped. */
-export type OutputLine = { channel: Channel; text: string; stamped: string; at: number };
+/** A line as it is written: its channel (`file`: a file the command redirects into, or the line naming it), its text, stamped. */
+export type OutputLine = { channel: Channel | "file"; text: string; stamped: string; at: number };
 
 /** Every channel of a command's process: its streams and, recorded, the four after them. */
 export function channelsOf(child: ChildProcess): [Channel, Readable][] {
@@ -85,6 +93,19 @@ export function channelsOf(child: ChildProcess): [Channel, Readable][] {
     }
   });
   return channels;
+}
+
+/** The acks' channel of a recorded command's process: harness answers its files' records there. */
+export function acksOf(child: ChildProcess): Writable | undefined {
+  return (child.stdio?.[ACKS_FD] as Writable | null | undefined) ?? undefined;
+}
+
+/** Every stream between harness and a command's process destroyed: its channels and its acks'. */
+export function letGo(child: ChildProcess): void {
+  for (const [, stream] of channelsOf(child)) {
+    stream.destroy();
+  }
+  acksOf(child)?.destroy();
 }
 
 /** The directory of one command's logs: `<session workspace>/<kind>/<time>-<call>`. */
@@ -118,10 +139,29 @@ export type OutputOptions = { openLog?: OpenLog; clock?: Clock };
 const FULL_STREAM: Partial<Record<Channel, OutputStream>> = { stdout: "stdout", tapOut: "stdout", stderr: "stderr", tapErr: "stderr" };
 const SHOWN: ReadonlySet<Channel> = new Set(["stdout", "stderr", "view"]);
 
+/** Where lines come from: a channel of the process, or a file it redirects into (its path). */
+type Source = Channel | `file:${string}`;
+
+const fileSource = (path: string): Source => `file:${path}`;
+
+const isFile = (source: Source): source is `file:${string}` => source.startsWith("file:");
+
+/** A source's bytes on their way to lines: its text so far (binary turns it into marks), the line not ended yet. */
+type Flow = { guard: TextGuard; where: string; pending: Buffer };
+
+/** Where a source's bytes went, as its mark names it. */
+function whereOf(source: Source): string {
+  if (isFile(source)) {
+    return source.slice("file:".length);
+  } else {
+    return source === "stderr" || source === "tapErr" ? "stderr" : "stdout";
+  }
+}
+
 /**
- * A command's output as it comes from its channels, line by line, written to its logs (record.ts
- * says what each channel brings). A log that cannot be written (its directory gone) loses its file
- * only: the sizes go on, and closing tells the end all the same.
+ * A command's output as it comes from its channels and the files it redirects into, line by line,
+ * written to its logs (record.ts says what each channel brings). A log that cannot be written (its
+ * directory gone) loses its file only: the sizes go on, and closing tells the end all the same.
  */
 export class CommandOutput {
   readonly logs: CommandLogs;
@@ -133,9 +173,15 @@ export class CommandOutput {
   private readonly clock: Clock;
   /** When the command started: what its lines are stamped from. */
   readonly startedAt: number;
-  private readonly pending = new Map<Channel, Buffer>();
+  private readonly flows = new Map<Source, Flow>();
   private partialTimer: unknown;
   private readonly recordLines: string[] = [];
+  /** The files the command redirects into, followed (their records come on the records' channel). */
+  private readonly taps: FileTaps;
+  /** Where the answers to the files' records go: the process's acks' channel. */
+  private acks: Writable | undefined;
+  /** The source of the last line of the full log: a file's text after another's starts with the line naming it. */
+  private lastCombinedSource: Source | undefined;
   private readonly lastCombined: string[] = [];
   private readonly lastView: string[] = [];
   private viewLineCount = 0;
@@ -165,6 +211,24 @@ export class CommandOutput {
     for (const file of Object.values(this.files)) {
       file?.on("error", () => undefined);
     }
+    this.taps = new FileTaps(
+      dir,
+      {
+        wants: (path) => !this.flow(fileSource(path)).guard.binary,
+        bytes: (path, chunk) => {
+          this.take(fileSource(path), chunk);
+        },
+        skipped: (path, bytes) => this.flow(fileSource(path)).guard.skip(bytes),
+        ended: (path) => this.endFlow(fileSource(path)),
+      },
+      this.clock,
+    );
+  }
+
+  /** The process's acks' channel (`acksOf`): each file's record is answered there once it is handled. */
+  answerOn(acks: Writable | undefined): void {
+    this.acks = acks;
+    acks?.on("error", () => undefined); // the shell gone: no one waits for an answer
   }
 
   /** Each line as it is written (the operator's view, watched lines). */
@@ -175,71 +239,196 @@ export class CommandOutput {
     };
   }
 
-  write(channel: Channel, chunk: Buffer): void {
-    const shownStream = channel === "view" ? "stdout" : channel === "stdout" || channel === "stderr" ? channel : undefined;
-    if (shownStream !== undefined) {
+  /** A piece of a channel's output; what it shows of it: its text, or the mark of where its bytes went. */
+  write(channel: Channel, chunk: Buffer): string {
+    if (channel === "records") {
+      this.split(channel, this.flow(channel), chunk); // harness's own lines: no text to guard
+      return "";
+    } else {
+      return this.take(channel, chunk);
+    }
+  }
+
+  /** A source's flow, made at its first bytes. */
+  private flow(source: Source): Flow {
+    const known = this.flows.get(source);
+    if (known !== undefined) {
+      return known;
+    } else {
+      const flow: Flow = { guard: new TextGuard(), where: whereOf(source), pending: Buffer.alloc(0) };
+      this.flows.set(source, flow);
+      return flow;
+    }
+  }
+
+  /** A source's bytes: their text in lines, or, turned binary here, the mark; what it shows of them. */
+  private take(source: Source, chunk: Buffer): string {
+    const flow = this.flow(source);
+    const { text, switched } = flow.guard.take(chunk);
+    this.split(source, flow, text);
+    const shown = `${text.toString("utf8")}${switched ? this.mark(source, flow) : ""}`;
+    this.keepShown(source, shown);
+    return shown;
+  }
+
+  /** A source's end: its line not ended written, and, binary, its total; its flow gone (a file named again starts anew). */
+  private endFlow(source: Source): void {
+    const flow = this.flows.get(source);
+    if (flow === undefined) {
+      return; // nothing came from it
+    } else {
+      this.flows.delete(source);
+      const { switched } = flow.guard.end();
+      if (flow.pending.length > 0) {
+        const rest = flow.pending;
+        flow.pending = Buffer.alloc(0);
+        this.line(source, rest, false);
+      } else {
+        // its last line ended
+      }
+      if (switched || flow.guard.binary) {
+        this.keepShown(source, this.mark(source, flow));
+      } else {
+        // text to its end
+      }
+    }
+  }
+
+  /** A binary source's mark, a line of its own after the line it cut; as it is shown. */
+  private mark(source: Source, flow: Flow): string {
+    const mark = binaryMark(flow.where, flow.guard.bytes);
+    if (flow.pending.length > 0) {
+      const cut = flow.pending;
+      flow.pending = Buffer.alloc(0);
+      this.line(source, cut, true);
+    } else {
+      // no line was cut
+    }
+    this.line(source, Buffer.from(mark), true);
+    return `${mark}\n`;
+  }
+
+  /** What the command showed, as it printed it, for scripts: its text and marks. */
+  private keepShown(source: Source, shown: string): void {
+    const shownStream = source === "view" ? "stdout" : source === "stdout" || source === "stderr" ? source : undefined;
+    if (shownStream !== undefined && shown !== "") {
       const kept = this.shownBytes[shownStream];
-      kept.bytes += chunk.length;
+      const bytes = Buffer.from(shown);
+      kept.bytes += bytes.length;
       if (kept.bytes <= STRUCTURED_STREAM_MAX_BYTES) {
-        kept.chunks.push(chunk);
+        kept.chunks.push(bytes);
       } else {
         kept.chunks = []; // too large to be a value: the logs have it
       }
     } else {
-      // not what the command showed
+      // not what the command showed, or nothing
     }
-    let rest = Buffer.concat([this.pending.get(channel) ?? Buffer.alloc(0), chunk]);
+  }
+
+  /** A source's text in lines; the line not ended waits for the rest, or for a quiet. */
+  private split(source: Source, flow: Flow, text: Buffer): void {
+    let rest = flow.pending.length > 0 ? Buffer.concat([flow.pending, text]) : text;
     for (let at = rest.indexOf(10); at !== -1; at = rest.indexOf(10)) {
-      this.line(channel, rest.subarray(0, at), true);
+      this.line(source, rest.subarray(0, at), true);
       rest = rest.subarray(at + 1);
     }
+    flow.pending = Buffer.from(rest);
     if (rest.length > 0) {
-      this.pending.set(channel, rest);
       this.clock.clearTimeout(this.partialTimer);
       this.partialTimer = this.clock.setTimeout(() => this.flushPartial(), PARTIAL_LINE_MS);
     } else {
-      this.pending.delete(channel);
+      // every line ended
     }
   }
 
   /** The lines that have not ended, written as they are: what comes after them starts lines of their own. */
   private flushPartial(): void {
-    for (const [channel, rest] of [...this.pending]) {
-      this.pending.delete(channel);
-      this.line(channel, rest, false);
+    for (const [source, flow] of [...this.flows]) {
+      if (flow.pending.length > 0) {
+        const rest = flow.pending;
+        flow.pending = Buffer.alloc(0);
+        this.line(source, rest, false);
+      } else {
+        // nothing waits
+      }
     }
   }
 
-  private line(channel: Channel, bytes: Buffer, ended: boolean): void {
-    if (channel === "records") {
-      this.recordLines.push(bytes.toString("utf8"));
+  private line(source: Source, bytes: Buffer, ended: boolean): void {
+    const text = bytes.toString("utf8");
+    if (source === "records") {
+      this.record(text);
+    } else if (isFile(source)) {
+      if (this.lastCombinedSource !== source) {
+        this.fullLine(source, "file", `→ ${whereOf(source)}`, 0); // the file whose text follows
+      } else {
+        // its text goes on
+      }
+      this.fullLine(source, "file", text, bytes.length + (ended ? 1 : 0));
     } else {
       const at = this.clock.now();
-      const text = bytes.toString("utf8");
       const stamped = `${stampOf(at - this.startedAt)} ${text}`;
       const raw = ended ? Buffer.concat([bytes, Buffer.from("\n")]) : bytes;
-      const stream = FULL_STREAM[channel];
+      const stream = FULL_STREAM[source];
       if (stream !== undefined) {
         this.append(stream, raw);
         this.append("combined", Buffer.from(`${stamped}\n`), raw.length);
         keep(this.lastCombined, stamped);
+        this.lastCombinedSource = source;
       } else {
         // the view's own: not in the full log
       }
-      if (this.filters && SHOWN.has(channel)) {
+      if (this.filters && SHOWN.has(source)) {
         this.writeFile("view", Buffer.from(`${stamped}\n`));
         this.viewLineCount += 1;
         keep(this.lastView, stamped);
       } else {
         // no view of its own, or not shown
       }
-      this.lastLineAt = at;
-      this.recentLines.push(at);
-      while (this.recentLines.length > 0 && this.recentLines[0]! < at - RECENT_MS) {
-        this.recentLines.shift();
-      }
-      for (const listener of this.listeners) {
-        listener({ channel, text, stamped, at });
+      this.told({ channel: source, text, stamped, at });
+    }
+  }
+
+  /** A line of the full log alone (a file's): stamped, counted as `counted` bytes of output. */
+  private fullLine(source: Source, channel: "file", text: string, counted: number): void {
+    const at = this.clock.now();
+    const stamped = `${stampOf(at - this.startedAt)} ${text}`;
+    this.append("combined", Buffer.from(`${stamped}\n`), counted);
+    keep(this.lastCombined, stamped);
+    this.lastCombinedSource = source;
+    this.told({ channel, text, stamped, at });
+  }
+
+  /** A line written: its time counted, its listeners told. */
+  private told(line: OutputLine): void {
+    this.lastLineAt = line.at;
+    this.recentLines.push(line.at);
+    while (this.recentLines.length > 0 && this.recentLines[0]! < line.at - RECENT_MS) {
+      this.recentLines.shift();
+    }
+    for (const listener of this.listeners) {
+      listener(line);
+    }
+  }
+
+  /** A line of the records' channel: a file's record handled and answered (the shell waits for it), a status's kept. */
+  private record(line: string): void {
+    const file = fileRecord(line);
+    if (file === undefined) {
+      this.recordLines.push(line);
+    } else {
+      try {
+        if (file.kind === "open") {
+          this.taps.open(file.path, file.mode);
+        } else {
+          this.taps.end(file.path);
+        }
+      } finally {
+        if (this.acks !== undefined && this.acks.writable) {
+          this.acks.write("\n");
+        } else {
+          // no acks' channel (a fake's process), or the shell gone: no one waits
+        }
       }
     }
   }
@@ -302,7 +491,10 @@ export class CommandOutput {
   /** Resolves once every log is closed, the lines that had not ended written: whole on disk, or failed. */
   close(): Promise<void> {
     this.clock.clearTimeout(this.partialTimer);
-    this.flushPartial();
+    this.taps.close(); // the files still followed (`exec >`), read to their end
+    for (const source of [...this.flows.keys()]) {
+      this.endFlow(source);
+    }
     return Promise.all(
       Object.values(this.files).map(
         (file) =>
@@ -370,7 +562,7 @@ export const spawnShell: Spawner = (command, options) => {
   const shell = getShellConfig(options.shell.shellPath);
   const recording = options.prepared !== undefined && "recording" in options.prepared ? options.prepared.recording : undefined;
   const script = recording !== undefined ? `${options.shell.commandPrefix}\n${RECORD_PRELUDE}\n${recording.script}` : `${options.shell.commandPrefix}\n${command}`;
-  const stdio = recording !== undefined ? ["pipe", "pipe", "pipe", "pipe", "pipe", "pipe", "pipe"] : ["pipe", "pipe", "pipe"];
+  const stdio = recording !== undefined ? ["pipe", "pipe", "pipe", "pipe", "pipe", "pipe", "pipe", "pipe"] : ["pipe", "pipe", "pipe"];
   // how the shell takes its command, as the library's shell configuration says
   const transport = shell.commandTransport ?? "argv";
   const spawnWith = (args: string[], env: Record<string, string | undefined>): ChildProcess => nodeSpawn(shell.shell, args, { cwd: options.cwd, env, detached: true, stdio: stdio as ["pipe", "pipe", "pipe"] });
@@ -451,6 +643,7 @@ export function runToEnd(options: RunOptions): Promise<RunEnd | Handed> {
   const started = Date.now();
   const child = (options.spawner ?? spawnShell)(options.command, { cwd: options.cwd, env: options.env, shell: options.shell, prepared: options.output.prepared });
   child.stdin?.end();
+  options.output.answerOn(acksOf(child));
   const channels = channelsOf(child);
   let stopped: "aborted" | "timeout" | undefined;
   let quietTimer: NodeJS.Timeout | undefined;
@@ -467,9 +660,7 @@ export function runToEnd(options: RunOptions): Promise<RunEnd | Handed> {
         clearTimeout(timeoutTimer);
         clearTimeout(quietTimer);
         options.signal?.removeEventListener("abort", onAbort);
-        for (const [, stream] of channels) {
-          stream.destroy();
-        }
+        letGo(child);
         const how = stopped ?? "exit";
         void options.output.close().then(() => resolve({ how, exitCode, signal, ms: Date.now() - started }));
       }
@@ -497,9 +688,9 @@ export function runToEnd(options: RunOptions): Promise<RunEnd | Handed> {
     };
     const receive = (channel: Channel, chunk: Buffer): void => {
       received += 1;
-      options.output.write(channel, chunk);
-      if (SHOWN.has(channel)) {
-        options.onData?.(chunk.toString("utf8"));
+      const shown = options.output.write(channel, chunk);
+      if (SHOWN.has(channel) && shown !== "") {
+        options.onData?.(shown);
       } else {
         // kept, not shown
       }
