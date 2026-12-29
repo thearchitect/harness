@@ -3,8 +3,8 @@
  * Telegram): with this machine's session in the store the server is there, its tools closed — a
  * script cannot call them, and a read of the operator's `telegram` skill while he has not written it
  * says which skill writes it; once he has, reading it whole opens the tools for the run, the
- * server run with its secrets from the store by cage itself, nothing between them; the next run
- * finds them closed again.
+ * server run with its secrets from the store by cage itself (its command line: deps.test.ts); the
+ * next run finds them closed again.
  *   nix/check.sh tests/scenarios/telegram.test.ts
  */
 
@@ -118,7 +118,7 @@ test("closed until the operator's skill is read whole in the run, its secrets fr
   writeFileSync(skill, "---\nname: telegram\ndescription: Read before you use Telegram.\n---\n\nWrite only to Bob.\n");
   stand.script([{ toolCalls: [{ name: "read", args: { path: skill } }] }, { toolCalls: [script(getMe("open"))] }, { text: "after the skill" }]);
   await ask(client, workbench, "who am I on Telegram, by your rules", "after the skill");
-  assert.match(sent(stand), /session the-session; app 12345\/the-hash; device harness \(alice@harness\); lock shared; parent cage/);
+  assert.match(sent(stand), /session the-session; app 12345\/the-hash; device harness \(alice@harness\); lock shared/);
 
   // the next run: closed again
   stand.script([{ toolCalls: [script(getMe("closed again"))] }, { text: "answered again" }]);
