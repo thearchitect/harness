@@ -40,6 +40,25 @@ test("a bundled skill's rule is there while the skill is on, and gone when the p
   assert.doesNotMatch(off.sections.rules ?? "", /system-config/);
 });
 
+test("the rules name the hub's machine the hub tells its agents; the selector's machine is described", () => {
+  const told = process.env.HARNESS_MACHINE;
+  process.env.HARNESS_MACHINE = "alice@workstation";
+  try {
+    const options = runOptions({ selectedTools: ["read"] });
+    assembleSystemPrompt(options, { activeTools: ["read"], workspaceRoot: "/w", skills: [], ...FACTS });
+    assert.match(options.sections.rules ?? "", /You run on the hub's machine, alice@workstation: your files, commands and tasks are there\./);
+    assert.match(options.sections.rules ?? "", /When they write from alice@workstation itself, its own servers are theirs/);
+    assert.doesNotMatch(options.sections.rules ?? "", /\{\{HUB_MACHINE\}\}/);
+    assert.match(options.sections.mode_policies ?? "", /`machine`[:,] the machine the operator writes from \(see "Machines"\)/);
+  } finally {
+    if (told === undefined) {
+      delete process.env.HARNESS_MACHINE;
+    } else {
+      process.env.HARNESS_MACHINE = told;
+    }
+  }
+});
+
 /** The whole prompt harness renders: the preamble and every section. */
 function rendered(options: NormalizedBuildSystemPromptOptions): string {
   return [options.customPrompt ?? "", ...Object.values(options.sections)].join("\n");

@@ -1140,6 +1140,7 @@ function claudeBridgeCommand(): string[] {
 
 /**
  * The skills harness brings: the instruction set's `web-research`, `testing` and `system-config`;
+ * `harness-settings` and `telegram-setup` only to the agent the operator talks to (never a subagent);
  * `server` only on a hub its configuration declares a shared server (HARNESS_SERVER from the hub); a
  * bundled tool's skill only when the tool is installed (`documents`), and those generated from bundled
  * tools (the manifest's, files of the bundle: cage's, git review's, agent-desktop's where it is
@@ -1154,6 +1155,8 @@ function skillNamesOf(bundle: ReturnType<typeof readManifest>, subagent: boolean
     "system-config",
     // only the agent the operator talks to changes settings: a subagent never gets the skill or its tools
     ...(subagent ? [] : [SETTINGS_SKILL]),
+    // Telegram is set up with the operator: never by a subagent, whose server is never registered
+    ...(subagent ? [] : [TELEGRAM_SETUP_SKILL]),
     ...(process.env.HARNESS_SERVER === "1" ? ["server"] : []),
     ...bundledSkills(bundle),
   ];

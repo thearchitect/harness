@@ -30,7 +30,7 @@
         },
         "kept": {
           "type": "string",
-          "description": "Where it stays afterwards, e.g. \"Only in this session's memory\" or \"In the hub's settings, through harness hub proxy on --stdin\""
+          "description": "Where it stays afterwards, e.g. \"Only in this session's memory\" or \"In harness's store of secrets, through harness hub proxy on --stdin\""
         }
       }
     }

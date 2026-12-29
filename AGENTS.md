@@ -149,6 +149,17 @@ rollout are its part, never the operator's.
   `<session workspace>/worktrees/<NN>-<slug>` (the subagent's cwd).
   Branches stay local. The state is read from the tasks (`task_list`,
   `task_get`) and git, never kept apart.
+- Every report of the orchestrator to the operator during the work ends
+  with the list of the plan's tasks, one line each in the plan's order: a
+  mark on the left — `[x]` done and merged, `[~]` in progress (a subagent
+  at work on it, or the orchestrator's acceptance), `[ ]` not started —
+  and its state in words (in PLAN; its plan accepted, waiting for BUILD;
+  in BUILD; waiting for the tasks it depends on), followed by the steps
+  after them (the long run and the gate, the push, the rollout's steps).
+  A line of text stands before the list (`Tasks:` in the report's
+  language): a list right after another list, with only a blank line
+  between them, is read as one list and drawn with blank lines between
+  its items.
 - Tasks run in waves by the plan's dependencies and the files they share:
   at most six subagents at once in PLAN, at most three in BUILD, fewer
   where they meet. Golden files and baselines are made again on the

@@ -210,7 +210,8 @@ export function assembleSystemPrompt(
   const own: Record<string, string> = {
     tools: renderTools(declaredTools, options.toolSnippets),
     rules: renderRules(set, declaredTools, options.toolGuidelines, resolved, [
-      ...prompt.guidelines.map(resolved),
+      // the set's own rules name the hub's machine (Machines) as its sections do
+      ...prompt.guidelines.map((text) => fillPlaceholders(resolved(text), placeholders)),
       // a bundled skill's rule while the skill is on
       ...Object.entries(prompt.skillGuidelines).flatMap(([skill, rule]) => (run.skills.includes(skill) ? [resolved(rule)] : [])),
       ...options.promptGuidelines,
