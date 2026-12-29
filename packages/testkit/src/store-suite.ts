@@ -161,7 +161,7 @@ export function storeSuite(engine: string, open: () => Promise<SqlDriver>): void
       const store = await fresh();
       const trunk = conversation(4);
       const odd = [
-        { type: "message", id: "q", parentId: "e3", message: { role: "user", content: 'say "100%" of Привет, a_b', timestamp: 5 } },
+        { type: "message", id: "q", parentId: "e3", message: { role: "user", content: 'say "100%" of Übersee, a_b', timestamp: 5 } },
         { type: "message", id: "w", parentId: "q", message: { role: "user", content: "x", timestamp: 6 } },
       ];
       const twig = conversation(2, "t", "e1");
@@ -173,10 +173,10 @@ export function storeSuite(engine: string, open: () => Promise<SqlDriver>): void
       assert.deepEqual(found("Answer"), [2, 4]);
       assert.deepEqual(found("ANSWER"), [], "a capital: exactly");
       assert.deepEqual(found('"100%"'), [5], "quotes and % as they are");
-      assert.deepEqual(found("привет"), [5], "beyond ASCII");
+      assert.deepEqual(found("übersee"), [5], "beyond ASCII, any case");
       assert.deepEqual(found("a_"), [5], "two characters");
       assert.deepEqual(found("x"), [6], "one");
-      assert.deepEqual(found("Пр"), [5], "two, beyond ASCII");
+      assert.deepEqual(found("üb"), [5], "two, beyond ASCII");
       assert.equal(store.search(HUB, FILE, branch, matcherOf("e question 2"))[0]?.count, 1);
       assert.deepEqual(store.search(HUB, FILE, branch, matcherOf("answer"))[1]?.items, [{ key: "e3", count: 1, answer: 1003 }], "the items that hold it");
       assert.deepEqual(found(""), []);
