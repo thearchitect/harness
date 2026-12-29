@@ -135,7 +135,9 @@ export class LocalHub {
   private firstAge: number | undefined;
   /** The lock this process made (its identity): given up only if it is still that one. */
   private ownLock: string | undefined;
-  private held: { worker: Worker; asked: Map<number, (activity: HubActivity) => void>; closed: Promise<void>; closing: boolean } | undefined;
+  private held:
+    | { worker: Worker; asked: Map<number, (activity: HubActivity) => void>; measured: Map<number, (heapUsed: number | undefined) => void>; closed: Promise<void>; closing: boolean }
+    | undefined;
   private asking = 0;
   /** The host of the hub this process last connected to (a service is waited for, never replaced). */
   private lastHost: HubHost | undefined;
@@ -163,6 +165,21 @@ export class LocalHub {
       return await new Promise<HubActivity>((resolve) => {
         held.asked.set(id, resolve);
         held.worker.postMessage({ type: "activity", id } satisfies ToHubWorker);
+      });
+    }
+  }
+
+  /** The held hub's heap in use after a collection in its thread (a test's probe: tui/memory-probe.ts); undefined when this process holds none. */
+  async memory(): Promise<number | undefined> {
+    const held = this.held;
+    if (held === undefined) {
+      return undefined;
+    } else {
+      this.asking += 1;
+      const id = this.asking;
+      return await new Promise<number | undefined>((resolve) => {
+        held.measured.set(id, resolve);
+        held.worker.postMessage({ type: "memory", id } satisfies ToHubWorker);
       });
     }
   }
@@ -255,9 +272,10 @@ export class LocalHub {
     const renewing = setInterval(() => this.renewLock(), LOCK_RENEW_MS);
     const worker = new Worker(entry("hub-worker"), { workerData: data });
     const asked = new Map<number, (activity: HubActivity) => void>();
+    const measured = new Map<number, (heapUsed: number | undefined) => void>();
     let markClosed = (): void => undefined;
     const closed = new Promise<void>((resolve) => (markClosed = resolve));
-    const held = { worker, asked, closed, closing: false };
+    const held = { worker, asked, measured, closed, closing: false };
 
     await new Promise<void>((resolve, reject) => {
       worker.on("message", (message: FromHubWorker) => {
@@ -273,6 +291,10 @@ export class LocalHub {
           case "activity":
             asked.get(message.id)?.({ running: message.running, otherClients: message.otherClients });
             asked.delete(message.id);
+            break;
+          case "memory":
+            measured.get(message.id)?.(message.heapUsed);
+            measured.delete(message.id);
             break;
           default:
             throw new Error(`unknown message from the hub's thread: ${JSON.stringify(message satisfies never)}`);
@@ -290,6 +312,10 @@ export class LocalHub {
           answer({ running: 0, otherClients: 0 });
         }
         asked.clear();
+        for (const answer of measured.values()) {
+          answer(undefined);
+        }
+        measured.clear();
         if (!held.closing) {
           // it failed: the lock goes, so the election (this window's reconnect among them) holds a new hub
           this.giveUpLock();

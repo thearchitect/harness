@@ -1,7 +1,8 @@
 // The hub a client process holds (local.ts), in a thread of its own: its clients, agents, files and
 // logs never share a thread with the window's drawing and input. It listens on the user's socket like
 // any hub; the window reaches it there like any other window. The thread that started it talks to it
-// by two messages: `activity` (what quitting would stop) and `close` (the hub stops, then the thread
+// by three messages: `activity` (what quitting would stop), `memory` (its heap in use after a
+// collection, for a test's probe: tui/memory-probe.ts) and `close` (the hub stops, then the thread
 // ends: its end is the answer).
 
 import type { Server } from "node:net";
@@ -17,13 +18,14 @@ export type HeldHubConfig = Omit<HubConfig, "clock" | "restart" | "host">;
 export type HubWorkerData = { config: HeldHubConfig; socket: string; takenOver?: { pid: number; ageMs: number; firstAgeMs: number; looks: number } };
 
 /** From the holder to its hub. */
-export type ToHubWorker = { type: "activity"; id: number } | { type: "close" };
+export type ToHubWorker = { type: "activity"; id: number } | { type: "memory"; id: number } | { type: "close" };
 
 /** From the hub to its holder. */
 export type FromHubWorker =
   | { type: "listening" }
   | { type: "failed"; message: string }
-  | { type: "activity"; id: number; running: number; otherClients: number };
+  | { type: "activity"; id: number; running: number; otherClients: number }
+  | { type: "memory"; id: number; heapUsed: number };
 
 const port = parentPort;
 if (port === null) {
@@ -71,6 +73,12 @@ if (port === null) {
       case "activity": {
         const activity = held?.hub.activity() ?? { running: 0, otherClients: 0 };
         send({ type: "activity", id: message.id, ...activity });
+        break;
+      }
+      case "memory": {
+        // collected first when node exposes its collector (the probe's --expose-gc)
+        (globalThis as { gc?: () => void }).gc?.();
+        send({ type: "memory", id: message.id, heapUsed: process.memoryUsage().heapUsed });
         break;
       }
       case "close":

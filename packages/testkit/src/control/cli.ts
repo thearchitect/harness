@@ -8,6 +8,7 @@
 //   harness-test up --product [--web] [--kitty]                          the product: the bundle's harness (HARNESS_BUNDLE)
 //                                                                        in a pseudo-terminal, the web app its hub serves
 //   harness-test step|status|state|shot|logs|down <id> …                 control a stand
+//   harness-test memory <id>                                             the product's window and hub: heap in use after a collection
 //   harness-test do <id> <client> action|key|type <value>                (a scenario's key: raw bytes; the product's: a key id, ctrl+n)
 //   harness-test script <id> '<turns json>'                              the scripted model's next turns
 //
@@ -155,6 +156,7 @@ async function main(): Promise<void> {
     case "status":
     case "step":
     case "shot":
+    case "memory":
     case "down":
       out(await control(id ?? "", { cmd: command } as ControlRequest));
       break;

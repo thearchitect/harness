@@ -67,6 +67,7 @@ import { LOCAL_HUB, startWindow, type HarnessWindow, type WindowStart } from "./
 import { viewStoreOf } from "#client/settings/stores.ts";
 import { tuiClientStore } from "#tui/client-store.ts";
 import { openTuiStore } from "#tui/sql-node.ts";
+import { installMemoryProbe } from "#tui/memory-probe.ts";
 
 const DEFAULT_HUB = "default";
 
@@ -471,6 +472,11 @@ async function runTui(args: string[]): Promise<void> {
   });
   await window.app.loadCompletions().catch(() => undefined);
   process.on("SIGTERM", () => void quit(true));
+  // a test's measure of this window and the hub it holds (HARNESS_MEMORY_PROBE)
+  installMemoryProbe(
+    () => local.memory(),
+    (data) => process.stdout.write(data),
+  );
 }
 
 async function main(): Promise<void> {

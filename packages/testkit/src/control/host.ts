@@ -86,6 +86,8 @@ async function answer(run: ScenarioRun, request: ControlRequest, stop: () => voi
       const lines = request.lines ?? 40;
       return Object.fromEntries(readdirSync(dir).map((name) => [name, readFileSync(join(dir, name), "utf8").split("\n").slice(-lines).join("\n")]));
     }
+    case "memory":
+      throw new Error("a scenario's stand measures no memory: the product's does (harness-test up --product)");
     case "down":
       stop();
       return {};

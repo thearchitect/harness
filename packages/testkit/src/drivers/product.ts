@@ -19,6 +19,7 @@ import type { StandHome } from "../stand/stand.ts";
 import { screenCells, screenText, type Cell } from "./terminal.ts";
 import { WebDriver, type WebDriverOptions } from "./web.ts";
 import { IDLE_MARKS_ENV } from "#tui/idle.ts";
+import { MEMORY_PROBE_ENV } from "#tui/memory-probe.ts";
 import { until } from "../wait.ts";
 import { watched, watchdog } from "../watchdog.ts";
 
@@ -38,6 +39,8 @@ export type ProductOptions = {
   shell?: string;
   /** The account its hub tells, `<user>@<host>`: alice@harness by default; another machine's window names its own. */
   account?: string;
+  /** The window answers `memory()` (tui/memory-probe.ts): node's collector exposed to it and its hub, the probe on. */
+  memoryProbe?: boolean;
 };
 
 /** Where the product's agents look: the stand's scripted model, no user configuration. */
@@ -57,11 +60,15 @@ function productEnv(options: ProductOptions): Record<string, string> {
     HARNESS_ACCOUNT: options.account ?? "alice@harness",
     // the window marks when it is idle (tui/idle.ts): the driver waits for that, never for time
     [IDLE_MARKS_ENV]: "1",
+    ...(options.memoryProbe === true ? { NODE_OPTIONS: [inherited.NODE_OPTIONS, "--expose-gc"].filter((option) => option !== undefined && option !== "").join(" "), [MEMORY_PROBE_ENV]: "1" } : {}),
   };
 }
 
-/** The window's marks (tui/idle.ts): idle (the input bytes it read; its size) and busy (what it waits on). */
-const MARK = /\x1b_harness-(idle|busy);([^\x1b]*)\x1b\\/g;
+/** The window's marks (tui/idle.ts, tui/memory-probe.ts): idle (the input bytes it read; its size), busy (what it waits on), memory (its heap in use and its hub's). */
+const MARK = /\x1b_harness-(idle|busy|memory);([^\x1b]*)\x1b\\/g;
+
+/** What a window and the hub it holds keep in use after a collection (bytes). */
+export type MemoryUse = { window: number; hub: number };
 
 export class ProductTui {
   readonly options: ProductOptions;
@@ -82,6 +89,8 @@ export class ProductTui {
   private busy = "";
   /** The start of a mark cut by the end of a write, read with the next. */
   private markCut = "";
+  /** The memory marks read so far: the last one, and how many. */
+  private measured: { count: number; last: { window: number; hub: number | undefined } | undefined } = { count: 0, last: undefined };
 
   private constructor(options: ProductOptions) {
     this.options = options;
@@ -144,6 +153,9 @@ export class ProductTui {
         const [bytes, size] = (match[2] ?? "").split(";");
         const [columns, rows] = (size ?? "").split("x");
         this.idle = { bytes: Number(bytes), columns: Number(columns), rows: Number(rows) };
+      } else if (match[1] === "memory") {
+        const [window, hub] = (match[2] ?? "").split(";");
+        this.measured = { count: this.measured.count + 1, last: { window: Number(window), hub: hub !== undefined && hub !== "" ? Number(hub) : undefined } };
       } else {
         this.busy = match[2] ?? "";
       }
@@ -210,6 +222,26 @@ export class ProductTui {
 
   text(): string {
     return screenText(this.term).join("\n");
+  }
+
+  /**
+   * What the window and the hub it holds keep in use, each after a collection (`memoryProbe`): asked
+   * by SIGUSR2, answered by the window's memory mark.
+   */
+  async memory(): Promise<MemoryUse> {
+    if (this.options.memoryProbe !== true) {
+      throw new Error("the window was started without memoryProbe");
+    } else {
+      const before = this.measured.count;
+      process.kill(this.pty.pid, "SIGUSR2");
+      await until(() => this.measured.count > before, "the window's memory mark after SIGUSR2");
+      const last = this.measured.last;
+      if (last === undefined || last.hub === undefined) {
+        throw new Error(`the window holds no hub to measure (its mark: ${JSON.stringify(last)})`);
+      } else {
+        return { window: last.window, hub: last.hub };
+      }
+    }
   }
 
   /** The terminal takes another size, as a window resized does. */

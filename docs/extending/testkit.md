@@ -135,6 +135,14 @@ window, keys sent as a terminal sends them (legacy bytes, or the kitty protocol 
 true`), the screen read back through a headless xterm; `tui.web()` turns on the hub's network on a
 loopback port, pairs a browser by a one-time link and opens the web app the hub serves.
 
+Memory is measured on the product: with `memoryProbe: true` the window and its hub run with
+node's `--expose-gc` (`NODE_OPTIONS`) and `HARNESS_MEMORY_PROBE=1`, and `tui.memory()` sends the
+window SIGUSR2 (`packages/tui/src/memory-probe.ts`): it collects its garbage, has the hub it holds
+do the same in its thread (`LocalHub.memory()`), and writes a mark with each one's heap in use.
+`tests/smoke/memory-budget.test.ts` holds both to their budgets on generated sessions
+(`fixtures/sessions.ts`: about 300 MB, and one of 5 000 entries) after loading ahead settles and
+after the long session is scrolled from its end to its start.
+
 `tests/smoke/golden-path.test.ts` walks the golden path on both clients and one hub: sessions
 answer, new sessions in each client, a tab closes, a draft is the hub's, the session's terminal is
 one screen, the window quits and starts again with live sessions, the log ties one request
@@ -151,7 +159,7 @@ harness-test do <id> tui action panel.toggle | type "text" | key "\r"
 HARNESS_BUNDLE=$(nix build --print-out-paths) harness-test up --product [--web] [--kitty]
 harness-test script <id> '[{"text":"an answer"}]'
 harness-test do <id> tui|web action tabs.new | type "text" | key ctrl+enter
-harness-test state|shot|logs|down <id>
+harness-test state|shot|logs|memory|down <id>
 ```
 
 Checks by hand go through these, never through a terminal multiplexer or ad-hoc runs.

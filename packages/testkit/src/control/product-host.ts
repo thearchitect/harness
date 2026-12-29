@@ -1,7 +1,7 @@
 // The product by hand: `harness-test up --product [--web] [--kitty]` brings up what the golden path
 // tests (drivers/product.ts) — a stand's home, the bundle's real `harness` in a pseudo-terminal,
 // optionally the web app its hub serves — and answers the same control channel as a scenario's
-// stand: `do <id> tui|web action|key|type`, `script`, `state`, `shot`, `logs`, `down`. Every check
+// stand: `do <id> tui|web action|key|type`, `script`, `state`, `shot`, `logs`, `memory`, `down`. Every check
 // done by hand runs through the instrumentation the tests use; nothing is driven from outside it.
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -23,7 +23,8 @@ export async function productUp(flags: string[]): Promise<ProductRun> {
     throw new Error("the product needs a bundle: HARNESS_BUNDLE=$(nix build --print-out-paths)");
   } else {
     const home = createStandHome();
-    const tui = await ProductTui.start({ bundle, home, kitty: flags.includes("--kitty") });
+    // its memory measured on request (`memory`): the probe changes nothing until asked
+    const tui = await ProductTui.start({ bundle, home, kitty: flags.includes("--kitty"), memoryProbe: true });
     const web = flags.includes("--web") ? await tui.web() : undefined;
     const shots = join(home.root, "shots");
     mkdirSync(shots, { recursive: true });
@@ -73,6 +74,8 @@ export async function productAnswer(run: ProductRun, request: ControlRequest, st
     }
     case "logs":
       return readLogs(run.home.layout.log, { last: request.lines ?? 60 }).map(formatLogRecord).join("\n");
+    case "memory":
+      return await run.tui.memory();
     case "step":
     case "until":
       throw new Error("the product has no scenario steps: act on its clients with `do`");

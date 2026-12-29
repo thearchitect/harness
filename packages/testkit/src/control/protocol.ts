@@ -12,6 +12,8 @@ export type ControlRequest =
   | { cmd: "state"; client: string }
   | { cmd: "shot"; client?: string }
   | { cmd: "logs"; lines?: number }
+  /** The product's window and its hub: their heap in use after a collection (bytes). */
+  | { cmd: "memory" }
   /** The scripted model's next turns (JSON: [{ text }, { toolCalls }]). */
   | { cmd: "script"; turns: string }
   | { cmd: "down" };
