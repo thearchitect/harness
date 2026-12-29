@@ -12,6 +12,9 @@
 # A desktop bundle also gives the agents the desktop of its machine
 # (agent-desktop: on their PATH, the MCP server `desktop`, its own skill); a
 # server's bundle never has it.
+# Telegram: tele, the user's terminal client, on the user's PATH in a desktop
+# bundle (a server's has none); telegram-mcp, the agents' Telegram MCP server
+# (telegram-mcp.nix), in every bundle and on no PATH: the manifest names it.
 # `agentPackages` (`.override { agentPackages = [ pkgs.libreoffice ]; }`) are
 # the operator's own packages for harness: their bin/ on the PATH of harness
 # (its hub, agents, their commands and terminals) at its end, as the hidden
@@ -76,6 +79,9 @@
   rustfmt,
   # The real browser of the `browser` MCP server (flake.nix picks it per platform).
   browser,
+  # Telegram (flake.nix): the agents' MCP server (telegram-mcp.nix) and the user's client.
+  telegramMcp,
+  tele,
   harnessSrc,
   # Modes of the bundled tools over their defaults (bundledTools).
   bundled ? { },
@@ -559,6 +565,26 @@ let
         }
       ];
     };
+    # The user's Telegram in the terminal: a client for a person at a desktop, never the agents'
+    # (they reach Telegram through telegram-mcp), so never hidden; a server's bundle has none.
+    tele = {
+      default = if desktop then "path" else "none";
+      modes =
+        if desktop then
+          [
+            "none"
+            "path"
+          ]
+        else
+          [ "none" ];
+      version = tele.version;
+      contents = [
+        {
+          package = tele;
+          bins = [ "tele" ];
+        }
+      ];
+    };
   };
   unknownBundled = lib.attrNames (removeAttrs bundled (lib.attrNames bundledTools));
   bundledModes = lib.mapAttrs (
@@ -731,6 +757,7 @@ let
         browser = "${lib.getName browser} ${browser.version}";
         pnpm = pnpm.version;
         cage = cage.version;
+        telegram-mcp = telegramMcp.version;
       }
       // lib.mapAttrs (_: tool: tool.version) installedTools
       // lib.optionalAttrs desktop { kitty = kitty.version; }
@@ -770,6 +797,11 @@ let
         # a checkout's (the bundle's own is in its app: browser/holder.ts)
         browserHolder = lib.getExe browserHolder;
         browserExtension = "${browserExtension}";
+      }
+      # Telegram's MCP server, and its environment's Python (Telethon) for the login: on no PATH
+      // {
+        telegram-mcp = "${telegramMcp}/bin/telegram-mcp";
+        telegram-python = "${telegramMcp}/bin/python";
       }
       # the MCP server `desktop` runs it (deps.ts)
       // lib.optionalAttrs agentDesktopInstalled {
@@ -1164,6 +1196,7 @@ stdenvNoCC.mkDerivation {
     inherit harnessTest harnessBench;
     # The toolchains of the bundled language servers (the development shell's, for nix/check.sh).
     toolchain = toolPackages bundledTools.go ++ toolPackages bundledTools.rust;
+    inherit telegramMcp tele;
   };
 
   meta = {

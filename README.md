@@ -66,6 +66,10 @@ own or a project's version wins), `"path"` also on yours at a low priority.
 | `agent-desktop` | `agent-desktop` (its helper beside it); the MCP server `desktop` and its skill `agent-desktop` come with it | `hidden` (`none` without `desktop`) | `none`, `hidden`, `path` (only `none` without `desktop`) |
 | `go` | `go`, `gofmt` | `none` | `none`, `hidden`, `path` |
 | `rust` | `rustc`, `rustdoc`, `cargo`, clippy, rustfmt, `cc`, `c++` (rustc's linker) | `none` | `none`, `hidden`, `path` |
+| `tele` | `tele`, a Telegram client in the terminal, for you | `path` (`none` without `desktop`) | `none`, `path` (only `none` without `desktop`) |
+
+telegram-mcp, the agents' Telegram MCP server, comes in every bundle and is on no PATH: harness
+runs it itself once Telegram is set up.
 
 ```nix
 (harness.packages.${pkgs.stdenv.hostPlatform.system}.default.override {

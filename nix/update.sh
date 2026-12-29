@@ -3,7 +3,8 @@
 #   - nix/npm/package.json + package-lock.json (pi, pi packages, npm MCP servers, typescript)
 #   - nix/sources.json (prebuilt release binaries: lightpanda, agent-desktop)
 #   - flake.lock (nixpkgs: gopls, rust-analyzer, nodejs, bun, the fonts,
-#     chromium / google-chrome)
+#     chromium / google-chrome; uv2nix and its kin, which build telegram-mcp)
+#   - flake.nix's inputs pinned by a release tag (telegram-mcp, tele), then flake.lock
 # The app's packages (packages/app/package-lock.json) follow its Expo SDK and
 # move with it, by hand (`npx expo install --fix` in packages/app).
 #
@@ -134,7 +135,36 @@ update_npm
 update_release lightpanda lightpanda-io/browser "" latest_lightpanda asset_lightpanda
 update_release agent-desktop vercel-labs/agent-desktop v latest_agent_desktop asset_agent_desktop
 
+# update_flake_tag <input> <repo>: flake.nix's input pinned by its release tag (github:<repo>/<tag>)
+# moved to the repository's latest release; flake.lock follows with `nix flake update` below.
+update_flake_tag() {
+  local input="$1" repo="$2" old new tmp
+  old="$(jq -r --arg i "$input" '.nodes[$i].original.ref // ""' "$ROOT/flake.lock")"
+  new="$(gh_api "repos/$repo/releases/latest" | jq -r '.tag_name')"
+  if [[ -z "$old" ]]; then
+    log "$input: no tag in flake.lock"
+    return 1
+  elif [[ -z "$new" || "$new" == null ]]; then
+    log "$input: cannot resolve latest release"
+    return 1
+  elif [[ "$old" == "$new" ]]; then
+    return 0
+  elif ! grep -qF "\"github:$repo/$old\"" "$ROOT/flake.nix"; then
+    log "$input: flake.nix does not pin github:$repo/$old"
+    return 1
+  else
+    tmp="$(mktemp)"
+    awk -v from="\"github:$repo/$old\"" -v to="\"github:$repo/$new\"" \
+      '{ while ((i = index($0, from)) > 0) { $0 = substr($0, 1, i - 1) to substr($0, i + length(from)) } print }' \
+      "$ROOT/flake.nix" >"$tmp"
+    mv "$tmp" "$ROOT/flake.nix"
+    changed "$input" "${old#v}" "${new#v}"
+  fi
+}
+
 if ((UPDATE_FLAKE)); then
+  update_flake_tag telegram-mcp chigwell/telegram-mcp
+  update_flake_tag tele sorokin-vladimir/tele
   old="$(jq -r '.nodes.nixpkgs.locked.rev // "none"' "$ROOT/flake.lock" 2>/dev/null || echo none)"
   nix flake update --flake "$ROOT" >&2
   new="$(jq -r '.nodes.nixpkgs.locked.rev' "$ROOT/flake.lock")"

@@ -14,6 +14,30 @@
     url = "github:nix-community/home-manager";
     inputs.nixpkgs.follows = "nixpkgs";
   };
+  # Telegram: tele, the user's terminal client, by its release tag from its own flake (its
+  # vendorHash is checked against its own nixpkgs: no follows; a static Go binary, nothing of that
+  # nixpkgs at run time); telegram-mcp, the agents' MCP server, by its release tag, built from its
+  # uv.lock with uv2nix (nix/telegram-mcp.nix). nix/update.sh moves both tags to their latest releases.
+  inputs.tele.url = "github:sorokin-vladimir/tele/v2.1.10";
+  inputs.telegram-mcp = {
+    url = "github:chigwell/telegram-mcp/v3.5.73";
+    flake = false;
+  };
+  inputs.pyproject-nix = {
+    url = "github:pyproject-nix/pyproject.nix";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+  inputs.uv2nix = {
+    url = "github:pyproject-nix/uv2nix";
+    inputs.nixpkgs.follows = "nixpkgs";
+    inputs.pyproject-nix.follows = "pyproject-nix";
+  };
+  inputs.pyproject-build-systems = {
+    url = "github:pyproject-nix/build-system-pkgs";
+    inputs.nixpkgs.follows = "nixpkgs";
+    inputs.pyproject-nix.follows = "pyproject-nix";
+    inputs.uv2nix.follows = "uv2nix";
+  };
 
   outputs =
     {
@@ -22,6 +46,11 @@
       cage,
       nix2container,
       home-manager,
+      tele,
+      telegram-mcp,
+      pyproject-nix,
+      uv2nix,
+      pyproject-build-systems,
     }:
     let
       # The systems CI builds (check.yml on x86_64-linux, compatibility.yml on all); Intel macOS is not one of them.
@@ -61,10 +90,19 @@
                 inherit system;
                 config.allowUnfreePredicate = p: pkgs.lib.getName p == "google-chrome";
               }).google-chrome;
+          telegramMcp = pkgs.callPackage ./nix/telegram-mcp.nix {
+            inherit uv2nix pyproject-nix pyproject-build-systems;
+            src = telegram-mcp;
+          };
+          # its version is its release tag's (the flake's own is the commit)
+          teleClient = tele.packages.${system}.default.overrideAttrs {
+            version = pkgs.lib.removePrefix "v" (pkgs.lib.importJSON ./flake.lock).nodes.tele.original.ref;
+          };
           bundle = pkgs.callPackage ./nix/package.nix {
             harnessSrc = self;
             cage = cage.packages.${system}.default;
-            inherit browser;
+            inherit browser telegramMcp;
+            tele = teleClient;
             # the package's own parameter (bundled skills turned off), not nixpkgs' package of that name
             skills = { };
           };
@@ -73,6 +111,8 @@
           default = bundle;
           harness = bundle;
           inherit (bundle.passthru) npmTools lightpanda appWeb appModules appFonts icons;
+          telegram-mcp = telegramMcp;
+          tele = teleClient;
         }
       );
 
@@ -248,6 +288,39 @@
                 jq -e '.bundled."agent-desktop".mode == "hidden" and (.bin | has("agent-desktop")) and (.skills | has("agent-desktop"))' \
                   ${package}/share/harness/manifest.json
                 touch $out
+              fi
+            '';
+          # telegram-mcp: in every bundle, on no PATH (the manifest names it), and it starts: with no
+          # application's keys it says so, past its imports and its install guard. tele: on the user's
+          # PATH in a desktop bundle, not in a server's.
+          telegram-mcp-starts =
+            let
+              package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+              server = package.override { desktop = false; };
+            in
+            pkgs.runCommand "telegram-mcp-starts" { nativeBuildInputs = [ pkgs.jq ]; } ''
+              manifest=${package}/share/harness/manifest.json
+              jq -e '(.versions | has("telegram-mcp") and has("tele")) and .bundled.tele.mode == "path" and (.bundled | has("telegram-mcp") | not)' "$manifest"
+              jq -e '.bundled.tele.mode == "none" and (.bin | has("telegram-mcp") and has("telegram-python"))' ${server}/share/harness/manifest.json
+              test -x ${package}/bin/tele
+              test ! -e ${server}/bin/tele
+              server=$(jq -r '.bin."telegram-mcp"' "$manifest")
+              python=$(jq -r '.bin."telegram-python"' "$manifest")
+              if [ -e ${package}/bin/telegram-mcp ] || grep -qF "$(dirname "$server")" ${package}/bin/harness; then
+                echo "telegram-mcp is on a PATH" >&2
+                exit 1
+              fi
+              $python -c 'import telethon'
+              mkdir work && cd work
+              if env -i HOME=$PWD "$server" </dev/null >out 2>err; then
+                echo "telegram-mcp started without the application's keys" >&2
+                exit 1
+              elif grep -q 'TELEGRAM_API_ID and TELEGRAM_API_HASH must be set' err && ! grep -q -e 'Refusing to start' -e Traceback err; then
+                touch $out
+              else
+                echo "telegram-mcp failed otherwise than for the missing keys:" >&2
+                cat err >&2
+                exit 1
               fi
             '';
           # agentPackages: on harness's PATH (the launcher's), named in the manifest, never in bin/.
