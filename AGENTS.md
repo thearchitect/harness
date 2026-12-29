@@ -151,9 +151,9 @@ rollout are its part, never the operator's.
   `task_get`) and git, never kept apart.
 - Every report of the orchestrator to the operator during the work ends
   with the list of the plan's tasks, one line each in the plan's order,
-  its mark on the left: `[ ]` not started, or waiting for the tasks named
-  in brackets after it; `[✎]` in PLAN; `[▷]` its plan accepted, waiting
-  for BUILD; `[▶]` in BUILD; `[●]` in acceptance, or accepted and waiting
+  its mark on the left: `[ ]` not started; `[✎]` in PLAN; `[▷]` its plan
+  accepted, waiting for BUILD (and for the tasks named in brackets after
+  it, if any); `[▶]` in BUILD; `[●]` in acceptance, or accepted and waiting
   to be merged; `[✓]` merged. The steps after the tasks follow in the same
   list (the long run and the gate, the push, the rollout's steps); the
   marks' meanings are not printed with it. A line of text stands before
