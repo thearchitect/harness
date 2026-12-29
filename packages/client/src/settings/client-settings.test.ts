@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { CLIENT_SETTINGS } from "#protocol/documents/kinds.ts";
 import { ClientSettings, memoryClientStore, type ClientStore } from "./client-settings.ts";
 import { viewStoreOf } from "./stores.ts";
 
@@ -11,7 +12,7 @@ describe("a client's settings", () => {
     assert.equal(settings.get("ui.theme"), "light");
     await store.update("settings", (current) => ({ ...(current as object), "ui.font.chat": { family: "terminus", size: 14 } }));
     await settings.set("ui.theme", "dark");
-    assert.deepEqual(await store.read("settings"), { version: 4, "ui.theme": "dark", "ui.font.chat": { family: "terminus", size: 14 } }, "another writer's key kept, in the current format");
+    assert.deepEqual(await store.read("settings"), { version: CLIENT_SETTINGS.version, "ui.theme": "dark", "ui.font.chat": { family: "terminus", size: 14 } }, "another writer's key kept, in the current format");
     await settings.set("ui.theme", undefined);
     assert.deepEqual(settings.values, { "ui.font.chat": { family: "terminus", size: 14 } });
   });

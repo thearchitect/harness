@@ -11,6 +11,7 @@ import { after, test } from "node:test";
 import { tabsOfEntries } from "#protocol/workspace-changes.ts";
 import { HubConnection } from "#client/connection.ts";
 import { memoryClientStore } from "#client/settings/client-settings.ts";
+import { CLIENT_SETTINGS } from "#protocol/documents/kinds.ts";
 import { inProcessTransport } from "#hub/endpoints/transports.ts";
 import { readLogs } from "#hub/log-files.ts";
 import { TuiDriver } from "#testkit/drivers/tui.ts";
@@ -76,5 +77,5 @@ test("today's files without a version: taken as they are, written in the current
   assert.deepEqual(JSON.parse(readFileSync(stand.layout.hubSettings, "utf8")), { version: 2, "log.level": "debug", "log.retentionDays": 5 });
   assert.ok(existsSync(`${stand.layout.hubSettings}.v0.bak`));
   const clientSettings = JSON.parse(readFileSync(join(home, "client", "settings.json"), "utf8")) as { version?: number };
-  assert.equal(clientSettings.version, 3);
+  assert.equal(clientSettings.version, CLIENT_SETTINGS.version, "in the document's current format");
 });
