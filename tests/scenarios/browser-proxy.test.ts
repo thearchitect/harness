@@ -6,7 +6,7 @@
 // resolves: a page that went straight fails to resolve it, one refused on the way fails otherwise.
 
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -90,6 +90,9 @@ test("the browser goes through the proxy at once, its restored tabs too; never p
       throw new Error(`the browser's launch names no pid: ${JSON.stringify(pid)}`);
     }
   };
+  // Chrome keeps the session files of its earlier launches, which name the site already: the next launch's is a new one
+  const sessions = join(stand.layout.browserProfile, "Default", "Sessions");
+  const earlierSessions = new Set(existsSync(sessions) ? readdirSync(sessions) : []);
   process.kill(launched(), "SIGTERM");
   await until(() => status().browserState === undefined, "the browser ended");
   await hub.request("browser_open", { url: SITE });
@@ -97,8 +100,8 @@ test("the browser goes through the proxy at once, its restored tabs too; never p
   assert.ok(again.asked.includes("site.test:80"), again.asked.join(" "));
 
   // and again: the tab it restores is asked for at its very start (Chrome writes its session a moment after a change)
-  const sessions = join(stand.layout.browserProfile, "Default", "Sessions");
-  await until(() => readdirSync(sessions).some((file) => file.startsWith("Session_") && readFileSync(join(sessions, file)).includes(SITE)), "the session is written");
+  const written = (file: string): boolean => file.startsWith("Session_") && !earlierSessions.has(file) && readFileSync(join(sessions, file)).includes(SITE);
+  await until(() => readdirSync(sessions).some(written), "the session of this launch is written");
   process.kill(launched(), "SIGTERM");
   await until(() => status().browserState === undefined, "the browser ended again");
   again.asked.length = 0;
