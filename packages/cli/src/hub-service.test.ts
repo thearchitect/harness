@@ -1,20 +1,16 @@
 // The hub as a macOS service (hub-service.ts): the LaunchAgent's job and plist (its arguments, its
 // keys), the profile's harness taken and a store's refused, install/remove/status as launchctl is
-// asked and answers; `service run` waiting while a window holds the hub's socket, then running the
-// hub through the login shell, its code and its signal passed through.
+// asked and answers. What launchd runs, Harness --launch, is the bundle's smoke test's
+// (tests/smoke/macos-app.test.ts).
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { EventEmitter } from "node:events";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { layoutOf } from "#protocol/layout.ts";
-import { socketPath } from "#hub/endpoints/unix.ts";
-import { until } from "#testkit/wait.ts";
-import { installService, removeService, SERVICE_LABEL, serviceJob, servicePlist, servicePlistPath, serviceRun, serviceStatus, stableHarness, statusLines, type ServicePlace } from "./hub-service.ts";
+import { installService, removeService, SERVICE_LABEL, serviceJob, servicePlist, servicePlistPath, serviceStatus, stableHarness, statusLines, type ServicePlace } from "./hub-service.ts";
 
 /** A bundle in a store of its own, and a profile's link to its harness. */
 function bundle(root: string): { store: string; harness: string; profile: string } {
@@ -51,7 +47,7 @@ function place(root: string, executable: string, answers: Record<string, number>
   };
 }
 
-test("the job: Harness --launch the profile's harness hub service run [--config], HARNESS_HOME kept when set, its log; the plist's keys", (t) => {
+test("the job: Harness --launch the profile's harness hub [--config], HARNESS_HOME kept when set, its log; the plist's keys", (t) => {
   const root = mkdtempSync(join(tmpdir(), "harness-service-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const { profile } = bundle(root);
@@ -59,11 +55,11 @@ test("the job: Harness --launch the profile's harness hub service run [--config]
   const harness = join(root, "home", "Applications", "Harness.app", "Contents", "MacOS", "Harness");
 
   const job = serviceJob(at, "hub & co.json");
-  assert.deepEqual(job.programArguments, [harness, "--launch", profile, "hub", "service", "run", "--config", join(process.cwd(), "hub & co.json")]);
+  assert.deepEqual(job.programArguments, [harness, "--launch", profile, "hub", "--config", join(process.cwd(), "hub & co.json")]);
   assert.deepEqual(job.environment, { HARNESS_HOME: join(root, "h") });
   assert.equal(job.log, join(layoutOf(join(root, "h")).log, "hub-service.log"));
   assert.equal(job.label, SERVICE_LABEL);
-  assert.deepEqual(serviceJob({ ...at, harnessHomeSet: false }).programArguments, [harness, "--launch", profile, "hub", "service", "run"]);
+  assert.deepEqual(serviceJob({ ...at, harnessHomeSet: false }).programArguments, [harness, "--launch", profile, "hub"]);
   assert.equal(serviceJob({ ...at, harnessHomeSet: false }).environment, undefined);
 
   const plist = servicePlist(job);
@@ -138,50 +134,4 @@ test("install: refused without a placed Harness.app; the plist written, booted o
   assert.deepEqual(await removeService(gone), { unloaded: false, removed: false });
   assert.deepEqual(await serviceStatus(gone), { installed: false, loaded: false, answers: false });
   assert.equal(statusLines(gone, { installed: false, loaded: false, answers: false })[1], "launchd: not loaded");
-});
-
-/** A harness that tells what it was run with, then exits 75 (`restart hub`) or waits for its signal. */
-function fakeHarness(root: string, then: "exit 75" | "exec tail -f /dev/null"): { path: string; told: string } {
-  const path = join(root, "fake harness");
-  const told = join(root, "told");
-  writeFileSync(path, `#!/bin/sh\nprintf '%s\\n' "$@" > '${told}.part'\nmv '${told}.part' '${told}'\n${then}\n`);
-  chmodSync(path, 0o755);
-  return { path, told };
-}
-
-test("service run: waits while a window holds the hub's socket, then the hub through the login shell; its code passed through", async (t) => {
-  const root = mkdtempSync(join(tmpdir(), "hs-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const harnessHome = join(root, "h");
-  const { run, hubLock } = layoutOf(harnessHome);
-  mkdirSync(run, { recursive: true });
-  // a window holding the hub: its lock (this process, alive) and its socket listening
-  writeFileSync(hubLock, `${process.pid}\n`);
-  const window = createServer((socket) => socket.end());
-  await new Promise<void>((done) => window.listen(socketPath(harnessHome), done));
-  const fake = fakeHarness(root, "exit 75");
-  let told = "";
-  const ended = serviceRun({ harnessHome, executable: fake.path, shell: "/bin/sh", config: "hub.json", signals: new EventEmitter(), stderr: { write: (text: string) => (told += text) } });
-
-  await until(() => told.includes("waiting for it to close"), "the service waiting for the window's hub");
-  assert.ok(!existsSync(fake.told), "the hub not started while the window holds it");
-  rmSync(hubLock);
-  await new Promise<void>((done) => window.close(() => done()));
-
-  assert.equal(await ended, 75);
-  assert.deepEqual(readFileSync(fake.told, "utf8").trim().split("\n"), ["hub", "--config", join(process.cwd(), "hub.json")]);
-});
-
-test("service run: with nothing holding the hub it starts at once; a TERM passed on, its end 128+15", async (t) => {
-  const root = mkdtempSync(join(tmpdir(), "hs-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const fake = fakeHarness(root, "exec tail -f /dev/null");
-  const signals = new EventEmitter();
-  let told = "";
-  const ended = serviceRun({ harnessHome: join(root, "h"), executable: fake.path, shell: "/bin/sh", signals, stderr: { write: (text: string) => (told += text) } });
-  await until(() => existsSync(fake.told), "the hub started");
-  assert.equal(told, "", "no wait told");
-  assert.deepEqual(readFileSync(fake.told, "utf8").trim().split("\n"), ["hub"]);
-  signals.emit("SIGTERM");
-  assert.equal(await ended, 128 + 15);
 });

@@ -78,7 +78,6 @@ export const COMMANDS: readonly Command[] = [
   },
   { path: ["hub", "service", "remove"], usage: "", help: "macOS: the service unloaded and removed" },
   { path: ["hub", "service", "status"], usage: "", help: "macOS: the service installed, loaded, its pid; whether the hub answers" },
-  { path: ["hub", "service", "run"], usage: "[--config F]", help: "what launchd runs: the hub after a window's, in the login shell", hidden: true, flags: [{ name: "config", value: { kind: "file" }, help: "its configuration" }] },
   { path: ["hub", "router"], usage: "--config F", help: "a machine's one address in front of its users' hubs", flags: [{ name: "config", value: { kind: "file" }, help: "its configuration" }] },
   { path: ["connect"], usage: "<ssh://user@host | link>", help: "another machine's hub, over SSH or by a pairing link", args: [{ kind: "none" }] },
   { path: ["remote", "list"], usage: "", help: "other machines' hubs this client connects to" },

@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { entry } from "#protocol/app-root.ts";
 import { BROWSER_TEXTS_ENV } from "#protocol/browsers.ts";
 import { THROUGH_GATE_ENV } from "#protocol/provider-gate.ts";
-import { HARNESS_SECRETS, harnessSecretRef, SECRETS_ROOT_ENV, storedSecretFile } from "#protocol/secrets.ts";
+import { cageRunCommand, HARNESS_SECRETS, harnessSecretRef, SECRETS_ROOT_ENV, storedSecretFile } from "#protocol/secrets.ts";
 import { TELEGRAM_SERVER, telegramDevice } from "#protocol/telegram.ts";
 import { activeInstructions } from "./core/instruction-sets.ts";
 import { hubMachine } from "./core/machine.ts";
@@ -168,47 +168,43 @@ export function bundledMcpServers(manifest: Pick<Manifest, "bin" | "bundled" | "
 }
 
 /**
- * What the bundled servers depend on beyond the bundle: the hub's machine, whether the store of
- * secrets holds its Telegram session, and the `harness` its servers' secrets are read through.
+ * What the bundled servers depend on beyond the bundle: the hub's machine, and the root of the store
+ * of secrets when it holds this machine's Telegram session (none: no session).
  */
-export type Here = { machine: string; telegramSession: boolean; harness: string };
+export type Here = { machine: string; telegramStore: string | undefined };
 
-/**
- * Here as a process the hub started knows it: HARNESS_MACHINE, the store's root (HARNESS_SECRETS_ROOT;
- * none: no session), and the launcher's own command (HARNESS_EXECUTABLE: harness is on no PATH of its
- * own), else `harness`.
- */
+/** Here as a process the hub started knows it: HARNESS_MACHINE, the store's root (HARNESS_SECRETS_ROOT; none: no session). */
 export function hereOf(env: NodeJS.ProcessEnv = process.env): Here {
   const machine = hubMachine(env);
   const root = env[SECRETS_ROOT_ENV];
-  const executable = env.HARNESS_EXECUTABLE;
-  return {
-    machine,
-    telegramSession: root !== undefined && root !== "" && existsSync(join(root, storedSecretFile("harness", `${HARNESS_SECRETS.telegram.name}.${machine}.env`))),
-    harness: executable !== undefined && executable !== "" ? executable : "harness",
-  };
+  const session = root !== undefined && root !== "" && existsSync(join(root, storedSecretFile("harness", `${HARNESS_SECRETS.telegram.name}.${machine}.env`)));
+  return { machine, telegramStore: session ? root : undefined };
 }
 
 /**
  * The operator's own Telegram (telegram-mcp), once the store holds this machine's session: run by
- * `harness secret run --no-mask` with its secrets' variables, as a user's server could be (its output
- * the MCP stream, as it is); its tools behind his skill (core/skill-tools.ts: the extension registers
- * it, closed, never as the other bundled servers). Not pi's `!command` in its `env`: pi runs those
- * synchronously in the agent's process at every connection, and seconds of an agent's stopped event
- * loop make a run's start miss its deadlines (magic-context refuses the turn and aborts the run).
+ * the bundle's cage itself (`run -no-mask`) with its secrets' variables, as `harness secret run`
+ * runs a command (its output the MCP stream, as it is) — no process of harness's waits between
+ * the agent and the server; its tools behind his skill (core/skill-tools.ts: the extension
+ * registers it, closed, never as the other bundled servers). Not pi's `!command` in its `env`: pi
+ * runs those synchronously in the agent's process at every connection, and seconds of an agent's
+ * stopped event loop make a run's start miss its deadlines (magic-context refuses the turn and
+ * aborts the run).
  */
 function telegramServer(manifest: Pick<Manifest, "bin" | "versions">, here: Here): Record<string, HarnessMcpServerConfig> {
-  const command = manifest.bin["telegram-mcp"];
-  if (!here.telegramSession || command === undefined) {
+  const server = manifest.bin["telegram-mcp"];
+  const cage = manifest.bin.cage;
+  if (here.telegramStore === undefined || server === undefined || cage === undefined) {
     return {}; // no session of this machine (`harness telegram login`), or a bundle from before it
   } else {
+    // TELEGRAM_API_ID and TELEGRAM_API_HASH, TELEGRAM_SESSION_STRING
+    const [command = cage, ...args] = cageRunCommand(cage, here.telegramStore, [harnessSecretRef(HARNESS_SECRETS.telegramApp), harnessSecretRef(HARNESS_SECRETS.telegram, here.machine)], [server], { mask: false });
     return {
       [TELEGRAM_SERVER]: {
         lend: false,
         description: activeInstructions().mcpServer(TELEGRAM_SERVER),
-        command: here.harness,
-        // TELEGRAM_API_ID and TELEGRAM_API_HASH, TELEGRAM_SESSION_STRING
-        args: ["secret", "run", "--no-mask", harnessSecretRef(HARNESS_SECRETS.telegramApp), harnessSecretRef(HARNESS_SECRETS.telegram, here.machine), "-", command],
+        command,
+        args,
         env: {
           // every session runs a server of its own: they share this machine's Telegram session, safely
           TELEGRAM_SESSION_LOCK: "shared",

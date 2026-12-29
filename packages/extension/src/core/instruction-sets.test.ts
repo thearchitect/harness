@@ -96,7 +96,7 @@ function mcpSays(name: string): void {
       versions: {},
       bundled: { "agent-desktop": { mode: "hidden", bins: ["agent-desktop"] } },
     },
-    { machine: "alice@laptop", telegramSession: true, harness: "harness" },
+    { machine: "alice@laptop", telegramStore: "/secrets" },
   );
   assert.ok(servers["desktop"] !== undefined, "the desktop's server with agent-desktop installed");
   assert.ok(servers["telegram"] !== undefined, "Telegram's server with this machine's session");

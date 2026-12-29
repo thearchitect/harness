@@ -54,6 +54,23 @@ export function parseSecretRef(ref: string): SecretRef | { problem: string } {
   }
 }
 
+/**
+ * cage's command line that runs `command` with the references' variables from the store at `root`
+ * (its output masked, unless `mask` is false): `harness secret run`'s, and an MCP server's that cage
+ * starts itself (packages/extension/src/deps.ts, Telegram's).
+ */
+export function cageRunCommand(cage: string, root: string, refs: string[], command: string[], options: { mask: boolean }): string[] {
+  for (const ref of refs) {
+    const parsed = parseSecretRef(ref);
+    if ("problem" in parsed) {
+      throw new Error(parsed.problem);
+    } else {
+      // a reference of the store
+    }
+  }
+  return [cage, "-wd", root, "run", ...(options.mask ? [] : ["-no-mask"]), ...refs, "-", ...command];
+}
+
 /** The secret of harness's own a file name is, with the machine it is of: none when the contract has no such file. */
 export function harnessSecretOf(name: string): { secret: HarnessSecret; machine?: string } | undefined {
   const secrets: readonly HarnessSecret[] = Object.values(HARNESS_SECRETS);

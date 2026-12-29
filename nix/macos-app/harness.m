@@ -7,9 +7,13 @@
  *   Harness [kitty's arguments...]     the window: kitty beside this program (its real path), with
  *                                      the PATH nixpkgs' kitty wrapper adds (KITTY_PATH_SUFFIX,
  *                                      kitty-path.py), exec'd with the arguments as they are
- *   Harness --launch <command...>      the command as this process's child, this process its parent:
- *                                      SIGTERM, SIGINT and SIGHUP passed on; its exit code, or 128+N
- *                                      for its signal N; LANG=en_US.UTF-8 when unset
+ *   Harness --launch <command...>      the command through the user's login shell (`-l -c 'exec
+ *                                      <command...>'`: the shell becomes the command), as this
+ *                                      process's child, this process its parent: SIGTERM, SIGINT
+ *                                      and SIGHUP passed on; its exit code, or 128+N for its signal
+ *                                      N; LANG=en_US.UTF-8 when unset. launchd's environment is
+ *                                      bare, and what the command runs needs the user's PATH and
+ *                                      variables: `-l` without `-i` (no terminal to be interactive in)
  *   Harness --swap <a> <b>             two directories exchanged at once (renamex_np RENAME_SWAP):
  *                                      a new copy of the app takes the place of the old one
  *   Harness --permissions <mode...>    Harness.app's privacy permissions (permissions.m): this
@@ -23,6 +27,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <mach-o/dyld.h>
+#include <pwd.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
@@ -176,10 +181,62 @@ static int spawn_and_wait(char **command, int disclaimed) {
   }
 }
 
-/* --launch: the command as this process's child; this process answers for it. */
+/* The user's login shell: $SHELL (launchd gives a job the account's), else the account's, when
+ * executable; NULL when neither is. */
+static const char *login_shell(void) {
+  struct passwd *account = getpwuid(getuid());
+  const char *own = account != NULL ? account->pw_shell : NULL;
+  const char *given = getenv("SHELL");
+  if (given != NULL && given[0] != '\0' && access(given, X_OK) == 0) {
+    return given;
+  } else if (own != NULL && own[0] != '\0' && access(own, X_OK) == 0) {
+    return own;
+  } else {
+    fprintf(stderr, "Harness: no login shell for %s\n", account != NULL ? account->pw_name : "this user");
+    return NULL;
+  }
+}
+
+/* `exec 'w1' 'w2'...` for `-c`, alike in sh, bash, zsh and fish: single quotes, nothing inside them
+ * that fish reads otherwise; NULL for a word with ' or \ (told) or out of memory. */
+static char *exec_line(char **command) {
+  size_t length = strlen("exec") + 1;
+  for (char **word = command; *word != NULL; word++) {
+    if (strchr(*word, '\'') != NULL || strchr(*word, '\\') != NULL) {
+      fprintf(stderr, "Harness: %s: a word with ' or \\ cannot go through the login shell\n", *word);
+      return NULL;
+    } else {
+      length += strlen(*word) + 3; /* a space and two quotes */
+    }
+  }
+  char *line = malloc(length);
+  if (line == NULL) {
+    fprintf(stderr, "Harness: out of memory\n");
+    return NULL;
+  } else {
+    strcpy(line, "exec");
+    for (char **word = command; *word != NULL; word++) {
+      strcat(line, " '");
+      strcat(line, *word);
+      strcat(line, "'");
+    }
+    return line;
+  }
+}
+
+/* --launch: the command through the login shell, as this process's child; this process answers for it. */
 static int launch(char **command) {
   setenv("LANG", "en_US.UTF-8", 0);
-  return spawn_and_wait(command, 0);
+  const char *shell = login_shell();
+  char *line = shell != NULL ? exec_line(command) : NULL;
+  if (shell == NULL || line == NULL) {
+    return 1;
+  } else {
+    char *arguments[] = {(char *)shell, "-l", "-c", line, NULL};
+    int code = spawn_and_wait(arguments, 0);
+    free(line);
+    return code;
+  }
 }
 
 /* --permissions: this program again as `--permissions-own`, answering for itself. */

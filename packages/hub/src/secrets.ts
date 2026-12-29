@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:f
 import { homedir } from "node:os";
 import { join } from "node:path";
 import YAML from "yaml";
-import { parseSecretRef, SECRET_SECTIONS, storedSecretFile, type SecretSection, type SecretsStatus } from "#protocol/secrets.ts";
+import { cageRunCommand, parseSecretRef, SECRET_SECTIONS, storedSecretFile, type SecretSection, type SecretsStatus } from "#protocol/secrets.ts";
 import { writeAtomic } from "#store/atomic.ts";
 import { withFileLock } from "#store/lock.ts";
 
@@ -344,15 +344,7 @@ export class SecretsStore {
 
   /** The arguments of cage that run a command with the references' variables (its output masked, unless `mask` is false), for a caller that runs it itself. */
   runArgs(refs: string[], command: string[], options: { mask: boolean } = { mask: true }): string[] {
-    for (const ref of refs) {
-      const parsed = parseSecretRef(ref);
-      if ("problem" in parsed) {
-        throw new SecretsError(parsed.problem);
-      } else {
-        // a reference of the store
-      }
-    }
-    return [this.cage, "-wd", this.root, "run", ...(options.mask ? [] : ["-no-mask"]), ...refs, "-", ...command];
+    return cageRunCommand(this.cage, this.root, refs, command, options);
   }
 
   /** The files and their variables' names (never a value). */

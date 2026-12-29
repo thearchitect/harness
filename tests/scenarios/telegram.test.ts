@@ -3,8 +3,8 @@
  * Telegram): with this machine's session in the store the server is there, its tools closed — a
  * script cannot call them, and a read of the operator's `telegram` skill while he has not written it
  * says which skill writes it; once he has, reading it whole opens the tools for the run, the
- * server run with its secrets from the store by `harness secret run`; the next run finds them closed
- * again.
+ * server run with its secrets from the store by cage itself, nothing between them; the next run
+ * finds them closed again.
  *   nix/check.sh tests/scenarios/telegram.test.ts
  */
 
@@ -16,7 +16,6 @@ import { after, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
 import { SecretsStore } from "#hub/secrets.ts";
-import { entry } from "#protocol/app-root.ts";
 import type { Manifest } from "#extension/deps.ts";
 import { createStand, MCP_PROBE_PATH, TELEGRAM_MCP_FAKE_PATH, type Stand } from "#testkit/stand/stand.ts";
 import { until } from "#testkit/wait.ts";
@@ -90,7 +89,7 @@ const CLOSED = (label: string): RegExp => new RegExp(`${label}: (TypeError: tool
 const getMe = (label: string): string => `try { text(await tools.mcp__telegram__get_me({})); } catch (error) { text("${label}: " + String(error)); }`;
 
 test("closed until the operator's skill is read whole in the run, its secrets from the store, closed again in the next run", async () => {
-  const stand = await createStand({ sshKey: true, manifest: { path: testManifest(), harness: executable("harness", entry("cli")) } });
+  const stand = await createStand({ sshKey: true, manifest: testManifest() });
   stands.push(stand);
   // this machine's session and the application's keys, as `harness telegram login` and the setup leave them
   const store = new SecretsStore({ root: stand.dataDir, env: { ...process.env, ...stand.env } });
@@ -118,7 +117,7 @@ test("closed until the operator's skill is read whole in the run, its secrets fr
   writeFileSync(skill, "---\nname: telegram\ndescription: Read before you use Telegram.\n---\n\nWrite only to Bob.\n");
   stand.script([{ toolCalls: [{ name: "read", args: { path: skill } }] }, { toolCalls: [script(getMe("open"))] }, { text: "after the skill" }]);
   await ask(client, workbench, "who am I on Telegram, by your rules", "after the skill");
-  assert.match(sent(stand), /session the-session; app 12345\/the-hash; device harness \(alice@harness\); lock shared/);
+  assert.match(sent(stand), /session the-session; app 12345\/the-hash; device harness \(alice@harness\); lock shared; parent cage/);
 
   // the next run: closed again
   stand.script([{ toolCalls: [script(getMe("closed again"))] }, { text: "answered again" }]);

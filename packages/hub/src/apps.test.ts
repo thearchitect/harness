@@ -6,7 +6,8 @@
  * copied, configured, signed, checked and swapped in — never an unsigned copy, a failure leaving the
  * placed one as it was; on Linux a desktop entry running the bundle's harness-open; none in a bundle
  * without it. The placed copies carry the identifiers of the place (a test's here), written before
- * Harness.app is signed; a copy with another identifier is not current.
+ * Harness.app is signed; a copy with another identifier is not current. A system's command that
+ * ends without reading what it is given is no failure.
  */
 
 import assert from "node:assert/strict";
@@ -14,7 +15,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { browserAppPath, browserAppPlace, browserIcon, desktopEntry, ensureApps, ensureBrowserApp, harnessAppOf, harnessDesktopEntry, makeDefaultBrowser, missingHarnessApp, type BrowserAppPlace, type SystemRun } from "./apps.ts";
+import { browserAppPath, browserAppPlace, browserIcon, desktopEntry, ensureApps, ensureBrowserApp, harnessAppOf, harnessDesktopEntry, makeDefaultBrowser, missingHarnessApp, systemRun, type BrowserAppPlace, type SystemRun } from "./apps.ts";
 import { appIdentifier, browserIdentifier } from "./macos-signing.ts";
 import { TEST_IDENTIFIERS, TEST_IDENTIFIERS_ENV } from "#testkit/stand/app-identifiers.ts";
 
@@ -88,6 +89,15 @@ function macPlace(root: string, source: string, executable: string | undefined):
     },
   };
 }
+
+test("a system's command that ends without reading its stdin: its end is the run's, the input's EPIPE no failure", async () => {
+  // more than a pipe holds: its writing is still under way when the command, which never reads it, has ended
+  const input = "x".repeat(4 * 1024 * 1024);
+  const failed = await systemRun(process.execPath, ["-e", "process.exit(3)"], input);
+  assert.equal(failed.code, 3, "its own end");
+  assert.match(failed.stderr, /^Command failed: /, "its failure as the run tells one with no output of its own");
+  assert.deepEqual(await systemRun(process.execPath, ["-e", ""], input), { code: 0, stdout: "", stderr: "" });
+});
 
 test("the placed copies' identifiers: the real ones, but a test's or a stand's, set by its environment", () => {
   assert.deepEqual(browserAppPlace({ HOME: "/home/u" }).identifiers, { app: "io.github.thearchitect.harness.app", browser: "io.github.thearchitect.harness.browser" });

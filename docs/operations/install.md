@@ -141,8 +141,8 @@ programs ([architecture](../architecture.md#who-answers-to-macoss-privacy-checks
 granted once, to **Harness**.
 
 - **Its executables** (`Contents/MacOS`): `Harness`, harness's own program — with no flag it runs the
-  `kitty` beside it (the window), `--launch <command>` runs a command as its child (the hub as a
-  service), `--swap` puts a new copy in place — and `kitty`, kitty's program itself. Both are real
+  `kitty` beside it (the window), `--launch <command>` runs a command through your login shell as its
+  child (the hub as a service), `--swap` puts a new copy in place — and `kitty`, kitty's program itself. Both are real
   copies inside the signed app; `kitten`, kitty's resources and frameworks are links into the bundle.
   The app's Info.plist names `~/.harness/macos/kitty-config`, a link to the bundle's kitty
   configuration, so the copy changes only when kitty or `Harness` does.
@@ -234,7 +234,7 @@ harness hub service remove                 # unloads and removes it
 (`launchctl bootstrap gui/<uid>`); run again, it writes and loads it again. launchd runs
 
 ```
-~/Applications/Harness.app/Contents/MacOS/Harness --launch <your profile's harness> hub service run [--config F]
+~/Applications/Harness.app/Contents/MacOS/Harness --launch <your profile's harness> hub [--config F]
 ```
 
 at login and again whenever it fails (`KeepAlive.SuccessfulExit = false`, `ThrottleInterval = 2`).
@@ -247,11 +247,12 @@ at login and again whenever it fails (`KeepAlive.SuccessfulExit = false`, `Throt
   `/etc/profiles/per-user/<you>/bin/harness`), which an update moves to the new bundle; the next
   start of the service runs the new harness. `install` refuses a harness run by its store path,
   which would keep the service on that version.
-- **After a window's hub**: while a window holds the hub, the service waits for it to close (its log
-  says so), then takes the hub. A hub run as a service is never replaced by a window.
-- **Your login environment**: `service run` starts `harness hub` through your login shell, `-l`
-  without `-i` (no terminal to be interactive in): launchd's environment is bare, and agents need
-  your PATH and variables. zsh reads `~/.zshenv` and `~/.zprofile` then, not `~/.zshrc`; bash
+- **After a window's hub**: while a window holds the hub, `harness hub` waits for it to close (its
+  log says so), then takes the hub. A hub run as a service is never replaced by a window.
+- **Your login environment**: `Harness --launch` starts `harness hub` through your login shell
+  (`$SHELL`, which launchd sets to your account's), `-l` without `-i` (no terminal to be
+  interactive in), and the shell `exec`s it: launchd's environment is bare, and agents need your
+  PATH and variables. A path with `'` or `\` cannot go through the shell: `Harness` refuses it. zsh reads `~/.zshenv` and `~/.zprofile` then, not `~/.zshrc`; bash
   `~/.bash_profile`; fish its `config.fish` (with `status is-login`, not `status is-interactive`).
   `HARNESS_HOME`, when set at `install`, is kept in the job.
 - **Restart**: `restart hub` ends the hub with 75, and launchd starts it again; `remove` stops it.
@@ -274,8 +275,6 @@ With home-manager the same job is declarative (instead of `install`: its label d
         "--launch"
         "${config.home.profileDirectory}/bin/harness"
         "hub"
-        "service"
-        "run"
       ];
       RunAtLoad = true;
       KeepAlive.SuccessfulExit = false;

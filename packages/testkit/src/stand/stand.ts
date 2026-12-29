@@ -94,11 +94,8 @@ export type StandOptions = {
   account?: { user: string; hostname: string };
   /** A built bundle (its directory): agents run its sources with its manifest — packages, MCP servers, tools. */
   bundle?: string;
-  /**
-   * Without a bundle: the agents' manifest, a test's own (its MCP servers' commands), and the
-   * `harness` the servers' secrets are read through (HARNESS_EXECUTABLE, the launcher's own path in a bundle).
-   */
-  manifest?: { path: string; harness: string };
+  /** Without a bundle: the agents' manifest, a test's own (its MCP servers' commands). */
+  manifest?: string;
   /** The hub's clock (summaries, idle unloading, backoff); the system's by default. */
   clock?: Clock;
   maxAgents?: number;
@@ -168,8 +165,7 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
     agentEnv: {
       ...home.env,
       // agents of a stand run the checkout without the bundle's MCP servers and packages, or a bundle with all of them
-      HARNESS_MANIFEST: options.bundle !== undefined ? join(options.bundle, "share/harness/manifest.json") : (options.manifest?.path ?? ""),
-      ...(options.bundle === undefined && options.manifest !== undefined ? { HARNESS_EXECUTABLE: options.manifest.harness } : {}),
+      HARNESS_MANIFEST: options.bundle !== undefined ? join(options.bundle, "share/harness/manifest.json") : (options.manifest ?? ""),
       // the machine's browsers of a stand without a bundle: the development shell's bundle's browser (its holder, its fonts)
       ...(options.bundle === undefined && bundledBrowser() !== undefined ? { HARNESS_BROWSER: bundledBrowser() } : {}),
       ...(options.bundle === undefined && bundledBin("browserHolder") !== undefined ? { HARNESS_BROWSER_HOLDER: bundledBin("browserHolder") } : {}),

@@ -164,10 +164,10 @@ manifest, on no PATH): the MCP server `telegram` (`packages/extension/src/deps.t
 - It is there once the store of secrets holds this machine's session,
   `harness:telegram.<machine>.env` (`harness telegram login`:
   [install](../operations/install.md#telegram)); a session that comes later is taken at the next run.
-- It runs as a user's server can, under `harness secret run --no-mask harness:telegram-app.env
-  harness:telegram.<machine>.env - <telegram-mcp>` (the `harness` the launcher's own path,
-  `HARNESS_EXECUTABLE`): its own process reads `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` and
-  `TELEGRAM_SESSION_STRING`, its output the MCP stream as it is. Not pi's `!command` in its `env`:
+- The bundle's cage (`bin.cage`) runs it, as `harness secret run --no-mask` runs a command, with
+  nothing of harness's waiting between: `cage -wd <the store> run -no-mask harness:telegram-app.env
+  harness:telegram.<machine>.env - <telegram-mcp>`. Its own process reads `TELEGRAM_API_ID`,
+  `TELEGRAM_API_HASH` and `TELEGRAM_SESSION_STRING`, its output the MCP stream as it is. Not pi's `!command` in its `env`:
   pi runs those in the agent's process and waits for them at every connection, and an agent
   stopped for seconds misses its run's deadlines (magic-context refuses the turn). Its device in Telegram's Settings →
   Devices is `harness (<machine>)`, the same at the login and at every connection; the sessions of

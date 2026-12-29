@@ -71,8 +71,8 @@ responsible process in both ways the hub runs:
   `kitty` beside it (a copy inside the signed bundle): the window, the hub held inside it, its
   agents and every program they run answer to Harness;
 - **a service** (`harness hub service install`, a LaunchAgent): launchd runs `Harness --launch
-  <the profile's harness> hub service run`, which waits while a window holds the hub and then runs
-  `harness hub` through the user's login shell; `Harness` stays the parent of that tree, so the
+  <the profile's harness> hub`, which runs `harness hub` through the user's login shell (the shell
+  `exec`s it; the hub waits while a window holds it); `Harness` stays the hub's parent, so the
   hub, its agents and their programs answer to Harness too
   ([operations/install.md](operations/install.md#the-hub-as-a-service-on-macos)).
 

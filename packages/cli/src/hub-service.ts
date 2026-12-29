@@ -2,26 +2,24 @@
 // as a service on macOS"). launchd runs a LaunchAgent of harness's own,
 // ~/Library/LaunchAgents/io.github.thearchitect.harness.hub.plist:
 //
-//   Harness --launch <the profile's harness> hub service run [--config F]
+//   Harness --launch <the profile's harness> hub [--config F]
 //
 // `Harness` (the placed ~/Applications/Harness.app) stays the hub's parent, so the hub's tree
-// answers to Harness for macOS's privacy checks (docs/architecture.md); the profile's link to
-// harness, never a store path, so the next start runs the harness an update installed. `service
-// run` waits while a window holds the hub (its socket answers), then runs `harness hub` through
-// the user's login shell (`-l`, never `-i`: no terminal to be interactive in) — launchd's bare
-// environment is not the one agents need — and ends with its code (75: `restart hub`, launchd
-// starts it again). On Linux the service is systemd's (the NixOS module).
+// answers to Harness for macOS's privacy checks (docs/architecture.md); it runs the hub through
+// the user's login shell, which becomes it (`exec`): launchd's bare environment is not the one
+// agents need. The profile's link to harness, never a store path, so the next start runs the
+// harness an update installed. `harness hub` waits while a window holds the hub (its socket
+// answers), and ends with its code (75: `restart hub`, launchd starts it again). On Linux the
+// service is systemd's (the NixOS module).
 
-import { spawn } from "node:child_process";
-import { accessSync, constants as fsConstants, existsSync, lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
-import { constants as osConstants, homedir, userInfo } from "node:os";
+import { existsSync, lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { layoutOf } from "#protocol/layout.ts";
 import { writeAtomic } from "#store/atomic.ts";
 import { harnessAppPath, systemRun, type SystemRun } from "#hub/apps.ts";
 import { socketAlive, socketPath } from "#hub/endpoints/unix.ts";
-import { untilNoHolder } from "#hub/local.ts";
 
 export const SERVICE_LABEL = "io.github.thearchitect.harness.hub";
 
@@ -109,13 +107,13 @@ export function stableHarness(executable: string | undefined): string {
   }
 }
 
-/** The job of this place: Harness answering for `harness hub service run`. */
+/** The job of this place: Harness answering for `harness hub`. */
 export function serviceJob(place: ServicePlace, config?: string): ServiceJob {
   const app = harnessAppPath({ platform: "darwin", home: place.home }) ?? "";
   const harness = stableHarness(place.executable);
   return {
     label: SERVICE_LABEL,
-    programArguments: [join(app, "Contents", "MacOS", "Harness"), "--launch", harness, "hub", "service", "run", ...(config !== undefined ? ["--config", resolve(config)] : [])],
+    programArguments: [join(app, "Contents", "MacOS", "Harness"), "--launch", harness, "hub", ...(config !== undefined ? ["--config", resolve(config)] : [])],
     ...(place.harnessHomeSet ? { environment: { HARNESS_HOME: place.harnessHome } } : {}),
     log: serviceLog(place.harnessHome),
   };
@@ -246,99 +244,9 @@ export function statusLines(place: ServicePlace, status: ServiceStatus): string[
   ];
 }
 
-/** The user's login shell: the account's, else $SHELL. */
-export function loginShell(): string {
-  const user = userInfo();
-  const executable = (path: string | undefined): path is string => {
-    if (path === undefined || path === "") {
-      return false;
-    } else {
-      try {
-        accessSync(path, fsConstants.X_OK);
-        return true;
-      } catch {
-        return false;
-      }
-    }
-  };
-  if (executable(user.shell ?? undefined)) {
-    return user.shell ?? "";
-  } else if (executable(process.env.SHELL)) {
-    return process.env.SHELL ?? "";
-  } else {
-    throw new Error(`harness hub service: no login shell for ${user.username}`);
-  }
-}
-
-/** A word for `-c` alike in sh, bash, zsh and fish: single quotes, nothing inside them that fish reads otherwise. */
-function quoted(word: string): string {
-  if (word.includes("'") || word.includes("\\")) {
-    throw new Error(`harness hub service: ${word}: a path with ' or \\ cannot go through the login shell`);
-  } else {
-    return `'${word}'`;
-  }
-}
-
-export type ServiceRun = {
-  harnessHome: string;
-  /** The harness the hub runs as (the profile's, as launchd started this one). */
-  executable: string;
-  shell: string;
-  config?: string;
-  /** Where TERM, INT and HUP come from (the process), passed on to the hub. */
-  signals: NodeJS.EventEmitter;
-  stderr: { write(text: string): unknown };
-};
-
-const PASSED_ON = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
-
-/**
- * What launchd runs: after a window's hub, `harness hub` through the login shell; its code, or
- * 128+N for its signal N.
- */
-export async function serviceRun(options: ServiceRun): Promise<number> {
-  if (await socketAlive(socketPath(options.harnessHome))) {
-    options.stderr.write("harness hub service: a harness window holds the hub; waiting for it to close\n");
-    await untilNoHolder(options.harnessHome);
-  } else {
-    // nothing listens: the service's own
-  }
-
-  const command = ["exec", quoted(options.executable), "hub", ...(options.config !== undefined ? ["--config", quoted(resolve(options.config))] : [])].join(" ");
-  const child = spawn(options.shell, ["-l", "-c", command], { stdio: "inherit", env: process.env });
-  const forwards = PASSED_ON.map((signal) => {
-    const forward = (): void => {
-      child.kill(signal);
-    };
-    options.signals.on(signal, forward);
-    return () => options.signals.off(signal, forward);
-  });
-  return await new Promise<number>((done) => {
-    const end = (code: number): void => {
-      for (const stop of forwards) {
-        stop();
-      }
-      done(code);
-    };
-    child.on("error", (error) => {
-      options.stderr.write(`harness hub service: ${options.shell}: ${error.message}\n`);
-      end(1);
-    });
-    child.on("exit", (code, signal) => {
-      if (code !== null) {
-        end(code);
-      } else if (signal !== null) {
-        end(128 + (osConstants.signals[signal] ?? 0));
-      } else {
-        end(1);
-      }
-    });
-  });
-}
-
 const USAGE = "usage: harness hub service install [--config F] | remove | status";
 
-/** `harness hub service <run|install|remove|status>`. */
+/** `harness hub service <install|remove|status>`. */
 export async function hubService(harnessHome: string, args: string[]): Promise<void> {
   const [what, ...rest] = args;
   const place = servicePlace(process.env, harnessHome);
@@ -347,19 +255,6 @@ export async function hubService(harnessHome: string, args: string[]): Promise<v
     process.exit(EXIT_USAGE);
   } else {
     switch (what) {
-      case "run": {
-        const { values } = parseArgs({ args: rest, options: { config: { type: "string" } } });
-        const code = await serviceRun({
-          harnessHome,
-          executable: stableHarness(place.executable),
-          shell: loginShell(),
-          ...(values.config !== undefined ? { config: values.config } : {}),
-          signals: process,
-          stderr: process.stderr,
-        });
-        process.exit(code);
-        break;
-      }
       case "install": {
         const { values } = parseArgs({ args: rest, options: { config: { type: "string" } } });
         const plist = await installService(place, values.config);

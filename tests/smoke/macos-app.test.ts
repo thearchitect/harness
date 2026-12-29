@@ -1,10 +1,11 @@
 // Harness.app as harness places it on macOS, on the built bundle with the system's own commands:
 // harness's signing made in this test's home (its keychain, its certificate) and the copy signed
 // with it, satisfying harness's requirement, its executables real copies; `Harness` with no flag
-// runs the kitty beside it with the PATH kitty's wrapper gives; `Harness --launch` answers to macOS's
-// privacy checks for its children, passes their end on; `Harness --permissions` answers for itself
+// runs the kitty beside it with the PATH kitty's wrapper gives; `Harness --launch` runs a command
+// through the login shell, which becomes it, answers to macOS's privacy checks for it, passes its
+// end on; `Harness --permissions` answers for itself
 // whoever starts it, and tells the running macOS and every permission; `harness hub service` loads a launchd job of
-// Harness --launch that waits for a window's hub (in a GUI session of this user only: a build user
+// Harness --launch harness hub, which waits for a window's hub (in a GUI session of this user only: a build user
 // has no launchd domain of its own); `Harness --swap` exchanges two directories.
 // LaunchServices is never told (lsregister stands in): this machine's database is not the test's.
 // Every copy carries the test identifiers (TEST_IDENTIFIERS), checked before each is run: the real
@@ -128,19 +129,36 @@ describe(
       assert.equal(ours[1], join(realpathSync(copy), "Contents", "MacOS", "kitty"), "kitty itself runs from the copy");
     });
 
-    test("Harness --launch: answers for its children (macOS's responsible process), LANG set when unset, their end passed on", () => {
+    test("Harness --launch: the command through the login shell, which becomes it; answers for it (macOS's responsible process), LANG set when unset, its end passed on", async () => {
       const holder = manifest.bin.browserHolder;
       const launcher = harnessIn(copy);
+      // the login shell $SHELL names (launchd gives a job the account's; a build user's is nologin): one that tells how it was run
+      const told = join(scratch, "shell-told");
+      const shell = join(scratch, "login shell");
+      writeFileSync(shell, `#!/bin/sh\nprintf '%s\\n' "$@" > '${told}'\nexec /bin/sh "$@"\n`, { mode: 0o755 });
+      const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== "LANG")), SHELL: shell };
+
       // through the holder's --spawn, which disclaims: the launched Harness answers for itself, as a launchd job does
-      const probe = spawnSync(holder, ["--spawn", launcher, "--launch", "/bin/sh", "-c", `echo $PPID; exec ${holder} --responsible $$`], { encoding: "utf8" });
+      const probe = spawnSync(holder, ["--spawn", launcher, "--launch", "/bin/sh", "-c", `echo $PPID; exec ${holder} --responsible $$`], { env, encoding: "utf8" });
       assert.equal(probe.status, 0, probe.stderr);
       const [parent, responsible] = probe.stdout.trim().split("\n");
-      assert.equal(responsible, parent, "the child's responsible process is Harness");
+      assert.equal(responsible, parent, "the command's parent is Harness (the shell became it), and it answers to Harness");
 
-      const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== "LANG"));
       assert.equal(execFileSync(launcher, ["--launch", "/bin/sh", "-c", "echo $LANG"], { env, encoding: "utf8" }).trim(), "en_US.UTF-8");
-      assert.equal(spawnSync(launcher, ["--launch", "/bin/sh", "-c", "exit 7"]).status, 7);
-      assert.equal(spawnSync(launcher, ["--launch", "/bin/sh", "-c", "kill -TERM $$"]).status, 128 + 15);
+      assert.deepEqual(readFileSync(told, "utf8").trim().split("\n"), ["-l", "-c", "exec '/bin/sh' '-c' 'echo $LANG'"], "a login shell, never an interactive one, the words quoted");
+      assert.equal(execFileSync(launcher, ["--launch", "/bin/echo", "two words", "$HOME", "*"], { env, encoding: "utf8" }).trim(), "two words $HOME *", "every word as it is");
+      assert.equal(spawnSync(launcher, ["--launch", "/bin/sh", "-c", "exit 75"], { env }).status, 75, "restart hub's code");
+      assert.equal(spawnSync(launcher, ["--launch", "/bin/sh", "-c", "kill -TERM $$"], { env }).status, 128 + 15);
+
+      // a TERM to Harness reaches the command
+      const waiting = execFileAsync(launcher, ["--launch", "/bin/sh", "-c", `echo started > ${join(scratch, "waiting")}; exec tail -f /dev/null`], { env });
+      await until(() => existsSync(join(scratch, "waiting")), "the command started");
+      waiting.child.kill("SIGTERM");
+      await assert.rejects(waiting, (error: { code?: number }) => error.code === 128 + 15);
+
+      const refused = spawnSync(launcher, ["--launch", "/bin/echo", "it's"], { env, encoding: "utf8" });
+      assert.equal(refused.status, 1);
+      assert.match(refused.stderr, /Harness: it's: a word with ' or \\ cannot go through the login shell/);
     });
 
     test("Harness --permissions: answers for itself whoever starts it; its check tells every permission, in their order", () => {
@@ -176,7 +194,7 @@ describe(
       assert.equal(spawnSync(launcher, ["--permissions", "request", "Teleport"]).status, 2);
     });
 
-    test("harness hub service: install, status, remove — launchd runs Harness --launch the profile's harness, which waits for the window's hub and answers to Harness", async (t) => {
+    test("harness hub service: install, status, remove — launchd runs Harness --launch the profile's harness hub, its child the hub's node itself, which waits for the window's hub and answers to Harness", async (t) => {
       const uid = process.getuid?.() ?? 0;
       const domain = spawnSync("/bin/launchctl", ["print", `gui/${uid}`]);
       const label = spawnSync("/bin/launchctl", ["print", `gui/${uid}/${SERVICE_LABEL}`]);
@@ -213,7 +231,7 @@ describe(
 
       await service("install");
       const job = plist(servicePlistPath(home));
-      assert.deepEqual(job.ProgramArguments, [join(copy, "Contents", "MacOS", "Harness"), "--launch", profile, "hub", "service", "run"]);
+      assert.deepEqual(job.ProgramArguments, [join(copy, "Contents", "MacOS", "Harness"), "--launch", profile, "hub"]);
       assert.deepEqual(job.EnvironmentVariables, { HARNESS_HOME: serviceHome });
       assert.equal(job.StandardErrorPath, serviceLog(serviceHome));
       await until(() => existsSync(serviceLog(serviceHome)) && readFileSync(serviceLog(serviceHome), "utf8").includes("a harness window holds the hub; waiting for it to close"), "the service waiting for the window's hub");
@@ -223,8 +241,12 @@ describe(
       assert.match(status, /^launchd: running, pid \d+$/m);
       assert.match(status, /^hub: answers on /m);
       const pid = Number.parseInt(/pid (\d+)/.exec(status)?.[1] ?? "", 10);
-      // Harness's child, the waiting `service run`, answers to Harness: launchd's job itself
+      // Harness's child is the hub's node itself (the login shell and the launcher exec'd it), waiting; it answers to Harness: launchd's job itself
       const child = await untilValue(() => spawnSync("/usr/bin/pgrep", ["-P", String(pid)], { encoding: "utf8" }).stdout.trim().split("\n")[0] || undefined, "Harness's child");
+      const tree = execFileSync("/bin/ps", ["-o", "pid=,ppid=,args=", "-p", `${pid},${child}`], { encoding: "utf8" });
+      t.diagnostic(`the service's tree:\n${tree}`);
+      assert.match(execFileSync("/bin/ps", ["-o", "args=", "-p", child], { encoding: "utf8" }).trim(), /^\S+\/bin\/node \S+\/cli\.js hub$/, "no process between Harness and the hub");
+      assert.equal(spawnSync("/usr/bin/pgrep", ["-P", child], { encoding: "utf8" }).stdout.trim(), "", "the waiting hub runs nothing");
       assert.equal(execFileSync(manifest.bin.browserHolder, ["--responsible", child], { encoding: "utf8" }).trim(), String(pid));
 
       await service("remove");

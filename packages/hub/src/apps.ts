@@ -78,12 +78,29 @@ const DESKTOP_ID = "harness-browser.desktop";
 /** `off`: the hub places no system browser (the testkit's stands: their homes are not the operator's). */
 export const BROWSER_APP_ENV = "HARNESS_BROWSER_APP";
 
-/** Runs a command of the system, its output whole. */
+/**
+ * Runs a command of the system, its output whole. A command that ends without reading its stdin
+ * closes it before what it is given is written (EPIPE): it read nothing, and its end is the run's;
+ * any other failure to write it is the run's failure, the command stopped.
+ */
 export const systemRun: SystemRun = (command, args, input) =>
   new Promise((resolve) => {
+    let stdinFailure: Error | undefined;
     const child = execFile(command, args, { encoding: "utf8" }, (error, stdout, stderr) => {
-      const code = error === null ? 0 : typeof error.code === "number" ? error.code : 1;
-      resolve({ code, stdout, stderr: error !== null && stderr === "" ? error.message : stderr });
+      if (stdinFailure !== undefined) {
+        resolve({ code: 1, stdout, stderr: `${command}: its stdin: ${stdinFailure.message}` });
+      } else {
+        const code = error === null ? 0 : typeof error.code === "number" ? error.code : 1;
+        resolve({ code, stdout, stderr: error !== null && stderr === "" ? error.message : stderr });
+      }
+    });
+    child.stdin?.on("error", (error: NodeJS.ErrnoException) => {
+      if (error.code === "EPIPE") {
+        // it ended without reading: nothing of it was its input
+      } else {
+        stdinFailure = error;
+        child.kill();
+      }
     });
     // its stdin: what it is given, else nothing (a command that reads it never waits)
     child.stdin?.end(input ?? "");

@@ -1,8 +1,9 @@
-// The store's references: its sections, harness's own contract, a project's secret refused.
+// The store's references: its sections, harness's own contract, a project's secret refused; cage's
+// command line that runs a command with them.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HARNESS_SECRETS, harnessSecretOf, harnessSecretRef, parseSecretRef, secretRefProblem } from "./secrets.ts";
+import { cageRunCommand, HARNESS_SECRETS, harnessSecretOf, harnessSecretRef, parseSecretRef, secretRefProblem } from "./secrets.ts";
 
 test("harness's own references: plain, and a machine's own", () => {
   assert.equal(harnessSecretRef(HARNESS_SECRETS.proxy), "harness:proxy.env");
@@ -25,4 +26,20 @@ test("the sections' boundary: harness:'s contract, mcp: a global server, user: a
   assert.match(secretRefProblem("mcp:github.env", "GITHUB_TOKEN", []) ?? "", /no server github in ~\/\.harness\/agent\/mcp\.json/);
   assert.equal(secretRefProblem("user:anything.env", "ANY_NAME", []), undefined);
   assert.match(secretRefProblem("user:anything.env", "1BAD", []) ?? "", /not a variable's name/);
+});
+
+test("cage's command line: the store's root, the references, the command; its output masked or as it is; a reference of no section refused", () => {
+  assert.deepEqual(cageRunCommand("/bin/cage", "/store", ["user:a.env", "harness:telegram.alice@laptop.env"], ["server", "--flag"], { mask: true }), [
+    "/bin/cage",
+    "-wd",
+    "/store",
+    "run",
+    "user:a.env",
+    "harness:telegram.alice@laptop.env",
+    "-",
+    "server",
+    "--flag",
+  ]);
+  assert.deepEqual(cageRunCommand("/bin/cage", "/store", ["user:a.env"], ["server"], { mask: false }), ["/bin/cage", "-wd", "/store", "run", "-no-mask", "user:a.env", "-", "server"]);
+  assert.throws(() => cageRunCommand("/bin/cage", "/store", ["ops:db.env"], ["server"], { mask: true }), /a project's secret goes to the project's cage/);
 });
