@@ -193,8 +193,10 @@ pi-tui's Image places an image by its first line, and the terminal draws it down
 scrolled out through its top, its rows in sight are empty unless the layout places it again, cut.
 The transcript draws it instead as its rows of the protocol's Unicode placeholders
 (`packages/tui/src/kitty-placeholders.ts`): text the layout scrolls and clips as any text, the data
-sent once without a placement and a virtual placement its cells show, when they come in sight. A
-terminal of the kitty protocol without placeholders (WezTerm, Warp) keeps pi-tui's placement.
+sent once without a placement and a virtual placement its cells show, when they come in sight. An
+image's data is held while a block of the transcript's window draws it, and let go with the last
+one, deleted from the terminal too. A terminal of the kitty protocol without placeholders (WezTerm,
+Warp) keeps pi-tui's placement.
 
 ### Patches
 

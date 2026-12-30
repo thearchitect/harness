@@ -210,11 +210,12 @@ export const ROUTER_CONFIG = defineDocument({
  * (`strip.tabs`) is gone, and its own keys with it. Format 4: what the client lends each hub is
  * kept as what it withholds (`mcp.withheldFrom`, so a new server is lent at once); `mcp.offerTo`, the
  * servers allowed, whose default was the browser alone, becomes the browser withheld where it was not
- * allowed.
+ * allowed. Format 5: the transcript's cache of blocks (`ui.transcript.cacheBlocks`) is gone: the
+ * model's window bounds what the view holds.
  */
 export const CLIENT_SETTINGS = defineDocument({
   kind: "client-settings",
-  version: 4,
+  version: 5,
   schema: Type.Record(Str(), Unknown()),
   migrations: {
     1: ADOPT,
@@ -229,6 +230,7 @@ export const CLIENT_SETTINGS = defineDocument({
         return withheld.length > 0 ? { ...rest, "mcp.withheldFrom": Object.fromEntries(withheld) } : rest;
       }
     },
+    5: (previous) => Object.fromEntries(Object.entries(previous).filter(([key]) => key !== "ui.transcript.cacheBlocks")),
   },
   initial: () => ({}),
 });

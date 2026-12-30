@@ -61,6 +61,13 @@ test("client settings of format 3: the servers each hub was allowed become those
   assert.deepEqual(none.value, {});
 });
 
+test("client settings of format 4: the transcript's cache of blocks goes, every other key stays", () => {
+  const settings = decode(CLIENT_SETTINGS, { version: 4, "ui.transcript.cacheBlocks": 200, "ui.theme": "dark", "keys.tabs.new": ["t"], "mcp.withheldFrom": { far: ["browser"] } });
+  assert.ok(settings.ok);
+  assert.equal(settings.from, 4);
+  assert.deepEqual(settings.value, { "ui.theme": "dark", "keys.tabs.new": ["t"], "mcp.withheldFrom": { far: ["browser"] } });
+});
+
 test("the formats before versions: a workspace's tab without its session goes, a list becomes its document", () => {
   const workspace = decode(WORKSPACE, { tabs: [{ sessionId: "a", sessionFile: "/a", cwd: "/" }, { cwd: "/" }] });
   assert.ok(workspace.ok);

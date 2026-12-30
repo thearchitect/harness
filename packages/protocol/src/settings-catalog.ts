@@ -62,7 +62,6 @@ const CLIENT: readonly SettingEntry[] = [
   { key: "ui.scrollOff.vertical", group: "client", schema: Int(0), default: 2, description: "Lines the chat field's cursor stays from its edges" },
   { key: "ui.scrollOff.horizontal", group: "client", schema: Int(0), default: 10, description: "Characters a single-line field's cursor stays from its edges" },
   { key: "ui.prefetch", group: "client", schema: Enum(["all", "tabs", "off"]), default: "all", description: "What the client loads ahead in the background: all, tabs, off" },
-  { key: "ui.transcript.cacheBlocks", group: "client", schema: Int(1), description: "How many transcript blocks keep their drawn components in the TUI (none: no limit)" },
   { key: "mcp.withheldFrom", group: "client", schema: Type.Record(Type.String(), Strings()), description: "The MCP servers of this machine this client does not lend each other hub's sessions (every other one is lent): { <hub>: [servers] }" },
   { key: "keys./<command>", group: "client", pattern: /^keys\.\//, schema: Strings(), description: "A command's keys, each taken with ctrl and with alt (/cfg:keys)" },
   { key: "keys.<action>", group: "client", pattern: /^keys\.(?!\/)./, schema: Strings(), description: "A global action's own keys besides its default, each taken with ctrl and with alt (/cfg:keys)" },

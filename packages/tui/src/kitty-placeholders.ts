@@ -11,6 +11,10 @@
 // KEPT_OFFSCREEN images out of sight stay there (the oldest seen is deleted, `a=d,d=I`, and sent
 // again when it comes back). pi-tui's own deletions (`d=a`, `d=A`) never touch a virtual placement.
 //
+// An image is held while a block that draws it lives (its owner): the blocks are the transcript
+// window's, so the images are too. The last owner gone, the next frame lets its data go and deletes it
+// from the terminal; drawn again, it is an image anew (another id, sent again).
+//
 // kitty (0.28 and later) and Ghostty draw placeholders; another terminal of the kitty protocol
 // keeps pi-tui's own placement (`usePlaceholders`).
 
@@ -72,8 +76,8 @@ export function setPlaceholders(on: boolean | undefined): void {
   override = on;
 }
 
-/** An image of the transcript: its data (PNG, base64) and its size in cells. */
-type Held = { id: number; data: string; columns: number; rows: number };
+/** An image of the transcript: its data (PNG, base64), its size in cells, how many owners draw it. */
+type Held = { id: number; data: string; columns: number; rows: number; refs: number };
 
 /** The kitty `a=T` command at the start of a line pi-tui's Image draws: its controls and data (all its chunks). */
 function transmission(line: string): { start: number; end: number; controls: Map<string, string>; data: string } | undefined {
@@ -105,6 +109,8 @@ function transmission(line: string): { start: number; end: number; controls: Map
 export class KittyPlaceholders {
   /** Images by their data and size: one id each, whatever block draws them again. */
   private readonly held = new Map<string, Held>();
+  /** The images each owner (a block) drew last. */
+  private readonly owners = new WeakMap<object, ReadonlySet<Held>>();
   /** Ids the terminal holds, the one seen last at the end. */
   private readonly sent: number[] = [];
   /** 24-bit ids, from a random start: another program's images on the same terminal are unlikely to meet them. */
@@ -115,12 +121,19 @@ export class KittyPlaceholders {
     this.write = write;
   }
 
+  /** The images held (the data kept), for tests. */
+  get imagesHeld(): number {
+    return this.held.size;
+  }
+
   /**
    * A block's lines with each image pi-tui's Image drew (its `a=T` line and the empty lines under
-   * it) made its rows of placeholder cells, after the same text before it on its line.
+   * it) made its rows of placeholder cells, after the same text before it on its line. `owner` (the
+   * block) holds the images of these lines, in place of those it drew before.
    */
-  lines(lines: readonly string[]): string[] {
+  lines(owner: object, lines: readonly string[]): string[] {
     const out: string[] = [];
+    const drawn = new Set<Held>();
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index] ?? "";
       const sent = transmission(line);
@@ -130,6 +143,7 @@ export class KittyPlaceholders {
         out.push(line); // text, or an image the placeholders cannot number
       } else {
         const image = this.image(sent.data, columns, rows);
+        drawn.add(image);
         const before = line.slice(0, sent.start);
         const after = line.slice(sent.end);
         const color = `\x1b[38;2;${(image.id >> 16) & 0xff};${(image.id >> 8) & 0xff};${image.id & 0xff}m`;
@@ -144,18 +158,52 @@ export class KittyPlaceholders {
         index += rows - 1; // the empty lines pi-tui kept for its rows
       }
     }
+    // the new ones counted first: an image the block draws again never drops to none meanwhile
+    for (const image of drawn) {
+      image.refs += 1;
+    }
+    this.release(owner);
+    this.owners.set(owner, drawn);
     return out;
+  }
+
+  /** An owner gone (a block that left the window): its images are held by one owner fewer. */
+  release(owner: object): void {
+    for (const image of this.owners.get(owner) ?? []) {
+      image.refs -= 1;
+    }
+    this.owners.delete(owner);
+  }
+
+  /** The images no owner draws: their data let go, deleted from the terminal if it holds them. */
+  private sweep(): string {
+    let sequence = "";
+    for (const [key, image] of this.held) {
+      if (image.refs > 0) {
+        // a block of the window draws it
+      } else {
+        this.held.delete(key);
+        const at = this.sent.indexOf(image.id);
+        if (at >= 0) {
+          this.sent.splice(at, 1);
+          sequence += `\x1b_Ga=d,d=I,i=${image.id},q=2\x1b\\`;
+        } else {
+          // never sent, or deleted already as the oldest out of sight
+        }
+      }
+    }
+    return sequence;
   }
 
   /** The images whose cells are among `lines` (those in sight) sent to the terminal if it does not hold them. */
   show(lines: readonly string[]): void {
+    let sequence = this.sweep();
     const seen = new Set<number>();
     for (const line of lines) {
       for (const match of line.matchAll(/\x1b\[38;2;(\d+);(\d+);(\d+)m\u{10EEEE}/gu)) {
         seen.add((Number(match[1]) << 16) | (Number(match[2]) << 8) | Number(match[3]));
       }
     }
-    let sequence = "";
     for (const id of seen) {
       const at = this.sent.indexOf(id);
       if (at >= 0) {
@@ -190,7 +238,7 @@ export class KittyPlaceholders {
     if (known !== undefined) {
       return known;
     } else {
-      const made = { id: this.next, data, columns, rows };
+      const made = { id: this.next, data, columns, rows, refs: 0 };
       this.next = this.next >= 0xffffff ? 1 : this.next + 1;
       this.held.set(key, made);
       return made;

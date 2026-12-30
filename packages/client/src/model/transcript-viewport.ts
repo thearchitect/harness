@@ -115,6 +115,11 @@ export class TranscriptViewport {
     }
   }
 
+  /** The height a row was last measured at (undefined: never measured): a row that comes back takes it until drawn. */
+  measuredHeight(key: string): number | undefined {
+    return this.measured.get(key);
+  }
+
   /** The height of the part of the window the transcript takes. */
   resize(height: number): void {
     this.windowHeight = Math.max(0, height);

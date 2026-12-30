@@ -121,7 +121,8 @@
     "1": { "version": 1, "ui.theme": "light", "keys.tabs.open": "j" },
     "2": { "version": 2, "keys.tabs.new": ["t", "shift+k"], "keys./skill:web-research": ["w"], "keys.strip.tabs": ["j"] },
     "3": { "version": 3, "keys.tabs.new": ["t", "shift+k"], "keys./skill:web-research": ["w"], "mcp.offerTo": { "far": [], "near": ["browser"] } },
-    "4": { "version": 4, "keys.tabs.new": ["t", "shift+k"], "mcp.withheldFrom": { "far": ["browser", "probe"] } }
+    "4": { "version": 4, "keys.tabs.new": ["t", "shift+k"], "mcp.withheldFrom": { "far": ["browser", "probe"] }, "ui.transcript.cacheBlocks": 200 },
+    "5": { "version": 5, "keys.tabs.new": ["t", "shift+k"], "mcp.withheldFrom": { "far": ["browser", "probe"] } }
   },
   "window": {
     "0": { "tabs": { "local/s1": { "scroll": "follow", "expanded": false, "selected": "session" } } },

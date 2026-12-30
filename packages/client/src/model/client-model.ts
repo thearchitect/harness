@@ -249,7 +249,7 @@ export class ClientModel {
     }
   }
 
-  /** Told whenever the last request in flight is answered (or failed). */
+  /** Told whenever the last request in flight of a kind is answered (or failed): what the window waits on changed (inFlightNow). */
   onSettled(listener: () => void): () => void {
     this.settledListeners.add(listener);
     return () => this.settledListeners.delete(listener);
@@ -268,14 +268,11 @@ export class ClientModel {
       if (left > 0) {
         this.inFlight.set(what, left);
       } else {
+        // none of its kind left: told, whatever else is in flight (one held long hides no other's end)
         this.inFlight.delete(what);
-      }
-      if (this.inFlight.size === 0) {
         for (const listener of this.settledListeners) {
           listener();
         }
-      } else {
-        // others in flight still
       }
     };
     return answer.then(

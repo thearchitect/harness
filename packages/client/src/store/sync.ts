@@ -3,7 +3,9 @@
 // entries inline, or the hint alone), and what a copy lacks is read by journal_read — the ranges
 // nearest where a window looks first; another generation drops the copy and reads it anew. A file is
 // filled when it is wanted (a window shows it, loading ahead takes it) or its copy is whole (it is
-// kept so). Whoever draws a journal hears when its rows changed (onStored).
+// kept so). Whoever draws a journal hears when its rows changed (onStored), and which: the range of
+// entries stored, or none when the copy changed as a whole (dropped, another generation); a count
+// told alone is told with the lines read for it.
 
 import type { HubOps, JournalLine, SessionListItem } from "#protocol/hub.ts";
 import { errorFields, type Logger } from "#protocol/log.ts";
@@ -77,6 +79,20 @@ function chunks(lines: readonly JournalLine[]): JournalLine[][] {
   return out;
 }
 
+/**
+ * The entries an ingest of lines changed: from its first line to its last, or to the journal's end
+ * when it let entries stored earlier be derived (they wait for their parents, later in the file).
+ */
+function storedRange(lines: readonly JournalLine[], done: Ingested): NumberRange {
+  // by a loop: a long answer's lines are too many for a call's arguments
+  const from = lines.reduce((least, line) => Math.min(least, line.n), Number.MAX_SAFE_INTEGER);
+  const last = lines.reduce((most, line) => Math.max(most, line.n), 0);
+  return { from, to: done.derived !== done.added ? Number.MAX_SAFE_INTEGER : last + 1 };
+}
+
+/** Told when a journal's rows in the store changed: the entries' range stored, undefined when the copy changed as a whole. */
+export type StoredListener = (hub: string, file: string, range: NumberRange | undefined) => void;
+
 /** The window's thread gets its turn between two transactions. */
 function yieldTurn(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
@@ -87,7 +103,7 @@ export class SessionSync {
   private readonly read: ReadJournal;
   private readonly log: () => Logger;
   private readonly now: () => number;
-  private readonly listeners = new Set<(hub: string, file: string) => void>();
+  private readonly listeners = new Set<StoredListener>();
   /** Files a window or loading ahead wants copied, by `hub\0file`, and how many want each. */
   private readonly wanted = new Map<string, number>();
   /** Each file's fills, one after another. */
@@ -104,15 +120,15 @@ export class SessionSync {
     this.now = options.now ?? Date.now;
   }
 
-  /** Told whenever a journal's rows in the store changed. */
-  onStored(listener: (hub: string, file: string) => void): () => void {
+  /** Told whenever a journal's rows in the store changed: the entries' range stored (undefined: the copy as a whole). */
+  onStored(listener: StoredListener): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
 
-  private stored(hub: string, file: string): void {
+  private stored(hub: string, file: string, range: NumberRange | undefined): void {
     for (const listener of this.listeners) {
-      listener(hub, file);
+      listener(hub, file, range);
     }
   }
 
@@ -147,7 +163,7 @@ export class SessionSync {
     for (const file of [...dropped, ...reset]) {
       this.syncedTo.delete(`${hub}\u0000${file}`);
       this.firstPage.delete(`${hub}\u0000${file}`);
-      this.stored(hub, file);
+      this.stored(hub, file, undefined);
     }
   }
 
@@ -325,10 +341,14 @@ export class SessionSync {
         // the last part
       }
     }
-    if (total.changed) {
-      this.stored(hub, file);
-    } else {
+    if (!total.changed) {
       // nothing new
+    } else if (total.reset) {
+      this.stored(hub, file, undefined); // another generation: the copy anew
+    } else if (told.lines.length === 0) {
+      // its count alone: told with the lines read for it (a window drawn meanwhile would wait for them)
+    } else {
+      this.stored(hub, file, storedRange(told.lines, total));
     }
     return total;
   }

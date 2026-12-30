@@ -1139,10 +1139,6 @@ export class App {
       outputPad: () => this.settings.getOutputPad(),
       transformers: () => [mermaid, ...this.renderers.markdownTransformers],
       tools: () => ({ showImages: this.settings.getShowImages(), imageWidthCells: this.settings.getImageWidthCells(), outputPad: this.settings.getOutputPad() }),
-      cacheBlocks: () => {
-        const limit = this.client.ui.get("ui.transcript.cacheBlocks");
-        return typeof limit === "number" && limit > 0 ? limit : undefined;
-      },
       openLink: (item, href) => {
         // another of harness's documents shows here too; any other link opens on this machine
         if (/^[a-z][a-z0-9+.-]*:/i.test(href)) {

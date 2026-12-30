@@ -1,13 +1,16 @@
 // The transcript of one agent as pi draws it: pi's message components, tool rows from the
 // presentation runtime, custom entries through their renderers — virtual (plan polish-3 D). Each
-// item is a block whose components are made when it is first drawn and whose lines are kept per
-// width; the transcript's lines are one array kept in step block by block, so a frame draws only
-// the blocks in sight (and those that changed), whatever the session's length. Blocks not drawn
-// yet stand there with their last known (or an estimated) height until they come into sight or the
-// background draws them (renderAhead). Where the transcript is seen is the client's model of it
-// (transcript-viewport.ts): the view draws the blocks it names and tells it their heights; the
-// scroll view shows the place it decides. Every agent keeps its blocks and its place: switching
-// tabs draws nothing again.
+// item of the model's window (agent-model.ts) is a block whose components are made when it is first
+// drawn and whose lines are kept per width; the transcript's lines are one array kept in step block
+// by block, so a frame draws only the blocks in sight (and those that changed), whatever the
+// session's length. Blocks not drawn yet stand there with their last measured (or an estimated)
+// height until they come into sight or the background draws them (renderAhead). A block lives while
+// its item is in the window: one that leaves it lets everything drawn go (its images too), its
+// height kept by the viewport alone, and comes back drawn anew. Where the transcript is seen is the
+// client's model of it (transcript-viewport.ts): the view draws the blocks it names and tells it
+// their heights; the scroll view shows the place it decides. Every agent whose window is held keeps
+// its blocks and its place: switching tabs draws nothing again. Until the window is ready (the store
+// holds what it needs), the transcript is one line: `loading...`.
 
 import {
   AssistantMessageComponent,
@@ -87,8 +90,6 @@ export type TranscriptOptions = {
   outputPad: () => 0 | 1;
   transformers: () => readonly MarkdownTransformer[];
   tools: () => ToolExecutionOptions;
-  /** At most this many blocks keep their components (`ui.transcript.cacheBlocks`); undefined: no limit. */
-  cacheBlocks: () => number | undefined;
   /** A click on a link of a document shown (the help's). */
   openLink: (item: TranscriptItem & { kind: "document" }, href: string) => void;
   /** What the view of a model shows, in places on its branch (its window follows it): told after the frame that changed it. */
@@ -221,7 +222,6 @@ export class TranscriptView implements Component {
         if (block !== undefined) {
           block.components = undefined;
           block.lines = undefined;
-          this.made.delete(block);
         } else {
           // not loaded
         }
@@ -293,7 +293,7 @@ export class TranscriptView implements Component {
     const view = this.searchView;
     const index = store !== undefined ? store.blocks.findIndex((block) => block.key === key) : -1;
     const block = store?.blocks[index];
-    if (store === undefined || block === undefined || this.drawnWidth === 0) {
+    if (store === undefined || block === undefined || this.drawnWidth === 0 || !store.model.windowReady) {
       return undefined;
     } else {
       if (block.lines === undefined || block.width !== this.drawnWidth) {
@@ -327,6 +327,7 @@ export class TranscriptView implements Component {
       for (const [other, kept] of this.stores) {
         if (other !== model && !other.windowHeld) {
           this.drop(kept);
+          this.release(kept.live);
           this.stores.delete(other);
         } else {
           // shown, or its window held
@@ -368,7 +369,9 @@ export class TranscriptView implements Component {
 
   /** Forgets a store's components and lines (they are made again when seen). */
   private drop(store: BlockStore): void {
-    this.forget(store);
+    for (const block of store.blocks) {
+      this.release(block);
+    }
     releaseCalls(
       [...store.tools.values()].map((waiting) => waiting.component),
       [],
@@ -393,10 +396,12 @@ export class TranscriptView implements Component {
     }
   }
 
-  /** Lets go of a store's blocks (made again when seen): the components it no longer has go out of `made`. */
-  private forget(store: BlockStore): void {
-    for (const block of store.blocks) {
-      this.made.delete(block);
+  /** A block let go (out of the window, or made again from nothing): the images it drew are held by it no more. */
+  private release(block: Block | undefined): void {
+    if (block !== undefined) {
+      this.placeholders.release(block);
+    } else {
+      // no block
     }
   }
 
@@ -446,8 +451,10 @@ export class TranscriptView implements Component {
         // older entries loaded at the top: their blocks go first, the rest stays
         items.slice(0, items.length - known.length).forEach((item, index) => this.addBlock(store, item, index));
       } else {
-        // another set of items (another branch, a reload): the blocks of items it still has stay as drawn
+        // another set of items (the window moved, another branch, a reload): the blocks of items it
+        // still has stay as drawn; the others go whole, their heights kept by the viewport alone
         const kept = new Map(store.blocks.filter((block) => ![...store.tools.values()].some((tool) => tool.block === block)).map((block) => [block.item, block]));
+        const before = store.blocks;
         store.blocks = [];
         store.byKey.clear();
         releaseCalls(
@@ -466,6 +473,14 @@ export class TranscriptView implements Component {
             this.addBlock(store, item, store.blocks.length);
           }
         }
+        const staying = new Set(store.blocks);
+        for (const block of before) {
+          if (staying.has(block)) {
+            // its item is still in the window
+          } else {
+            this.release(block);
+          }
+        }
         store.laidOut = false; // laid out again at the next draw
       }
       store.items = [...items];
@@ -476,7 +491,7 @@ export class TranscriptView implements Component {
     }
   }
 
-  /** A block for an item at `at`; `height`: the rows it takes until drawn (else its estimate). */
+  /** A block for an item at `at`; `height`: the rows it takes until drawn (else as last measured, else its estimate). */
   private addBlock(store: BlockStore, item: TranscriptItem, at: number, height?: number): void {
     // a tool result completes the call drawn earlier: that block changes, the result has none of its own
     if (item.kind === "message" && item.message.role === "toolResult") {
@@ -491,7 +506,9 @@ export class TranscriptView implements Component {
     } else {
       // an item of its own
     }
-    const block: Block = { key: item.key, item, components: undefined, lines: undefined, width: 0, height: height ?? estimatedHeight(item), ...(item.kind !== "local" && item.kind !== "gap" && item.lane !== undefined ? { lane: item.lane } : {}) };
+    // a block that comes back into the window takes the height it was measured at: the place in sight stays
+    const known = item.kind === "gap" ? gapLines(item) : (height ?? store.viewport.measuredHeight(item.key) ?? estimatedHeight(item));
+    const block: Block = { key: item.key, item, components: undefined, lines: undefined, width: 0, height: known, ...(item.kind !== "local" && item.kind !== "gap" && item.lane !== undefined ? { lane: item.lane } : {}) };
     const appending = at === store.blocks.length;
     store.blocks.splice(at, 0, block);
     store.byKey.set(item.key, block);
@@ -558,7 +575,6 @@ export class TranscriptView implements Component {
         }
         target.components = undefined;
         target.lines = undefined;
-        this.made.delete(target);
       };
       block.item = item;
       this.noteCalls(store, block);
@@ -594,11 +610,17 @@ export class TranscriptView implements Component {
     const message = written !== undefined ? drawnLive(written) : undefined;
     const before = store.live?.components ?? [];
     if (message === undefined) {
+      this.release(store.live);
       store.live = undefined;
       releaseCalls(before, []);
     } else {
       const key = store.model.streamingKey ?? "live";
       const kept = store.live !== undefined && store.live.lane?.session === lane?.lane.session && store.live.key === key ? store.live : undefined;
+      if (kept === undefined) {
+        this.release(store.live); // another message's block, if any
+      } else {
+        // the same message goes on
+      }
       const live: Block = kept ?? { key, item: undefined, components: undefined, lines: undefined, width: 0, height: 0, ...(lane !== undefined ? { lane: lane.lane } : {}) };
       const components = live.components ?? [];
       const head = components[0];
@@ -842,16 +864,19 @@ export class TranscriptView implements Component {
     } else {
       // made already
     }
+    const drawn: string[] = [];
+    for (const component of block.components) {
+      for (const line of component.render(width)) {
+        drawn.push(line);
+      }
+    }
     const lines: string[] = [];
     const lane = block.lane;
     // a lane's lines: its mark in the column the transcript keeps at the left
     const mark = lane !== undefined ? this.theme().fg("accent", "▌") : undefined;
-    for (const component of block.components) {
-      // an image as its rows of placeholder cells where the terminal draws them (kitty-placeholders.ts)
-      const drawn = component.render(width);
-      for (const line of usePlaceholders() ? this.placeholders.lines(drawn) : drawn) {
-        lines.push(mark !== undefined ? `${mark}${sliceByColumn(line, 1, width - 1)}` : line);
-      }
+    // an image as its rows of placeholder cells where the terminal draws them, held by this block (kitty-placeholders.ts)
+    for (const line of usePlaceholders() ? this.placeholders.lines(block, drawn) : drawn) {
+      lines.push(mark !== undefined ? `${mark}${sliceByColumn(line, 1, width - 1)}` : line);
     }
     if (block.item?.kind === "gap") {
       // a gap takes its estimate exactly: what the viewport has it take
@@ -866,34 +891,8 @@ export class TranscriptView implements Component {
     block.lines = lines;
     block.width = width;
     block.height = lines.length;
-    this.keepMade(store, block);
     this.blockDraws += block.item !== undefined ? 1 : 0; // the live block draws at every frame by design
     return lines;
-  }
-
-  /** Blocks with components, least recently drawn first (what a limit lets go of first). */
-  private readonly made = new Map<Block, BlockStore>();
-
-  /** A block drawn: the most recent; past the limit the least recent ones let their components go (made again when seen). */
-  private keepMade(store: BlockStore, block: Block): void {
-    if (block.item === undefined) {
-      return; // the live block is the stream's
-    } else {
-      this.made.delete(block);
-      this.made.set(block, store);
-      const limit = this.options.cacheBlocks();
-      for (const [old, owner] of this.made) {
-        if (limit === undefined || this.made.size <= limit) {
-          break;
-        } else if ([...owner.tools.values()].some((tool) => tool.block === old)) {
-          continue; // waits for its tool's result
-        } else {
-          // its lines stay (the layout keeps its place); a new width or a change makes it again
-          old.components = undefined;
-          this.made.delete(old);
-        }
-      }
-    }
   }
 
   /** The transcript's lines laid out again at a width: drawn blocks as they are, the others as their height. */
@@ -970,6 +969,8 @@ export class TranscriptView implements Component {
     const store = this.store;
     if (store === undefined) {
       return [];
+    } else if (!store.model.windowReady) {
+      return this.renderLoading(store, width);
     } else {
       this.unpaint();
       store.drawn += 1;
@@ -1019,6 +1020,19 @@ export class TranscriptView implements Component {
       }
       return store.lines;
     }
+  }
+
+  /** The window not ready: one line, `loading...`, at the top; what the view shows is told all the same, so the window comes there. */
+  private renderLoading(store: BlockStore, width: number): string[] {
+    this.unpaint();
+    this.drawnWidth = width;
+    this.ensureLaidOut(store, width);
+    const view = store.viewport;
+    view.resize(Math.max(1, this.scroll.height()));
+    this.scroll.place(0, view.following);
+    this.tell(store);
+    const [, pad] = this.md();
+    return [...new Text(this.theme().fg("muted", "loading..."), pad, 0).render(width)];
   }
 
   /**
@@ -1089,7 +1103,24 @@ export class TranscriptView implements Component {
 
   /** The transcript's lines (as laid out: blocks not drawn yet count with their estimates). */
   get height(): number {
-    return this.store?.lines.length ?? 0;
+    const store = this.store;
+    if (store === undefined) {
+      return 0;
+    } else if (!store.model.windowReady) {
+      return 1; // loading...
+    } else {
+      return store.lines.length;
+    }
+  }
+
+  /** The keys of the blocks that hold something drawn (components or lines), every agent's: for tests. */
+  heldBlocks(): string[] {
+    return [...this.stores.values()].flatMap((store) => store.blocks.filter((block) => block.components !== undefined || block.lines !== undefined).map((block) => block.key));
+  }
+
+  /** The height the shown transcript keeps for an item's row as last measured (undefined: never drawn): for tests. */
+  heightOf(key: string): number | undefined {
+    return this.store?.viewport.measuredHeight(key);
   }
 
   // ── where it is seen (the shown agent's viewport) ───────────────────────────
@@ -1144,7 +1175,7 @@ export class TranscriptView implements Component {
 
   handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
     const store = this.store;
-    if (store === undefined || event.y < 0 || event.y >= store.lines.length) {
+    if (store === undefined || !store.model.windowReady || event.y < 0 || event.y >= store.lines.length) {
       return undefined;
     } else {
       // the component under the line (the streaming message's past the blocks), the event in its own lines

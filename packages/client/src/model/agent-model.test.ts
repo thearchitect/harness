@@ -30,6 +30,7 @@ function windowOf(entries: unknown[], items: readonly { at: number; item: Transc
   }
   return {
     held: true,
+    ready: true,
     count: entries.length,
     complete: true,
     read: undefined,

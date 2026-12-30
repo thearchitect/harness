@@ -846,6 +846,8 @@ export function Transcript({
     }
   }, [restore]);
   const range = viewport.range(Math.max(height, 10 * line));
+  // until the window is ready (the store holds what it needs): one line, where the first row would be
+  const ready = agent.windowReady;
   return (
     <View ref={frame} style={{ flex: 1 }}>
       <Scrollable
@@ -857,9 +859,15 @@ export function Transcript({
         onScroll={onScroll}
         scrollEventThrottle={16}
       >
-        <View style={{ height: range.before }} />
-        {range.from === 0 ? <View style={{ height: ROW_GAP }} /> : null}
-        {rows.slice(Math.max(0, range.from - 1), Math.max(0, range.to - 1)).map((row) => (
+        {!ready ? <View style={{ height: ROW_GAP }} /> : null}
+        {!ready ? (
+          <T zone="chat" color="muted">
+            loading...
+          </T>
+        ) : null}
+        {ready ? <View style={{ height: range.before }} /> : null}
+        {ready && range.from === 0 ? <View style={{ height: ROW_GAP }} /> : null}
+        {(ready ? rows.slice(Math.max(0, range.from - 1), Math.max(0, range.to - 1)) : []).map((row) => (
           <Measured key={row.key} rowKey={row.key} onHeight={measured} nodes={nodes}>
             <MarkedRow
               row={row}
@@ -871,9 +879,9 @@ export function Transcript({
             />
           </Measured>
         ))}
-        <View style={{ height: range.after }} />
+        {ready ? <View style={{ height: range.after }} /> : null}
       </Scrollable>
-      {!viewport.following && !viewport.atEnd ? (
+      {ready && !viewport.following && !viewport.atEnd ? (
         <View style={{ position: "absolute", right: 12, bottom: 8 }}>
           <Button
             label="Jump to latest"

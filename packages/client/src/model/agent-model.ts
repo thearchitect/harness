@@ -125,9 +125,11 @@ export type Saved = {
  * A window of the branch shown (transcript-source.ts): its items from the branch's place `from` to
  * `to` (exclusive), each with its place (a lane's at its anchor's), and what stands for the rest.
  * `held`: whether it holds a window at all (else nothing of the branch is kept: its summary only).
+ * `ready`: whether the store holds what the window needs (the views draw `loading...` until it does).
  */
 export type TranscriptWindow = {
   held: boolean;
+  ready: boolean;
   /** The journal's count of entries as copied, and whether all of it (and its lanes') is copied. */
   count: number;
   complete: boolean;
@@ -157,6 +159,7 @@ export type Matches = { keys: string[]; counts: Map<string, number>; positions: 
 
 const EMPTY_WINDOW: TranscriptWindow = {
   held: false,
+  ready: false,
   count: 0,
   complete: false,
   read: undefined,
@@ -518,6 +521,11 @@ export class AgentModel {
   /** Whether a window is held (else the transcript's items are none: its summary only). */
   get windowHeld(): boolean {
     return this.window.held;
+  }
+
+  /** Whether the window is ready: the store holds what it needs (until then the views draw `loading...`). */
+  get windowReady(): boolean {
+    return this.window.ready;
   }
 
   /** Raised with every change of the branch or of what of it is copied. */

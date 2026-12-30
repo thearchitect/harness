@@ -160,12 +160,14 @@ test("what the journal gains: inline entries taken as they are, a hint alone rea
   entries.push(...more);
   leaf = "e4";
   await source.sync.told("h", { file: "/f", generation: "g", count: 5, entries: lines(more, 4) });
+  await transcript.settled();
   assert.deepEqual(keys(model), ["e0", "e1", "e2", "e3", "e4"], "inline: nothing read");
   assert.equal(source.reads.length, 1);
 
   const last = linear(6).slice(5);
   entries.push(...last);
   await source.sync.told("h", { file: "/f", generation: "g", count: 6 });
+  await transcript.settled();
   assert.deepEqual(source.reads.at(-1), { file: "/f", from: 6, to: 7 }, "a hint: what it lacks read");
   assert.deepEqual(keys(model), ["e0", "e1", "e2", "e3", "e4"], "the leaf is the agent's: not moved yet");
   leaf = "e5";
@@ -504,4 +506,88 @@ test("a stored session's state and view folded from its branch, kept by the stor
   assert.equal(model.session?.sessionName, "the name");
   assert.equal(model.session?.leaf, "n");
   assert.equal(store.storedView("h", "/f")?.session.sessionName, "the name");
+});
+
+test("the window is ready once the store holds the journal's last entry; nothing written is ready at once", async () => {
+  const entries = linear(3500);
+  // the hub's answers held until let go; told when one is asked for
+  let asked: () => void = () => undefined;
+  const reading = new Promise<void>((resolve) => (asked = resolve));
+  let letGo: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  const source = hub({ "/f": { generation: "g", entries } });
+  const sync = new SessionSync({
+    store: memoryStore(),
+    log: () => new Logger("tui", () => undefined),
+    read: async (_hub, _file, _generation, from, to): Promise<JournalRead> => {
+      asked();
+      await held;
+      return { generation: "g", count: entries.length, entries: lines(entries.slice(from - 1, to - 1), from) };
+    },
+  });
+  const model = new AgentModel("");
+  assert.equal(model.windowReady, false, "nothing drawn yet");
+  const transcript = new TranscriptSource(model, sync, { hub: "h", leaf: () => undefined });
+  const tracking = transcript.track({ file: "/f", generation: "g", count: 3500 });
+  await reading;
+  transcript.want(ALL);
+  assert.equal(model.windowHeld, true);
+  assert.equal(model.windowReady, false, "the journal's end not copied");
+  letGo();
+  await tracking;
+  assert.equal(model.windowReady, true, "its end copied");
+  assert.equal(model.complete, false);
+
+  const empty = new AgentModel("a1");
+  const nothing = shown(empty, source.sync, () => undefined);
+  await nothing.track({ file: "/new", generation: "", count: 0 });
+  assert.equal(empty.windowReady, true, "nothing written: nothing to wait for");
+
+  transcript.release();
+  assert.equal(model.windowReady, false, "no window held");
+});
+
+test("what the store gains draws the window at the next turn, once, and only when it crosses it; a loading's end draws", async () => {
+  const entries = linear(5000);
+  const source = hub({ "/f": { generation: "g", entries } });
+  const model = new AgentModel("");
+  const transcript = shown(model, source.sync, () => undefined, { from: 4990, to: 4999, following: true });
+  await transcript.track({ file: "/f", generation: "g", count: 5000 });
+  await transcript.load();
+  let drawings = 0;
+  model.onChange(() => (drawings += 1));
+
+  // at the end: two appends told in one turn, drawn once, at the next turn
+  const more = linear(5002).slice(5000);
+  entries.push(...more);
+  await Promise.all(more.map((entry, at) => source.sync.told("h", { file: "/f", generation: "g", count: 5001 + at, entries: lines([entry], 5001 + at) })));
+  assert.equal(drawings, 0, "not in the turn it was told");
+  await transcript.settled();
+  assert.equal(drawings, 1, "one drawing for both");
+  assert.equal(keys(model).at(-1), "e5001");
+
+  // elsewhere: an append past the window draws nothing; the end of a loading draws
+  transcript.want({ from: 2000, to: 2009, following: false });
+  drawings = 0;
+  const last = linear(5003).slice(5002);
+  entries.push(...last);
+  await source.sync.told("h", { file: "/f", generation: "g", count: 5003, entries: lines(last, 5003) });
+  await transcript.settled();
+  assert.equal(drawings, 0, "outside the window: not drawn");
+  assert.equal(model.count, 5002);
+  await transcript.load();
+  assert.equal(drawings, 1, "the loading's end draws");
+  assert.equal(model.count, 5003);
+});
+
+test("a source stopped lets its window go: its model holds nothing of the branch", async () => {
+  const source = hub({ "/f": { generation: "g", entries: linear(3) } });
+  const model = new AgentModel("");
+  const transcript = shown(model, source.sync, () => undefined);
+  await transcript.track({ file: "/f", generation: "g", count: 3 });
+  assert.equal(model.windowHeld, true);
+  transcript.stop();
+  await transcript.settled();
+  assert.equal(model.windowHeld, false);
+  assert.deepEqual(model.items, []);
 });

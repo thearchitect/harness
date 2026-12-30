@@ -5,8 +5,10 @@
 // when the driver answers pi-tui's query for it), the screen comes back through a headless xterm.
 
 import { execFile } from "node:child_process";
+import { chmodSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import nodePty from "node-pty";
 import xterm from "@xterm/headless";
@@ -41,6 +43,8 @@ export type ProductOptions = {
   account?: string;
   /** The window answers `memory()` (tui/memory-probe.ts): node's collector exposed to it and its hub, the probe on. */
   memoryProbe?: boolean;
+  /** More of the window's environment: what a machine reached over ssh needs (sshMachine). */
+  env?: Record<string, string>;
 };
 
 /** Where the product's agents look: the stand's scripted model, no user configuration. */
@@ -61,6 +65,7 @@ function productEnv(options: ProductOptions): Record<string, string> {
     // the window marks when it is idle (tui/idle.ts): the driver waits for that, never for time
     [IDLE_MARKS_ENV]: "1",
     ...(options.memoryProbe === true ? { NODE_OPTIONS: [inherited.NODE_OPTIONS, "--expose-gc"].filter((option) => option !== undefined && option !== "").join(" "), [MEMORY_PROBE_ENV]: "1" } : {}),
+    ...options.env,
   };
 }
 
@@ -85,6 +90,8 @@ export class ProductTui {
   private written = 0;
   /** The window's last idle mark, once the terminal shows what came before it. */
   private idle: { bytes: number; columns: number; rows: number } | undefined;
+  /** Its last busy mark: what it waits on, after what it had read, at its size; undefined once idle. */
+  private waiting: { bytes: number; columns: number; rows: number; on: string[] } | undefined;
   /** What the window last said it waits on (its busy mark), for a wait that fails. */
   private busy = "";
   /** The start of a mark cut by the end of a write, read with the next. */
@@ -161,11 +168,15 @@ export class ProductTui {
         const [bytes, size] = (match[2] ?? "").split(";");
         const [columns, rows] = (size ?? "").split("x");
         this.idle = { bytes: Number(bytes), columns: Number(columns), rows: Number(rows) };
+        this.waiting = undefined;
       } else if (match[1] === "memory") {
         const [window, hub] = (match[2] ?? "").split(";");
         this.measured = { count: this.measured.count + 1, last: { window: Number(window), hub: hub !== undefined && hub !== "" ? Number(hub) : undefined } };
       } else {
-        this.busy = match[2] ?? "";
+        const [bytes, size, what] = (match[2] ?? "").split(";");
+        const [columns, rows] = (size ?? "").split("x");
+        this.busy = what ?? "";
+        this.waiting = { bytes: Number(bytes), columns: Number(columns), rows: Number(rows), on: (what ?? "").split(",") };
       }
     }
     // a mark's start at the end of this write: read with the next
@@ -185,24 +196,27 @@ export class ProductTui {
     await this.settle();
   }
 
-  /** A key by pi-tui's name (`ctrl+n`, `alt+/`, `escape`, `pageDown`), as this terminal sends it. */
-  async key(id: string): Promise<void> {
+  /** A key by pi-tui's name (`ctrl+n`, `alt+/`, `escape`, `pageDown`), as this terminal sends it (`besides`: settleWaitingOn). */
+  async key(id: string, besides?: readonly string[]): Promise<void> {
     const bytes = id === "escape" && this.options.kitty === true ? "\x1b[27u" : encodeKey(keyFromId(id), this.modes);
     if (bytes === undefined) {
       throw new Error(`a terminal sends nothing for ${id}`);
+    } else if (besides !== undefined) {
+      this.input(bytes);
+      await this.settleWaitingOn(besides);
     } else {
       this.input(bytes);
       await this.settle();
     }
   }
 
-  /** A global action by its first key (Ctrl+letter), as the operator presses it. */
-  async act(action: GlobalActionId): Promise<void> {
+  /** A global action by its first key (Ctrl+letter), as the operator presses it (`besides`: settleWaitingOn). */
+  async act(action: GlobalActionId, besides?: readonly string[]): Promise<void> {
     const key = globalKeys(GLOBAL_ACTIONS[action].key)[0];
     if (key === undefined) {
       throw new Error(`no key for ${action}`);
     } else {
-      await this.key(key);
+      await this.key(key, besides);
     }
   }
 
@@ -225,6 +239,22 @@ export class ProductTui {
       () => this.idle !== undefined && this.idle.bytes >= this.written && this.idle.columns === this.term.cols && this.idle.rows === this.term.rows,
       `the window idle after ${this.written} bytes at ${this.term.cols}x${this.term.rows} (its last idle mark: ${JSON.stringify(this.idle)}; it last waited on: ${this.busy})`,
     );
+    await this.pending;
+  }
+
+  /**
+   * The same, for a window that waits on what the test holds back itself (`besides`: the requests a
+   * way to its hub withholds, sshMachine, and what waits on them — each a wait's name or its start,
+   * `starting remote/`): idle, or its last busy mark, after every byte at the terminal's size, waits
+   * on nothing else — its frame drawn.
+   */
+  async settleWaitingOn(besides: readonly string[]): Promise<void> {
+    await until(() => {
+      const idle = this.idle !== undefined && this.idle.bytes >= this.written && this.idle.columns === this.term.cols && this.idle.rows === this.term.rows;
+      const waiting = this.waiting;
+      const held = waiting !== undefined && waiting.bytes >= this.written && waiting.columns === this.term.cols && waiting.rows === this.term.rows && waiting.on.every((what) => besides.some((allowed) => what.startsWith(allowed)));
+      return idle || held;
+    }, `the window waiting on ${besides.join(", ")} alone after ${this.written} bytes at ${this.term.cols}x${this.term.rows} (it last waited on: ${this.busy})`);
     await this.pending;
   }
 
@@ -252,11 +282,15 @@ export class ProductTui {
     }
   }
 
-  /** The terminal takes another size, as a window resized does. */
-  async resize(columns: number, rows: number): Promise<void> {
+  /** The terminal takes another size, as a window resized does (`besides`: what the window may wait on still, settleWaitingOn). */
+  async resize(columns: number, rows: number, besides?: readonly string[]): Promise<void> {
     this.term.resize(columns, rows);
     this.pty.resize(columns, rows);
-    await this.settle();
+    if (besides !== undefined) {
+      await this.settleWaitingOn(besides);
+    } else {
+      await this.settle();
+    }
   }
 
   cells(): Cell[][] {
@@ -363,6 +397,25 @@ export async function pairedMachine(options: { bundle: string; home: StandHome; 
   const { link } = await window.pairingLink(options.name);
   await run(join(options.bundle, "bin/harness"), ["connect", link, "--name", options.name], { env: productEnv({ bundle: options.bundle, home: options.home }), cwd: options.home.project });
   return window;
+}
+
+/** The tests' ssh (fakes/withholding-ssh.ts). */
+const WITHHOLDING_SSH = fileURLToPath(new URL("../fakes/withholding-ssh.ts", import.meta.url));
+
+/**
+ * Another machine's hub this home reaches over ssh (`harness connect ssh://…`, named `name`): an ssh
+ * of the tests runs `harness hub attach` on the far home (its hub held by a window there) and never
+ * passes on the answers to `withhold`, an operation of the hub — what waits for them stays waiting.
+ * Its environment is returned: the windows of this home take it (ProductOptions.env).
+ */
+export async function sshMachine(options: { bundle: string; home: StandHome; far: StandHome; name: string; withhold: string }): Promise<Record<string, string>> {
+  const ssh = join(options.home.root, "withholding-ssh");
+  writeFileSync(ssh, `#!/bin/sh\nexec "${process.execPath}" "${WITHHOLDING_SSH}" "$@"\n`);
+  chmodSync(ssh, 0o755);
+  const env = { HARNESS_SSH: ssh, WITHHOLDING_SSH_HOME: options.far.dataDir, WITHHOLDING_SSH_OP: options.withhold };
+  const harness = join(options.bundle, "bin/harness");
+  await run(harness, ["connect", `ssh://${options.name}`, "--name", options.name, "--command", harness], { env: productEnv({ bundle: options.bundle, home: options.home, env }), cwd: options.home.project });
+  return env;
 }
 
 function freePort(): Promise<number> {

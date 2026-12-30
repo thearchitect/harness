@@ -55,9 +55,12 @@ fakes alike). A test waits for a condition or an event:
   being put back) and its last frame is drawn. The window in the test's process gives it as
   `App.whenIdle()`; the bundle's `harness` in a pseudo-terminal, with `HARNESS_IDLE_MARKS=1`, writes
   an APC mark after such a frame with the input bytes it read and its size, and a busy mark naming
-  what it waits on (a failed wait tells it). `ProductTui` waits for a mark that counts every byte it
-  wrote at the terminal's size; what a hub sends by itself after that (a terminal's screen, agents'
-  summaries) is the step's own condition.
+  what it waits on, with the same bytes and size (a failed wait tells it). `ProductTui` waits for a
+  mark that counts every byte it wrote at the terminal's size; what a hub sends by itself after that
+  (a terminal's screen, agents' summaries) is the step's own condition. A window that waits on what
+  the test holds back itself (`sshMachine`: a hub reached over an ssh of the tests that withholds
+  the answers of one operation; `WebDriverOptions.withhold` for a page) settles when it waits on
+  that alone (`settleWaitingOn`, the `besides` of `key`, `act` and `resize`).
 
 - `until(condition, what)` (`packages/testkit/src/wait.ts`): looks at a condition on what the test
   observes (a model's state, a file, a process, a page's state) until it holds; it has no deadline.

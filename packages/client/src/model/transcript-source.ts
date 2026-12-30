@@ -11,9 +11,12 @@
 // below it (to the end while the view follows it), read from the store by the rows each entry takes;
 // the rest stands as gaps of their rows. The view tells what it shows (`want`, a Sight: the UIs report
 // it to the workbench, whose reaction passes it on); nothing is read while the window covers the
-// sight and WINDOW_REFILL_ROWS rows around it. One drawing at a time: a change meanwhile draws once
-// more when it is done. A synchronous store (the TUI's, the app's) draws in the same turn, the web's
-// in the next.
+// sight and WINDOW_REFILL_ROWS rows around it. The window is ready once the store holds what it
+// needs (the journal's last entry: what opening shows); the views draw `loading...` until then. One
+// drawing at a time: a change meanwhile draws once more when it is done. What the store tells it
+// stored draws the window again only when it crosses the window (or none is held or ready yet), once
+// per turn however much was told in it; the end of every loading the source starts draws once, so
+// what stands for the rest (the gaps, how much is copied) is exact when a loading is done.
 //
 // What is read into the store: the page the window looks at first (`focus`) and what the journal
 // gains, at once; the rest when asked (`load`: everything, the ranges nearest the focus first).
@@ -32,6 +35,7 @@ import { parseEntry } from "../store/ingest.ts";
 import type { StoredBranch, StoredJournal } from "../store/queries.ts";
 import { whenAnswered, type Answer } from "../store/store.ts";
 import type { Focus, SessionSync } from "../store/sync.ts";
+import type { NumberRange } from "../store/ingest.ts";
 
 /** Rows of the branch held above and below what the view shows. */
 export const WINDOW_MARGIN_ROWS = 300;
@@ -170,15 +174,25 @@ export class TranscriptSource {
     this.where = options.focus ?? "end";
     // the agent's leaf moved, it is on another file, or something else is in flight: drawn anew
     model.onChange(() => this.viewChanged());
-    // its journals' rows changed in the store: drawn anew
-    this.offStored = sync.onStored((hub, file) => {
-      if (!this.stopped && hub === this.hub && (file === this.own || this.lanes.has(file))) {
+    // its journals' rows changed in the store: drawn anew at the next turn, if they cross the window
+    this.offStored = sync.onStored((hub, file, range) => {
+      if (this.stopped || hub !== this.hub) {
+        // no longer the model's source, or another hub's
+      } else if (this.lanes.has(file)) {
         // a lane's journal its hub tells of now (it was not written yet when first read): read after all
         this.unreadable.delete(file);
         this.laneReads.delete(file);
-        this.publish();
-      } else {
+        this.drawSoon();
+      } else if (file !== this.own) {
         // another session's
+      } else if (range === undefined) {
+        // the copy dropped or read anew: nothing drawn of it stands, whatever is drawn next
+        this.copyDropped();
+        this.drawSoon();
+      } else if (this.crosses(range)) {
+        this.drawSoon();
+      } else {
+        // outside the window: drawn when its loading ends
       }
     });
   }
@@ -220,6 +234,8 @@ export class TranscriptSource {
       } else {
         this.publish();
         await this.sync.fill(this.hub, journal.file, { whole: false, focus: this.where, probe });
+        // the page read: drawn (a synchronous store's before the tracking is done)
+        this.publish();
       }
     }
   }
@@ -240,9 +256,9 @@ export class TranscriptSource {
     }
   }
 
-  /** Whether a loading or a drawing runs now. */
+  /** Whether a loading or a drawing runs now (or one is due). */
   get loading(): boolean {
-    return this.running !== undefined || this.drawingNow;
+    return this.running !== undefined || this.drawingNow || this.drawDue;
   }
 
   /**
@@ -279,7 +295,9 @@ export class TranscriptSource {
     }
   }
 
+  /** No longer the model's source: its window let go first (the views keep nothing of it). */
   stop(): void {
+    this.release();
     this.stopped = true;
     this.offStored();
     for (const release of this.releases.values()) {
@@ -295,6 +313,8 @@ export class TranscriptSource {
       for (const file of [...this.lanes]) {
         await this.fillLane(file);
       }
+      // what stands for the rest, as it is now loaded (a synchronous store's before the loading is done)
+      this.publish();
     } else {
       // no file named yet
     }
@@ -363,10 +383,11 @@ export class TranscriptSource {
     }
   }
 
-  /** Nothing written: the window of nothing (the agent's unwritten entries are drawn meanwhile). */
+  /** Nothing written: the window of nothing (the agent's unwritten entries are drawn meanwhile), ready: nothing to wait for. */
   private drawEmpty(): void {
     this.model.setWindow({
       held: this.held,
+      ready: true,
       count: 0,
       complete: true,
       read: undefined,
@@ -389,11 +410,79 @@ export class TranscriptSource {
   /** A drawing under way, and whether another was asked for meanwhile. */
   private drawingNow = false;
   private drawAgain = false;
+  /** A drawing asked for at the next turn (drawSoon), and who waits for the drawings to be done. */
+  private drawDue = false;
+  private drawnWaiters: (() => void)[] = [];
+
+  /** A drawing at the next turn: whatever is told in this one drawn once. */
+  private drawSoon(): void {
+    if (this.drawDue) {
+      return; // asked for already in this turn
+    } else {
+      this.drawDue = true;
+      setTimeout(() => {
+        if (this.drawDue) {
+          this.publish();
+        } else {
+          // drawn meanwhile
+        }
+      }, 0);
+    }
+  }
+
+  /** Resolves once no drawing is due or under way: what the store told so far is drawn. */
+  settled(): Promise<void> {
+    if (this.drawDue || this.drawingNow) {
+      return new Promise((resolve) => this.drawnWaiters.push(resolve));
+    } else {
+      return Promise.resolve();
+    }
+  }
+
+  /** Those waiting for the drawings told, when none is due or under way any more. */
+  private tellSettled(): void {
+    if (this.drawDue || this.drawingNow) {
+      // the next one draws what changed meanwhile
+    } else {
+      for (const resolve of this.drawnWaiters.splice(0)) {
+        resolve();
+      }
+    }
+  }
+
+  /** The journal's copy dropped or read anew: what was taken of it (the branch, its rows, the window's items, what is marked) goes. */
+  private copyDropped(): void {
+    this.items.clear();
+    this.results.clear();
+    this.afterNumbers.clear();
+    this.scan = undefined;
+    this.fold = undefined;
+    this.talked = false;
+    this.branch = { numbers: new Int32Array(0), complete: true, below: 1 };
+    this.rowStarts = Int32Array.of(0);
+    this.basis += 1;
+  }
+
+  /** Whether the stored range crosses what is drawn: any while no window is held or ready (or it is of another branch), else one among the window's entries. */
+  private crosses(range: NumberRange): boolean {
+    const numbers = this.branch.numbers;
+    const window = this.window;
+    if (!this.held || !this.model.windowReady || window.basis !== this.basis) {
+      return true;
+    } else {
+      // the window's entries by number: from its first, to its last (open where it reaches the branch's start or end)
+      const from = window.from === 0 ? Number.NEGATIVE_INFINITY : (numbers[window.from] as number);
+      const to = window.to >= numbers.length ? Number.POSITIVE_INFINITY : (numbers[window.to - 1] as number);
+      return range.from <= to && range.to > from;
+    }
+  }
 
   /** The window drawn from the store into the model: once at a time, the last asked for after the one under way. */
   private publish(): void {
     const own = this.own;
+    this.drawDue = false;
     if (own === undefined || this.stopped) {
+      this.tellSettled();
       return; // no file yet, or no longer the model's source
     } else if (this.drawingNow) {
       this.drawAgain = true; // drawn once more when this one is done: each drawing ends, the last one sees all
@@ -415,6 +504,7 @@ export class TranscriptSource {
         } else {
           // nothing changed meanwhile
         }
+        this.tellSettled();
       };
       if (drawn instanceof Promise) {
         void drawn.catch((error: unknown) => this.failed(error)).finally(done);
@@ -929,8 +1019,11 @@ export class TranscriptSource {
         const results = new Map([...this.results, ...this.resultsInWindow()]);
         const absent = missing.reduce((sum, range) => sum + range.to - range.from, 0);
         const inventory = (this.scan?.inventories ?? []).filter(({ n }) => onBranch(this.branch.numbers, n)).at(-1)?.inventory;
+        // ready once the store holds the journal's last entry: the page opening shows (task 72 makes it the page of any place)
+        const ready = this.held && journal !== undefined && (count === 0 || !missing.some((range) => range.from <= count && count < range.to));
         this.model.setWindow({
           held: this.held,
+          ready,
           count,
           complete,
           read: complete ? undefined : { entries: Math.max(0, count - absent), of: count },

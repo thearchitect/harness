@@ -13,7 +13,46 @@ import { bundledBrowser } from "../capture/rasterize.ts";
 import { until } from "../wait.ts";
 import { watched, watchdog } from "../watchdog.ts";
 
-export type WebDriverOptions = { width?: number; height?: number };
+/**
+ * `withhold`: an operation of the hub whose answers never reach the page (its WebSocket routed through
+ * Playwright): what waits for them stays waiting, as behind a link that holds them.
+ */
+export type WebDriverOptions = { width?: number; height?: number; withhold?: string };
+
+/** A record of the protocol (one JSON object a message), or undefined for anything else. */
+function record(message: string | Buffer): { k?: unknown; id?: unknown; op?: unknown } | undefined {
+  try {
+    const parsed: unknown = JSON.parse(String(message));
+    return typeof parsed === "object" && parsed !== null ? (parsed as { k?: unknown; id?: unknown; op?: unknown }) : undefined;
+  } catch {
+    return undefined; // not a record: passed on as it is
+  }
+}
+
+/** The page's connections to its hub joined through here, the answers to `op` withheld. */
+async function withhold(page: Page, op: string): Promise<void> {
+  await page.routeWebSocket(/\/ws$/, (socket) => {
+    const server = socket.connectToServer();
+    const held = new Set<string>();
+    socket.onMessage((message) => {
+      const frame = record(message);
+      if (frame?.k === "req" && frame.op === op) {
+        held.add(String(frame.id));
+      } else {
+        // another request, or another record
+      }
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      const frame = record(message);
+      if (frame?.k === "res" && held.has(String(frame.id))) {
+        // withheld: the page waits for it
+      } else {
+        socket.send(message);
+      }
+    });
+  });
+}
 
 /** What the page publishes of its workbench (App.tsx, `window.__harnessScreen`). */
 export type WebScreen = {
@@ -105,6 +144,11 @@ export class WebDriver {
         const page = await browser.newPage({ viewport: { width: options.width ?? 1400, height: options.height ?? 900 }, deviceScaleFactor: 1 });
         // no deadline of the page's own: a hang is the watchdog's (it closes the page)
         page.setDefaultTimeout(0);
+        if (options.withhold !== undefined) {
+          await withhold(page, options.withhold);
+        } else {
+          // the page's connections as they are
+        }
         driver = new WebDriver(browser, page, app);
         await watched(page.goto(url), `the app at ${url}`);
         await driver.see(page.getByRole("tablist", { name: "sessions" }));

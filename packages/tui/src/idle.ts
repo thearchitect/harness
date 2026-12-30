@@ -17,9 +17,12 @@ export function idleMark(inputBytes: number, columns: number, rows: number): str
   return `\x1b_harness-idle;${inputBytes};${columns}x${rows}\x1b\\`;
 }
 
-/** What the window waits on when it is not idle (a test tells it when its wait fails). */
-export function busyMark(what: string[]): string {
-  return `\x1b_harness-busy;${what.join(",").replace(/[\x00-\x1f]/g, " ")}\x1b\\`;
+/**
+ * What the window waits on when it is not idle, with what it had read and the size it drew at (a
+ * test tells it when its wait fails, or takes a screen that waits on what it holds back itself).
+ */
+export function busyMark(what: string[], inputBytes: number, columns: number, rows: number): string {
+  return `\x1b_harness-busy;${inputBytes};${columns}x${rows};${what.join(",").replace(/[\x00-\x1f;]/g, " ")}\x1b\\`;
 }
 
 /** pi-tui's scheduling of a frame: a render requested and not drawn yet; its drawing (one frame, written or found unchanged). */
@@ -162,7 +165,7 @@ export class IdleWatch {
         const waiting = this.waitingNow();
         if (waiting.length > 0) {
           // the next frame or settling looks again; a test learns what it waits on
-          const mark = busyMark(waiting);
+          const mark = busyMark(waiting, this.inputBytes, this.terminal.columns, this.terminal.rows);
           if (this.marks && mark !== this.lastBusy) {
             this.lastBusy = mark;
             this.terminal.write(mark);

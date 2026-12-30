@@ -1,7 +1,8 @@
 // The product's screens, compared with their reviewed baselines (tests/fixtures/screens/) and
 // checked against the rules of layout (capture/screens.ts): the bundle's real TUI and the web app
 // its hub serves, the same screens in both — a session with an answer and a tool, choosing a new
-// session's folder, the model list, the panel, the session's terminal, the actions' keys — at three terminal sizes and
+// session's folder, the model list, the panel, the session's terminal, the actions' keys, a session
+// whose entries are not here yet (`loading...`) — at three terminal sizes and
 // three windows (phone, tablet, desktop), in the dark and the light theme; the TUI by its cell grid,
 // a page by its accessibility snapshot, text styles and regions. The sheet of the run
 // (.test-reports/<run>/screens/<theme>/index.html) is for looking at; HARNESS_UPDATE_SCREENS=1
@@ -17,7 +18,7 @@ import { join } from "node:path";
 import { GLOBAL_ACTIONS, type GlobalActionId } from "#client/input/actions.ts";
 import { ScreenBook } from "#testkit/capture/screens.ts";
 import { DARK_TERMINAL, LIGHT_TERMINAL } from "#testkit/capture/rasterize.ts";
-import { pairedMachine, ProductTui } from "#testkit/drivers/product.ts";
+import { pairedMachine, ProductTui, sshMachine } from "#testkit/drivers/product.ts";
 import type { Cell } from "#testkit/drivers/terminal.ts";
 import type { Page } from "playwright-core";
 import { WebDriver } from "#testkit/drivers/web.ts";
@@ -366,8 +367,10 @@ describe("the product's screens", { skip, concurrency: 2 }, () => {
         const settings = `${JSON.stringify({ "ui.theme": theme, "keys.tabs.open": ["y"], "keys.tools.expand": ["u"] })}\n`;
         mkdirSync(layout.client, { recursive: true });
         writeFileSync(layout.clientSettings, settings);
-        mkdirSync(join(layout.clients, "browser"), { recursive: true });
-        writeFileSync(join(layout.clients, "browser", "settings.json"), settings);
+        for (const device of ["browser", "browser-held"]) {
+          mkdirSync(join(layout.clients, device), { recursive: true });
+          writeFileSync(join(layout.clients, device, "settings.json"), settings);
+        }
       }
       const tui = await ProductTui.start({ bundle: bundle ?? "", home, columns: 120, rows: 40, shell: plainShell(home) });
       tuis.push(tui);
@@ -503,7 +506,45 @@ describe("the product's screens", { skip, concurrency: 2 }, () => {
           await book.tui(`panel-hub-remote.${size.name}`, window.cells());
         }
         await window.stop();
+
+        // a session whose entries are not here yet: `loading...` in its transcript's place. Another
+        // machine's window reaches that hub over ssh, and the way withholds the answers of its reads;
+        // nothing reads ahead there (loading ahead would wait for them too)
+        const nearHome = createStandHome();
+        homes.push(nearHome);
+        {
+          const layout = layoutOf(nearHome.dataDir);
+          mkdirSync(layout.client, { recursive: true });
+          writeFileSync(layout.clientSettings, `${JSON.stringify({ "ui.theme": theme, "ui.prefetch": "off" })}\n`);
+        }
+        const env = await sshMachine({ bundle: bundle ?? "", home: nearHome, far: farHome, name: "remote", withhold: "journal_read" });
+        const near = await ProductTui.start({ bundle: bundle ?? "", home: nearHome, columns: 120, rows: 40, shell: plainShell(nearHome), env });
+        tuis.push(near);
+        // the window waits on the reads withheld, and the remote session's start on them: settled when it waits on nothing else
+        const withheld = ["journal_read", "starting remote/"];
+        await near.waitForText((text) => /^\s+remote\s+│/m.test(text));
+        await near.act("hubs.next", withheld);
+        await near.waitForText((text) => text.includes("loading..."));
+        for (const size of TERMINALS) {
+          await near.resize(size.columns, size.rows, withheld);
+          await near.waitForText((text) => text.includes("loading..."));
+          await book.tui(`loading.${size.name}`, near.cells());
+        }
+        await near.stop();
         await far.stop();
+      }
+
+      // the same in the web: a page whose reads of entries its hub's answers never reach
+      {
+        const held = await WebDriver.open((await tui.pairingLink("browser-held")).link, { width: 1280, height: 800, withhold: "journal_read" });
+        webs.push(held);
+        await held.waitForText((text) => text.includes("loading..."));
+        for (const size of WINDOWS) {
+          await held.page.setViewportSize({ width: size.width, height: size.height });
+          await held.page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+          await held.waitForText((text) => text.includes("loading...") && agentsSettled(text));
+          await book.web(`loading.${size.name}`, held.page);
+        }
       }
 
       const sheet = book.sheet(`harness screens, ${theme}`);
