@@ -70,6 +70,27 @@ export function missingOf(driver: SqlDriver, hub: string, file: string, count: n
   }
 }
 
+/** The ranges of numbers inside `scope` not here yet, in order: what of the entries the scope's range holds is looked at alone. */
+export function missingIn(driver: SqlDriver, hub: string, file: string, scope: NumberRange): NumberRange[] {
+  const numbers = driver.query<{ n: number }>("SELECT n FROM entries WHERE hub = ? AND file = ? AND n >= ? AND n < ? ORDER BY n", [hub, file, scope.from, scope.to]).map((row) => row.n);
+  const gaps: NumberRange[] = [];
+  let from = scope.from;
+  for (const n of numbers) {
+    if (n > from) {
+      gaps.push({ from, to: n });
+    } else {
+      // here: no gap before it
+    }
+    from = n + 1;
+  }
+  if (from < scope.to) {
+    gaps.push({ from, to: scope.to });
+  } else {
+    // here to the scope's end
+  }
+  return gaps;
+}
+
 /** The number of the last entry of an id (undefined: none), as pi takes an id. */
 export function numberOfId(driver: SqlDriver, hub: string, file: string, id: string): number | undefined {
   return driver.query<{ n: number | null }>("SELECT max(n) AS n FROM entries WHERE hub = ? AND file = ? AND id = ?", [hub, file, id])[0]?.n ?? undefined;

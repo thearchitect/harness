@@ -2270,7 +2270,7 @@ export class Hub {
     } else {
       const to = change.count + 1;
       const inline = this.journalIndex.bytes(change.path, change.from, to) <= JOURNAL_INLINE_BYTES;
-      const entries = inline ? this.journalIndex.read(change.path, change.from, to, { entries: change.count, bytes: JOURNAL_INLINE_BYTES }) : undefined;
+      const entries = inline ? this.journalIndex.read(change.path, change.from, to, { entries: change.count, bytes: JOURNAL_INLINE_BYTES }).lines : undefined;
       const event: HubEvent = {
         ev: "journal_appended",
         file: change.path,

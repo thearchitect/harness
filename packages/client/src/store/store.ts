@@ -8,13 +8,14 @@ import type { HarnessState } from "#protocol/state.ts";
 import type { SessionView } from "#protocol/hap.ts";
 import type { Matcher } from "../model/item-text.ts";
 import type { SqlDriver } from "./driver.ts";
-import { dropRows, ingest, type Ingested, type JournalTold, type NumberRange } from "./ingest.ts";
+import { dropRows, ingest, type Held, type Ingested, type JournalTold, type NumberRange } from "./ingest.ts";
 import {
   answersOf,
   branchOf,
   journalOf,
   linesOf,
   markedOf,
+  missingIn,
   missingOf,
   numberOfId,
   rowsOf,
@@ -49,18 +50,26 @@ export type StoreNote = { event: string; fields: Record<string, unknown> };
 /** A client's store as its window opens it: the store, and what opening it did (and a failure after), each told to every listener, the earlier ones at once. */
 export type OpenedStore = { store: SessionStore; onNote(listener: (note: StoreNote) => void): void };
 
-/** What a reconciliation with a hub's list did: the files dropped (gone from it) and those read anew (another generation). */
-export type Reconciled = { dropped: string[]; reset: string[] };
+/** What an ingest changed, and what the store holds of the journal after it (in the same exchange: the read planner's copy). */
+export type IngestedHeld = Ingested & { held: Held };
+
+/**
+ * What a reconciliation with a hub's list did: the files dropped (gone from it), and those it changed
+ * — new to the store, read anew (another generation, `reset`) or grown — with what the store holds of each.
+ */
+export type Reconciled = { dropped: string[]; changed: { file: string; reset: boolean; held: Held }[] };
 
 export interface SessionStore {
   /** Whether it answers in the same turn. */
   readonly sync: boolean;
   /** A journal as copied (undefined: not known to the store). */
   journal(hub: string, file: string): Answer<StoredJournal | undefined>;
-  /** What a hub told of a journal: its generation, count and entries (store/ingest.ts). */
-  ingest(hub: string, file: string, told: JournalTold): Answer<Ingested>;
+  /** What a hub told of a journal: its generation, count and entries (store/ingest.ts); what the store holds of it then. */
+  ingest(hub: string, file: string, told: JournalTold): Answer<IngestedHeld>;
   /** The numbers of a journal not here yet. */
   missing(hub: string, file: string): Answer<NumberRange[]>;
+  /** What the store holds of a journal (undefined: not known to the store). */
+  held(hub: string, file: string): Answer<Held | undefined>;
   /**
    * A hub's list of sessions (asked at `asked`, ms): each one's generation and count taken (another
    * generation drops its rows), its item kept; a session gone from it, told of before it was asked, dropped.
@@ -110,8 +119,23 @@ export class SqlStore implements SessionStore {
     return journalOf(this.driver, hub, file);
   }
 
-  ingest(hub: string, file: string, told: JournalTold): Ingested {
-    return ingest(this.driver, hub, file, told, this.now());
+  ingest(hub: string, file: string, told: JournalTold): IngestedHeld {
+    const known = this.driver.query<{ generation: string; count: number }>("SELECT generation, count FROM sessions WHERE hub = ? AND file = ?", [hub, file])[0];
+    const done = ingest(this.driver, hub, file, told, this.now());
+    if (known === undefined || done.reset || known.generation !== (told.generation !== "" ? told.generation : known.generation) || known.generation === "") {
+      // a journal new to the store, or another one: all it holds
+      return { ...done, held: this.held(hub, file) ?? { generation: told.generation, count: told.count, missing: [] } };
+    } else {
+      // the same journal: only what this change could change looked at — the numbers it took (one
+      // stretch: a page, or what a hint brought) and their borders; what its count grew by beyond them
+      // holds nothing (mergeHeld counts it missing)
+      const count = Math.max(known.count, told.count);
+      const numbers = told.lines.map((line) => line.n);
+      const least = numbers.reduce((at, n) => Math.min(at, n), told.covered?.from ?? Number.MAX_SAFE_INTEGER);
+      const most = numbers.reduce((at, n) => Math.max(at, n + 1), told.covered?.to ?? 0);
+      const scope = least < most ? { from: Math.max(1, least - 1), to: Math.min(count + 1, most + 1) } : { from: 1, to: 1 };
+      return { ...done, held: { generation: known.generation, count, missing: scope.to > scope.from ? missingIn(this.driver, hub, file, scope) : [], scope } };
+    }
   }
 
   missing(hub: string, file: string): NumberRange[] {
@@ -119,19 +143,34 @@ export class SqlStore implements SessionStore {
     return missingOf(this.driver, hub, file, count);
   }
 
+  private journalRow(hub: string, file: string): { generation: string; count: number } | undefined {
+    return this.driver.query<{ generation: string; count: number }>("SELECT generation, count FROM sessions WHERE hub = ? AND file = ?", [hub, file])[0];
+  }
+
+  held(hub: string, file: string): Held | undefined {
+    const row = this.driver.query<{ generation: string; count: number }>("SELECT generation, count FROM sessions WHERE hub = ? AND file = ?", [hub, file])[0];
+    return row !== undefined ? { generation: row.generation, count: row.count, missing: missingOf(this.driver, hub, file, row.count) } : undefined;
+  }
+
   reconcile(hub: string, sessions: readonly SessionListItem[], asked: number): Reconciled {
     return this.driver.transaction(() => {
-      const reset: string[] = [];
+      const changed: { file: string; reset: boolean; grew?: NumberRange }[] = [];
       for (const session of sessions) {
-        const known = this.driver.query<{ generation: string }>("SELECT generation FROM sessions WHERE hub = ? AND file = ?", [hub, session.path])[0];
+        const known = this.driver.query<{ generation: string; count: number }>("SELECT generation, count FROM sessions WHERE hub = ? AND file = ?", [hub, session.path])[0];
         if (known === undefined) {
           this.driver.query("INSERT INTO sessions(hub, file, session_id, generation, count, summary, seen) VALUES (?, ?, ?, ?, ?, ?, ?)", [hub, session.path, session.id, session.generation, session.count, JSON.stringify(session), asked]);
+          changed.push({ file: session.path, reset: false });
         } else if (session.generation !== "" && known.generation !== session.generation) {
           dropRows(this.driver, hub, session.path);
           this.driver.query("UPDATE sessions SET session_id = ?, generation = ?, count = ?, summary = ?, leaf_n = NULL, stored_view = NULL, stored_view_leaf = NULL, seen = max(seen, ?) WHERE hub = ? AND file = ?", [session.id, session.generation, session.count, JSON.stringify(session), asked, hub, session.path]);
-          reset.push(session.path);
+          changed.push({ file: session.path, reset: true });
         } else {
           this.driver.query("UPDATE sessions SET session_id = ?, count = max(count, ?), summary = ?, seen = max(seen, ?) WHERE hub = ? AND file = ?", [session.id, session.count, JSON.stringify(session), asked, hub, session.path]);
+          if (session.count > known.count) {
+            changed.push({ file: session.path, reset: false, grew: { from: known.count + 1, to: session.count + 1 } });
+          } else {
+            // as it was
+          }
         }
       }
       const listed = new Set(sessions.map((session) => session.path));
@@ -144,7 +183,14 @@ export class SqlStore implements SessionStore {
         this.driver.query("DELETE FROM sessions WHERE hub = ? AND file = ?", [hub, file]);
       }
       this.driver.query("INSERT INTO hubs(hub, listed) VALUES (?, ?) ON CONFLICT(hub) DO UPDATE SET listed = excluded.listed", [hub, asked]);
-      return { dropped, reset };
+      return {
+        dropped,
+        changed: changed.flatMap(({ file, reset, grew }) => {
+          // a journal that grew: what it grew by alone looked at (nothing of it is here unless told meanwhile)
+          const held = grew !== undefined ? { generation: this.journalRow(hub, file)?.generation ?? "", count: grew.to - 1, missing: missingIn(this.driver, hub, file, grew), scope: grew } : this.held(hub, file);
+          return held !== undefined ? [{ file, reset, held }] : [];
+        }),
+      };
     });
   }
 

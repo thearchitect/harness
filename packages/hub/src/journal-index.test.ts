@@ -59,7 +59,7 @@ function indexOf(root: string): { index: JournalIndex; reads: JournalRead[]; eve
 /** The ids of a journal's entries as the index reads them at their places, in order. */
 function ids(index: JournalIndex, file: string): string[] {
   const count = index.journal(file)?.count ?? 0;
-  return index.read(file, 1, count + 1, { entries: count + 1, bytes: Number.MAX_SAFE_INTEGER }).map((entry) => (JSON.parse(entry.line) as { id: string }).id);
+  return index.read(file, 1, count + 1, { entries: count + 1, bytes: Number.MAX_SAFE_INTEGER }).lines.map((entry) => (JSON.parse(entry.line) as { id: string }).id);
 }
 
 /** Where a journal's first entry begins: after its header line. */
@@ -174,7 +174,7 @@ test("a last line without its newline is pi still writing: indexed once it ends"
   assert.equal(index.summary(file)?.messageCount, 5);
   assert.equal(ids(index, file).at(-1), "half0001");
   const count = index.journal(file)?.count ?? 0;
-  assert.deepEqual(index.read(file, count, count + 1, { entries: 1, bytes: 1 }), [{ n: count, line }], "its line as the file holds it");
+  assert.deepEqual(index.read(file, count, count + 1, { entries: 1, bytes: 1 }), { lines: [{ n: count, line }], next: undefined }, "its line as the file holds it");
   index.close();
   rmSync(root, { recursive: true, force: true });
 });
@@ -258,8 +258,21 @@ test("journal_read answers by number with the file's lines, page by page; anothe
   const whole = await readJournal(index, home, { file, generation: "", from: 1, to: 100 });
   assert.deepEqual(whole, { generation, count: 6, entries: lines.map((line, at) => ({ n: at + 1, line })) }, "none known: the file's generation, every line as it is");
   assert.deepEqual(await readJournal(index, home, { file, generation, from: 3, to: 5 }), { generation, count: 6, entries: lines.slice(2, 4).map((line, at) => ({ n: at + 3, line })) });
-  assert.deepEqual((await readJournal(index, home, { file, generation, from: 2, to: 7 }, { entries: 2, bytes: Number.MAX_SAFE_INTEGER })).entries.map((entry) => entry.n), [2, 3], "at most a page's entries");
-  assert.deepEqual((await readJournal(index, home, { file, generation, from: 2, to: 7 }, { entries: 100, bytes: 1 })).entries.map((entry) => entry.n), [2], "at least one, past its bytes");
+  const paged = await readJournal(index, home, { file, generation, from: 2, to: 7 }, { entries: 2, bytes: Number.MAX_SAFE_INTEGER });
+  assert.deepEqual([paged.entries.map((entry) => entry.n), paged.next], [[2, 3], 4], "at most a page's entries, the next one named");
+  const byBytes = await readJournal(index, home, { file, generation, from: 2, to: 7 }, { entries: 100, bytes: 1 });
+  assert.deepEqual([byBytes.entries.map((entry) => entry.n), byBytes.next], [[2], 3], "at least one, past its bytes; the next one named");
+  assert.equal(whole.next, undefined, "read whole: no next");
+
+  // the client's limit, within the hub's own
+  const asked = await readJournal(index, home, { file, generation, from: 1, to: 7, limit: { entries: 3, bytes: Number.MAX_SAFE_INTEGER } });
+  assert.deepEqual([asked.entries.map((entry) => entry.n), asked.next], [[1, 2, 3], 4], "the client's entries");
+  const ceiling = await readJournal(index, home, { file, generation, from: 1, to: 7, limit: { entries: 100, bytes: Number.MAX_SAFE_INTEGER } }, { entries: 2, bytes: Number.MAX_SAFE_INTEGER });
+  assert.deepEqual([ceiling.entries.map((entry) => entry.n), ceiling.next], [[1, 2], 3], "never more than the hub's");
+  const large = await readJournal(index, home, { file, generation, from: 4, to: 7, limit: { entries: 10, bytes: 1 } });
+  assert.deepEqual([large.entries.map((entry) => entry.n), large.next], [[4], 5], "one entry larger than the client's bytes: it alone");
+  const exact = await readJournal(index, home, { file, generation, from: 5, to: 7, limit: { entries: 2, bytes: Number.MAX_SAFE_INTEGER } });
+  assert.deepEqual([exact.entries.map((entry) => entry.n), exact.next], [[5, 6], undefined], "the range read whole at the page's size: no next");
   assert.deepEqual((await readJournal(index, home, { file, generation, from: 7, to: 9 })).entries, [], "beyond its end: none");
 
   // what was written since is read with it

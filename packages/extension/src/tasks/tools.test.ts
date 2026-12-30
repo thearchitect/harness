@@ -221,9 +221,11 @@ function fakeHub(sessions: FakeSession[]) {
       case "journal_read": {
         const session = sessions.find((candidate) => candidate.item.path === args.file);
         const from = Number(args.from);
-        const to = Math.min(Number(args.to), (session?.lines.length ?? 0) + 1, from + FAKE_PAGE);
+        const end = Math.min(Number(args.to), (session?.lines.length ?? 0) + 1);
+        const to = Math.min(end, from + FAKE_PAGE);
         const entries: JournalLine[] = (session?.lines ?? []).slice(from - 1, Math.max(from - 1, to - 1)).map((line, index) => ({ n: from + index, line }));
-        return { generation: "g1", count: session?.lines.length ?? 0, entries };
+        // a page ending at its limit names the first entry it did not read
+        return { generation: "g1", count: session?.lines.length ?? 0, entries, ...(to < end ? { next: to } : {}) };
       }
       case "session_new":
         return { sessionId: "019a0000-cccc-7000-8000-000000000003", cwd: args.cwd };

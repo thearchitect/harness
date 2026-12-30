@@ -22,6 +22,7 @@ import { CURRENT_SETS, type HarnessState, type RunMode } from "#protocol/state.t
 import type { ActionId } from "../input/actions.ts";
 import { keymapOf, type Keymap } from "../input/policy.ts";
 import type { AgentModel } from "../model/agent-model.ts";
+import type { TranscriptSource } from "../model/transcript-source.ts";
 import { agentKey, hubUnavailable, type ClientModel, type HubAgent, type HubApi } from "../model/client-model.ts";
 import { HubDialog, type HubDialogScreen } from "./hub-dialog.ts";
 import { deviceRows, networkRows, permissionRows, PROXY_WITH_CREDENTIALS, proxyRows, secretsRow } from "./hub-section.ts";
@@ -33,7 +34,7 @@ import { thinkingTitlesOn } from "#protocol/settings-catalog.ts";
 import { lentTo, WITHHELD_SETTING, withheldSetting } from "../model/mcp-lending.ts";
 import type { TerminalModel } from "../model/terminal-model.ts";
 import { Pursuit } from "../model/pursuit.ts";
-import { Prefetch, PREFETCH_RECHECK_MS, prefetchMode, type PrefetchTarget } from "../model/prefetch.ts";
+import { prefetchMode, type Attention } from "../store/planner.ts";
 import { watchStalls } from "#protocol/stall-watch.ts";
 import { NewSession } from "./new-session.ts";
 import { Drafts, type DraftField, type DraftWrite } from "./drafts.ts";
@@ -488,7 +489,7 @@ export type WorkbenchOptions = {
   copyText?: (text: string) => void;
   /** Where this window keeps its state between starts (view-state.ts); none: nothing is kept. */
   viewStore?: ViewStateStore;
-  /** Loads sessions ahead in the background (prefetch.ts); on by default, `ui.prefetch` tunes it. */
+  /** Loads sessions ahead in the background (store/planner.ts); on by default, `ui.prefetch` tunes it; false: only what the window shows is read, as `ui.prefetch: off`. */
   prefetch?: boolean;
   /** Whether this window listens on its machine's ports for sign-ins of other machines' hubs (callback-relays.ts): the TUI. */
   relays?: boolean;
@@ -563,8 +564,6 @@ export class Workbench {
 
   constructor(client: ClientModel, options: WorkbenchOptions = {}) {
     this.client = client;
-    // its UIs draw the client's models: each holds a window where its view looks
-    client.drawnByViews();
     this.callbacks = new CallbackRelays({
       listens: options.relays === true,
       home: () => this.client.home,
@@ -598,45 +597,28 @@ export class Workbench {
     this.addHub = options.addHub;
     this.copyText = options.copyText ?? (() => this.notify("warning", "this client cannot copy"));
     this.viewStore = options.viewStore;
-    if (options.prefetch !== false) {
-      const prefetch = new Prefetch(
-        client,
-        () => this.prefetchTargets(),
-        () => this.clock.now(),
-        (target) => {
-          // a tab's file is gone: the tab goes, unless it holds a draft (its file was never
-          // written: its agent starts it with its own id); a session of a hub's list is only left out
-          const tab = this.tabs().find((candidate) => candidate.hub === target.hub && candidate.sessionId === target.sessionId);
-          if (tab !== undefined && this.draftText(tab) === "") {
-            void this.removeGoneTab(tab).catch((error: unknown) => this.notify("error", error instanceof Error ? error.message : String(error)));
-          } else {
-            // not a tab of this window, or a session not written yet
-          }
-        },
-      );
-      this.prefetch = prefetch;
-      // the window's thread: what was being loaded when it was held
-      this.stopStallWatch = watchStalls((ms) => {
-        const loading = prefetch.current;
-        client.log.warn("loop_stall", { ms, ...(loading !== undefined ? { prefetch: { hub: loading.hub, session: loading.sessionId, agent: loading.agent, file: loading.file } } : {}) });
-      });
-      // a pass when the window's sessions change, and at most once a minute for the lists' changes
-      client.onChange(() => {
-        const now = this.clock.now();
-        const targets = this.prefetchTargets();
-        const signature = JSON.stringify([prefetchMode(client.ui.values), targets]);
-        if (signature !== this.prefetchSignature || now - this.prefetchAt >= PREFETCH_RECHECK_MS) {
-          this.prefetchSignature = signature;
-          this.prefetchAt = now;
-          prefetch.kick();
-        } else {
-          // nothing new to load
-        }
-      });
-    } else {
-      this.prefetch = undefined;
-    }
+    this.loadsAhead = options.prefetch !== false;
+    // a tab's file is gone: the tab goes, unless it holds a draft (its file was never written: its
+    // agent starts it with its own id) or its agent runs; a session of a hub's list is only left out
+    client.planner.onFailed((hub, file, error) => {
+      const tab = this.tabs().find((candidate) => candidate.hub === hub && candidate.agent === undefined && candidate.sessionFile === file);
+      if (error instanceof RequestError && error.code === "not_found" && tab !== undefined && this.draftText(tab) === "") {
+        void this.removeGoneTab(tab).catch((failure: unknown) => this.notify("error", failure instanceof Error ? failure.message : String(failure)));
+      } else {
+        // not a tab of this window, another failure, or a session not written yet
+      }
+    });
+    // the window's thread: what was being read when it was held
+    this.stopStallWatch = watchStalls((ms) => {
+      const reading = client.planner.reading;
+      client.log.warn("loop_stall", { ms, ...(reading.length > 0 ? { reading } : {}) });
+    });
     client.onChange(() => this.react());
+    // its UIs draw the client's models: each holds a window where its view looks, what they attend to is read
+    client.attend(
+      () => this.attention(),
+      () => this.clock.now(),
+    );
     client.onEditorClosed = (hub, session, text) => this.editorClosed(hub, session, text);
     client.onClientActive = (hub, active) => (active ? undefined : this.activeOn.delete(hub));
     client.onBrowserSent = (hub, items) => void this.browserSent(hub, items);
@@ -647,21 +629,21 @@ export class Workbench {
   }
 
   /**
-   * Whether the window waits on anything of its own: a request in flight, a pass loading ahead, a
+   * Whether the window waits on anything of its own: a request in flight, a read of the planner's, a
    * tab's agent starting. What a hub sends by itself (an agent's records) is not waited on.
    */
   busy(): boolean {
     return this.busyWith().length > 0;
   }
 
-  /** What the window waits on now (busy), named: requests and calls in flight, a pass loading ahead, agents starting. */
+  /** What the window waits on now (busy), named: requests and calls in flight, the planner's reads, agents starting. */
   busyWith(): string[] {
-    return [...this.client.inFlightNow(), ...(this.prefetch?.busy === true ? ["prefetch"] : []), ...[...this.starting.keys()].map((key) => `starting ${key}`)];
+    return [...this.client.inFlightNow(), ...(this.client.planner.busy ? ["reading"] : []), ...[...this.starting.keys()].map((key) => `starting ${key}`)];
   }
 
   /** Told whenever something the window waited on ended: it may be idle now (busy). */
   onSettled(listener: () => void): () => void {
-    const offs = [this.client.onSettled(listener), this.prefetch?.onSettled(listener) ?? (() => true)];
+    const offs = [this.client.onSettled(listener), this.client.planner.onSettled(listener)];
     this.settledListeners.add(listener);
     return () => {
       for (const off of offs) {
@@ -673,27 +655,41 @@ export class Workbench {
 
   private readonly settledListeners = new Set<() => void>();
 
-  private readonly prefetch: Prefetch | undefined;
-  private prefetchSignature = "";
-  private prefetchAt = 0;
+  /** Whether sessions are loaded ahead as `ui.prefetch` says (else only what the window shows is read). */
+  private readonly loadsAhead: boolean;
   /** When each tab was last active (the order tabs are loaded ahead in). */
   private readonly usedAt = new Map<string, number>();
 
-  /** The window's tabs to load ahead: the active one, then by their last use. */
-  private prefetchTargets(): PrefetchTarget[] {
+  /**
+   * What the window attends to (the read planner's plan follows it): its tabs in order, the one shown
+   * and what its window needs (the whole journal while a search is open on it; the end of a tab
+   * whose model is not here yet), the tabs by their last use, `ui.prefetch`.
+   */
+  private attention(): Attention {
+    const tabs = this.tabs().filter((tab) => tab.unavailable === undefined);
     const active = this.activeTab();
-    const used = (tab: Tab): number => (active !== undefined && sameTab(tab, active) ? Infinity : (this.usedAt.get(`${tab.hub}/${tab.sessionId}`) ?? 0));
-    return this.tabs()
-      .filter((tab) => tab.unavailable === undefined)
-      .sort((a, b) => used(b) - used(a))
-      .map((tab) => ({ hub: tab.hub, sessionId: tab.sessionId, cwd: tab.cwd, agent: tab.agent?.id, file: tab.sessionFile ?? tab.agent?.sessionFile }));
+    const shown = active !== undefined ? tabs.findIndex((tab) => sameTab(tab, active)) : -1;
+    const used = (index: number): number => this.usedAt.get(`${tabs[index]?.hub}/${tabs[index]?.sessionId}`) ?? 0;
+    const recent = tabs.map((_, index) => index).sort((a, b) => used(b) - used(a));
+    const attended = tabs.map((tab) => ({ hub: tab.hub, file: tab.sessionFile ?? tab.agent?.sessionFile }));
+    const searching = this.searchState !== undefined && active !== undefined && sameTab(this.searchState.tab, active);
+    const model = this.shownModel();
+    const source = model !== undefined ? this.client.sourceOf(model) : undefined;
+    const file = attended[shown]?.file;
+    const need = source?.need() ?? (active !== undefined && file !== undefined && file !== "" ? { hub: active.hub, file, point: "end" as const, edge: undefined, whole: false, probe: false, lanes: [] } : undefined);
+    return {
+      tabs: attended,
+      shown: shown >= 0 ? shown : undefined,
+      needs: need !== undefined ? [{ ...need, whole: need.whole || searching }] : [],
+      recent,
+      prefetch: this.loadsAhead ? prefetchMode(this.client.ui.values) : "off",
+    };
   }
 
-  private stopStallWatch: () => void = () => undefined;
+  private readonly stopStallWatch: () => void;
 
-  /** Stops loading ahead (the window closes). */
-  stopPrefetch(): void {
-    this.prefetch?.stop();
+  /** The window closes: its watch of the thread stopped. */
+  stop(): void {
     this.stopStallWatch();
   }
 
@@ -790,6 +786,7 @@ export class Workbench {
     this.joinTalked();
     this.followDrafts();
     this.followShown();
+    this.followStored();
     this.seeShown();
     this.followWindows();
     this.sayKeyProblems();
@@ -944,6 +941,19 @@ export class Workbench {
    * Keeps what is shown true as the tabs change: the shown session's place among its hub's tabs, or
    * (it went) its neighbour; a choice whose session to go back to went goes back to none.
    */
+  /** The session shown without its agent (it starts meanwhile, or not at all): drawn from the store, its model made once. */
+  private followStored(): void {
+    const tab = this.activeTab();
+    const file = tab?.sessionFile;
+    if (tab === undefined || tab.agent !== undefined || tab.unavailable !== undefined || file === undefined || file === "") {
+      return; // nothing shown, its agent's model, or nothing written
+    } else if (this.client.storedModel(tab.hub, file) !== undefined || !this.client.connections.has(tab.hub)) {
+      return; // made already, or its hub not here
+    } else {
+      this.client.openStored(tab.hub, file, { sessionId: tab.sessionId, cwd: tab.cwd });
+    }
+  }
+
   private followShown(): void {
     const shown = this.shown;
     if (shown?.kind === "session") {
@@ -1665,6 +1675,7 @@ export class Workbench {
   private startSearch(): void {
     const state = this.searchState;
     const tab = this.activeTab();
+    this.followSearched(state !== undefined && tab !== undefined && sameTab(state.tab, tab) ? this.shownModel() : undefined);
     if (state === undefined || tab === undefined || !sameTab(state.tab, tab)) {
       return; // no search open on what is shown
     } else {
@@ -1676,6 +1687,20 @@ export class Workbench {
       } else {
         // it stands where it is
       }
+    }
+  }
+
+  /** The source a search is open on: drawn as its journal is read (its matches follow); the one before let go. */
+  private searched: TranscriptSource | undefined;
+
+  private followSearched(model: AgentModel | undefined): void {
+    const source = model !== undefined ? this.client.sourceOf(model) : undefined;
+    if (source === this.searched) {
+      return; // as it is
+    } else {
+      this.searched?.searching(false);
+      source?.searching(true);
+      this.searched = source;
     }
   }
 
@@ -1692,11 +1717,8 @@ export class Workbench {
       // where the view was, on the branch (the end it followed: past every match)
       const originAt = origin === "follow" ? undefined : this.shownModel()?.positionOf(origin.key);
       this.searchState = { tab, query: "", current: undefined, origin, originAt, wrapped: false, center: 0 };
+      // the whole session is searched: while the search is open, all of it is read first (attention)
       this.setSearch(this.lastQuery);
-      // the whole session is searched: what is not read yet is read now (loading ahead may be off)
-      const shown = this.shownModel();
-      const source = shown !== undefined ? this.client.sourceOf(shown) : undefined;
-      void source?.load().catch((error: unknown) => this.notify("error", `the session's entries: ${error instanceof Error ? error.message : String(error)}`));
     }
   }
 

@@ -92,8 +92,17 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
       generation: Str("The journal's generation the client copies (sessions_list, journal_appended, a snapshot's journal); empty when it knows none"),
       from: Type.Integer({ description: "The first entry's number (the file's line, 1 the first after the header)" }),
       to: Type.Integer({ description: "The number after the last" }),
+      limit: Opt(
+        Type.Object(
+          {
+            entries: Type.Integer({ minimum: 1, description: "At most this many entries" }),
+            bytes: Type.Integer({ minimum: 1, description: "At most these many bytes of lines (at least one entry, however large)" }),
+          },
+          { description: "The page the client asks for; the hub's own limits (2000 entries, 8 MB) when absent, and never more than them" },
+        ),
+      ),
     },
-    "A session journal's entries by number, as its file holds them (each line as it is), at most 2000 or 8 MB (at least one) an answer: the client asks again for the rest. Another generation than the one named is the error generation_changed naming the file's. → { generation, count, entries: [{ n, line }] }",
+    "A session journal's entries by number, as its file holds them (each line as it is), at most the client's limit and never more than 2000 or 8 MB (at least one) an answer; next, the number of the first entry of the range not read, absent when the range was read whole: the client asks again for the rest. Another generation than the one named is the error generation_changed naming the file's. → { generation, count, entries: [{ n, line }], next? }",
   ),
   agents_list: Obj({}, "The agents running on the hub with their summaries. → { agents }"),
   docs_list: Obj({}, "harness's documents of the hub's bundle, for the operator's help: index.md first, then by path. → { docs: [{ path, title }] }"),

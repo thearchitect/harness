@@ -1,4 +1,4 @@
-// What a session writes reaches its clients from its journal, through the hub (protocol 18): a client
+// What a session writes reaches its clients from its journal, through the hub (protocol 19): a client
 // that follows the agent draws the entries, and one that follows nothing is told them
 // (journal_appended), each line as the file holds it. A client that loses its hub in the middle of an
 // answer and comes back shows that answer once: in flight while it is written, from the journal once

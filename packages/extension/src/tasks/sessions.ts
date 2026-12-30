@@ -109,10 +109,13 @@ export class HubSessions {
       generation = page.generation;
       count = page.count;
       entries.push(...page.entries);
-      const last = page.entries.at(-1)?.n;
-      // a page ends at its limits: the next one from after its last entry, until `to` or the journal's end
-      next = last !== undefined ? last + 1 : Math.min(to, count + 1);
-      more = page.entries.length > 0 && next < Math.min(to, count + 1);
+      // a page ends at its hub's limits: the next one from the first entry it did not read
+      if (page.next !== undefined) {
+        next = page.next;
+        more = true;
+      } else {
+        more = false;
+      }
     }
     return { count, entries };
   }

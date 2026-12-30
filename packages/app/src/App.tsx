@@ -81,7 +81,7 @@ async function connect(endpoint: Endpoint): Promise<Connected> {
   });
   client.log = log.logger;
   client.log.info("start", { url: endpoint.url, platform: Platform.OS });
-  sessions.onNote((note) => client.log.info(note.event, note.fields));
+  sessions.onNote((note) => client.storeNote(note));
   // extensions' components show here as a remote terminal (ComponentView)
   await client.addEndpoint(async () => HubConnection.open(await wsTransport(endpoint.url), { client: "app", token: endpoint.token, capabilities: ["component-bridge"] }), { home: true }).first;
   await client.ui.load();

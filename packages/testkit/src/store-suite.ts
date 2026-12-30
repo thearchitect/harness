@@ -197,7 +197,14 @@ export function storeSuite(engine: string, open: () => Promise<SqlDriver>): void
       store.ingest(HUB, "/s/rewritten.jsonl", { generation: "g", count: 2, lines: linesOf(conversation(2)) });
       const asked = Date.now() + 1;
       const done = store.reconcile(HUB, [listed("/s/kept.jsonl", "g", 3), listed("/s/rewritten.jsonl", "g2", 1), listed("/s/new.jsonl", "g", 4)], asked);
-      assert.deepEqual(done, { dropped: ["/s/gone.jsonl"], reset: ["/s/rewritten.jsonl"] });
+      assert.deepEqual(done, {
+        dropped: ["/s/gone.jsonl"],
+        changed: [
+          { file: "/s/kept.jsonl", reset: false, held: { generation: "g", count: 3, missing: [{ from: 3, to: 4 }], scope: { from: 3, to: 4 } } },
+          { file: "/s/rewritten.jsonl", reset: true, held: { generation: "g2", count: 1, missing: [{ from: 1, to: 2 }] } },
+          { file: "/s/new.jsonl", reset: false, held: { generation: "g", count: 4, missing: [{ from: 1, to: 5 }] } },
+        ],
+      }, "the grown (what it grew by alone), the rewritten and the new told with what is held of each");
       assert.deepEqual(store.files(HUB), ["/s/kept.jsonl", "/s/new.jsonl", "/s/rewritten.jsonl"]);
       assert.deepEqual(store.missing(HUB, "/s/kept.jsonl"), [{ from: 3, to: 4 }], "its count from the list");
       assert.deepEqual(store.missing(HUB, "/s/rewritten.jsonl"), [{ from: 1, to: 2 }], "read anew");

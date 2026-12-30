@@ -11,15 +11,15 @@
 // below it (to the end while the view follows it), read from the store by the rows each entry takes;
 // the rest stands as gaps of their rows. The view tells what it shows (`want`, a Sight: the UIs report
 // it to the workbench, whose reaction passes it on); nothing is read while the window covers the
-// sight and WINDOW_REFILL_ROWS rows around it. The window is ready once the store holds what it
-// needs (the journal's last entry: what opening shows); the views draw `loading...` until then. One
-// drawing at a time: a change meanwhile draws once more when it is done. What the store tells it
-// stored draws the window again only when it crosses the window (or none is held or ready yet), once
-// per turn however much was told in it; the end of every loading the source starts draws once, so
-// what stands for the rest (the gaps, how much is copied) is exact when a loading is done.
+// sight and WINDOW_REFILL_ROWS rows around it. The window is ready once the store holds the page
+// around its point (READY_ENTRIES before the journal's end on opening; around the entry a jump, a
+// search match or a kept place waits for), and stays ready until its point changes; the views draw
+// `loading...` until then. One drawing at a time: a change meanwhile draws once more when it is done.
+// What the store tells it stored draws the window again only when it crosses the window (or none is
+// held or ready yet), once per turn however much was told in it.
 //
-// What is read into the store: the page the window looks at first (`focus`) and what the journal
-// gains, at once; the rest when asked (`load`: everything, the ranges nearest the focus first).
+// Nothing is read here: the source tells what its window needs of the journal (`need`), and the read
+// planner (store/planner.ts) reads it when the window is shown.
 
 import { ENTRY_TYPES, customData } from "#protocol/documents/entries.ts";
 import type { Inventory, SessionView } from "#protocol/hap.ts";
@@ -34,8 +34,9 @@ import type { Sight } from "./transcript-viewport.ts";
 import { parseEntry } from "../store/ingest.ts";
 import type { StoredBranch, StoredJournal } from "../store/queries.ts";
 import { whenAnswered, type Answer } from "../store/store.ts";
-import type { Focus, SessionSync } from "../store/sync.ts";
+import type { SessionSync, Stored } from "../store/sync.ts";
 import type { NumberRange } from "../store/ingest.ts";
+import { READY_ENTRIES, within, type Need } from "../store/planner.ts";
 
 /** Rows of the branch held above and below what the view shows. */
 export const WINDOW_MARGIN_ROWS = 300;
@@ -122,20 +123,29 @@ export class TranscriptSource {
   private readonly leaf: () => string | null | undefined;
   /** A stored session read without its agent: its state and view folded from its branch (protocol/stored-view.ts). */
   private readonly stored: { sessionId: string; cwd: string } | undefined;
-  private where: Focus;
   private stopped = false;
+  /** Whether its journal, of no count known, is asked what it has (a stored session not on its hub's list). */
+  private probe = false;
   /** The session's own journal (undefined: no file named yet). */
   private own: string | undefined;
   /** Its foreground subagents' journals, and those that could not be read (gone, not this hub's). */
   private readonly lanes = new Set<string>();
   private readonly unreadable = new Set<string>();
-  /** What each file wanted from the store (released when the source stops or moves to another file). */
-  private readonly releases = new Map<string, () => void>();
-  /** A whole loading (load) under way. */
-  private running: Promise<void> | undefined;
   /** The journals as last read from the store: the session's own and its lanes', by file. */
   private readonly journals = new Map<string, StoredJournal | undefined>();
   private readonly offStored: () => void;
+  private readonly offReplaced: () => void;
+  /**
+   * The window's point as last drawn: the journal's end, an entry by number (a key waited for, or
+   * the first in sight), or a key waited for whose entry is not in the store yet.
+   */
+  private point: "end" | number | "unknown" = "end";
+  /** Whether the key waited for names an entry the store does not hold yet (as last looked for). */
+  private wantedMissing = false;
+  /** Raised whenever a window is held anew: its point is another. */
+  private heldEpoch = 0;
+  /** The point the window was last ready for: it stays ready until its point changes. */
+  private readyFor: string | undefined;
 
   /** What the view shows, as last told; whether a window is held at all (ClientModel keeps a few). */
   private sight: Sight = { from: 0, to: 0, following: true };
@@ -165,36 +175,108 @@ export class TranscriptSource {
   private looked = "";
   private saved: Saved = { answers: new Set(), lanes: new Map(), tools: new Set(), follows: undefined };
 
-  constructor(model: AgentModel, sync: SessionSync, options: { hub: string; leaf: () => string | null | undefined; focus?: Focus; stored?: { sessionId: string; cwd: string } }) {
+  constructor(model: AgentModel, sync: SessionSync, options: { hub: string; leaf: () => string | null | undefined; stored?: { sessionId: string; cwd: string } }) {
     this.model = model;
     this.sync = sync;
     this.hub = options.hub;
     this.leaf = options.leaf;
     this.stored = options.stored;
-    this.where = options.focus ?? "end";
     // the agent's leaf moved, it is on another file, or something else is in flight: drawn anew
     model.onChange(() => this.viewChanged());
     // its journals' rows changed in the store: drawn anew at the next turn, if they cross the window
-    this.offStored = sync.onStored((hub, file, range) => {
-      if (this.stopped || hub !== this.hub) {
-        // no longer the model's source, or another hub's
-      } else if (this.lanes.has(file)) {
-        // a lane's journal its hub tells of now (it was not written yet when first read): read after all
-        this.unreadable.delete(file);
-        this.laneReads.delete(file);
-        this.drawSoon();
-      } else if (file !== this.own) {
-        // another session's
-      } else if (range === undefined) {
-        // the copy dropped or read anew: nothing drawn of it stands, whatever is drawn next
-        this.copyDropped();
-        this.drawSoon();
-      } else if (this.crosses(range)) {
-        this.drawSoon();
-      } else {
-        // outside the window: drawn when its loading ends
+    this.offStored = sync.onStored((stored) => this.storedRows(stored));
+    // the store replaced: what was taken of the old one goes, the new one told the journals
+    this.offReplaced = sync.onReplaced(() => this.storeReplaced());
+  }
+
+  /** What the store took of a journal (④): drawn at the next turn when it is this session's and crosses the window. */
+  private storedRows({ hub, file, rows }: Stored): void {
+    if (this.stopped || hub !== this.hub || rows === undefined) {
+      // no longer the model's source, another hub's, or nothing of its rows
+    } else if (this.lanes.has(file)) {
+      // a lane's journal its hub tells of now (it was not written yet when first read): read after all
+      this.unreadable.delete(file);
+      this.laneReads.delete(file);
+      this.drawSoon();
+    } else if (file !== this.own) {
+      // another session's
+    } else if (rows === "anew") {
+      // the copy dropped or read anew: nothing drawn of it stands, whatever is drawn next
+      this.copyDropped();
+      this.drawSoon();
+    } else if (this.crosses(rows) || this.searched) {
+      // in the window; or a search is open (its matches follow every entry stored)
+      this.drawSoon();
+    } else {
+      // outside the window: what stands for it is drawn with the next change that crosses it
+    }
+  }
+
+  /** Whether a search is open on this session: what the store takes of it is drawn as it comes (a search's matches follow the window's revision). */
+  private searched = false;
+
+  /** A search opened or closed on this session (the workbench's reaction). */
+  searching(open: boolean): void {
+    this.searched = open;
+  }
+
+  /** A journal of this session's made whole in the store (the read planner tells): what stands for the rest drawn exact. */
+  madeWhole(file: string): void {
+    if (!this.stopped && (file === this.own || this.lanes.has(file))) {
+      this.laneReads.delete(file);
+      this.drawSoon();
+    } else {
+      // another session's
+    }
+  }
+
+  /** A journal of this session's could not be read (gone, not this hub's): a lane's shows nothing. */
+  failedToRead(file: string): void {
+    if (this.lanes.has(file) && !this.unreadable.has(file)) {
+      this.unreadable.add(file);
+      this.publish();
+    } else {
+      // its own (its window shows what it has), or told already
+    }
+  }
+
+  /** The store was replaced: what was taken of the old one goes, the new one is told the journals as they were (the planner reads them again). */
+  private storeReplaced(): void {
+    if (this.stopped) {
+      return;
+    } else {
+      this.copyDropped();
+      this.laneReads.clear();
+      for (const [file, journal] of this.journals) {
+        if (journal !== undefined) {
+          void this.sync.told(this.hub, { file, generation: journal.generation, count: journal.count }).catch((error: unknown) => this.failed(error));
+        } else {
+          // not known of the old one either
+        }
       }
-    });
+    }
+  }
+
+  /**
+   * What the window needs of the journal (the read planner reads it while the window is shown): its
+   * point, the entries below the stored branch when the view is at its start, its lanes.
+   */
+  need(): Need | undefined {
+    const own = this.own;
+    if (own === undefined || this.stopped) {
+      return undefined;
+    } else {
+      const atStart = this.held && !this.branch.complete && this.sight.from === 0 && !this.sight.following;
+      return {
+        hub: this.hub,
+        file: own,
+        point: this.point,
+        edge: atStart ? this.branch.below : undefined,
+        whole: false,
+        probe: this.probe,
+        lanes: [...this.lanes].filter((file) => !this.unreadable.has(file)),
+      };
+    }
   }
 
   /** The session's file (undefined: none named yet). */
@@ -202,22 +284,11 @@ export class TranscriptSource {
     return this.own;
   }
 
-  /** The journal as copied when last drawn: its generation and count (undefined: no file yet). */
-  journal(): { generation: string; count: number } | undefined {
-    const journal = this.own !== undefined ? this.journals.get(this.own) : undefined;
-    return journal !== undefined ? { generation: journal.generation, count: journal.count } : undefined;
-  }
-
-  /** Whether everything of the session's journal and its lanes' was in the store when last drawn. */
-  get whole(): boolean {
-    return this.own !== undefined && this.journals.get(this.own)?.whole === true && [...this.lanes].every((file) => this.unreadable.has(file) || this.journals.get(file)?.whole === true);
-  }
-
   /**
    * The journal a snapshot or a list names: its file (another file: the source moves to it), its
-   * generation and count (none: nothing written yet, the hub tells when it is); the page the window
-   * looks at and what it gained, read. `probe`: a journal of a count not known (a stored session not
-   * listed) is asked what it has.
+   * generation and count (none: nothing written yet, the hub tells when it is), told to the store and
+   * drawn from it. `probe`: a journal of a count not known (a stored session not listed) is asked what
+   * it has when its window is shown.
    */
   async track(journal: { file: string; generation: string; count: number }, probe = false): Promise<void> {
     if (journal.file === "") {
@@ -225,6 +296,7 @@ export class TranscriptSource {
       return; // no file named: nothing written
     } else {
       this.moveTo(journal.file);
+      this.probe = probe;
       await this.sync.told(this.hub, { file: journal.file, generation: journal.generation, count: journal.count });
       if (journal.generation === "" && !probe) {
         // nothing written as the snapshot was taken: the window of another file goes; drawn from the
@@ -233,46 +305,24 @@ export class TranscriptSource {
         this.publish();
       } else {
         this.publish();
-        await this.sync.fill(this.hub, journal.file, { whole: false, focus: this.where, probe });
-        // the page read: drawn (a synchronous store's before the tracking is done)
-        this.publish();
       }
     }
   }
 
-  /** The window looks elsewhere now: the ranges nearest to it are read next (loading starts if it was done). */
-  focus(where: Focus): Promise<void> {
-    this.where = where;
-    return this.load();
-  }
-
-  /** Reads until the whole journal and its lanes' are copied; one loading at a time (a call while one runs joins it). */
-  load(): Promise<void> {
-    if (this.stopped) {
-      return Promise.resolve();
-    } else {
-      this.running ??= this.loadAll().finally(() => (this.running = undefined));
-      return this.running;
-    }
-  }
-
-  /** Whether a loading or a drawing runs now (or one is due). */
+  /** Whether a drawing runs now (or one is due). */
   get loading(): boolean {
-    return this.running !== undefined || this.drawingNow || this.drawDue;
+    return this.drawingNow || this.drawDue;
   }
 
-  /**
-   * What the view shows now: the window is held and moves there when it does not cover it (a key
-   * waited for: around its entry). The branch's start in sight while it is not copied: the rest read.
-   */
+  /** What the view shows now: the window is held and moves there when it does not cover it (a key waited for: around its entry). */
   want(sight: Sight): void {
     const first = !this.held;
     this.sight = sight;
     this.held = true;
-    if (sight.from === 0 && !sight.following && !this.branch.complete && this.running === undefined) {
-      void this.focus("start").catch((error: unknown) => this.failed(error));
+    if (first) {
+      this.heldEpoch += 1;
     } else {
-      // all of it here, or not at its start
+      // held already
     }
     if (first || !this.covered()) {
       this.publish();
@@ -300,33 +350,12 @@ export class TranscriptSource {
     this.release();
     this.stopped = true;
     this.offStored();
-    for (const release of this.releases.values()) {
-      release();
-    }
-    this.releases.clear();
+    this.offReplaced();
   }
 
-  private async loadAll(): Promise<void> {
-    const own = this.own;
-    if (own !== undefined) {
-      await this.sync.fill(this.hub, own, { whole: true, focus: this.where });
-      for (const file of [...this.lanes]) {
-        await this.fillLane(file);
-      }
-      // what stands for the rest, as it is now loaded (a synchronous store's before the loading is done)
-      this.publish();
-    } else {
-      // no file named yet
-    }
-  }
-
-  /** The session is on this file now: its own copy (another file: what the old one wanted released). */
+  /** The session is on this file now: its own copy (another file: what was taken of the old one goes). */
   private moveTo(file: string): void {
     if (this.own !== file) {
-      for (const release of this.releases.values()) {
-        release();
-      }
-      this.releases.clear();
       this.lanes.clear();
       this.journals.clear();
       this.laneReads.clear();
@@ -340,7 +369,6 @@ export class TranscriptSource {
       this.rowStarts = Int32Array.of(0);
       this.basis += 1;
       this.own = file;
-      this.releases.set(file, this.sync.want(this.hub, file));
     } else {
       // the same file
     }
@@ -367,20 +395,6 @@ export class TranscriptSource {
   private inFlightKey(): string {
     const flight = this.model.inFlight;
     return `${String(flight.answer)}|${JSON.stringify(flight.after ?? null)}|${flight.lane !== undefined ? `${flight.lane.session}:${String(flight.lane.timestamp)}` : ""}|${flight.tools.join(",")}`;
-  }
-
-  /** A lane's journal read whole (its count not known yet: asked); one that cannot be read shows nothing. */
-  private async fillLane(file: string): Promise<void> {
-    if (this.unreadable.has(file)) {
-      return;
-    } else {
-      try {
-        await this.sync.fill(this.hub, file, { whole: true, probe: true });
-      } catch {
-        this.unreadable.add(file); // a lane's journal gone, or not this hub's: its lane shows nothing
-        this.publish();
-      }
-    }
   }
 
   /** Nothing written: the window of nothing (the agent's unwritten entries are drawn meanwhile), ready: nothing to wait for. */
@@ -607,15 +621,13 @@ export class TranscriptSource {
     return (this.scan?.anchors ?? []).filter(({ n }) => onBranch(this.branch.numbers, n)).map(({ anchor }) => anchor);
   }
 
-  /** Its foreground subagents' journals: copied too, wanted while the session is; their messages read once each changes. */
+  /** Its foreground subagents' journals: needed too (the planner reads them while the window is shown); their messages read once each changes. */
   private readLanes(): Answer<void> {
     for (const anchor of this.anchorsOnBranch()) {
       if ("end" in anchor || this.lanes.has(anchor.file)) {
-        // no messages from it, or copied already
+        // no messages from it, or known already
       } else {
         this.lanes.add(anchor.file);
-        this.releases.set(anchor.file, this.sync.want(this.hub, anchor.file));
-        void this.fillLane(anchor.file);
       }
     }
     const reads = [...this.lanes]
@@ -702,6 +714,7 @@ export class TranscriptSource {
     const lane = wanted !== undefined ? /^lane:(.+):(\d+)$/.exec(wanted) : null;
     const live = wanted !== undefined ? /^live:(\d+)$/.exec(wanted) : null;
     const at = (place: number | undefined): { from: number; to: number } | undefined => (place !== undefined ? { from: Math.max(0, Math.min(length - 1, place)), to: Math.max(0, Math.min(length - 1, place)) } : undefined);
+    this.wantedMissing = false;
     if (wanted === undefined) {
       return undefined;
     } else if (known !== undefined) {
@@ -715,7 +728,11 @@ export class TranscriptSource {
     } else if (live !== null) {
       return whenAnswered(this.sync.store.answers(this.hub, own, [Number(live[1])]), (answers) => at(answers.map((answer) => placeOn(this.branch.numbers, answer.n)).find((place) => place !== undefined)));
     } else if (id !== undefined) {
-      return whenAnswered(this.sync.store.numberOf(this.hub, own, id), (n) => at(n !== undefined ? placeOn(this.branch.numbers, n) : undefined));
+      return whenAnswered(this.sync.store.numberOf(this.hub, own, id), (n) => {
+        // an entry not here while the copy is not whole: what is read for it is the whole journal
+        this.wantedMissing = n === undefined && this.journals.get(own)?.whole !== true;
+        return at(n !== undefined ? placeOn(this.branch.numbers, n) : undefined);
+      });
     } else {
       return undefined; // no entry's key
     }
@@ -758,12 +775,59 @@ export class TranscriptSource {
     return { from: Math.min(from, length), to: Math.min(Math.max(to, from), length) };
   }
 
+  /** The window's point: a key waited for (its entry, or none in the store yet), else the end it follows, else the first entry in sight. */
+  private pointOf(wanted: { from: number; to: number } | undefined, sight: { from: number; to: number }): "end" | number | "unknown" {
+    const numbers = this.branch.numbers;
+    if (this.sight.wanted !== undefined && this.wantedMissing) {
+      return "unknown";
+    } else if (wanted !== undefined) {
+      return numbers[wanted.from] ?? "end";
+    } else if (this.sight.following) {
+      return "end";
+    } else {
+      return numbers[sight.from] ?? "end";
+    }
+  }
+
+  /**
+   * Whether the window is ready: it was for the same point (a window held anew, another branch or
+   * another key waited for is another point), or the store holds the page around its point now —
+   * READY_ENTRIES up to the journal's end, READY_ENTRIES around an entry waited for; what the view
+   * scrolls to of what it holds is ready.
+   */
+  private readyNow(journal: StoredJournal | undefined, missing: readonly NumberRange[]): boolean {
+    const point = `${this.heldEpoch}|${this.basis}|${this.sight.wanted ?? ""}`;
+    const count = journal?.count ?? 0;
+    const half = Math.floor(READY_ENTRIES / 2);
+    let ready: boolean;
+    if (!this.held || journal === undefined) {
+      ready = false;
+    } else if (this.readyFor === point || count === 0) {
+      ready = true;
+    } else if (this.point === "unknown") {
+      ready = false; // the entry waited for is read first
+    } else if (this.point === "end" || (this.sight.following && this.sight.wanted === undefined)) {
+      ready = within(missing, { from: Math.max(1, count - READY_ENTRIES + 1), to: count + 1 }).length === 0;
+    } else if (this.sight.wanted !== undefined) {
+      ready = within(missing, { from: Math.max(1, this.point - half), to: Math.min(count + 1, this.point + half + 1) }).length === 0;
+    } else {
+      ready = true; // a place the view scrolled to: what it shows is held
+    }
+    if (ready) {
+      this.readyFor = point;
+    } else {
+      // not yet
+    }
+    return ready;
+  }
+
   /** The window moved to the sight when it does not cover it: its new entries read, those it left let go; the results of its calls. */
   private readWindow(own: string): Answer<void> {
     const length = this.branch.numbers.length;
     const store = this.sync.store;
     return whenAnswered(this.wantedPlace(own), (wanted) => {
       const sight = { from: Math.min(this.sight.from, Math.max(0, length - 1)), to: Math.min(Math.max(this.sight.from, this.sight.to), Math.max(0, length - 1)) };
+      this.point = this.pointOf(wanted, sight);
       const window = !this.covered() || wanted !== undefined ? { ...this.windowFor(wanted ?? sight), basis: this.basis } : this.window;
       this.window = window;
       const numbers = this.branch.numbers.subarray(window.from, window.to);
@@ -1006,6 +1070,11 @@ export class TranscriptSource {
     }
   }
 
+  /** Whether everything of the session's journal and its lanes' was in the store when last drawn. */
+  private get whole(): boolean {
+    return this.own !== undefined && this.journals.get(this.own)?.whole === true && [...this.lanes].every((file) => this.unreadable.has(file) || this.journals.get(file)?.whole === true);
+  }
+
   /** The window and what stands for the rest into the model; what of the journal is copied while some is not. */
   private setWindow(own: string, journal: StoredJournal | undefined): Answer<void> {
     const complete = this.branch.complete && journal?.whole === true && this.whole;
@@ -1019,8 +1088,7 @@ export class TranscriptSource {
         const results = new Map([...this.results, ...this.resultsInWindow()]);
         const absent = missing.reduce((sum, range) => sum + range.to - range.from, 0);
         const inventory = (this.scan?.inventories ?? []).filter(({ n }) => onBranch(this.branch.numbers, n)).at(-1)?.inventory;
-        // ready once the store holds the journal's last entry: the page opening shows (task 72 makes it the page of any place)
-        const ready = this.held && journal !== undefined && (count === 0 || !missing.some((range) => range.from <= count && count < range.to));
+        const ready = this.readyNow(journal, missing);
         this.model.setWindow({
           held: this.held,
           ready,

@@ -13,8 +13,9 @@ import type { DocumentProblem } from "#protocol/documents/document.ts";
 import { AgentModel } from "./agent-model.ts";
 import { TranscriptSource } from "./transcript-source.ts";
 import type { Sight } from "./transcript-viewport.ts";
-import type { SessionStore } from "../store/store.ts";
+import type { SessionStore, StoreNote } from "../store/store.ts";
 import { SessionSync } from "../store/sync.ts";
+import { ReadPlanner, type Attention, type ListedJournal } from "../store/planner.ts";
 import { TerminalModel } from "./terminal-model.ts";
 import { McpLending, withheldSetting } from "./mcp-lending.ts";
 import { systemClock, type Clock } from "#protocol/clock.ts";
@@ -106,8 +107,43 @@ export class ClientModel {
     this.store = store;
     this.sync = new SessionSync({
       store,
-      read: (hub, file, generation, from, to) => this.connection(hub).request("journal_read", { file, generation, from, to }),
+      read: (hub, file, generation, from, to, limit) => this.connection(hub).request("journal_read", { file, generation, from, to, ...(limit !== undefined ? { limit } : {}) }),
       log: () => this.log,
+    });
+    this.planner = new ReadPlanner({
+      sync: this.sync,
+      attention: () => this.attention(),
+      lists: () => this.listedOrder,
+      hubs: () => [...this.connections.keys()].filter((hub) => this.hubs.get(hub)?.state === "online"),
+      readList: (hub) => this.readList(hub),
+      log: () => this.log,
+      now: () => this.now(),
+    });
+    // a journal of a session shown that cannot be read: its lane shows nothing
+    this.planner.onFailed((hub, file) => {
+      for (const source of this.sources.values()) {
+        if (source.hub === hub) {
+          source.failedToRead(file);
+        } else {
+          // another hub's
+        }
+      }
+    });
+    // a journal of a session shown made whole: what stands for its rest drawn exact
+    this.planner.onWhole((hub, file) => {
+      for (const source of this.sources.values()) {
+        if (source.hub === hub) {
+          source.madeWhole(file);
+        } else {
+          // another hub's
+        }
+      }
+    });
+    // the store replaced (its thread failed): the hubs' lists told to the new one
+    this.sync.onReplaced(() => {
+      for (const [hub, sessions] of this.lists) {
+        void this.sync.reconcile(hub, sessions, Date.now()).catch((error: unknown) => this.log.warn("client_store_reconcile_failed", { hub, ...errorFields(error) }));
+      }
     });
     this.ui = ui;
     ui.onChange(() => this.changed());
@@ -297,6 +333,8 @@ export class ClientModel {
     for (const listener of this.listeners) {
       listener();
     }
+    // the plan of reads follows the model as its listeners left it
+    this.planner.replan();
   }
 
   /**
@@ -431,6 +469,7 @@ export class ClientModel {
   /** Closes every endpoint for good (no reconnects). */
   dispose(): void {
     this.disposed = true;
+    this.planner.stop();
     for (const connection of this.endpoints) {
       connection.close();
     }
@@ -681,7 +720,7 @@ export class ClientModel {
       // what was read from its file goes on as the agent's: the same items, nothing drawn again
       const file = this.agents.get(key)?.sessionFile;
       const stored = file !== undefined ? this.stored.get(storedKey(node, file)) : undefined;
-      const model = stored?.model ?? new AgentModel(agentId);
+      const model = stored ?? new AgentModel(agentId);
       if (stored !== undefined && file !== undefined) {
         // its source goes on as the agent's: the same file, the same ranges
         model.adopt(agentId);
@@ -793,13 +832,47 @@ export class ClientModel {
    * Whether views draw this client's models (a Workbench says so): then a model holds a window where
    * its view looks, told by it, and until a view tells it, one at its end while fewer than
    * WINDOWS_KEPT are held. A client without views (a script, a test's driver) has nothing to tell it:
-   * each model holds a window from its start that follows its end.
+   * each model holds a window from its start that follows its end, and every window is shown: what
+   * each needs is read.
    */
   private viewed = false;
 
-  /** Views draw this client's models from now on (the Workbench made over it). */
-  drawnByViews(): void {
+  /** The window's attention and clock (a Workbench's), once views draw this client's models. */
+  private attending: { attention: () => Attention; now: () => number } | undefined;
+
+  /** Reads what the store's journals lack, as the window attends to them (store/planner.ts). */
+  readonly planner: ReadPlanner;
+
+  /** Views draw this client's models from now on (the Workbench made over it): what they attend to is read, by their clock. */
+  attend(attention: () => Attention, now: () => number): void {
     this.viewed = true;
+    this.attending = { attention, now };
+    this.changed();
+  }
+
+  /** What the window attends to; a client without views: every model's window, shown. */
+  private attention(): Attention {
+    const attending = this.attending;
+    if (attending !== undefined) {
+      return attending.attention();
+    } else {
+      const needs = [...this.sources.values()].flatMap((source) => source.need() ?? []);
+      return { tabs: [], shown: undefined, needs, recent: [], prefetch: "off" };
+    }
+  }
+
+  private now(): number {
+    return this.attending?.now() ?? Date.now();
+  }
+
+  /** What opening the store did, and what failed after: logged; a store that failed and was replaced, told to whoever kept something of it. */
+  storeNote(note: StoreNote): void {
+    if (note.event === "client_store_failed") {
+      this.log.warn(note.event, note.fields);
+      this.sync.storeReplaced();
+    } else {
+      this.log.info(note.event, note.fields);
+    }
   }
 
   /**
@@ -818,11 +891,6 @@ export class ClientModel {
       this.windowsShown = this.windowsShown.slice(0, WINDOWS_KEPT);
       source.want(sight);
     }
-  }
-
-  /** Whether a source of a window held reads or draws now (the window waits on it). */
-  get windowsLoading(): boolean {
-    return this.windowsShown.some((model) => this.sourceOf(model)?.loading === true);
   }
 
   /**
@@ -856,21 +924,17 @@ export class ClientModel {
       .catch((error: unknown) => this.log.warn("journal_read_failed", { hub: node, file: snapshot.journal.file, ...errorFields(error) }));
   }
 
-  /** Every entry of a followed agent's branch, the nearest to where its window looks first. */
-  async loadAll(node: string, agentId: string): Promise<void> {
-    await this.sources.get(agentKey(node, agentId))?.load();
-  }
-
-  /** Stored sessions read without their agents (journal_read), by node and file: when they were last checked. */
-  readonly stored = new Map<string, { model: AgentModel; checked: number }>();
-
-  /** A stored session's journal as copied: its generation and count (undefined: not read). */
-  storedJournal(node: string, file: string): { generation: string; count: number } | undefined {
-    return this.sources.get(storedKey(node, file))?.journal();
-  }
+  /** Stored sessions drawn without their agents (a tab shown whose agent is not running), by node and file. */
+  readonly stored = new Map<string, AgentModel>();
 
   /** The hubs' lists of stored sessions as last read (sessions_list), by node and file: names, journals' generations and counts. */
   readonly listed = new Map<string, SessionListItem>();
+
+  /** Each hub's list as last read. */
+  private readonly lists = new Map<string, readonly SessionListItem[]>();
+
+  /** The sessions of every hub's list, the most recently changed first (what the planner loads ahead). */
+  private listedOrder: readonly ListedJournal[] = [];
 
   /** A hub's list read (sessions_list): kept for the sessions' names and their files' mtimes. */
   async readList(node: string): Promise<SessionListItem[]> {
@@ -883,6 +947,11 @@ export class ClientModel {
     for (const session of sessions) {
       this.listed.set(storedKey(node, session.path), session);
     }
+    this.lists.set(node, sessions);
+    this.listedOrder = [...this.lists]
+      .flatMap(([hub, list]) => list.map((session) => ({ hub, session })))
+      .sort((a, b) => b.session.modified - a.session.modified)
+      .map(({ hub, session }) => ({ hub, file: session.path }));
     this.changed();
     return sessions;
   }
@@ -893,39 +962,32 @@ export class ClientModel {
   }
 
   storedModel(node: string, file: string | undefined): AgentModel | undefined {
-    return file !== undefined ? this.stored.get(storedKey(node, file))?.model : undefined;
+    return file !== undefined ? this.stored.get(storedKey(node, file)) : undefined;
   }
 
   /**
-   * Reads a stored session's journal whole (transcript-source.ts), the part the window looks at
-   * first, unless what was copied is current (its generation and count on its hub's list); what it
-   * gained is read on (another generation anew). Its state and view come from its branch
-   * (protocol/stored-view.ts) as it is drawn. `session`: its id and folder.
+   * A stored session shown without its agent: its model and source made (once), its journal as its
+   * hub's list names it told to the store and drawn from it; the read planner reads what its window
+   * needs. Its state and view come from its branch (protocol/stored-view.ts) as it is drawn, until an
+   * agent serves it. `session`: its id and folder.
    */
-  async readStored(node: string, file: string, now: number, session: { sessionId: string; cwd: string }): Promise<void> {
+  openStored(node: string, file: string, session: { sessionId: string; cwd: string }): AgentModel {
     const key = storedKey(node, file);
-    const known = this.sources.get(key);
-    const listed = this.listed.get(key);
-    const stored = this.stored.get(key);
-    const journal = { file, generation: listed?.generation ?? "", count: listed?.count ?? 0 };
-    if (known !== undefined && stored !== undefined) {
-      stored.checked = now;
-      const copied = known.journal();
-      if (listed !== undefined && copied?.generation === listed.generation && copied.count === listed.count && known.whole) {
-        return; // the journal is as it was copied (its hub's list says)
-      } else {
-        await known.track(journal, listed === undefined);
-        await known.load();
-      }
+    const known = this.stored.get(key);
+    if (known !== undefined) {
+      return known;
     } else {
+      const listed = this.listed.get(key);
       const model = new AgentModel("");
-      // its state and view from its branch, as it is drawn, until an agent serves it (its snapshot tells them then)
       const source = this.sourceFor(node, model, session);
       this.sources.set(key, source);
-      this.stored.set(key, { model, checked: now });
+      this.stored.set(key, model);
       model.onChange(() => this.changed());
-      await source.track(journal, listed === undefined);
-      await source.load();
+      // a session not on its hub's list (not listed yet): its journal asked what it has
+      void source
+        .track({ file, generation: listed?.generation ?? "", count: listed?.count ?? 0 }, listed === undefined)
+        .catch((error: unknown) => this.log.warn("journal_read_failed", { hub: node, file, ...errorFields(error) }));
+      return model;
     }
   }
 

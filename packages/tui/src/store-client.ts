@@ -7,8 +7,8 @@
 
 import { Worker } from "node:worker_threads";
 import { workerStore, type StoreFailed, type StorePort } from "#client/store/worker-store.ts";
-import { SqlStore, type Answer, type OpenedStore, type Reconciled, type SessionStore, type StoreNote, type StoredView } from "#client/store/store.ts";
-import type { Ingested, JournalTold, NumberRange } from "#client/store/ingest.ts";
+import { SqlStore, type Answer, type IngestedHeld, type OpenedStore, type Reconciled, type SessionStore, type StoreNote, type StoredView } from "#client/store/store.ts";
+import type { Held, JournalTold, NumberRange } from "#client/store/ingest.ts";
 import type { StoredAnswer, StoredBranch, StoredJournal, StoredMatch, StoredResult, StoredRow } from "#client/store/queries.ts";
 import type { Matcher } from "#client/model/item-text.ts";
 import type { JournalLine, SessionListItem } from "#protocol/hub.ts";
@@ -113,7 +113,7 @@ class TuiStore implements SessionStore {
     const serving = this.serving;
     switch (serving.kind) {
       case "worker":
-        return this.held(ask(serving.store));
+        return this.holding(ask(serving.store));
       case "memory":
         return ask(serving.store);
       case "closed":
@@ -124,7 +124,7 @@ class TuiStore implements SessionStore {
   }
 
   /** The process held up by the thread until `answer` comes. */
-  private held<T>(answer: Answer<T>): Promise<T> {
+  private holding<T>(answer: Answer<T>): Promise<T> {
     if (this.waiting === 0) {
       this.worker.ref();
     } else {
@@ -148,7 +148,7 @@ class TuiStore implements SessionStore {
     switch (serving.kind) {
       case "worker":
         try {
-          await this.held(serving.store.close());
+          await this.holding(serving.store.close());
         } catch (error) {
           this.tell({ event: "client_store_failed", fields: { reason: `closing: ${error instanceof Error ? error.message : String(error)}` } });
         }
@@ -169,12 +169,16 @@ class TuiStore implements SessionStore {
     return this.call((store) => store.journal(hub, file));
   }
 
-  ingest(hub: string, file: string, told: JournalTold): Answer<Ingested> {
+  ingest(hub: string, file: string, told: JournalTold): Answer<IngestedHeld> {
     return this.call((store) => store.ingest(hub, file, told));
   }
 
   missing(hub: string, file: string): Answer<NumberRange[]> {
     return this.call((store) => store.missing(hub, file));
+  }
+
+  held(hub: string, file: string): Answer<Held | undefined> {
+    return this.call((store) => store.held(hub, file));
   }
 
   reconcile(hub: string, sessions: readonly SessionListItem[], asked: number): Answer<Reconciled> {

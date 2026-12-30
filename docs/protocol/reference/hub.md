@@ -4,7 +4,7 @@
 
 Frames between a client and a hub, one JSON object per line ([behavior](../hub.md)).
 
-Protocol version: 18.
+Protocol version: 19.
 
 ## Client frames
 
@@ -185,7 +185,7 @@ Sessions stored on the hub, newest first, with the agent serving each, its journ
 
 ### `journal_read`
 
-A session journal's entries by number, as its file holds them (each line as it is), at most 2000 or 8 MB (at least one) an answer: the client asks again for the rest. Another generation than the one named is the error generation_changed naming the file's. → { generation, count, entries: [{ n, line }] }
+A session journal's entries by number, as its file holds them (each line as it is), at most the client's limit and never more than 2000 or 8 MB (at least one) an answer; next, the number of the first entry of the range not read, absent when the range was read whole: the client asks again for the rest. Another generation than the one named is the error generation_changed naming the file's. → { generation, count, entries: [{ n, line }], next? }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -193,6 +193,7 @@ A session journal's entries by number, as its file holds them (each line as it i
 | `generation` | string | yes | The journal's generation the client copies (sessions_list, journal_appended, a snapshot's journal); empty when it knows none |
 | `from` | integer | yes | The first entry's number (the file's line, 1 the first after the header) |
 | `to` | integer | yes | The number after the last |
+| `limit` | { entries, bytes } |  | The page the client asks for; the hub's own limits (2000 entries, 8 MB) when absent, and never more than them |
 
 ### `agents_list`
 

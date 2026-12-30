@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { AgentModel, type TranscriptItem } from "#client/model/agent-model.ts";
 import { TranscriptSource } from "#client/model/transcript-source.ts";
 import { SessionSync } from "#client/store/sync.ts";
-import { memoryStore } from "#testkit/store.ts";
+import { memoryStore, ShownSources } from "#testkit/store.ts";
 import type { SnapshotData } from "#protocol/hap.ts";
 import type { RawDriver } from "#testkit/drivers/raw.ts";
 import { defineScenario, runScenario } from "#testkit/scenario/scenario.ts";
@@ -68,15 +68,18 @@ const builder = (name: string, prompt: string, more: Record<string, unknown>) =>
 
 /** A client's model of the session drawn from its journal, to the agent's leaf (attached again) or to the file's end (stored), through a store of its own. */
 async function fromJournal(raw: RawDriver, model: AgentModel, file: string): Promise<AgentModel> {
-  const sync = new SessionSync({ store: memoryStore(), read: (_hub, path, generation, from, to) => raw.api.request("journal_read", { file: path, generation, from, to }), log: () => raw.client.log });
-  const source = new TranscriptSource(model, sync, {
-    hub: raw.hub,
-    leaf: () => (model.agentId !== "" ? model.session?.leaf : undefined),
-  });
-  // shown from its start to its end: its window holds all of it
+  const sync = new SessionSync({ store: memoryStore(), read: (_hub, path, generation, from, to, limit) => raw.api.request("journal_read", { file: path, generation, from, to, ...(limit !== undefined ? { limit } : {}) }), log: () => raw.client.log });
+  const shown = new ShownSources(sync, [raw.hub]);
+  const source = shown.show(
+    new TranscriptSource(model, sync, {
+      hub: raw.hub,
+      leaf: () => (model.agentId !== "" ? model.session?.leaf : undefined),
+    }),
+  );
+  // shown from its start to its end: its window holds all of it, read whole
   source.want({ from: 0, to: 0, following: true });
   await source.track({ file, generation: "", count: 0 }, true);
-  await source.load();
+  await shown.readWhole();
   return model;
 }
 

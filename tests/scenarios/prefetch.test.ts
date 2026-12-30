@@ -1,17 +1,16 @@
-// Loading ahead reads what changed, not what was read: the hubs' lists come first, so a tab without
-// an agent shows its session's name at once (before its file is read); a session of the list is
-// copied into the client's store alone (no model of it in memory); one whose journal's generation
-// and count on the list are unchanged is not read again; one that grew takes its new entries from
-// the hint, joined to what was read.
+// Loading ahead (the read planner, store/planner.ts) reads what changed, not what was read: the hubs'
+// lists come first, so a tab without an agent shows its session's name at once (before its file is
+// read); a session of the list is copied into the client's store alone (no model of it in memory);
+// the lists read again a minute on read no session that did not change; one that grew takes its new
+// entries from the hint, joined to what was read.
 
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { after, test } from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { storedKey, ClientModel } from "#client/model/client-model.ts";
+import { ClientModel } from "#client/model/client-model.ts";
 import { memoryStore } from "#testkit/store.ts";
-import { PREFETCH_RECHECK_MS } from "#client/model/prefetch.ts";
+import { LISTS_RECHECK_MS } from "#client/store/planner.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
 import { ManualClock } from "#protocol/clock.ts";
 import { cwdSessionsDir } from "#protocol/layout.ts";
@@ -55,6 +54,21 @@ function stored(stand: Stand, name: string, turns: number): { id: string; path: 
   return { id: session.getSessionId(), path };
 }
 
+/** Whether the client's store holds a journal whole (its answers in the same turn: the store in memory). */
+function whole(client: ClientModel, file: string): boolean {
+  const journal = client.store.journal("local", file);
+  return !(journal instanceof Promise) && journal?.whole === true;
+}
+
+/** Every line of a journal as the client's store holds it, joined. */
+function heldText(client: ClientModel, file: string): string {
+  const journal = client.store.journal("local", file);
+  assert.ok(journal !== undefined && !(journal instanceof Promise));
+  const lines = client.store.lines("local", file, Int32Array.from({ length: journal.count }, (_, at) => at + 1));
+  assert.ok(!(lines instanceof Promise));
+  return lines.map((line) => line.line).join("\n");
+}
+
 test("loading ahead: names from the lists at once, an unchanged session not read again, a grown one's new entries told with the hint", async () => {
   const stand = await createStand();
   stands.push(stand);
@@ -68,10 +82,10 @@ test("loading ahead: names from the lists at once, an unchanged session not read
   let release = (): void => undefined;
   let alphaAnswered = 0;
   const held = new Promise<void>((resolve) => (release = resolve));
-  const passes: number[] = [];
+  const settles: number[] = [];
   const client = new ClientModel(memoryStore());
   clients.push(client);
-  client.log = new Logger("tui", (record) => (record.event === "prefetch_pass" ? passes.push(Date.now()) : undefined));
+  client.log = new Logger("tui", (record) => (record.event === "reading_settled" ? settles.push(Date.now()) : undefined));
   await client.addEndpoint(
     async () => {
       const connection = await stand.connect("unix");
@@ -91,21 +105,17 @@ test("loading ahead: names from the lists at once, an unchanged session not read
   ).first;
   const clock = new ManualClock(Date.now());
   const workbench = new Workbench(client, { cwd: stand.project, clock });
-  // as a window's first draw does: loading ahead starts on a change
+  // as a window's first draw does
   client.changed();
 
   // the tab's name from the list, while its file is still being read
   await until(() => workbench.tabs()[0]?.title === "alpha work", "the tab named from the list").catch((error: unknown) => {
-    throw new Error(`${String(error)}: tabs ${JSON.stringify(workbench.tabs().map((tab) => [tab.hub, tab.sessionFile, tab.title]))}, listed ${JSON.stringify([...client.listed.keys()])}, passes ${passes.length}`);
+    throw new Error(`${String(error)}: tabs ${JSON.stringify(workbench.tabs().map((tab) => [tab.hub, tab.sessionFile, tab.title]))}, listed ${JSON.stringify([...client.listed.keys()])}`);
   });
   // (its entries may come with the hub's journal_appended meanwhile: the hub tells every client of a file it saw grow)
   assert.equal(alphaAnswered, 0, "its file not read yet");
   release();
-  const betaWhole = (): boolean => {
-    const journal = client.store.journal("local", beta.path);
-    return !(journal instanceof Promise) && journal?.whole === true;
-  };
-  await until(() => client.storedModel("local", alpha.path)?.complete === true && betaWhole() && passes.length > 0, "both read whole");
+  await until(() => whole(client, alpha.path) && whole(client, beta.path) && !client.planner.busy, "both read whole");
   assert.equal(client.storedModel("local", beta.path), undefined, "the list's session: in the store alone");
   const branch = client.store.branch("local", beta.path, undefined);
   assert.ok(branch !== undefined && !(branch instanceof Promise));
@@ -119,24 +129,21 @@ test("loading ahead: names from the lists at once, an unchanged session not read
   const counted = new Map(reads);
 
   // a minute on, nothing changed: the lists are read, no session is
-  const before = passes.length;
-  clock.advance(PREFETCH_RECHECK_MS);
+  const before = settles.length;
+  clock.advance(LISTS_RECHECK_MS);
   client.changed();
-  await until(() => passes.length > before, "the next pass");
+  await until(() => settles.length > before, "the lists read again");
   assert.deepEqual(reads, counted, "no session read again");
 
   // alpha grows: the list's pass over it tells its new entries (journal_appended, inline), joined to what was read
   const grown = SessionManager.open(alpha.path);
   grown.appendMessage({ role: "user", content: [{ type: "text", text: "alpha question late" }], timestamp: Date.now() });
   grown.appendMessage(answer("alpha answer late"));
-  const again = passes.length;
-  clock.advance(PREFETCH_RECHECK_MS);
+  clock.advance(LISTS_RECHECK_MS);
   client.changed();
-  await until(() => passes.length > again, "the pass after it grew");
+  await until(() => whole(client, alpha.path) && heldText(client, alpha.path).includes("alpha answer late") && !client.planner.busy, "its new entries told");
   assert.equal(reads.get(alpha.path), counted.get(alpha.path), "alpha's new entries came with the hint: not read");
   assert.equal(reads.get(beta.path), counted.get(beta.path), "beta not read");
-  const items = JSON.stringify(client.storedModel("local", alpha.path)?.items ?? []);
-  assert.ok(items.includes("alpha answer late") && items.includes("alpha work question 0"), "the new entries joined to the old");
-  assert.ok(client.stored.get(storedKey("local", alpha.path)) !== undefined);
-  workbench.stopPrefetch();
+  assert.ok(heldText(client, alpha.path).includes("alpha work question 0"), "the new entries joined to the old");
+  workbench.stop();
 });

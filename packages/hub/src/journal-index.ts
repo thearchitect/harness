@@ -23,7 +23,7 @@ import { readdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { ownSubagentMark } from "#protocol/entry-types.ts";
-import type { JournalLine, SessionListItem } from "#protocol/hub.ts";
+import type { JournalLine, JournalPage, SessionListItem } from "#protocol/hub.ts";
 import { journalGeneration } from "#store/session-files.ts";
 
 export type SessionSummary = Omit<SessionListItem, "agent">;
@@ -360,20 +360,25 @@ export class JournalIndex {
   /**
    * The entries numbered `from` to `to` (`to` exclusive) as the file holds them, each read at its
    * place: at most `limit.entries`, and no more than `limit.bytes` but the first. A blank or malformed
-   * line has its number and no entry: it is not among them.
+   * line has its number and no entry: it is not among them. `next`: the number of the first entry of
+   * the range not read (undefined: the range read whole).
    */
-  read(path: string, from: number, to: number, limit: { entries: number; bytes: number }): JournalLine[] {
-    const places = this.statements.places.all(path, from, to, limit.entries) as { n: number; offset: number; length: number }[];
+  read(path: string, from: number, to: number, limit: JournalPage): { lines: JournalLine[]; next: number | undefined } {
+    // one place more than the page: the first not read, if any
+    const places = this.statements.places.all(path, from, to, limit.entries + 1) as { n: number; offset: number; length: number }[];
     if (places.length === 0) {
-      return [];
+      return { lines: [], next: undefined };
     } else {
       const fd = openSync(path, "r");
       try {
         const lines: JournalLine[] = [];
         let bytes = 0;
+        let next: number | undefined;
         for (const place of places) {
-          if (lines.length > 0 && bytes + place.length > limit.bytes) {
-            break; // the rest in the next read
+          if (next !== undefined) {
+            // the page is full: the rest in the next read
+          } else if (lines.length >= limit.entries || (lines.length > 0 && bytes + place.length > limit.bytes)) {
+            next = place.n;
           } else {
             const buffer = Buffer.allocUnsafe(place.length);
             const read = readFully(fd, buffer, place.offset);
@@ -381,7 +386,7 @@ export class JournalIndex {
             bytes += place.length;
           }
         }
-        return lines;
+        return { lines, next };
       } finally {
         closeSync(fd);
       }

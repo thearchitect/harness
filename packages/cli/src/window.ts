@@ -120,7 +120,7 @@ export async function startWindow(options: WindowOptions): Promise<HarnessWindow
     client.log = log.logger;
     client.log.info("start", { harness: options.version, argv: process.argv.slice(2), cwd: options.cwd, columns: process.stdout.columns, rows: process.stdout.rows, term: process.env.TERM, program: process.env.TERM_PROGRAM });
     // what opening the store did, and a failure of its thread later
-    sessions.onNote((note) => client.log.info(note.event, note.fields));
+    sessions.onNote((note) => client.storeNote(note));
   }
 
   // this machine's hub: the window's tabs are its workspace, so the first frame waits for it alone.

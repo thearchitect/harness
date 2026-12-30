@@ -17,6 +17,7 @@ import { itemsOfEntry, scanItem, type Entry } from "../model/entry-items.ts";
 import type { NoticeScan } from "../model/notices.ts";
 import { parseEntry } from "./ingest.ts";
 import { SessionSync, type JournalHint, type JournalRead } from "./sync.ts";
+import { ReadPlanner } from "./planner.ts";
 
 /** A small seeded generator (mulberry32): the same run for the same seed. */
 function random(seed: number): () => number {
@@ -46,9 +47,12 @@ for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
     let generations = 0;
     let stamp = 1_000;
     const store = memoryStore();
+    // what the sync and the planner warned of: a failure names them
+    const warnings: string[] = [];
+    const logger = new Logger("tui", (record) => (record.level === "warn" ? warnings.push(JSON.stringify(record)) : undefined));
     const sync = new SessionSync({
       store,
-      log: () => new Logger("tui", () => undefined),
+      log: () => logger,
       read: async (_hub, file, generation, from, to): Promise<JournalRead> => {
         const journal = files.get(file);
         if (journal === undefined) {
@@ -59,8 +63,10 @@ for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
           // the hub's limit: an answer may end early
           const limit = 1 + Math.floor(next() * 12);
           const count = journal.lines.length;
-          const entries = journal.lines.slice(from - 1, Math.min(to - 1, count, from - 1 + limit)).map((line, at) => ({ n: from + at, line }));
-          return { generation: journal.generation, count, entries };
+          const end = Math.min(to, count + 1);
+          const last = Math.min(end, from + limit);
+          const entries = journal.lines.slice(from - 1, last - 1).map((line, at) => ({ n: from + at, line }));
+          return { generation: journal.generation, count, entries, ...(last < end ? { next: last } : {}) };
         }
       },
     });
@@ -71,6 +77,27 @@ for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
     const model = new AgentModel("a");
     const source = new TranscriptSource(model, sync, { hub: HUB, leaf: () => undefined });
     source.want({ from: 0, to: 0, following: true });
+    // read as a window loading everything ahead reads: the shown one's need, then every listed journal whole
+    const planner = new ReadPlanner({
+      sync,
+      attention: () => ({ tabs: [], shown: undefined, needs: [source.need() ?? []].flat(), recent: [], prefetch: "all" }),
+      lists: () => [...files.keys()].map((file) => ({ hub: HUB, file })),
+      hubs: () => [HUB],
+      readList: async () => undefined,
+      log: () => logger,
+      now: () => 0,
+    });
+    model.onChange(() => planner.replan());
+    const settled = async (): Promise<void> => {
+      planner.replan();
+      await planner.settled();
+      await source.settled();
+      if (planner.busy) {
+        await settled();
+      } else {
+        // read and drawn
+      }
+    };
     let inFlight: { timestamp: number } | undefined;
 
     const write = (file: string, count: number): JournalLine[] => {
@@ -147,13 +174,11 @@ for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
       // a reconnection: the list reconciles, what each copy lacks is read
       pending.length = 0;
       await sync.reconcile(HUB, list(), Date.now());
-      for (const [file] of files) {
-        await sync.fill(HUB, file, { whole: true });
-      }
+      await settled();
 
       for (const [file, journal] of files) {
         const count = journal.lines.length;
-        assert.deepEqual(await store.journal(HUB, file), { generation: journal.generation, count, whole: true }, `${file} as its hub has it`);
+        assert.deepEqual(await store.journal(HUB, file), { generation: journal.generation, count, whole: true }, `${file} as its hub has it; warned: ${warnings.join("\n")}`);
         const stored = await store.lines(HUB, file, Int32Array.from({ length: count }, (_, at) => at + 1));
         assert.deepEqual(
           stored.map((line) => line.line),
@@ -178,7 +203,7 @@ for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
 
       // the answer written in the window: shown once
       const written = inFlight;
-      await source.load();
+      await settled();
       const inBranch = written !== undefined ? model.items.filter((item) => item.kind === "message" && item.message.timestamp === written.timestamp).length : 0;
       if (written !== undefined && inBranch > 0) {
         assert.equal(inBranch, 1, "its item once");

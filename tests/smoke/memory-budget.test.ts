@@ -65,9 +65,9 @@ describe("a memory budget", { skip }, () => {
     await tui.waitForText((text) => text.includes(`long answer ${LONG_TURNS - 1}:`));
     const passes = (): { at: string; sessions: number }[] =>
       readLogs(home.layout.log, { sources: ["tui"] })
-        .filter((record) => record.event === "prefetch_pass")
+        .filter((record) => record.event === "reading_settled")
         .map((record) => ({ at: record.at, sessions: typeof record.sessions === "number" ? record.sessions : 0 }));
-    await until(() => passes().length > 0, "the window's first pass loading ahead");
+    await until(() => passes().length > 0, "the window's first reading settled");
     await tui.settle();
     const settledAt = passes().at(-1)?.at ?? "";
     const copied = passes().reduce((sum, pass) => sum + pass.sessions, 0);

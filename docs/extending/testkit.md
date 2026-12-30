@@ -51,7 +51,7 @@ a clock (`tests/no-sleeps.test.ts` checks it, in the tests and in the testkit's 
 fakes alike). A test waits for a condition or an event:
 
 - A window's drivers settle on the window's own idle (`packages/tui/src/idle.ts`): it waits on
-  nothing of its own (no request in flight, no pass loading ahead, no agent starting, no scroll
+  nothing of its own (no request in flight, no read of the read planner's, no agent starting, no scroll
   being put back) and its last frame is drawn. The window in the test's process gives it as
   `App.whenIdle()`; the bundle's `harness` in a pseudo-terminal, with `HARNESS_IDLE_MARKS=1`, writes
   an APC mark after such a frame with the input bytes it read and its size, and a busy mark naming

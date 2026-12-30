@@ -23,6 +23,42 @@ export type JournalTold = { generation: string; count: number; lines: readonly J
 /** What it changed: entries added, entries derived, whether the copy was dropped for another generation. */
 export type Ingested = { added: number; derived: number; reset: boolean; changed: boolean };
 
+/**
+ * What the store holds of a journal: its generation and count, and the numbers 1…count not here yet
+ * — all of them, or (`scope`) those inside a range only: what one change of the same journal could
+ * change (the page it took and its borders, what its count grew by), the rest as told before.
+ */
+export type Held = { generation: string; count: number; missing: NumberRange[]; scope?: NumberRange };
+
+/** A copy of what the store holds made current by what it told: a scoped one merged into the copy of the same journal, else taken whole (undefined: not known). */
+export function mergeHeld(copy: Held | undefined, told: Held): Held | undefined {
+  const scope = told.scope;
+  if (scope === undefined) {
+    return told;
+  } else if (copy === undefined || copy.generation !== told.generation) {
+    return undefined; // nothing of this journal to merge into: asked whole
+  } else {
+    // what was missing outside the scope (to the old count), what the count grew by outside it, what is missing inside it
+    const grown = told.count > copy.count ? [{ from: copy.count + 1, to: told.count + 1 }] : [];
+    const outside = [...copy.missing, ...grown].flatMap((gap) => [
+      ...(gap.from < scope.from ? [{ from: gap.from, to: Math.min(gap.to, scope.from) }] : []),
+      ...(gap.to > scope.to ? [{ from: Math.max(gap.from, scope.to), to: gap.to }] : []),
+    ]);
+    const missing = [...outside, ...told.missing].filter((gap) => gap.to > gap.from).sort((a, b) => a.from - b.from);
+    // touching ranges joined
+    const joined: NumberRange[] = [];
+    for (const gap of missing) {
+      const last = joined.at(-1);
+      if (last !== undefined && gap.from <= last.to) {
+        last.to = Math.max(last.to, gap.to);
+      } else {
+        joined.push({ ...gap });
+      }
+    }
+    return { generation: told.generation, count: Math.max(copy.count, told.count), missing: joined };
+  }
+}
+
 /** A journal's line as an entry; undefined for a blank or malformed one, or one that is no entry of the tree (the header). */
 export function parseEntry(line: string | null): Entry | undefined {
   if (line === null || line === "") {

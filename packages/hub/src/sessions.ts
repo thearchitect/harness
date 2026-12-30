@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:f
 import { createLock, lockIdentity, lockNonce, removeLock } from "./lockfile.ts";
 import { join, resolve } from "node:path";
 import { HarnessError } from "#protocol/errors.ts";
-import { JOURNAL_READ_BYTES, JOURNAL_READ_ENTRIES, type HubOps } from "#protocol/hub.ts";
+import { JOURNAL_READ_BYTES, JOURNAL_READ_ENTRIES, type HubOps, type JournalPage } from "#protocol/hub.ts";
 import { cwdSessionsDir as cwdSessionsDirOf, layoutOf } from "#protocol/layout.ts";
 import type { JournalIndex, SessionSummary } from "./journal-index.ts";
 
@@ -31,16 +31,17 @@ export function listSessions(index: JournalIndex, dataDir: string, cwd?: string)
 
 /**
  * A session journal's entries by number (journal_read): `from` to `to` (1-based, `to` exclusive), each
- * line as the file holds it, read at its place the index keeps, at most JOURNAL_READ_ENTRIES or
- * JOURNAL_READ_BYTES (at least one; `page`, a test's smaller ones) — the client asks again for the
- * rest. The file indexed as it is now first. Another generation than the one named (empty: none
+ * line as the file holds it, read at its place the index keeps, at most the client's `limit` and
+ * never more than JOURNAL_READ_ENTRIES or JOURNAL_READ_BYTES (at least one; `page`, a test's smaller
+ * ones); `next` names the first entry not read — the client asks again for the rest. The file
+ * indexed as it is now first. Another generation than the one named (empty: none
  * known) is `generation_changed`. Only files under the sessions directory.
  */
 export async function readJournal(
   index: JournalIndex,
   dataDir: string,
   args: HubOps["journal_read"]["args"],
-  page: { entries: number; bytes: number } = { entries: JOURNAL_READ_ENTRIES, bytes: JOURNAL_READ_BYTES },
+  page: JournalPage = { entries: JOURNAL_READ_ENTRIES, bytes: JOURNAL_READ_BYTES },
 ): Promise<HubOps["journal_read"]["result"]> {
   const path = resolve(args.file);
   if (!isSessionFile(dataDir, path)) {
@@ -54,8 +55,10 @@ export async function readJournal(
     } else {
       const from = Math.max(1, args.from);
       const to = Math.min(args.to, journal.count + 1);
-      const entries = from < to ? index.read(path, from, to, page) : [];
-      return { generation: journal.generation, count: journal.count, entries };
+      // the client's page, within the hub's own
+      const limit = args.limit !== undefined ? { entries: Math.min(args.limit.entries, page.entries), bytes: Math.min(args.limit.bytes, page.bytes) } : page;
+      const { lines, next } = from < to ? index.read(path, from, to, limit) : { lines: [], next: undefined };
+      return { generation: journal.generation, count: journal.count, entries: lines, ...(next !== undefined ? { next } : {}) };
     }
   }
 }

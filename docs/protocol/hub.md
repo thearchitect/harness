@@ -106,10 +106,12 @@ generation and its number `n`: its line in the file, from 1 (the header is line 
 is the first 16 hex characters of the SHA-256 of the header line: another one is another file at
 that path (a rewrite of pi's), which a client copies anew.
 
-`journal_read { file, generation, from, to }` answers with the entries numbered `from` to `to`
-(`to` exclusive), each `{ n, line }`, `line` the file's line as it is, with the journal's generation
-and count: at most 2000 entries or 8 MB (one at least) an answer, the client asks again for the
-rest; a blank or malformed line has its number and no entry. Another generation than the one named
+`journal_read { file, generation, from, to, limit? }` answers with the entries numbered `from` to
+`to` (`to` exclusive), each `{ n, line }`, `line` the file's line as it is, with the journal's
+generation and count: at most the client's `limit { entries, bytes }` and never more than 2000
+entries or 8 MB (one at least, however large) an answer; `next` names the first entry of the range
+not read, absent when the range was read whole, and the client asks again from it; a blank or
+malformed line has its number and no entry. Another generation than the one named
 (empty: none known) is the error `generation_changed`, which names the file's (`generation`).
 
 The hub indexes the journals (`~/.harness/hub/index.db`: each entry's place, never its text) and

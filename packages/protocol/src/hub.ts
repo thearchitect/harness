@@ -76,6 +76,9 @@ export type JournalLine = { n: number; line: string };
 export const JOURNAL_READ_ENTRIES = 2000;
 export const JOURNAL_READ_BYTES = 8 * 1024 * 1024;
 
+/** The most entries and bytes a journal_read answers with (at least one entry, however large). */
+export type JournalPage = { entries: number; bytes: number };
+
 /** New entries up to this many bytes in all come inline with journal_appended; more, the hint alone. */
 export const JOURNAL_INLINE_BYTES = 256 * 1024;
 
@@ -116,11 +119,12 @@ export type HubOps = {
   sessions_list: { args: { cwd?: string }; result: { sessions: SessionListItem[] } };
   /**
    * A session journal's entries by number, running or not: `from` to `to` (1-based, `to` exclusive),
-   * each line as the file holds it, at most JOURNAL_READ_ENTRIES or JOURNAL_READ_BYTES (at least
-   * one) an answer. Another generation than `generation` is the error `generation_changed` naming the
-   * file's.
+   * each line as the file holds it, at most the client's `limit` and never more than
+   * JOURNAL_READ_ENTRIES or JOURNAL_READ_BYTES (at least one) an answer; `next`, the number of the
+   * first entry of the range not read (absent: the range read whole). Another generation than
+   * `generation` is the error `generation_changed` naming the file's.
    */
-  journal_read: { args: { file: string; generation: string; from: number; to: number }; result: { generation: string; count: number; entries: JournalLine[] } };
+  journal_read: { args: { file: string; generation: string; from: number; to: number; limit?: JournalPage }; result: { generation: string; count: number; entries: JournalLine[]; next?: number } };
   agents_list: { args: Record<string, never>; result: { agents: AgentInfo[] } };
   /** harness's documents of the hub's bundle (the help): `index.md` first, then by path. */
   docs_list: { args: Record<string, never>; result: { docs: { path: string; title: string }[] } };
