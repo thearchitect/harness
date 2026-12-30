@@ -219,7 +219,7 @@ const RowView = memo(function RowView({ row, expanded, onDownload }: { row: Row;
     case "tool":
       return <ToolRow call={row.call} result={row.result} live={row.live} expanded={expanded} onDownload={onDownload} />;
     case "streaming":
-      return <Assistant message={drawnLive(row.message)} />;
+      return <Assistant message={drawnLive(row.message)} rowKey={row.key} live />;
     case "item":
       return <ItemView item={row.item} />;
     default:
@@ -400,7 +400,8 @@ function DiffView({ edits }: { edits: Edit[] }) {
   );
 }
 
-function Assistant({ message }: { message: Message }) {
+/** An answer: `rowKey` its row's (the same from its first token to its end), `live` while it is written. */
+function Assistant({ message, rowKey, live }: { message: Message; rowKey: string; live: boolean }) {
   const blocks = blocksOf(message.content);
   return (
     <View style={{ gap: 4 }}>
@@ -410,7 +411,7 @@ function Assistant({ message }: { message: Message }) {
             {block.thinking}
           </T>
         ) : block.type === "text" && (block.text ?? "") !== "" ? (
-          <Markdown key={index} source={block.text ?? ""} />
+          <Markdown key={index} source={block.text ?? ""} placed={{ key: `${rowKey}/${index}`, live }} />
         ) : null,
       )}
       {message.stopReason === "error" ? (
@@ -442,7 +443,7 @@ function ItemView({ item }: { item: TranscriptItem }) {
           );
         }
         case "assistant":
-          return <Assistant message={message} />;
+          return <Assistant message={message} rowKey={item.key} live={false} />;
         case "bashExecution": {
           const code = message.exitCode as number | undefined;
           const tone: Token = message.cancelled === true ? "toolPendingBg" : code === 0 ? "toolSuccessBg" : "toolErrorBg";

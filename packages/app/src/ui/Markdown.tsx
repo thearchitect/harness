@@ -2,15 +2,30 @@
 // so both clients see the same blocks: headings, paragraphs, nested lists (task boxes too), quotes,
 // code blocks (with a copy button), rules and tables; inline code, bold, italic, struck text and
 // links, colored by pi's md* tokens. A table is a grid of cells in the zone's characters, its columns
-// aligned as the Markdown says, scrolled sideways when it is wider than the zone.
+// aligned as the Markdown says, scrolled sideways when it is wider than the zone. In an answer, a
+// Mermaid block is drawn as a diagram (Diagram.tsx) by the tables of docs/operations/diagrams.md.
 
+import { useContext, useEffect, useReducer, type ReactNode } from "react";
 import * as Clipboard from "expo-clipboard";
 import { Lexer, type Token, type Tokens } from "marked";
 import { Linking, ScrollView, Text, View } from "react-native";
+import { mermaidAsks, mermaidShows } from "#client/diagrams/block.ts";
 import { fontOf, useTheme } from "../theme/theme.tsx";
+import { diagramColors, DiagramsContext, DiagramView } from "./Diagram.tsx";
 import { Button, T } from "./primitives.tsx";
 
 type OnLink = ((href: string) => void) | undefined;
+
+/**
+ * Where a Markdown's blocks are, for its Mermaid blocks: `key` names the place (an answer's row and
+ * its content block, then each block's index down the tree: the same while the source grows);
+ * `live` while the answer is being written. None: Mermaid blocks are code.
+ */
+export type Placed = { key: string; live: boolean };
+
+function placedAt(placed: Placed | undefined, ...indexes: number[]): Placed | undefined {
+  return placed !== undefined ? { key: [placed.key, ...indexes].join("/"), live: placed.live } : undefined;
+}
 
 /** The blocks of a Markdown source, as marked reads it (GitHub's flavor, as pi-tui's). */
 export function tokensOf(source: string): Token[] {
@@ -93,7 +108,8 @@ function Inline({ tokens, onLink }: { tokens: Token[] | undefined; onLink: OnLin
   );
 }
 
-export function CodeBlock({ text, lang }: { text: string; lang?: string }) {
+/** A code block: its language and Copy, its code (unless `code` is false), then what goes `below` in the same frame. */
+export function CodeBlock({ text, lang, code = true, below }: { text: string; lang?: string; code?: boolean; below?: ReactNode }) {
   const theme = useTheme();
   return (
     <View style={{ borderWidth: 1, borderColor: theme.colors.mdCodeBlockBorder, borderRadius: 2, backgroundColor: theme.colors.cardBg }}>
@@ -103,14 +119,63 @@ export function CodeBlock({ text, lang }: { text: string; lang?: string }) {
         </T>
         <Button label="Copy" onPress={() => void Clipboard.setStringAsync(text)} />
       </View>
-      <T zone="chat" color="mdCodeBlock" selectable style={{ paddingHorizontal: 6, paddingBottom: 4 }}>
-        {text}
-      </T>
+      {code ? (
+        <T zone="chat" color="mdCodeBlock" selectable style={{ paddingHorizontal: 6, paddingBottom: 4 }}>
+          {text}
+        </T>
+      ) : null}
+      {below}
     </View>
   );
 }
 
-function List({ list, onLink, color }: { list: Tokens.List; onLink: OnLink; color: string }) {
+/**
+ * A Mermaid block of an answer: what is ready drawn (the Worker's answer for its source, else its
+ * last drawing, else its code), by `ui.mermaid` and `ui.mermaid.source`; a failure's line under the
+ * code once the answer ended. Without a Worker, its code.
+ */
+function MermaidBlock({ text, placed }: { text: string; placed: Placed }) {
+  const theme = useTheme();
+  const { mode, source, drawer } = useContext(DiagramsContext);
+  const [, changed] = useReducer((count: number) => count + 1, 0);
+  const colors = diagramColors(theme);
+  const key = JSON.stringify([text, placed.live, colors]);
+  const asks = drawer.available && mermaidAsks(mode, placed.live);
+  // held while drawn: its answers draw it again; let go, its request goes too
+  useEffect(() => drawer.hold(placed.key, changed), [drawer, placed.key]);
+  useEffect(() => {
+    if (asks) {
+      drawer.draw({ block: placed.key, key, src: text, live: placed.live, colors });
+    } else {
+      // nothing it shows would use a drawing
+    }
+  }, [drawer, asks, placed.key, key]);
+  if (!drawer.available) {
+    return <CodeBlock text={text} lang="mermaid" />;
+  } else {
+    const answer = drawer.answer(placed.key);
+    const shows = mermaidShows({ mode, source, live: placed.live, answer: answer?.key === key ? answer.result : undefined, last: drawer.last(placed.key) });
+    return (
+      <CodeBlock
+        text={text}
+        lang="mermaid"
+        code={shows.code}
+        below={
+          <>
+            {shows.diagram !== undefined ? <DiagramView drawing={shows.diagram} /> : null}
+            {shows.error !== undefined ? (
+              <T zone="chat" color="muted" selectable style={{ paddingHorizontal: 6, paddingBottom: 4 }}>
+                {shows.error}
+              </T>
+            ) : null}
+          </>
+        }
+      />
+    );
+  }
+}
+
+function List({ list, onLink, color, placed }: { list: Tokens.List; onLink: OnLink; color: string; placed: Placed | undefined }) {
   const theme = useTheme();
   const start = typeof list.start === "number" ? list.start : 1;
   return (
@@ -125,7 +190,7 @@ function List({ list, onLink, color }: { list: Tokens.List; onLink: OnLink; colo
               {marker}
             </T>
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <Blocks tokens={item.tokens.filter((token) => token.type !== "checkbox")} onLink={onLink} color={color} />
+              <Blocks tokens={item.tokens.filter((token) => token.type !== "checkbox")} onLink={onLink} color={color} placed={placedAt(placed, index)} />
             </View>
           </View>
         );
@@ -176,7 +241,7 @@ function Table({ table, onLink }: { table: Tokens.Table; onLink: OnLink }) {
 }
 
 /** Block tokens, each as its kind draws; their text in `color` (a quote's), else the theme's text. */
-function Blocks({ tokens, onLink, color }: { tokens: Token[]; onLink: OnLink; color?: string }) {
+function Blocks({ tokens, onLink, color, placed }: { tokens: Token[]; onLink: OnLink; color?: string; placed: Placed | undefined }) {
   const theme = useTheme();
   const textColor = color ?? theme.colors.text;
   return (
@@ -187,7 +252,9 @@ function Blocks({ tokens, onLink, color }: { tokens: Token[]; onLink: OnLink; co
             return null;
           case "code": {
             const code = token as Tokens.Code;
-            return <CodeBlock key={index} text={code.text} lang={code.lang ?? ""} />;
+            const at = placedAt(placed, index);
+            // the info string's first word names the language
+            return code.lang?.split(/\s/)[0] === "mermaid" && at !== undefined ? <MermaidBlock key={index} text={code.text} placed={at} /> : <CodeBlock key={index} text={code.text} lang={code.lang ?? ""} />;
           }
           case "heading":
             return (
@@ -211,11 +278,11 @@ function Blocks({ tokens, onLink, color }: { tokens: Token[]; onLink: OnLink; co
             );
           }
           case "list":
-            return <List key={index} list={token as Tokens.List} onLink={onLink} color={textColor} />;
+            return <List key={index} list={token as Tokens.List} onLink={onLink} color={textColor} placed={placedAt(placed, index)} />;
           case "blockquote":
             return (
               <View key={index} style={{ borderLeftWidth: 2, borderLeftColor: theme.colors.mdQuoteBorder, paddingLeft: 6, gap: 4 }}>
-                <Blocks tokens={(token as Tokens.Blockquote).tokens} onLink={onLink} color={theme.colors.mdQuote} />
+                <Blocks tokens={(token as Tokens.Blockquote).tokens} onLink={onLink} color={theme.colors.mdQuote} placed={placedAt(placed, index)} />
               </View>
             );
           case "hr":
@@ -241,10 +308,10 @@ function Blocks({ tokens, onLink, color }: { tokens: Token[]; onLink: OnLink; co
   );
 }
 
-export function Markdown({ source, onLink }: { source: string; onLink?: (href: string) => void }) {
+export function Markdown({ source, onLink, placed }: { source: string; onLink?: (href: string) => void; placed?: Placed }) {
   return (
     <View style={{ gap: 4 }}>
-      <Blocks tokens={tokensOf(source)} onLink={onLink} />
+      <Blocks tokens={tokensOf(source)} onLink={onLink} placed={placed} />
     </View>
   );
 }

@@ -6,6 +6,27 @@ Sans, the metrics of Arial that mermaid measures with). The settings `ui.mermaid
 `ui.mermaid.images` and `ui.mermaid.source` ([settings.md](settings.md#interface-settings)) say how
 a client draws a ```` ```mermaid ```` block of a reply.
 
+## In a reply
+
+Every client shows a block the same way, by `ui.mermaid` and `ui.mermaid.source`
+(`packages/client/src/diagrams/block.ts`):
+
+| `ui.mermaid` | being written | ended, it parses | ended, it does not |
+|---|---|---|---|
+| `off` | code | code | code |
+| `final` | code | diagram | code, then the error's line |
+| `streaming` | the last version that parsed as a diagram, else code | diagram | code, then the error's line |
+
+With `ui.mermaid.source` on, the code stays above every diagram. A client draws only what is
+ready: until a version is drawn, the block shows what it showed before (its last diagram, or its
+code); a broken source while the reply is written is no error.
+
+The web draws the diagram as graphics in the code block's frame (its language and Copy above it),
+in the theme's colours, never wider than the transcript. The drawing runs in a Worker of its own
+(`mermaid-worker.js` of the web build), started at the first diagram: one at a time, the last
+change of a block replacing what it asked before. A browser without Workers, and the phone app,
+show the code. `ui.mermaid.images` is the terminal's alone.
+
 ## `harness diagram`
 
 ```

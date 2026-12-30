@@ -110,6 +110,11 @@ let
       NODE_PATH=$PWD/node_modules ${lib.getExe esbuild} src/sql-worker.ts --bundle --format=esm --platform=browser \
         --target=es2022 --tsconfig=tsconfig.json --outfile=$out/sql-worker.js
       cp node_modules/@sqlite.org/sqlite-wasm/dist/sqlite3.wasm $out/sqlite3.wasm
+      # Mermaid diagrams are drawn in a Worker of their own (src/mermaid-worker.ts): mermaid stays off
+      # the page's thread and out of Metro's bundle; built the same way, its diagram types' import()s in
+      # the one file (no splitting), minified (5.6 MB to 2.5 MB: it loads at the first diagram)
+      NODE_PATH=$PWD/node_modules ${lib.getExe esbuild} src/mermaid-worker.ts --bundle --minify --format=esm --platform=browser \
+        --target=es2022 --tsconfig=tsconfig.json --outfile=$out/mermaid-worker.js
       # the favicon comes linked from app.json; the home screen's icon (iOS, Android's browsers) not
       substituteInPlace $out/index.html --replace-fail '<link rel="icon"' '<link rel="apple-touch-icon" href="/apple-touch-icon.png"/><link rel="icon"'
       runHook postBuild

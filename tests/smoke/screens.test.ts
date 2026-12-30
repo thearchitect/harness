@@ -11,7 +11,7 @@
 
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { layoutOf } from "#protocol/layout.ts";
 import type { PermissionState } from "#protocol/hub.ts";
 import { join } from "node:path";
@@ -65,8 +65,25 @@ type State = {
   /** What fills in after `shows` appears, waited for in each client before its screens are taken. */
   ready?: { tui: (cells: Cell[][]) => boolean; web: (page: Page) => Promise<unknown> };
   then?: { type: string; shows: string; web: string | undefined };
+  /** What the web does first, before it reaches the state (the page opened again: its client's settings read anew). */
+  web?: (web: WebDriver) => Promise<void>;
   leave: "escape" | GlobalActionId | undefined;
 };
+
+/** An answer with a Mermaid block, and the line after it. */
+function mermaidAnswer(lines: string[], after: string): string {
+  return ["```mermaid", ...lines, "```", "", after].join("\n");
+}
+
+const FLOWCHART = ["flowchart TD", "  A[Client] -->|ws| B{Hub}", "  B --> C[Agent]", "  B --> D[(Store)]"];
+
+/** Both clients' settings with `values` over them: the TUI's file (it follows its file), the browser's at its hub. */
+function setClientSettings(home: StandHome, values: Record<string, unknown>): void {
+  const layout = layoutOf(home.dataDir);
+  for (const file of [layout.clientSettings, join(layout.clients, "browser", "settings.json")]) {
+    writeFileSync(file, `${JSON.stringify({ ...(JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>), ...values })}\n`);
+  }
+}
 
 /** A Mac's permissions with full disk access: every state, a reason under some, an app asked during work. */
 const SCREEN_PERMISSIONS: PermissionState[] = [
@@ -273,6 +290,47 @@ const STATES: State[] = [
     ready: { tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("from ")), web: (page) => page.getByText(/^from /).first().waitFor() },
     leave: "tabs.prev",
   },
+  // a Mermaid block of an ended answer: the diagram under its block's header, its code not shown
+  {
+    name: "mermaid",
+    async setup(tui, home) {
+      home.script([{ text: mermaidAnswer(FLOWCHART, "the flowchart ends here") }]);
+      await tui.type("draw the flow");
+      await tui.submit();
+    },
+    shows: "the flowchart ends here",
+    ready: { tui: () => true, web: (page) => page.getByRole("img", { name: "diagram" }).last().waitFor() },
+    leave: undefined,
+  },
+  // one that does not parse: its code, then its failure's line, muted
+  {
+    name: "mermaid-broken",
+    async setup(tui, home) {
+      home.script([{ text: mermaidAnswer(["flowchart TD", "  A[Client --> B"], "the broken one ends here") }]);
+      await tui.type("draw a broken one");
+      await tui.submit();
+    },
+    shows: "the broken one ends here",
+    ready: { tui: () => true, web: (page) => page.getByText(/^Unclosed node label/).last().waitFor() },
+    leave: undefined,
+  },
+  // with ui.mermaid.source: the code, then the diagram under it
+  {
+    name: "mermaid-source",
+    async setup(tui, home) {
+      setClientSettings(home, { "ui.mermaid.source": true });
+      home.script([{ text: mermaidAnswer(FLOWCHART, "the flowchart with its source ends here") }]);
+      await tui.type("draw the flow with its source");
+      await tui.submit();
+    },
+    web: async (web) => {
+      await web.page.reload();
+      await web.waitForScreen((screen) => screen.tabs.length > 0);
+    },
+    shows: "the flowchart with its source ends here",
+    ready: { tui: () => true, web: (page) => page.getByRole("img", { name: "diagram" }).last().waitFor() },
+    leave: undefined,
+  },
 ];
 
 /** A row's label as the TUI draws it: the cell of its first letter. */
@@ -432,6 +490,7 @@ describe("the product's screens", { skip, concurrency: 2 }, () => {
         }
 
         // the web: the same, at each window (a browser tab keeps Ctrl+letter: Alt alike)
+        await state.web?.(web);
         if (state.action !== undefined) {
           await web.key(`alt+${GLOBAL_ACTIONS[state.action].key}`);
         } else if (state.command !== undefined) {

@@ -45,6 +45,9 @@ import { keymapOf } from "#client/input/policy.ts";
 import { isLogLevel, LOG_RETENTION_DAYS } from "#protocol/log.ts";
 import { appSettings } from "./settings.ts";
 import { sessionStore } from "./sql";
+import { diagramDrawer } from "./diagrams";
+import { mermaidModeOf } from "#client/diagrams/block.ts";
+import { DiagramsContext, type Diagrams } from "./ui/Diagram.tsx";
 import { loadFonts } from "./theme/fonts";
 import { charWidth, DEFAULT_THEME, defaultFont, ThemeContext, zoneOf, type Colors, type Theme } from "./theme/theme.tsx";
 import { chatFieldPaste, chatFieldSubmit } from "./ui/ChatField.tsx";
@@ -82,6 +85,7 @@ async function connect(endpoint: Endpoint): Promise<Connected> {
   client.log = log.logger;
   client.log.info("start", { url: endpoint.url, platform: Platform.OS });
   sessions.onNote((note) => client.storeNote(note));
+  diagramDrawer().onNote((note) => client.log.info(note.event, note.fields));
   // extensions' components show here as a remote terminal (ComponentView)
   await client.addEndpoint(async () => HubConnection.open(await wsTransport(endpoint.url), { client: "app", token: endpoint.token, capabilities: ["component-bridge"] }), { home: true }).first;
   await client.ui.load();
@@ -223,6 +227,9 @@ function WorkbenchApp() {
   const { width } = useWindowDimensions();
   const theme = useUserTheme(connected, version);
   usePageLook(theme);
+  const mermaidMode = mermaidModeOf(connected?.client.ui.get("ui.mermaid"));
+  const mermaidSource = connected?.client.ui.get("ui.mermaid.source") === true;
+  const diagrams = useMemo<Diagrams>(() => ({ mode: mermaidMode, source: mermaidSource, drawer: diagramDrawer() }), [mermaidMode, mermaidSource]);
   const prefillSeen = useRef<string | undefined>(undefined);
 
   useEffect(() => {
@@ -633,7 +640,9 @@ function WorkbenchApp() {
   ) : (
     // a press on an image shows it over the window: the workbench's (the window's view)
     <ShowImage.Provider value={(image) => connected.workbench.showImage(image)}>
-      <Shell screen={screen} workbench={connected.workbench} onEditorText={onEditorText} onSubmit={submit} onCompleting={onCompleting} device={device} panes={connected.client.ui.get("ui.panes")} onPanes={(panes) => void connected.client.ui.set("ui.panes", panes)} />
+      <DiagramsContext.Provider value={diagrams}>
+        <Shell screen={screen} workbench={connected.workbench} onEditorText={onEditorText} onSubmit={submit} onCompleting={onCompleting} device={device} panes={connected.client.ui.get("ui.panes")} onPanes={(panes) => void connected.client.ui.set("ui.panes", panes)} />
+      </DiagramsContext.Provider>
     </ShowImage.Provider>
   );
   // the system's bars and keyboard never cover the screen (native; on web the insets are zero)

@@ -10,6 +10,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
 import { tabsOfEntries } from "#protocol/workspace-changes.ts";
+import { prepare, svg } from "#client/diagrams/mermaid.ts";
 import { WebDriver } from "#testkit/drivers/web.ts";
 import { png } from "#testkit/fixtures/png.ts";
 import { readLogs } from "#hub/log-files.ts";
@@ -675,6 +676,75 @@ export const scenario = defineScenario({
             return false;
           });
         assert.ok(struck, "the struck text drawn struck");
+      },
+    },
+    {
+      name: "a Mermaid block as a diagram: drawn while the answer streams, its failure's line once it ended; ui.mermaid final and off, ui.mermaid.source",
+      async run({ stand, clients: { web } }) {
+        // this client's settings at the hub that served it (the app's settings step made its store), the page opened again
+        const settle = async (values: Record<string, unknown>): Promise<void> => {
+          const dir = layoutOf(stand.dataDir).clients;
+          const files = readdirSync(dir).map((client) => join(dir, client, "settings.json")).filter((file) => existsSync(file));
+          assert.equal(files.length, 1, "one client's store");
+          const file = files[0] ?? "";
+          writeFileSync(file, `${JSON.stringify({ ...(JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>), ...values })}\n`);
+          await web.page.reload();
+          await web.waitForScreen((screen) => screen.tabs.length > 0);
+        };
+        const diagrams = web.page.getByRole("img", { name: "diagram" });
+        const fence = (lines: string[]): string => ["```mermaid", ...lines, "```"].join("\n");
+
+        // streaming (the default): drawn while the answer is written, the code not shown; Copy stays
+        stand.script([{ text: `the flow:\n\n${fence(["flowchart TD", "  A[Client] --> B[Hub]"])}\n\nthe flow above`, pause: "flow written" }]);
+        await web.type("draw the flow");
+        await web.submit();
+        await web.waitForText((text) => text.includes("the flow above"));
+        await diagrams.last().waitFor();
+        assert.equal((await web.screen()).working, true, "drawn while the answer is written");
+        assert.equal(await web.page.getByText("A[Client] --> B[Hub]").count(), 0, "the code not shown");
+        stand.open("flow written");
+        await web.waitForScreen((screen) => !screen.working);
+        await diagrams.last().waitFor();
+        assert.equal(await web.page.getByText("A[Client] --> B[Hub]").count(), 0, "the code not shown once it ended");
+
+        // a source that does not parse: its code while written, no failure's line; the line once it ended
+        const broken = ["flowchart TD", "  A[Cli"];
+        await prepare();
+        const drawn = svg(broken.join("\n"), "default", { live: false });
+        const failure = "failure" in drawn ? drawn.failure : assert.fail("the broken source drew");
+        stand.script([{ text: `${fence(broken)}\n\nthe broken one`, pause: "broken written" }]);
+        await web.type("draw a broken one");
+        await web.submit();
+        await web.waitForText((text) => text.includes("the broken one"));
+        await web.page.getByText("A[Cli").last().waitFor();
+        assert.equal(await web.page.getByText(failure).count(), 0, "no failure's line while written");
+        stand.open("broken written");
+        await web.waitForScreen((screen) => !screen.working);
+        await web.page.getByText(failure).last().waitFor();
+        await web.page.getByText("A[Cli").last().waitFor();
+
+        // final: the code while written, the diagram once it ended
+        await settle({ "ui.mermaid": "final" });
+        stand.script([{ text: `${fence(["flowchart LR", "  X[Final] --> Y[Shown]"])}\n\nthe final one`, pause: "final written" }]);
+        await web.type("draw it at the end");
+        await web.submit();
+        await web.waitForText((text) => text.includes("the final one"));
+        await web.page.getByText("X[Final] --> Y[Shown]").waitFor();
+        stand.open("final written");
+        await web.waitForScreen((screen) => !screen.working);
+        await web.page.getByText("X[Final] --> Y[Shown]").waitFor({ state: "detached" });
+        await diagrams.last().waitFor();
+
+        // off: code everywhere
+        await settle({ "ui.mermaid": "off" });
+        await web.page.getByText("X[Final] --> Y[Shown]").waitFor();
+        assert.equal(await diagrams.count(), 0, "no diagram drawn");
+
+        // with its source: the code, the diagram under it
+        await settle({ "ui.mermaid": "streaming", "ui.mermaid.source": true });
+        await diagrams.last().waitFor();
+        await web.page.getByText("X[Final] --> Y[Shown]").waitFor();
+        await settle({ "ui.mermaid": undefined, "ui.mermaid.source": undefined });
       },
     },
     {
