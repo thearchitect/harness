@@ -13,9 +13,13 @@ git-tracked files), run the step's minimum and commit only when it passes:
   checkout in the development shell, which it enters itself: the working
   tree's modules, manifest and web build and the shell's toolchains, never
   those of the environment it is started from (a running harness exports its
-  own). The shell is made of the sources' dependencies, not of the sources:
-  entering it after an edit builds nothing but what that edit changed (the
-  web build after a change of the app, client or protocol);
+  own). The shell is made of Nix's inputs alone, never of the sources (the
+  browser extension's aside): kept as a profile in `.harness-dev/`, it is
+  built again only when they change and entered without evaluating the
+  flake; the web build is `check.sh`'s own, made only for the runs whose
+  tests may draw it (every test, `tests/scenarios/`, `tests/smoke/`, the
+  gallery). Every set of one check goes in one call, never
+  `nix/check.sh A && nix/check.sh B`;
 - `nix build` only when the change touches Nix, packaging or a process entry
   (`ENTRIES`; a new extension file must be listed in the extension fileset of
   `nix/package.nix`: the bundle is what users get);

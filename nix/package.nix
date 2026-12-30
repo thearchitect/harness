@@ -742,10 +742,12 @@ let
   };
 
   # Read through protocol/src/manifest.ts (deps.ts, the CLI, the diagrams' rasterizing): absolute
-  # paths and versions of everything harness registers, reports or reads at run time.
-  manifest = writeText "harness-manifest.json" (
+  # paths and versions of everything harness registers, reports or reads at run time. The bundle's
+  # names its commit; the development shell's (devManifest) names `dev`, so that the shell is made
+  # of Nix's inputs alone and a change of the sources leaves it built.
+  manifestOf = version: writeText "harness-manifest.json" (
     builtins.toJSON {
-      harness = harnessVersion;
+      harness = version;
       versions = {
         pi = npmVersion "@earendil-works/pi-coding-agent";
         lightpanda = lightpanda.version;
@@ -873,6 +875,8 @@ let
       // lib.optionalAttrs agentDesktopInstalled { agent-desktop = "${agentDesktopSkill}/agent-desktop/SKILL.md"; };
     }
   );
+  manifest = manifestOf harnessVersion;
+  devManifest = manifestOf "dev";
 
   # Bundled tools on PATH, with telemetry off unless the user sets otherwise
   # (as deps.ts runs them).
@@ -885,8 +889,12 @@ let
     exec ${nodeModules}/.bin/chrome-devtools-mcp "$@"
   '';
 
-  # launcher <entry of a process: name → its file, a shell expression> → body of the `harness` command.
-  launcher = entry: ''
+  # launcher { manifest; web } <entry of a process: name → its file, a shell expression> → body of the
+  # `harness` command. `web`: the app's web build served unless HARNESS_APP_WEB names another; null:
+  # HARNESS_APP_WEB's alone (the development shell's harness-dev: nix/check.sh builds the web).
+  launcher =
+    { manifest, web }:
+    entry: ''
     # a Tab of the shell: the completions alone, nothing of the window loads
     if [ "''${1-}" = __complete ]; then
       shift
@@ -896,7 +904,12 @@ let
     # the command itself as it was run (a profile's link stays across updates): what the system
     # runs for a link (packages/hub/src/browser-app.ts)
     export HARNESS_EXECUTABLE="$0"
-    export HARNESS_APP_WEB="''${HARNESS_APP_WEB:-${appBuild.web}}"
+    ${
+      if web != null then
+        ''export HARNESS_APP_WEB="''${HARNESS_APP_WEB:-${web}}"''
+      else
+        "# the app's web build: HARNESS_APP_WEB's alone"
+    }
     export PI_SKIP_VERSION_CHECK=1
     export PI_TELEMETRY="''${PI_TELEMETRY-0}"
     # the prompt editor (Ctrl/Alt+G) when $HARNESS_EDITOR names none: kept off the PATH
@@ -912,8 +925,11 @@ let
 
   # harness-dev: the same command (same pinned pi, packages and tools) running
   # a harness working tree ($HARNESS_DEV_DIR, default: the current directory).
-  # Edit the checkout and restart: no rebuild needed.
-  dev = writeShellScriptBin "harness-dev" (
+  # Edit the checkout and restart: no rebuild needed. The bundle's runs with its manifest and web
+  # build; the development shell's with the shell's (devManifest, the web of HARNESS_APP_WEB).
+  devFor =
+    { manifest, web }:
+    writeShellScriptBin "harness-dev" (
     ''
       HARNESS_DEV_DIR="$(cd "''${HARNESS_DEV_DIR:-$PWD}" && pwd)"
       if [[ "$(${lib.getExe nodejs} -p 'require(process.argv[1]).name' "$HARNESS_DEV_DIR/package.json" 2>/dev/null)" != harness ]]; then
@@ -935,7 +951,7 @@ let
         : # a node_modules of the developer's own
       fi
     ''
-    + launcher (
+    + launcher { inherit manifest web; } (
       name:
       {
         complete = ''"$HARNESS_DEV_DIR"/packages/cli/src/complete-main.ts'';
@@ -944,11 +960,26 @@ let
       .${name}
     )
   );
+  dev = devFor {
+    inherit manifest;
+    web = appBuild.web;
+  };
+  shellDev = devFor {
+    manifest = devManifest;
+    web = null;
+  };
 
-  harness = writeShellScriptBin "harness" (launcher (name: "${app}/dist/${name}.js"));
+  harness = writeShellScriptBin "harness" (
+    launcher {
+      inherit manifest;
+      web = appBuild.web;
+    } (name: "${app}/dist/${name}.js")
+  );
 
   # harness-test: the test harness of a checkout (packages/testkit/src/control/cli.ts) with the
-  # bundle's node_modules and manifest (its browser draws the screenshots).
+  # bundle's node_modules and the shell's manifest (its browser draws the screenshots). The app's web
+  # build is HARNESS_APP_WEB's, else the checkout's, built for the commands whose tests may draw it.
+  # Nothing of it is made of the sources: it is the development shell's.
   harnessTest = writeShellScriptBin "harness-test" ''
     HARNESS_DEV_DIR="$(cd "''${HARNESS_DEV_DIR:-$PWD}" && pwd)"
     if [[ ! -f "$HARNESS_DEV_DIR/packages/testkit/src/control/cli.ts" ]]; then
@@ -961,8 +992,16 @@ let
     if [[ -L "$HARNESS_DEV_DIR/packages/app/node_modules" || ! -e "$HARNESS_DEV_DIR/packages/app/node_modules" ]]; then
       ln -sfn ${appBuild.appModules}/node_modules "$HARNESS_DEV_DIR/packages/app/node_modules"
     fi
-    export HARNESS_MANIFEST=${manifest}
-    export HARNESS_APP_WEB=''${HARNESS_APP_WEB:-${appBuild.web}}
+    export HARNESS_MANIFEST=${devManifest}
+    if [[ -z "''${HARNESS_APP_WEB-}" ]]; then
+      case "''${1-all}" in
+        all | integration | gallery | up | -*)
+          HARNESS_APP_WEB="$(nix build --no-link --print-out-paths "$HARNESS_DEV_DIR#appWeb")"
+          export HARNESS_APP_WEB
+          ;;
+        *) ;; # unit tests, a stand's control, the review (each side its own build): no web
+      esac
+    fi
     export PATH="${lib.makeBinPath [ nodejs ]}:$PATH"
     exec ${lib.getExe nodejs} "$HARNESS_DEV_DIR/packages/testkit/src/control/cli.ts" "$@"
   '';
@@ -978,7 +1017,7 @@ let
     if [[ -L "$HARNESS_DEV_DIR/node_modules" || ! -e "$HARNESS_DEV_DIR/node_modules" ]]; then
       ln -sfn ${nodeModules} "$HARNESS_DEV_DIR/node_modules"
     fi
-    export HARNESS_MANIFEST=${manifest}
+    export HARNESS_MANIFEST=${devManifest}
     export PATH="${lib.makeBinPath [ nodejs ]}:$PATH"
     exec ${lib.getExe nodejs} "$HARNESS_DEV_DIR/packages/bench/src/main.ts" "$@"
   '';
@@ -1214,9 +1253,11 @@ stdenvNoCC.mkDerivation {
       npmTools
       lightpanda
       manifest
+      devManifest
       cage
       ;
-    harnessDev = dev;
+    # the development shell's harness-dev (the bundle's own is its bin/harness-dev)
+    harnessDev = shellDev;
     inherit harnessTest harnessBench;
     # The toolchains of the bundled language servers (the development shell's, for nix/check.sh).
     toolchain = toolPackages bundledTools.go ++ toolPackages bundledTools.rust;

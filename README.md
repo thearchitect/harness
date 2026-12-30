@@ -152,6 +152,7 @@ repository's `info/exclude` like fd and ripgrep.
 ```bash
 nix develop                         # harness-dev, harness-test, node, the tests' toolchains
 harness-dev                         # the bundle running this checkout (restart after edits)
+HARNESS_APP_WEB=$(nix build --no-link --print-out-paths .#appWeb) harness-dev   # and serving its web app
 nix/check.sh [test files…]          # type check and tests from the checkout
 harness-test [unit|integration|gallery|up …]   # the test harness (docs/extending/testkit.md)
 nix develop --command nix flake check          # before every commit (AGENTS.md)

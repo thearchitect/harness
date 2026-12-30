@@ -128,8 +128,15 @@
             # coreutils' timeout on macOS) and the inputs of nix/check.sh: the
             # working tree's bundle, never those of a harness the shell was
             # entered from (whose wrapper exports its own manifest and web build).
-            HARNESS_MANIFEST = bundle.passthru.manifest;
-            HARNESS_APP_WEB = bundle.passthru.appWeb;
+            # Made of Nix's inputs alone, never of the sources (the browser
+            # extension's aside): a change of the sources leaves it built, and
+            # nix/check.sh keeps it as a profile by the files it is made of (its
+            # `shell_key`: a new input from the checkout joins that list). The
+            # app's web build is no input of it: nix/check.sh and harness-test
+            # build it for the runs that may draw it; empty here, so that the
+            # entering harness's own is never taken.
+            HARNESS_MANIFEST = bundle.passthru.devManifest;
+            HARNESS_APP_WEB = "";
             HARNESS_NPM_MODULES = "${bundle.passthru.npmTools}/node_modules";
             HARNESS_APP_MODULES = "${bundle.passthru.appModules}/node_modules";
             HARNESS_TEST_CLAUDE = "${claudeCodeFor pkgs}/bin/claude";

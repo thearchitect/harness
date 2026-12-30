@@ -5,9 +5,14 @@
 // cut out and enlarged, the snapshots' diff. Drawn on one machine, the pixels compare exactly. It
 // decides nothing: the screens test does; this shows what a change did to the screens.
 //
+// A commit draws the same screens on one machine: the base's are kept by its commit and taken again
+// by the next review of the same base, once they are a whole run (its marker, `complete`: the run
+// ended by itself and each theme's sheet was written); a run cut short is drawn again.
+//
 //   .test-reports/<run>/review/review.md                      the list, with the snapshots' diffs
 //   .test-reports/<run>/review/<theme>/<screen>/before.png    after.png, diff.png, crop-N.png, snapshot.diff
-//   .test-reports/<run>/review/{base,head}/                   each run's report and log
+//   .test-reports/<run>/review/head/                          the working tree's run: its report and log
+//   .test-reports/review-base/<sha>/                          the base's run, kept by its commit
 
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, closeSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -111,21 +116,32 @@ function crop(before: PNG, after: PNG, box: Box): PNG {
 
 type Build = { bundle: string; npmTools: string; appModules: string; appWeb: string };
 
-/** The bundle of a flake and what its tests need of it. */
+/** The bundle of a flake and what its tests need of it: one `nix build`, one evaluation of the flake. */
 function build(flake: string): Build {
-  const path = (attribute: string): string => {
-    const result = spawnSync("nix", ["build", "--no-link", "--print-out-paths", `${flake}#${attribute}`], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
-    if (result.status !== 0) {
-      throw new Error(`nix build ${flake}#${attribute} failed`);
+  const attributes = ["default", "default.npmTools", "default.appModules", "default.appWeb"];
+  const result = spawnSync("nix", ["build", "--no-link", "--json", ...attributes.map((attribute) => `${flake}#${attribute}`)], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+  if (result.status !== 0) {
+    throw new Error(`nix build ${flake}#{${attributes.join(",")}} failed`);
+  } else {
+    // one result for each installable, in their order
+    const paths = (JSON.parse(result.stdout) as { outputs: { out: string } }[]).map((built) => built.outputs.out);
+    const [bundle, npmTools, appModules, appWeb] = paths;
+    if (paths.length !== attributes.length || bundle === undefined || npmTools === undefined || appModules === undefined || appWeb === undefined) {
+      throw new Error(`nix build ${flake}: ${paths.length} results for ${attributes.length} attributes`);
     } else {
-      return result.stdout.trim();
+      return { bundle, npmTools, appModules, appWeb };
     }
-  };
-  return { bundle: path("default"), npmTools: path("default.npmTools"), appModules: path("default.appModules"), appWeb: path("default.appWeb") };
+  }
 }
 
-/** The screens test of `sources` run with `bundle`: its report under `reports`, its output in `reports/log.txt`. */
-function drawScreens(sources: string, bundle: Build, reports: string): void {
+/** A whole run of the screens under `reports`: it ended by itself and wrote each theme's sheet. */
+function wholeRun(reports: string, ended: boolean): boolean {
+  const themes = screensOf(reports);
+  return ended && themes.size > 0 && [...themes.keys()].every((theme) => existsSync(join(reports, "run", "screens", theme, "index.html")));
+}
+
+/** The screens test of `sources` run with `bundle`: its report under `reports`, its output in `reports/log.txt`; whether it ended by itself. */
+function drawScreens(sources: string, bundle: Build, reports: string): boolean {
   mkdirSync(reports, { recursive: true });
   const env: Record<string, string | undefined> = {
     ...process.env,
@@ -139,7 +155,8 @@ function drawScreens(sources: string, bundle: Build, reports: string): void {
   const log = openSync(join(reports, "log.txt"), "w");
   try {
     // its verdict is the screens test's business: a mismatch with its baselines still draws every screen
-    spawnSync(process.execPath, ["--test", "tests/smoke/screens.test.ts"], { cwd: sources, env, stdio: ["ignore", log, log] });
+    const result = spawnSync(process.execPath, ["--test", "tests/smoke/screens.test.ts"], { cwd: sources, env, stdio: ["ignore", log, log] });
+    return result.status !== null;
   } finally {
     closeSync(log);
   }
@@ -183,11 +200,16 @@ export function reviewScreens(root: string, base: string): { report: string; cha
   } else {
     const sha = resolved.stdout.trim();
     const review = join(reportsRoot(), new Date().toISOString().replace(/[:.]/g, "-"), "review");
-    const [baseReports, headReports] = [join(review, "base"), join(review, "head")];
+    const [baseReports, headReports] = [join(reportsRoot(), "review-base", sha), join(review, "head")];
+    const complete = join(baseReports, "complete");
     const scratch = mkdtempSync(join(tmpdir(), "screens-review-"));
     try {
-      // the base: its bundle, and its sources with that bundle's modules
-      {
+      // the base: its run kept by its commit, else its bundle and its sources with that bundle's modules
+      const kept = existsSync(complete);
+      if (kept) {
+        // drawn by an earlier review of this base
+      } else {
+        rmSync(baseReports, { recursive: true, force: true });
         const bundle = build(`git+file://${root}?rev=${sha}`);
         const sources = join(scratch, "base");
         mkdirSync(sources);
@@ -197,14 +219,19 @@ export function reviewScreens(root: string, base: string): { report: string; cha
         } else {
           symlinkSync(join(bundle.npmTools, "node_modules"), join(sources, "node_modules"));
           symlinkSync(join(bundle.appModules, "node_modules"), join(sources, "packages/app/node_modules"));
-          drawScreens(sources, bundle, baseReports);
+          if (wholeRun(baseReports, drawScreens(sources, bundle, baseReports))) {
+            writeFileSync(complete, `${sha}\n`);
+          } else {
+            // cut short: the next review draws it again
+          }
         }
       }
       // the working tree, as the checks run it
       drawScreens(root, build(root), headReports);
 
       const [before, after] = [screensOf(baseReports), screensOf(headReports)];
-      const lines: string[] = [`# Screens: the working tree against ${base} (${sha.slice(0, 7)})`, ""];
+      const against = base === sha ? sha.slice(0, 7) : `${base} (${sha.slice(0, 7)})`;
+      const lines: string[] = [`# Screens: the working tree against ${against}`, ""];
       let changed = 0;
       for (const theme of [...new Set([...before.keys(), ...after.keys()])].sort()) {
         const names = [...new Set([...(before.get(theme) ?? []), ...(after.get(theme) ?? [])])].sort();
@@ -249,7 +276,7 @@ export function reviewScreens(root: string, base: string): { report: string; cha
           }
         }
       }
-      lines.splice(1, 0, "", `${changed} screen(s) differ. Each run's report and log: ${baseReports}, ${headReports}.`);
+      lines.splice(1, 0, "", `${changed} screen(s) differ. Each run's report and log: ${baseReports}${kept ? " (kept from an earlier review)" : ""}, ${headReports}.`);
       const report = join(review, "review.md");
       writeFileSync(report, `${lines.join("\n")}\n`);
       return { report, changed };

@@ -3,7 +3,11 @@
 `nix develop --command nix flake check` builds the bundle and runs everything: the type check,
 unit tests (`packages/**/*.test.ts`), scenarios (`tests/**/*.test.ts`), the bundle's smoke tests,
 the gallery and the VM tests of the NixOS module and the Fly image. While working,
-`nix/check.sh [files…]` or `harness-test` run the same from the checkout.
+`nix/check.sh [files…]` or `harness-test` run the same from the checkout. Both build the app's web
+build themselves for a run whose tests may draw it (every test, `tests/scenarios/`, `tests/smoke/`,
+the gallery) and end a run by saying how many tests skipped for a missing bundle or web build
+(`<N> tests skipped: no bundle (HARNESS_BUNDLE)`): a skip is no failure, and a run of such tests
+alone has checked nothing.
 
 A test that wants what a build's sandbox has not — a network, an address besides the loopback (the
 browser's calls, WebRTC) — is a file of `tests/vm/` (`*.vm.ts`, outside the run's own files): on
@@ -191,13 +195,16 @@ the new baselines (and its broken rules as known issues): only after looking at 
 
 ### Reviewing a change's screens
 
-`harness-test screens --review [--base <rev>]` (`capture/review.ts`; the base is `origin/master`
-by default) draws the screens twice on this machine — with the base revision's bundle and sources,
-and with the working tree's (its tracked files: `git add` new ones) — and lays out every screen
+`harness-test screens --review [--base <rev>]` (`capture/review.ts`; the base is where HEAD left
+the local master, `git merge-base HEAD master`, by default) draws the screens twice on this machine
+— with the base revision's bundle and sources, and with the working tree's (its tracked files:
+`git add` new ones) — and lays out every screen
 that differs, in its pixels or in its snapshot, in `.test-reports/<run>/review/`: `review.md` lists
 them with the snapshots' diffs; each screen's directory has `before.png`, `after.png`, `diff.png`
 (the differences marked) and `crop-N.png` (each part that changed, before and after side by side,
-enlarged). Drawn on one machine, the pixels compare exactly. It decides nothing — the screens test
+enlarged). Drawn on one machine, the pixels compare exactly. The base's screens are kept by its
+commit (`.test-reports/review-base/<sha>/`) once they are a whole run, and the next review of the
+same base takes them without building or drawing it again. It decides nothing — the screens test
 does — it shows what a change did to the screens, for looking at each changed part.
 
 ## The gallery

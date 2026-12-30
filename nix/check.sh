@@ -1,19 +1,80 @@
 #!/usr/bin/env bash
 # The checks of the harness sources: the type check, then every unit and
 # integration test (node's test runner), against the working tree's bundle.
-# Its inputs are the development shell's (flake.nix: the manifest, the web
-# build, the modules, the language servers' toolchains), never those of the
-# environment it was started from: run from a checkout, it enters the shell
-# itself (`nix develop`: the flake takes git-tracked files, so stage new ones);
+# Its inputs are the development shell's (flake.nix: the manifest, the
+# modules, the language servers' toolchains) and the app's web build, never
+# those of the environment it was started from: run from a checkout, it enters
+# the shell itself (the flake takes git-tracked files, so stage new ones);
 # `nix flake check` (nix/check.nix) runs it in a copy of the sources with the
 # same inputs.
+#
+# The shell is made of Nix's inputs alone: it is kept as a profile
+# (.harness-dev/dev-shell, a root of its store paths), built again only when
+# the files it is made of changed (shell_key) and entered without evaluating
+# the flake. The web build is made of the sources: it is built here, only for
+# a run whose tests may draw it (every test, tests/scenarios/, tests/smoke/,
+# the gallery).
 #
 #   nix/check.sh [test files or globs…]   default: every *.test.ts
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# The files the development shell is made of, as the flake takes them (git-tracked, with their
+# working-tree contents): Nix's, the npm locks of its modules, the browser extension's sources
+# (the manifest names its build). A new input of the shell from the checkout joins this list.
+shell_key() {
+  git ls-files -z -- flake.nix flake.lock nix package.json packages/app/package.json packages/app/package-lock.json \
+    packages/browser-extension/src packages/protocol/src/browser-extension.ts |
+    while IFS= read -r -d '' file; do
+      if [[ -e $file ]]; then
+        shasum -a 256 "$file"
+      else
+        echo "deleted $file"
+      fi
+    done | shasum -a 256 | cut -d ' ' -f 1
+}
+
+# Whether the run's tests may draw the app's web: every test, or any file or glob that reaches
+# tests/scenarios/, tests/smoke/ or the gallery; never a run of the packages' unit tests alone.
+needs_web() {
+  local arg prefix dir
+  if [[ $# -eq 0 ]]; then
+    return 0
+  else
+    for arg in "$@"; do
+      arg=${arg#"$PWD"/}
+      arg=${arg#./}
+      # a glob reaches what its fixed beginning does
+      prefix=${arg%%[*?[]*}
+      for dir in tests/scenarios/ tests/smoke/ packages/testkit/src/gallery/; do
+        if [[ $arg == "$dir"* || $dir == "$prefix"* ]]; then
+          return 0
+        else
+          : # not this one
+        fi
+      done
+    done
+    return 1
+  fi
+}
+
 if [[ -z "${HARNESS_CHECK_INSIDE:-}" ]]; then
-  exec nix develop --command env HARNESS_CHECK_INSIDE=1 bash nix/check.sh "$@"
+  profile=.harness-dev/dev-shell
+  key=$(shell_key)
+  if [[ -e $profile && -f $profile.key && "$(<"$profile.key")" == "$key" ]]; then
+    : # the shell is as its files are
+  else
+    mkdir -p .harness-dev
+    nix develop --profile "$profile" --command true
+    echo "$key" >"$profile.key"
+  fi
+  # the web build is this run's, never one an entering harness exports
+  if needs_web "$@"; then
+    web=$(nix build --no-link --print-out-paths .#appWeb)
+  else
+    web=""
+  fi
+  exec nix develop "$PWD/$profile" --command env HARNESS_CHECK_INSIDE=1 HARNESS_APP_WEB="$web" bash nix/check.sh "$@"
 else
   # the shell's (or nix/check.nix's) inputs and the runs' own switches stay; the rest of harness's
   # variables are a running harness's (its home, its agents' directory, its editor…), not the tests'
@@ -44,7 +105,17 @@ concurrency=${HARNESS_TEST_CONCURRENCY:-$(node -p 'Math.min(8, Math.max(4, requi
 # no test has a timeout: no test waits by time, and a hang is the watchdog's (packages/testkit/src/watchdog.ts),
 # which fails the test whose system under test fell silent, saying what it waited for and where; a
 # file whose tests are over but whose process lives on is its too (file-end.ts, in every file's process)
-node --test --test-concurrency="$concurrency" --import ./packages/testkit/src/file-end.ts "${tests[@]}" &
+# The runner's own report (spec on a terminal, tap otherwise, as it picks itself), and the tests
+# skipped for an environment the run lacks, told at its end (packages/testkit/src/report/skips.ts)
+if [[ -t 1 ]]; then
+  reporter=spec
+else
+  reporter=tap
+fi
+node --test --test-concurrency="$concurrency" --import ./packages/testkit/src/file-end.ts \
+  --test-reporter="$reporter" --test-reporter-destination=stdout \
+  --test-reporter=./packages/testkit/src/report/skips.ts --test-reporter-destination=stdout \
+  "${tests[@]}" &
 run=$!
 
 # the run's own guard, for what no watchdog sees: a runner that never ends, or a file's process

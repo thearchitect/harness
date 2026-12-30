@@ -5,5 +5,7 @@ node_modules
 .agent-workspace-tmp
 result
 result-*
+# the development shell kept as a profile by nix/check.sh, with its key
+.harness-dev
 # test reports (packages/testkit/src/report): .test-reports/<run>/, .test-reports/latest
 .test-reports

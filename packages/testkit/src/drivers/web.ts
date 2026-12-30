@@ -102,7 +102,7 @@ export class WebDriver {
 
   /** Whether this machine can run it: the app's web build and the bundle's browser. */
   static available(): string | undefined {
-    return appWebDir() === undefined ? "no web build of the app (HARNESS_APP_WEB)" : bundledBrowser() === undefined ? "no bundle browser (HARNESS_MANIFEST)" : undefined;
+    return appWebDir() === undefined ? "no web build of the app (HARNESS_APP_WEB: nix/check.sh builds it for tests/scenarios, tests/smoke and the gallery)" : bundledBrowser() === undefined ? "no bundle browser (HARNESS_MANIFEST)" : undefined;
   }
 
   /** The app on a web server of its own over a stand's hub. */

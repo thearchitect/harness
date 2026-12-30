@@ -3,7 +3,8 @@
 //   harness-test [unit|integration|all] [<name>] [--shots <step|all>]   run tests (all by default)
 //   harness-test gallery [<filter>] [--compare <dir>]                    the TUI gallery
 //   harness-test screens --review [--base <rev>]                         the screens the working tree draws otherwise than
-//                                                                        <rev> (origin/master), laid out for review
+//                                                                        <rev> (by default where HEAD left the local master,
+//                                                                        `git merge-base HEAD master`), laid out for review
 //   harness-test up <scenario file> [--until <step>]                     a stand in the background; prints its id
 //   harness-test up --product [--web] [--kitty]                          the product: the bundle's harness (HARNESS_BUNDLE)
 //                                                                        in a pseudo-terminal, the web app its hub serves
@@ -42,14 +43,25 @@ function runTests(suite: string, name: string | undefined, shots: string | undef
     return 1;
   } else {
     const env = { ...process.env, HARNESS_TEST_RUN: run, ...(shots !== undefined ? { HARNESS_TEST_SHOTS: shots } : {}) };
-    // no timeout: a hang is the watchdog's (watchdog.ts)
-    const result = spawnSync("node", ["--test", "--test-concurrency=4", "--test-reporter=dot", ...files], { cwd: ROOT, env, stdio: "inherit" });
+    // no timeout: a hang is the watchdog's (watchdog.ts); the tests skipped for an environment the run lacks told at its end (skips.ts)
+    const reporters = ["--test-reporter=dot", "--test-reporter-destination=stdout", "--test-reporter=./packages/testkit/src/report/skips.ts", "--test-reporter-destination=stdout"];
+    const result = spawnSync("node", ["--test", "--test-concurrency=4", ...reporters, ...files], { cwd: ROOT, env, stdio: "inherit" });
     const runDir = join(reportsRoot(), run);
     const reports = existsSync(runDir) ? readdirSync(runDir).map((scenario) => join(runDir, scenario, "report.md")).filter((path) => existsSync(path)) : [];
     for (const report of reports) {
       process.stderr.write(`failed: ${report}\n`);
     }
     return result.status ?? 1;
+  }
+}
+
+/** The review's base by default: the commit where HEAD left the local master. */
+function mergeBase(): string {
+  const result = spawnSync("git", ["-C", ROOT, "merge-base", "HEAD", "master"], { encoding: "utf8" });
+  if (result.status !== 0) {
+    throw new Error(`git merge-base HEAD master failed: ${result.stderr.trim()} (name the base: --base <rev>)`);
+  } else {
+    return result.stdout.trim();
   }
 }
 
@@ -137,10 +149,10 @@ async function main(): Promise<void> {
       break;
     case "screens":
       if (values.review === true) {
-        const { report, changed } = reviewScreens(ROOT, values.base ?? "origin/master");
+        const { report, changed } = reviewScreens(ROOT, values.base ?? mergeBase());
         out(`${changed} screen(s) differ: ${report}`);
       } else {
-        throw new Error("usage: harness-test screens --review [--base <rev>] (the screens test itself: harness-test integration screens)");
+        throw new Error("usage: harness-test screens --review [--base <rev>] (the base by default: git merge-base HEAD master; the screens test itself: harness-test integration screens)");
       }
       break;
     case "up":
