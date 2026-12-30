@@ -490,7 +490,18 @@ export class TranscriptSource {
       for (const resolve of this.drawnWaiters.splice(0)) {
         resolve();
       }
+      for (const listener of this.settledListeners) {
+        listener();
+      }
     }
+  }
+
+  private readonly settledListeners = new Set<() => void>();
+
+  /** Told whenever no drawing is due or under way any more (what the window waits on changed: loading). */
+  onSettled(listener: () => void): () => void {
+    this.settledListeners.add(listener);
+    return () => this.settledListeners.delete(listener);
   }
 
   /** The journal's copy dropped or read anew: what was taken of it (the branch, its rows, the window's items, what is marked) goes. */

@@ -267,6 +267,11 @@ export class ClientModel {
     return [...this.inFlight.keys()];
   }
 
+  /** Whether a window held draws from the store now, or is to at the next turn: what the store took is not in its model yet. */
+  get drawing(): boolean {
+    return [...this.sources.values()].some((source) => source.loading);
+  }
+
   /** When a backlog of requests was last said (once a minute at most). */
   private backlogSaid = 0;
 
@@ -903,6 +908,12 @@ export class ClientModel {
       hub: node,
       leaf: () => (model.agentId !== "" ? model.session?.leaf : undefined),
       ...(stored !== undefined ? { stored } : {}),
+    });
+    // its drawing done: what the window waits on changed (drawing)
+    source.onSettled(() => {
+      for (const listener of this.settledListeners) {
+        listener();
+      }
     });
     if (!this.viewed) {
       source.want({ from: 0, to: 0, following: true });

@@ -636,9 +636,9 @@ export class Workbench {
     return this.busyWith().length > 0;
   }
 
-  /** What the window waits on now (busy), named: requests and calls in flight, the planner's reads, agents starting. */
+  /** What the window waits on now (busy), named: requests and calls in flight, the planner's reads, a window's drawing of what the store took, agents starting. */
   busyWith(): string[] {
-    return [...this.client.inFlightNow(), ...(this.client.planner.busy ? ["reading"] : []), ...[...this.starting.keys()].map((key) => `starting ${key}`)];
+    return [...this.client.inFlightNow(), ...(this.client.planner.busy ? ["reading"] : []), ...(this.client.drawing ? ["drawing"] : []), ...[...this.starting.keys()].map((key) => `starting ${key}`)];
   }
 
   /** Told whenever something the window waited on ended: it may be idle now (busy). */

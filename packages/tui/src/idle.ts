@@ -1,5 +1,5 @@
 // When the window is idle: it waits on nothing of its own (Workbench.busy: no request in flight, no
-// pass loading ahead, no agent starting) and its last frame is written (no render requested). Tests
+// read of the read planner's, no window drawing what the store took, no agent starting) and its last frame is written (no render requested). Tests
 // wait for that instead of for time: the window in their process by `whenIdle`, the bundle's
 // `harness` in a pseudo-terminal by a mark it writes after such a frame when HARNESS_IDLE_MARKS=1 —
 // an APC (`ESC _ harness-idle;<input bytes>;<columns>x<rows> ESC \`) a terminal ignores, in the same

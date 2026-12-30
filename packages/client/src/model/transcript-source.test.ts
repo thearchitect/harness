@@ -644,7 +644,13 @@ test("what the store gains draws the window at the next turn, once, and only whe
   entries.push(...more);
   await Promise.all(more.map((entry, at) => source.sync.told("h", { file: "/f", generation: "g", count: 5001 + at, entries: lines([entry], 5001 + at) })));
   assert.equal(drawings, 0, "not in the turn it was told");
+  assert.equal(transcript.loading, true, "its drawing due: what the window waits on");
+  let told = 0;
+  const off = transcript.onSettled(() => (told += 1));
   await transcript.settled();
+  off();
+  assert.equal(transcript.loading, false);
+  assert.ok(told > 0, "the drawing's end told");
   assert.equal(drawings, 1, "one drawing for both");
   assert.equal(keys(model).at(-1), "e5001");
 
