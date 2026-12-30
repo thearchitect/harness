@@ -3,7 +3,8 @@
 // configuration's directory: nix/npm/patches/pi-magic-context-config-dir.patch), live compaction
 // alone — memory off whatever its file said, so the model has no ctx_memory. The historian runs as a
 // child of the agent through the library's own CLI, found through its package (no `pi` on PATH):
-// /ctx-recomp gets the historian's request to the model.
+// /ctx-recomp gets the historian's request to the model. Its notes (ctx_note) are the project's,
+// read and owned through its own session_projects (the same patch), a fork's copies shown once.
 
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -36,6 +37,32 @@ function logs(stand: Stand): string {
     .filter((file) => file.endsWith("magic-context.log"))
     .map((file) => readFileSync(join(stand.env.TMPDIR ?? "", file), "utf8"))
     .join("\n");
+}
+
+type Client = Awaited<ReturnType<Stand["connect"]>>;
+
+/** One ctx_note call of an agent, its result as the model got it. */
+async function note(stand: Stand, client: Client, agent: string, args: Record<string, unknown>): Promise<string> {
+  stand.script([{ toolCalls: [{ name: "ctx_note", args: { content: "", note_ids: [], ...args } }] }, { text: "noted" }]);
+  const result = nextRecord(client, agent, (record) => record.type === "tool_execution_end");
+  const end = nextRecord(client, agent, (record) => record.type === "agent_end");
+  await client.call(agent, { type: "harness_prompt", text: "notes", mode: "build" });
+  const text = JSON.stringify((await result).result);
+  await end;
+  return text;
+}
+
+/** An agent of a new session in a folder. */
+async function agentIn(client: Client, cwd: string): Promise<string> {
+  const { sessionId } = await client.request("session_new", { cwd });
+  const { agent } = await client.request("agent_start", { cwd, sessionId });
+  await client.request("agent_attach", { agent: agent.id, level: "full" });
+  return agent.id;
+}
+
+/** How many times a text occurs in another. */
+function occurrences(text: string, of: string): number {
+  return text.split(of).length - 1;
 }
 
 describe("magic-context in the bundle", { skip }, () => {
@@ -108,5 +135,51 @@ describe("magic-context in the bundle", { skip }, () => {
     await client.request("agent_start", { sessionFile: fork.sessionFile });
     // magic-context's log tells the inheritance
     await until(() => new RegExp(`clone-inheritance: migrated .*dest=${fork.sessionId}`).test(logs(stand)), `magic-context took the original's state for ${fork.sessionId}: ${logs(stand).slice(-2000)}`);
+  });
+
+  test("notes are the project's: read and dismissed by every session of its folder, never by another project's; a fork's copies are one note", async () => {
+    const stand = await createStand({ bundle: bundle ?? "" });
+    stands.push(stand);
+    const client = await stand.connect();
+    const other = join(stand.project, "..", "other");
+    mkdirSync(other, { recursive: true });
+
+    const a = await agentIn(client, stand.project);
+    const first = await note(stand, client, a, { action: "write", content: "Parked mango-first\nits detail" });
+    const second = await note(stand, client, a, { action: "write", content: "Parked mango-second\nits detail" });
+    const firstId = Number(/note #(\d+)/.exec(first)?.[1]);
+    assert.ok(firstId > 0, `the note is saved: ${first}`);
+    assert.match(second, /note #\d+/);
+
+    // another session of the project reads both; a session of another project neither
+    const b = await agentIn(client, stand.project);
+    const read = await note(stand, client, b, { action: "read" });
+    assert.ok(read.includes("mango-first") && read.includes("mango-second"), `the project's notes in another session: ${read}`);
+    const c = await agentIn(client, other);
+    const elsewhere = await note(stand, client, c, { action: "read" });
+    assert.ok(!elsewhere.includes("mango"), `no note of another project: ${elsewhere}`);
+
+    // another session of the project dismisses it: its writer sees it dismissed
+    assert.match(await note(stand, client, b, { action: "dismiss", note_ids: [firstId] }), new RegExp(`Note #${firstId} dismissed`));
+    assert.ok(!(await note(stand, client, a, { action: "read" })).includes("mango-first"), "no longer active for its writer");
+    assert.ok((await note(stand, client, a, { action: "read", filter: "dismissed" })).includes("mango-first"), "dismissed for its writer");
+
+    // a fork in the same folder takes copies of the notes: the project shows each once
+    const { agents } = await client.request("agents_list", {});
+    const sessionFile = agents.find((candidate) => candidate.id === a)?.sessionFile ?? "";
+    await client.request("agent_close", { agent: a });
+    const fork = await client.request("session_fork", { sessionFile, cwd: stand.project });
+    const { agent: forked } = await client.request("agent_start", { sessionFile: fork.sessionFile });
+    await client.request("agent_attach", { agent: forked.id, level: "full" });
+    await until(() => new RegExp(`clone-inheritance: migrated .*dest=${fork.sessionId}`).test(logs(stand)), `magic-context took the original's notes for ${fork.sessionId}: ${logs(stand).slice(-2000)}`);
+    const inFork = await note(stand, client, forked.id, { action: "read" });
+    assert.equal(occurrences(inFork, "mango-second"), 1, `the fork's copy and the original are one note: ${inFork}`);
+    assert.ok(!inFork.includes("mango-first"), `the dismissed note stays dismissed: ${inFork}`);
+
+    // dismissed from the fork, no copy of it stays active anywhere in the project
+    const secondId = Number(/#(\d+) · \w+ · Parked mango-second/.exec(inFork)?.[1]);
+    assert.match(await note(stand, client, forked.id, { action: "dismiss", note_ids: [secondId] }), new RegExp(`Note #${secondId} dismissed`));
+    assert.ok(!(await note(stand, client, b, { action: "read" })).includes("mango-second"), "no active copy left in the project");
+    assert.equal(occurrences(await note(stand, client, b, { action: "read", filter: "all" }), "mango-second"), 1, "one note, dismissed");
   });
 });

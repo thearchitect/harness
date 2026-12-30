@@ -239,6 +239,10 @@ release has the fix, made again on the new version otherwise — never applied b
   `~/.harness/magic-context` (not `XDG_CONFIG_HOME`: it would reach every command and server of the
   agent). The same patch tells `ctx_search` what it really searches: its own description promised
   search by meaning, memories, commits and primers, which only the features harness turns off give.
+  It also makes `ctx_note`'s notes the project's on this machine: a session reads, updates and
+  dismisses the notes of every session of its project, through magic-context's own record of each
+  session's project (`session_projects`), harness writing nothing into its database; the copies a
+  fork takes are one note; and the tool's description says so.
 
 A deviation from pi's semantics: the instruction files a session loads. pi reads the agent
 directory's AGENTS.md or CLAUDE.md and those along the directories up from the cwd; harness adds
