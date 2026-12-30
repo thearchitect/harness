@@ -13,7 +13,8 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { HubConnection } from "#client/connection.ts";
 import { agentKey } from "#client/model/client-model.ts";
 import type { SessionStore } from "#client/store/store.ts";
-import { openTuiStore } from "#tui/sql-node.ts";
+import { openTuiStore } from "#tui/store-client.ts";
+import { until } from "#testkit/wait.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { inProcessTransport } from "#hub/endpoints/transports.ts";
@@ -217,9 +218,11 @@ test("a window opened again on the machine's store reads nothing it holds: a ses
   // the first window copies the session whole into the machine's store, loading ahead
   const firstReads: unknown[] = [];
   const first = await open(firstReads);
-  await first.waitForText(() => whole(first.client.store, first.client.home ?? "", session.path));
+  // the store on its thread answers later
+  await until(async () => (await first.client.store.journal(first.client.home ?? "", session.path))?.whole === true, "the session whole in the machine's store");
   assert.ok(firstReads.length > 0, "read from its hub");
   first.stop();
+  await first.client.store.close();
 
   // the next one shows it from the store: its hub is asked for nothing of it (only for what its agent
   // writes when it starts, after it)
@@ -232,4 +235,6 @@ test("a window opened again on the machine's store reads nothing it holds: a ses
     reads.filter((args) => (args as { from: number }).from <= ENTRIES),
     [],
   );
+  next.stop();
+  await next.client.store.close();
 });

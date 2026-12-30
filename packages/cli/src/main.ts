@@ -67,7 +67,7 @@ import { logsCommand } from "./logs.ts";
 import { LOCAL_HUB, startWindow, type HarnessWindow, type WindowStart } from "./window.ts";
 import { viewStoreOf } from "#client/settings/stores.ts";
 import { tuiClientStore } from "#tui/client-store.ts";
-import { openTuiStore } from "#tui/sql-node.ts";
+import { openTuiStore } from "#tui/store-client.ts";
 import { installMemoryProbe } from "#tui/memory-probe.ts";
 
 const DEFAULT_HUB = "default";
@@ -417,6 +417,8 @@ async function runTui(args: string[]): Promise<void> {
       window.client.log.info("quit");
       await window.log.flush();
       window.client.dispose();
+      // the database closed by its thread, its log checkpointed
+      await window.client.store.close();
       await local.close();
       process.exit(0);
     }
@@ -429,6 +431,7 @@ async function runTui(args: string[]): Promise<void> {
       window.client.log.info("update_exec", { what });
       await window.log.flush();
       window.client.dispose();
+      await window.client.store.close();
       await local.close();
       execUpdate(what);
     } else {

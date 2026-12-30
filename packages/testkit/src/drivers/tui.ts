@@ -13,7 +13,7 @@ import type { ClientLog } from "#client/model/client-log.ts";
 import type { Screen, Workbench } from "#client/workbench/workbench.ts";
 import type { ViewStateStore } from "#client/workbench/view-state.ts";
 import { memoryClientStore, type ClientStore } from "#client/settings/client-settings.ts";
-import type { SessionStore, StoreNote } from "#client/store/store.ts";
+import type { OpenedStore } from "#client/store/store.ts";
 import type { App } from "#tui/app.ts";
 import { LOCAL_HUB, startWindow, type WindowStart } from "#cli/window.ts";
 import type { Remote } from "#cli/remotes.ts";
@@ -31,8 +31,8 @@ export type TuiDriverOptions = {
   cwd: string;
   /** Where the window keeps its state: given, it is restored at the start (a TUI started again). */
   viewStore?: ViewStateStore;
-  /** The client's store of its hubs' journals (a TUI's sessions.db, openTuiStore); in memory by default. */
-  sessions?: { store: SessionStore; notes: StoreNote[] };
+  /** The client's store of its hubs' journals (a TUI's sessions.db on its thread, openTuiStore); in memory by default. */
+  sessions?: OpenedStore;
   /** Where the window keeps its own files (settings, view, hubs); a store in memory by default. */
   store?: ClientStore;
   /** Other machines' hubs, outside the window: how each is reached (none by default). */

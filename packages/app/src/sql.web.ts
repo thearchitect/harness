@@ -2,7 +2,7 @@
 // page reaches it by messages (client/store/worker-store.ts). One per page. The copies of
 // transcripts of earlier versions (IndexedDB `harness-transcripts`) go.
 
-import type { SessionStore, StoreNote } from "#client/store/store.ts";
+import type { OpenedStore, StoreNote } from "#client/store/store.ts";
 import { workerStore, type StoreFailed } from "#client/store/worker-store.ts";
 
 /** The Worker's script, beside the page's in the web build (nix/app.nix): a name Metro does not follow. */
@@ -10,8 +10,6 @@ const WORKER = "/sql-worker.js";
 
 /** IndexedDB's database of the transcripts' copies of earlier versions. */
 const OLD_CACHE = "harness-transcripts";
-
-export type OpenedStore = { store: SessionStore; onNote(listener: (note: StoreNote) => void): void };
 
 let opened: OpenedStore | undefined;
 

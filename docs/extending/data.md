@@ -60,13 +60,17 @@ Every client keeps whole copies of its hubs' sessions in a database of its own, 
 (`journal_read`, `journal_appended`; a hub's list reconciles it on every connection), and what is
 derived from them along each branch — the rows an entry's items take, their notices, their
 searchable text (an FTS5 trigram index). The TUI's is `~/.harness/client/sessions.db`
-(`node:sqlite`, WAL), shared by every window of the machine; a browser's is in OPFS (sqlite-wasm's
+(`node:sqlite`, WAL), shared by every window of the machine, each window's on a thread of its own
+(`packages/tui/src/store-worker.ts`, its one writer; the window reaches it by messages as the web
+reaches its Worker); a browser's is in OPFS (sqlite-wasm's
 `opfs-sahpool` in a Worker: one tab of an origin holds it, another keeps its copies in memory); the
 phone app's is expo-sqlite's `sessions.db`. It is no document either: its schema's version is
 `user_version`, raised with every change of what is derived; a database of an earlier schema, or
 one that does not open, is built anew and filled again from the hubs (`client_store_rebuilt` in the
 client's log); one of a newer schema is another version's, left as it is, and this window keeps its
-copies in memory (`client_store_memory`). The copies of transcripts of earlier versions
+copies in memory (`client_store_memory`). A store whose thread or Worker fails fails the calls
+waiting for it (`client_store_failed`); a TUI window goes on with its copies in memory. Every
+opening keeps the write-ahead log to 64 MiB after a checkpoint (`journal_size_limit`). The copies of transcripts of earlier versions
 (`client/cache/`, a browser's IndexedDB `harness-transcripts`, the app's `transcripts` cache) are
 removed when found (`client_cache_removed`).
 

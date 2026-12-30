@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { layoutOf } from "#protocol/layout.ts";
 import { conversation, linesOf, storeSuite } from "#testkit/store-suite.ts";
-import { nodeSqlDriver, openTuiStore } from "#tui/sql-node.ts";
+import { nodeSqlDriver, openStoreFile } from "#tui/sql-node.ts";
 import { SCHEMA_VERSION } from "./schema.ts";
 
 storeSuite("node:sqlite", async () => nodeSqlDriver(":memory:"));
@@ -20,10 +20,10 @@ test("the TUI's file: two windows share it; the copies of an earlier version go;
   mkdirSync(join(layout.client, "cache", "local"), { recursive: true });
   writeFileSync(join(layout.client, "cache", "local", "s.json"), "{}");
 
-  const first = openTuiStore(home);
+  const first = openStoreFile(home);
   assert.deepEqual(first.notes.map((note) => note.event), ["client_cache_removed"]);
   assert.equal(existsSync(join(layout.client, "cache")), false);
-  const second = openTuiStore(home);
+  const second = openStoreFile(home);
   first.store.ingest("h", "/f", { generation: "g", count: 2, lines: linesOf(conversation(2)) });
   assert.deepEqual([...(second.store.branch("h", "/f", undefined)?.numbers ?? [])], [1, 2], "the other window sees it");
   first.store.close();
@@ -33,7 +33,7 @@ test("the TUI's file: two windows share it; the copies of an earlier version go;
   for (const file of [`${layout.sessionsDb}-wal`, `${layout.sessionsDb}-shm`]) {
     writeFileSync(file, "");
   }
-  const rebuilt = openTuiStore(home);
+  const rebuilt = openStoreFile(home);
   assert.deepEqual(rebuilt.notes.map((note) => note.event), ["client_store_rebuilt"]);
   assert.deepEqual(rebuilt.store.files("h"), []);
   rebuilt.store.close();
@@ -41,7 +41,7 @@ test("the TUI's file: two windows share it; the copies of an earlier version go;
   const newer = nodeSqlDriver(layout.sessionsDb);
   newer.exec(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
   newer.close();
-  const memory = openTuiStore(home);
+  const memory = openStoreFile(home);
   assert.deepEqual(memory.notes.map((note) => note.event), ["client_store_memory"]);
   memory.store.ingest("h", "/f", { generation: "g", count: 1, lines: linesOf(conversation(1)) });
   memory.store.close();

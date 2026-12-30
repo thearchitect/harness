@@ -1,8 +1,8 @@
 // The TUI's store (client/store): one SQLite database through node:sqlite, `~/.harness/client/
-// sessions.db`, shared by every window of the machine (WAL; a writer waits its turn). A cache of the
-// hubs' journals: a file that does not open is built anew, one of a newer schema is left to the
-// version that wrote it (this window keeps its copies in memory). The copies of transcripts of
-// earlier versions (`client/cache/`) go.
+// sessions.db`, shared by every window of the machine (WAL; a writer waits its turn), opened on the
+// window's store thread (store-worker.ts). A cache of the hubs' journals: a file that does not open
+// is built anew, one of a newer schema is left to the version that wrote it (this window keeps its
+// copies in memory). The copies of transcripts of earlier versions (`client/cache/`) go.
 
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -47,9 +47,9 @@ export function nodeSqlDriver(path: string): SqlDriver {
 
 /**
  * The TUI's store in `home`: its database opened (a broken one built anew, a newer one left: in
- * memory instead), the copies of earlier versions removed.
+ * memory instead), the copies of earlier versions removed. On the store's thread (store-worker.ts).
  */
-export function openTuiStore(home: string): { store: SqlStore; notes: StoreNote[] } {
+export function openStoreFile(home: string): { store: SqlStore; notes: StoreNote[] } {
   const layout = layoutOf(home);
   const notes: StoreNote[] = [];
   mkdirSync(layout.client, { recursive: true, mode: 0o700 });

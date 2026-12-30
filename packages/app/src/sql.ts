@@ -7,11 +7,9 @@ import { deleteDatabaseSync, openDatabaseSync, type SQLiteBindValue, type SQLite
 import { Directory, Paths } from "expo-file-system";
 import { transactionOf, type SqlDriver, type SqlValue } from "#client/store/driver.ts";
 import { NewerStoreError } from "#client/store/schema.ts";
-import { SqlStore, type SessionStore, type StoreNote } from "#client/store/store.ts";
+import { SqlStore, type OpenedStore, type StoreNote } from "#client/store/store.ts";
 
 const DATABASE = "sessions.db";
-
-export type OpenedStore = { store: SessionStore; onNote(listener: (note: StoreNote) => void): void };
 
 let opened: OpenedStore | undefined;
 

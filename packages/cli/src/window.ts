@@ -10,7 +10,7 @@ import type { HubConnection } from "#client/connection.ts";
 import { ClientLog } from "#client/model/client-log.ts";
 import { ClientModel } from "#client/model/client-model.ts";
 import { ClientSettings, memoryClientStore, type ClientStore } from "#client/settings/client-settings.ts";
-import { SqlStore, type SessionStore, type StoreNote } from "#client/store/store.ts";
+import { SqlStore, type OpenedStore } from "#client/store/store.ts";
 import { nodeSqlDriver } from "#tui/sql-node.ts";
 import type { ViewStateStore } from "#client/workbench/view-state.ts";
 import { Workbench, type UpdateHook } from "#client/workbench/workbench.ts";
@@ -55,8 +55,8 @@ export type WindowOptions = {
   model?: string;
   /** Where the window keeps its interface settings (the TUI's files; none: in memory). */
   store?: ClientStore;
-  /** The client's copies of its hubs' journals and what opening them did (the TUI's sessions.db, openTuiStore; none: in memory). */
-  sessions?: { store: SessionStore; notes: StoreNote[] };
+  /** The client's copies of its hubs' journals and what opening them did (the TUI's sessions.db on its thread, openTuiStore; none: in memory, on the window's thread). */
+  sessions?: OpenedStore;
   /** pi extensions whose renderers the transcript uses. */
   extensions: string[];
   /** Whether this window holds the hub (it stops with it). */
@@ -99,7 +99,7 @@ export async function startWindow(options: WindowOptions): Promise<HarnessWindow
   };
   const ui = new ClientSettings(store);
   await ui.load();
-  const sessions = options.sessions ?? { store: new SqlStore(nodeSqlDriver(":memory:")), notes: [] };
+  const sessions: OpenedStore = options.sessions ?? { store: new SqlStore(nodeSqlDriver(":memory:")), onNote: () => undefined };
   const client = new ClientModel(sessions.store, ui);
   const copyText = options.copyText ?? copyToClipboard;
 
@@ -119,9 +119,8 @@ export async function startWindow(options: WindowOptions): Promise<HarnessWindow
     });
     client.log = log.logger;
     client.log.info("start", { harness: options.version, argv: process.argv.slice(2), cwd: options.cwd, columns: process.stdout.columns, rows: process.stdout.rows, term: process.env.TERM, program: process.env.TERM_PROGRAM });
-    for (const note of sessions.notes) {
-      client.log.info(note.event, note.fields);
-    }
+    // what opening the store did, and a failure of its thread later
+    sessions.onNote((note) => client.log.info(note.event, note.fields));
   }
 
   // this machine's hub: the window's tabs are its workspace, so the first frame waits for it alone.

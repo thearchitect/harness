@@ -9,7 +9,7 @@ import { matcherOf } from "#client/model/item-text.ts";
 import type { NoticeScan } from "#client/model/notices.ts";
 import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 import type { SqlDriver } from "#client/store/driver.ts";
-import { NewerStoreError, SCHEMA_VERSION } from "#client/store/schema.ts";
+import { JOURNAL_SIZE_LIMIT, NewerStoreError, SCHEMA_VERSION } from "#client/store/schema.ts";
 import { SqlStore } from "#client/store/store.ts";
 import type { JournalLine, SessionListItem } from "#protocol/hub.ts";
 
@@ -58,6 +58,14 @@ export function storeSuite(engine: string, open: () => Promise<SqlDriver>): void
       assert.match(new SqlStore(driver).rebuilt ?? "", /schema 0/);
       driver.exec(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
       assert.throws(() => new SqlStore(driver), NewerStoreError);
+    });
+
+    test("its write-ahead log kept to 64 MiB on every open", async () => {
+      const driver = await open();
+      assert.equal(driver.query<{ journal_size_limit: number }>("PRAGMA journal_size_limit")[0]?.journal_size_limit, -1, "the engine's default: no limit");
+      new SqlStore(driver);
+      assert.equal(JOURNAL_SIZE_LIMIT, 64 * 1024 * 1024);
+      assert.equal(driver.query<{ journal_size_limit: number }>("PRAGMA journal_size_limit")[0]?.journal_size_limit, JOURNAL_SIZE_LIMIT);
     });
 
     test("entries taken by number whatever their order, once; one waiting for its parent derived when it comes; the branch from the leaf", async () => {

@@ -46,6 +46,9 @@ export type StoredView = { leaf: number; state: HarnessState; session: SessionVi
 /** What opening a client's store did (built anew, kept in memory, copies of earlier versions removed), said in its log. */
 export type StoreNote = { event: string; fields: Record<string, unknown> };
 
+/** A client's store as its window opens it: the store, and what opening it did (and a failure after), each told to every listener, the earlier ones at once. */
+export type OpenedStore = { store: SessionStore; onNote(listener: (note: StoreNote) => void): void };
+
 /** What a reconciliation with a hub's list did: the files dropped (gone from it) and those read anew (another generation). */
 export type Reconciled = { dropped: string[]; reset: string[] };
 

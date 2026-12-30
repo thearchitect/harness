@@ -11,6 +11,12 @@ import type { SqlDriver } from "./driver.ts";
 
 export const SCHEMA_VERSION = 1;
 
+/**
+ * What a checkpoint leaves of the write-ahead log at most (64 MiB): a connection's own setting, given
+ * on every open. Without it the TUI's WAL stayed at 270 MB after the first fill.
+ */
+export const JOURNAL_SIZE_LIMIT = 67_108_864;
+
 /** The database is of a newer schema than this version's. */
 export class NewerStoreError extends Error {
   readonly version: number;
@@ -66,9 +72,10 @@ CREATE VIRTUAL TABLE entries_fts USING fts5(search_text, content='', contentless
 
 /**
  * The database made ready for this version: created when empty, built anew from an earlier schema
- * (what it was, in `rebuilt`), refused when newer (NewerStoreError).
+ * (what it was, in `rebuilt`), refused when newer (NewerStoreError); its log kept to JOURNAL_SIZE_LIMIT.
  */
 export function prepareSchema(driver: SqlDriver): { rebuilt?: string } {
+  driver.exec(`PRAGMA journal_size_limit = ${JOURNAL_SIZE_LIMIT}`);
   const version = driver.query<{ user_version: number }>("PRAGMA user_version")[0]?.user_version ?? 0;
   const objects = driver.query<{ type: string; name: string }>("SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND type IN ('table', 'view')");
   if (version === SCHEMA_VERSION) {

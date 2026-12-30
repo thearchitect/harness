@@ -19,6 +19,8 @@ export const ENTRIES = {
   cli: "packages/cli/src/main.ts",
   /** The hub a window holds, on its worker thread. */
   "hub-worker": "packages/hub/src/hub-worker.ts",
+  /** A TUI window's store of its hubs' journals, on its worker thread. */
+  "tui-store-worker": "packages/tui/src/store-worker.ts",
   /** The machine's browsers, a child of the hub. */
   "browser-host": "packages/extension/src/browser/host-main.ts",
   /** The machine's browser's own proxy, beside it under its holder. */
