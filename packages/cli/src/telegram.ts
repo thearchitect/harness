@@ -12,7 +12,7 @@ import { SecretsStore } from "#hub/secrets.ts";
 import { appPath } from "#protocol/app-root.ts";
 import { HARNESS_SECRETS, harnessSecretRef, secretRefProblem } from "#protocol/secrets.ts";
 import { telegramDevice } from "#protocol/telegram.ts";
-import { readManifest } from "#extension/deps.ts";
+import { readManifest } from "#protocol/manifest.ts";
 import { commandSecretsRoot, tellHub } from "./secret.ts";
 
 const USAGE = "harness telegram login [--machine <machine>]";

@@ -90,7 +90,9 @@ A client's own (its store); one set of keys for every client, each drawing those
 | `ui.codeBlockIndent` | — | The indent of code blocks in the transcript (unset: the library's default). |
 | `ui.outputPad` | `1` | 0 or 1: the padding of tool output. |
 | `ui.images.show`, `ui.images.widthCells` | — | Images in a terminal, and how wide (unset: the library's defaults). |
-| `ui.mermaid` | — | Mermaid blocks: `off`, `final`, `streaming` (unset: the library's default). |
+| `ui.mermaid` | `streaming` | Mermaid blocks: `off` (as code), `final` (drawn when the reply ends), `streaming` (drawn while it streams) ([diagrams.md](diagrams.md)). |
+| `ui.mermaid.images` | `true` | Mermaid blocks as images in a terminal that shows them. |
+| `ui.mermaid.source` | `false` | The code of a Mermaid block above its diagram. |
 | `ui.scrollOff.vertical` | `2` | How far the chat field's cursor stays from its edges while the text goes on, in lines; at the text's ends the cursor comes to the edge. |
 | `ui.scrollOff.horizontal` | `10` | The same for single-line fields, in characters. |
 | `ui.prefetch` | `all` | What the client copies ahead in the background into its store of sessions, whole, so a session opens at once: `all` (the window's tabs, then every stored session of its hubs' lists, newest first), `tabs` (the window's tabs only), `off`. A session shown is read nearest to where its window looks first, and what its journal gains as it is written; a copy kept whole stays current. |

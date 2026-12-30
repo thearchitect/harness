@@ -559,6 +559,12 @@ async function main(): Promise<void> {
     case "doctor":
       await doctorCommand(harnessHome(), rest);
       break;
+    case "diagram": {
+      // loaded for this command alone: mermaid and resvg stay out of the window's process
+      const { diagramCommand, processIo } = await import("./diagram.ts");
+      process.exitCode = await diagramCommand(rest, processIo());
+      break;
+    }
     case "update":
       await updateCommand(harnessHome(), rest);
       break;

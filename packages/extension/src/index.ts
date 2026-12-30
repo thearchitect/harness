@@ -26,7 +26,8 @@ import { defaultsFile, saveDefault, saveModelLevel, type Defaults } from "./core
 import { problemText } from "#protocol/documents/document.ts";
 import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 import { layoutOf } from "#protocol/layout.ts";
-import { agentPackagesOf, bundledMcpServers, bundledSkills, depsReport, hereOf, lspToolchain, readManifest, type Here } from "./deps.ts";
+import { agentPackagesOf, bundledMcpServers, bundledSkills, depsReport, hereOf, lspToolchain, type Here } from "./deps.ts";
+import { readManifest } from "#protocol/manifest.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { TELEGRAM_SERVER, TELEGRAM_SETUP_SKILL, TELEGRAM_SKILL } from "#protocol/telegram.ts";

@@ -9,7 +9,8 @@
 import { spawn } from "node:child_process";
 import { layoutOf } from "#protocol/layout.ts";
 import { gateEnvironment, PROVIDER_GATE_ENV, THROUGH_GATE_ENV } from "#protocol/provider-gate.ts";
-import { bundledMcpServers, hereOf, readManifest } from "./deps.ts";
+import { bundledMcpServers, hereOf } from "./deps.ts";
+import { readManifest } from "#protocol/manifest.ts";
 import { launchOf, listing, machineServers } from "./machine-servers.ts";
 
 function main(argument: string | undefined): void {

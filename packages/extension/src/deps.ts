@@ -1,11 +1,9 @@
 /**
  * harness - bundled dependencies.
  *
- * harness is distributed only as a Nix bundle (flake.nix, nix/package.nix): its `harness` entry
- * points $HARNESS_MANIFEST at a JSON file with the absolute store paths and versions of every
- * pinned tool. This module describes the bundle and registers nothing:
+ * The bundle's manifest (#protocol/manifest.ts) read for the agents. This module describes the
+ * bundle and registers nothing:
  *
- * - readManifest: the manifest, or why it is unusable;
  * - bundledMcpServers: the bundled MCP servers and their exposure policy (an mcp.json entry with
  *   the same name takes precedence, as for any extension-registered server);
  * - lspToolchain: the language servers tools/lsp drives;
@@ -14,10 +12,11 @@
 
 import type { McpServerConfig } from "@earendil-works/pi-coding-agent";
 import type { Toolchain } from "./tools/lsp/index.ts";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { entry } from "#protocol/app-root.ts";
+import type { Manifest } from "#protocol/manifest.ts";
 import { BROWSER_TEXTS_ENV } from "#protocol/browsers.ts";
 import { THROUGH_GATE_ENV } from "#protocol/provider-gate.ts";
 import { cageRunCommand, HARNESS_SECRETS, harnessSecretRef, SECRETS_ROOT_ENV, storedSecretFile } from "#protocol/secrets.ts";
@@ -30,48 +29,6 @@ import { hubMachine } from "./core/machine.ts";
  * sessions (its machine decides; in a user's mcp.json entry too, where pi keeps the field unread).
  */
 export type HarnessMcpServerConfig = McpServerConfig & { lend?: false };
-
-type BinId =
-  | "lightpanda"
-  | "tsgo"
-  | "gopls"
-  | "rust-analyzer"
-  | "shfmt"
-  | "tee"
-  | "playwright-mcp"
-  | "chrome-devtools-mcp"
-  | "node"
-  | "browser"
-  | "cage"
-  // Telegram's MCP server, and its environment's Python (Telethon) the login runs with: on no PATH
-  | "telegram-mcp"
-  | "telegram-python";
-
-export type Manifest = {
-  harness: string;
-  versions: Record<string, string>;
-  bin: Record<BinId, string> & {
-    /** The holder of the machine's browser, a checkout's (nix/browser-holder.c; a bundle runs its app's copy: browser/holder.ts). */
-    browserHolder?: string;
-    /** The extension of the machine's browser, built: a checkout's (a bundle loads its app's copy: browser/extension-link.ts). */
-    browserExtension?: string;
-    /** Linux: a fontconfig file for the browser where the system has none (browser/host.ts). */
-    browserFonts?: string;
-    /** The desktop of this machine (agent-desktop): only where it is installed (its `bundled` mode is not `none`). */
-    "agent-desktop"?: string;
-  };
-  /** Package directories: pi, the bundled pi packages, and typescript (the API tools/lsp loads). */
-  packages: Record<string, string>;
-  /** SKILL.md files generated from bundled tools (cage: `cage skill`). */
-  skills: Record<string, string>;
-  /** The bundled skills the package turned off (nix/package.nix `skills`). */
-  disabledSkills?: string[];
-  /** The tools bundled in a mode (nix/package.nix `bundledTools`): the mode, the executables, the agent's PATH entries of an installed one. */
-  bundled?: Record<string, { mode: "none" | "hidden" | "path"; bins: string[]; path?: string }>;
-  /** The operator's packages for harness (nix/package.nix `agentPackages`): on its PATH, not on the user's. */
-  agentPackages?: { name: string; version: string }[];
-  agentPath?: string;
-};
 
 /** The operator's packages for harness, as the prompt and the report name them: `libreoffice 26.8`. */
 export function agentPackagesOf(bundle: { manifest: Manifest } | { problem: string }): string[] {
@@ -101,20 +58,6 @@ export function bundledSkills(bundle: { manifest: Manifest } | { problem: string
         return ["browser"];
       default:
         throw new Error(`unknown mode of the documents tools: ${String(documents satisfies never)}`);
-    }
-  }
-}
-
-/** The manifest the bundle points at, or the reason it is unusable. */
-export function readManifest(env: NodeJS.ProcessEnv = process.env): { manifest: Manifest } | { problem: string } {
-  const path = env.HARNESS_MANIFEST;
-  if (path === undefined || path === "") {
-    return { problem: "the agent was not started from the harness bundle (HARNESS_MANIFEST is unset)" };
-  } else {
-    try {
-      return { manifest: JSON.parse(readFileSync(path, "utf8")) as Manifest };
-    } catch (error) {
-      return { problem: `cannot read ${path}: ${error instanceof Error ? error.message : String(error)}` };
     }
   }
 }

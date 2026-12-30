@@ -741,7 +741,8 @@ let
     '';
   };
 
-  # Read by deps.ts: absolute paths and versions of everything it registers or reports.
+  # Read through protocol/src/manifest.ts (deps.ts, the CLI, the diagrams' rasterizing): absolute
+  # paths and versions of everything harness registers, reports or reads at run time.
   manifest = writeText "harness-manifest.json" (
     builtins.toJSON {
       harness = harnessVersion;
@@ -825,6 +826,17 @@ let
         version = p.version or "";
       }) agentPackages;
       agentPath = lib.makeBinPath agentPackages;
+      # Files read at run time: resvg's WebAssembly and the fonts Mermaid's diagrams are measured
+      # with (Arial's metrics) and rasterized in (client/src/diagrams/raster.ts)
+      files = {
+        resvgWasm = "${nodeModules}/@resvg/resvg-wasm/index_bg.wasm";
+        diagramFonts = map (style: "${liberation_ttf}/share/fonts/truetype/LiberationSans-${style}.ttf") [
+          "Regular"
+          "Bold"
+          "Italic"
+          "BoldItalic"
+        ];
+      };
       # the configuration's update (hub/updates.ts, cli/src/update/)
       update =
         if update == null then

@@ -146,6 +146,20 @@ export const COMMANDS: readonly Command[] = [
     ],
   },
   {
+    path: ["diagram"],
+    usage: "[file|-] [--format text|svg|png] [-o file] [--width N] [--charset unicode|ascii] [--theme default|dark|neutral|forest] [--scale N]",
+    help: "a Mermaid diagram as text, SVG or PNG: exit 1 on its error, 2 on a format its type cannot draw",
+    flags: [
+      { name: "format", value: { kind: "words", words: ["text", "svg", "png"] }, help: "text (the default), svg or png" },
+      { name: "output", short: "o", value: { kind: "file" }, help: "the file it is written to (stdout without it)" },
+      { name: "width", value: { kind: "none" }, help: "text: at most this many columns (a terminal's width by default)" },
+      { name: "charset", value: { kind: "words", words: ["unicode", "ascii"] }, help: "text: its characters" },
+      { name: "theme", value: { kind: "words", words: ["default", "dark", "neutral", "forest"] }, help: "svg and png: mermaid's theme" },
+      { name: "scale", value: { kind: "none" }, help: "png: times the diagram's size (2 by default)" },
+    ],
+    args: [{ kind: "file" }],
+  },
+  {
     path: ["update"],
     usage: "[status|run|prepare|bump|build|switch|cancel|rollback]",
     help: "harness updated in the configuration that installs it, by its recipe, without a hub: bump, build, switch (run: all three)",

@@ -11,7 +11,8 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { SECRETS_ROOT_ENV } from "#protocol/secrets.ts";
 import { activeInstructions } from "./core/instruction-sets.ts";
-import { bundledMcpServers, bundledSkills, hereOf, type Here, type Manifest } from "./deps.ts";
+import { bundledMcpServers, bundledSkills, hereOf, type Here } from "./deps.ts";
+import type { Manifest } from "#protocol/manifest.ts";
 import { listing, machineServers } from "./machine-servers.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "deps-"));

@@ -5,7 +5,8 @@
 
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { promisify } from "node:util";
@@ -29,6 +30,23 @@ describe("the bundle", { skip }, () => {
     const help = await run(join(root, "bin/harness"), ["--help"]);
     assert.match(help.stdout, /harness hub device/);
     assert.doesNotMatch(help.stdout, /harness auth|pi's commands/);
+  });
+
+  test("harness diagram draws a Mermaid diagram as text and as a PNG (resvg and its fonts from the manifest)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "harness-diagram-"));
+    try {
+      const input = join(dir, "flow.mmd");
+      writeFileSync(input, "flowchart TD\n  A[Client] -->|ws| B{Hub}\n  B --> C[Agent]\n");
+      const drawn = await run(join(root, "bin/harness"), ["diagram", input]);
+      assert.match(drawn.stdout, /│ Client │[\s\S]*│ Agent │/, "drawn in boxes, not the source");
+      const output = join(dir, "flow.png");
+      await run(join(root, "bin/harness"), ["diagram", input, "--format", "png", "-o", output]);
+      const image = readFileSync(output);
+      assert.deepEqual([...image.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      assert.ok(image.readUInt32BE(16) > 100, "its width, at scale 2");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("an agent of the bundle loads every package and runs a turn with bash", async () => {
