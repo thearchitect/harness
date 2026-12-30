@@ -17,6 +17,7 @@ const METHODS: readonly Method[] = [
   "journal",
   "ingest",
   "missing",
+  "held",
   "reconcile",
   "forget",
   "files",

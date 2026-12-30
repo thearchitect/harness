@@ -596,6 +596,23 @@ test("ready means the page before the point is held: one entry short of it is no
   assert.equal(transcript.need()?.edge, 1000 - READY_ENTRIES + 1, "what lies below the stored branch is needed");
 });
 
+for (const leaf of [undefined, "e2"]) {
+  test(`a journal ready with nothing written is not ready once written: its page is waited for, drawn as told (${leaf === undefined ? "a stored session's" : "an agent's leaf"})`, async () => {
+  const model = new AgentModel("a1");
+  // the hub's answers never come: what is written stays unread
+  const sync = new SessionSync({ store: memoryStore(), log: () => new Logger("tui", () => undefined), read: () => new Promise<JournalRead>(() => undefined) });
+  const transcript = new TranscriptSource(model, sync, { hub: "h", leaf: () => leaf });
+  transcript.want(ALL);
+  await transcript.track({ file: "/new", generation: "", count: 0 });
+  await transcript.settled();
+  assert.equal(model.windowReady, true, "nothing written: nothing to wait for");
+  // its first entries told by their count alone (a hint without them)
+  await sync.told("h", { file: "/new", generation: "g", count: 3 });
+  await transcript.settled();
+  assert.equal(model.windowReady, false, "written, not here: loading...");
+  });
+}
+
 test("a key waited for that the store does not hold: not ready, the whole journal needed; ready once its page is held", async () => {
   const entries = linear(5000);
   const source = hub({ "/f": { generation: "g", entries } });

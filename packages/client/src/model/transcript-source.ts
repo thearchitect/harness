@@ -190,9 +190,16 @@ export class TranscriptSource {
   }
 
   /** What the store took of a journal (④): drawn at the next turn when it is this session's and crosses the window. */
-  private storedRows({ hub, file, rows }: Stored): void {
-    if (this.stopped || hub !== this.hub || rows === undefined) {
-      // no longer the model's source, another hub's, or nothing of its rows
+  private storedRows({ hub, file, rows, held }: Stored): void {
+    if (this.stopped || hub !== this.hub) {
+      // no longer the model's source, or another hub's
+    } else if (rows === undefined) {
+      if (file === this.own && (this.journals.get(file)?.count ?? 0) === 0 && (held?.count ?? 0) > 0) {
+        // drawn with nothing written, written now: its page is waited for (loading... until it is here)
+        this.drawSoon();
+      } else {
+        // nothing of its rows
+      }
     } else if (this.lanes.has(file)) {
       // a lane's journal its hub tells of now (it was not written yet when first read): read after all
       this.unreadable.delete(file);
@@ -419,6 +426,28 @@ export class TranscriptSource {
     });
   }
 
+  /** Written, nothing of it here yet: the window of nothing, not ready (the views draw `loading...`). */
+  private drawUnread(count: number): void {
+    this.model.setWindow({
+      held: this.held,
+      ready: false,
+      count,
+      complete: false,
+      read: { entries: 0, of: count },
+      length: 0,
+      from: 0,
+      to: 0,
+      above: { entries: 0, rows: 0 },
+      below: { entries: 0, rows: 0 },
+      items: [],
+      results: new Map(),
+      inventory: undefined,
+      talked: this.talked,
+      saved: this.saved,
+      revision: this.revision,
+    });
+  }
+
   /** The leaf, file and what was in flight the branch is being, or was last, drawn for. */
   private drawn: { file: string | undefined; leaf: string | null | undefined; inFlight: string } | undefined;
   /** A drawing under way, and whether another was asked for meanwhile. */
@@ -538,7 +567,13 @@ export class TranscriptSource {
     return whenAnswered(store.journal(this.hub, own), (journal) =>
       whenAnswered(store.branch(this.hub, own, leaf), (branch) => {
         if (branch === undefined) {
-          return; // the leaf's entry is not here yet: the window drawn before stays
+          if (this.model.count === 0 && (journal?.count ?? 0) > 0) {
+            // drawn as nothing written, written now and its leaf not here: its page waited for (loading...)
+            this.drawUnread(journal?.count ?? 0);
+          } else {
+            // the leaf's entry is not here yet: the window drawn before stays
+          }
+          return;
         } else {
           this.journals.set(own, journal);
           return chain([
@@ -793,7 +828,8 @@ export class TranscriptSource {
    * Whether the window is ready: it was for the same point (a window held anew, another branch or
    * another key waited for is another point), or the store holds the page around its point now —
    * READY_ENTRIES up to the journal's end, READY_ENTRIES around an entry waited for; what the view
-   * scrolls to of what it holds is ready.
+   * scrolls to of what it holds is ready. A journal with nothing written is ready while it stays so,
+   * never for its point: once written, its page is waited for like any other.
    */
   private readyNow(journal: StoredJournal | undefined, missing: readonly NumberRange[]): boolean {
     const point = `${this.heldEpoch}|${this.basis}|${this.sight.wanted ?? ""}`;
@@ -802,8 +838,10 @@ export class TranscriptSource {
     let ready: boolean;
     if (!this.held || journal === undefined) {
       ready = false;
-    } else if (this.readyFor === point || count === 0) {
+    } else if (this.readyFor === point) {
       ready = true;
+    } else if (count === 0) {
+      return true; // nothing written: nothing to wait for, as long as nothing is
     } else if (this.point === "unknown") {
       ready = false; // the entry waited for is read first
     } else if (this.point === "end" || (this.sight.following && this.sight.wanted === undefined)) {

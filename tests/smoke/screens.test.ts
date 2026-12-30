@@ -579,8 +579,9 @@ describe("the product's screens", { skip, concurrency: 2 }, () => {
         const env = await sshMachine({ bundle: bundle ?? "", home: nearHome, far: farHome, name: "remote", withhold: "journal_read" });
         const near = await ProductTui.start({ bundle: bundle ?? "", home: nearHome, columns: 120, rows: 40, shell: plainShell(nearHome), env });
         tuis.push(near);
-        // the window waits on the reads withheld, and the remote session's start on them: settled when it waits on nothing else
-        const withheld = ["journal_read", "starting remote/"];
+        // the window waits on the reads withheld (the request, and the read planner's reading that holds
+        // it), and the remote session's start on them: settled when it waits on nothing else
+        const withheld = ["journal_read", "reading", "starting remote/"];
         await near.waitForText((text) => /^\s+remote\s+│/m.test(text));
         await near.act("hubs.next", withheld);
         await near.waitForText((text) => text.includes("loading..."));
