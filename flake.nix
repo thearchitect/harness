@@ -20,7 +20,7 @@
   # uv.lock with uv2nix (nix/telegram-mcp.nix). nix/update.sh moves both tags to their latest releases.
   inputs.tele.url = "github:sorokin-vladimir/tele/v2.1.10";
   inputs.telegram-mcp = {
-    url = "github:chigwell/telegram-mcp/v3.5.73";
+    url = "github:chigwell/telegram-mcp/v3.5.86";
     flake = false;
   };
   inputs.pyproject-nix = {

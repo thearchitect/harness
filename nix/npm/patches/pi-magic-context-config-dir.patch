@@ -1,9 +1,9 @@
 Package: @cortexkit/pi-magic-context
-Version: 0.49.181
-Until: a release that has its own variable for the config directory
+Version: 0.49.182
+Until: the CortexKit plugin that replaces this one, if it lets a host set the config directory (cortexkit/magic-context#1233: declined for this plugin)
 Test: tests/smoke/magic-context.test.ts
 
-pi-magic-context 0.49.181: its data's directory is its own variable (MAGIC_CONTEXT_STORAGE_DIR), its
+pi-magic-context 0.49.182: its data's directory is its own variable (MAGIC_CONTEXT_STORAGE_DIR), its
 user configuration's is only $XDG_CONFIG_HOME|~/.config + cortexkit/magic-context.jsonc — shared with
 every magic-context of the machine (pi, OpenCode). harness keeps its own, apart, in its home: with
 MAGIC_CONTEXT_CONFIG_DIR set (absolute) the user's file is $MAGIC_CONTEXT_CONFIG_DIR/magic-context.jsonc,
@@ -17,10 +17,10 @@ commit indexing, the dreamer; docs/operations/settings.md). Its text here says w
 them off: words (every term, else some: the explicit search's relaxed recall), messages and notes.
 The sources' schema is left as it is. tests/smoke/prompt.test.ts's golden tools hold the text.
 
-diff -ru a/dist/index-rn43t3p2.js b/dist/index-rn43t3p2.js
---- a/dist/index-rn43t3p2.js
-+++ b/dist/index-rn43t3p2.js
-@@ -762,7 +762,14 @@
+diff -ru a/dist/index-v48hfsf9.js b/dist/index-v48hfsf9.js
+--- a/dist/index-v48hfsf9.js
++++ b/dist/index-v48hfsf9.js
+@@ -764,7 +764,14 @@
      return xdg;
    return join(homeDir(), ".config");
  }
@@ -35,7 +35,7 @@ diff -ru a/dist/index-rn43t3p2.js b/dist/index-rn43t3p2.js
    return join(configHome(), "cortexkit", CONFIG_FILE_BASENAME);
  }
  function cortexKitProjectConfigBasePath(directory) {
-@@ -793,7 +800,7 @@
+@@ -795,7 +802,7 @@
  function resolveLegacyConfigSources(directory) {
    const userPaths = userScopeConfigPaths();
    return {
@@ -44,7 +44,7 @@ diff -ru a/dist/index-rn43t3p2.js b/dist/index-rn43t3p2.js
        ...legacySourcesForBase(join(configHome(), "opencode", CONFIG_FILE_BASENAME), "OpenCode user"),
        ...legacySourcesForBase(join(homeDir(), ".pi", "agent", CONFIG_FILE_BASENAME), "Pi user")
      ],
-@@ -807,12 +814,12 @@
+@@ -809,12 +816,12 @@
  function resolveLegacyConfigSourcesForHarness(directory, harness) {
    if (harness === "pi") {
      return {
@@ -59,7 +59,7 @@ diff -ru a/dist/index-rn43t3p2.js b/dist/index-rn43t3p2.js
      project: [
        ...legacySourcesForBase(join(directory, CONFIG_FILE_BASENAME), "project root"),
        ...legacySourcesForBase(join(directory, ".opencode", CONFIG_FILE_BASENAME), "OpenCode project")
-@@ -9103,19 +9110,15 @@
+@@ -9108,19 +9115,15 @@
  // ../plugin/src/tools/ctx-search/constants.ts
  var CTX_SEARCH_DESCRIPTION = `Search the archive — everything that ever happened in this project, not just what is on your desk.
  
