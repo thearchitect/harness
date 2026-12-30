@@ -115,6 +115,20 @@ test("parties alone are watched: at the bound they let go of what the test await
   letGo();
 });
 
+test("the tests over, a party left up (a teardown that failed before it): told and let go, and the file's end fails the process — never a report repeated", () => {
+  const { dog, tick, held, told } = manual(2);
+  let closed = 0;
+  dog.watch({ name: "the product's window", progress: () => 0, describe: () => "answered", onHang: () => (closed += 1) });
+  const ended: { silence: number; parties: string[] }[] = [];
+  dog.ending((silence, parties) => ended.push({ silence, parties }));
+  assert.equal(held(), false, "the file's end holds no process");
+  tick();
+  tick();
+  assert.deepEqual(ended, [{ silence: 2, parties: ["--- the product's window\nanswered"] }]);
+  assert.equal(closed, 1, "the window let go");
+  assert.deepEqual(told, [], "the file's end tells it, not a hang's report");
+});
+
 test("off, no tick ever starts", () => {
   let started = false;
   const dog = new Watchdog({ enabled: () => false, ticks: () => ((started = true), { stop: () => undefined, hold: () => undefined }) });

@@ -17,7 +17,9 @@
 //
 // Once a test file's tests are over (`ending`, file-end.ts), its process should end by itself: the
 // ticks go on without holding it, and a process that lives on in silence for the same bound is a
-// hang of its own — something of the product or the test (a timer, a socket, a child) holds it.
+// hang of its own — something of the product or the test (a timer, a socket, a child) holds it. A
+// party still up then (a window a failed teardown never stopped) is part of that hang: it is told
+// and let go, and the file's end fails the process — never a report repeated while nothing ends.
 
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
@@ -74,8 +76,8 @@ export class Watchdog {
   private running: Ticks | undefined;
   private readonly enabled: () => boolean;
   private readonly tell: (report: string) => void;
-  /** The test file's tests are over: who is told when its process lives on in silence. */
-  private end: ((silence: number) => void) | undefined;
+  /** The test file's tests are over: who is told when its process lives on in silence (with the parties still up). */
+  private end: ((silence: number, parties: string[]) => void) | undefined;
   private silence = 0;
   private lastProgress = "";
 
@@ -128,9 +130,10 @@ export class Watchdog {
 
   /**
    * The test file's tests are over: its process should end by itself. The ticks go on without
-   * holding it; if it lives on in silence for the bound, `hung` is told (with the ticks of silence).
+   * holding it; if it lives on in silence for the bound, `hung` is told (with the ticks of silence
+   * and the parties still up, each described before it lets go).
    */
-  ending(hung: (silence: number) => void): void {
+  ending(hung: (silence: number, parties: string[]) => void): void {
     this.end = hung;
     this.ticking();
   }
@@ -145,10 +148,15 @@ export class Watchdog {
       this.silence += 1;
       if (this.silence < this.silentTicks) {
         // silent, within the bound
-      } else if (this.end !== undefined && this.waits.size === 0 && this.parties.size === 0) {
+      } else if (this.end !== undefined && this.waits.size === 0) {
+        // the tests are over and nothing awaits: what lives on is the file's hang, a party left up among it
         const silence = this.silence;
         this.silence = 0;
-        this.end(silence);
+        const parties = this.described();
+        for (const party of [...this.parties]) {
+          safely(() => party.onHang?.(), undefined);
+        }
+        this.end(silence, parties);
       } else {
         this.fire();
       }
@@ -223,9 +231,14 @@ export class Watchdog {
   /** The report of the last hang, for a step's report written after its failure. */
   lastReport: string | undefined;
 
+  /** Each party up, as it tells itself. */
+  private described(): string[] {
+    return [...this.parties].map((party) => `--- ${party.name}\n${safely(() => party.describe?.() ?? "(nothing to tell)", "(it could not tell)")}`);
+  }
+
   private report(): string {
     const waits = this.waits.size > 0 ? [...this.waits].map((wait) => `  ${wait.what}\n    at ${wait.where}`) : ["  an await of the test's own (outside the testkit's waits): its stack is in the failure"];
-    const parties = [...this.parties].map((party) => `--- ${party.name}\n${safely(() => party.describe?.() ?? "(nothing to tell)", "(it could not tell)")}`);
+    const parties = this.described();
     return [
       `the system under test fell silent for ${this.silence} ticks: no new record, no request`,
       "waiting for:",

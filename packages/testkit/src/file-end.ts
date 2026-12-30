@@ -110,12 +110,14 @@ function site(error: Error): string {
   return frames.length > 0 ? frames.join("\n      ") : "(where unknown)";
 }
 
-/** What holds the process: its resources, the timers left with where each was made, the processes below it. */
-function holding(silence: number): string {
+/** What holds the process: its resources, the parties of the system under test left up, the timers left with where each was made, the processes below it. */
+function holding(silence: number, parties: string[]): string {
   const left = [...made].filter(([timer]) => !(timer as unknown as { _destroyed?: boolean })._destroyed && timer.hasRef());
   return [
     `the test file's tests are over, but its process did not end: silent for ${silence} ticks`,
     `what holds it: ${process.getActiveResourcesInfo().join(", ")}`,
+    "parties left up (a teardown that did not end them, or did not run):",
+    ...(parties.length > 0 ? parties : ["  (none)"]),
     "timers left:",
     ...(left.length > 0 ? left.map(([, error]) => `  a timer made at ${site(error)}`) : ["  (none: a socket, a server or a child process above)"]),
     "handles left:",
@@ -311,11 +313,11 @@ function openDescriptors(): Open[] | string {
 }
 
 after(() => {
-  watchdog.ending((silence) => {
+  watchdog.ending((silence, parties) => {
     process.exitCode = 1;
     // the report reaches the runner before the process goes; then the process goes at once, killed:
     // process.exit waits for the loop's workers, and the one that holds it may be blocked in the
     // system for good (an open of a pipe no one reads)
-    process.stderr.write(`[watchdog] ${holding(silence)}\n`, () => process.kill(process.pid, "SIGKILL"));
+    process.stderr.write(`[watchdog] ${holding(silence, parties)}\n`, () => process.kill(process.pid, "SIGKILL"));
   });
 });

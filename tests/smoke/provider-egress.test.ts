@@ -20,9 +20,21 @@ const bundle = process.env.HARNESS_BUNDLE;
 const skip = bundle === undefined || bundle === "" ? "HARNESS_BUNDLE is not set (nix/check.nix sets it)" : false;
 
 const closing: (() => Promise<void> | void)[] = [];
+// every part ends, the last made first, whatever one of them throws: a failed step never leaves a
+// window or a stand running past the file (its agents with it); the failures are told together
 after(async () => {
+  const failures: unknown[] = [];
   for (const close of closing.reverse()) {
-    await close();
+    try {
+      await close();
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) {
+    throw new AggregateError(failures, `the teardown: ${failures.map((failure) => (failure instanceof Error ? (failure.stack ?? failure.message) : String(failure))).join("\n")}`);
+  } else {
+    // everything ended
   }
 });
 

@@ -118,11 +118,19 @@ export class ProductTui {
       this.pending = this.pending.then(() => new Promise<void>((resolve) => this.term.write(data, resolve))).then(() => this.readMarks(data));
     });
     // its part in the watchdog while it runs: its screen for the report; its progress is its stand's logs
-    // (a frame is none: a clock redraws a window that waits for nothing)
+    // (a frame is none: a clock redraws a window that waits for nothing); a hang ends it as a system
+    // does, so it never outlives the test's process (its agents with it)
     const letGo = watchdog.watch({
       name: "the product's window",
       progress: () => 0,
       describe: () => `it last waited on: ${this.busy || "nothing"}\n${this.text()}`,
+      onHang: () => {
+        if (!this.ended) {
+          this.pty.kill("SIGTERM");
+        } else {
+          // ended already
+        }
+      },
     });
     this.exited = new Promise((resolve) =>
       this.pty.onExit(({ exitCode }) => {
