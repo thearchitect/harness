@@ -395,6 +395,52 @@ test("an answer after a tool's result shows once the branch shown holds the resu
   assert.deepEqual(keys(model).slice(-3), ["u", "live:91", "r"], "the call and its result drawn first");
 });
 
+for (const order of ["after", "while"] as const) {
+  test(`a journal not written yet when followed: drawn once its first write is told (${order} the source took it as unwritten), the web's store answering later`, async () => {
+    const entries = linear(3);
+    // the store's ingest of the journal as not written yet, answered only when let go
+    const page = pageStore();
+    let letGo: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (letGo = resolve));
+    const store = new Proxy(page, {
+      get(target, name, receiver) {
+        const value = Reflect.get(target, name, receiver) as unknown;
+        if (name === "ingest" && order === "while" && typeof value === "function") {
+          return (hub: string, file: string, told: { generation: string }) => (told.generation === "" ? held.then(() => (value as (...a: unknown[]) => unknown).call(target, hub, file, told)) : (value as (...a: unknown[]) => unknown).call(target, hub, file, told));
+        } else {
+          return value;
+        }
+      },
+    }) as SessionStore;
+    const source = hub({ "/f": { generation: "g", entries } }, store);
+    const model = new AgentModel("a1");
+    model.apply({ type: "harness_session", session: { sessionId: "s", cwd: "/", leaf: "e2", thinkingLevel: "off", activity: "idle", queue: { steering: [] }, usage: { costUsd: 0 } } });
+    const transcript = shown(model, source.sync, () => model.session?.leaf);
+    const drawn = (): Promise<void> =>
+      new Promise<void>((resolve) => {
+        const check = (): void => (keys(model).at(-1) === "e2" ? resolve() : undefined);
+        model.onChange(check);
+        check();
+      });
+    const written = (): Promise<void> => source.sync.told("h", { file: "/f", generation: "g", count: 3, entries: lines(entries, 1) });
+    if (order === "after") {
+      await transcript.track({ file: "/f", generation: "", count: 0 });
+      await written();
+      await drawn();
+    } else {
+      // the first write told and drawn while the source still takes the journal as unwritten
+      const tracked = transcript.track({ file: "/f", generation: "", count: 0 });
+      await written();
+      await drawn();
+      letGo();
+      await tracked;
+      // the source then draws from the store what it holds: the first write, not nothing
+      await drawn();
+    }
+    assert.deepEqual(keys(model), ["e0", "e1", "e2"], "what was written is drawn");
+  });
+}
+
 test("the search: the store's matches mapped to the blocks that show them, in the branch's order", async () => {
   const entries: Entry[] = [{ type: "message", id: "u", parentId: null, message: { role: "user", content: "list it", timestamp: 1 } }, call("a", "u", "c1", 2), { ...result("r", "a", "c1"), message: { role: "toolResult", toolCallId: "c1", toolName: "bash", content: [{ type: "text", text: "list of files" }], timestamp: 3 } }];
   const source = hub({ "/f": { generation: "g", entries } });

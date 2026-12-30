@@ -213,7 +213,10 @@ export class TranscriptSource {
       this.moveTo(journal.file);
       await this.sync.told(this.hub, { file: journal.file, generation: journal.generation, count: journal.count });
       if (journal.generation === "" && !probe) {
-        this.drawEmpty(); // nothing written yet
+        // nothing written as the snapshot was taken: the window of another file goes; drawn from the
+        // store then, for its first write may have been told and drawn while this took it as unwritten
+        this.drawEmpty();
+        this.publish();
       } else {
         this.publish();
         await this.sync.fill(this.hub, journal.file, { whole: false, focus: this.where, probe });
