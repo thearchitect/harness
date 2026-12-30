@@ -10,7 +10,6 @@ export function librarySettings(values: Record<string, unknown>): SettingsManage
   const string = (key: string): string | undefined => (typeof values[key] === "string" && values[key] !== "" ? (values[key] as string) : undefined);
   const number = (key: string): number | undefined => (typeof values[key] === "number" && Number.isFinite(values[key]) ? (values[key] as number) : undefined);
   const boolean = (key: string): boolean | undefined => (typeof values[key] === "boolean" ? (values[key] as boolean) : undefined);
-  const mermaid = string("ui.mermaid");
   const codeBlockIndent = string("ui.codeBlockIndent");
   const outputPad = number("ui.outputPad");
   return SettingsManager.inMemory({
@@ -18,7 +17,6 @@ export function librarySettings(values: Record<string, unknown>): SettingsManage
     ...(outputPad === 0 || outputPad === 1 ? { outputPad } : {}),
     markdown: {
       ...(codeBlockIndent !== undefined ? { codeBlockIndent } : {}),
-      ...(mermaid === "off" || mermaid === "final" || mermaid === "streaming" ? { mermaid } : {}),
     },
     terminal: {
       ...(boolean("ui.images.show") !== undefined ? { showImages: boolean("ui.images.show") } : {}),

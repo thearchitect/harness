@@ -38,6 +38,9 @@ const DIACRITICS = [
   0xfe20, 0xfe21, 0xfe22, 0xfe23, 0xfe24, 0xfe25, 0xfe26, 0x10a0f, 0x10a38, 0x1d185, 0x1d186, 0x1d187, 0x1d188, 0x1d189, 0x1d1aa, 0x1d1ab, 0x1d1ac, 0x1d1ad, 0x1d242, 0x1d243, 0x1d244,
 ];
 
+/** The most rows and columns an image's placeholders can number. */
+export const PLACEHOLDER_CELLS = DIACRITICS.length;
+
 /** The placeholder character. */
 export const PLACEHOLDER = String.fromCodePoint(0x10eeee);
 

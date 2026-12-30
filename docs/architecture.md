@@ -198,6 +198,15 @@ image's data is held while a block of the transcript's window draws it, and let 
 one, deleted from the terminal too. A terminal of the kitty protocol without placeholders (WezTerm,
 Warp) keeps pi-tui's placement.
 
+A deviation from pi's semantics: Mermaid blocks in the TUI. pi draws them with its own renderer
+(lovely-mermaid, text only, on the thread that draws); the TUI's transcript draws them with its own
+(`packages/tui/src/mermaid.ts`) by the engine every client shares (mermaid 13,
+`packages/client/src/diagrams/`): more types of diagram, images in kitty and Ghostty, the same
+behaviour as the web's, and the work off the window's thread — on a thread of its own
+(`tui-diagram-worker`, started at the first diagram) that answers text or PNG, the transcript drawing
+only what is ready. `ui.mermaid` is harness's setting, not passed to pi
+([diagrams](operations/diagrams.md)).
+
 ### Patches
 
 A fix harness needs in a library before its release has it is a patch of its package, applied

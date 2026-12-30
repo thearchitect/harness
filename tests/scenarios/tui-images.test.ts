@@ -61,6 +61,21 @@ export const scenario = defineScenario({
         assert.deepEqual(tui.terminal.graphics.refusals, [], "nothing refused");
       },
     },
+    {
+      name: "a Mermaid block is an image: its placeholder cells, drawn, its code not shown",
+      async run({ stand, clients: { tui } }) {
+        const before = new Set(tui.placeholders().map((region) => region.image));
+        stand.script([{ text: ["```mermaid", "flowchart LR", "  A[Client] --> B[Hub]", "```", "", "the diagram ends here"].join("\n") }]);
+        await tui.type("draw the flow");
+        await tui.submit();
+        const diagram = (): boolean => tui.placeholders().some((region) => !before.has(region.image));
+        await tui.waitForText((screen) => screen.includes("the diagram ends here") && diagram());
+        const region = tui.placeholders().find((candidate) => !before.has(candidate.image));
+        assert.ok(region?.drawn, `the terminal holds its data and its placement: ${JSON.stringify(tui.placeholders())}`);
+        assert.ok(!tui.text().includes("A[Client] --> B[Hub]"), "its code not shown");
+        assert.deepEqual(tui.terminal.graphics.refusals, [], "nothing refused");
+      },
+    },
   ],
 });
 

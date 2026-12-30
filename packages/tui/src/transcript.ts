@@ -38,6 +38,7 @@ import type { SearchView } from "#client/workbench/workbench.ts";
 import { paintLine, searchColors, visibleText, withLabel } from "./search-paint.ts";
 import { customEntryComponent } from "./pi-internals.ts";
 import { KittyPlaceholders, usePlaceholders } from "./kitty-placeholders.ts";
+import { textParts, type BlockDiagrams, type DiagramOwner, type Diagrams } from "./mermaid.ts";
 import { IntroTable } from "./intro-table.ts";
 import { DocumentView } from "./document-view.ts";
 import type { Renderers } from "./presentation.ts";
@@ -89,6 +90,8 @@ export type TranscriptOptions = {
   markdownTheme: () => MarkdownTheme;
   outputPad: () => 0 | 1;
   transformers: () => readonly MarkdownTransformer[];
+  /** The Mermaid fences of the blocks, drawn by their thread (mermaid.ts). */
+  diagrams: Diagrams;
   tools: () => ToolExecutionOptions;
   /** A click on a link of a document shown (the help's). */
   openLink: (item: TranscriptItem & { kind: "document" }, href: string) => void;
@@ -111,6 +114,10 @@ type Block = {
   height: number;
   /** A foreground subagent's: every line marked in its color. */
   lane?: Lane;
+  /** What its Mermaid fences drew (mermaid.ts): it goes with the block. */
+  diagrams?: BlockDiagrams | undefined;
+  /** The streaming message's block: the message it draws now (its text parts name its fences). */
+  message?: Message;
 };
 
 /**
@@ -312,9 +319,16 @@ export class TranscriptView implements Component {
     this.scroll = scroll;
   }
 
-  /** The trailing arguments of pi's message components: markdown theme, output pad, transformers. */
-  private md(): [MarkdownTheme, number, readonly MarkdownTransformer[]] {
-    return [this.options.markdownTheme(), this.options.outputPad(), this.options.transformers()];
+  /**
+   * The trailing arguments of pi's message components: markdown theme, output pad, transformers —
+   * a block's own first, its Mermaid fences (mermaid.ts), named by its message's text parts.
+   */
+  private md(block?: Block): [MarkdownTheme, number, readonly MarkdownTransformer[]] {
+    const own =
+      block !== undefined
+        ? [this.options.diagrams.transformer(block, () => textParts(block.item?.kind === "message" ? block.item.message : block.message))]
+        : [];
+    return [this.options.markdownTheme(), this.options.outputPad(), [...own, ...this.options.transformers()]];
   }
 
   // ── the agent shown ─────────────────────────────────────────────────────────
@@ -327,7 +341,10 @@ export class TranscriptView implements Component {
       for (const [other, kept] of this.stores) {
         if (other !== model && !other.windowHeld) {
           this.drop(kept);
-          this.release(kept.live);
+          for (const block of kept.blocks) {
+            this.options.diagrams.release(block);
+          }
+          this.letGo(kept.live);
           this.stores.delete(other);
         } else {
           // shown, or its window held
@@ -405,6 +422,43 @@ export class TranscriptView implements Component {
     }
   }
 
+  /** A block gone itself (out of the window, a streaming message ended): its images, and its diagrams with their requests. */
+  private letGo(block: Block | undefined): void {
+    this.release(block);
+    if (block !== undefined) {
+      this.options.diagrams.release(block);
+    } else {
+      // no block
+    }
+  }
+
+  /**
+   * Blocks whose diagrams changed (an answer of the diagrams' thread), drawn again at the next frame:
+   * those of a store still, the others gone meanwhile.
+   */
+  redrawDiagrams(owners: ReadonlySet<DiagramOwner>): void {
+    let redrawn = false;
+    for (const store of this.stores.values()) {
+      for (const block of [...store.blocks, ...(store.live !== undefined ? [store.live] : [])]) {
+        if (owners.has(block)) {
+          // the Markdown's lines are cached: made again with what is ready now
+          for (const component of block.components ?? []) {
+            component.invalidate();
+          }
+          block.lines = undefined;
+          redrawn = true;
+        } else {
+          // its diagrams did not change
+        }
+      }
+    }
+    if (redrawn) {
+      this.tui.requestRender();
+    } else {
+      // every one went meanwhile
+    }
+  }
+
   /** Follows the shown model: new items, older ones loaded, the streaming message, tool runs. */
   sync(): void {
     this.unpaint();
@@ -478,12 +532,19 @@ export class TranscriptView implements Component {
           if (staying.has(block)) {
             // its item is still in the window
           } else {
-            this.release(block);
+            this.letGo(block);
           }
         }
         store.laidOut = false; // laid out again at the next draw
       }
       store.items = [...items];
+      // the streaming message become its item: the item's block keeps what it drew (its last diagrams) until it draws its own
+      const settled = store.live !== undefined ? store.byKey.get(store.live.key) : undefined;
+      if (store.live !== undefined && settled !== undefined) {
+        this.options.diagrams.handOver(store.live, settled);
+      } else {
+        // nothing streams, or its item is not here yet
+      }
       this.syncLive(store);
       this.syncRows(store);
       this.syncTools(store);
@@ -610,24 +671,26 @@ export class TranscriptView implements Component {
     const message = written !== undefined ? drawnLive(written) : undefined;
     const before = store.live?.components ?? [];
     if (message === undefined) {
-      this.release(store.live);
+      this.letGo(store.live);
       store.live = undefined;
       releaseCalls(before, []);
     } else {
       const key = store.model.streamingKey ?? "live";
       const kept = store.live !== undefined && store.live.lane?.session === lane?.lane.session && store.live.key === key ? store.live : undefined;
       if (kept === undefined) {
-        this.release(store.live); // another message's block, if any
+        this.letGo(store.live); // another message's block, if any
       } else {
         // the same message goes on
       }
       const live: Block = kept ?? { key, item: undefined, components: undefined, lines: undefined, width: 0, height: 0, ...(lane !== undefined ? { lane: lane.lane } : {}) };
+      // its text parts name its fences
+      live.message = message;
       const components = live.components ?? [];
       const head = components[0];
       if (head instanceof AssistantMessageComponent) {
         head.updateContent(message as never, true);
       } else {
-        components.unshift(this.assistant(message));
+        components.unshift(this.assistant(message, live));
       }
       // the calls of the message being written, and only those: a block kept from an earlier message
       // (its end came while another view was shown) keeps none of that message's calls
@@ -678,8 +741,8 @@ export class TranscriptView implements Component {
 
   // ── components of an item ───────────────────────────────────────────────────
 
-  private assistant(message: Message): AssistantMessageComponent {
-    const [theme, pad, transformers] = this.md();
+  private assistant(message: Message, block: Block): AssistantMessageComponent {
+    const [theme, pad, transformers] = this.md(block);
     // thinking is shown, always: there is no key to hide it
     return new AssistantMessageComponent(message as never, false, theme, undefined, pad, transformers);
   }
@@ -719,13 +782,13 @@ export class TranscriptView implements Component {
           break;
         }
         case "compaction": {
-          const component = new CompactionSummaryMessageComponent({ role: "compactionSummary", summary: item.summary, tokensBefore: item.tokensBefore ?? 0, timestamp: Date.now() } as never, ...this.md());
+          const component = new CompactionSummaryMessageComponent({ role: "compactionSummary", summary: item.summary, tokensBefore: item.tokensBefore ?? 0, timestamp: Date.now() } as never, ...this.md(block));
           component.setExpanded(store.expanded);
           out.push(new Spacer(1), component);
           break;
         }
         case "branch": {
-          const component = new BranchSummaryMessageComponent({ role: "branchSummary", summary: item.summary, fromId: "", timestamp: Date.now() } as never, ...this.md());
+          const component = new BranchSummaryMessageComponent({ role: "branchSummary", summary: item.summary, fromId: "", timestamp: Date.now() } as never, ...this.md(block));
           component.setExpanded(store.expanded);
           out.push(new Spacer(1), component);
           break;
@@ -785,12 +848,12 @@ export class TranscriptView implements Component {
             component.setExpanded(store.expanded);
             out.push(component);
             if (skill.userMessage) {
-              out.push(new Spacer(1), new UserMessageComponent(skill.userMessage, ...this.md()));
+              out.push(new Spacer(1), new UserMessageComponent(skill.userMessage, ...this.md(block)));
             } else {
               // the skill alone
             }
           } else {
-            out.push(new UserMessageComponent(text, ...this.md()));
+            out.push(new UserMessageComponent(text, ...this.md(block)));
           }
         } else {
           // an image-only message
@@ -798,7 +861,7 @@ export class TranscriptView implements Component {
         break;
       }
       case "assistant": {
-        out.push(this.assistant(message));
+        out.push(this.assistant(message, block));
         const failed = message.stopReason === "aborted" || message.stopReason === "error";
         for (const call of (message.content as ToolCall[] | undefined) ?? []) {
           if (call.type === "toolCall") {
@@ -825,7 +888,7 @@ export class TranscriptView implements Component {
         if (from !== undefined) {
           // another session's message: the operator's look, its sender over it
           const [, pad] = this.md();
-          out.push(new Spacer(1), new Text(this.theme().fg("muted", `from ${from.name}`), pad, 0), new UserMessageComponent(userText(message), ...this.md()));
+          out.push(new Spacer(1), new Text(this.theme().fg("muted", `from ${from.name}`), pad, 0), new UserMessageComponent(userText(message), ...this.md(block)));
         } else if (message.display !== false) {
           const component = new CustomMessageComponent(message as never, this.renderers.messages.get(String(message.customType)), ...this.md());
           component.setExpanded(store.expanded);

@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, normalize, relative } from "node:path";
 import { test } from "node:test";
 import { ENTRIES } from "#protocol/app-root.ts";
 
@@ -69,6 +69,68 @@ test("no module but app-root.ts finds a file by its own URL or loads a module pa
     }
   }
   assert.deepEqual(problems, [], "a file through app-root.ts (appPath, entry), a module by a literal import");
+});
+
+/** The package's own imports (`#client/*` and the like) and where each leads. */
+const IMPORTS = Object.entries((JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { imports: Record<string, string> }).imports);
+
+/**
+ * What loading `start` loads: the modules of the sources reached by static imports (`import … from`,
+ * `export … from`, a bare `import "…"`; a type-only import loads nothing, and a literal `import()`
+ * is a chunk loaded only when it runs), and the packages they name (not followed).
+ */
+function staticGraph(start: string): { modules: Set<string>; packages: Set<string> } {
+  const modules = new Set<string>();
+  const packages = new Set<string>();
+  const pending = [start];
+  for (let path = pending.pop(); path !== undefined; path = pending.pop()) {
+    if (modules.has(path)) {
+      continue; // seen
+    } else if (!path.startsWith("packages/")) {
+      packages.add(path); // a library's module by its file (pi-internals.ts): not followed
+    } else {
+      modules.add(path);
+      for (const match of code(path).matchAll(/^\s*(?:import\s+["']|(?:import|export)\s+(?!type\b)[^;"']*?\sfrom\s+["'])([^"']+)["']/gm)) {
+        const specifier = match[1] ?? "";
+        const own = IMPORTS.find(([pattern]) => specifier.startsWith(pattern.replace(/\*$/, "")));
+        if (specifier.startsWith(".")) {
+          pending.push(normalize(join(dirname(path), specifier)));
+        } else if (own !== undefined) {
+          const [pattern, target] = own;
+          pending.push(normalize(join(target.replace(/\*$/, ""), specifier.slice(pattern.length - 1))));
+        } else if (specifier.startsWith("node:")) {
+          // node's own
+        } else {
+          packages.add(specifier);
+        }
+      }
+    }
+  }
+  return { modules, packages };
+}
+
+/** Mermaid and its rasterizing: a diagram's thread's, never a window's. */
+const DIAGRAM_MODULES = ["packages/client/src/diagrams/mermaid.ts", "packages/client/src/diagrams/raster.ts"];
+const DIAGRAM_PACKAGE = /^(mermaid|@mermaid-js\/|@resvg\/resvg-wasm)/;
+
+test("mermaid and resvg are not in the window's graph of modules: they load on the diagrams' thread (and in `harness diagram`, a chunk of its own)", () => {
+  const window = staticGraph(ENTRIES.cli);
+  assert.deepEqual(
+    DIAGRAM_MODULES.filter((path) => window.modules.has(path)),
+    [],
+  );
+  assert.deepEqual(
+    [...window.packages].filter((name) => DIAGRAM_PACKAGE.test(name)),
+    [],
+  );
+  // the walk finds them where they are
+  const thread = staticGraph(ENTRIES["tui-diagram-worker"]);
+  assert.deepEqual(
+    DIAGRAM_MODULES.filter((path) => thread.modules.has(path)),
+    DIAGRAM_MODULES,
+  );
+  assert.ok([...thread.packages].some((name) => name === "mermaid") && thread.packages.has("@resvg/resvg-wasm"), [...thread.packages].join(", "));
+  assert.ok(window.modules.has("packages/tui/src/mermaid.ts") && window.modules.has("packages/client/src/diagrams/block.ts"), "the window's own part is in its graph");
 });
 
 test("every process entry is a module of the sources, imported by none", () => {

@@ -7,6 +7,9 @@ import { before, test } from "node:test";
 import type { TUI } from "@earendil-works/pi-tui";
 import { AgentModel } from "#client/model/agent-model.ts";
 import { drawJournal } from "#testkit/store.ts";
+import { FakeDiagramChannel } from "#testkit/fakes/diagram-channel.ts";
+import { setPlaceholders } from "./kitty-placeholders.ts";
+import { Diagrams, type DiagramSettings } from "./mermaid.ts";
 import { getTheme } from "./pi-internals.ts";
 import { Renderers } from "./presentation.ts";
 import { TranscriptView } from "./transcript.ts";
@@ -16,14 +19,32 @@ before(async () => {
   initTheme("dark");
 });
 
-/** A transcript view over a terminal that keeps nothing, its scroll view `rows` high. */
-async function transcriptView(rows: number): Promise<TranscriptView> {
+/** The diagrams of a view over a faked thread; `redrawn` told when the view draws blocks again for them. */
+function diagramsOf(channel: FakeDiagramChannel, settings: DiagramSettings, redraw: () => TranscriptView | undefined, redrawn: () => void = () => undefined): Diagrams {
+  return new Diagrams({
+    channel,
+    settings: () => settings,
+    theme: getTheme,
+    colors: () => ({ colors: { background: "#000000", text: "#ffffff", border: "#888888", fill: "#222222", line: "#00aaff", accent: "#00aaff" }, key: "dark" }),
+    cell: () => ({ widthPx: 9, heightPx: 18 }),
+    pad: () => 1,
+    redraw: (owners) => {
+      redraw()?.redrawDiagrams(owners);
+      redrawn();
+    },
+    note: () => undefined,
+  });
+}
+
+/** A transcript view over a terminal that keeps nothing (or `write`s), its scroll view `rows` high. */
+async function transcriptView(rows: number, diagrams?: Diagrams, write: (data: string) => void = () => undefined): Promise<TranscriptView> {
   const { getMarkdownTheme } = await import("@earendil-works/pi-coding-agent");
-  const tui = { terminal: { write: () => undefined }, requestRender: () => undefined } as unknown as TUI;
+  const tui = { terminal: { write }, requestRender: () => undefined } as unknown as TUI;
   const view = new TranscriptView(tui, getTheme, new Renderers(), "/", {
     markdownTheme: () => getMarkdownTheme(),
     outputPad: () => 1,
     transformers: () => [],
+    diagrams: diagrams ?? diagramsOf(new FakeDiagramChannel(), { mode: "off", source: false, images: false }, () => undefined),
     tools: () => ({ showImages: false, imageWidthCells: 60, outputPad: 1 }) as never,
     openLink: () => undefined,
     sight: () => undefined,
@@ -32,11 +53,11 @@ async function transcriptView(rows: number): Promise<TranscriptView> {
   return view;
 }
 
-/** A conversation of `pairs` questions and answers, as pi writes it. */
-function conversation(pairs: number): unknown[] {
+/** A conversation of `pairs` questions and answers, as pi writes it; the last answer `last` if given. */
+function conversation(pairs: number, last?: string): unknown[] {
   return Array.from({ length: pairs }, (_, index) => [
     { type: "message", id: `q${index}`, message: { role: "user", content: `question ${index}`, timestamp: 2 * index } },
-    { type: "message", id: `a${index}`, message: { role: "assistant", content: [{ type: "text", text: `answer ${index}` }], stopReason: "stop", timestamp: 2 * index + 1 } },
+    { type: "message", id: `a${index}`, message: { role: "assistant", content: [{ type: "text", text: index === pairs - 1 && last !== undefined ? last : `answer ${index}` }], stopReason: "stop", timestamp: 2 * index + 1 } },
   ]).flat();
 }
 
@@ -83,4 +104,43 @@ test("a window not ready: one line, `loading...` in muted, nothing else", async 
   assert.ok(lines[0]?.includes(getTheme().fg("muted", "loading...")), JSON.stringify(lines[0]));
   assert.equal(view.height, 1);
   assert.deepEqual(view.heldBlocks(), []);
+});
+
+test("a Mermaid block: its answer draws it again, as an image; it leaves the window: its request dropped, its image let go and deleted", async () => {
+  setPlaceholders(true);
+  try {
+    const channel = new FakeDiagramChannel();
+    const written: string[] = [];
+    let view: TranscriptView | undefined;
+    let redrawn: () => void = () => undefined;
+    const diagrams = diagramsOf(channel, { mode: "streaming", source: false, images: true }, () => view, () => redrawn());
+    view = await transcriptView(20, diagrams, (data) => written.push(data));
+    const model = new AgentModel("");
+    const fence = ["```mermaid", "flowchart LR", "  A[Client] --> B[Hub]", "```"].join("\n");
+    const source = await drawJournal(model, conversation(400, `the flow:\n\n${fence}`));
+    const end = { from: 790, to: 799, following: true, wanted: "a399" };
+    source.want(end);
+    view.show(model);
+    assert.ok(view.render(80).some((line) => line.includes("A[Client] --> B[Hub]")), "its code until its drawing comes");
+    const request = channel.last;
+    assert.equal(request.as, "png");
+
+    // the answer: the block drawn again, its image's cells in sight, its data sent
+    const drawn = new Promise<void>((resolve) => (redrawn = resolve));
+    channel.answer({ kind: "drawn", block: request.block, key: request.key, result: { png: "QUJD", width: 90, height: 36 } });
+    await drawn;
+    const lines = view.render(80);
+    assert.ok(!lines.some((line) => line.includes("A[Client] --> B[Hub]")), "the code no longer");
+    assert.ok(written.some((data) => data.includes("a=t,f=100")), "its data sent");
+
+    // the window at the start: the block goes, its request with it, its image deleted
+    source.want({ from: 0, to: 9, following: false, wanted: "q0" });
+    view.sync();
+    assert.deepEqual(channel.drops, [request.block]);
+    view.render(80);
+    assert.ok(written.some((data) => data.includes("a=d,d=I")), "deleted from the terminal");
+    assert.equal(diagrams.waiting, false);
+  } finally {
+    setPlaceholders(undefined);
+  }
 });

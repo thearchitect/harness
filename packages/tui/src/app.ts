@@ -10,6 +10,7 @@ import { join } from "node:path";
 import {
   Container,
   Editor,
+  getCellDimensions,
   Input,
   isKeyRelease,
   isKittyProtocolActive,
@@ -73,7 +74,12 @@ import { AskUserView } from "./ask-user.ts";
 import { TranscriptView, type TranscriptOptions } from "./transcript.ts";
 import { clipboardInsert, type Clipboard, type PasteTarget } from "./clipboard.ts";
 import { spaced } from "#client/input/paste.ts";
-import { copyToClipboard, getTheme, mermaidTransformer, openBrowser, systemClipboard, themeController, type ThemeController } from "./pi-internals.ts";
+import { copyToClipboard, getTheme, openBrowser, systemClipboard, themeController, themeHexColors, type ThemeController } from "./pi-internals.ts";
+import { Diagrams } from "./mermaid.ts";
+import { openDiagramWorker, type DiagramChannel } from "./diagram-client.ts";
+import { usePlaceholders } from "./kitty-placeholders.ts";
+import { mermaidModeOf } from "#client/diagrams/block.ts";
+import type { DiagramColors } from "#client/diagrams/mermaid.ts";
 
 // the strips: narrow, the transcript has the width
 const LEFT_WIDTH = 18;
@@ -98,6 +104,8 @@ export type AppOptions = {
   copyText?: (text: string) => Promise<void>;
   /** The port a sign-in's way back listens on for its own (callback-listener.ts): the same by default; any free one in a test. */
   callbackPort?: (port: number) => number;
+  /** Where the transcript's Mermaid diagrams are drawn (a fake in tests): their own thread by default. */
+  diagrams?: DiagramChannel;
 };
 
 /**
@@ -203,6 +211,10 @@ export class App {
   private newSessionView: NewSessionView | undefined;
   private readonly transcript: TranscriptView;
   private readonly transcriptScroll: MainScroll;
+  /** The transcript's Mermaid fences, drawn on their thread. */
+  private readonly diagrams: Diagrams;
+  /** The theme's colours of a diagram's image, for the theme they were taken from. */
+  private diagramColors: { theme: string | undefined; colors: Omit<DiagramColors, "dark">; key: string } | undefined;
   private prefillApplied: string | undefined;
   private urlOpened: string | undefined;
   private readonly openUrl: (url: string) => void;
@@ -306,8 +318,8 @@ export class App {
     this.idle.waitingOn = () => {
       const transcript = this.screen?.agent !== undefined && this.screen.tab?.agent !== undefined && this.screen.zones.main.kind === "transcript";
       const restoring = transcript && (this.pendingScroll !== undefined || (this.transcript.waiting && this.screen?.agent?.complete === false));
-      // what the transcript shows, still to be told: its window follows it
-      return [...(this.refreshDue ? ["redraw"] : []), ...(restoring ? ["scroll"] : []), ...(this.transcript.sightDue ? ["window"] : [])];
+      // what the transcript shows, still to be told: its window follows it; a diagram asked for, still to come
+      return [...(this.refreshDue ? ["redraw"] : []), ...(restoring ? ["scroll"] : []), ...(this.transcript.sightDue ? ["window"] : []), ...(this.diagrams.waiting ? ["diagrams"] : [])];
     };
     // the theme as pi applies it (before any component draws): the client's UI theme (dark unless
     // chosen); pi's system theme, when chosen, from the terminal's colors with light/dark followed
@@ -327,6 +339,21 @@ export class App {
     this.strip = new SideStrip(theme, () => this.tui.terminal.rows, {
       open: (row) => void this.openStripRow(row).catch(failed),
       close: (tab) => void this.workbench.closeTab(tab.index).catch(failed),
+    });
+    this.diagrams = new Diagrams({
+      channel: options.diagrams ?? openDiagramWorker(),
+      settings: () => ({
+        mode: mermaidModeOf(this.client.ui.get("ui.mermaid")),
+        source: this.client.ui.get("ui.mermaid.source") === true,
+        // an image where the terminal draws the transcript's images as placeholders, and the settings let it
+        images: this.client.ui.get("ui.mermaid.images") !== false && this.settings.getShowImages() && usePlaceholders(),
+      }),
+      theme,
+      colors: () => this.diagramColorsOf(getTheme().name),
+      cell: () => getCellDimensions(),
+      pad: () => this.settings.getOutputPad(),
+      redraw: (owners) => this.transcript.redrawDiagrams(owners),
+      note: (event, fields) => this.client.log.info(event, fields),
     });
     this.transcript = new TranscriptView(this.tui, theme, this.renderers, this.cwd, this.transcriptOptions());
     this.taskKeys = new TaskViewKeys({
@@ -436,7 +463,23 @@ export class App {
     this.theme.dispose();
     this.setProgramStatus({ state: "clear" });
     this.callbackListener.stop();
+    void this.diagrams.close();
     this.tui.stop();
+  }
+
+  /** A theme's colours of a diagram's image (the page's background under it, the card's fill), kept while the theme is. */
+  private diagramColorsOf(theme: string | undefined): { colors: Omit<DiagramColors, "dark">; key: string } {
+    const known = this.diagramColors;
+    if (known !== undefined && known.theme === theme) {
+      return known;
+    } else {
+      const hex = themeHexColors(theme);
+      const pick = (name: string): string => hex[name] ?? "#808080";
+      const colors = { background: pick("pageBg"), text: pick("text"), border: pick("borderMuted"), fill: pick("cardBg"), line: pick("accent"), accent: pick("accent") };
+      const made = { theme, colors, key: Object.values(colors).join(",") };
+      this.diagramColors = made;
+      return made;
+    }
   }
 
   /** The mode the editor's border shows, from the text as it is now (each draw: typing `!` recolors it). */
@@ -1132,12 +1175,11 @@ export class App {
 
   /** What pi's interactive mode gives its transcript components, from this client's settings. */
   private transcriptOptions(): TranscriptOptions {
-    const settings = (): SettingsManager => this.settings;
-    const mermaid = mermaidTransformer(settings);
     return {
       markdownTheme: () => ({ ...getMarkdownTheme(), codeBlockIndent: this.settings.getCodeBlockIndent() }),
       outputPad: () => this.settings.getOutputPad(),
-      transformers: () => [mermaid, ...this.renderers.markdownTransformers],
+      transformers: () => this.renderers.markdownTransformers,
+      diagrams: this.diagrams,
       tools: () => ({ showImages: this.settings.getShowImages(), imageWidthCells: this.settings.getImageWidthCells(), outputPad: this.settings.getOutputPad() }),
       openLink: (item, href) => {
         // another of harness's documents shows here too; any other link opens on this machine

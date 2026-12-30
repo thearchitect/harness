@@ -27,6 +27,15 @@ in the theme's colours, never wider than the transcript. The drawing runs in a W
 change of a block replacing what it asked before. A browser without Workers, and the phone app,
 show the code. `ui.mermaid.images` is the terminal's alone.
 
+The TUI draws the diagram in the transcript's cells, in the theme's colours: boxes `borderMuted`,
+labels `text`, arrows and series `accent`, axes and fills `muted`. In kitty and Ghostty, with
+`ui.mermaid.images` and `ui.images.show` on, it draws it as an image instead: a PNG at the cell's
+size, shrunk to the transcript's width, in the cells the terminal's images take
+([architecture](../architecture.md)). Text wider than the transcript is no diagram: the code, then
+`needs N columns, M available`. The drawing runs on a thread of the window's own, started at the
+first diagram; a thread that fails is logged (`client_diagrams_failed`) and every block shows its
+code until the window is started again.
+
 ## `harness diagram`
 
 ```

@@ -1,16 +1,15 @@
 // What pi's interactive mode gives its components that pi's package does not export: the
 // process-wide theme instance, the theme controller (the terminal's colors and appearance, the
-// system theme), the Mermaid transformer, the clipboard and the browser's opener (the library's
+// system theme) and its colours as hex, the clipboard and the browser's opener (the library's
 // keybindings: client/input/library-keys.ts, installed by extension/presentation/tui/keybindings.ts). Imported by their files' paths (pi's package exports none of them): static imports,
 // so one graph of modules — the same instances pi's own modules use, in the sources and in a
 // bundle alike. An update of pi that moves one of them fails here at once: the import does not
 // resolve (pi-internals.test.ts loads this module).
 
-import type { CustomEntry, EntryRenderer, MarkdownTransformer, SettingsManager, Theme } from "@earendil-works/pi-coding-agent";
+import type { CustomEntry, EntryRenderer, SettingsManager, Theme } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
-import { theme } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
+import { getResolvedThemeColors, getThemeExportColors, isLightTheme, theme } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { InteractiveThemeController } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme-controller.js";
-import { createMermaidMarkdownTransformer } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/mermaid.js";
 import { CustomEntryComponent } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/components/custom-entry.js";
 import { copyToClipboard as piCopyToClipboard, readClipboardFilePaths, readClipboardText } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/clipboard.js";
 import { extensionForImageMimeType, readClipboardImage } from "../../../node_modules/@earendil-works/pi-coding-agent/dist/utils/clipboard-image.js";
@@ -45,9 +44,15 @@ export function themeController(
   });
 }
 
-/** Mermaid code blocks drawn as diagrams, as pi draws them. */
-export function mermaidTransformer(settings: () => SettingsManager): MarkdownTransformer {
-  return createMermaidMarkdownTransformer({ getMode: () => settings().getMermaidRenderingMode(), theme: getTheme() });
+/**
+ * A theme's colours as hex, by its name: its tokens, and the page's and the card's backgrounds (a
+ * theme without them: pi's export defaults, as the hub gives them to the app, hub/src/themes.ts).
+ */
+export function themeHexColors(name: string | undefined): Record<string, string> {
+  const colors = getResolvedThemeColors(name);
+  const page = getThemeExportColors(name);
+  const light = isLightTheme(name);
+  return { ...colors, pageBg: page.pageBg ?? (light ? "#f8f8f8" : "#18181e"), cardBg: page.cardBg ?? (light ? "#ffffff" : "#1e1e24") };
 }
 
 export type { CustomEntryComponent };
