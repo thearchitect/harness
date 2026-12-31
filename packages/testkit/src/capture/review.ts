@@ -5,17 +5,21 @@
 // cut out and enlarged, the snapshots' diff. Drawn on one machine, the pixels compare exactly. It
 // decides nothing: the screens test does; this shows what a change did to the screens.
 //
-// A commit draws the same screens on one machine: the base's are kept by its commit and taken again
-// by the next review of the same base, once they are a whole run (its marker, `complete`: the run
-// ended by itself and each theme's sheet was written); a run cut short is drawn again.
+// The same sources draw the same screens on one machine: a whole run (its marker, `complete`: the
+// run ended by itself and each theme's sheet was written) is kept by the git tree of the sources it
+// was drawn from, without the baselines (tests/fixtures/screens: the screens are drawn without
+// them, and a change accepts its baselines after its review, in its commit) — the base's, and the
+// working tree's when the flake takes all of its files (no untracked ones) — and a later review
+// whose base has that tree takes it instead of drawing it, in any worktree of the repository: a
+// change's reviewed tree is what becomes master when it is merged. A run cut short is drawn again.
 //
 //   .test-reports/<run>/review/review.md                      the list, with the snapshots' diffs
 //   .test-reports/<run>/review/<theme>/<screen>/before.png    after.png, diff.png, crop-N.png, snapshot.diff
-//   .test-reports/<run>/review/head/                          the working tree's run: its report and log
-//   .test-reports/review-base/<sha>/                          the base's run, kept by its commit
+//   .test-reports/<run>/review/base/, head/                   the base's and the working tree's runs: their reports and logs
+//   <main worktree>/.test-reports/review-base/tree-<id>/      a whole run kept by its sources' tree ($HARNESS_TEST_REPORTS/review-base when set)
 
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, closeSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, closeSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PNG } from "pngjs";
@@ -116,20 +120,130 @@ function crop(before: PNG, after: PNG, box: Box): PNG {
 
 type Build = { bundle: string; npmTools: string; appModules: string; appWeb: string };
 
-/** The bundle of a flake and what its tests need of it: one `nix build`, one evaluation of the flake. */
-function build(flake: string): Build {
-  const attributes = ["default", "default.npmTools", "default.appModules", "default.appWeb"];
-  const result = spawnSync("nix", ["build", "--no-link", "--json", ...attributes.map((attribute) => `${flake}#${attribute}`)], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+const ATTRIBUTES = ["default", "default.npmTools", "default.appModules", "default.appWeb"];
+
+/**
+ * The bundles of flakes and what their tests need of them, in their order: one `nix build` of them
+ * all, which builds their shared and their own derivations at once, then each flake's paths.
+ */
+function build(flakes: string[]): Build[] {
+  const installables = flakes.flatMap((flake) => ATTRIBUTES.map((attribute) => `${flake}#${attribute}`));
+  const result = spawnSync("nix", ["build", "--no-link", ...installables], { stdio: ["ignore", "inherit", "inherit"] });
   if (result.status !== 0) {
-    throw new Error(`nix build ${flake}#{${attributes.join(",")}} failed`);
+    throw new Error(`nix build ${flakes.map((flake) => `${flake}#{${ATTRIBUTES.join(",")}}`).join(" ")} failed`);
   } else {
-    // one result for each installable, in their order
+    // taken flake by flake: `--json` of installables that share a derivation lists it once for each
+    // installable that shares it (Nix 2.35), so the results of several flakes are not one per
+    // installable; built already, each flake's evaluation comes from the evaluation cache
+    return flakes.map(builtPaths);
+  }
+}
+
+/** The paths of a flake's bundle and of what its tests need, built already: one result for each of its installables, in their order. */
+function builtPaths(flake: string): Build {
+  const result = spawnSync("nix", ["build", "--no-link", "--json", ...ATTRIBUTES.map((attribute) => `${flake}#${attribute}`)], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+  if (result.status !== 0) {
+    throw new Error(`nix build ${flake}#{${ATTRIBUTES.join(",")}} failed`);
+  } else {
     const paths = (JSON.parse(result.stdout) as { outputs: { out: string } }[]).map((built) => built.outputs.out);
     const [bundle, npmTools, appModules, appWeb] = paths;
-    if (paths.length !== attributes.length || bundle === undefined || npmTools === undefined || appModules === undefined || appWeb === undefined) {
-      throw new Error(`nix build ${flake}: ${paths.length} results for ${attributes.length} attributes`);
+    if (paths.length !== ATTRIBUTES.length || bundle === undefined || npmTools === undefined || appModules === undefined || appWeb === undefined) {
+      throw new Error(`nix build ${flake}: ${paths.length} results for ${ATTRIBUTES.length} attributes`);
     } else {
       return { bundle, npmTools, appModules, appWeb };
+    }
+  }
+}
+
+/** The baselines: the screens are drawn without them, and a change accepts its own after its review. */
+const BASELINES = "tests/fixtures/screens";
+
+/**
+ * The git tree of the sources a run draws from, without the baselines: a commit's, or the working
+ * tree's files as the flake takes them and `git add -A` would stage them — through an index of its
+ * own in `scratch`, the repository's index untouched.
+ */
+export function sourcesTree(root: string, sources: { rev: string } | "working tree", scratch: string): string {
+  const index = join(scratch, `index-${process.pid}-${Date.now()}`);
+  const git = (args: string[]) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8", env: { ...process.env, GIT_INDEX_FILE: index } });
+  try {
+    let staged: ReturnType<typeof git>;
+    if (sources === "working tree") {
+      // the repository's index copied first: its stat cache spares hashing the unchanged files
+      const own = spawnSync("git", ["-C", root, "rev-parse", "--path-format=absolute", "--git-path", "index"], { encoding: "utf8" });
+      if (own.status === 0 && existsSync(own.stdout.trim())) {
+        copyFileSync(own.stdout.trim(), index);
+      } else {
+        // no index yet: everything is staged from the files
+      }
+      staged = git(["add", "-A"]);
+    } else {
+      staged = git(["read-tree", sources.rev]);
+    }
+    if (staged.status !== 0) {
+      throw new Error(`git: staging the sources failed: ${staged.stderr.trim()}`);
+    } else {
+      const removed = git(["rm", "-r", "--cached", "--quiet", "--ignore-unmatch", "--", BASELINES]);
+      if (removed.status !== 0) {
+        throw new Error(`git rm --cached ${BASELINES} failed: ${removed.stderr.trim()}`);
+      } else {
+        const written = git(["write-tree"]);
+        if (written.status !== 0) {
+          throw new Error(`git write-tree failed: ${written.stderr.trim()}`);
+        } else {
+          return written.stdout.trim();
+        }
+      }
+    }
+  } finally {
+    rmSync(index, { force: true });
+  }
+}
+
+/** The working tree's files the flake does not take (untracked, not ignored). */
+export function untrackedFiles(root: string): string[] {
+  const listed = spawnSync("git", ["-C", root, "ls-files", "--others", "--exclude-standard", "-z"], { encoding: "utf8" });
+  if (listed.status !== 0) {
+    throw new Error(`git ls-files --others failed: ${listed.stderr.trim()}`);
+  } else {
+    return listed.stdout.split("\0").filter((file) => file !== "");
+  }
+}
+
+/** Where whole runs are kept by their tree: one place for every worktree of the repository. */
+function keptRoot(root: string): string {
+  const given = process.env.HARNESS_TEST_REPORTS;
+  if (given !== undefined && given !== "") {
+    return join(given, "review-base");
+  } else {
+    const listed = spawnSync("git", ["-C", root, "worktree", "list", "--porcelain"], { encoding: "utf8" });
+    const main = listed.status === 0 ? /^worktree (.+)$/m.exec(listed.stdout)?.[1] : undefined;
+    if (main === undefined) {
+      throw new Error(`git worktree list failed: ${listed.stderr.trim()}`);
+    } else {
+      return join(main, ".test-reports", "review-base");
+    }
+  }
+}
+
+/**
+ * A whole run kept as `tree-<id>`: copied beside it and renamed into place, so a review never takes
+ * a half-copied one; a run kept meanwhile by another review stays, the copy dropped.
+ */
+function keep(run: string, kept: string, tree: string): void {
+  const place = join(kept, `tree-${tree}`);
+  if (existsSync(join(place, "complete"))) {
+    return; // kept already
+  } else {
+    const copy = join(kept, `.tree-${tree}.${process.pid}`);
+    rmSync(copy, { recursive: true, force: true });
+    cpSync(run, copy, { recursive: true });
+    writeFileSync(join(copy, "complete"), `${tree}\n`);
+    try {
+      renameSync(copy, place);
+    } catch {
+      // another review kept it meanwhile: its copy stays
+      rmSync(copy, { recursive: true, force: true });
     }
   }
 }
@@ -200,34 +314,55 @@ export function reviewScreens(root: string, base: string): { report: string; cha
   } else {
     const sha = resolved.stdout.trim();
     const review = join(reportsRoot(), new Date().toISOString().replace(/[:.]/g, "-"), "review");
-    const [baseReports, headReports] = [join(reportsRoot(), "review-base", sha), join(review, "head")];
-    const complete = join(baseReports, "complete");
+    const headReports = join(review, "head");
     const scratch = mkdtempSync(join(tmpdir(), "screens-review-"));
     try {
-      // the base: its run kept by its commit, else its bundle and its sources with that bundle's modules
-      const kept = existsSync(complete);
+      const keptRuns = keptRoot(root);
+      mkdirSync(keptRuns, { recursive: true });
+      const [baseTree, headTree] = [sourcesTree(root, { rev: sha }, scratch), sourcesTree(root, "working tree", scratch)];
+      const keptBase = join(keptRuns, `tree-${baseTree}`);
+
+      // the base: its run kept by its tree, else its bundle and its sources with that bundle's modules,
+      // built with the working tree's in one call
+      const kept = existsSync(join(keptBase, "complete"));
+      let baseReports: string;
+      let headBuild: Build;
       if (kept) {
-        // drawn by an earlier review of this base
+        // drawn by an earlier review of these sources
+        baseReports = keptBase;
+        [headBuild] = build([root]) as [Build];
       } else {
-        rmSync(baseReports, { recursive: true, force: true });
-        const bundle = build(`git+file://${root}?rev=${sha}`);
+        baseReports = join(review, "base");
+        const [baseBuild, built] = build([`git+file://${root}?rev=${sha}`, root]) as [Build, Build];
+        headBuild = built;
         const sources = join(scratch, "base");
         mkdirSync(sources);
         const archived = spawnSync("sh", ["-c", 'git -C "$1" archive "$2" | tar -x -C "$3"', "sh", root, sha, sources], { stdio: ["ignore", "inherit", "inherit"] });
         if (archived.status !== 0) {
           throw new Error(`git archive ${sha} failed`);
         } else {
-          symlinkSync(join(bundle.npmTools, "node_modules"), join(sources, "node_modules"));
-          symlinkSync(join(bundle.appModules, "node_modules"), join(sources, "packages/app/node_modules"));
-          if (wholeRun(baseReports, drawScreens(sources, bundle, baseReports))) {
-            writeFileSync(complete, `${sha}\n`);
+          symlinkSync(join(baseBuild.npmTools, "node_modules"), join(sources, "node_modules"));
+          symlinkSync(join(baseBuild.appModules, "node_modules"), join(sources, "packages/app/node_modules"));
+          if (wholeRun(baseReports, drawScreens(sources, baseBuild, baseReports))) {
+            keep(baseReports, keptRuns, baseTree);
           } else {
             // cut short: the next review draws it again
           }
         }
       }
-      // the working tree, as the checks run it
-      drawScreens(root, build(root), headReports);
+
+      // the working tree, as the checks run it: kept as a later review's base when the flake took all its files
+      const headEnded = drawScreens(root, headBuild, headReports);
+      const untracked = untrackedFiles(root);
+      let headKept: string;
+      if (untracked.length > 0) {
+        headKept = `not kept: ${untracked.length} untracked file(s), which the bundle lacks (git add them)`;
+      } else if (!wholeRun(headReports, headEnded)) {
+        headKept = "not kept: its run was cut short";
+      } else {
+        keep(headReports, keptRuns, headTree);
+        headKept = `kept as the base of its tree ${headTree.slice(0, 7)}`;
+      }
 
       const [before, after] = [screensOf(baseReports), screensOf(headReports)];
       const against = base === sha ? sha.slice(0, 7) : `${base} (${sha.slice(0, 7)})`;
@@ -276,7 +411,7 @@ export function reviewScreens(root: string, base: string): { report: string; cha
           }
         }
       }
-      lines.splice(1, 0, "", `${changed} screen(s) differ. Each run's report and log: ${baseReports}${kept ? " (kept from an earlier review)" : ""}, ${headReports}.`);
+      lines.splice(1, 0, "", `${changed} screen(s) differ. Each run's report and log: ${baseReports}${kept ? " (kept from an earlier review)" : ""}, ${headReports}; the working tree's screens ${headKept}.`);
       const report = join(review, "review.md");
       writeFileSync(report, `${lines.join("\n")}\n`);
       return { report, changed };

@@ -218,9 +218,13 @@ the local master, `git merge-base HEAD master`, by default) draws the screens tw
 that differs, in its pixels or in its snapshot, in `.test-reports/<run>/review/`: `review.md` lists
 them with the snapshots' diffs; each screen's directory has `before.png`, `after.png`, `diff.png`
 (the differences marked) and `crop-N.png` (each part that changed, before and after side by side,
-enlarged). Drawn on one machine, the pixels compare exactly. The base's screens are kept by its
-commit (`.test-reports/review-base/<sha>/`) once they are a whole run, and the next review of the
-same base takes them without building or drawing it again. It decides nothing — the screens test
+enlarged). Drawn on one machine, the pixels compare exactly. Both bundles come from one `nix build`.
+A whole run is kept by the git tree of the sources it was drawn from, without the baselines
+(`tests/fixtures/screens`: a change accepts its own after its review) — the base's, and the working
+tree's when it has no untracked files — in one place for every worktree
+(`<main worktree>/.test-reports/review-base/tree-<id>/`, or `$HARNESS_TEST_REPORTS/review-base`):
+a later review whose base has that tree, such as the next change's after this one is merged, takes
+it without building or drawing the base again. It decides nothing — the screens test
 does — it shows what a change did to the screens, for looking at each changed part.
 
 ## The gallery
