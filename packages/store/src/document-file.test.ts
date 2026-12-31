@@ -22,7 +22,7 @@ test("no file: the initial state; a write: the current format, the earlier conte
   const { path, file } = setup();
   assert.deepEqual(file.read(), { revision: 0, entries: [] });
   file.write({ revision: 1, entries: [] });
-  assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { version: 2, revision: 1, entries: [] });
+  assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), { version: WORKSPACE.version, revision: 1, entries: [] });
   file.update((current) => ({ ...current, revision: current.revision + 1 }));
   assert.equal(file.read().revision, 2);
   assert.equal((JSON.parse(readFileSync(`${path}.bak`, "utf8")) as { revision: number }).revision, 1);
@@ -35,7 +35,7 @@ test("an earlier format: migrated, written in the current one, the earlier file 
     file.read().entries.map((entry) => (entry.kind === "session" ? entry.sessionId : "|")),
     ["a"],
   );
-  assert.equal((JSON.parse(readFileSync(path, "utf8")) as { version: number }).version, 2);
+  assert.equal((JSON.parse(readFileSync(path, "utf8")) as { version: number }).version, WORKSPACE.version);
   assert.equal((JSON.parse(readFileSync(`${path}.v0.bak`, "utf8")) as { tabs: unknown[] }).tabs.length, 2);
 });
 
