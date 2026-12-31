@@ -29,6 +29,41 @@ function record(message: string | Buffer): { k?: unknown; id?: unknown; op?: unk
   }
 }
 
+/**
+ * The page's microphone, made in the page (an init script): `getUserMedia` gives a track of its own
+ * generator, fed a 440 Hz tone, 10 ms on each tick of the device's own clock (it decides nothing of a
+ * test), until the track ends. Not Chrome's fake capture: on macOS that still opens a CoreAudio stream,
+ * which hangs when the host's audio server does not answer. No permission prompt: voice input runs
+ * unattended, the app's recording code as it is.
+ */
+function fakeMicrophone(): void {
+  type Writer = { write(frame: unknown): Promise<void> };
+  type Generator = MediaStreamTrack & { writable: { getWriter(): Writer } };
+  const scope = globalThis as unknown as {
+    MediaStreamTrackGenerator: new (init: { kind: "audio" }) => Generator;
+    AudioData: new (init: { format: "f32-planar"; sampleRate: number; numberOfFrames: number; numberOfChannels: number; timestamp: number; data: Float32Array }) => unknown;
+  };
+  navigator.mediaDevices.getUserMedia = async () => {
+    const generator = new scope.MediaStreamTrackGenerator({ kind: "audio" });
+    const writer = generator.writable.getWriter();
+    const rate = 48_000;
+    const frames = 480;
+    let written = 0;
+    const clock = setInterval(() => {
+      const data = new Float32Array(frames).map((_, index) => 0.1 * Math.sin((2 * Math.PI * 440 * (written + index)) / rate));
+      void writer.write(new scope.AudioData({ format: "f32-planar", sampleRate: rate, numberOfFrames: frames, numberOfChannels: 1, timestamp: (written / rate) * 1_000_000, data }));
+      written += frames;
+    }, 10);
+    generator.addEventListener("ended", () => clearInterval(clock));
+    const stop = generator.stop.bind(generator);
+    generator.stop = () => {
+      clearInterval(clock); // a track stopped by the page ends no event: its clock stops here
+      stop();
+    };
+    return new MediaStream([generator]);
+  };
+}
+
 /** The page's connections to its hub joined through here, the answers to `op` withheld. */
 async function withhold(page: Page, op: string): Promise<void> {
   await page.routeWebSocket(/\/ws$/, (socket) => {
@@ -134,10 +169,9 @@ export class WebDriver {
       throw new Error(`the web driver needs ${WebDriver.available()}`);
     } else {
       const { chromium } = await import("playwright-core");
-      // a fake microphone (a tone) that needs no permission prompt: voice input runs unattended
       const browser = await chromium.launch({
         executablePath,
-        args: ["--no-sandbox", "--font-render-hinting=none", "--force-color-profile=srgb", "--disable-lcd-text", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"],
+        args: ["--no-sandbox", "--font-render-hinting=none", "--force-color-profile=srgb", "--disable-lcd-text"],
         // the page's own fonts, drawn the same on every machine: no system fonts, one way of rasterizing
         env: { ...process.env, FONTCONFIG_FILE: plainFontconfig() },
       });
@@ -146,6 +180,7 @@ export class WebDriver {
         const page = await browser.newPage({ viewport: { width: options.width ?? 1400, height: options.height ?? 900 }, deviceScaleFactor: 1 });
         // no deadline of the page's own: a hang is the watchdog's (it closes the page)
         page.setDefaultTimeout(0);
+        await page.addInitScript(fakeMicrophone);
         if (options.withhold !== undefined) {
           await withhold(page, options.withhold);
         } else {
