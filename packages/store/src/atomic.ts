@@ -1,13 +1,15 @@
 // A file written whole or not at all, and kept through a crash or a power loss: the content goes to
 // a temporary file beside it, is synced to the disk, takes the file's place by a rename, and the
 // directory is synced so the rename itself is kept. A reader sees the file before or after, never
-// half of it. Every file harness writes goes through here (tests/store-only.test.ts).
+// half of it. Every file harness writes goes through here or, made in pieces, through pieces.ts
+// (tests/store-only.test.ts).
 
 import { closeSync, copyFileSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 
-function syncDirectory(dir: string): void {
+/** A directory synced, so the renames in it are kept (where the file system can). */
+export function syncDirectory(dir: string): void {
   let fd: number | undefined;
   try {
     fd = openSync(dir, "r");

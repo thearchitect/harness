@@ -33,8 +33,13 @@ function pdf(): Buffer {
   return Buffer.concat([Buffer.from("%PDF-1.7\n"), body]);
 }
 
-/** A click (press and release) on a text of the screen: the first line holding `line`, at `label` in it. */
+/**
+ * A click (press and release) on a text of the screen: the first line holding `line`, at `label` in it.
+ * Found on the window's last frame: a notice told before (the status line above the editor) moves
+ * the transcript up a row once it is drawn, and a click placed by the frame before it misses.
+ */
 async function click(tui: TuiDriver, line: string, label: string): Promise<void> {
+  await tui.settle();
   const lines = tui.text().split("\n");
   const row = lines.findIndex((text) => text.includes(line));
   const column = (lines[row] ?? "").indexOf(label, (lines[row] ?? "").indexOf(line));
