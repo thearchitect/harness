@@ -1,0 +1,30 @@
+{
+ "aria": [
+  "- button \"Sessions\"",
+  "- text: ● ⏲ look at CI · t4 ends at Jan 1 00:00:00",
+  "- button \"Stop\"",
+  "- text: Message look at CI then tell the operator Ends at Jan 1 00:00:00 Started 00:00:00 Result running Result in PLAN esc back"
+ ],
+ "styles": [
+  "Sessions │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "● │ rgb(167, 152, 215) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "⏲ look at CI · t4 │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 700 │ normal │ none │ 1",
+  "ends at Jan 1 00:00:00 │ rgb(167, 152, 215) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "Stop │ rgb(234, 127, 129) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "Message │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "look at CI then tell the operator │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "Ends at │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "Jan 1 00:00:00 │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "Started │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "00:00:00 │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "Result │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "running │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "Result in │ rgb(157, 165, 169) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "PLAN │ rgb(222, 224, 225) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1",
+  "esc back │ rgb(126, 136, 142) │ rgb(33, 37, 44) │ 400 │ normal │ none │ 1"
+ ],
+ "regions": [
+  "task heading │ 0,32 390×226",
+  "task output │ 0,259 390×585"
+ ]
+}

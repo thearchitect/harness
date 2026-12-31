@@ -36,7 +36,7 @@ const Bool = Type.Boolean;
 /** A file shown to the operator, as its hub had it then (display_file v2's `file`). */
 const ShownFileShape = Obj({ path: Str(), name: Str(), size: Num(), modified: Opt(Num()), type: Str() });
 
-const TaskShape = Obj({ id: Str(), kind: Str(), state: Str(), startedAt: Num(), resultMode: Str() });
+const TaskShape = Obj({ id: Str(), kind: Type.Union([Type.Literal("command"), Type.Literal("subagent"), Type.Literal("timer")]), state: Str(), startedAt: Num(), resultMode: Str() });
 
 /** A task of the formats before modes of results: `notify` gone, its end handled in PLAN (what such a session's events were told in is history). */
 const TASK_RESULT_MODE: Migration = (previous) => {
@@ -79,13 +79,20 @@ export const ENTRY_TYPES = {
   finished: defineEntry({ type: "harness-finished", version: 2, schema: Obj({ mode: Str() }), migrations: { 1: ADOPT, 2: NO_SIMPLE_MODE } }),
   systemPrompt: defineEntry({ type: "harness-system-prompt", version: 1, schema: Obj({ text: Str(), model: Str() }), migrations: { 1: ADOPT } }),
   modelRef: defineEntry({ type: "harness-model-ref", version: 1, schema: Obj({ ref: Opt(Str()), resolved: Opt(Str()), previous: Opt(Str()) }), migrations: { 1: ADOPT } }),
-  // v2: `resultMode` (the mode its end is handled in) in place of `notify`; v3: no SIMPLE
-  task: defineEntry({ type: "harness-task", version: 3, schema: Obj({ task: TaskShape }), migrations: { 1: ADOPT, 2: TASK_RESULT_MODE, 3: NO_SIMPLE_TASK } }),
+  // v2: `resultMode` (the mode its end is handled in) in place of `notify`; v3: no SIMPLE; v4: a
+  // timer is a kind (an earlier harness reads its records as no state, never as a kind it does not know)
+  task: defineEntry({ type: "harness-task", version: 4, schema: Obj({ task: TaskShape }), migrations: { 1: ADOPT, 2: TASK_RESULT_MODE, 3: NO_SIMPLE_TASK, 4: ADOPT } }),
   status: defineEntry({ type: "harness-status", version: 1, schema: Obj({ command: Str(), text: Str() }), migrations: { 1: ADOPT } }),
   lane: defineEntry({ type: "harness-lane", version: 1, schema: Obj({ lane: Type.Unknown(), file: Str(), at: Num() }), migrations: { 1: ADOPT } }),
   inventory: defineEntry({ type: "harness-inventory", version: 1, schema: Obj({ inventory: Obj({}), shown: Str() }), migrations: { 1: ADOPT } }),
-  // v2: `mode` (the mode it is handled in) and `deliver` (whether it is told as a message); v3: no SIMPLE
-  event: defineEntry({ type: "harness-event", version: 3, schema: Obj({ id: Str(), at: Num(), source: Str(), text: Str(), mode: Str(), deliver: Bool() }), migrations: { 1: ADOPT, 2: EVENT_MODE, 3: NO_SIMPLE_MODE } }),
+  // v2: `mode` (the mode it is handled in) and `deliver` (whether it is told as a message); v3: no
+  // SIMPLE; v4: its task may be a timer
+  event: defineEntry({
+    type: "harness-event",
+    version: 4,
+    schema: Obj({ id: Str(), at: Num(), source: Str(), text: Str(), mode: Str(), deliver: Bool() }),
+    migrations: { 1: ADOPT, 2: EVENT_MODE, 3: NO_SIMPLE_MODE, 4: ADOPT },
+  }),
   claudeCode: defineEntry({ type: "harness-claude-code", version: 1, schema: Obj({ session: Str(), count: Num(), digest: Str() }), migrations: { 1: ADOPT } }),
   // what of a request's prefix changed since the session's request before it (prefix-change.ts):
   // its system prompt, its tools, its messages rewritten from `from` of the `of` the earlier request had

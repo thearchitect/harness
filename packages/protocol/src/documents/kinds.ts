@@ -130,6 +130,20 @@ export const PAIRINGS = defineDocument({
 });
 
 /**
+ * hub/schedules.json: the sessions' timers that have not ended (their agents tell them:
+ * harness_timers), by session, its file, the task and when it ends (epoch ms): at that time the hub
+ * starts the session's agent when none runs (hub/src/schedules.ts).
+ */
+export const SCHEDULES = defineDocument({
+  kind: "schedules",
+  version: 1,
+  schema: Obj({ timers: Type.Array(Obj({ session: Str(), file: Str(), taskId: Str(), at: Num() })) }),
+  // no harness wrote it before its format 1: a file without a version holds none
+  migrations: { 1: () => ({ timers: [] }) },
+  initial: () => ({ timers: [] }),
+});
+
+/**
  * hub/defaults.json: what new sessions start with, and the level each model list set a model to.
  * Format 2: no variant (SIMPLE is gone; every session is PLAN/BUILD per message). Format 3: the
  * instruction set new sessions take (none: the default one).
@@ -403,4 +417,4 @@ export const INSTRUCTIONS_SHARED = defineDocument({
   initial: () => ({ prompt: { sections: {}, guidelines: {}, skill_guidelines: {}, lent_server: "" }, tools: {}, schemas: {}, namespaces: {}, mcp_servers: {}, mcp_tools: {}, skills: {} }),
 });
 
-export const DOCUMENTS: readonly DocumentDef[] = [HOME, STORE_LAYOUT, HUB_SETTINGS, WORKSPACE, DEVICES, PAIRINGS, DEFAULTS, MODEL_REFS, HUB_CONFIG, ROUTER_CONFIG, CLIENT_SETTINGS, WINDOW, REMOTES, UPDATE_RUN, INSTRUCTIONS, INSTRUCTIONS_FORM, INSTRUCTIONS_SHARED];
+export const DOCUMENTS: readonly DocumentDef[] = [HOME, STORE_LAYOUT, HUB_SETTINGS, WORKSPACE, DEVICES, PAIRINGS, SCHEDULES, DEFAULTS, MODEL_REFS, HUB_CONFIG, ROUTER_CONFIG, CLIENT_SETTINGS, WINDOW, REMOTES, UPDATE_RUN, INSTRUCTIONS, INSTRUCTIONS_FORM, INSTRUCTIONS_SHARED];

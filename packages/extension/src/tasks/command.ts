@@ -417,8 +417,10 @@ export class Commands {
     const task = this.book.get(id);
     if (task === undefined) {
       throw new Error(`no task ${id}: task_list lists the tasks of this session`);
-    } else if (task.kind !== "command") {
+    } else if (task.kind === "subagent") {
       throw new Error(`${id} is a subagent's task: its output is its transcript`);
+    } else if (task.kind === "timer") {
+      throw new Error(`${id} is a timer: it has no output`);
     } else {
       try {
         return await readLogPage(task.facts.log, query.offset, query.limit);

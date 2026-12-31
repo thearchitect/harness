@@ -20,7 +20,7 @@ import type { KeysDialog } from "./keys-dialog.ts";
 import type { NewSession } from "./new-session.ts";
 import { startingMatch } from "./search.ts";
 import { matcherOf } from "../model/item-text.ts";
-import { taskHeading } from "./task-view.ts";
+import { taskHeading, timerClock } from "./task-view.ts";
 import { proxyProblem } from "./hub-section.ts";
 import { updateStatusLine } from "./update-section.ts";
 import { DEFAULT_VIEW, type ScrollAnchor, type TabView } from "./view-state.ts";
@@ -323,13 +323,13 @@ export function modelOf(client: ClientData, tab: Tab | undefined): AgentModel | 
 /* ----- the session's items ----- */
 
 /**
- * A task's glyph, of either kind: running (a background process: living), waiting for the operator,
- * and an end not seen yet (a stop on purpose has none).
+ * A task's glyph, of any kind: running (a background process, or a timer waiting: living, holding no
+ * work, nothing turning), waiting for the operator, and an end not seen yet (a stop on purpose has none).
  */
 export function taskGlyph(task: Task, seen: number | undefined): Glyph {
   switch (task.state) {
     case "running":
-      return isBackground(task) ? "≈" : "●";
+      return isBackground(task) || task.kind === "timer" ? "≈" : "●";
     case "waiting":
       return "◆";
     case "done":
@@ -372,10 +372,12 @@ export function itemsOf(tab: Tab, state: HarnessState | undefined, seen: number 
   // live subagents and background processes right under `agent`, then the rest; while one runs,
   // how long; after, a command's exit code (its glyph says the rest, a subagent's alone)
   const row = (task: Task, id: string, indent: string): Item => ({
-    kind: task.kind === "command" ? "task" : "subagent",
+    kind: task.kind === "subagent" ? "subagent" : "task",
     id,
-    label: `${indent}${taskLabel(task)}`,
-    detail: task.endedAt === undefined ? duration(now - task.startedAt) : task.kind === "command" && task.facts.exitCode !== undefined ? String(task.facts.exitCode) : "",
+    // a timer: the time it ends, then its message
+    label: `${indent}${task.kind === "timer" ? `⏲ ${timerClock(task.facts.at, now)} ${taskLabel(task)}` : taskLabel(task)}`,
+    // (a timer's time is in its label: nothing ticks for it)
+    detail: task.kind === "timer" ? "" : task.endedAt === undefined ? duration(now - task.startedAt) : task.kind === "command" && task.facts.exitCode !== undefined ? String(task.facts.exitCode) : "",
     glyph: taskGlyph(task, seen),
     // a subagent is a session: its text in the color of its own mode, as a session's (the last one
     // once it ended); a command is no session: the text's color (the mode its end is handled in is
@@ -616,14 +618,16 @@ export function shownTask(w: WindowData): TaskTarget | undefined {
   const tab = activeTabOf(w.shown, tabsOf(w.client, w.own));
   const agent = modelOf(w.client, tab);
   const main = mainZoneOf(w, tab, agent);
-  const owner = main.kind === "task" && tab?.agent !== undefined ? taskOwner(main.taskId, tab.agent.id, agent?.state.tasks ?? []) : undefined;
+  // a timer has no output to read
+  const owner = main.kind === "task" && main.task?.kind !== "timer" && tab?.agent !== undefined ? taskOwner(main.taskId, tab.agent.id, agent?.state.tasks ?? []) : undefined;
   return main.kind === "task" && tab !== undefined && owner !== undefined ? { key: taskKey(tab, main.taskId), hub: tab.hub, agentId: owner.agentId, taskId: owner.taskId } : undefined;
 }
 
 /** Whether something of the session shown goes by time (a run, a tool, a task): its screen moves on by itself. */
 export function goesByTime(w: WindowData): boolean {
   const agent = modelOf(w.client, activeTabOf(w.shown, tabsOf(w.client, w.own)));
-  return agent !== undefined && (agent.running || agent.state.tasks.some((task) => task.endedAt === undefined));
+  // a timer waiting does not: its time is drawn as it is
+  return agent !== undefined && (agent.running || agent.state.tasks.some((task) => task.endedAt === undefined && task.kind !== "timer"));
 }
 
 /* ----- the screen ----- */

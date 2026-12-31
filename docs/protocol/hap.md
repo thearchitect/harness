@@ -116,6 +116,15 @@ taken, and tells every agent `harness_limits { providers }` whole at its start a
 an agent takes each provider's unless it knows a later one itself. Neither is a record of the
 agent's stream; limits are not shared between hubs (`packages/protocol/src/limits.ts`).
 
+## Timers
+
+A session's timers (tasks of kind `timer`: [subagents.md](../extending/subagents.md#timers)) are
+ended by its agent. At the session's start in the agent and at each change (a timer started, ended,
+stopped), the agent writes `harness_timers { session, file, timers: [{ taskId, at }] }` (`at`: epoch
+ms), the timers that wait whole, for the hub alone and outside its stream; a subagent writes none.
+The hub keeps them in `hub/schedules.json` (kind `schedules`) and, at a timer's time, starts the
+agent of `file` when no agent serves the session (`packages/hub/src/schedules.ts`).
+
 ## A session kept
 
 `harness_keep` tells an agent that its session joined its hub's workspace: the agent writes the

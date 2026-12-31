@@ -1,8 +1,9 @@
 // A command's screen, as every client shows it: a heading that stays (the task's name and state,
 // then its facts, a label and a value each, the command whole however long) above its output, which
-// scrolls under it. The words are protocol/tasks.ts's, the same the model reads.
+// scrolls under it. A timer's screen is its heading alone (when it ends, its message whole). The
+// words are protocol/tasks.ts's, the same the model reads.
 
-import { taskDuration, taskLabel, taskResult, taskSize, type CommandTask } from "#protocol/tasks.ts";
+import { taskDuration, taskLabel, taskResult, taskSize, type CommandTask, type TimerTask } from "#protocol/tasks.ts";
 
 /** One fact: its label and its value; `copy`: a value the operator copies (the logs' path on the hub's machine). */
 export type TaskFact = { label: string; value: string; copy?: true };
@@ -29,7 +30,47 @@ function clockTime(at: number, now: number): string {
   return moment.toDateString() === new Date(now).toDateString() ? time : `${MONTHS[moment.getMonth()] ?? ""} ${moment.getDate()} ${time}`;
 }
 
-export function taskHeading(task: CommandTask, now: number): TaskHeading {
+/** When a timer ends, as its row in the lane says it (local): `09:00` today, `02.01 09:00` another day. */
+export function timerClock(at: number, now: number): string {
+  const moment = new Date(at);
+  const two = (value: number): string => String(value).padStart(2, "0");
+  const time = `${two(moment.getHours())}:${two(moment.getMinutes())}`;
+  return moment.toDateString() === new Date(now).toDateString() ? time : `${two(moment.getDate())}.${two(moment.getMonth() + 1)} ${time}`;
+}
+
+export function taskHeading(task: CommandTask | TimerTask, now: number): TaskHeading {
+  switch (task.kind) {
+    case "command":
+      return commandHeading(task, now);
+    case "timer":
+      return timerHeading(task, now);
+    default:
+      throw new Error(`unknown task kind: ${JSON.stringify(task satisfies never)}`);
+  }
+}
+
+/** A timer: when it ends (and how late it ended), its message whole; nothing ticks while it waits. */
+function timerHeading(task: TimerTask, now: number): TaskHeading {
+  const waiting = task.endedAt === undefined;
+  const late = task.facts.lateMs !== undefined ? ` · late by ${Math.floor(task.facts.lateMs / 60_000)} min` : "";
+  return {
+    title: `⏲ ${taskLabel(task)} · ${task.id}`,
+    state: waiting ? `ends at ${clockTime(task.facts.at, now)}` : taskResult(task),
+    running: waiting,
+    failed: false,
+    facts: [
+      { label: "Message", value: task.facts.message },
+      { label: "Ends at", value: clockTime(task.facts.at, now) },
+      { label: "Started", value: clockTime(task.startedAt, now) },
+      ...(waiting ? [] : [{ label: "Ended", value: `${clockTime(task.endedAt ?? now, now)}${late}` }]),
+      { label: "Result", value: taskResult(task) },
+      { label: "Result in", value: task.resultMode.toUpperCase() },
+    ],
+    hint: "esc back",
+  };
+}
+
+function commandHeading(task: CommandTask, now: number): TaskHeading {
   const running = task.endedAt === undefined;
   const took = taskDuration((task.endedAt ?? now) - task.startedAt);
   const lines = `${task.facts.outputLines} ${task.facts.outputLines === 1 ? "line" : "lines"}`;

@@ -14,6 +14,7 @@ format, what happens to a broken file, and how to check a home (`harness doctor`
 | The hub's settings | `~/.harness/hub/settings.json` | harness (`hub-settings`) |
 | Open tabs, their order, blocks and drafts | `~/.harness/hub/workspace.json` | harness (`workspace`) |
 | Paired devices, pairing codes | `~/.harness/hub/devices.json`, `pairings.json` | harness (`devices`, `pairings`) |
+| The sessions' timers that have not ended: when the hub starts each one's agent | `~/.harness/hub/schedules.json` | harness (`schedules`) |
 | What new sessions start with | `~/.harness/hub/defaults.json` | harness (`defaults`) |
 | magic-context's model reference (its historian's) | `~/.harness/hub/model-refs.json` | harness (`model-refs`) |
 | This machine's browser: its profile | `~/.harness/browser/profile/` | Chromium's |

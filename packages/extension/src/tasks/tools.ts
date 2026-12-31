@@ -1,6 +1,6 @@
 // The model's tools for the session's tasks and journal, the hub's other sessions, and the
-// operator's commands that show them. One tool starts a task (`task_start`: a command, or a
-// session — a subagent's task, or a session of the workspace that is no task); the others act on a
+// operator's commands that show them. One tool starts a task (`task_start`: a command, a session —
+// a subagent's task, or a session of the workspace that is no task — or a timer); the others act on a
 // task by its reference or read a journal. Every session of the hub reads alike, live or stored,
 // this one or another (sessions.ts; references: refs.ts), and any of them takes a message
 // (`task_send`), marked with the session that wrote it. A list is of rows (`task_list`,
@@ -33,6 +33,7 @@ import type { Journal } from "./journal.ts";
 import { logRemoved, readLog } from "./log-read.ts";
 import type { Subagents, SubagentWaitOutcome } from "./subagent.ts";
 import type { TaskBook } from "./tasks.ts";
+import type { Timers } from "./timer.ts";
 import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
 import type { SentFrom } from "#protocol/entry-types.ts";
 import { taskLabel } from "#protocol/tasks.ts";
@@ -50,7 +51,7 @@ const TASK_SCHEMA = named(
   "task",
   Type.Object({
     id: Type.String(),
-    kind: Type.Union([Type.Literal("command"), Type.Literal("subagent")]),
+    kind: Type.Union([Type.Literal("command"), Type.Literal("subagent"), Type.Literal("timer")]),
     name: Type.Optional(Type.String()),
     title: Type.String(),
     state: Type.Union([Type.Literal("running"), Type.Literal("waiting"), Type.Literal("done"), Type.Literal("failed"), Type.Literal("stopped")]),
@@ -148,6 +149,7 @@ export type TaskToolsDeps = {
   book: TaskBook;
   journal: Journal;
   commands: Commands;
+  timers: Timers;
   /** The bash calls running: /background hands them over as tasks. */
   bashCalls: BashCalls;
   subagents: Subagents;
@@ -191,8 +193,53 @@ function eventView(event: HarnessEvent): Record<string, unknown> {
   return eventForModel(event, Date.now());
 }
 
+/** A date and time of ISO 8601: with seconds or without, with an offset (`Z`, `+02:00`) or without (local). */
+const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})?$/;
+
+/** What a timer takes: its time and its message; nothing else. */
+const TIMER_FIELDS = new Set(["at", "in_s", "message"]);
+
+/** A moment in ISO 8601 in this machine's time zone, with its offset: `2027-01-02T09:00:00+01:00`. */
+export function localIso(ms: number): string {
+  const moment = new Date(ms);
+  const two = (value: number): string => String(Math.floor(Math.abs(value))).padStart(2, "0");
+  const offset = -moment.getTimezoneOffset();
+  const zone = `${offset >= 0 ? "+" : "-"}${two(offset / 60)}:${two(offset % 60)}`;
+  return `${moment.getFullYear()}-${two(moment.getMonth() + 1)}-${two(moment.getDate())}T${two(moment.getHours())}:${two(moment.getMinutes())}:${two(moment.getSeconds())}${zone}`;
+}
+
+/**
+ * When a timer ends (epoch ms), from its `at` (ISO 8601; no offset: this machine's time zone, as
+ * ECMAScript reads a date and time without one) or its `in_s` from `now`; refused, saying why.
+ */
+export function timerTime(timer: { at?: unknown; in_s?: unknown; message?: unknown; [field: string]: unknown }, now: number): number {
+  const others = Object.keys(timer).filter((field) => !TIMER_FIELDS.has(field));
+  if (others.length > 0) {
+    throw new Error(`timer.${others.join(", timer.")}: a timer has none — it ends at its time; task_stop cancels it`);
+  } else if ((timer.at === undefined) === (timer.in_s === undefined)) {
+    throw new Error("timer: exactly one of `at` (a date and time, ISO 8601) and `in_s` (seconds from now)");
+  } else if (typeof timer.message !== "string" || timer.message.trim() === "") {
+    throw new Error("timer.message: what you are to do when it ends — it cannot be empty");
+  } else if (timer.in_s !== undefined) {
+    if (typeof timer.in_s !== "number" || !Number.isFinite(timer.in_s) || timer.in_s < 1) {
+      throw new Error(`timer.in_s: seconds from now, 1 or more, not ${JSON.stringify(timer.in_s)}`);
+    } else {
+      return now + Math.round(timer.in_s * 1000);
+    }
+  } else {
+    const at = typeof timer.at === "string" && ISO_DATE_TIME.test(timer.at) ? Date.parse(timer.at) : Number.NaN;
+    if (Number.isNaN(at)) {
+      throw new Error(`timer.at: a date and time in ISO 8601 (2027-01-02T09:00, with an offset or without: then the hub machine's time zone), not ${JSON.stringify(timer.at)}`);
+    } else if (at <= now) {
+      throw new Error(`timer.at: ${String(timer.at)} is past — it is ${localIso(now)} on the hub's machine`);
+    } else {
+      return at;
+    }
+  }
+}
+
 export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
-  const { book, journal, commands, subagents, interrupts } = deps;
+  const { book, journal, commands, timers, subagents, interrupts } = deps;
 
   const require = (id: string): Task => {
     const task = book.get(id);
@@ -250,7 +297,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     } else {
       const task = require(ref);
       if (task.kind !== "subagent") {
-        throw new Error(`${ref} is a command: a session is named by its id, or by its subagent's task`);
+        throw new Error(`${ref} is a ${task.kind}: a session is named by its id, or by its subagent's task`);
       } else {
         return task.facts.session;
       }
@@ -330,14 +377,24 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           timeout_s: Type.Optional(Type.Number({ minimum: 1 })),
         }),
       ),
+      timer: Type.Optional(
+        Type.Object({
+          at: Type.Optional(Type.String()),
+          in_s: Type.Optional(Type.Number({ minimum: 1 })),
+          message: Type.String(),
+        }),
+      ),
     }),
     outputSchema: TASK_RESULT_SCHEMA as TSchema,
     executionMode: "sequential",
     async execute(toolCallId, params, signal, _onUpdate, ctx) {
       // its end is handled in the mode of this run, never in a higher one
       const resultMode = deps.mode();
-      if ((params.command === undefined) === (params.session === undefined)) {
-        throw new Error("task_start takes exactly one of `command` and `session`");
+      if ([params.command, params.session, params.timer].filter((kind) => kind !== undefined).length !== 1) {
+        throw new Error("task_start takes exactly one of `command`, `session` and `timer`");
+      } else if (params.timer !== undefined) {
+        const at = timerTime(params.timer, timers.now());
+        return result({ task: taskView(timers.start({ at, message: params.timer.message, resultMode })) });
       } else if (params.command !== undefined && typeof params.command.timeout_s === "number" && typeof params.command.expect_s !== "number") {
         throw new Error("command.expect_s: how long the work should take, in seconds — a task with a result (a timeout_s) has one");
       } else if (params.command !== undefined) {
@@ -363,7 +420,7 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
         const mode: unknown = options?.mode;
         const subagent: unknown = options?.subagent;
         if (options === undefined) {
-          throw new Error("task_start takes exactly one of `command` and `session`");
+          throw new Error("task_start takes exactly one of `command`, `session` and `timer`");
         } else if (typeof subagent !== "boolean") {
           throw new Error("session.subagent: true for a subagent you follow as your task, false for a session of the workspace (no default: say which)");
         } else if (!isRunMode(mode)) {
@@ -493,6 +550,8 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           case "subagent":
             await subagents.send(task.id, params.text, "agent");
             break;
+          case "timer":
+            throw new Error(`${task.id} is a timer: it takes no input — task_stop cancels it`);
           default:
             throw new Error(`unknown task kind: ${JSON.stringify(task satisfies never)}`);
         }
@@ -533,6 +592,8 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
           return result({ task: taskView(commands.stop(task.id, "model")) });
         case "subagent":
           return result({ task: taskView(await subagents.stop(task.id, "model")) });
+        case "timer":
+          return result({ task: taskView(timers.stop(task.id, "model")) });
         default:
           throw new Error(`unknown task kind: ${JSON.stringify(task satisfies never)}`);
       }
@@ -557,6 +618,8 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
             return result({ task: taskView(commands.handleResultIn(task.id, "plan")) });
           case "subagent":
             return result({ task: taskView(subagents.handleResultIn(task.id, "plan")) });
+          case "timer":
+            return result({ task: taskView(timers.handleResultIn(task.id, "plan")) });
           default:
             throw new Error(`unknown task kind: ${JSON.stringify(task satisfies never)}`);
         }
@@ -577,8 +640,10 @@ export function registerTaskTools(pi: ExtensionAPI, deps: TaskToolsDeps): void {
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       const at = await locateItem(params.id, "task", ctx);
       const task = at.own ? require(at.id) : foreignTask(at.work, at.id, at.session);
-      if (task.kind !== "command") {
+      if (task.kind === "subagent") {
         throw new Error(`${params.id} is a subagent's task: its result is its report (task_get { id: "${params.id}" })`);
+      } else if (task.kind === "timer") {
+        throw new Error(`${params.id} is a timer: it has no output (task_get { id: "${params.id}" } shows it)`);
       } else {
         // the block its events tell, as it is now; another session's running command: its last lines; asked for lines, they come from its whole log
         const lastEvent = at.own ? journal.list({ task: task.id }).at(-1) : filteredEvents(at.work.events, { task: task.id }).at(-1);

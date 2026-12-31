@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { AgentSummary, WorkspaceData, WorkspaceEntry } from "#protocol/hub.ts";
-import type { CommandTask, SubagentTask, Task, TaskState } from "#protocol/tasks.ts";
+import type { CommandTask, SubagentTask, Task, TaskState, TimerTask } from "#protocol/tasks.ts";
+import { taskHeading, timerClock } from "./task-view.ts";
 import { initialHarnessState, type HarnessState, type RunMode } from "#protocol/state.ts";
 import { cycledTab, glyphOf, itemsOf, placedOf, runningLabel, sessionRowsOf, stripOrder, taskGlyph, taskOwner, type Placed } from "./screen.ts";
 import { droppedRows, type SessionRow, type Tab, type TabRecord } from "./workbench.ts";
@@ -244,5 +245,28 @@ describe("a session dropped in the strip", () => {
     assert.equal(dropped("a b | c", "a", { kind: "separator", id: "gone" }), undefined);
     assert.equal(dropped("a b | c", "a", { kind: "tab", tab: recordOf("a") }), undefined);
     assert.equal(dropped("a b | c", "x", { kind: "new" }), undefined, "no such tab");
+  });
+});
+
+describe("a timer in the strip and on its screen", () => {
+  const tab: Tab = { hub: "hub", sessionId: "main", cwd: "/", agent: undefined, glyph: " ", title: "main", mode: "plan", unavailable: undefined, index: 0, draft: false };
+  const now = new Date(2027, 0, 2, 8, 0).getTime();
+  const timer = (at: number, state: TaskState = "running"): TimerTask => ({ id: "t1", kind: "timer", title: "look at CI", state, startedAt: now, ...(state === "running" ? {} : { endedAt: at }), resultMode: "build", facts: { at, message: "look at CI\nthen reply" } });
+
+  test("its row: ⏲, the time it ends (today HH:MM, another day DD.MM HH:MM), its message; the text's color, nothing ticking", () => {
+    const rows = (task: TimerTask) => itemsOf(tab, { ...initialHarnessState(), tasks: [task] }, undefined, now + 3_600_000).slice(1);
+    const [today] = rows(timer(new Date(2027, 0, 2, 9, 30).getTime()));
+    assert.deepEqual([today?.kind, today?.label, today?.detail, today?.mode, today?.glyph], ["task", "⏲ 09:30 look at CI", "", undefined, "≈"], "living, holding no work: nothing turns (the web's ● spins)");
+    assert.equal(rows(timer(new Date(2027, 1, 3, 7, 5).getTime()))[0]?.label, "⏲ 03.02 07:05 look at CI");
+  });
+
+  test("its screen: its heading alone — when it ends, its message whole; how late it ended", () => {
+    const waiting = taskHeading(timer(new Date(2027, 0, 2, 9, 30).getTime()), now);
+    assert.deepEqual([waiting.title, waiting.state, waiting.running], ["⏲ look at CI · t1", "ends at 09:30:00", true]);
+    assert.deepEqual(waiting.facts.map((fact) => fact.label), ["Message", "Ends at", "Started", "Result", "Result in"]);
+    assert.equal(waiting.facts[0]?.value, "look at CI\nthen reply");
+    const late = { ...timer(now - 600_000, "done"), endedAt: now, facts: { at: now - 600_000, message: "x", lateMs: 600_000 } };
+    assert.equal(taskHeading(late, now).facts.find((fact) => fact.label === "Ended")?.value, "08:00:00 · late by 10 min");
+    assert.equal(timerClock(now, now), "08:00");
   });
 });

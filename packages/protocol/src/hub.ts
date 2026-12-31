@@ -44,6 +44,7 @@ export type AgentSummary = {
   title: string;
   /** Open operator interactions. */
   waiting: number;
+  /** `running`: its commands and subagents that have not ended; a timer waiting is no work (the hub starts the agent at its time). */
   tasks: { running: number; failed: number };
   /** Outcome of the last finished run: drives the ✓/✗ glyphs until the client has seen it. */
   lastOutcome?: "ok" | "error";

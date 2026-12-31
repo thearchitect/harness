@@ -231,7 +231,7 @@ export type SnapshotData = {
 /**
  * Whether a record the agent writes belongs to its numbered stream: everything but answers
  * (harness_response, pi's response), its log, its hub frames and what it tells its hub alone
- * (harness_provider_gate, harness_limits_told, harness_journal). Each such record carries `seq`:
+ * (harness_provider_gate, harness_limits_told, harness_journal, harness_timers). Each such record carries `seq`:
  * 1, 2, 3… within the agent's process (a new process, a new agent id, starts again).
  */
 export function isStreamRecord(record: { type?: unknown }): boolean {
@@ -242,7 +242,8 @@ export function isStreamRecord(record: { type?: unknown }): boolean {
     record.type !== "harness_hub" &&
     record.type !== "harness_provider_gate" &&
     record.type !== "harness_limits_told" &&
-    record.type !== "harness_journal"
+    record.type !== "harness_journal" &&
+    record.type !== "harness_timers"
   );
 }
 
@@ -320,6 +321,12 @@ export type AgentToHubRecord =
    * before the conversation): the hub indexes what it gained and tells its clients (journal_appended).
    */
   | { type: "harness_journal"; bytes: number }
+  /**
+   * The session's timers that have not ended, whole: at the session's start in the agent and at each
+   * change (a timer started, ended, stopped). The hub keeps them (hub/schedules.json) and, at a
+   * timer's time, starts the session's agent when none runs (hub/src/schedules.ts). A subagent tells none.
+   */
+  | { type: "harness_timers"; session: string; file: string; timers: { taskId: string; at: number }[] }
   /** The answer to the hub's own question (harness_secrets_get, harness_secret_take): the hub's alone, never sent on. */
   | ({ type: "harness_hub_answer"; id: string } & ({ ok: true; data: unknown } | { ok: false; error: string }));
 

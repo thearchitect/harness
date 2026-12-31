@@ -104,4 +104,6 @@ export interface ExtensionHost {
   steer(text: string): Promise<void>;
   /** A provider's answer told its subscription's limits at `at` (epoch ms): for the hub, which tells every agent (harness_limits_told). */
   tellLimits(provider: LimitedProvider, limits: Limits, at: number): void;
+  /** The session's timers that wait, whole, at each change: for the hub, which starts the session's agent at their time (harness_timers). */
+  tellTimers(session: string, file: string, timers: { taskId: string; at: number }[]): void;
 }

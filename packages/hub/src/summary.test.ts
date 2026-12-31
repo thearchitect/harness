@@ -21,3 +21,10 @@ test("a summary follows runs, interactions, tasks and the outcome of the last ru
   assert.equal(tracker.current.lastActivity, 5);
   assert.equal(tracker.apply({ type: "turn_start" }, 6), false);
 });
+
+test("a timer waiting is no running task: the agent may unload, the machine sleep", () => {
+  const tracker = new SummaryTracker(0);
+  const timer = { id: "t2", kind: "timer", title: "look", state: "running", startedAt: 0, resultMode: "build", facts: { at: 9, message: "look" } };
+  tracker.apply({ type: "harness_state", state: { ...initialHarnessState(), tasks: [timer] } }, 1);
+  assert.deepEqual(tracker.current.tasks, { running: 0, failed: 0 });
+});

@@ -60,6 +60,7 @@ import { machineName } from "#protocol/machine.ts";
 import { systemClock, type Clock } from "#protocol/clock.ts";
 import { SummaryTracker } from "./summary.ts";
 import { KeepAwake, platformAvailable, platformHold, type KeepAwakeOptions } from "./keep-awake.ts";
+import { Schedules } from "./schedules.ts";
 import type { PermissionsRunner } from "./macos-permissions.ts";
 import { isPermissionService, PERMISSION_SERVICES, requestWay, sortPermissions } from "#protocol/permissions.ts";
 import { Telemetry } from "./telemetry.ts";
@@ -242,6 +243,8 @@ export class Hub {
   private readonly mcp: McpChannels;
   /** The latest limits of the hub's subscriptions, by provider: every agent's, in memory only (subscription-limits.ts). */
   private readonly limits = new SubscriptionLimitsStore((providers) => this.tellLimits(providers));
+  /** The sessions' timers that wait: at a timer's time the session's agent starts when none serves it (schedules.ts). */
+  private readonly schedules: Schedules;
 
   constructor(config: HubConfig) {
     this.config = config;
@@ -427,6 +430,16 @@ export class Hub {
     this.state.set("settings", this.shownSettings());
     this.settings.onChange(() => this.state.set("settings", this.shownSettings()));
     this.scheduleSweep(0);
+    // the sessions' timers: what came due while no hub ran starts its session's agent now
+    this.schedules = new Schedules({
+      path: layoutOf(config.dataDir).schedules,
+      clock: this.clock,
+      report,
+      log: (event) => this.telemetry.log(event),
+      served: (session) => [...this.agents.values()].some((entry) => entry.info.sessionId === session),
+      start: (file) => this.startAgent({ file }),
+    });
+    this.schedules.open();
     // the machine's browser its holder kept running while no hub was there: taken at once
     if (existsSync(join(layoutOf(config.dataDir).browserRun, "holder.sock"))) {
       void this.gateReady
@@ -2035,6 +2048,20 @@ export class Hub {
         // no file named yet: its harness_session names it before the next write is told
       }
       return;
+    } else if (record.type === "harness_timers") {
+      // the session's timers that wait, whole: kept, its agent started at their time (never sent on)
+      const timers = record.timers;
+      const valid =
+        typeof record.session === "string" &&
+        typeof record.file === "string" &&
+        Array.isArray(timers) &&
+        timers.every((timer: unknown) => typeof (timer as { taskId?: unknown }).taskId === "string" && typeof (timer as { at?: unknown }).at === "number");
+      if (valid) {
+        this.schedules.tell(record.session as string, record.file as string, timers as { taskId: string; at: number }[]);
+      } else {
+        this.telemetry.log({ event: "timers_told_invalid", agent: entry.info.id });
+      }
+      return;
     } else if (record.type === "harness_limits_told") {
       // a subscription's limits an answer told: every agent's (never sent on to clients)
       if ((record.provider === "anthropic" || record.provider === "openai-codex") && typeof record.at === "number" && typeof record.limits === "object" && record.limits !== null) {
@@ -2347,6 +2374,7 @@ export class Hub {
     this.clock.clearTimeout(this.unloadTimer);
     this.clock.clearTimeout(this.sweepTimer);
     this.clock.clearTimeout(this.idleTimer);
+    this.schedules.close();
     this.updates.stop();
     this.updateRuns.stop();
     if (this.config.idleMarker !== undefined) {

@@ -11,6 +11,7 @@ import { formatLogRecord, LogFiles, readLogs } from "./log-files.ts";
 import type { LogRetentionEvent } from "./log-retention.ts";
 import type { UpdateCheckEvent } from "./update-check.ts";
 import type { KeepAwakeEvent } from "./keep-awake.ts";
+import type { ScheduleEvent } from "./schedules.ts";
 import type { HubUpdateEvent } from "./updates.ts";
 import type { GatewayEvent } from "#proxy/gateway.ts";
 
@@ -52,6 +53,10 @@ export type TelemetryEvent =
   | { event: "agent_unload"; agent: string }
   /** An agent told limits the hub cannot read (harness_limits_told): not taken. */
   | { event: "limits_told_invalid"; agent: string }
+  /** An agent told timers the hub cannot read (harness_timers): not taken. */
+  | { event: "timers_told_invalid"; agent: string }
+  /** The sessions' timers (schedules.ts): told, a session's agent started for one, entries dropped, a start or a write that failed. */
+  | ScheduleEvent
   /** A subagent's agent moved into the background: it outlives its caller. */
   | { event: "agent_background"; agent: string }
   | { event: "terminal_started"; session: string; cwd: string; pid: number }
@@ -124,7 +129,7 @@ export type TelemetryEvent =
   | { event: "sweep_failed"; part: "sessions" | "logs"; error: string };
 
 /** Events that tell of something going wrong. */
-const WARN = new Set(["loop_stall", "hub_stop_late", "hub_stop_failed", "refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale", "browser_profiles_unused", "app_failed", "app_signing_failed", "secrets_no_identity", "secrets_init_failed", "proxy_secret_failed", "callback_failed", "permissions_check_failed", "provider_proxy_failed", "limits_told_invalid", "sweep_failed"]);
+const WARN = new Set(["loop_stall", "hub_stop_late", "hub_stop_failed", "refused", "network_problem", "pairing_failed", "device_refused", "hub_lock_stale", "session_lock_stale", "browser_profiles_unused", "app_failed", "app_signing_failed", "secrets_no_identity", "secrets_init_failed", "proxy_secret_failed", "callback_failed", "permissions_check_failed", "provider_proxy_failed", "limits_told_invalid", "timers_told_invalid", "schedule_start_failed", "schedule_write_failed", "sweep_failed"]);
 /** Events that tell of something lost or refused: the operator acts. */
 const ERROR = new Set(["document_problem"]);
 

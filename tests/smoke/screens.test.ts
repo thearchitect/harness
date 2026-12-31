@@ -411,6 +411,25 @@ const STATES: State[] = [
     ready: { tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("hub path")), web: (page) => page.getByRole("button", { name: "hub path" }).last().waitFor() },
     leave: undefined,
   },
+  // a timer's screen: its heading alone (when it ends, its message whole, the mode its end wakes);
+  // its row in the list: ⏲, the day and time it ends (not today's), its message, in the text's
+  // color. The last state: the timer waits on in the session's list, under every state after it
+  {
+    name: "timer",
+    async setup(tui, home) {
+      home.script([
+        { toolCalls: [{ name: "task_start", args: { timer: { at: "2099-01-01T09:00", message: "look at CI\nthen tell the operator" } } }], on: "operator" },
+        { text: "set for the morning", on: "operator" },
+      ]);
+      await tui.type("come back to CI in the morning");
+      await tui.submit();
+      await tui.waitForText((text) => text.includes("set for the morning") && agentsSettled(text));
+    },
+    action: "items.next",
+    shows: "Ends at",
+    ready: { tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("then tell the operator")), web: (page) => page.getByText("then tell the operator").first().waitFor() },
+    leave: "items.prev",
+  },
 ];
 
 /** A row's label as the TUI draws it: the cell of its first letter. */

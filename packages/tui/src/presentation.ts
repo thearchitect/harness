@@ -148,6 +148,7 @@ export async function loadRenderers(cwd: string, extensionPaths: readonly string
     settingsChanged: () => {},
     subagent: undefined,
     tellLimits: () => {},
+    tellTimers: () => {},
     steer: async () => {
       throw new Error("presentation only");
     },

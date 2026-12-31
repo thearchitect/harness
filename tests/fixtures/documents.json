@@ -116,6 +116,10 @@
     "0": [{ "id": "p1", "codeHash": "c0de", "expires": 1796391756335, "name": "phone", "used": "phone" }],
     "1": { "version": 1, "pairings": [] }
   },
+  "schedules": {
+    "0": {},
+    "1": { "version": 1, "timers": [{ "session": "s1", "file": "/h/hub/sessions/s1.jsonl", "taskId": "t3", "at": 1798750000000 }] }
+  },
   "defaults": {
     "0": { "variant": "simple", "madness": true, "model": "anthropic/opus:medium", "modelLevels": { "anthropic/opus": "high" } },
     "1": { "version": 1, "variant": "advanced", "madness": false },

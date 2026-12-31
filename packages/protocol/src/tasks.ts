@@ -2,7 +2,8 @@
 // and notifications), the agent and every client.
 //
 // A task is a piece of the session's work that runs on its own: a command (a shell command in its
-// process group) or a subagent (a task given to a session the agent started). An event is what
+// process group), a subagent (a task given to a session the agent started) or a timer (a task that
+// ends at a time: its end wakes the model, the hub starting the agent for it). An event is what
 // the model is told: a task's end, a watched line of a command, an extension's message. The
 // session records both (`harness-task`: a task at each change, the last one counts; `harness-event`:
 // each event as it comes), and every event reaches the model exactly once.
@@ -82,7 +83,7 @@ export type SubagentFacts = {
   files: string[];
   /** The answer its work ended with: the report to the agent. */
   report?: string;
-  /** Its own tasks, as its session has them (a subagent's are commands). */
+  /** Its own tasks, as its session has them (a subagent's are commands and timers). */
   tasks?: Task[];
   /** How long its work was expected to take, in seconds: past it, and each time the time doubles, an event says so (tasks before it was asked have none). */
   expectS?: number;
@@ -90,6 +91,15 @@ export type SubagentFacts = {
   timeoutS?: number;
   /** Its transcript is drawn in the agent's (the operator asked for it). */
   foreground?: true;
+};
+
+export type TimerFacts = {
+  /** When it ends (epoch ms, the wall clock's). */
+  at: number;
+  /** What the model is to do then: its end's event tells it. */
+  message: string;
+  /** How late it ended, in ms (the agent or the machine did not run at its time), when a minute or more. */
+  lateMs?: number;
 };
 
 type TaskBase = {
@@ -109,7 +119,10 @@ export type CommandTask = TaskBase & { kind: "command"; name?: string; facts: Co
 /** `name`: the subagent's; a session has one task of a name, which each later work given to it continues. */
 export type SubagentTask = TaskBase & { kind: "subagent"; name: string; facts: SubagentFacts };
 
-export type Task = CommandTask | SubagentTask;
+/** A timer: it ends at `facts.at`, its end an event like any task's (no output, no input). */
+export type TimerTask = TaskBase & { kind: "timer"; name?: undefined; facts: TimerFacts };
+
+export type Task = CommandTask | SubagentTask | TimerTask;
 
 export type TaskKind = Task["kind"];
 
@@ -158,7 +171,7 @@ export function taskResult(task: Task, you: "you" | "the model" = "the model"): 
     case "stopped": {
       const how = task.kind === "command" && task.facts.signal !== undefined ? ` (${task.facts.signal})` : task.kind === "command" && task.facts.exitCode !== undefined ? ` (exit ${task.facts.exitCode})` : "";
       if (task.stoppedBy === "timeout") {
-        return `stopped by its timeout (${task.facts.timeoutS ?? "?"} s)${how}`;
+        return `stopped by its timeout (${(task.kind !== "timer" ? task.facts.timeoutS : undefined) ?? "?"} s)${how}`;
       } else {
         const by = task.stoppedBy === "operator" ? "the operator" : task.stoppedBy === "model" ? you : task.stoppedBy === "agent" ? "the agent that gave the work" : "the session's end";
         return `stopped by ${by}${how}`;
@@ -225,10 +238,20 @@ export function taskLabel(task: Task): string {
       return task.name ?? task.facts.command.split("\n")[0] ?? task.facts.command;
     case "subagent":
       return `@${task.name}`;
+    case "timer":
+      return task.title;
     default:
       throw new Error(`unknown task kind: ${JSON.stringify(task satisfies never)}`);
   }
 }
+
+/** A timer's end as the model is told it: its message, and how late it came when a minute or more. */
+export function timerEndText(message: string, lateMs: number): string {
+  return lateMs >= TIMER_LATE_MS ? `timer: ${message} (late by ${Math.floor(lateMs / 60_000)} min)` : `timer: ${message}`;
+}
+
+/** A timer that ends this late or later says so. */
+export const TIMER_LATE_MS = 60_000;
 
 /** A task as the model reads it: its times in ISO and seconds, without what only clients use. */
 export function taskForModel(task: Task, now: number): Record<string, unknown> {
@@ -255,6 +278,10 @@ export function taskForModel(task: Task, now: number): Record<string, unknown> {
       // its own tasks, as the model reads a list of them
       const own = (tasks ?? []).map((child) => ({ id: child.id, ...(child.name !== undefined ? { name: child.name } : {}), title: child.title, result: taskResult(child, "you") }));
       return { ...common, facts: { ...facts, ...(own.length > 0 ? { tasks: own } : {}) } };
+    }
+    case "timer": {
+      const { at, lateMs, ...facts } = task.facts;
+      return { ...common, facts: { at: new Date(at).toISOString(), ...facts, ...(lateMs !== undefined ? { lateMin: Math.floor(lateMs / 60_000) } : {}) } };
     }
     default:
       throw new Error(`unknown task kind: ${JSON.stringify(task satisfies never)}`);

@@ -122,8 +122,8 @@ export type StandOptions = {
   systemProxy?: Record<string, string>;
   /** Files of the project, by their path in it (its own skills, extensions, settings), written before any agent starts. */
   projectFiles?: Record<string, string>;
-  /** Files of the hub's home, by their path in it (`hub/workspace.json`), written before the hub starts (it reads its documents once). */
-  hubFiles?: Record<string, string>;
+  /** Files of the hub's home, by their path in it (`hub/workspace.json`), written before the hub starts (it reads its documents once); one that names the home's paths, made from its directory. */
+  hubFiles?: Record<string, string | ((dataDir: string) => string)>;
   /** The hub's name behind a router (its credentials start with it). */
   route?: string;
   /** The file the hub keeps while it may sleep. */
@@ -153,7 +153,8 @@ export async function createStand(options: StandOptions = {}): Promise<Stand> {
   const home = createStandHome(options);
   for (const [path, content] of Object.entries(options.hubFiles ?? {})) {
     mkdirSync(dirname(join(home.dataDir, path)), { recursive: true });
-    writeFileSync(join(home.dataDir, path), content);
+    // a file that names the home's own paths is made once the home is
+    writeFileSync(join(home.dataDir, path), typeof content === "string" ? content : content(home.dataDir));
   }
   // a hub that fails as it is made leaves no stand: its home goes, the watchdog no longer watches it
   const hub = madeOrRemoved(home, () => new Hub({

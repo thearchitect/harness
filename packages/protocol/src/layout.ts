@@ -4,7 +4,7 @@
 //   agent/    the agent library's directory (AGENT_DIR_ENV): settings.json, auth.json, models.json,
 //             mcp*.json, themes/, extensions/, skills/, subagents/
 //   hub/      the hub's: settings.json, defaults.json, workspace.json, devices.json, pairings.json,
-//             config.json, sessions/, index.db (the sessions' journals' index), attachments/,
+//             schedules.json (the sessions' timers), config.json, sessions/, index.db (the sessions' journals' index), attachments/,
 //             clients/ (the web clients' stores)
 //   client/   this machine's clients': remotes.json, window.json, settings.json, sessions.db (the hubs' journals),
 //             files/ (copies of the files shown in sessions of other machines' hubs), cache/images/
@@ -39,6 +39,8 @@ export type Layout = {
   /** The references behind magic-context's models (its file holds their exact models), written by agents under a lock. */
   modelRefs: string;
   workspace: string;
+  /** The sessions' timers that have not ended: when the hub starts each one's agent (hub/src/schedules.ts). */
+  schedules: string;
   /** A service's configuration when `--config` names none. */
   hubConfig: string;
   sessions: string;
@@ -117,6 +119,7 @@ export function layoutOf(home: string): Layout {
     defaults: at("hub", "defaults.json"),
     modelRefs: at("hub", "model-refs.json"),
     workspace: at("hub", "workspace.json"),
+    schedules: at("hub", "schedules.json"),
     hubConfig: at("hub", "config.json"),
     sessions: at("hub", "sessions"),
     hubIndex: at("hub", "index.db"),

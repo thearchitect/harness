@@ -45,7 +45,7 @@ import { CallbackRelays, type CallbackRelay } from "./callback-relays.ts";
 import type { CallbackResponse } from "#protocol/callback.ts";
 import type { TaskHeading } from "./task-view.ts";
 import { failedPhase, updateAsks, updateRows, type UpdateRowId } from "./update-section.ts";
-import { taskLabel, type CommandTask, type SubagentTask } from "#protocol/tasks.ts";
+import { taskLabel, type CommandTask, type SubagentTask, type TimerTask } from "#protocol/tasks.ts";
 import { stampedTerminalText } from "#protocol/terminal-text.ts";
 import { startingMatch } from "./search.ts";
 import { matcherOf, type Matcher } from "../model/item-text.ts";
@@ -193,8 +193,8 @@ export type MainZone =
   | { kind: "transcript" }
   /** Choosing where a new session starts (Ctrl/Alt+N, + new). */
   | { kind: "newSession"; choice: NewSession }
-  /** A command: its heading (undefined: the task is gone) above its output. */
-  | { kind: "task"; taskId: string; task: CommandTask | undefined; heading: TaskHeading | undefined; output: string }
+  /** A command: its heading (undefined: the task is gone) above its output; a timer: its heading alone. */
+  | { kind: "task"; taskId: string; task: CommandTask | TimerTask | undefined; heading: TaskHeading | undefined; output: string }
   /** A subagent's task: the task (undefined: gone) and its agent's transcript. */
   | {
       kind: "subagent";

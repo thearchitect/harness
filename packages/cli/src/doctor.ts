@@ -17,7 +17,7 @@ import { commandSecretsRoot, tellHub } from "./secret.ts";
 import { parseArgs } from "node:util";
 import { decode, type DocumentDef } from "#protocol/documents/document.ts";
 import { ENTRY_TYPES, readEntry, type EntryDef } from "#protocol/documents/entries.ts";
-import { DEFAULTS, DEVICES, HOME, HUB_CONFIG, HUB_SETTINGS, MODEL_REFS, PAIRINGS, REMOTES, CLIENT_SETTINGS, STORE_LAYOUT, UPDATE_RUN, WINDOW, WORKSPACE } from "#protocol/documents/kinds.ts";
+import { DEFAULTS, DEVICES, HOME, HUB_CONFIG, HUB_SETTINGS, MODEL_REFS, PAIRINGS, REMOTES, CLIENT_SETTINGS, SCHEDULES, STORE_LAYOUT, UPDATE_RUN, WINDOW, WORKSPACE } from "#protocol/documents/kinds.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { copyAtomic } from "#store/atomic.ts";
 import { PI_FILES } from "#store/pi-files.ts";
@@ -189,6 +189,7 @@ export function doctor(home: string, project: string | undefined, fix: boolean):
     [WORKSPACE, layout.workspace],
     [DEVICES, join(layout.hub, "devices.json")],
     [PAIRINGS, join(layout.hub, "pairings.json")],
+    [SCHEDULES, layout.schedules],
     [DEFAULTS, layout.defaults],
     [MODEL_REFS, join(layout.hub, "model-refs.json")],
     [HUB_CONFIG, layout.hubConfig],

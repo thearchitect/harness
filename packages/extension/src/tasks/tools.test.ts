@@ -19,11 +19,16 @@ import { BashCalls } from "../tools/builtins.ts";
 import { EVENT_MESSAGE_TYPE, Journal } from "./journal.ts";
 import { Subagents } from "./subagent.ts";
 import { TaskBook } from "./tasks.ts";
-import { registerTaskTools } from "./tools.ts";
+import { localIso, registerTaskTools } from "./tools.ts";
 import type { HubRequests } from "../host.ts";
 import type { AgentInfo, HubOps, JournalLine, SessionListItem } from "#protocol/hub.ts";
 import { writeFileSync } from "node:fs";
 import { ENTRY_TYPES, writeEntry } from "#protocol/documents/entries.ts";
+import { ManualClock } from "#protocol/clock.ts";
+import { Timers, type WaitingTimer } from "./timer.ts";
+
+/** The timers' wall clock in these tests: 2027-01-02T08:00 in this machine's time zone. */
+const NOW = new Date(2027, 0, 2, 8, 0).getTime();
 
 const dir = mkdtempSync(join(tmpdir(), "task-tools-test-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -35,7 +40,7 @@ type Tool = { name: string; parameters: { properties: Record<string, { required?
 type Command = { handler(args: string, ctx: ExtensionContext): Promise<void> };
 
 /** The extension API and a session as far as the task tools use them: what they send and record, the tools and commands they register. */
-function setup(options: { subagent?: boolean; agentDir?: string; mode?: "plan" | "build"; hub?: HubRequests; branch?: Entry[] } = {}) {
+function setup(options: { subagent?: boolean; agentDir?: string; mode?: "plan" | "build"; hub?: HubRequests; branch?: Entry[]; clock?: ManualClock } = {}) {
   const sent: Sent[] = [];
   const sentListeners: (() => void)[] = [];
   const entries: Entry[] = options.branch ?? [];
@@ -64,11 +69,14 @@ function setup(options: { subagent?: boolean; agentDir?: string; mode?: "plan" |
   book.attach(pi);
   journal.attach(pi, ctx);
   const commandTasks = new Commands({ book, journal });
+  const told: WaitingTimer[][] = [];
+  const timers = new Timers({ book, journal, clock: options.clock ?? new ManualClock(NOW), tell: (waiting) => told.push(waiting) });
   const subagents = new Subagents({ book, journal, mode: () => options.mode ?? "build", children: {} as ChildAgents, madness: () => false, publishLane: () => undefined, sessionsDir: join(dir, "sessions") });
   registerTaskTools(pi, {
     book,
     journal,
     commands: commandTasks,
+    timers,
     bashCalls: new BashCalls(),
     subagents,
     interrupts: new Interrupts(),
@@ -98,7 +106,7 @@ function setup(options: { subagent?: boolean; agentDir?: string; mode?: "plan" |
     await told;
     return started;
   };
-  return { sent, entries, commands, tools, ctx, call, nextSent, run, book };
+  return { sent, entries, commands, tools, ctx, call, nextSent, run, book, told };
 }
 
 test("a task's end is handled in the mode of the run that started it: idle, it starts a run of that mode", async () => {
@@ -149,7 +157,7 @@ test("task_start answers at once with the task; its end comes once, as an event;
 
 test("task_start takes exactly one kind; a subagent starts no subagents", async () => {
   const { call } = setup();
-  await assert.rejects(call("task_start", {}), /exactly one of `command` and `session`/);
+  await assert.rejects(call("task_start", {}), /exactly one of `command`, `session` and `timer`/);
   await assert.rejects(call("task_start", { command: { command: "true" }, session: { subagent: true, name: "x", prompt: "y", cwd: ".", mode: "plan", expect_s: 60 } }), /exactly one/);
   const child = setup({ subagent: true });
   await assert.rejects(child.call("task_start", { session: { subagent: true, name: "helper", prompt: "do it", cwd: ".", mode: "plan", expect_s: 60 } }), /a subagent starts no subagents/);
@@ -456,6 +464,44 @@ test("another session's running command with no event yet: its task_output is it
   const { call } = setup({ hub });
   const output = await call("task_output", { id: `${OTHER}/t1` });
   assert.equal(output.content[0]?.text, `${OTHER}/t1 server: running\nlog: ${log}\n\n+00:00:01.000 started`);
+});
+
+test("task_start { timer }: exactly one of at and in_s, a message, nothing else, never past; the hub is told what waits", async () => {
+  const { call, told } = setup();
+  await assert.rejects(call("task_start", { timer: { at: "2027-01-02T09:00", in_s: 60, message: "look" } }), /exactly one of `at`/);
+  await assert.rejects(call("task_start", { timer: { message: "look" } }), /exactly one of `at`/);
+  await assert.rejects(call("task_start", { timer: { in_s: 60, message: "  " } }), /timer\.message: what you are to do/);
+  await assert.rejects(call("task_start", { timer: { in_s: 60, message: "look", expect_s: 60 } }), /timer\.expect_s: a timer has none/);
+  await assert.rejects(call("task_start", { timer: { at: "tomorrow at nine", message: "look" } }), /timer\.at: a date and time in ISO 8601/);
+  await assert.rejects(call("task_start", { timer: { at: "2027-01-02T07:00", message: "look" } }), new RegExp(`is past — it is ${localIso(NOW).replace("+", "\\+")} on the hub's machine`));
+  await assert.rejects(call("task_start", { timer: { in_s: 60, message: "look" }, command: { command: "true", timeout_s: 1, expect_s: 1 } }), /exactly one of `command`, `session` and `timer`/);
+  assert.deepEqual(told, [], "nothing refused started");
+
+  // without an offset: this machine's time zone
+  const local = await call("task_start", { timer: { at: "2027-01-02T09:30", message: "look at CI\nthen reply" } });
+  const task = local.structuredContent?.task as { id: string; kind: string; title: string; facts: { at: string; message: string } };
+  assert.deepEqual([task.id, task.kind, task.title, task.facts.at, task.facts.message], ["t1", "timer", "look at CI", new Date(2027, 0, 2, 9, 30).toISOString(), "look at CI\nthen reply"]);
+  const later = await call("task_start", { timer: { in_s: 90, message: "again" } });
+  assert.equal((later.structuredContent?.task as { facts: { at: string } }).facts.at, new Date(NOW + 90_000).toISOString());
+  assert.deepEqual(told.at(-1), [
+    { taskId: "t1", at: new Date(2027, 0, 2, 9, 30).getTime() },
+    { taskId: "t2", at: NOW + 90_000 },
+  ]);
+  await assert.rejects(call("task_output", { id: "t1" }), /t1 is a timer: it has no output/);
+  await assert.rejects(call("task_send", { id: "t1", text: "x" }), /t1 is a timer: it takes no input/);
+});
+
+test("task_stop cancels a timer: its end recorded and told to nobody, the hub's entry cleared; once more, as it ended", async () => {
+  const { call, told, sent, entries } = setup();
+  await call("task_start", { timer: { in_s: 3600, message: "look" } });
+  const stopped = await call("task_stop", { id: "t1" });
+  assert.equal((stopped.structuredContent?.task as { result: string }).result, "stopped by you");
+  assert.deepEqual(told.at(-1), []);
+  const event = entries.filter((entry) => entry.customType === "harness-event").at(-1)?.data as { deliver: boolean; text: string };
+  assert.deepEqual([event.text, event.deliver], ["t1 look: stopped by you", false]);
+  assert.deepEqual(sent, [], "nobody woken");
+  const again = await call("task_stop", { id: "t1" });
+  assert.equal((again.structuredContent?.task as { state: string }).state, "stopped");
 });
 
 test("the operator's /task-list records every task with its events as a grey entry; nothing reaches the model", async () => {

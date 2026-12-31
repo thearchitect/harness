@@ -87,6 +87,19 @@ async function main(): Promise<void> {
     }
   };
 
+  // the session's timers told while the runtime starts (its session's start restores them): the
+  // hub reads nothing before hello, and each record is the whole set, so the last of each session goes after it
+  let helloSaid = false;
+  const timersBeforeHello = new Map<string, object>();
+  const tellTimers = (session: string, file: string, timers: { taskId: string; at: number }[]): void => {
+    const record = { type: "harness_timers", session, file, timers };
+    if (helloSaid) {
+      write(record);
+    } else {
+      timersBeforeHello.set(session, record);
+    }
+  };
+
   const hub = new InteractionHub(emit, log);
   const children = new HubChildren((frame) => write({ type: "harness_hub", frame }));
   // settings this agent wrote of a group it writes itself: the hub tells every client and agent
@@ -104,6 +117,8 @@ async function main(): Promise<void> {
     ...(values["parent-session"] !== undefined ? { parentSession: values["parent-session"] } : {}),
     // for the hub alone: it keeps the latest of each subscription and tells every agent (harness_limits)
     tellLimits: (provider, limits, at) => write({ type: "harness_limits_told", provider, limits, at }),
+    // for the hub alone: it starts the session's agent at a timer's time (hub/schedules.json)
+    tellTimers,
     // pi tells how the prompt went once it is queued or its run has begun (never after the run)
     steer: (text) =>
       new Promise<void>((resolve) => {
@@ -161,6 +176,11 @@ async function main(): Promise<void> {
     server.emit(event);
   }
   children.ready();
+  helloSaid = true;
+  for (const record of timersBeforeHello.values()) {
+    write(record);
+  }
+  timersBeforeHello.clear();
 
   let stopping = false;
   const shutdown = async (code: number): Promise<void> => {

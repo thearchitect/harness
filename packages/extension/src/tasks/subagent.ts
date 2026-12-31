@@ -404,8 +404,14 @@ export class Subagents {
       const said = (task.facts.report ?? "").split("\n").findLast((line) => line.trim() !== "")?.trim();
       const own: string[] = [];
       for (const child of task.facts.tasks ?? []) {
-        if (child.kind !== "command") {
-          // a subagent's tasks are commands
+        if (child.kind === "subagent") {
+          // a subagent starts no subagents
+        } else if (child.kind === "timer") {
+          if (!taskEnded(child)) {
+            own.push(`  ${child.id} timer: ends at ${new Date(child.facts.at).toISOString()} · ${taskLabel(child)}`);
+          } else {
+            // ended: nothing to look at
+          }
         } else if (!taskEnded(child)) {
           const tail = await readLog(child.facts.log, { tailLines: 3 }).then(
             (page) => page.text,

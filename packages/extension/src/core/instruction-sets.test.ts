@@ -45,7 +45,7 @@ function registered(): ToolDefinition[] {
     get: (target, property) => (property in target ? target[property as keyof typeof target] : () => undefined),
   }) as unknown as ExtensionAPI;
   registerBuiltins(pi, { interrupts: {} as never, agentDir: "/nonexistent", commands: {} as never, mode: () => "plan", calls: new BashCalls() });
-  registerTaskTools(pi, { book: {} as never, journal: {} as never, commands: {} as never, bashCalls: new BashCalls(), subagents: {} as never, interrupts: {} as never, agentDir: "/nonexistent", mode: () => "plan", model: () => undefined, subagent: false, hub: {} as never, operatorMachine: () => undefined, senderName: () => "", logRetentionDays: () => 30 });
+  registerTaskTools(pi, { book: {} as never, journal: {} as never, commands: {} as never, timers: {} as never, bashCalls: new BashCalls(), subagents: {} as never, interrupts: {} as never, agentDir: "/nonexistent", mode: () => "plan", model: () => undefined, subagent: false, hub: {} as never, operatorMachine: () => undefined, senderName: () => "", logRetentionDays: () => 30 });
   registerLspTools(pi, async () => ({}) as never, async () => ({ kind: "allowed" }), async () => false);
   registerProjectTree(pi);
   registerAskSecret(pi, {} as never);

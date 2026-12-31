@@ -63,9 +63,14 @@ export class TaskBook {
     this.untold.delete(id);
   }
 
-  /** Whether a task with a result holds the session's work: running, or ended and not told yet. */
-  holdsWork(): boolean {
-    return this.untold.size > 0 || [...this.tasks.values()].some((task) => !taskEnded(task) && !isBackground(task));
+  /**
+   * Whether a task with a result holds the session's work: running, or ended and not told yet. A
+   * timer waiting holds it only when `timers` (a subagent's: its work lasts until its timers end); a
+   * session's own does not — it would keep the machine awake and its agent loaded until its time,
+   * and the hub starts the agent then.
+   */
+  holdsWork(timers: boolean): boolean {
+    return this.untold.size > 0 || [...this.tasks.values()].some((task) => !taskEnded(task) && !isBackground(task) && (task.kind !== "timer" || timers));
   }
 
   /** The tasks, the newest first (of two started in the same millisecond, the later numbered). */

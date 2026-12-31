@@ -55,6 +55,7 @@ const LIMITS_TICK_MS = 60_000;
 import { commandLogRetentionDays, lspOn, thinkingTitlesOn } from "#protocol/settings-catalog.ts";
 import { lastData, sessionCost, storedState, type StoredEntry } from "#protocol/stored-view.ts";
 import { Commands } from "./tasks/command.ts";
+import { Timers } from "./tasks/timer.ts";
 import { receiveExtensionEvents } from "./tasks/extensions.ts";
 import { Journal, runModeOf } from "./tasks/journal.ts";
 import { Subagents } from "./tasks/subagent.ts";
@@ -199,7 +200,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     if (ctx === undefined) {
       // between extension instances (a reload): as it was
     } else {
-      const settled = ctx.isIdle() && !journal.busy() && !book.holdsWork();
+      // a subagent's timer holds its work (its agent waits for it); a session's own holds nothing: the hub wakes it
+      const settled = ctx.isIdle() && !journal.busy() && !book.holdsWork(host.subagent !== undefined);
       if (settled !== store.current.settled) {
         store.update({ settled });
       } else {
@@ -218,6 +220,21 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   // a removed log is told with the hub's period of commands' logs (its settings, read below)
   const logRetentionDays = (): number => commandLogRetentionDays(hubSettings.read());
   const commands = new Commands({ book, journal, logRetentionDays });
+  // the session's timers: the hub keeps what waits, to start the session's agent at its time (a
+  // subagent's tells none: its agent follows it, and its timers end when that agent follows it again)
+  const timers = new Timers({
+    book,
+    journal,
+    tell: (waiting) => {
+      const manager = live?.ctx?.sessionManager;
+      const file = manager?.getSessionFile();
+      if (host.subagent !== undefined || manager === undefined || file === undefined) {
+        // a subagent's, no session yet, or one kept in memory alone: nothing for the hub to start
+      } else {
+        host.tellTimers(manager.getSessionId(), file, waiting);
+      }
+    },
+  });
   // the bash calls running: the operator's /background hands them over as tasks
   const bashCalls = new BashCalls();
   const subagents = new Subagents({
@@ -275,6 +292,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
   function restoreTasks(ctx: ExtensionContext): void {
     const records: TaskEntryData[] = book.restore(ctx);
     commands.restore(records);
+    timers.restore(records);
     void subagents.restore(records).catch((error: unknown) => ctx.ui.notify(`subagents not followed again: ${error instanceof Error ? error.message : String(error)}`, "warning"));
   }
 
@@ -652,6 +670,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
           throw new Error(`no task ${id}`);
         } else if (task.kind === "command") {
           commands.stop(id, by, force);
+        } else if (task.kind === "timer") {
+          timers.stop(id, by);
         } else {
           await subagents.stop(id, by);
         }
@@ -662,6 +682,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
           throw new Error(`no task ${id}`);
         } else if (task.kind === "command") {
           commands.send(id, text);
+        } else if (task.kind === "timer") {
+          throw new Error(`${id} is a timer: it takes no input`);
         } else {
           await subagents.send(id, text, "operator");
         }
@@ -670,6 +692,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
         return await commands.output(id, query);
       },
       async stopAll() {
+        // the session's timers stay its own, waiting: the hub starts its agent at their time
+        timers.detach();
         await Promise.all([commands.stopAll(), subagents.stopAll()]);
       },
       async stopWork() {
@@ -679,6 +703,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
         for (const task of running) {
           if (task.kind === "command") {
             commands.stop(task.id, "agent");
+          } else if (task.kind === "timer") {
+            timers.stop(task.id, "agent");
           } else {
             await subagents.stop(task.id, "agent");
           }
@@ -815,6 +841,7 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       book,
       journal,
       commands,
+      timers,
       logRetentionDays,
       bashCalls,
       subagents,
@@ -965,6 +992,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
       offExtensionEvents();
       // tasks outlive a /reload (they are the host's); another session does not inherit them
       if (event.reason === "reload") {
+        // its timers wait again as the next instance restores the tasks
+        timers.detach();
         book.detach();
         journal.detach(true);
       } else if (event.reason === "new" || event.reason === "resume" || event.reason === "fork") {
@@ -972,7 +1001,9 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
         journal.detach(false);
         void controller.tasks.stopAll();
       } else {
-        // quit: the subagents waited for stop; the host stops the commands as the agent exits
+        // quit: the subagents waited for stop; the host stops the commands as the agent exits; the
+        // timers wait in the session (the hub keeps them)
+        timers.detach();
         await subagents.stopAll();
       }
     });

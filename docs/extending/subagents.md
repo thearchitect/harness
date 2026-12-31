@@ -16,26 +16,30 @@ never the operator's word.
 A session's **tasks** are the work it runs on its own: a **command** (a shell command in its
 process group, in the session's shell — the settings' shell and prefix, with `pipefail` —
 recorded whole in `<session workspace>/tasks/<time>-<call>/`, its verdict over every command in it,
-as bash's is: [tools.md](tools.md#commands-are-recorded-whole)) or a
-**subagent**'s task. They are numbered in one sequence (`t1`, `t2`, …) and listed together in the
+as bash's is: [tools.md](tools.md#commands-are-recorded-whole)), a
+**subagent**'s task, or a **timer** ([below](#timers)). They are numbered in one sequence (`t1`, `t2`, …) and listed together in the
 session's items: what lives long first — live subagents, then live background processes (commands
 started with `timeout_s: null`, glyph `≈`) — then the rest, the newest first within each; a
 command by its name (else its command), in the text's color; a subagent's task by `@name`, in the
-color of its own mode (PLAN or BUILD, as a session's; its last once it ended); on the right while it runs, how long; after, a command's exit code (the glyph
-says the rest).
+color of its own mode (PLAN or BUILD, as a session's; its last once it ended); a timer by `⏲`,
+the time it ends (local: `09:00` today, `02.01 09:00` another day) and its message, in the text's
+color, glyph `≈` while it waits (it lives and holds no work, as a background process); on the right while it runs, how long (a timer's time is in its row: nothing ticks); after, a
+command's exit code (the glyph says the rest).
 
 ```ts
 type Task = {
   id: string;                         // t1, t2, …
-  kind: "command" | "subagent";
+  kind: "command" | "subagent" | "timer";
   name?: string;                      // a subagent's: required, ^[a-z][a-z0-9-]{0,19}$
   title: string;
   state: "running" | "waiting" | "done" | "failed" | "stopped";
   startedAt: number; endedAt?: number;
   resultMode: "plan" | "build"; // the mode its end is handled in
   stoppedBy?: "operator" | "model" | "session";
-  facts: CommandFacts | SubagentFacts; // protocol/src/tasks.ts
+  facts: CommandFacts | SubagentFacts | TimerFacts; // protocol/src/tasks.ts
 };
+
+type TimerFacts = { at: number; message: string; lateMs?: number }; // at: when it ends, epoch ms
 ```
 
 A session records each task at every change of its state (`harness-task` entries, the last one
@@ -44,6 +48,32 @@ the session's end; a subagent's task nothing waited for outlives the agent (the 
 subagent), is followed again when the session opens, and reports then if it ended meanwhile.
 A subagent's session is marked (`harness-subagent`: its name, the agent's session, its own id; a
 copy made by a fork is not marked by it): the history of folders leaves it out.
+
+### Timers
+
+`task_start { timer: { at | in_s, message } }` starts a task that ends at a time: `at` a date and
+time of ISO 8601 (without an offset, the hub machine's time zone; one not in the future is refused,
+with the hub's time), or `in_s` seconds from now; `message`, what the model is to do then. It
+takes nothing else (no `timeout_s`, `expect_s`, `name`). Its end is an event like any task's, in
+the mode of the run that started it: `timer: <message>`, with ` (late by N min)` when it ended a
+minute or more after its time. `task_stop` cancels it: its end is recorded and told to nobody
+(the call's answer says it), the operator's stop is told as a command's is.
+
+The agent ends its own timers (`packages/extension/src/tasks/timer.ts`): it looks at the wall clock
+at least once a minute, never with one timeout for the whole wait — node's timers run on a
+monotonic clock that stands still while the machine sleeps; at its start it ends every timer whose
+time has passed, late. At each change it tells its hub the session's timers that wait, whole
+(`harness_timers`, [hap.md](../protocol/hap.md#timers)); the hub keeps them in
+`hub/schedules.json` and, at a timer's time (and at its own start, for what came due while it did
+not run), starts the session's agent when none serves it (`packages/hub/src/schedules.ts`); a
+session whose file or folder is gone loses its entries. Nothing wakes a sleeping machine: a timer
+of a machine that slept ends when it wakes, late.
+
+A session's own timer holds neither its work nor the machine: the agent is settled, the machine
+may sleep, the idle agent unloads and `harness hub agents` does not count it working. A
+subagent's timer holds its work (its agent waits for its report); a subagent tells its hub none —
+its agent follows it, and its due timers end when that agent follows it again. A session given
+another session (new, resume, fork) keeps its timers waiting; a reload takes them again.
 
 ## Events
 

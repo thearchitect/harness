@@ -83,7 +83,8 @@ export class SummaryTracker {
       ...this.summary,
       mode: state.mode,
       tasks: {
-        running: state.tasks.filter((task) => task.endedAt === undefined).length,
+        // a timer waiting is no work: the agent may unload, the machine sleep (the hub starts it at its time)
+        running: state.tasks.filter((task) => task.endedAt === undefined && task.kind !== "timer").length,
         failed: state.tasks.filter((task) => task.state === "failed").length,
       },
     };
