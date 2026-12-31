@@ -74,6 +74,14 @@ opening keeps the write-ahead log to 64 MiB after a checkpoint (`journal_size_li
 (`client/cache/`, a browser's IndexedDB `harness-transcripts`, the app's `transcripts` cache) are
 removed when found (`client_cache_removed`).
 
+The TUI keeps copies of the files shown in the sessions of other machines' hubs (`display_file`'s
+cards, texts and pictures) in `~/.harness/client/files/<hub>/<session>/<name>` (`client/files/`):
+read in pieces (`files_get`) in the background when nothing else is read, or at once when an action
+takes one. They are no documents: a copy is ready when its size and modification time are those
+the card names (it is given the card's time when whole; a part, `<name>.part`, is resumed from its
+size), and the copies of a session go when its hub's list drops it. A file of this machine's hub is
+taken where it is.
+
 ## magic-context's own directory
 
 `~/.harness/magic-context/` is harness's own magic-context's, apart from any other on the machine:

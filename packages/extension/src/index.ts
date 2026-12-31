@@ -70,7 +70,7 @@ import { bannerKitOf } from "./banner/draw.ts";
 import { registerAnswerLimit } from "./tools/answer-limit.ts";
 import { isLspTool, registerLsp } from "./tools/lsp/index.ts";
 import { registerProjectTree } from "./tools/project_tree.ts";
-import { registerSendFile } from "./tools/send_file.ts";
+import { sendFileRenderers } from "./presentation/display_file.ts";
 import { SettingsOwners, settingsTools } from "./tools/settings.ts";
 import { registerSkillGate } from "./core/skill-tools.ts";
 import { AtomicSettingsStorage, piSettings } from "#store/pi-files.ts";
@@ -1198,6 +1198,8 @@ export function createHarnessExtension(host: ExtensionHost): { factory: Extensio
     // a subagent's task in the foreground: its transcript is drawn below the call, which shows only the call;
     // every task tool's result is its YAML whole
     pi.registerToolRenderer((toolName, next) => (toolName === "task_start" ? (taskRenderers as never) : TASK_TOOLS.has(toolName) ? taskToolRenderers(next()) : next()));
+    // send_file is gone (display_file shows any file): its rows in journals draw as display_file's card
+    pi.registerToolRenderer((toolName, next) => (toolName === "send_file" ? (sendFileRenderers as never) : next()));
   };
 
   return { factory, controller };
@@ -1291,7 +1293,6 @@ function registerExtensionParts(pi: ExtensionAPI, host: ExtensionHost, builtins:
   registerBuiltins(pi, builtins);
   registerPackages(pi, layoutOf(host.dataDir).agent);
   registerProjectTree(pi);
-  registerSendFile(pi);
   registerAskSecret(pi, host.interactions);
   registerAskUser(pi, host.interactions);
   registerDisplayFile(pi);

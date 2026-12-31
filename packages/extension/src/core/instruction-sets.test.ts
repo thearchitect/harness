@@ -15,7 +15,6 @@ import { registerDisplayFile } from "../tools/display_file.ts";
 import { registerBanner } from "../tools/banner.ts";
 import { registerLspTools } from "../tools/lsp/tool_lsp.ts";
 import { registerProjectTree } from "../tools/project_tree.ts";
-import { registerSendFile } from "../tools/send_file.ts";
 import { settingsTools } from "../tools/settings.ts";
 import { registerOwnTool } from "./tool-texts.ts";
 import { BROWSER_TEXTS_ENV } from "#protocol/browsers.ts";
@@ -48,7 +47,6 @@ function registered(): ToolDefinition[] {
   registerTaskTools(pi, { book: {} as never, journal: {} as never, commands: {} as never, bashCalls: new BashCalls(), subagents: {} as never, interrupts: {} as never, agentDir: "/nonexistent", mode: () => "plan", model: () => undefined, subagent: false, hub: {} as never, operatorMachine: () => undefined, senderName: () => "" });
   registerLspTools(pi, async () => ({}) as never, async () => ({ kind: "allowed" }), async () => false);
   registerProjectTree(pi);
-  registerSendFile(pi);
   registerAskSecret(pi, {} as never);
   registerDisplayFile(pi);
   registerBanner(pi, { problem: "a test" }, async () => ({ kind: "allowed" }));

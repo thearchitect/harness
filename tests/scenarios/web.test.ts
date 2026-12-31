@@ -355,18 +355,20 @@ export const scenario = defineScenario({
       },
     },
     {
-      name: "a file the agent sends downloads to this device",
+      name: "a file the agent shows: its card with open, save and hub path; save brings it to this device, in pieces",
       async run({ stand, clients: { web } }) {
-        const report = join(stand.project, "report.txt");
-        writeFileSync(report, "the report");
-        stand.script([{ toolCalls: [{ name: "send_file", args: { path: report, comment: "Your report" } }] }, { text: "sent" }]);
-        await web.type("send me the report");
+        const report = join(stand.project, "report.pdf");
+        const bytes = Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(300 * 1024, 0)]);
+        writeFileSync(report, bytes);
+        stand.script([{ toolCalls: [{ name: "display_file", args: { path: report } }] }, { text: "shown" }]);
+        await web.type("show me the report");
         await web.submit();
-        const button = web.page.getByRole("button", { name: /^Download report\.txt/ });
-        await web.see(button);
-        const [download] = await Promise.all([web.page.waitForEvent("download"), button.click()]);
-        assert.equal(download.suggestedFilename(), "report.txt");
-        assert.equal(readFileSync(await download.path(), "utf8"), "the report");
+        const actions = web.page.getByLabel("report.pdf actions");
+        await web.see(actions);
+        assert.deepEqual(await actions.getByRole("button").allTextContents(), ["open", "save", "hub path"]);
+        const [download] = await Promise.all([web.page.waitForEvent("download"), actions.getByRole("button", { name: "save" }).click()]);
+        assert.equal(download.suggestedFilename(), "report.pdf");
+        assert.deepEqual(readFileSync(await download.path()), bytes);
       },
     },
     {

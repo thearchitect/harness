@@ -2,13 +2,80 @@
 // help's documents — Markdown drawn, code highlighted as a block, plain text as it is, a picture; the
 // lines shown when not the whole file.
 
-import { createContext, useContext, useEffect } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { Image, Linking, Platform, Pressable, View } from "react-native";
 import type { ShownImage } from "#client/workbench/workbench.ts";
 import { useTheme } from "../theme/theme.tsx";
 import { CodeBlock, Markdown } from "./Markdown.tsx";
 import { T } from "./primitives.tsx";
-import { DETAIL_TYPES, entryValue } from "#protocol/documents/entries.ts";
+import { DETAIL_TYPES, entryValue, type ShownCard, type ShownFile } from "#protocol/documents/entries.ts";
+import { formatSize } from "#protocol/file-types.ts";
+import type { FileAction, FileDrift } from "#client/files/files.ts";
+
+/** What a file's row asks of its window (the workbench's): the actions of the session shown, what it knows of a file, an action taken; told of a change. */
+export type FileHost = {
+  fileActions(): readonly FileAction[];
+  fileDrift(card: ShownCard): FileDrift | undefined;
+  fileAction(card: ShownCard, action: FileAction): void;
+  onFilesChanged(listener: () => void): () => void;
+};
+
+export const FileHostContext = createContext<FileHost | undefined>(undefined);
+
+const DRIFT_TEXT: Record<FileDrift, string> = { changed: "changed since shown", gone: "not on the hub" };
+
+/** A file's actions: small buttons in `muted`, lit under the pointer (or focused); beside them what the row knows of the file. */
+export function FileActions({ card }: { card: ShownCard }) {
+  const host = useContext(FileHostContext);
+  const [, setVersion] = useState(0);
+  useEffect(() => host?.onFilesChanged(() => setVersion((version) => version + 1)), [host]);
+  const actions = host?.fileActions() ?? [];
+  const drift = host?.fileDrift(card);
+  return host === undefined || actions.length === 0 ? null : (
+    <View accessibilityLabel={`${card.file.name} actions`} style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
+      {actions.map((action) => (
+        <FileButton key={action} label={action} onPress={() => host.fileAction(card, action)} />
+      ))}
+      {drift !== undefined ? (
+        <T zone="chat" color="warning">
+          {DRIFT_TEXT[drift]}
+        </T>
+      ) : null}
+    </View>
+  );
+}
+
+function FileButton({ label, onPress }: { label: string; onPress: () => void }) {
+  const [lit, setLit] = useState(false);
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} onHoverIn={() => setLit(true)} onHoverOut={() => setLit(false)} onFocus={() => setLit(true)} onBlur={() => setLit(false)}>
+      <T zone="chat" color={lit ? "accent" : "muted"}>
+        {label}
+      </T>
+    </Pressable>
+  );
+}
+
+/** A file shown as a card: its name, size and type, its path on the hub (an older send_file's comment above them). */
+export function FileCard({ card }: { card: ShownCard }) {
+  const size = card.file.size > 0 || card.file.modified !== undefined ? ` · ${formatSize(card.file.size)}` : "";
+  return (
+    <View style={{ gap: 2 }}>
+      {card.comment !== undefined ? (
+        <T zone="chat" color="toolOutput" selectable>
+          {card.comment}
+        </T>
+      ) : null}
+      <T zone="chat" color="toolOutput" selectable>
+        {card.file.name}
+        <T zone="chat" color="muted">{`${size} · ${card.file.type}`}</T>
+      </T>
+      <T zone="chat" color="dim" selectable>
+        {card.file.path}
+      </T>
+    </View>
+  );
+}
 
 /** How a press on an image shows it over the window: the workbench's (the window's view), given by the shell. */
 export const ShowImage = createContext<(image: ShownImage) => void>(() => undefined);
@@ -58,8 +125,9 @@ export function ImageOverlay({ image, onClose }: { image: ShownImage; onClose: (
 
 /** display_file's details (extension/presentation/display_file.ts), as stored with its result. */
 export type DisplayDetails =
-  | { kind: "text"; path: string; text: string; language: string | undefined; markdown: boolean; firstLine: number; lastLine: number; totalLines: number }
-  | { kind: "image"; path: string; data: string; mimeType: string; originalWidth: number; originalHeight: number };
+  | { kind: "file"; path: string; file: ShownFile }
+  | { kind: "text"; path: string; text: string; language: string | undefined; markdown: boolean; firstLine: number; lastLine: number; totalLines: number; file?: ShownFile }
+  | { kind: "image"; path: string; data: string; mimeType: string; originalWidth: number; originalHeight: number; file?: ShownFile };
 
 /** Whether a result's details are display_file's. */
 export function displayDetailsOf(details: unknown): DisplayDetails | undefined {
@@ -76,6 +144,8 @@ export const documentLinks: { current: ((item: { hub: string; path: string }, hr
 export function DisplayView({ details, onLink }: { details: DisplayDetails; onLink?: (href: string) => void }) {
   const kind = details.kind;
   switch (kind) {
+    case "file":
+      return <FileCard card={{ kind: "file", file: details.file }} />;
     case "text": {
       const partial = details.totalLines > 0 && (details.firstLine > 1 || details.lastLine < details.totalLines);
       return (

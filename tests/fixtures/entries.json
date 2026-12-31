@@ -23,7 +23,8 @@
   "harness-prefix-change": { "0": { "system": true, "tools": false }, "1": { "v": 1, "system": false, "tools": false, "history": { "from": 2, "of": 12 } } },
   "display_file": {
     "0": { "kind": "text", "path": "/p/a.md", "text": "# A", "markdown": true, "firstLine": 1, "lastLine": 1, "totalLines": 1 },
-    "1": { "v": 1, "kind": "image", "path": "/p/a.png", "data": "iVBOR", "mimeType": "image/png", "originalWidth": 1, "originalHeight": 1 }
+    "1": { "v": 1, "kind": "image", "path": "/p/a.png", "data": "iVBOR", "mimeType": "image/png", "originalWidth": 1, "originalHeight": 1 },
+    "2": { "v": 2, "kind": "file", "path": "report.pdf", "file": { "path": "/p/report.pdf", "name": "report.pdf", "size": 2048, "modified": 1798600000000, "type": "application/pdf" } }
   },
   "send_file": { "0": { "path": "/p/a.zip", "name": "a.zip", "size": 10 }, "1": { "v": 1, "path": "/p/b.zip", "name": "b.zip" } },
   "bash": {

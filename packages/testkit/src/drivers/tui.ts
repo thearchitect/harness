@@ -64,14 +64,27 @@ export class TuiDriver {
   /** Links the TUI opened in the browser, text it copied: recorded, never sent to this machine's. */
   readonly opened: string[];
   readonly copied: string[];
+  /** What a file's actions did on "this machine": the file opened, its folder, the file on the clipboard (recorded, never done). */
+  readonly files: { effect: "open" | "reveal" | "copyFile"; path: string }[];
+  /** The window's own home (its client/files), and where `save` puts a file: `<home>/Downloads`. */
+  readonly home: string;
   /** Its part in the watchdog: what it draws, what it waits on. */
   private readonly letGo: () => void;
   /** What the window told the operator (its `status` records), in order: a notice leaves the screen after a while, its record stays. */
   private readonly statuses: string[] = [];
   private readonly unobserve: () => void;
 
-  private constructor(terminal: VirtualTerminal, client: ClientModel, workbench: Workbench, app: App, log: ClientLog, outside: { opened: string[]; copied: string[] }) {
+  private constructor(
+    terminal: VirtualTerminal,
+    client: ClientModel,
+    workbench: Workbench,
+    app: App,
+    log: ClientLog,
+    outside: { opened: string[]; copied: string[]; files: { effect: "open" | "reveal" | "copyFile"; path: string }[]; home: string },
+  ) {
     this.log = log;
+    this.files = outside.files;
+    this.home = outside.home;
     this.terminal = terminal;
     this.client = client;
     this.workbench = workbench;
@@ -105,10 +118,16 @@ export class TuiDriver {
       // the capabilities pi-tui finds in this process's environment; no placeholders
       setPlaceholders(false);
     }
-    const outside = { opened: [] as string[], copied: [] as string[] };
+    // the window's own home holds nothing here but its copies of files: the stand's hub keeps everything
+    const home = mkdtempSync(join(tmpdir(), "tw-"));
+    const outside = { opened: [] as string[], copied: [] as string[], files: [] as { effect: "open" | "reveal" | "copyFile"; path: string }[], home };
+    const record =
+      (effect: "open" | "reveal" | "copyFile") =>
+      async (path: string): Promise<void> => {
+        outside.files.push({ effect, path });
+      };
     const window = await startWindow({
-      // the window's own home holds nothing here: the stand's hub keeps everything
-      home: mkdtempSync(join(tmpdir(), "tw-")),
+      home,
       cwd: options.cwd,
       version: "test",
       connectLocal: open,
@@ -133,6 +152,8 @@ export class TuiDriver {
       copyText: async (text) => {
         outside.copied.push(text);
       },
+      files: { open: record("open"), reveal: record("reveal"), copyFile: record("copyFile") },
+      downloads: join(home, "Downloads"),
     });
     // a window without tabs chooses a new session's folder; a test starts on a new session in `cwd`, as `harness <dir>`
     if (window.workbench.tabs().length === 0) {

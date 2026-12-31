@@ -207,8 +207,13 @@ The same in the TUI and the app:
 
 ## Files, voice, logs
 
-- A file an agent sends (`send_file`) shows with its comment and a Download button; it comes from
-  the session's hub.
+- A file an agent shows (`display_file`) is in the transcript — a text or a picture as it is, any
+  other file as a card (its name, size, type and path on the hub) — with its actions under it: in a
+  browser `open` (a tab of its own), `save` and `hub path` (the path copied); on a phone `save` (the
+  share sheet, which opens it in another app too) and `hub path`. The file comes from the session's
+  hub, in pieces, only when an action takes it; a file changed there since it was shown is taken as
+  it is now, and its row says `changed since shown` (one gone: `not on the hub`). `/files` lists
+  the session's files with the same actions.
 - `+` next to the editor picks files (and dropping them on the window does the same): they go to
   the session's hub (`~/.harness/hub/attachments/<session>/`) and into the message as `@path`.
 - `●` records a voice message; the session's hub transcribes it with its user's OpenAI login

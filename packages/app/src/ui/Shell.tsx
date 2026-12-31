@@ -527,16 +527,15 @@ function Place({ hub, session }: { hub: string; session: SessionOf }) {
   );
 }
 
-/** What the device does with files and the microphone (the platform's: browser.ts / browser.web.ts). */
+/** What the device does with files the operator picks and the microphone (the platform's: browser.ts / browser.web.ts). */
 export type DeviceActions = {
-  download(path: string, name: string): void;
   attach(): void;
   /** Starts or stops recording a message; undefined where there is no microphone. */
   voice: (() => void) | undefined;
   recording: boolean;
 };
 
-function Main({ screen, workbench, device }: { screen: Screen; workbench: Workbench; device: DeviceActions }) {
+function Main({ screen, workbench }: { screen: Screen; workbench: Workbench }) {
   const main = screen.zones.main;
   const agent = screen.agent;
   switch (main.kind) {
@@ -549,7 +548,6 @@ function Main({ screen, workbench, device }: { screen: Screen; workbench: Workbe
           anchor={screen.view?.scroll}
           onAnchor={(scroll) => (screen.tab !== undefined ? workbench.updateView(screen.tab, { scroll }) : undefined)}
           onSight={(sight) => workbench.see(agent, sight)}
-          onDownload={device.download}
           search={screen.search}
           open={screen.view?.open}
           restore={screen.restore}
@@ -570,7 +568,7 @@ function Main({ screen, workbench, device }: { screen: Screen; workbench: Workbe
         <View style={{ flex: 1 }}>
           <T color="dim" lines={1}>{subagentHeading(main)}</T>
           {main.agent !== undefined ? (
-            <Transcript key={main.id} agent={main.agent} expanded={screen.toolsExpanded} onSight={(sight) => (main.agent !== undefined ? workbench.see(main.agent, sight) : undefined)} onDownload={device.download} />
+            <Transcript key={main.id} agent={main.agent} expanded={screen.toolsExpanded} onSight={(sight) => (main.agent !== undefined ? workbench.see(main.agent, sight) : undefined)} />
           ) : null}
         </View>
       );
@@ -782,7 +780,7 @@ export function Shell(props: {
             <Button label="Sessions" onPress={() => workbench.toggleOverlay("tabs")} />
           </View>
         ) : null}
-        <Main screen={screen} workbench={workbench} device={props.device} />
+        <Main screen={screen} workbench={workbench} />
         {screen.zones.main.kind === "transcript" ? (
           // a blank line between the transcript and what follows it
           <View style={{ height: lineHeight(theme.chat) }} />

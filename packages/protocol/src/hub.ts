@@ -79,6 +79,9 @@ export const JOURNAL_READ_BYTES = 8 * 1024 * 1024;
 /** The most entries and bytes a journal_read answers with (at least one entry, however large). */
 export type JournalPage = { entries: number; bytes: number };
 
+/** The most bytes of a file one files_get answers with: a file comes in pieces, never in one frame. */
+export const FILES_GET_PIECE = 256 * 1024;
+
 /** New entries up to this many bytes in all come inline with journal_appended; more, the hint alone. */
 export const JOURNAL_INLINE_BYTES = 256 * 1024;
 
@@ -153,7 +156,12 @@ export type HubOps = {
   files_list: { args: { path: string }; result: { path: string; items: FileItem[] } };
   /** The directories in a directory of the hub's machine, for choosing where a session starts: by name, each saying whether it has directories itself. */
   dirs_list: { args: { path: string; hidden?: boolean }; result: { path: string; parent: string | undefined; home: string; dirs: DirItem[] } };
-  files_get: { args: { path: string }; result: { path: string; base64: string } };
+  /**
+   * A piece of a file: at most `length` bytes from `offset`, never more than FILES_GET_PIECE; with the
+   * file's size and modification time (ms) at the read, so pieces of a file changed meanwhile are told
+   * apart. An offset at or past the end answers no bytes.
+   */
+  files_get: { args: { path: string; offset: number; length: number }; result: { path: string; offset: number; size: number; modified: number; base64: string } };
   files_put: { args: { path: string; base64: string }; result: { path: string } };
   /**
    * A file the operator hands to a session (pasted, dropped, shared, picked): kept with the

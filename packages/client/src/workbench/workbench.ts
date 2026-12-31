@@ -35,6 +35,9 @@ import { lentTo, WITHHELD_SETTING, withheldSetting } from "../model/mcp-lending.
 import type { TerminalModel } from "../model/terminal-model.ts";
 import { Pursuit } from "../model/pursuit.ts";
 import { prefetchMode, type Attention } from "../store/planner.ts";
+import { ClientFiles, type FileAction, type FileDesk, type FileDrift } from "../files/files.ts";
+import type { ShownCard } from "#protocol/documents/entries.ts";
+import { formatSize } from "#protocol/file-types.ts";
 import { watchStalls } from "#protocol/stall-watch.ts";
 import { NewSession } from "./new-session.ts";
 import { Drafts, type DraftField, type DraftWrite } from "./drafts.ts";
@@ -423,6 +426,7 @@ export const CLIENT_COMMANDS: { name: string; description: string }[] = [
   { name: "browser", description: "This machine's browser: opened, or brought to the front" },
   { name: "bash", description: "Run a command yourself; the model sees it and its output" },
   { name: "bash-quiet", description: "Run a command yourself, kept out of the model's context" },
+  { name: "files", description: "The files shown in this session: open, save, copy them" },
   { name: "export", description: "The session as an HTML page (optionally: where to write it)" },
   { name: "quit", description: "Quit (a hub this window holds stops with it)" },
 ];
@@ -481,6 +485,8 @@ export type WorkbenchOptions = {
   uiSettings?: () => UiSetting[];
   /** Brings a file of a hub to this device (the app downloads it); without it the path is shown. */
   offerFile?: (node: string, path: string) => void;
+  /** What this client does with the files shown in its sessions (client/files/): their rows' actions, `/files`; none: no actions. */
+  files?: FileDesk;
   /** Whether this window holds its home hub (the TUI's local hub in its process): its row reads `inprocess`. */
   holdsHome?: () => boolean;
   /** `+ add` of the hubs block: pairs this client with a hub (its address, a one-time code). */
@@ -536,6 +542,8 @@ export class Workbench {
   private readonly themes: () => string[];
   private readonly uiSettings: () => UiSetting[];
   private readonly offerFile: ((node: string, path: string) => void) | undefined;
+  /** The files shown in the window's sessions and what this client does with them (none: no actions). */
+  readonly files: ClientFiles | undefined;
   private prefill: Screen["prefill"];
   private prefillCounter = 0;
   private readonly agentPrefillSeen = new WeakMap<AgentModel, number>();
@@ -596,6 +604,23 @@ export class Workbench {
     this.holdsHome = options.holdsHome ?? (() => false);
     this.addHub = options.addHub;
     this.copyText = options.copyText ?? (() => this.notify("warning", "this client cannot copy"));
+    if (options.files !== undefined) {
+      const files = new ClientFiles({
+        desk: options.files,
+        copyText: (text) => this.copyText(text),
+        sync: client.sync,
+        connection: (hub) => client.connection(hub),
+        home: () => client.home,
+        tabs: () => this.tabs().map((tab) => ({ hub: tab.hub, sessionId: tab.sessionId, file: tab.sessionFile ?? tab.agent?.sessionFile })),
+        log: () => client.log,
+      });
+      files.plannedBy(client.planner);
+      // a file found changed or gone: its row says so
+      files.onChange(() => client.changed());
+      this.files = files;
+    } else {
+      this.files = undefined;
+    }
     this.viewStore = options.viewStore;
     this.loadsAhead = options.prefetch !== false;
     // a tab's file is gone: the tab goes, unless it holds a draft (its file was never written: its
@@ -790,6 +815,7 @@ export class Workbench {
     this.decideHelp();
     this.seeShown();
     this.followWindows();
+    this.files?.refresh();
     this.sayKeyProblems();
     this.takeLinks();
     this.takeAgentText();
@@ -1383,6 +1409,9 @@ export class Workbench {
       case "/export":
         await this.exportSession(rest === "" ? undefined : rest);
         return true;
+      case "/files":
+        this.openFiles();
+        return true;
       case "/bash":
       case "/bash-quiet":
         // the operator's own command on the session's machine; "-quiet" keeps it out of the model's context
@@ -1413,6 +1442,66 @@ export class Workbench {
       } catch (error) {
         this.notify("error", `export: ${error instanceof Error ? error.message : String(error)}`);
       }
+    }
+  }
+
+  /** Told when what the files' rows say may have changed (a file found changed or gone). */
+  onFilesChanged(listener: () => void): () => void {
+    return this.files?.onChange(listener) ?? (() => undefined);
+  }
+
+  /** The actions a file's row of the session shown has in this client (none: no files' actions here). */
+  fileActions(): readonly FileAction[] {
+    const tab = this.activeTab();
+    return tab !== undefined && this.files !== undefined ? this.files.actionsOf(tab.hub) : [];
+  }
+
+  /** What a file's row of the session shown says beside its actions. */
+  fileDrift(card: ShownCard): FileDrift | undefined {
+    const tab = this.activeTab();
+    return tab !== undefined ? this.files?.driftOf(tab.hub, card) : undefined;
+  }
+
+  /** An action on a file shown in the session shown (its row's button, `/files`): what it did told. */
+  fileAction(card: ShownCard, action: FileAction): void {
+    const tab = this.activeTab();
+    if (tab === undefined || this.files === undefined) {
+      this.notify("warning", "no files' actions here");
+    } else {
+      void this.files.act(tab.hub, tab.sessionId, card, action).then(
+        (said) => (said !== undefined ? this.notify("info", said) : undefined),
+        (error: unknown) => this.notify("error", `${action}: ${error instanceof Error ? error.message : String(error)}`),
+      );
+    }
+  }
+
+  /** `/files`: the files shown in the session, the last first; then the chosen one's actions. */
+  private openFiles(): void {
+    const tab = this.activeTab();
+    const cards = tab !== undefined ? (this.files?.cardsOf(tab.hub, tab.sessionId) ?? []) : [];
+    if (tab === undefined || this.files === undefined) {
+      this.notify("warning", "no files' actions here");
+    } else if (cards.length === 0) {
+      this.notify("info", "no file shown in this session");
+    } else {
+      this.openPicker({
+        id: "files",
+        title: "Files shown in this session",
+        items: cards.map((card, index) => ({ value: String(index), label: card.file.name, description: `${formatSize(card.file.size)} · ${card.file.path}` })),
+        choose: (value) => {
+          const card = cards[Number(value)];
+          if (card !== undefined) {
+            this.openPicker({
+              id: "file-actions",
+              title: card.file.name,
+              items: this.fileActions().map((action) => ({ value: action, label: action })),
+              choose: (action) => this.fileAction(card, action as FileAction),
+            });
+          } else {
+            // a row of no file
+          }
+        },
+      });
     }
   }
 

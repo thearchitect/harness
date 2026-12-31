@@ -145,7 +145,14 @@ export const OP_SCHEMAS: Record<HubOp, TSchema> = {
     { path: Str("A directory of the hub's machine: absolute, ~ or ~/…"), hidden: Opt(Type.Boolean({ description: "Directories whose names start with a dot too" })) },
     "The directories in a directory, by name, each with hasChildren (it holds directories itself), for choosing where a session starts. → { path, parent, home, dirs }",
   ),
-  files_get: Obj({ path: Str("A file under the hub user's home") }, "Reads a file. → { path, base64 }"),
+  files_get: Obj(
+    {
+      path: Str("A file under the hub user's home, its temporary directory or /tmp"),
+      offset: Type.Integer({ minimum: 0, description: "The first byte of the piece" }),
+      length: Type.Integer({ minimum: 0, description: "At most this many bytes (never more than 256 KB)" }),
+    },
+    "Reads a piece of a file: at most 256 KB from offset, with the file's size and modification time (ms) at the read; an offset at or past the end answers no bytes. A file comes in pieces, never in one frame. → { path, offset, size, modified, base64 }",
+  ),
   files_put: Obj({ path: Str("A file under the hub user's home"), base64: Str("The content") }, "Writes a file (directories are created). → { path }"),
   theme_get: Obj({ name: Opt(Str("A theme name; dark when absent or unknown")) }, "A theme's colors as hex for clients that draw it themselves, with the names of the themes there are. → { name, appearance, colors, names }"),
   attachments_put: Obj(

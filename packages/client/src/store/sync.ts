@@ -67,6 +67,14 @@ export class SessionSync {
     return () => this.listeners.delete(listener);
   }
 
+  private readonly droppedListeners = new Set<(hub: string, sessions: readonly string[]) => void>();
+
+  /** Told of the sessions a hub's list dropped (by id): what is kept beside their copies goes with them (client/files/). */
+  onSessionsDropped(listener: (hub: string, sessions: readonly string[]) => void): () => void {
+    this.droppedListeners.add(listener);
+    return () => this.droppedListeners.delete(listener);
+  }
+
   /** Told when the store was replaced: nothing known of the old one holds for the new one. */
   onReplaced(listener: () => void): () => void {
     this.replacedListeners.add(listener);
@@ -89,7 +97,7 @@ export class SessionSync {
 
   /** A hub's list (asked at `asked`): the store reconciled with it, every file it changed told. */
   async reconcile(hub: string, sessions: readonly SessionListItem[], asked: number): Promise<void> {
-    const { dropped, changed } = await this.store.reconcile(hub, sessions, asked);
+    const { dropped, droppedSessions, changed } = await this.store.reconcile(hub, sessions, asked);
     const reset = changed.filter((change) => change.reset);
     if (dropped.length > 0 || reset.length > 0) {
       this.log().info("client_store_reconciled", { hub, dropped: dropped.length, reset: reset.length });
@@ -98,6 +106,13 @@ export class SessionSync {
     }
     for (const file of dropped) {
       this.tell({ hub, file, rows: "anew", held: undefined });
+    }
+    if (droppedSessions.length > 0) {
+      for (const listener of this.droppedListeners) {
+        listener(hub, droppedSessions);
+      }
+    } else {
+      // no session gone
     }
     for (const change of changed) {
       this.tell({ hub, file: change.file, rows: change.reset ? "anew" : undefined, held: change.held });

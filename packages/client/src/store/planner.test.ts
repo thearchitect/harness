@@ -2,7 +2,8 @@
 // shown tab's end, then the other tabs' ends, the tabs' bodies, the lists' sessions; a tab switch
 // reads the new one's end at once and nothing else; P0 goes past the background in flight and holds
 // it back; a slow hub holds back only its own reads; each class asks for its page; `ui.prefetch`
-// bounds the classes; a store replaced is read again; a range its hub has none of is left.
+// bounds the classes; a store replaced is read again; a range its hub has none of is left; a file's
+// copy (P4) waits for everything else, one piece at a time, and an action makes its rest P0.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -11,7 +12,7 @@ import { Logger } from "#protocol/log.ts";
 import { memoryStore } from "#testkit/store.ts";
 import { until } from "#testkit/wait.ts";
 import { RequestError } from "../connection.ts";
-import { LISTS_RECHECK_MS, nextRange, PAGES, ReadPlanner, type Attention, type Need, type PrefetchMode } from "./planner.ts";
+import { LISTS_RECHECK_MS, nextRange, PAGES, ReadPlanner, type Attention, type FileJob, type Need, type PrefetchMode } from "./planner.ts";
 import type { SessionStore } from "./store.ts";
 import { SessionSync, type JournalRead } from "./sync.ts";
 import { mergeHeld } from "./ingest.ts";
@@ -207,6 +208,113 @@ test("a busy background: P0 goes at once past a P3 read in flight, and no other 
   const afterShown = brief(world.asked).slice(2);
   assert.ok(afterShown.every((read) => !read.startsWith("h:/shown")), "the shown one whole from one read");
   assert.equal(world.asked.length, 2 + afterShown.length);
+});
+
+/** Copies of shown files, each of `pieces` pieces: what the planner reads of them, and when. */
+function fileCopies(world: ReturnType<typeof setup>, pieces: number) {
+  const copies = new Map<string, { left: number; urgent: boolean }>();
+  const steps: { key: string; urgent: boolean; journalsReading: number; filesInFlight: number }[] = [];
+  let inFlight = 0;
+  /** Pieces held until let go (while `held`). */
+  const holding: (() => void)[] = [];
+  const gate = { held: false };
+  const job = (key: string): FileJob => ({
+    hub: "h",
+    key,
+    step: async () => {
+      const copy = copies.get(key) as { left: number; urgent: boolean };
+      inFlight += 1;
+      steps.push({ key, urgent: copy.urgent, journalsReading: world.planner.reading.length, filesInFlight: inFlight });
+      if (gate.held) {
+        await new Promise<void>((resolve) => holding.push(resolve));
+      } else {
+        await Promise.resolve();
+      }
+      copy.left -= 1;
+      copy.urgent = copy.urgent && copy.left > 0;
+      inFlight -= 1;
+    },
+  });
+  world.planner.useFiles({
+    urgent: () => [...copies].filter(([, copy]) => copy.urgent && copy.left > 0).map(([key]) => job(key)),
+    next: (online) => (online.has("h") ? [...copies].filter(([, copy]) => copy.left > 0).map(([key]) => job(key))[0] : undefined),
+  });
+  return {
+    steps,
+    gate,
+    holding,
+    add(key: string): void {
+      copies.set(key, { left: pieces, urgent: false });
+    },
+    /** An action on a copy: its rest P0. */
+    act(key: string): void {
+      (copies.get(key) as { urgent: boolean }).urgent = true;
+      world.planner.replan();
+    },
+  };
+}
+
+test("P4: a file's copy waits while P0–P3 have work, then goes one piece at a time for the window", async () => {
+  const world = setup({ "h:/a": 500, "h:/b": 400, "h:/old": 600 });
+  await world.listed();
+  const files = fileCopies(world, 3);
+  files.add("one");
+  files.add("two");
+  world.state.lists = [tab("h", "/old")];
+  await world.run({ tabs: [tab("h", "/a"), tab("h", "/b")], shown: 0, needs: [end("h", "/a")], recent: [0, 1], prefetch: "all" });
+  assert.deepEqual(
+    files.steps.map((step) => step.key),
+    ["one", "one", "one", "two", "two", "two"],
+    "every piece, a copy after a copy",
+  );
+  assert.ok(
+    files.steps.every((step) => step.journalsReading === 0 && step.filesInFlight === 1),
+    "no journal read in flight beside a piece, and one piece at a time",
+  );
+  for (const file of ["/a", "/b", "/old"]) {
+    assert.deepEqual((await world.store.held("h", file))?.missing, [], `${file} whole before the files`);
+  }
+
+  // prefetch off: no copy in the background
+  const idle = setup({ "h:/a": 10 });
+  await idle.listed();
+  const none = fileCopies(idle, 1);
+  none.add("three");
+  await idle.run({ tabs: [tab("h", "/a")], shown: 0, needs: [end("h", "/a")], prefetch: "off" });
+  assert.deepEqual(none.steps, [], "off: P0 alone");
+});
+
+test("an action on a copy not whole: its rest P0 — sent at once past a read in flight, and it holds the background back", async () => {
+  const world = setup({ "h:/old": 600, "h:/older": 600 });
+  await world.listed();
+  const files = fileCopies(world, 2);
+  files.add("report");
+  world.state.lists = [tab("h", "/old"), tab("h", "/older")];
+  const letGo = world.hold("h");
+  world.state.attention = { tabs: [], shown: undefined, needs: [], recent: [], prefetch: "all" };
+  world.planner.replan();
+  await asked(world, 1);
+  assert.equal(files.steps.length, 0, "the background reads a journal: no piece yet");
+
+  files.gate.held = true;
+  files.act("report");
+  await until(() => files.steps.length === 1, "the action's piece sent");
+  assert.deepEqual(files.steps[0], { key: "report", urgent: true, journalsReading: 1, filesInFlight: 1 }, "at once, beside the read in flight");
+  letGo();
+  await until(() => world.planner.reading.length === 0, "the read in flight answered");
+  assert.equal(world.asked.length, 1, "nothing of P1–P3 sent while the action waits");
+
+  files.gate.held = false;
+  for (const resolve of files.holding.splice(0)) {
+    resolve();
+  }
+  await world.planner.settled();
+  assert.deepEqual(
+    files.steps.map((step) => `${step.key} ${step.urgent ? "P0" : "P4"}`),
+    ["report P0", "report P0"],
+    "its rest P0",
+  );
+  assert.ok(world.asked.length > 1, "the background goes on once the copy is whole");
 });
 
 test("a slow hub holds back only its own reads: the other hub's tabs are read meanwhile, one in flight per hub and class", async () => {

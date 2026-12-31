@@ -36,6 +36,7 @@ import { Workspace } from "./workspace.ts";
 import { Attachments, ATTACHMENTS_RETENTION_DAYS, readSessionText } from "./attachments.ts";
 import { listDocs, readDoc } from "./docs.ts";
 import { HUB_OPS, JOURNAL_INLINE_BYTES, type ClientAnswers, type ClientAsk } from "#protocol/hub.ts";
+import { readPiece } from "./files.ts";
 import { groupSettings, groupsOf, hubSettingKey, lspOn, settingEntry, settingProblem, shownSetting } from "#protocol/settings-catalog.ts";
 import type { SettingChange, SettingOutcome } from "#protocol/settings.ts";
 import { changeSubject, tabsOfEntries, type TabChange } from "#protocol/workspace-changes.ts";
@@ -1284,9 +1285,19 @@ export class Hub {
         }
       }
       case "files_get": {
-        const { path } = args as HubOps["files_get"]["args"];
-        const full = this.userPath(path);
-        return { path: full, base64: (await readFile(full)).toString("base64") } as HubOps[K]["result"];
+        const { path, offset, length } = args as HubOps["files_get"]["args"];
+        const { full, owner } = this.readablePath(path);
+        try {
+          const piece = await readPiece(full, offset, length, owner);
+          return { path: full, offset: piece.offset, size: piece.size, modified: piece.modified, base64: piece.bytes.toString("base64") } as HubOps[K]["result"];
+        } catch (error) {
+          // a file gone is `not_found`: a client's row says it is not on the hub
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            throw new HarnessError("not_found", `${full}: no such file`);
+          } else {
+            throw error;
+          }
+        }
       }
       case "files_put": {
         const { path, base64 } = args as HubOps["files_put"]["args"];
@@ -1587,6 +1598,21 @@ export class Hub {
   }
 
   /** A path of the hub user's files: their home, or the temporary directory (where agents put files they send). */
+  /**
+   * A file files_get reads: under the home or the temporary directory, as any path the hub takes; in
+   * /tmp too (where commands leave their archives; on macOS it is not the temporary directory), only
+   * a file of the hub's own user.
+   */
+  private readablePath(path: string): { full: string; owner: number | undefined } {
+    const full = this.expandHome(path);
+    const within = (root: string): boolean => full === root || full.startsWith(`${root}/`);
+    if (within("/tmp") || within("/private/tmp")) {
+      return { full, owner: process.getuid?.() };
+    } else {
+      return { full: this.userPath(path), owner: undefined };
+    }
+  }
+
   private userPath(path: string): string {
     const full = this.expandHome(path);
     const within = (root: string): boolean => full === root || full.startsWith(`${root}/`);

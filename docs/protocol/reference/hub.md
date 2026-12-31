@@ -296,11 +296,13 @@ The directories in a directory, by name, each with hasChildren (it holds directo
 
 ### `files_get`
 
-Reads a file. → { path, base64 }
+Reads a piece of a file: at most 256 KB from offset, with the file's size and modification time (ms) at the read; an offset at or past the end answers no bytes. A file comes in pieces, never in one frame. → { path, offset, size, modified, base64 }
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `path` | string | yes | A file under the hub user's home |
+| `path` | string | yes | A file under the hub user's home, its temporary directory or /tmp |
+| `offset` | integer | yes | The first byte of the piece |
+| `length` | integer | yes | At most this many bytes (never more than 256 KB) |
 
 ### `files_put`
 

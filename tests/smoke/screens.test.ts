@@ -331,6 +331,20 @@ const STATES: State[] = [
     ready: { tui: () => true, web: (page) => page.getByRole("img", { name: "diagram" }).last().waitFor() },
     leave: undefined,
   },
+  // a file shown that is neither text nor a picture: its card (name, size, type, its path on the hub)
+  // and the client's actions under it, `muted` — the TUI's of this machine's hub (no copy path), the web's
+  {
+    name: "file",
+    async setup(tui, home) {
+      writeFileSync(join(home.project, "report.pdf"), Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(2048, 0)]));
+      home.script([{ toolCalls: [{ name: "display_file", args: { path: "report.pdf" } }] }, { text: "the report is shown" }]);
+      await tui.type("show me the report");
+      await tui.submit();
+    },
+    shows: "the report is shown",
+    ready: { tui: (cells) => cells.some((row) => row.map((cell) => cell.chars || " ").join("").includes("hub path")), web: (page) => page.getByRole("button", { name: "hub path" }).last().waitFor() },
+    leave: undefined,
+  },
 ];
 
 /** A row's label as the TUI draws it: the cell of its first letter. */

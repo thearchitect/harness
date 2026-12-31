@@ -17,6 +17,8 @@ import { Workbench, type UpdateHook } from "#client/workbench/workbench.ts";
 import { LogFiles, sweepLogs } from "#hub/log-files.ts";
 import { machineIdentity } from "#hub/machine.ts";
 import { layoutOf } from "#protocol/layout.ts";
+import { fileCopies } from "#tui/file-copies.ts";
+import { downloadsDir, saveInto, systemFileEffects, type FileEffects } from "#tui/file-desk.ts";
 import { isLogLevel } from "#protocol/log.ts";
 import { App, clientThemes } from "#tui/app.ts";
 import type { Clipboard } from "#tui/clipboard.ts";
@@ -74,6 +76,9 @@ export type WindowOptions = {
   clipboard?: Clipboard;
   openUrl?: (url: string) => void;
   copyText?: (text: string) => Promise<void>;
+  /** What a file's actions do on this machine (open, its folder, the file on the clipboard), and where `save` puts it (`~/Downloads`). */
+  files?: FileEffects;
+  downloads?: string;
   /** Where a sign-in's way back listens on this machine (the TUI's callbackPort). */
   callbackPort?: (port: number) => number;
 };
@@ -135,6 +140,14 @@ export async function startWindow(options: WindowOptions): Promise<HarnessWindow
     cwd: options.cwd,
     holdsHome: options.holdsHome,
     copyText: (text) => void copyText(text),
+    // the files shown in its sessions: copies of other machines' hubs' kept in client/files
+    files: {
+      kind: "paths",
+      root: layoutOf(options.home).clientFiles,
+      copies: fileCopies,
+      ...(options.files ?? systemFileEffects),
+      save: (path, name) => saveInto(options.downloads ?? downloadsDir(), path, name),
+    },
     // + add in the strip: a hub's address and its one-time code; the token goes to remotes.json
     addHub: async (url, code) => {
       const name = new URL(url).hostname;

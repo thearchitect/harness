@@ -15,6 +15,7 @@ import {
   journalOf,
   linesOf,
   markedOf,
+  shownFilesOf,
   missingIn,
   missingOf,
   numberOfId,
@@ -57,7 +58,7 @@ export type IngestedHeld = Ingested & { held: Held };
  * What a reconciliation with a hub's list did: the files dropped (gone from it), and those it changed
  * — new to the store, read anew (another generation, `reset`) or grown — with what the store holds of each.
  */
-export type Reconciled = { dropped: string[]; changed: { file: string; reset: boolean; held: Held }[] };
+export type Reconciled = { dropped: string[]; droppedSessions: string[]; changed: { file: string; reset: boolean; held: Held }[] };
 
 export interface SessionStore {
   /** Whether it answers in the same turn. */
@@ -89,6 +90,8 @@ export interface SessionStore {
   answers(hub: string, file: string, timestamps: readonly number[]): Answer<StoredAnswer[]>;
   /** The entries of a custom type after the number `after`, and the last number held then. */
   marked(hub: string, file: string, after: number, customType: string): Answer<{ lines: JournalLine[]; last: number }>;
+  /** The results of the tools that show a file (display_file, an older send_file), numbered `from` to `to` (exclusive). */
+  shownFiles(hub: string, file: string, from: number, to: number): Answer<JournalLine[]>;
   /** Whether the journal holds a message of the session's conversation. */
   talked(hub: string, file: string): Answer<boolean>;
   /** The number of the last message entry of a role and timestamp (undefined: not here). */
@@ -174,10 +177,9 @@ export class SqlStore implements SessionStore {
         }
       }
       const listed = new Set(sessions.map((session) => session.path));
-      const dropped = this.driver
-        .query<{ file: string }>("SELECT file FROM sessions WHERE hub = ? AND seen < ?", [hub, asked])
-        .map((row) => row.file)
-        .filter((file) => !listed.has(file));
+      const gone = this.driver.query<{ file: string; session_id: string | null }>("SELECT file, session_id FROM sessions WHERE hub = ? AND seen < ?", [hub, asked]).filter((row) => !listed.has(row.file));
+      const dropped = gone.map((row) => row.file);
+      const droppedSessions = gone.flatMap((row) => (row.session_id !== null ? [row.session_id] : []));
       for (const file of dropped) {
         dropRows(this.driver, hub, file);
         this.driver.query("DELETE FROM sessions WHERE hub = ? AND file = ?", [hub, file]);
@@ -185,6 +187,7 @@ export class SqlStore implements SessionStore {
       this.driver.query("INSERT INTO hubs(hub, listed) VALUES (?, ?) ON CONFLICT(hub) DO UPDATE SET listed = excluded.listed", [hub, asked]);
       return {
         dropped,
+        droppedSessions,
         changed: changed.flatMap(({ file, reset, grew }) => {
           // a journal that grew: what it grew by alone looked at (nothing of it is here unless told meanwhile)
           const held = grew !== undefined ? { generation: this.journalRow(hub, file)?.generation ?? "", count: grew.to - 1, missing: missingIn(this.driver, hub, file, grew), scope: grew } : this.held(hub, file);
@@ -235,6 +238,10 @@ export class SqlStore implements SessionStore {
 
   marked(hub: string, file: string, after: number, customType: string): { lines: JournalLine[]; last: number } {
     return markedOf(this.driver, hub, file, after, customType);
+  }
+
+  shownFiles(hub: string, file: string, from: number, to: number): JournalLine[] {
+    return shownFilesOf(this.driver, hub, file, from, to);
   }
 
   talked(hub: string, file: string): boolean {

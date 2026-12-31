@@ -193,12 +193,13 @@ export function storeSuite(engine: string, open: () => Promise<SqlDriver>): void
     test("a hub's list: generations and counts taken, a session gone dropped, one told after the list was asked kept", async () => {
       const store = await fresh();
       store.ingest(HUB, "/s/kept.jsonl", { generation: "g", count: 2, lines: linesOf(conversation(2)) });
-      store.ingest(HUB, "/s/gone.jsonl", { generation: "g", count: 2, lines: linesOf(conversation(2)) });
+      store.ingest(HUB, "/s/gone.jsonl", { generation: "g", count: 2, lines: linesOf(conversation(2)), sessionId: "s-gone" });
       store.ingest(HUB, "/s/rewritten.jsonl", { generation: "g", count: 2, lines: linesOf(conversation(2)) });
       const asked = Date.now() + 1;
       const done = store.reconcile(HUB, [listed("/s/kept.jsonl", "g", 3), listed("/s/rewritten.jsonl", "g2", 1), listed("/s/new.jsonl", "g", 4)], asked);
       assert.deepEqual(done, {
         dropped: ["/s/gone.jsonl"],
+        droppedSessions: ["s-gone"],
         changed: [
           { file: "/s/kept.jsonl", reset: false, held: { generation: "g", count: 3, missing: [{ from: 3, to: 4 }], scope: { from: 3, to: 4 } } },
           { file: "/s/rewritten.jsonl", reset: true, held: { generation: "g2", count: 1, missing: [{ from: 1, to: 2 }] } },
@@ -210,6 +211,26 @@ export function storeSuite(engine: string, open: () => Promise<SqlDriver>): void
       assert.deepEqual(store.missing(HUB, "/s/rewritten.jsonl"), [{ from: 1, to: 2 }], "read anew");
       store.ingest(HUB, "/s/told.jsonl", { generation: "g", count: 1, lines: [] });
       assert.deepEqual(store.reconcile(HUB, [], 0).dropped, [], "told after the list was asked: kept");
+    });
+
+    test("the results of the tools that show a file, by number, in order", async () => {
+      const store = new SqlStore(await open());
+      const result = (n: number, toolName: string): JournalLine => ({
+        n,
+        line: JSON.stringify({ type: "message", id: `r${n}`, parentId: `e${n - 1}`, message: { role: "toolResult", toolCallId: `c${n}`, toolName, content: [], details: {}, isError: false, timestamp: n } }),
+      });
+      const lines = [...linesOf(conversation(2)), result(3, "display_file"), result(4, "read"), result(5, "send_file"), result(6, "display_file")];
+      store.ingest(HUB, "/s/files.jsonl", { generation: "g", count: 6, lines });
+      assert.deepEqual(
+        store.shownFiles(HUB, "/s/files.jsonl", 0, 100).map((line) => line.n),
+        [3, 5, 6],
+        "display_file's and send_file's, no other tool's",
+      );
+      assert.deepEqual(
+        store.shownFiles(HUB, "/s/files.jsonl", 4, 6).map((line) => line.n),
+        [5],
+        "only those of the range",
+      );
     });
 
     test("a stored session's view and the agent's leaf, kept by the store", async () => {

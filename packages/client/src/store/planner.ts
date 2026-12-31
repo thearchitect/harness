@@ -14,8 +14,11 @@
 // - P2: the tabs' bodies from their ends back, the shown one first, then by recency; one per hub;
 // - P3: the hubs' lists' sessions: their ends, then their bodies, the most recently changed first;
 //   one in flight for the window.
-// None of P1–P3 is sent while P0 has work. `ui.prefetch`: off — P0 only; tabs — up to P2; all — up to
-// P3 (and the lists read again once a minute). A file the planner holds nothing of is asked of the
+// - P4: the files shown in the tabs' sessions of other machines' hubs, copied to this machine
+//   (client/files/), a piece at a time; one in flight for the window, only while P0–P3 have nothing in
+//   flight and nothing to send. An action on a file not yet whole makes its rest P0.
+// None of P1–P4 is sent while P0 has work. `ui.prefetch`: off — P0 only; tabs — up to P2 and P4; all —
+// up to P4 (and the lists read again once a minute). A file the planner holds nothing of is asked of the
 // store first. A read that fails, or a range its hub has none of, is left until the file's next ④.
 
 import type { JournalPage } from "#protocol/hub.ts";
@@ -96,6 +99,12 @@ export type ListedJournal = { hub: string; file: string };
 /** A read in flight: its file, class and range. */
 export type ReadNow = { hub: string; file: string; class: ReadClass; from: number; to: number };
 
+/** A file's copy's next piece (client/files/): `key` names the copy; `step` reads one piece and stores it. */
+export type FileJob = { hub: string; key: string; step(): Promise<void> };
+
+/** The copies of shown files: those an action waits on (P0), and the next to copy in the background (P4) of the hubs reachable. */
+export type FileSource = { urgent(): readonly FileJob[]; next(online: ReadonlySet<string>): FileJob | undefined };
+
 /** What a file asks for now: a page read, the store asked what it holds, or nothing until a read or a question in flight on it ends. */
 type Job = { kind: "read"; range: NumberRange } | { kind: "ask" } | { kind: "busy" };
 
@@ -123,6 +132,9 @@ export class ReadPlanner {
   private readonly asking = new Map<string, ReadClass>();
   /** Files left until their next ④: a read failed, or their hub has none of a range. */
   private readonly blocked = new Set<string>();
+  /** The copies of shown files (none: this client keeps none), and their pieces in flight by copy (true: P0, an action waits). */
+  private files: FileSource | undefined;
+  private readonly filesFlying = new Map<string, boolean>();
   private readonly failedListeners = new Set<(hub: string, file: string, error: unknown) => void>();
   private readonly settledListeners = new Set<() => void>();
   private listing = 0;
@@ -166,7 +178,13 @@ export class ReadPlanner {
 
   /** Whether a read, a question to the store or a list is in flight. */
   get busy(): boolean {
-    return this.flying.size > 0 || this.asking.size > 0 || this.listing > 0;
+    return this.flying.size > 0 || this.asking.size > 0 || this.listing > 0 || this.filesFlying.size > 0;
+  }
+
+  /** The copies of shown files this client keeps (client/files/): read in P0 when an action waits, else in P4. */
+  useFiles(files: FileSource): void {
+    this.files = files;
+    this.replan();
   }
 
   /** The reads in flight (a stall's log names them). */
@@ -265,18 +283,55 @@ export class ReadPlanner {
 
   private plan(attention: Attention): void {
     this.online = new Set(this.hubs());
-    const waiting = this.planShown(attention);
+    const actions = this.planActedFiles();
+    const waiting = this.planShown(attention) || actions;
     if (waiting || attention.prefetch === "off") {
       return; // the window waits on P0, or nothing goes ahead
     } else {
-      this.planTabs(attention);
-      if (attention.prefetch === "all") {
-        this.planListed(attention);
-      } else {
-        // the window's tabs only
-      }
+      const tabs = this.planTabs(attention);
+      const listed = attention.prefetch === "all" ? this.planListed(attention) : false;
       this.recheckLists();
+      if (tabs || listed || this.flying.size > 0 || this.asking.size > 0 || this.listing > 0) {
+        // P1–P3 have work: the files wait
+      } else {
+        this.planFiles();
+      }
     }
+  }
+
+  /** P0 of files: every copy an action waits on, its next piece sent at once (one in flight a copy); whether any waits. */
+  private planActedFiles(): boolean {
+    const urgent = this.files?.urgent() ?? [];
+    for (const job of urgent) {
+      if (this.filesFlying.has(job.key) || !this.online.has(job.hub)) {
+        // its piece in flight, or its hub away
+      } else {
+        this.sendPiece(job, true);
+      }
+    }
+    return urgent.length > 0;
+  }
+
+  /** P4: the next piece of the next copy, one in flight for the window. */
+  private planFiles(): void {
+    const job = [...this.filesFlying.values()].some((urgent) => !urgent) ? undefined : this.files?.next(this.online);
+    if (job === undefined || this.filesFlying.has(job.key)) {
+      return; // one in flight already, or nothing to copy
+    } else {
+      this.sendPiece(job, false);
+    }
+  }
+
+  private sendPiece(job: FileJob, urgent: boolean): void {
+    this.begin();
+    this.filesFlying.set(job.key, urgent);
+    void job
+      .step()
+      .catch((error: unknown) => this.log().warn("file_copy_failed", { hub: job.hub, ...errorFields(error) }))
+      .finally(() => {
+        this.filesFlying.delete(job.key);
+        this.replan();
+      });
   }
 
   /** P0: every shown window's need sent at once (one read a file); whether any is left to wait for. */
@@ -306,22 +361,23 @@ export class ReadPlanner {
     }
   }
 
-  /** P1, then P2: the other tabs' ends, the tabs' bodies; one read in flight per hub each. */
-  private planTabs(attention: Attention): void {
+  /** P1, then P2: the other tabs' ends, the tabs' bodies; one read in flight per hub each. Whether either has work. */
+  private planTabs(attention: Attention): boolean {
     const shown = attention.shown;
     const others = attention.tabs
       .map((tab, index) => ({ tab, index }))
       .filter(({ index }) => index !== shown)
       .sort((a, b) => (shown !== undefined ? Math.abs(a.index - shown) - Math.abs(b.index - shown) : 0) || a.index - b.index);
     const ends = PAGES[1].entries;
-    this.planClass(
+    const ending = this.planClass(
       1,
       others.map(({ tab }) => tab),
       (held) => ({ ranges: [{ from: Math.max(1, held.count - ends + 1), to: held.count + 1 }], focus: held.count }),
     );
     const order = [...(shown !== undefined ? [shown] : []), ...attention.recent, ...attention.tabs.map((_, index) => index)];
     const bodies = [...new Set(order)].flatMap((index) => attention.tabs[index] ?? []);
-    this.planClass(2, bodies, (held) => ({ ranges: "all", focus: held.count }));
+    const filling = this.planClass(2, bodies, (held) => ({ ranges: "all", focus: held.count }));
+    return ending || filling;
   }
 
   /**
@@ -329,13 +385,15 @@ export class ReadPlanner {
    * what it holds of every tab it does not know, and a tab's journal it has no count of asked what it
    * has (its first entry: a file gone answers so, and the window removes its tab).
    */
-  private planClass(cls: ReadClass, tabs: readonly AttendedTab[], wanted: (held: Held) => Wanted): void {
+  private planClass(cls: ReadClass, tabs: readonly AttendedTab[], wanted: (held: Held) => Wanted): boolean {
     const engaged = new Set([...this.flying.values()].filter((read) => read.class === cls).map((read) => read.hub));
+    let work = false;
     for (const tab of tabs) {
       if (tab.file === undefined) {
         // nothing written yet
       } else {
         const job = this.job(tab.hub, tab.file, cls, tab.probe === true ? "unknown" : false, wanted);
+        work = work || job !== undefined;
         if (job?.kind === "read" && engaged.has(tab.hub)) {
           // its hub reads one of this class already
         } else {
@@ -348,13 +406,14 @@ export class ReadPlanner {
         }
       }
     }
+    return work;
   }
 
-  /** P3: the lists' sessions not among the tabs, their ends first, then their bodies; one read (and one question) in flight for the window. */
-  private planListed(attention: Attention): void {
+  /** P3: the lists' sessions not among the tabs, their ends first, then their bodies; one read (and one question) in flight for the window. Whether it has work. */
+  private planListed(attention: Attention): boolean {
     const flying = [...this.flying.values()].some((read) => read.class === 3) || [...this.asking.values()].some((cls) => cls === 3);
     if (flying) {
-      return; // one at a time
+      return true; // one at a time
     } else {
       const tabs = new Set(attention.tabs.flatMap((tab) => (tab.file !== undefined ? [keyOf(tab.hub, tab.file)] : [])));
       const listed = this.lists().filter((session) => !tabs.has(keyOf(session.hub, session.file)));
@@ -367,10 +426,11 @@ export class ReadPlanner {
             // nothing of it now
           } else {
             this.take(job, session.hub, session.file, 3);
-            return;
+            return true;
           }
         }
       }
+      return false;
     }
   }
 

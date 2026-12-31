@@ -30,11 +30,11 @@ export const transcriptPager: { current: ((move: TranscriptMove) => void) | unde
 /** A page up (-1) or down (1), the beginning or the end. */
 export type TranscriptMove = -1 | 1 | "top" | "bottom";
 import { Markdown } from "./Markdown.tsx";
-import { displayDetailsOf, DisplayView, DocumentBlock, ZoomableImage } from "./DisplayView.tsx";
+import { displayDetailsOf, DisplayView, DocumentBlock, FileActions, FileCard, ZoomableImage } from "./DisplayView.tsx";
 import { Button, T } from "./primitives.tsx";
 import { CodemodeBody, FileCode, TaskResult, TASK_TOOLS, toolTitle } from "./tools.tsx";
 import { Scrollable } from "./Scrollable";
-import { DETAIL_TYPES, entryValue } from "#protocol/documents/entries.ts";
+import { DETAIL_TYPES, entryValue, shownFileOf } from "#protocol/documents/entries.ts";
 
 type Block = { type: string; text?: string; thinking?: string; id?: string; name?: string; arguments?: unknown; data?: string; mimeType?: string };
 
@@ -191,7 +191,7 @@ function ownerOf(row: Row): string {
  * A row with the search's bar (the current match, `accent`, on the left) and its block's key for
  * the page's marks; a click on a matching row makes it the current match.
  */
-const MarkedRow = memo(function MarkedRow({ row, expanded, current, matching, onChoose, onDownload }: { row: Row; expanded: boolean; current: boolean; matching: boolean; onChoose: (key: string) => void; onDownload: (path: string, name: string) => void }) {
+const MarkedRow = memo(function MarkedRow({ row, expanded, current, matching, onChoose }: { row: Row; expanded: boolean; current: boolean; matching: boolean; onChoose: (key: string) => void }) {
   const theme = useTheme();
   const lane = laneOf(row);
   // the current match's bar wins over a lane's mark; a lane's mark spans the gaps between its rows
@@ -204,20 +204,20 @@ const MarkedRow = memo(function MarkedRow({ row, expanded, current, matching, on
   // a press only where it means something: the row's own buttons work as ever
   return matching && !current ? (
     <Pressable onPress={() => onChoose(ownerOf(row))} {...marks}>
-      <RowView row={row} expanded={expanded} onDownload={onDownload} />
+      <RowView row={row} expanded={expanded} />
     </Pressable>
   ) : (
     <View {...marks}>
-      <RowView row={row} expanded={expanded} onDownload={onDownload} />
+      <RowView row={row} expanded={expanded} />
     </View>
   );
 });
 
 /** One row's view, drawn again only when its row (or the expansion) changes. */
-const RowView = memo(function RowView({ row, expanded, onDownload }: { row: Row; expanded: boolean; onDownload: (path: string, name: string) => void }) {
+const RowView = memo(function RowView({ row, expanded }: { row: Row; expanded: boolean }) {
   switch (row.kind) {
     case "tool":
-      return <ToolRow call={row.call} result={row.result} live={row.live} expanded={expanded} onDownload={onDownload} />;
+      return <ToolRow call={row.call} result={row.result} live={row.live} expanded={expanded} />;
     case "streaming":
       return <Assistant message={drawnLive(row.message)} rowKey={row.key} live />;
     case "item":
@@ -227,37 +227,8 @@ const RowView = memo(function RowView({ row, expanded, onDownload }: { row: Row;
   }
 });
 
-/** What send_file's result offers (extension/tools/send_file.ts). */
-type SentFile = { path: string; name: string; size: number; comment: string };
-
-function sentFileOf(result: Message | undefined): SentFile | undefined {
-  // read through its format (protocol/documents/entries.ts): one this client does not read shows as text
-  return result?.isError !== true ? entryValue<typeof DETAIL_TYPES.sendFile.schema, SentFile>(DETAIL_TYPES.sendFile, result?.details) : undefined;
-}
-
-/** A file the agent sent: its comment and a button that brings it to this device. */
-function SentFileRow({ file, onDownload }: { file: SentFile; onDownload: (path: string, name: string) => void }) {
+export function ToolRow({ call, result, live, expanded }: { call: Block; result: Message | undefined; live: ToolRun | undefined; expanded: boolean }) {
   const theme = useTheme();
-  return (
-    <View style={{ backgroundColor: theme.colors.toolSuccessBg, paddingHorizontal: 8, paddingVertical: 4, gap: 4 }}>
-      <T zone="chat" selectable>
-        {file.comment}
-      </T>
-      <View style={{ flexDirection: "row" }}>
-        <Button label={`Download ${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB)`} onPress={() => onDownload(file.path, file.name)} />
-      </View>
-    </View>
-  );
-}
-
-export function ToolRow({ call, result, live, expanded, onDownload }: { call: Block; result: Message | undefined; live: ToolRun | undefined; expanded: boolean; onDownload: (path: string, name: string) => void }) {
-  const theme = useTheme();
-  const sent = call.name === "send_file" ? sentFileOf(result) : undefined;
-  if (sent !== undefined) {
-    return <SentFileRow file={sent} onDownload={onDownload} />;
-  } else {
-    // every other tool: its title, arguments and output
-  }
   const [open, setOpen] = useState<boolean | undefined>(undefined);
   const shown = open ?? expanded;
   const done = result !== undefined;
@@ -280,6 +251,8 @@ export function ToolRow({ call, result, live, expanded, onDownload }: { call: Bl
   const quiet = call.name === "task_start" && details?.foreground === true && !failed && !shown;
   // display_file: the file itself, always whole (showing it is the point of the call), as the TUI does
   const shownFile = call.name === "display_file" && done && !failed ? displayDetailsOf(result.details) : undefined;
+  // the file a result shows (display_file's of format 2, an older send_file's): its actions under it
+  const card = done ? shownFileOf(call.name, result.details, failed) : undefined;
   const args = (typeof call.arguments === "object" && call.arguments !== null ? call.arguments : {}) as Record<string, unknown>;
   const name = call.name ?? "tool";
   const title = toolTitle(name, args);
@@ -309,6 +282,8 @@ export function ToolRow({ call, result, live, expanded, onDownload }: { call: Bl
       {name === "codemode" ? <CodemodeBody code={typeof args.code === "string" ? args.code : ""} details={resultDetails} /> : null}
       {shownFile !== undefined ? (
         <DisplayView details={shownFile} />
+      ) : name === "send_file" && card !== undefined ? (
+        <FileCard card={card} />
       ) : TASK_TOOLS.has(name) && done && !quiet ? (
         <TaskResult text={text} details={result.details} failed={failed} />
       ) : name === "read" && done && !failed && text !== "" ? (
@@ -329,6 +304,7 @@ export function ToolRow({ call, result, live, expanded, onDownload }: { call: Bl
         .map((block, index) => (
           <ZoomableImage key={index} uri={`data:${block.mimeType};base64,${block.data}`} />
         ))}
+      {card !== undefined ? <FileActions card={card} /> : null}
       <ToolTime live={live} result={done ? result : undefined} />
     </View>
   );
@@ -610,7 +586,6 @@ export function Transcript({
   anchor,
   onAnchor,
   onSight,
-  onDownload,
   search,
   open,
   restore,
@@ -624,7 +599,6 @@ export function Transcript({
   onAnchor?: (anchor: ScrollAnchor) => void;
   /** What the view shows, in places on the branch (the model's window follows it): told when it changed. */
   onSight?: (sight: Sight) => void;
-  onDownload: (path: string, name: string) => void;
   /** The session's search, while it is open: what to mark, which blocks it opens, where to center. */
   search?: SearchView | undefined;
   /** Blocks opened one by one (a match left with Enter). */
@@ -876,7 +850,6 @@ export function Transcript({
               current={search?.current === ownerOf(row)}
               matching={search?.matching.has(ownerOf(row)) === true}
               onChoose={(key) => onChooseMatch?.(key)}
-              onDownload={onDownload}
             />
           </Measured>
         ))}

@@ -63,6 +63,16 @@ no field, nothing of the chat under it (the model writes to its input with `task
 | ctrl+home / ctrl+end | Its beginning / its end, followed again |
 | esc | Back to the session |
 
+## A file shown
+
+A file an agent shows (`display_file`) has its actions under it, as small buttons the pointer
+lights and a click takes: in the TUI `open` (by its default program), `save` (a copy into
+`~/Downloads`), `folder`, `copy` (the file itself on the clipboard), `copy path` (the path of this
+machine's copy) and `hub path` (its path on the session's hub); a file of this machine's hub is
+taken where it is, with no `copy path`. By keyboard, `/files` lists the session's files, the last
+shown first: enter chooses one, then its action; esc closes. The command takes a key of its own in
+`/cfg:keys`.
+
 ## The panel
 
 | Key | What it does |

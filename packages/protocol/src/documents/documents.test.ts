@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { decode, encode } from "./document.ts";
-import { DETAIL_TYPES, ENTRY_TYPES, readEntry, writeEntry, type EntryDef } from "./entries.ts";
+import { DETAIL_TYPES, ENTRY_TYPES, readEntry, shownFileOf, writeEntry, type EntryDef } from "./entries.ts";
 import { CLIENT_SETTINGS, DOCUMENTS, HUB_SETTINGS, WORKSPACE, REMOTES, WINDOW } from "./kinds.ts";
 
 const fixtures = (name: string): Record<string, Record<string, unknown>> => JSON.parse(readFileSync(new URL(`../../../../tests/fixtures/${name}`, import.meta.url), "utf8")) as Record<string, Record<string, unknown>>;
@@ -142,4 +142,20 @@ test("SIMPLE of earlier harnesses reads as BUILD: a run's mode, its end, a task'
   // PLAN and BUILD as they were
   const plan = readEntry(ENTRY_TYPES.mode, { v: 2, mode: "plan" });
   assert.deepEqual(plan.ok ? plan.value : undefined, { mode: "plan" });
+});
+
+test("the file a result shows: display_file's card and its text's file; an older send_file's as a card; display_file of format 1 names none", () => {
+  const file = { path: "/p/report.pdf", name: "report.pdf", size: 2048, modified: 1798600000000, type: "application/pdf" };
+  assert.deepEqual(shownFileOf("display_file", { v: 2, kind: "file", path: "report.pdf", file }), { kind: "file", file });
+  assert.deepEqual(shownFileOf("display_file", { v: 2, kind: "text", path: "a.md", text: "# A", file: { ...file, name: "a.md", type: "text/markdown" } })?.kind, "text");
+  assert.equal(shownFileOf("display_file", { v: 1, kind: "text", path: "/p/a.md", text: "# A" }), undefined, "format 1: shown, no file of the hub named");
+  assert.equal(shownFileOf("display_file", { v: 2, kind: "file", path: "report.pdf", file }, true), undefined, "a failed call");
+  assert.equal(shownFileOf("display_file", { v: 3, kind: "file", path: "report.pdf", file }), undefined, "a newer format");
+  assert.deepEqual(
+    shownFileOf("send_file", { v: 1, path: "/p/b.zip", name: "b.zip", size: 10, comment: "Your archive" }),
+    { kind: "file", file: { path: "/p/b.zip", name: "b.zip", size: 10, type: "application/zip" }, comment: "Your archive" },
+    "send_file v1: a card, its type by its name, no time",
+  );
+  assert.deepEqual(shownFileOf("send_file", { path: "/p/a.bin", name: "a.bin" }), { kind: "file", file: { path: "/p/a.bin", name: "a.bin", size: 0, type: "application/octet-stream" } }, "format 0: no size");
+  assert.equal(shownFileOf("read", { v: 2, kind: "file", path: "x", file }), undefined, "another tool's");
 });

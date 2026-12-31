@@ -31,6 +31,7 @@ import {
   pickFiles,
   recordVoice,
   requestNotifications,
+  openBytes,
   saveFile,
   showAttention,
   clientStore,
@@ -38,6 +39,8 @@ import {
   VOICE_SUPPORTED,
 } from "./browser";
 import { ClientLog } from "#client/model/client-log.ts";
+import { readWhole } from "#client/files/fetch.ts";
+import { mimeOf } from "#protocol/file-types.ts";
 import { ClientSettings } from "#client/settings/client-settings.ts";
 import { viewStoreOf } from "#client/settings/stores.ts";
 import { addNetworkRemote, networkRemotes, type NetworkRemote } from "#client/settings/remotes.ts";
@@ -52,7 +55,7 @@ import { loadFonts } from "./theme/fonts";
 import { charWidth, DEFAULT_THEME, defaultFont, ThemeContext, zoneOf, type Colors, type Theme } from "./theme/theme.tsx";
 import { chatFieldPaste, chatFieldSubmit } from "./ui/ChatField.tsx";
 import { pastesAsFile } from "#client/input/paste.ts";
-import { ShowImage } from "./ui/DisplayView.tsx";
+import { FileHostContext, ShowImage } from "./ui/DisplayView.tsx";
 import { Gallery } from "./ui/Gallery.tsx";
 import { Pairing } from "./ui/Pairing.tsx";
 import { T } from "./ui/primitives.tsx";
@@ -109,12 +112,21 @@ async function connect(endpoint: Endpoint): Promise<Connected> {
     uiSettings: () => appSettings(client, workbench, { supported: NOTIFICATIONS_SUPPORTED, request: requestNotifications }),
     // an exported session comes to this device
     copyText: (text) => void Clipboard.setStringAsync(text),
+    // in pieces (files_get): a file never comes in one frame
     offerFile: (node, path) =>
-      void client
-        .connection(node)
-        .request("files_get", { path })
-        .then((file) => saveFile(path.split("/").at(-1) ?? "file", file.base64))
+      void readWhole(client.connection(node), path)
+        .then((file) => {
+          const name = path.split("/").at(-1) ?? "file";
+          saveFile(file.bytes, name, mimeOf(name));
+        })
         .catch((reason: unknown) => workbench.notify("error", `download: ${reason instanceof Error ? reason.message : String(reason)}`)),
+    // a file shown in a session: no copies here, its bytes taken on an action (a browser opens or saves them; the app shares them)
+    files: {
+      kind: "bytes",
+      actions: Platform.OS === "web" ? ["open", "save", "hub path"] : ["save", "hub path"],
+      open: openBytes,
+      save: saveFile,
+    },
   });
   // the window as it was on this device (what it shows: showStart, once it is drawn)
   await workbench.restoreViews();
@@ -474,18 +486,6 @@ function WorkbenchApp() {
   };
 
   const device: DeviceActions = {
-    download: (path, name) => {
-      const tab = connected?.workbench.activeTab();
-      if (connected !== undefined && tab !== undefined) {
-        void connected.client
-          .connection(tab.hub)
-          .request("files_get", { path })
-          .then((file) => saveFile(name, file.base64))
-          .catch((reason: unknown) => connected.workbench.notify("error", `download: ${reason instanceof Error ? reason.message : String(reason)}`));
-      } else {
-        // no session: no hub to fetch from
-      }
-    },
     attach: () => {
       void pickFiles()
         .then(upload)
@@ -640,9 +640,11 @@ function WorkbenchApp() {
   ) : (
     // a press on an image shows it over the window: the workbench's (the window's view)
     <ShowImage.Provider value={(image) => connected.workbench.showImage(image)}>
-      <DiagramsContext.Provider value={diagrams}>
-        <Shell screen={screen} workbench={connected.workbench} onEditorText={onEditorText} onSubmit={submit} onCompleting={onCompleting} device={device} panes={connected.client.ui.get("ui.panes")} onPanes={(panes) => void connected.client.ui.set("ui.panes", panes)} />
-      </DiagramsContext.Provider>
+      <FileHostContext.Provider value={connected.workbench}>
+        <DiagramsContext.Provider value={diagrams}>
+          <Shell screen={screen} workbench={connected.workbench} onEditorText={onEditorText} onSubmit={submit} onCompleting={onCompleting} device={device} panes={connected.client.ui.get("ui.panes")} onPanes={(panes) => void connected.client.ui.set("ui.panes", panes)} />
+        </DiagramsContext.Provider>
+      </FileHostContext.Provider>
     </ShowImage.Provider>
   );
   // the system's bars and keyboard never cover the screen (native; on web the insets are zero)

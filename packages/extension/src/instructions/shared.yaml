@@ -393,15 +393,6 @@ tools:
     parameters:
       path: "Directory to list, relative to the cwd or absolute (default: the cwd, the whole project)"
       files: "List every file of the tree (default: directories with file counts, plus the files of the listed directory itself)"
-  send_file:
-    description: "Send one file to the operator's devices (download or share), with a comment that says what it is. For several files or a directory, pack them first: zip -r /tmp/<name>.zip <paths>, then send the zip. At most {{SEND_LIMIT_MB}} MB."
-    snippet: Send a file to the operator's devices with a comment
-    guidelines:
-      - When the operator asks you to produce something for them or to send them a file or folder, deliver it with send_file.
-      - "Several files or a folder: zip them into /tmp first, then send_file the zip."
-    parameters:
-      path: The file, relative to the cwd or absolute
-      comment: What the file is, shown with it
   ask_secret:
     description: "Ask the operator for a secret (a token, a password, an API key) in a masked dialog. The dialog shows what you write in `what`, `purpose`, `source` and `kept`: write each fully, so the operator can decide without asking you back. The value never reaches you: it is kept in memory for this session only (lost when the agent exits), every bash command of the session gets it as the environment variable `name`, and tool results show it as {{SECRET_MASK}}. Works in PLAN and BUILD: nothing is written to disk. The operator answers in one of three ways: saves the value (maybe with a comment), declines with a comment (go on with the work as the comment says), or stops the run."
     snippet: Get a secret from the operator into a bash environment variable without seeing it
@@ -423,11 +414,13 @@ tools:
       source: Where the operator gets it, e.g. "github.com → Settings → Developer settings → Tokens"
       kept: Where it stays afterwards, e.g. "Only in this session's memory" or "In harness's store of secrets, through harness hub proxy on --stdin"
   display_file:
-    description: "Show a text file or an image (PNG, JPEG, GIF, WebP) to the operator in the chat. You get only a one-line confirmation, never the content. Text: lines offset..offset+limit-1 (1-based; default the whole file), at most {{MAX_LINES}} lines or {{MAX_KB}} KB per call; Markdown is rendered, code highlighted."
-    snippet: Show a text file or an image to the operator without reading it into context
+    description: "Show a file to the operator in the transcript: a text file or an image as it is, any other file as a card; each with open and save actions on the operator's machine. At most {{DISPLAY_LIMIT_MB}} MB. For several files or a directory, pack them first: zip -r /tmp/<name>.zip <paths>, then show the zip. A text file shows at most {{MAX_LINES}} lines or {{MAX_KB}} KB of it; you get one line back, never its content."
+    snippet: Show a file to the operator in the transcript, with open and save actions
     guidelines:
       - When the operator asks to see a file or an image, or a file you produced is itself the answer, show it with display_file instead of reading it and retyping it.
       - "display_file shows the content to the operator only: you have not seen it, so do not describe it as if you had read it."
+      - After you write or change a file made for the operator — a plan, a report, a document, an asset — show it with display_file.
+      - When the operator asks for a file to take to their device, show it with display_file; it reaches their machine when they open or save it.
     parameters:
       path: The file, relative to the cwd or absolute
       offset: "Text files: the first line to show, 1-based"
@@ -788,7 +781,7 @@ skills:
 
       - Files the operator hands you (pasted, dropped, picked) arrive in
         `~/.harness/hub/attachments/<session>/`; their paths are in the message as `@path`.
-      - Send results with `send_file` (one file; zip several files or a folder first).
+      - Show results with `display_file` (one file; zip several files or a folder first).
   harness-settings:
     SKILL.md: |
       ---

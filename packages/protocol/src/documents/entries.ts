@@ -5,6 +5,7 @@
 // What does not decode is no state of the session (a client shows it as an unknown entry).
 
 import { Type, type Static, type TSchema } from "typebox";
+import { mimeOf } from "../file-types.ts";
 import { ADOPT, schemaError, type Migration } from "./document.ts";
 
 export type EntryDef<S extends TSchema = TSchema> = {
@@ -31,6 +32,9 @@ const Opt = Type.Optional;
 const Str = Type.String;
 const Num = Type.Number;
 const Bool = Type.Boolean;
+
+/** A file shown to the operator, as its hub had it then (display_file v2's `file`). */
+const ShownFileShape = Obj({ path: Str(), name: Str(), size: Num(), modified: Opt(Num()), type: Str() });
 
 const TaskShape = Obj({ id: Str(), kind: Str(), state: Str(), startedAt: Num(), resultMode: Str() });
 
@@ -99,12 +103,51 @@ export const ENTRY_TYPES = {
  * `foreground`) is an optional field of that result, read as such.
  */
 export const DETAIL_TYPES = {
-  displayFile: defineEntry({ type: "display_file", version: 1, schema: Obj({ kind: Type.Union([Type.Literal("text"), Type.Literal("image")]), path: Str() }), migrations: { 1: ADOPT } }),
+  // v2: any file — `file`, the card (a kind of its own) or the shown text's or image's file: the hub's
+  // path, name, size, modification time (ms) and type when shown, what a client's actions take
+  displayFile: defineEntry({
+    type: "display_file",
+    version: 2,
+    schema: Obj({ kind: Type.Union([Type.Literal("text"), Type.Literal("image"), Type.Literal("file")]), path: Str(), file: Opt(ShownFileShape) }),
+    migrations: { 1: ADOPT, 2: ADOPT },
+  }),
+  // the tool is gone (display_file shows any file); its results in journals read as a card (shownFileOf)
   sendFile: defineEntry({ type: "send_file", version: 1, schema: Obj({ path: Str(), name: Str() }), migrations: { 1: ADOPT } }),
   // what a bash call's row shows (the model reads the content): format 0 is pi's, whose row is the
   // content itself (no `shown`); `fullOutputPath`: where the whole output waits when it is not shown whole
   bash: defineEntry({ type: "bash", version: 1, schema: Obj({ shown: Opt(Str()), fullOutputPath: Opt(Str()) }), migrations: { 1: ADOPT } }),
 } as const;
+
+/** A file shown to the operator: its path on the hub, name, size, modification time (ms; none: an older send_file's) and type when shown. */
+export type ShownFile = Static<typeof ShownFileShape>;
+
+/** What a row of a shown file offers: how it is shown (`file`: a card), the file, an older send_file's comment. */
+export type ShownCard = { kind: "text" | "image" | "file"; file: ShownFile; comment?: string };
+
+/**
+ * The file a tool's result shows, read through its format: display_file's of format 2 (one of format 1
+ * names no file of the hub: shown, no actions), an older send_file's as a card; undefined for anything
+ * else, a failed call, or a format this client does not read.
+ */
+export function shownFileOf(toolName: string | undefined, details: unknown, isError = false): ShownCard | undefined {
+  if (isError) {
+    return undefined;
+  } else if (toolName === DETAIL_TYPES.displayFile.type) {
+    const read = readEntry(DETAIL_TYPES.displayFile, details);
+    return read.ok && read.value.file !== undefined ? { kind: read.value.kind, file: read.value.file } : undefined;
+  } else if (toolName === DETAIL_TYPES.sendFile.type) {
+    const read = readEntry(DETAIL_TYPES.sendFile, details);
+    if (!read.ok) {
+      return undefined;
+    } else {
+      const sent = read.value as { path: string; name: string; size?: unknown; comment?: unknown };
+      const comment = typeof sent.comment === "string" && sent.comment !== "" ? { comment: sent.comment } : {};
+      return { kind: "file", file: { path: sent.path, name: sent.name, size: typeof sent.size === "number" ? sent.size : 0, type: mimeOf(sent.name) }, ...comment };
+    }
+  } else {
+    return undefined;
+  }
+}
 
 export type EntryRead<T> = { ok: true; value: T } | { ok: false; problem: "newer" | "invalid"; detail: string };
 

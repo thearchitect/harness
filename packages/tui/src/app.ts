@@ -356,6 +356,8 @@ export class App {
       note: (event, fields) => this.client.log.info(event, fields),
     });
     this.transcript = new TranscriptView(this.tui, theme, this.renderers, this.cwd, this.transcriptOptions());
+    // a file found changed or gone: its row says so
+    this.workbench.files?.onChange(() => this.transcript.filesChanged());
     this.taskKeys = new TaskViewKeys({
       scroll: (lines) => {
         this.transcriptScroll.scrollBy(lines);
@@ -414,7 +416,7 @@ export class App {
           { component: main, basis: 0, grow: 1 },
         ],
         // the pointer over anything else: no strip row lit
-        () => this.strip.clearHover() || this.aboveLines.clearHover() || this.nearEditor.clearHover(),
+        () => this.strip.clearHover() || this.aboveLines.clearHover() || this.nearEditor.clearHover() || this.transcript.clearHover(),
       ),
     );
     this.tui.addInputListener((data) => this.onKey(data));
@@ -1190,6 +1192,15 @@ export class App {
         }
       },
       sight: (model, sight) => this.workbench.see(model, sight),
+      ...(this.workbench.files !== undefined
+        ? {
+            files: {
+              actions: () => this.workbench.fileActions(),
+              drift: (card) => this.workbench.fileDrift(card),
+              act: (card, action) => this.workbench.fileAction(card, action),
+            },
+          }
+        : {}),
     };
   }
 

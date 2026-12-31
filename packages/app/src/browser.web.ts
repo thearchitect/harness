@@ -126,10 +126,30 @@ async function base64Of(blob: Blob): Promise<string> {
   return btoa(binary);
 }
 
+/**
+ * A file from the session's hub, opened by the browser in a tab of its own (a PDF, a picture shown in
+ * place; any other type as the browser treats it). The tab is opened at once, in the click's own turn
+ * (a browser blocks one opened later), and given the file when its bytes come.
+ */
+export function openBytes(bytes: Promise<Uint8Array>, _name: string, type: string): void {
+  const tab = window.open("about:blank", "_blank");
+  void bytes.then(
+    (whole) => {
+      const url = URL.createObjectURL(new Blob([whole as BlobPart], { type }));
+      if (tab !== null) {
+        tab.location.href = url;
+      } else {
+        window.open(url, "_blank");
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    },
+    () => tab?.close(), // the action tells its failure
+  );
+}
+
 /** A file from the session's hub, saved by the browser. */
-export function saveFile(name: string, base64: string): void {
-  const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
-  const url = URL.createObjectURL(new Blob([bytes]));
+export function saveFile(bytes: Uint8Array, name: string, type: string): void {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
   const link = document.createElement("a");
   link.href = url;
   link.download = name;

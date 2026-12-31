@@ -42,6 +42,8 @@ import { textParts, type BlockDiagrams, type DiagramOwner, type Diagrams } from 
 import { IntroTable } from "./intro-table.ts";
 import { DocumentView } from "./document-view.ts";
 import type { Renderers } from "./presentation.ts";
+import { FileActionsRow, type FileRowHost } from "./file-row.ts";
+import { shownFileOf } from "#protocol/documents/entries.ts";
 
 type ToolCall = { type: "toolCall"; id: string; name: string; arguments: unknown };
 
@@ -95,6 +97,8 @@ export type TranscriptOptions = {
   tools: () => ToolExecutionOptions;
   /** A click on a link of a document shown (the help's). */
   openLink: (item: TranscriptItem & { kind: "document" }, href: string) => void;
+  /** The actions of the files shown (display_file's rows; none: no actions). */
+  files?: FileRowHost;
   /** What the view of a model shows, in places on its branch (its window follows it): told after the frame that changed it. */
   sight: (model: AgentModel, sight: Sight) => void;
 };
@@ -185,6 +189,10 @@ export class TranscriptView implements Component {
   private drawnWidth = 0;
   /** The transcript's images as placeholder cells, their data sent as they come in sight. */
   private readonly placeholders: KittyPlaceholders;
+  /** The files' rows drawn, with their blocks: drawn again when what they say changes. */
+  private readonly fileRows = new Map<FileActionsRow, Block>();
+  /** The files' row lit under the pointer. */
+  private litRow: FileActionsRow | undefined;
 
   constructor(tui: TUI, theme: () => Theme, renderers: Renderers, cwd: string, options: TranscriptOptions) {
     this.tui = tui;
@@ -560,6 +568,14 @@ export class TranscriptView implements Component {
       if (waiting !== undefined) {
         waiting.component.updateResult(item.message as never);
         store.tools.delete(String(item.message.toolCallId));
+        // a file shown: its actions under the call's box
+        const row = this.fileRow(waiting.block, String(item.message.toolName), item.message);
+        const components = waiting.block.components;
+        if (row !== undefined && components !== undefined) {
+          components.splice(components.indexOf(waiting.component) + 1, 0, row);
+        } else {
+          // no file, or the block not made (made with its row)
+        }
         waiting.block.lines = undefined;
       } else {
         // its call is drawn with it already, or not made yet (it reads the result when made)
@@ -870,6 +886,12 @@ export class TranscriptView implements Component {
             const result = store.model.toolResult(call.id);
             if (result !== undefined) {
               component.updateResult(result as never);
+              const row = this.fileRow(block, call.name, result);
+              if (row !== undefined) {
+                out.push(row);
+              } else {
+                // no file shown
+              }
             } else if (failed) {
               component.updateResult({ content: [{ type: "text", text: message.stopReason === "aborted" ? "Operation aborted" : String(message.errorMessage ?? "Error") }], isError: true });
             } else {
@@ -1236,6 +1258,50 @@ export class TranscriptView implements Component {
 
   // ── the pointer ─────────────────────────────────────────────────────────────
 
+  /** A file a tool's result shows: its row of actions (none: no file, or no actions in this client). */
+  private fileRow(block: Block, toolName: string, result: Message): FileActionsRow | undefined {
+    const host = this.options.files;
+    const card = host !== undefined ? shownFileOf(toolName, (result as { details?: unknown }).details, result.isError === true) : undefined;
+    if (host === undefined || card === undefined) {
+      return undefined;
+    } else {
+      const [, pad] = this.md();
+      const row = new FileActionsRow(card, host, () => this.theme(), () => pad);
+      this.fileRows.set(row, block);
+      return row;
+    }
+  }
+
+  /** What the files' rows say changed (a file found changed or gone): drawn again. */
+  filesChanged(): void {
+    for (const [row, block] of this.fileRows) {
+      if (block.components?.includes(row) === true) {
+        block.lines = undefined;
+      } else {
+        this.fileRows.delete(row); // its block let go, or made again
+      }
+    }
+    this.tui.requestRender();
+  }
+
+  /** The pointer left the lit files' row: it is drawn unlit. True when something was lit. */
+  clearHover(): boolean {
+    const row = this.litRow;
+    this.litRow = undefined;
+    if (row !== undefined && row.clearHover()) {
+      const block = this.fileRows.get(row);
+      if (block !== undefined) {
+        block.lines = undefined;
+      } else {
+        // its block is gone
+      }
+      this.tui.requestRender();
+      return true;
+    } else {
+      return false; // nothing lit
+    }
+  }
+
   handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
     const store = this.store;
     if (store === undefined || !store.model.windowReady || event.y < 0 || event.y >= store.lines.length) {
@@ -1248,7 +1314,19 @@ export class TranscriptView implements Component {
       for (const component of block?.components ?? []) {
         const height = component.render(event.width).length;
         if (event.y < at + height) {
-          return component.handleMouse?.({ ...event, y: event.y - at, height });
+          if (component !== this.litRow) {
+            this.clearHover();
+          } else {
+            // still over the lit row
+          }
+          const result = component.handleMouse?.({ ...event, y: event.y - at, height });
+          if (component instanceof FileActionsRow && result?.render === true && block !== undefined) {
+            this.litRow = component;
+            block.lines = undefined;
+          } else {
+            // not a files' row, or nothing of it changed
+          }
+          return result;
         } else {
           at += height;
         }

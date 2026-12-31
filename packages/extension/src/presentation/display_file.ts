@@ -2,10 +2,19 @@
 
 import { getMarkdownTheme, highlightCode, type Theme, type ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { Container, Image, Markdown, Text, type Component } from "@earendil-works/pi-tui";
-import { DETAIL_TYPES, entryValue } from "#protocol/documents/entries.ts";
+import { DETAIL_TYPES, entryValue, shownFileOf, type ShownCard, type ShownFile } from "#protocol/documents/entries.ts";
+import { formatSize } from "#protocol/file-types.ts";
 
-/** What the renderer shows; stored with the result, never sent to the model. */
+/**
+ * What the renderer shows; stored with the result, never sent to the model. `file`: the file on the
+ * hub, as it was when shown (format 2; none in format 1): what a client's actions take.
+ */
 export type DisplayDetails =
+  | {
+      kind: "file";
+      path: string;
+      file: ShownFile;
+    }
   | {
       kind: "text";
       path: string;
@@ -15,6 +24,7 @@ export type DisplayDetails =
       firstLine: number;
       lastLine: number;
       totalLines: number;
+      file?: ShownFile;
     }
   | {
       kind: "image";
@@ -25,6 +35,7 @@ export type DisplayDetails =
       height: number;
       originalWidth: number;
       originalHeight: number;
+      file?: ShownFile;
     };
 
 type DisplayArgs = { path?: string; offset?: number; limit?: number };
@@ -33,6 +44,37 @@ type ResultLike = { content: { type: string; text?: string }[]; details?: unknow
 
 /** Image width in cells, as the operator's client settings say. */
 const IMAGE_WIDTH_CELLS = 60;
+
+/** A file shown as a card: its name, size and type, its path on the hub (an older send_file's comment above them). */
+export function fileCard(card: ShownCard, theme: Theme): Component {
+  const container = new Container();
+  if (card.comment !== undefined) {
+    container.addChild(new Text(theme.fg("toolOutput", card.comment), 0, 0));
+  } else {
+    // display_file's card: the file alone
+  }
+  const size = card.file.size > 0 || card.file.modified !== undefined ? ` · ${formatSize(card.file.size)}` : "";
+  container.addChild(new Text(`${theme.fg("toolOutput", card.file.name)}${theme.fg("muted", `${size} · ${card.file.type}`)}`, 0, 0));
+  container.addChild(new Text(theme.fg("dim", card.file.path), 0, 0));
+  return container;
+}
+
+/** An older send_file's rows (the tool is gone; its results in journals): its path, then its card. */
+export const sendFileRenderers = {
+  renderCall(args: { path?: string }, theme: Theme): Component {
+    return new Text(`${theme.fg("toolTitle", theme.bold("send_file "))}${theme.fg("accent", args.path ?? "")}`, 0, 0);
+  },
+
+  renderResult(result: ResultLike & { isError?: boolean }, _options: ToolRenderResultOptions, theme: Theme, context: { isError: boolean }): Component {
+    const card = shownFileOf("send_file", result.details, context.isError);
+    if (card === undefined) {
+      const text = result.content.map((block) => (block.type === "text" ? (block.text ?? "") : "")).join("\n");
+      return new Text(theme.fg(context.isError ? "error" : "toolOutput", text), 0, 0);
+    } else {
+      return fileCard(card, theme);
+    }
+  },
+};
 
 export const displayFileRenderers = {
   renderCall(args: DisplayArgs, theme: Theme): Component {
@@ -51,6 +93,8 @@ export const displayFileRenderers = {
     } else {
       const kind = details.kind;
       switch (kind) {
+        case "file":
+          return fileCard({ kind: "file", file: details.file }, theme);
         case "text": {
           const container = new Container();
           if (details.markdown) {

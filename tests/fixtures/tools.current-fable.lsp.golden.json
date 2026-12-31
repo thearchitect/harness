@@ -135,6 +135,40 @@
     }
   },
   {
+    "name": "banner",
+    "description": "Draw a banner — a text in the large letters of a figlet font — into a file. Write its marker with an ordinary edit, on a line of its own where the banner goes: `<comment prefix>@banner <text> [size=small|big] [font=<name>] [box=<design>]` (`// @banner Planner`; in Markdown without a prefix). `banner { path }` puts in place of every marker of the file its banner, each line with the marker line's indent and comment prefix (in Markdown a ```text block), under its source line `<prefix>banner: <text> · size=… · box=…` (in Markdown `<!-- banner: … -->`). `banner { path, line, action }` takes the banner whose source line is `line`: `render` draws it again from the source line, `remove` takes it out with its source line; both first check that the lines below are its drawing. A banner is never retyped or edited by hand: change its text or frame by editing its source line, then `render`; change its size or font by `remove` and a new marker. The answer is a line per banner, never the banner. At most 24 characters of printable ASCII, at most 100 columns wide; small is 3 rows, big 6; other fonts and frames: `harness banner --fonts`, `--boxes`.",
+    "parameters": {
+      "type": "object",
+      "required": [
+        "path"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The file, relative to the cwd or absolute"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "A banner's source line, 1-based (with action)"
+        },
+        "action": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "render"
+            },
+            {
+              "type": "string",
+              "const": "remove"
+            }
+          ],
+          "description": "render: draw it again from its source line; remove: take it out with its source line"
+        }
+      }
+    }
+  },
+  {
     "name": "bash",
     "description": "Run a quick command in the session's shell and wait for it.\n- timeout is required, at most 30 seconds; the command is stopped when it reaches it. Anything that may take longer: start it with task_start.\n- Write the command as you need it: your filters and redirects shape only what you are shown; the whole output and the status of every command in it are recorded.\n- The answer: the verdict (and which command failed), the last 20 lines of what the command showed (at most 4000 characters), and the path of the whole log (combined.log, each line stamped with its time), always.\n- The verdict counts every command that ran: nothing after a failure (`; echo …`, `|| true`, `exit 0`) changes it.\n\nCodemode: `tools.bash(args)` resolves to `{ exit_code, failed?, wall_time_seconds, logs, sizes, stdout?, stderr? } | { task, logs }`.",
     "parameters": {
@@ -210,7 +244,7 @@
   },
   {
     "name": "ctx_note",
-    "description": "Session notes are pending intentions: work you intend to return to, with its findings attached.\n\nUse notes for:\n- A finding to revisit when you return to the intended work\n- A decision with its reasoning, when follow-up work remains\n- A backlog item with evidence already found\n- Something the user explicitly asks you to note\n\nDon't use notes for: the next few steps; a plan you are actively executing; restart/fold insurance; or a record of how things stand (world-state, a design at a point in time) with nothing you intend to do about it — that goes stale silently; a fact worth keeping is memory, the rest is nothing. Use todos for active work. If the detail already lives in a file, record the path and what to inspect — don't copy the file into a note. Durable project facts belong in ctx_memory, not notes.\n\nFirst line is the title (under 80 chars), followed by detail. Operations:\n- write: save a new note (content required)\n- read: one row per note — `#id · age · title` — newest first; rows untouched 30+ days are marked stale. Pass note_ids to read full bodies; limit/offset page; filter selects other statuses.\n- update: change one note (note_ids=[N])\n- dismiss: retire 1–50 notes (note_ids). Dismiss a note when its work lands or is abandoned; a queue you never dismiss from stops being read.",
+    "description": "Notes are pending intentions, shared by every session of this project on this machine: work you intend to return to, with its findings attached.\n\nUse notes for:\n- A finding to revisit when you return to the intended work\n- A decision with its reasoning, when follow-up work remains\n- A backlog item with evidence already found\n- Something the user explicitly asks you to note\n\nDon't use notes for: the next few steps; a plan you are actively executing; restart/fold insurance; or a record of how things stand (world-state, a design at a point in time) with nothing you intend to do about it — that goes stale silently. Use todos for active work. If the detail already lives in a file, record the path and what to inspect — don't copy the file into a note.\n\nFirst line is the title (under 80 chars), followed by detail. Operations:\n- write: save a new note (content required)\n- read: one row per note — `#id · age · title` — newest first; rows untouched 30+ days are marked stale. Pass note_ids to read full bodies; limit/offset page; filter selects other statuses.\n- update: change one note (note_ids=[N])\n- dismiss: retire 1–50 notes (note_ids). Dismiss a note when its work lands or is abandoned; a queue you never dismiss from stops being read.",
     "parameters": {
       "type": "object",
       "required": [
@@ -277,7 +311,7 @@
               "const": "all"
             }
           ],
-          "description": "Read filter: all, active, pending, ready, dismissed. Omitted: active session notes plus every current project note; active shows only active-status notes."
+          "description": "Read filter: all, active, pending, ready, dismissed. Omitted: the project's active notes; active shows only active-status notes."
         },
         "limit": {
           "type": "number",
@@ -361,7 +395,7 @@
   },
   {
     "name": "display_file",
-    "description": "Show a text file or an image (PNG, JPEG, GIF, WebP) to the operator in the chat. You get only a one-line confirmation, never the content. Text: lines offset..offset+limit-1 (1-based; default the whole file), at most 2000 lines or 256 KB per call; Markdown is rendered, code highlighted.",
+    "description": "Show a file to the operator in the transcript: a text file or an image as it is, any other file as a card; each with open and save actions on the operator's machine. At most 40 MB. For several files or a directory, pack them first: zip -r /tmp/<name>.zip <paths>, then show the zip. A text file shows at most 2000 lines or 256 KB of it; you get one line back, never its content.",
     "parameters": {
       "type": "object",
       "required": [
@@ -1002,27 +1036,6 @@
     }
   },
   {
-    "name": "send_file",
-    "description": "Send one file to the operator's devices (download or share), with a comment that says what it is. For several files or a directory, pack them first: zip -r /tmp/<name>.zip <paths>, then send the zip. At most 40 MB.",
-    "parameters": {
-      "type": "object",
-      "required": [
-        "path",
-        "comment"
-      ],
-      "properties": {
-        "path": {
-          "type": "string",
-          "description": "The file, relative to the cwd or absolute"
-        },
-        "comment": {
-          "type": "string",
-          "description": "What the file is, shown with it"
-        }
-      }
-    }
-  },
-  {
     "name": "session_list",
     "description": "The sessions of this hub, the newest first: a row each, its id, name, folder, last change, whether it works now, and the session that started it (a subagent's). `grep`: a regular expression over the name, the first message and the folder; `from`: how many rows to skip (`next` continues).\n\nCodemode: `tools.session_list(args)` resolves to `{ sessions, next? }`.",
     "parameters": {
@@ -1155,7 +1168,7 @@
           "properties": {
             "command": {
               "type": "string",
-              "description": "The shell command"
+              "description": "The shell command. Its output is what you and the operator watch while it runs: it prints its progress as it goes — a program quiet by default is started in its form that prints."
             },
             "cwd": {
               "type": "string",

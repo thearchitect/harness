@@ -200,6 +200,24 @@ export function answersOf(driver: SqlDriver, hub: string, file: string, timestam
     .map((row) => ({ timestamp: row.message_ts, n: row.n }));
 }
 
+/** The tools whose results show a file to the operator (display_file; send_file of older sessions). */
+const SHOWN_FILE_TOOLS = ["display_file", "send_file"];
+
+/**
+ * The results of the tools that show a file, numbered from `from` to `to` (exclusive), in order: their
+ * lines are looked through in SQLite (the caller reads each through its format: protocol shownFileOf).
+ */
+export function shownFilesOf(driver: SqlDriver, hub: string, file: string, from: number, to: number): JournalLine[] {
+  const names = SHOWN_FILE_TOOLS.map(() => "instr(line, ?) > 0").join(" OR ");
+  return driver.query<{ n: number; line: string }>(`SELECT n, line FROM entries WHERE hub = ? AND file = ? AND n >= ? AND n < ? AND tool_call_id IS NOT NULL AND (${names}) ORDER BY n`, [
+    hub,
+    file,
+    from,
+    to,
+    ...SHOWN_FILE_TOOLS.map((name) => `"toolName":${JSON.stringify(name)}`),
+  ]);
+}
+
 /**
  * The entries of a custom type after the number `after`, in order, and the last number the store held
  * then: their lines are looked through in SQLite (a message that quotes the type is among them: the

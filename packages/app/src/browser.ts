@@ -127,8 +127,24 @@ export function notifyOperator(_title: string, _body: string): void {
   // no notifications while the app is in the background yet
 }
 
-/** A file from the session's node: written to the app's cache, offered through the share sheet (save, send, open). */
-export function saveFile(name: string, base64: string): void {
+/** Bytes as base64, a piece at a time (a large file is too many characters for one call's arguments). */
+function base64Of(bytes: Uint8Array): string {
+  const PIECE = 0x8000;
+  let binary = "";
+  for (let at = 0; at < bytes.length; at += PIECE) {
+    binary += String.fromCharCode(...bytes.subarray(at, at + PIECE));
+  }
+  return btoa(binary);
+}
+
+/** A file from the session's hub, opened: the app has no way of its own, the share sheet offers the apps that open it. */
+export function openBytes(bytes: Promise<Uint8Array>, name: string, type: string): void {
+  void bytes.then((whole) => saveFile(whole, name, type)).catch(() => undefined); // the action tells its failure
+}
+
+/** A file from the session's hub: written to the app's cache, offered through the share sheet (save, send, open). */
+export function saveFile(bytes: Uint8Array, name: string, _type: string): void {
+  const base64 = base64Of(bytes);
   const file = new File(Paths.cache, name.replace(/[/\\]/g, "_"));
   if (file.exists) {
     file.delete();

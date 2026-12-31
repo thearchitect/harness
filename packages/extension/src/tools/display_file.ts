@@ -1,9 +1,12 @@
 /**
- * display_file: shows a text file or an image to the operator in the
- * transcript. The model gets one line saying what was shown, never the
- * content; the shown snapshot lives in the result's details, so every client,
- * a resumed session and an HTML export show what the operator saw
- * (presentation/display_file.ts draws it).
+ * display_file: shows a file to the operator in the transcript — a text file or
+ * an image as it is, any other file as a card (its name, size, type, its path
+ * on the hub, its size and time when shown); each with the actions of the
+ * operator's client (open, save, ...: they take the file from the hub then).
+ * The model gets one line saying what was shown, never the content; the shown
+ * snapshot lives in the result's details, so every client, a resumed session
+ * and an HTML export show what the operator saw (presentation/display_file.ts
+ * draws it). A binary file's bytes never enter the transcript.
  */
 
 import {
@@ -14,12 +17,14 @@ import {
   truncateHead,
   type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
-import { readFile, stat } from "node:fs/promises";
-import { extname, resolve } from "node:path";
+import { readFile, realpath, stat } from "node:fs/promises";
+import { basename, extname, resolve } from "node:path";
+import { formatSize, mimeOf } from "#protocol/file-types.ts";
+import type { ShownFile } from "#protocol/documents/entries.ts";
 import { Type } from "typebox";
 
-/** The largest file display_file reads. */
-export const DISPLAY_FILE_MAX_BYTES = 32 * 1024 * 1024;
+/** The largest file display_file shows (a client fetches it from the hub in pieces when the operator takes it). */
+export const DISPLAY_FILE_MAX_BYTES = 40 * 1024 * 1024;
 /** One display of a text file: at most this many lines and bytes. */
 export const DISPLAY_MAX_LINES = 2000;
 export const DISPLAY_MAX_BYTES = 256 * 1024;
@@ -55,24 +60,50 @@ export async function prepareDisplay(cwd: string, path: string, offset?: number,
   if (info === undefined) {
     throw new Error(`${path} does not exist`);
   } else if (info.isDirectory()) {
-    throw new Error(`${path} is a directory`);
+    throw new Error(`${path} is a directory: zip it first (zip -r /tmp/${basename(absolute) || "files"}.zip ${path}), then show the zip`);
   } else if (!info.isFile()) {
     throw new Error(`${path} is not a regular file`);
   } else if (info.size > DISPLAY_FILE_MAX_BYTES) {
-    throw new Error(`${path} is ${(info.size / 1048576).toFixed(1)} MB: display_file reads at most ${DISPLAY_FILE_MAX_BYTES / 1048576} MB`);
+    throw new Error(`${path} is ${(info.size / 1048576).toFixed(1)} MB: display_file shows at most ${DISPLAY_FILE_MAX_BYTES / 1048576} MB; split it or leave it on the machine and say where`);
   } else {
+    const file = await shownFile(absolute);
     const mimeType = await detectSupportedImageMimeTypeFromFile(absolute);
-    if (mimeType === null) {
-      return prepareText(absolute, path, lineNumber("offset", offset), lineNumber("limit", limit));
-    } else if (offset !== undefined || limit !== undefined) {
-      throw new Error("offset and limit apply to text files, not to images");
+    if (mimeType !== null) {
+      if (offset !== undefined || limit !== undefined) {
+        throw new Error("offset and limit apply to text files, not to images");
+      } else {
+        return prepareImage(absolute, path, mimeType, file);
+      }
     } else {
-      return prepareImage(absolute, path, mimeType);
+      const text = decodeText(await readFile(absolute));
+      if (text !== undefined) {
+        return sliceText(text, path, file, getLanguageFromPath(absolute), MARKDOWN_EXTENSIONS.includes(extname(absolute).toLowerCase()), lineNumber("offset", offset) ?? 1, lineNumber("limit", limit));
+      } else if (offset !== undefined || limit !== undefined) {
+        throw new Error("offset and limit apply to text files, not to other files");
+      } else {
+        return prepareCard(path, file);
+      }
     }
   }
 }
 
-async function prepareImage(absolute: string, path: string, mimeType: string): Promise<Display> {
+/** The file as its hub has it now: what the operator's actions take (its real path, its size and time to tell a later change). */
+async function shownFile(absolute: string): Promise<ShownFile> {
+  const real = await realpath(absolute);
+  const info = await stat(real);
+  const name = basename(real);
+  return { path: real, name, size: info.size, modified: Math.floor(info.mtimeMs), type: mimeOf(name) };
+}
+
+/** Any other file: a card, its bytes left on the hub. */
+function prepareCard(path: string, file: ShownFile): Display {
+  return {
+    details: { kind: "file", path, file },
+    summary: `Shown to the operator: ${file.name} (${formatSize(file.size)}), with open and save actions; nothing reaches their devices until they take it.`,
+  };
+}
+
+async function prepareImage(absolute: string, path: string, mimeType: string, file: ShownFile): Promise<Display> {
   const resized = await resizeImage(await readFile(absolute), mimeType, {
     maxWidth: DISPLAY_IMAGE_MAX_PX,
     maxHeight: DISPLAY_IMAGE_MAX_PX,
@@ -96,6 +127,7 @@ async function prepareImage(absolute: string, path: string, mimeType: string): P
           height: resized.height,
           originalWidth: resized.originalWidth,
           originalHeight: resized.originalHeight,
+          file,
         },
         summary: `Displayed to the operator: ${path} (image ${resized.originalWidth}×${resized.originalHeight}).`,
       };
@@ -116,20 +148,11 @@ function decodeText(bytes: Uint8Array): string | undefined {
   }
 }
 
-async function prepareText(absolute: string, path: string, offset: number | undefined, limit: number | undefined): Promise<Display> {
-  const text = decodeText(await readFile(absolute));
-  if (text === undefined) {
-    throw new Error(`${path} is neither text (UTF-8) nor an image display_file can show (PNG, JPEG, GIF, WebP)`);
-  } else {
-    return sliceText(text, path, getLanguageFromPath(absolute), MARKDOWN_EXTENSIONS.includes(extname(absolute).toLowerCase()), offset ?? 1, limit);
-  }
-}
-
-function sliceText(text: string, path: string, language: string | undefined, markdown: boolean, first: number, limit: number | undefined): Display {
+function sliceText(text: string, path: string, file: ShownFile, language: string | undefined, markdown: boolean, first: number, limit: number | undefined): Display {
   const lines = text === "" ? [] : (text.endsWith("\n") ? text.slice(0, -1) : text).split("\n");
   if (lines.length === 0) {
     return {
-      details: { kind: "text", path, text: "", language, markdown, firstLine: 0, lastLine: 0, totalLines: 0 },
+      details: { kind: "text", path, text: "", language, markdown, firstLine: 0, lastLine: 0, totalLines: 0, file },
       summary: `Displayed to the operator: ${path} (empty file).`,
     };
   } else if (first > lines.length) {
@@ -143,7 +166,7 @@ function sliceText(text: string, path: string, language: string | undefined, mar
       const last = first + shown.outputLines - 1;
       const more = shown.truncated ? ` That is the display limit: call display_file with offset ${last + 1} to show more.` : "";
       return {
-        details: { kind: "text", path, text: shown.content, language, markdown, firstLine: first, lastLine: last, totalLines: lines.length },
+        details: { kind: "text", path, text: shown.content, language, markdown, firstLine: first, lastLine: last, totalLines: lines.length, file },
         summary: `Displayed to the operator: ${path}, lines ${first}-${last} of ${lines.length}.${more}`,
       };
     }
@@ -167,5 +190,5 @@ export function registerDisplayFile(pi: ExtensionAPI): void {
     },
     renderCall: displayFileRenderers.renderCall,
     renderResult: displayFileRenderers.renderResult,
-  }, { MAX_LINES: DISPLAY_MAX_LINES, MAX_KB: DISPLAY_MAX_BYTES / 1024 });
+  }, { DISPLAY_LIMIT_MB: DISPLAY_FILE_MAX_BYTES / 1048576, MAX_LINES: DISPLAY_MAX_LINES, MAX_KB: DISPLAY_MAX_BYTES / 1024 });
 }
