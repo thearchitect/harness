@@ -325,8 +325,16 @@ export class Commands {
       return; // ended, or being stopped
     } else {
       const now = this.clock.now();
-      const quiet = now - proc.output.lastLineAt;
-      const note = quiet >= RECENT_MS ? `silent for ${commandSeconds(quiet)}` : `the last ${RECENT_MS / 60_000} min: ${proc.output.recentLineCount(now)} lines; the last line ${commandSeconds(quiet)} ago`;
+      const lastLineAt = proc.output.lastLineAt;
+      let quiet: number;
+      let note: string;
+      if (lastLineAt === undefined) {
+        quiet = now - proc.task.startedAt;
+        note = "it has printed nothing since it started: neither you nor the operator sees its progress";
+      } else {
+        quiet = now - lastLineAt;
+        note = quiet >= RECENT_MS ? `silent for ${commandSeconds(quiet)}` : `the last ${RECENT_MS / 60_000} min: ${proc.output.recentLineCount(now)} lines; the last line ${commandSeconds(quiet)} ago`;
+      }
       const head = `${proc.task.id} ${taskLabel(proc.task)}: running past its expected ${commandSeconds(expectMs)} · ${commandSeconds(now - proc.task.startedAt)}`;
       const block = { ...proc.output.block(head, undefined), notes: [note] };
       this.journal.emit({ source: "task", text: commandBlockText(block), facts: { expectS: Math.round(expectMs / 1000), quietS: Math.round(quiet / 1000) }, task: proc.task, mode: proc.task.resultMode });

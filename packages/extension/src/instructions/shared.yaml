@@ -126,7 +126,7 @@ prompt:
         - The log: combined.log has everything in order, each line stamped with the time since the command started (`+HH:MM:SS.mmm `); stdout.log and stderr.log keep the program's exact text. A time is when harness received the line: a program that buffers its output shows lines in bursts.
         - Output that is not text (binary) is never kept: the log notes where it went and how many bytes it was; bytes you redirect into a file stay in that file.
         - The verdict counts every command that ran: the command fails when any command in it failed, and nothing after it changes that (`; echo …`, `|| true`, `if …`, `exit 0`, `set +o pipefail`). An answer is no failure: a test (`[ … ]`, `test`), `command -v`, a search that found nothing (status 1), a difference found (status 1).
-        - Never hide a command's output from its log: no redirect into a file of your own to read later, no flag that silences a build or a test run to save your context. The log already is that file: harness keeps it, gives you its end, and the operator and the agent that gave you the work watch it while the command runs.
+        - Never hide a command's output from its log: no redirect into a file of your own to read later. The log already is that file: harness keeps it, gives you its end, and the operator and the agent that gave you the work watch it while the command runs.
         - Why: the log is the evidence — from it you find the cause of a failure without running again, and the operator reads the same log in the task's output; the verdict is what you and the operator rely on.
         - So filter as you like to see what matters, and read the log for more.
     wait_on_completion: |-
@@ -134,6 +134,10 @@ prompt:
         - bash is for quick commands only: its timeout is required, and at most 30 seconds.
         - Start anything that may take longer with task_start: builds, test suites, installs, deploys, network calls that may hang, servers, watchers. Give it a name, timeout_s and expect_s: numbers for a task with a result, null for a process that runs until stopped.
         - Why: the operator sees a task and can stop it, and you go on with your work meanwhile.
+        - A task's output is what you and the operator watch while it runs: its overrun event and task_output give you its last lines, and the operator sees every line as it comes.
+        - So a command you start as a task prints its progress as it goes. Before you start it, choose its form that does: a flag of progress or of verbose output, a line per file or step, a build's own log. A program quiet by default is started in its form that prints; no flag that makes a command quieter is added.
+        - Its progress in its own lines answers how far it is: no separate commands to measure it.
+        - Printing costs you nothing: whatever it prints, you get only its last lines.
         - Do not start background processes from bash (`&`, `nohup`).
         - When your next step needs a task's result, end the run: the task's end starts a new run.
         - Do not wait with a guessed `sleep`. A short `sleep` is right only when time itself matters (rate limits, backoff).
@@ -247,7 +251,7 @@ tools:
           - `fork` starts a new subagent from another one's history, in any `cwd`.
           - Sessions: you may read any session of this hub and its tasks, write to any session with task_send, and start a session with task_start — a subagent (subagent: true) you follow as your task, or a session of the workspace (subagent: false), as if the operator had opened it, whose runs you learn of only by reading it. Each only when the operator asks for it or agrees to it in the chat; your own subagents' sessions are yours to look into when your work needs it.
     parameters:
-      command.command: The shell command
+      command.command: "The shell command. Its output is what you and the operator watch while it runs: it prints its progress as it goes — a program quiet by default is started in its form that prints."
       command.cwd: Working directory, relative to the session cwd
       command.name: A short name shown to the operator
       command.watch: "Regular expressions: a matching output line is an event, once each"

@@ -13,7 +13,7 @@ import type { RunMode } from "#protocol/state.ts";
 import { taskResult, type CommandTask, type HarnessEvent, type Task } from "#protocol/tasks.ts";
 import { OUTPUT_STAMP } from "#protocol/terminal-text.ts";
 import type { Prepared } from "../tools/record.ts";
-import { prepareRun } from "../tools/run.ts";
+import { prepareRun, RECENT_MS } from "../tools/run.ts";
 import { shellLaunch, type ShellLaunch } from "../tools/shell.ts";
 import { Commands, type OpenLog } from "./command.ts";
 import type { Journal } from "./journal.ts";
@@ -23,11 +23,15 @@ import { gone, until } from "#testkit/wait.ts";
 const dir = mkdtempSync(join(tmpdir(), "commands-test-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
-/** A clock whose timers fire only when the test says so. */
-function manualClock(): Clock & { fire(): void } {
+/** A clock whose timers fire only when the test says so, and whose time the test may move ahead. */
+function manualClock(): Clock & { fire(): void; advance(ms: number): void } {
   const timers = new Set<() => void>();
+  let skew = 0;
   return {
-    now: () => Date.now(),
+    now: () => Date.now() + skew,
+    advance: (ms) => {
+      skew += ms;
+    },
     setTimeout: (fn) => {
       timers.add(fn);
       return fn;
@@ -145,15 +149,35 @@ describe("command tasks", () => {
     assert.equal(task.facts.expectS, 1);
     await lineOf(task.id, /started/);
     clock.fire();
-    const overrun = told.find(({ event }) => /running past its expected 1\.0 s/.test(event.text));
-    assert.ok(overrun !== undefined, JSON.stringify(told.map(({ event }) => event.text)));
-    assert.match(overrun.event.text, /\n\+\d{2}:\d{2}:\d{2}\.\d{3} started$/);
-    assert.match(overrun.event.text, /the last 5 min: 1 lines|silent for/);
+    const overruns = (): string[] => told.map(({ event }) => event.text).filter((text) => /running past its expected 1\.0 s/.test(text));
+    const recent = overruns()[0];
+    assert.ok(recent !== undefined, JSON.stringify(told.map(({ event }) => event.text)));
+    assert.match(recent, /\n\+\d{2}:\d{2}:\d{2}\.\d{3} started$/, "its block: the last lines");
+    assert.match(recent, /\nthe last 5 min: 1 lines; the last line \d+\.\d s ago\n/, "a line in the last minutes: how many");
+    clock.advance(RECENT_MS);
+    clock.fire();
+    const quiet = overruns()[1];
+    assert.ok(quiet !== undefined, JSON.stringify(told.map(({ event }) => event.text)));
+    assert.match(quiet, /\nsilent for \d+\.\d s\n/, "it printed, then fell quiet: for how long");
+    assert.doesNotMatch(quiet, /printed nothing/);
     commands.stop(task.id, "model");
     await end(task.id);
     const after = told.length;
     clock.fire();
     assert.equal(told.length, after, "no event after its end");
+  });
+
+  test("a task that has printed nothing since its start: its overrun event says neither the model nor the operator sees its progress", async () => {
+    const clock = manualClock();
+    const { commands, told, start, end } = setup(clock);
+    const task = start("sleep 30", { expectMs: 1000 });
+    clock.fire();
+    const overrun = told.find(({ event }) => /running past its expected 1\.0 s/.test(event.text));
+    assert.ok(overrun !== undefined, JSON.stringify(told.map(({ event }) => event.text)));
+    assert.match(overrun.event.text, /\nit has printed nothing since it started: neither you nor the operator sees its progress$/);
+    assert.doesNotMatch(overrun.event.text, /silent for/);
+    commands.stop(task.id, "model");
+    await end(task.id);
   });
 
   test("its state: exit 0 is done, another exit failed, a stop stopped (by whom, by which signal)", async () => {

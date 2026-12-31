@@ -188,8 +188,8 @@ export class CommandOutput {
   /** What the command showed, as it printed it, for scripts (at most STRUCTURED_STREAM_MAX_BYTES each). */
   private readonly shownBytes: Record<OutputStream, { chunks: Buffer[]; bytes: number }> = { stdout: { chunks: [], bytes: 0 }, stderr: { chunks: [], bytes: 0 } };
   private readonly listeners = new Set<(line: OutputLine) => void>();
-  /** When the last line came (the start before any). */
-  lastLineAt: number;
+  /** When the last line came; undefined before the first. */
+  lastLineAt: number | undefined;
   /** The times of the lines of the last minutes (the events of a task past its expected time). */
   private readonly recentLines: number[] = [];
 
@@ -199,7 +199,6 @@ export class CommandOutput {
     this.filters = "recording" in prepared && prepared.recording.filters;
     this.clock = options.clock ?? systemClock;
     this.startedAt = this.clock.now();
-    this.lastLineAt = this.startedAt;
     mkdirSync(dir, { recursive: true });
     const openLog = options.openLog ?? openFile;
     this.files = {
