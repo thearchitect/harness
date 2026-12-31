@@ -1173,6 +1173,9 @@ stdenvNoCC.mkDerivation {
   pname = "harness";
   version = harnessVersion;
   dontUnpack = true;
+  # share/man holds only a link to git review's page (gitReviewShare's): nothing of its own to
+  # compress, and the hook's `xargs gzip` without files would write an empty gzip into the log
+  dontGzipMan = true;
   # the shell's completions of harness (packages/cli/src/complete.ts), where the profiles find them
   nativeBuildInputs = [ installShellFiles ];
   postInstall = ''
