@@ -11,11 +11,14 @@ import { isDarkBackground, prepare, svg, text, type DiagramFailure } from "#clie
 import { DiagramQueue } from "#client/diagrams/queue.ts";
 import { initRaster, png } from "./diagram-raster.ts";
 import type { DiagramAnswer, DiagramDrawing, DiagramRequest, ToDiagrams } from "./diagram-client.ts";
+import { answerMemoryProbe } from "./memory-probe.ts";
 
 const port = parentPort;
 if (port === null) {
   throw new Error("diagram-worker.ts runs as a worker thread (diagram-client.ts starts it)");
 } else {
+  // a test's measure of this thread (memory-probe.ts), on a channel of its own
+  answerMemoryProbe();
   // every diagram type, once: the first request waits for it
   const prepared = prepare();
   let raster: Promise<void> | undefined;

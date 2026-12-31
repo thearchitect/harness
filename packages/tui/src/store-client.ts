@@ -5,7 +5,7 @@
 // fails every call in flight, is told once (`client_store_failed`), and the window goes on with its
 // copies in memory. The worker holds the process only while a call waits for it.
 
-import { Worker } from "node:worker_threads";
+import type { Worker } from "node:worker_threads";
 import { workerStore, type StoreFailed, type StorePort } from "#client/store/worker-store.ts";
 import { SqlStore, type Answer, type IngestedHeld, type OpenedStore, type Reconciled, type SessionStore, type StoreNote, type StoredView } from "#client/store/store.ts";
 import type { Held, JournalTold, NumberRange } from "#client/store/ingest.ts";
@@ -13,6 +13,7 @@ import type { StoredAnswer, StoredBranch, StoredJournal, StoredMatch, StoredResu
 import type { Matcher } from "#client/model/item-text.ts";
 import type { JournalLine, SessionListItem } from "#protocol/hub.ts";
 import { entry } from "#protocol/app-root.ts";
+import { probedWorker } from "./memory-probe.ts";
 import { nodeSqlDriver } from "./sql-node.ts";
 
 /** What the store's thread is given: the harness home whose `client/sessions.db` it opens. */
@@ -23,7 +24,7 @@ export type StoreWorkerNote = { note: StoreNote };
 
 /** The window's store in `home`, on its thread. */
 export function openTuiStore(home: string): OpenedStore {
-  return storeOnWorker(new Worker(entry("tui-store-worker"), { workerData: { home } satisfies TuiStoreWorkerData }));
+  return storeOnWorker(probedWorker("store", entry("tui-store-worker"), { workerData: { home } satisfies TuiStoreWorkerData }));
 }
 
 /** A store served by `worker` (a thread serving its store as store-worker.ts does). */

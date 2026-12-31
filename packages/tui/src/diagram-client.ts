@@ -4,9 +4,10 @@
 // diagram, never holds the process (the window holds itself), and one that fails (it throws, it
 // ends) is told once — every block stays code from then on.
 
-import { Worker } from "node:worker_threads";
+import type { Worker } from "node:worker_threads";
 import type { DiagramCharset, DiagramColors, DiagramFailure, DiagramText } from "#client/diagrams/mermaid.ts";
 import { entry } from "#protocol/app-root.ts";
+import { probedWorker } from "./memory-probe.ts";
 
 /**
  * A fence's request: `block` its key in the view, `key` the request's signature (its source, whether
@@ -51,7 +52,7 @@ export type DiagramChannel = {
 
 /** The window's diagrams on their thread (`tui-diagram-worker`), started at the first request. */
 export function openDiagramWorker(): DiagramChannel {
-  return new DiagramWorker(() => new Worker(entry("tui-diagram-worker")));
+  return new DiagramWorker(() => probedWorker("diagrams", entry("tui-diagram-worker")));
 }
 
 /** Whether the thread runs: not yet, running, failed (told once), closed by the window. */

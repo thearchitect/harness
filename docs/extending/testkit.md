@@ -140,15 +140,31 @@ row, and whether the terminal holds what draws it (`tui.images()`: placements ma
 stand's home (`createStandHome()`: the scripted model, no user configuration), its hub held by the
 window, keys sent as a terminal sends them (legacy bytes, or the kitty protocol with `kitty:
 true`), the screen read back through a headless xterm; `tui.web()` turns on the hub's network on a
-loopback port, pairs a browser by a one-time link and opens the web app the hub serves.
+loopback port, pairs a browser by a one-time link and opens the web app the hub serves. The terminal
+is the driver's alone (what names the outer one, kitty or Ghostty, is not inherited): with
+`kittyGraphics: true` it is kitty's (`KITTY_WINDOW_ID`, its answer to the cell's size), images and
+diagrams drawn as kitty's pictures; with `frames: true` it keeps every frame the window draws
+(`tui.frames()`: the screen's text at the end of each synchronized output, pi-tui's frame), for a
+test that proves what each frame showed; `tui.pid` names the window's records in the log.
+
+A stand's home gets its sessions before its hub starts: `fixtures/sessions.ts` writes them
+(questions and answers, tool outputs of a size, images read — pictures of seeded noise,
+`fixtures/png.ts`, as heavy as screenshots — and Mermaid diagrams in the answers, spread over the
+turns, a name), `stand/workspace.ts` `openTabs` opens them as tabs, in order.
 
 Memory is measured on the product: with `memoryProbe: true` the window and its hub run with
 node's `--expose-gc` (`NODE_OPTIONS`) and `HARNESS_MEMORY_PROBE=1`, and `tui.memory()` sends the
 window SIGUSR2 (`packages/tui/src/memory-probe.ts`): it collects its garbage, has the hub it holds
-do the same in its thread (`LocalHub.memory()`), and writes a mark with each one's heap in use.
-`tests/smoke/memory-budget.test.ts` holds both to their budgets on generated sessions
-(`fixtures/sessions.ts`: about 300 MB, and one of 5 000 entries) after loading ahead settles and
-after the long session is scrolled from its end to its start.
+do the same in its thread (`LocalHub.memory()`) and each of its own threads (`probedWorker`: the
+store's and the diagrams', each asked on a channel of its own), and writes a mark with each one's
+heap in use and the process's resident set. `tests/smoke/memory-budget.test.ts` holds the window's
+three heaps together and the hub's to their budgets on a stand like an operator's (about 300 MB of
+sessions no tab shows, six tabs of long outputs with images, one with diagrams, in kitty), after
+reading ahead settles and after each tab is gone through from its start to its end; it prints the
+window's longest pause (`loop_stall`), never judging it. `tests/scenarios/startup-load.test.ts`
+proves a start on a large home by the frames and the order of the window's and its hub's log
+records: the shown tab's end first, a stored end shown at once, never an empty transcript, and a
+start again taking the end from the store.
 
 `tests/smoke/golden-path.test.ts` walks the golden path on both clients and one hub: sessions
 answer, new sessions in each client, a tab closes, a draft is the hub's, the session's terminal is

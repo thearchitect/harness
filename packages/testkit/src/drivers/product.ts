@@ -43,6 +43,10 @@ export type ProductOptions = {
   account?: string;
   /** The window answers `memory()` (tui/memory-probe.ts): node's collector exposed to it and its hub, the probe on. */
   memoryProbe?: boolean;
+  /** The terminal shows images by the kitty graphics protocol (kitty's environment, its answer to the cell size): none by default, the outer terminal's never taken. */
+  kittyGraphics?: boolean;
+  /** Every frame the window draws kept as the screen's text once it is on it (`frames()`). */
+  frames?: boolean;
   /** More of the window's environment: what a machine reached over ssh needs (sshMachine). */
   env?: Record<string, string>;
 };
@@ -50,7 +54,9 @@ export type ProductOptions = {
 /** Where the product's agents look: the stand's scripted model, no user configuration. */
 function productEnv(options: ProductOptions): Record<string, string> {
   // the bundle serves its own web build: an outer harness's (these tests run inside one) would win over it in its launcher
-  const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== "HARNESS_APP_WEB"));
+  // and the terminal is the driver's: what names the outer one (kitty, Ghostty) is not inherited
+  const outer = new Set(["HARNESS_APP_WEB", "KITTY_WINDOW_ID", "TERM_PROGRAM", "GHOSTTY_RESOURCES_DIR"]);
+  const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && !outer.has(entry[0])));
   // the session's terminal runs a plain shell, not the user's (fish greetings, prompts and syntax are theirs);
   // the update is not asked for: the answer depends on the network and the day
   return {
@@ -64,16 +70,29 @@ function productEnv(options: ProductOptions): Record<string, string> {
     HARNESS_ACCOUNT: options.account ?? "alice@harness",
     // the window marks when it is idle (tui/idle.ts): the driver waits for that, never for time
     [IDLE_MARKS_ENV]: "1",
+    // kitty's environment: images by its protocol, as placeholders (tui/kitty-placeholders.ts)
+    ...(options.kittyGraphics === true ? { KITTY_WINDOW_ID: "1" } : {}),
     ...(options.memoryProbe === true ? { NODE_OPTIONS: [inherited.NODE_OPTIONS, "--expose-gc"].filter((option) => option !== undefined && option !== "").join(" "), [MEMORY_PROBE_ENV]: "1" } : {}),
     ...options.env,
   };
 }
 
-/** The window's marks (tui/idle.ts, tui/memory-probe.ts): idle (the input bytes it read; its size), busy (what it waits on), memory (its heap in use and its hub's). */
+/** The window's marks (tui/idle.ts, tui/memory-probe.ts): idle (the input bytes it read; its size), busy (what it waits on), memory (its heaps in use, its hub's, its resident set). */
 const MARK = /\x1b_harness-(idle|busy|memory);([^\x1b]*)\x1b\\/g;
 
-/** What a window and the hub it holds keep in use after a collection (bytes). */
-export type MemoryUse = { window: number; hub: number };
+/** The end of a frame: pi-tui draws each in synchronized output. */
+const FRAME_END = "\x1b[?2026l";
+
+/** What a terminal of 9×18-pixel cells answers to the question of its cell size (CSI 16 t). */
+const CELL_SIZE_QUERY = "\x1b[16t";
+const CELL_SIZE_ANSWER = "\x1b[6;18;9t";
+
+/**
+ * What a window and the hub it holds keep in use (bytes): the heaps after a collection — the
+ * window's thread (`window`), each of its own threads by name (`threads`: `store`, `diagrams` once
+ * it runs), the hub's thread — and the process's resident set (`rss`, the hub's thread in it).
+ */
+export type MemoryUse = { window: number; hub: number; rss: number; threads: Record<string, number> };
 
 export class ProductTui {
   readonly options: ProductOptions;
@@ -97,7 +116,11 @@ export class ProductTui {
   /** The start of a mark cut by the end of a write, read with the next. */
   private markCut = "";
   /** The memory marks read so far: the last one, and how many. */
-  private measured: { count: number; last: { window: number; hub: number | undefined } | undefined } = { count: 0, last: undefined };
+  private measured: { count: number; last: { window: number; hub: number | undefined; rss: number; threads: Record<string, number> } | undefined } = { count: 0, last: undefined };
+  /** The frames drawn so far, each the screen's text once on it (`frames`). */
+  private readonly drawn: string[] = [];
+  /** The start of a frame's end cut by the end of a write, found with the next. */
+  private frameCut = "";
 
   private constructor(options: ProductOptions) {
     this.options = options;
@@ -121,8 +144,23 @@ export class ProductTui {
       } else {
         // a legacy terminal does not answer: pi-tui reads legacy bytes
       }
-      // a mark counts once the terminal shows what came before it
-      this.pending = this.pending.then(() => new Promise<void>((resolve) => this.term.write(data, resolve))).then(() => this.readMarks(data));
+      // pi-tui asks for the cell's size in pixels where images are shown: kitty answers it
+      if (options.kittyGraphics === true && data.includes(CELL_SIZE_QUERY)) {
+        this.input(CELL_SIZE_ANSWER);
+      } else {
+        // no images, or not asked
+      }
+      // each frame kept once the terminal shows it; a mark counts once the terminal shows what came before it
+      for (const part of options.frames === true ? this.framesOf(data) : [{ data, frame: false }]) {
+        this.pending = this.pending.then(() => new Promise<void>((resolve) => this.term.write(part.data, resolve))).then(() => {
+            if (part.frame) {
+              this.drawn.push(this.text());
+            } else {
+              // a part that ends no frame
+            }
+          });
+      }
+      this.pending = this.pending.then(() => this.readMarks(data));
     });
     // its part in the watchdog while it runs: its screen for the report; its progress is its stand's logs
     // (a frame is none: a clock redraws a window that waits for nothing); a hang ends it as a system
@@ -155,6 +193,43 @@ export class ProductTui {
     return tui;
   }
 
+  /** A write cut after each frame's end (one cut by the write's end found with the next): each part, and whether a frame ends with it. */
+  private framesOf(data: string): { data: string; frame: boolean }[] {
+    const text = this.frameCut + data;
+    const parts: { data: string; frame: boolean }[] = [];
+    let from = 0;
+    for (let at = text.indexOf(FRAME_END); at !== -1; at = text.indexOf(FRAME_END, at + FRAME_END.length)) {
+      // the end's last byte is in this write: what the cut held was written with the write before
+      const end = at + FRAME_END.length - this.frameCut.length;
+      parts.push({ data: data.slice(from, end), frame: true });
+      from = end;
+    }
+    if (from < data.length) {
+      parts.push({ data: data.slice(from), frame: false });
+    } else {
+      // the write ends with a frame
+    }
+    // a frame's end begun at the end of this write: found with the next
+    const tail = text.slice(Math.max(0, text.length - FRAME_END.length + 1));
+    const begun = Array.from({ length: tail.length }, (_, index) => tail.slice(index)).find((rest) => FRAME_END.startsWith(rest));
+    this.frameCut = begun ?? "";
+    return parts;
+  }
+
+  /** Every frame the window drew so far, each the screen's text once on it (`frames`). */
+  frames(): readonly string[] {
+    if (this.options.frames !== true) {
+      throw new Error("the window was started without frames");
+    } else {
+      return this.drawn;
+    }
+  }
+
+  /** The window's process (its log's records carry it). */
+  get pid(): number {
+    return this.pty.pid;
+  }
+
   /** Everything the window reads goes through here: its count is what an idle mark answers. */
   private input(data: string): void {
     this.written += Buffer.byteLength(data, "utf8");
@@ -170,8 +245,15 @@ export class ProductTui {
         this.idle = { bytes: Number(bytes), columns: Number(columns), rows: Number(rows) };
         this.waiting = undefined;
       } else if (match[1] === "memory") {
-        const [window, hub] = (match[2] ?? "").split(";");
-        this.measured = { count: this.measured.count + 1, last: { window: Number(window), hub: hub !== undefined && hub !== "" ? Number(hub) : undefined } };
+        const [window, hub, rss, threads] = (match[2] ?? "").split(";");
+        const named = (threads ?? "")
+          .split(",")
+          .filter((thread) => thread !== "")
+          .map((thread) => thread.split("="));
+        this.measured = {
+          count: this.measured.count + 1,
+          last: { window: Number(window), hub: hub !== undefined && hub !== "" ? Number(hub) : undefined, rss: Number(rss), threads: Object.fromEntries(named.map(([name, heap]) => [name ?? "", Number(heap)])) },
+        };
       } else {
         const [bytes, size, what] = (match[2] ?? "").split(";");
         const [columns, rows] = (size ?? "").split("x");
@@ -284,7 +366,7 @@ export class ProductTui {
       if (last === undefined || last.hub === undefined) {
         throw new Error(`the window holds no hub to measure (its mark: ${JSON.stringify(last)})`);
       } else {
-        return { window: last.window, hub: last.hub };
+        return { window: last.window, hub: last.hub, rss: last.rss, threads: last.threads };
       }
     }
   }

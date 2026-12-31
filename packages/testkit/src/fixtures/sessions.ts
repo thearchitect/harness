@@ -2,13 +2,16 @@
 // SessionManager as an agent writes them, in the stand's project. A turn is a question and its
 // answer; with `outputBytes`, a tool's call and its result of that size between them — where the
 // bulk of real sessions is. Texts are lines of a seeded generator's pool, each numbered by its
-// session's label and turn: a reader parses every one into a string of its own.
+// session's label and turn: a reader parses every one into a string of its own. A session may be
+// named, read images (a picture of noise each, as heavy as a screenshot) and answer with Mermaid
+// diagrams, spread evenly over its turns.
 
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { cwdSessionsDir } from "#protocol/layout.ts";
 import type { StandHome } from "../stand/stand.ts";
+import { png } from "./png.ts";
 
 export type GeneratedSession = { id: string; path: string; entries: number; bytes: number };
 
@@ -20,7 +23,37 @@ export type GeneratedShape = {
   outputBytes: number;
   /** The generator's seed: the same seed, the same texts. */
   seed: number;
+  /** Its name (a session_info entry first): the lane shows it in place of the first question. */
+  name?: string;
+  /** Images read (a `read` call and its result with a PNG of noise, `width`×`height`), spread over the turns. */
+  images?: { count: number; width: number; height: number };
+  /** Answers with a Mermaid diagram (a ```mermaid block after the answer's text), spread over the turns. */
+  diagrams?: number;
 };
+
+/** The diagrams answers draw, one kind after another; `turn` makes each its own. */
+const DIAGRAMS: ((turn: number) => string)[] = [
+  (turn) => `flowchart TD\n  A[turn ${turn}] --> B{ready}\n  B -->|yes| C[draw]\n  B -->|no| D[wait]\n  D --> B`,
+  (turn) => `sequenceDiagram\n  participant W as window\n  participant H as hub\n  W->>H: journal_read ${turn}\n  H-->>W: entries`,
+  (turn) => `pie title turn ${turn}\n  "read" : ${turn + 3}\n  "drawn" : 5\n  "left" : 2`,
+  (turn) => `stateDiagram-v2\n  [*] --> loading\n  loading --> ready: page ${turn}\n  ready --> [*]`,
+  (turn) => `classDiagram\n  class Planner${turn} {\n    +replan()\n  }\n  Planner${turn} --> Store`,
+];
+
+/** A diagram of the kind whose turn it is. */
+function diagramOf(turn: number): string {
+  const kind = DIAGRAMS[turn % DIAGRAMS.length];
+  if (kind === undefined) {
+    throw new Error("no diagrams to draw");
+  } else {
+    return kind(turn);
+  }
+}
+
+/** The turns of `turns` that carry one of `count` things, spread evenly. */
+function spread(turns: number, count: number): Set<number> {
+  return new Set(Array.from({ length: Math.min(count, turns) }, (_, index) => Math.floor(((index + 0.5) * turns) / count)));
+}
 
 /** A line's length in the outputs (a terminal's width, about). */
 const LINE = 80;
@@ -34,7 +67,15 @@ const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2
 export function generateSession(home: StandHome, shape: GeneratedShape): GeneratedSession {
   const session = SessionManager.create(home.project, cwdSessionsDir(home.layout.sessions, resolve(home.project)));
   const text = lines(shape.seed);
+  const images = spread(shape.turns, shape.images?.count ?? 0);
+  const diagrams = spread(shape.turns, shape.diagrams ?? 0);
   let entries = 0;
+  if (shape.name !== undefined) {
+    session.appendSessionInfo(shape.name);
+    entries += 1;
+  } else {
+    // named by its first question
+  }
   for (let turn = 0; turn < shape.turns; turn += 1) {
     const timestamp = Date.now();
     session.appendMessage({ role: "user", content: [{ type: "text", text: `${shape.label} question ${turn}: ${text(2)}` }], timestamp });
@@ -63,9 +104,39 @@ export function generateSession(home: StandHome, shape: GeneratedShape): Generat
     } else {
       // a question and its answer alone
     }
+    const image = shape.images;
+    if (image !== undefined && images.has(turn)) {
+      const callId = `read-${shape.seed}-${turn}`;
+      const data = png(image.width, image.height, 0x40, { seed: shape.seed * 100_003 + turn }).toString("base64");
+      session.appendMessage({
+        role: "assistant",
+        content: [{ type: "toolCall", id: callId, name: "read", arguments: { path: `${shape.label}-${turn}.png` } }],
+        api: "openai-completions",
+        provider: "scenario",
+        model: "scripted",
+        usage,
+        stopReason: "toolUse",
+        timestamp,
+      });
+      session.appendMessage({
+        role: "toolResult",
+        toolCallId: callId,
+        toolName: "read",
+        content: [
+          { type: "text", text: "Read image file [image/png]" },
+          { type: "image", data, mimeType: "image/png" },
+        ],
+        isError: false,
+        timestamp,
+      });
+      entries += 2;
+    } else {
+      // no image this turn
+    }
+    const diagram = diagrams.has(turn) ? `\n\n\`\`\`mermaid\n${diagramOf(turn)}\n\`\`\`` : "";
     session.appendMessage({
       role: "assistant",
-      content: [{ type: "text", text: `${shape.label} answer ${turn}: ${text(3)}` }],
+      content: [{ type: "text", text: `${shape.label} answer ${turn}: ${text(3)}${diagram}` }],
       api: "openai-completions",
       provider: "scenario",
       model: "scripted",

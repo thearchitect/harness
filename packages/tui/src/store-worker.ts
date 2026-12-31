@@ -5,6 +5,7 @@
 
 import { parentPort, workerData } from "node:worker_threads";
 import { serveStore, type StorePort } from "#client/store/worker-store.ts";
+import { answerMemoryProbe } from "./memory-probe.ts";
 import { openStoreFile } from "./sql-node.ts";
 import type { StoreWorkerNote, TuiStoreWorkerData } from "./store-client.ts";
 
@@ -13,6 +14,8 @@ if (port === null) {
   throw new Error("store-worker.ts runs as a worker thread (store-client.ts starts it)");
 } else {
   const { home } = workerData as TuiStoreWorkerData;
+  // a test's measure of this thread (memory-probe.ts), on a channel of its own
+  answerMemoryProbe();
   const channel: StorePort = {
     post: (message, transfer) => port.postMessage(message, transfer ?? []),
     listen: (listener) => port.on("message", listener),
