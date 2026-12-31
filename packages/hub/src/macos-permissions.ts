@@ -1,5 +1,5 @@
 // The macOS permissions of the hub's machine (HubStatus `permissions`): Harness.app's, which answers
-// for the hub and its agents. The installed copy's `Harness --permissions …` tells them and asks for
+// for the hub and its agents. The installed copy's `Harness Launcher --permissions …` tells them and asks for
 // one (nix/macos-app/permissions.m), answering for itself wherever it is started from; the hub
 // decides how a permission is asked for (protocol/permissions.ts `requestWay`) and what Harness's
 // answers mean on the running macOS (`decidePermissions`). A test stand gives the states in a file
@@ -8,10 +8,9 @@
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
 import type { PermissionState } from "#protocol/hub.ts";
 import { MAIN_AUTOMATION_TARGETS, parsePermissionCheck, parsePermissionLines, PERMISSION_SERVICES, type PermissionSystem } from "#protocol/permissions.ts";
-import { harnessAppPath } from "./apps.ts";
+import { HARNESS_APP_EXECUTABLE, harnessAppExecutable, harnessAppPath } from "./apps.ts";
 
 /** HARNESS_PERMISSIONS: `none`, no permissions on any system; a path, a test stand's states there (JSON lines; no file: none). */
 export const PERMISSIONS_ENV = "HARNESS_PERMISSIONS";
@@ -143,13 +142,13 @@ export function harnessAppPermissions(executable: string, runner: Run = run): Pe
       } else {
         const result = await runner(executable, ["--permissions", "check"]);
         if (result.code !== 0) {
-          return unknownPermissions(`Harness --permissions failed: ${firstLine(result.stderr)}`);
+          return unknownPermissions(`${HARNESS_APP_EXECUTABLE} --permissions failed: ${firstLine(result.stderr)}`);
         } else {
           try {
             const { system, permissions } = parsePermissionCheck(result.stdout);
             return system !== undefined ? decidePermissions(system, permissions) : permissions; // a Harness placed before it told the system: as it says
           } catch (error) {
-            return unknownPermissions(`Harness --permissions failed: ${error instanceof Error ? error.message : String(error)}`);
+            return unknownPermissions(`${HARNESS_APP_EXECUTABLE} --permissions failed: ${error instanceof Error ? error.message : String(error)}`);
           }
         }
       }
@@ -160,7 +159,7 @@ export function harnessAppPermissions(executable: string, runner: Run = run): Pe
       } else {
         const result = await runner(executable, ["--permissions", way === "ask" ? "request" : "settings", service, ...(target !== undefined ? [target] : [])]);
         if (result.code !== 0) {
-          throw new Error(`Harness --permissions failed: ${firstLine(result.stderr)}`);
+          throw new Error(`${HARNESS_APP_EXECUTABLE} --permissions failed: ${firstLine(result.stderr)}`);
         } else {
           // asked, or its pane open
         }
@@ -190,7 +189,7 @@ export function platformPermissions(env: NodeJS.ProcessEnv = process.env, platfo
   } else if (given !== undefined && given !== "") {
     return standPermissions(given);
   } else if (platform === "darwin" && app !== undefined) {
-    return harnessAppPermissions(join(app, "Contents", "MacOS", "Harness"));
+    return harnessAppPermissions(harnessAppExecutable(app));
   } else {
     return undefined;
   }

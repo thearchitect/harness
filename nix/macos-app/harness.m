@@ -1,26 +1,27 @@
 /*
- * Harness: the main executable of Harness.app (docs/operations/install.md, "The Harness app"). macOS
- * asks the app whose executable started a process tree — its responsible process — for the
- * privacy permissions of everything in that tree, and binds a grant to the app's signature: this
- * program, inside the copy harness signs, is that process for harness's windows and its hub.
+ * Harness Launcher: the main executable of Harness.app (docs/operations/install.md, "The Harness
+ * app"); a name no command of the bundle has in any letter case, since kitty puts this directory
+ * first on its windows' PATH. macOS asks the app whose executable started a process tree — its
+ * responsible process — for the privacy permissions of everything in that tree, and binds a grant
+ * to the app's signature: this program, inside the copy harness signs, is that process for
+ * harness's windows and its hub.
  *
- *   Harness [kitty's arguments...]     the window: kitty beside this program (its real path), with
- *                                      the PATH nixpkgs' kitty wrapper adds (KITTY_PATH_SUFFIX,
- *                                      kitty-path.py), exec'd with the arguments as they are
- *   Harness --launch <command...>      the command through the user's login shell (`-l -c 'exec
- *                                      <command...>'`: the shell becomes the command), as this
- *                                      process's child, this process its parent: SIGTERM, SIGINT
- *                                      and SIGHUP passed on; its exit code, or 128+N for its signal
- *                                      N; LANG=en_US.UTF-8 when unset. launchd's environment is
- *                                      bare, and what the command runs needs the user's PATH and
- *                                      variables: `-l` without `-i` (no terminal to be interactive in)
- *   Harness --swap <a> <b>             two directories exchanged at once (renamex_np RENAME_SWAP):
- *                                      a new copy of the app takes the place of the old one
- *   Harness --permissions <mode...>    Harness.app's privacy permissions (permissions.m): this
- *                                      program again, its responsibility disclaimed, as
- *                                      `--permissions-own <mode...>` — so that it answers for
- *                                      itself, never for the app that started it (a terminal, a
- *                                      hub before it runs as the app's service)
+ *   Harness Launcher [kitty's arguments...]
+ *       the window: kitty beside this program (its real path), with the PATH nixpkgs' kitty
+ *       wrapper adds (KITTY_PATH_SUFFIX, kitty-path.py), exec'd with the arguments as they are
+ *   Harness Launcher --launch <command...>
+ *       the command through the user's login shell (`-l -c 'exec <command...>'`: the shell becomes
+ *       the command), as this process's child, this process its parent: SIGTERM, SIGINT and
+ *       SIGHUP passed on; its exit code, or 128+N for its signal N; LANG=en_US.UTF-8 when unset.
+ *       launchd's environment is bare, and what the command runs needs the user's PATH and
+ *       variables: `-l` without `-i` (no terminal to be interactive in)
+ *   Harness Launcher --swap <a> <b>
+ *       two directories exchanged at once (renamex_np RENAME_SWAP): a new copy of the app takes
+ *       the place of the old one
+ *   Harness Launcher --permissions <mode...>
+ *       Harness.app's privacy permissions (permissions.m): this program again, its responsibility
+ *       disclaimed, as `--permissions-own <mode...>` — so that it answers for itself, never for
+ *       the app that started it (a terminal, a hub before it runs as the app's service)
  *
  * Service flags start with `--`, as kitty's own do: a flag not listed here is kitty's.
  */
@@ -273,14 +274,14 @@ static int swap(const char *a, const char *b) {
 int main(int argc, char **argv) {
   if (argc >= 2 && strcmp(argv[1], "--launch") == 0) {
     if (argc < 3) {
-      fprintf(stderr, "usage: Harness --launch <command> [argument...]\n");
+      fprintf(stderr, "usage: \"Harness Launcher\" --launch <command> [argument...]\n");
       return 2;
     } else {
       return launch(argv + 2);
     }
   } else if (argc >= 2 && strcmp(argv[1], "--swap") == 0) {
     if (argc != 4) {
-      fprintf(stderr, "usage: Harness --swap <directory> <directory>\n");
+      fprintf(stderr, "usage: \"Harness Launcher\" --swap <directory> <directory>\n");
       return 2;
     } else {
       return swap(argv[2], argv[3]);

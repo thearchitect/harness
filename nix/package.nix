@@ -1052,7 +1052,8 @@ let
   # where the bundle keeps the kitty configuration: macOS's is found there by packages/hub/src/apps.ts
   kittyConfigDir = if stdenv.hostPlatform.isDarwin then "share/harness/macos/kitty-config" else "share/harness/kitty-config";
   kittyApp = "${kitty}/Applications/kitty.app";
-  # macOS: Harness, the app's main executable (macos-app/harness.m): the window (kitty beside it,
+  # macOS: Harness Launcher, the app's main executable (macos-app/harness.m; a name no command of the
+  # bundle has in any letter case: kitty puts its directory first on its windows' PATH): the window (kitty beside it,
   # with the PATH kitty's wrapper adds, taken from the wrapper here: kitty-path.py fails the build
   # when the wrapper changed), `--launch`, `--swap` and `--permissions` (macos-app/permissions.m:
   # the frameworks it asks, SQLite for the TCC databases)
@@ -1063,23 +1064,23 @@ let
     buildInputs = [ sqlite ];
     buildPhase = ''
       python3 kitty-path.py ${kittyApp}/Contents/MacOS/kitty ${kittyApp}/Contents/MacOS/.kitty-wrapped kitty-path.h
-      $CC -O2 -Wall -Wextra -Werror -fobjc-arc -o Harness harness.m permissions.m \
+      $CC -O2 -Wall -Wextra -Werror -fobjc-arc -o launcher harness.m permissions.m \
         -framework AppKit -framework ApplicationServices -framework AVFoundation -framework Contacts \
         -framework CoreBluetooth -framework CoreGraphics -framework EventKit -framework IOKit \
         -framework Network -framework Photos -lsqlite3
     '';
     installPhase = ''
-      install -Dm755 Harness $out/bin/Harness
+      install -Dm755 launcher "$out/bin/Harness Launcher"
     '';
   };
   # macOS: an app of its own around the bundle's kitty — its name, identifier and icon
   # (harness-app.py); its executables real files, which the copy `harness __apps` signs answers for
-  # (Harness, and kitty's program unwrapped); kitten, kitty's resources and frameworks by links
+  # (Harness Launcher, and kitty's program unwrapped); kitten, kitty's resources and frameworks by links
   # (kitty finds them through its real path), Terminus in its own fonts
   harnessApp = runCommand "harness-app-macos" { nativeBuildInputs = [ python3 ]; } ''
     app=$out/Applications/Harness.app
     mkdir -p $app/Contents/MacOS $app/Contents/Resources/fonts
-    install -m755 ${harnessExecutable}/bin/Harness $app/Contents/MacOS/Harness
+    install -m755 "${harnessExecutable}/bin/Harness Launcher" "$app/Contents/MacOS/Harness Launcher"
     install -m755 ${kittyApp}/Contents/MacOS/.kitty-wrapped $app/Contents/MacOS/kitty
     ln -s ${kittyApp}/Contents/MacOS/kitten $app/Contents/MacOS/kitten
     ln -s ${kittyApp}/Contents/Frameworks $app/Contents/Frameworks

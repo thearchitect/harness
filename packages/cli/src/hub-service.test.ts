@@ -7,10 +7,10 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { layoutOf } from "#protocol/layout.ts";
-import { installService, removeService, SERVICE_LABEL, serviceJob, servicePlist, servicePlistPath, serviceStatus, stableHarness, statusLines, type ServicePlace } from "./hub-service.ts";
+import { installService, removeService, SERVICE_LABEL, serviceJob, serviceLauncherStale, servicePlist, servicePlistPath, serviceStatus, stableHarness, statusLines, type ServicePlace } from "./hub-service.ts";
 
 /** A bundle in a store of its own, and a profile's link to its harness. */
 function bundle(root: string): { store: string; harness: string; profile: string } {
@@ -47,12 +47,12 @@ function place(root: string, executable: string, answers: Record<string, number>
   };
 }
 
-test("the job: Harness --launch the profile's harness hub [--config], HARNESS_HOME kept when set, its log; the plist's keys", (t) => {
+test("the job: Harness Launcher --launch the profile's harness hub [--config], HARNESS_HOME kept when set, its log; the plist's keys", (t) => {
   const root = mkdtempSync(join(tmpdir(), "harness-service-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const { profile } = bundle(root);
   const { place: at } = place(root, profile);
-  const harness = join(root, "home", "Applications", "Harness.app", "Contents", "MacOS", "Harness");
+  const harness = join(root, "home", "Applications", "Harness.app", "Contents", "MacOS", "Harness Launcher");
 
   const job = serviceJob(at, "hub & co.json");
   assert.deepEqual(job.programArguments, [harness, "--launch", profile, "hub", "--config", join(process.cwd(), "hub & co.json")]);
@@ -111,8 +111,10 @@ test("install: refused without a placed Harness.app; the plist written, booted o
 
   const macos = join(root, "home", "Applications", "Harness.app", "Contents", "MacOS");
   mkdirSync(macos, { recursive: true });
-  writeFileSync(join(macos, "Harness"), "");
+  writeFileSync(join(macos, "Harness Launcher"), "");
+  assert.equal(serviceLauncherStale(join(root, "home")), false, "no plist: nothing to tell");
   const plist = await installService(at);
+  assert.equal(serviceLauncherStale(join(root, "home")), false, "it names this launcher");
   assert.equal(plist, servicePlistPath(join(root, "home")));
   assert.equal(readFileSync(plist, "utf8"), servicePlist(serviceJob(at)));
   assert.ok(existsSync(layoutOf(join(root, "h")).log), "the log's directory made");
@@ -121,6 +123,13 @@ test("install: refused without a placed Harness.app; the plist written, booted o
     { command: "/bin/launchctl", args: ["bootstrap", "gui/501", plist] },
   ]);
   await assert.rejects(installService(place(root, profile, { bootstrap: 5 }).place), /launchctl bootstrap: launchctl said no/);
+
+  // an earlier harness's plist: its launcher `Harness`
+  const earlier = join(root, "earlier");
+  const job = serviceJob({ ...at, home: earlier });
+  mkdirSync(dirname(servicePlistPath(earlier)), { recursive: true });
+  writeFileSync(servicePlistPath(earlier), servicePlist({ ...job, programArguments: [join(earlier, "Applications", "Harness.app", "Contents", "MacOS", "Harness"), ...job.programArguments.slice(1)] }));
+  assert.equal(serviceLauncherStale(earlier), true, "it names an old launcher");
 
   const printed = `gui/501/${SERVICE_LABEL} = {\n\tactive count = 1\n\tstate = running\n\tprogram = Harness\n\tpid = 4242\n}\n`;
   const running = place(root, profile, {}, printed).place;

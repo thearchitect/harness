@@ -35,6 +35,7 @@ import { hasCredentials } from "#protocol/provider-gate.ts";
 import { existsSync } from "node:fs";
 import { addRemote, readRemotes, updateRemotes } from "./remotes.ts";
 import { secretsStep } from "./secret.ts";
+import { serviceLauncherStale } from "./hub-service.ts";
 
 /** A problem of a file a command reads: the command's error output. */
 export function toldOnStderr(problem: DocumentProblem): void {
@@ -192,6 +193,11 @@ async function placeApps(): Promise<void> {
     } else {
       print(`${step}: ${outcome}`);
     }
+  }
+  if (place.platform === "darwin" && serviceLauncherStale(place.home)) {
+    print("Harness: the hub's service names an old launcher: run harness hub service install again");
+  } else {
+    // no service of harness's own, or it names this launcher
   }
   if (failed.length > 0) {
     throw new Error(failed.join("\n"));

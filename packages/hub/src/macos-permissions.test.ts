@@ -20,7 +20,7 @@ function scratch(): string {
 }
 
 test("Harness's answer: its lines read; failing, every permission unknown with why; not placed, said so", async () => {
-  const executable = join(scratch(), "Harness");
+  const executable = join(scratch(), "Harness Launcher");
   const calls: string[][] = [];
   let answer = { code: 0, stdout: '{"service":"Camera","state":"granted"}\n', stderr: "" };
   const run: Run = async (command, args) => {
@@ -46,11 +46,11 @@ test("Harness's answer: its lines read; failing, every permission unknown with w
   answer = { code: 1, stdout: "", stderr: "Harness: responsibility_spawnattrs_setdisclaim is not in this system\n" };
   const failed = await runner.check();
   assert.equal(failed?.length, 17);
-  assert.ok(failed?.every((permission) => permission.state === "unknown" && permission.reason === "Harness --permissions failed: Harness: responsibility_spawnattrs_setdisclaim is not in this system"));
-  await assert.rejects(runner.request("ask", "Camera", undefined), /Harness --permissions failed: Harness: responsibility/);
+  assert.ok(failed?.every((permission) => permission.state === "unknown" && permission.reason === "Harness Launcher --permissions failed: Harness: responsibility_spawnattrs_setdisclaim is not in this system"));
+  await assert.rejects(runner.request("ask", "Camera", undefined), /Harness Launcher --permissions failed: Harness: responsibility/);
 
   answer = { code: 0, stdout: "not json\n", stderr: "" };
-  assert.equal((await runner.check())?.[0]?.reason, "Harness --permissions failed: not a permission: not json");
+  assert.equal((await runner.check())?.[0]?.reason, "Harness Launcher --permissions failed: not a permission: not json");
 
   answer = { code: 0, stdout: '{"system":{"macos":"27.2.1","trusted":true,"trustedEveryApp":true}}\n{"service":"AppManagement","state":"unknown","reason":"its TCC database is not there"}\n', stderr: "" };
   assert.deepEqual(await runner.check(), [{ service: "AppManagement", state: "unknown", reason: "macOS 27 keeps it out of any app's reach: check it in System Settings" }]);

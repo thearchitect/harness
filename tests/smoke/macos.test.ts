@@ -8,7 +8,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
@@ -36,6 +36,16 @@ describe(
       assert.ok(existsSync(join(app, "Contents", "Info.plist")));
     });
 
+    test("the Harness app's executables: none named like a command of the bundle in any letter case but kitty's own, the same programs (kitty puts their directory first on its windows' PATH)", () => {
+      const commands = new Set(readdirSync(join(root, "bin")).map((name) => name.toLowerCase()));
+      const executables = readdirSync(join(app, "Contents", "MacOS"));
+      assert.ok(executables.includes("Harness Launcher"));
+      assert.deepEqual(
+        executables.filter((name) => commands.has(name.toLowerCase())).sort(),
+        ["kitten", "kitty"],
+      );
+    });
+
     test("the Harness app: kitty as an app of its own \u2014 harness's name, identifier, icon and font, no claims on links or files", () => {
       const info = plist(join(app, "Contents", "Info.plist"));
       assert.equal(info.CFBundleName, "Harness");
@@ -47,13 +57,13 @@ describe(
       assert.equal(info.CFBundleDocumentTypes, undefined);
       assert.equal(info.ATSApplicationFontsPath, "fonts");
       assert.ok(existsSync(join(app, "Contents", "Resources", "fonts", "TerminusTTF-Bold.ttf")));
-      // its executables its own (Harness, which runs kitty's program beside it), kitten and resources by links
-      assert.equal(info.CFBundleExecutable, "Harness");
-      assert.ok(lstatSync(join(app, "Contents", "MacOS", "Harness")).isFile());
+      // its executables its own (Harness Launcher, which runs kitty's program beside it), kitten and resources by links
+      assert.equal(info.CFBundleExecutable, "Harness Launcher");
+      assert.ok(lstatSync(join(app, "Contents", "MacOS", "Harness Launcher")).isFile());
       assert.ok(lstatSync(join(app, "Contents", "MacOS", "kitty")).isFile());
       assert.match(readlinkSync(join(app, "Contents", "MacOS", "kitten")), /kitty\.app\/Contents\/MacOS\/kitten$/);
       refuseRealIdentifier(app);
-      assert.match(execFileSync(join(app, "Contents", "MacOS", "Harness"), ["--version"], { encoding: "utf8" }), /^kitty \d+\.\d+/);
+      assert.match(execFileSync(join(app, "Contents", "MacOS", "Harness Launcher"), ["--version"], { encoding: "utf8" }), /^kitty \d+\.\d+/);
       // harness's words for what macOS asks, none of kitty's
       const usage = Object.keys(info).filter((key) => key.includes("UsageDescription"));
       assert.ok(usage.length >= 9);
@@ -87,7 +97,7 @@ describe(
       assert.doesNotMatch(conf, /@\w+@/, "every placeholder filled");
       // kitty's own reading of it: every key known, the values taken
       refuseRealIdentifier(app);
-      const read = spawnSync(join(app, "Contents", "MacOS", "Harness"), ["+runpy", READ_KITTY_CONFIG, join(config, "kitty.conf")], { encoding: "utf8" });
+      const read = spawnSync(join(app, "Contents", "MacOS", "Harness Launcher"), ["+runpy", READ_KITTY_CONFIG, join(config, "kitty.conf")], { encoding: "utf8" });
       assert.equal(read.status, 0, read.stderr);
       assert.doesNotMatch(read.stderr, /Ignoring|error/i, "every key known to kitty");
       assert.deepEqual(JSON.parse(read.stdout), { font_size: 20, tab_bar_min_tabs: 2, enable_audio_bell: true, shell: ".", deleted: ["KITTY_CONFIG_DIRECTORY"] });

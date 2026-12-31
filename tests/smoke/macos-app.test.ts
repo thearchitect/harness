@@ -38,10 +38,10 @@ function plist(path: string): Record<string, any> {
   return JSON.parse(execFileSync("/usr/bin/plutil", ["-convert", "json", "-o", "-", path], { encoding: "utf8" })) as Record<string, any>;
 }
 
-/** A copy's `Harness`, to run: refused first when the copy carries a real identifier. */
+/** A copy's `Harness Launcher`, to run: refused first when the copy carries a real identifier. */
 function harnessIn(app: string): string {
   refuseRealIdentifier(app);
-  return join(app, "Contents", "MacOS", "Harness");
+  return join(app, "Contents", "MacOS", "Harness Launcher");
 }
 
 /** The test identifier of Harness.app as a regular expression's text. */
@@ -90,7 +90,7 @@ describe(
       assert.deepEqual(await ensureApps(place), { signing: "made", harness: "placed", browser: "placed", kittyConfig: "placed" });
       assert.deepEqual(registered.sort(), [copy, join(home, "Applications", "Harness Browser.app")].sort());
 
-      assert.ok(lstatSync(join(copy, "Contents", "MacOS", "Harness")).isFile());
+      assert.ok(lstatSync(join(copy, "Contents", "MacOS", "Harness Launcher")).isFile());
       assert.ok(lstatSync(join(copy, "Contents", "MacOS", "kitty")).isFile());
       assert.ok(lstatSync(join(copy, "Contents", "MacOS", "kitten")).isSymbolicLink());
 
@@ -109,7 +109,7 @@ describe(
       assert.match(kitty.stderr, new RegExp(`^Identifier=${TEST_APP_ID}$`, "m"));
 
       const info = plist(join(copy, "Contents", "Info.plist"));
-      assert.equal(info.CFBundleExecutable, "Harness");
+      assert.equal(info.CFBundleExecutable, "Harness Launcher");
       assert.equal(info.LSEnvironment?.KITTY_CONFIG_DIRECTORY, layout.kittyConfig);
       assert.equal(readlinkSync(layout.kittyConfig), realpathSync(join(root, "share", "harness", "macos", "kitty-config")));
       assert.ok(checkSigning(harnessHome, false).every((finding) => finding.level === "ok"), JSON.stringify(checkSigning(harnessHome, false)));
@@ -194,7 +194,7 @@ describe(
       assert.equal(spawnSync(launcher, ["--permissions", "request", "Teleport"]).status, 2);
     });
 
-    test("harness hub service: install, status, remove — launchd runs Harness --launch the profile's harness hub, its child the hub's node itself, which waits for the window's hub and answers to Harness", async (t) => {
+    test("harness hub service: install, status, remove — launchd runs Harness Launcher --launch the profile's harness hub, its child the hub's node itself, which waits for the window's hub and answers to Harness", async (t) => {
       const uid = process.getuid?.() ?? 0;
       const domain = spawnSync("/bin/launchctl", ["print", `gui/${uid}`]);
       const label = spawnSync("/bin/launchctl", ["print", `gui/${uid}/${SERVICE_LABEL}`]);
@@ -231,7 +231,7 @@ describe(
 
       await service("install");
       const job = plist(servicePlistPath(home));
-      assert.deepEqual(job.ProgramArguments, [join(copy, "Contents", "MacOS", "Harness"), "--launch", profile, "hub"]);
+      assert.deepEqual(job.ProgramArguments, [join(copy, "Contents", "MacOS", "Harness Launcher"), "--launch", profile, "hub"]);
       assert.deepEqual(job.EnvironmentVariables, { HARNESS_HOME: serviceHome });
       assert.equal(job.StandardErrorPath, serviceLog(serviceHome));
       await until(() => existsSync(serviceLog(serviceHome)) && readFileSync(serviceLog(serviceHome), "utf8").includes("a harness window holds the hub; waiting for it to close"), "the service waiting for the window's hub");
@@ -315,7 +315,7 @@ describe(
       for (const line of ["Harness signing: made", "Harness: placed", "Harness Browser: placed", "Harness kitty configuration: placed", "Finder: the Harness Quick Action is up to date"]) {
         assert.match(first.stdout, new RegExp(`^${line}$`, "m"), first.stdout + first.stderr);
       }
-      assert.ok(existsSync(join(copy, "Contents", "MacOS", "Harness")));
+      assert.ok(existsSync(join(copy, "Contents", "MacOS", "Harness Launcher")));
       assert.ok(existsSync(layout.signingKeychain));
       assert.ok(existsSync(layout.signingPassword));
       const certificate = /SHA-1 hash: ([0-9A-F]{40})/.exec(execFileSync("/usr/bin/security", ["find-certificate", "-c", "harness code signing", "-Z", layout.signingKeychain], { encoding: "utf8" }))?.[1] ?? "";

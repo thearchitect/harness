@@ -142,6 +142,26 @@ describe("installedAnew", () => {
     assert.equal(await installedAnew(join(root, "old-manifest.json"), [join(root, "nowhere", "harness")]), false, "none installed");
     rmSync(root, { recursive: true, force: true });
   });
+
+  test("a harness with no manifest beside it (an app's executable first on a window's PATH) is no bundle's: the next place decides", async () => {
+    const root = mkdtempSync(join(tmpdir(), "update-test-"));
+    for (const bundle of ["old", "new"]) {
+      mkdirSync(join(root, bundle, "bin"), { recursive: true });
+      mkdirSync(join(root, bundle, "share", "harness"), { recursive: true });
+      writeFileSync(join(root, bundle, "bin", "harness"), "#!/bin/sh\n");
+      writeFileSync(join(root, `${bundle}-manifest.json`), "{}");
+      symlinkSync(join(root, `${bundle}-manifest.json`), join(root, bundle, "share", "harness", "manifest.json"));
+    }
+    mkdirSync(join(root, "Harness.app", "Contents", "MacOS"), { recursive: true });
+    writeFileSync(join(root, "Harness.app", "Contents", "MacOS", "harness"), "a launcher");
+    mkdirSync(join(root, "profile", "bin"), { recursive: true });
+    symlinkSync(join(root, "new", "bin", "harness"), join(root, "profile", "bin", "harness"));
+    const places = [join(root, "Harness.app", "Contents", "MacOS", "harness"), join(root, "profile", "bin", "harness")];
+    assert.equal(await installedAnew(join(root, "new-manifest.json"), places), false, "the profile's is the running one");
+    assert.equal(await installedAnew(join(root, "old-manifest.json"), places), true, "the profile has the new one");
+    assert.equal(await installedAnew(join(root, "new-manifest.json"), places.slice(0, 1)), false, "no bundle's anywhere: none installed");
+    rmSync(root, { recursive: true, force: true });
+  });
 });
 
 describe("updateLines", () => {

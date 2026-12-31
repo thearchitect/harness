@@ -7,10 +7,10 @@
 // configuration (nix/kitty/), in a desktop bundle only (a server's has none).
 // - macOS: the bundle's `Harness.app`, copied to ~/Applications (Spotlight indexes no store links;
 //   LaunchServices keeps an app by its path; macOS asks the app that started a process for its
-//   permissions): its executables real copies (Harness, kitty), the rest links into the bundle's
+//   permissions): its executables real copies (Harness Launcher, kitty), the rest links into the bundle's
 //   kitty; its Info.plist naming this user's ~/.harness/macos/kitty-config, a link to the bundle's
 //   kitty configuration; signed with harness's own certificate (macos-signing.ts), checked against
-//   its requirement, and swapped in at once (`Harness --swap`) — no moment without a signed app
+//   its requirement, and swapped in at once (`Harness Launcher --swap`) — no moment without a signed app
 //   there. `.Harness.app.source` beside it names what it was made of (the bundle's app, the
 //   certificate, the configuration's link); a harness command without it beside it (one run from
 //   outside its bundle) is told by `harness __apps` (missingHarnessApp), never skipped in silence;
@@ -397,6 +397,18 @@ export function harnessAppPath(place: Pick<BrowserAppPlace, "platform" | "home" 
   }
 }
 
+/**
+ * Harness.app's main executable (`CFBundleExecutable`, nix/harness-app.py): a name no command of the
+ * bundle has in any letter case — kitty puts its own directory, `Contents/MacOS`, first on its
+ * windows' PATH, and on a case-insensitive file system `Harness` was `harness` there (issue #6).
+ */
+export const HARNESS_APP_EXECUTABLE = "Harness Launcher";
+
+/** The main executable of the Harness.app at `app` (macOS). */
+export function harnessAppExecutable(app: string): string {
+  return join(app, "Contents", "MacOS", HARNESS_APP_EXECUTABLE);
+}
+
 const HARNESS_DESKTOP_ID = "harness.desktop";
 
 /** The Harness app's desktop entry (Linux): the bundle's harness-open, its icon; its windows' class `Harness` (harness-open). */
@@ -486,9 +498,9 @@ async function installHarnessApp(place: BrowserAppPlace, harness: { app: string;
         throw new Error(`the signed copy does not satisfy harness's requirement: ${unsatisfied}`);
       } else if (existed) {
         // the old build goes to the staging place in the same step
-        const swapped = await place.run(join(harness.app, "Contents", "MacOS", "Harness"), ["--swap", staging, path]);
+        const swapped = await place.run(harnessAppExecutable(harness.app), ["--swap", staging, path]);
         if (swapped.code !== 0) {
-          throw new Error(swapped.stderr.trim() || `Harness --swap exited with ${swapped.code}`);
+          throw new Error(swapped.stderr.trim() || `${HARNESS_APP_EXECUTABLE} --swap exited with ${swapped.code}`);
         } else {
           // the new build in its place
         }

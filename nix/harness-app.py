@@ -1,5 +1,7 @@
 # The Info.plist of the Harness app (macOS): kitty's own as an app of its own — harness's name,
-# identifier and icon, its executable `Harness` (macos-app/harness.m, which runs kitty), Terminus from
+# identifier and icon, its executable `Harness Launcher` (macos-app/harness.m, which runs kitty; a name
+# no command of the bundle has in any letter case: kitty puts its directory first on its windows'
+# PATH), Terminus from
 # its own Resources/fonts, none of kitty's claims on URLs and files, and harness's own words for
 # what macOS asks the operator on behalf of the programs harness's agents run. No kitty
 # configuration here: this plist is every user's, and `harness __apps` writes the user's
@@ -19,7 +21,7 @@ with open(source, "rb") as file:
 info["CFBundleName"] = "Harness"
 info["CFBundleDisplayName"] = "Harness"
 info["CFBundleIdentifier"] = "io.github.thearchitect.harness.app.unplaced"
-info["CFBundleExecutable"] = "Harness"
+info["CFBundleExecutable"] = "Harness Launcher"
 info["CFBundleIconFile"] = "Harness"
 info.pop("CFBundleIconName", None)  # kitty's icon in its Assets.car would win over Harness.icns
 for claim in ("CFBundleURLTypes", "CFBundleDocumentTypes", "UTExportedTypeDeclarations", "UTImportedTypeDeclarations", "NSServices"):

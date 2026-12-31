@@ -147,12 +147,14 @@ is that app for everything harness runs — its windows, the hub inside them, it
 programs ([architecture](../architecture.md#who-answers-to-macoss-privacy-checks)) — so a permission is
 granted once, to **Harness**.
 
-- **Its executables** (`Contents/MacOS`): `Harness`, harness's own program — with no flag it runs the
+- **Its executables** (`Contents/MacOS`): `Harness Launcher`, harness's own program — with no flag it runs the
   `kitty` beside it (the window), `--launch <command>` runs a command through your login shell as its
   child (the hub as a service), `--swap` puts a new copy in place — and `kitty`, kitty's program itself. Both are real
   copies inside the signed app; `kitten`, kitty's resources and frameworks are links into the bundle.
   The app's Info.plist names `~/.harness/macos/kitty-config`, a link to the bundle's kitty
-  configuration, so the copy changes only when kitty or `Harness` does.
+  configuration, so the copy changes only when kitty or `Harness Launcher` does. No executable there
+  is named like a command of harness in any letter case: kitty puts `Contents/MacOS` first on its
+  windows' PATH, and `harness` there is your profile's.
 - **Its identifier**: `io.github.thearchitect.harness.app` (and Harness Browser's
   `io.github.thearchitect.harness.browser`) is carried only by the copy harness places in
   `~/Applications`: `harness __apps` writes it into the copy's Info.plist before it signs it. macOS
@@ -222,7 +224,7 @@ hub that runs on macOS: [app.md](app.md#the-strips-and-the-panel-by-keyboard-and
   listed; another app is listed once an agent's program asked to control it (macOS asked then).
   Harness Browser and Harness.app have no AppleScript dictionary: agents drive the browser through
   its MCP.
-- **From anywhere**: `Harness --permissions` answers for Harness.app whoever starts it
+- **From anywhere**: `Harness Launcher --permissions` answers for Harness.app whoever starts it
   ([architecture](../architecture.md#who-answers-to-macoss-privacy-checks)): what a terminal shows is
   Harness's, not the terminal's.
 
@@ -242,12 +244,12 @@ harness hub service remove                 # unloads and removes it
 (`launchctl bootstrap gui/<uid>`); run again, it writes and loads it again. launchd runs
 
 ```
-~/Applications/Harness.app/Contents/MacOS/Harness --launch <your profile's harness> hub [--config F]
+"~/Applications/Harness.app/Contents/MacOS/Harness Launcher" --launch <your profile's harness> hub [--config F]
 ```
 
 at login and again whenever it fails (`KeepAlive.SuccessfulExit = false`, `ThrottleInterval = 2`).
 
-- **Its permissions are Harness's**: `Harness --launch` stays the hub's parent, so the hub, its agents
+- **Its permissions are Harness's**: `Harness Launcher --launch` stays the hub's parent, so the hub, its agents
   and their programs answer to Harness for macOS's privacy checks, as in a window
   ([architecture](../architecture.md#who-answers-to-macoss-privacy-checks)). Harness.app must be
   placed first (the first start of harness, or `harness __apps`).
@@ -255,12 +257,16 @@ at login and again whenever it fails (`KeepAlive.SuccessfulExit = false`, `Throt
   `/etc/profiles/per-user/<you>/bin/harness`), which an update moves to the new bundle; the next
   start of the service runs the new harness. `install` refuses a harness run by its store path,
   which would keep the service on that version.
+- **From a harness whose launcher was `Harness`**: the job loaded names `Contents/MacOS/Harness`,
+  which the next copy of Harness.app no longer has, and launchd starts the job it loaded: run
+  `install` again (it restarts the hub) — `harness __apps` says so while the plist names the old
+  launcher. harness never reloads the job by itself: that stops the hub and its agents.
 - **After a window's hub**: while a window holds the hub, `harness hub` waits for it to close (its
   log says so), then takes the hub. A hub run as a service is never replaced by a window.
-- **Your login environment**: `Harness --launch` starts `harness hub` through your login shell
+- **Your login environment**: `Harness Launcher --launch` starts `harness hub` through your login shell
   (`$SHELL`, which launchd sets to your account's), `-l` without `-i` (no terminal to be
   interactive in), and the shell `exec`s it: launchd's environment is bare, and agents need your
-  PATH and variables. A path with `'` or `\` cannot go through the shell: `Harness` refuses it. zsh reads `~/.zshenv` and `~/.zprofile` then, not `~/.zshrc`; bash
+  PATH and variables. A path with `'` or `\` cannot go through the shell: `Harness Launcher` refuses it. zsh reads `~/.zshenv` and `~/.zprofile` then, not `~/.zshrc`; bash
   `~/.bash_profile`; fish its `config.fish` (with `status is-login`, not `status is-interactive`).
   `HARNESS_HOME`, when set at `install`, is kept in the job.
 - **Restart**: `restart hub` ends the hub with 75, and launchd starts it again; `remove` stops it.
@@ -270,7 +276,8 @@ at login and again whenever it fails (`KeepAlive.SuccessfulExit = false`, `Throt
   started again until it is.
 
 With home-manager the same job is declarative (instead of `install`: its label differs, and
-`harness hub service status` does not see it):
+`harness hub service status` does not see it). A job written for a harness whose launcher was
+`Contents/MacOS/Harness` names `Contents/MacOS/Harness Launcher` in its `ProgramArguments`, as here:
 
 ```nix
 { config, ... }:
@@ -279,7 +286,7 @@ With home-manager the same job is declarative (instead of `install`: its label d
     enable = true;
     config = {
       ProgramArguments = [
-        "${config.home.homeDirectory}/Applications/Harness.app/Contents/MacOS/Harness"
+        "${config.home.homeDirectory}/Applications/Harness.app/Contents/MacOS/Harness Launcher"
         "--launch"
         "${config.home.profileDirectory}/bin/harness"
         "hub"

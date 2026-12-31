@@ -65,15 +65,17 @@ whose executable started a process tree — its responsible process — and bind
 app's designated requirement. harness's is `~/Applications/Harness.app`, the copy `harness __apps`
 and the hub place and sign with harness's own certificate (`packages/hub/src/macos-signing.ts`,
 `apps.ts`): its requirement (its identifier and that certificate) stays the same across updates, so
-a grant outlives them. Its main executable, `Harness` (`nix/macos-app/harness.m`), is the
-responsible process in both ways the hub runs:
+a grant outlives them. Its main executable, `Harness Launcher` (`nix/macos-app/harness.m`), is the
+responsible process in both ways the hub runs (a name no command of the bundle has in any letter
+case: kitty puts the executable's directory first on its windows' PATH, so the window's `harness`
+is the profile's):
 
-- **a window**: the Dock, Spotlight, `open` and `harness-open` start `Harness`, which `exec`s the
+- **a window**: the Dock, Spotlight, `open` and `harness-open` start `Harness Launcher`, which `exec`s the
   `kitty` beside it (a copy inside the signed bundle): the window, the hub held inside it, its
   agents and every program they run answer to Harness;
-- **a service** (`harness hub service install`, a LaunchAgent): launchd runs `Harness --launch
-  <the profile's harness> hub`, which runs `harness hub` through the user's login shell (the shell
-  `exec`s it; the hub waits while a window holds it); `Harness` stays the hub's parent, so the
+- **a service** (`harness hub service install`, a LaunchAgent): launchd runs `Harness Launcher
+  --launch <the profile's harness> hub`, which runs `harness hub` through the user's login shell (the
+  shell `exec`s it; the hub waits while a window holds it); `Harness Launcher` stays the hub's parent, so the
   hub, its agents and their programs answer to Harness too
   ([operations/install.md](operations/install.md#the-hub-as-a-service-on-macos)).
 
@@ -82,7 +84,7 @@ A process started from a copy that was replaced since loses its permissions: the
 service started from the earlier copy have none until they are started again (`harness __apps` says
 so when it replaces the copy).
 
-The permissions themselves are told and asked for by `Harness --permissions`
+The permissions themselves are told and asked for by `Harness Launcher --permissions`
 (`nix/macos-app/permissions.m`): it starts itself again with its responsibility disclaimed
 (`responsibility_spawnattrs_setdisclaim`, as launchd starts an app), so that it answers for itself
 — for Harness.app — whoever started it: a terminal under another app, a hub not yet started by

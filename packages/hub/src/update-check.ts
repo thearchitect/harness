@@ -140,17 +140,20 @@ export function installedPlaces(env: NodeJS.ProcessEnv): string[] {
 /**
  * Whether another bundle is installed than the running one (`manifest`: the running bundle's,
  * HARNESS_MANIFEST): the first installed `harness` belongs to a bundle whose manifest
- * (`<bundle>/share/harness/manifest.json`) is another. None installed (a dev checkout, a stand): no.
+ * (`<bundle>/share/harness/manifest.json`) is another. A `harness` with no manifest beside it is no
+ * bundle's (another program of that name, in any letter case: a window's PATH may start with a
+ * directory of an app's executables) and the search goes on. None installed (a dev checkout, a
+ * stand): no.
  */
 export async function installedAnew(manifest: string, places: readonly string[]): Promise<boolean> {
   const running = await realpath(manifest).catch(() => undefined);
   for (const place of places) {
     const found = await realpath(place).catch(() => undefined);
-    if (found !== undefined) {
-      const theirs = await realpath(join(dirname(dirname(found)), "share/harness/manifest.json")).catch(() => undefined);
+    const theirs = found !== undefined ? await realpath(join(dirname(dirname(found)), "share/harness/manifest.json")).catch(() => undefined) : undefined;
+    if (theirs !== undefined) {
       return running !== undefined && theirs !== running;
     } else {
-      // not installed there
+      // not installed there, or no bundle's
     }
   }
   return false;

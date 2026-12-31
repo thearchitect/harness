@@ -1,4 +1,4 @@
-/* Harness.app's privacy permissions (permissions.m): `Harness --permissions-own <mode...>`. */
+/* Harness.app's privacy permissions (permissions.m): `Harness Launcher --permissions-own <mode...>`. */
 #ifndef HARNESS_PERMISSIONS_H
 #define HARNESS_PERMISSIONS_H
 

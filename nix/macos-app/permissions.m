@@ -674,7 +674,7 @@ static int responsible(void) {
 
 int permissions(int count, char **arguments) {
   @autoreleasepool {
-    const char *usage = "usage: Harness --permissions check | request <service> [target] | settings <service> [target] | responsible\n";
+    const char *usage = "usage: \"Harness Launcher\" --permissions check | request <service> [target] | settings <service> [target] | responsible\n";
     const char *mode = count >= 1 ? arguments[0] : "";
     const Service *service = count >= 2 ? serviceNamed(arguments[1]) : NULL;
     NSString *target = count >= 3 ? @(arguments[2]) : nil;

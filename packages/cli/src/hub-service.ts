@@ -2,9 +2,9 @@
 // as a service on macOS"). launchd runs a LaunchAgent of harness's own,
 // ~/Library/LaunchAgents/io.github.thearchitect.harness.hub.plist:
 //
-//   Harness --launch <the profile's harness> hub [--config F]
+//   "Harness Launcher" --launch <the profile's harness> hub [--config F]
 //
-// `Harness` (the placed ~/Applications/Harness.app) stays the hub's parent, so the hub's tree
+// `Harness Launcher` (the placed ~/Applications/Harness.app's executable) stays the hub's parent, so the hub's tree
 // answers to Harness for macOS's privacy checks (docs/architecture.md); it runs the hub through
 // the user's login shell, which becomes it (`exec`): launchd's bare environment is not the one
 // agents need. The profile's link to harness, never a store path, so the next start runs the
@@ -12,13 +12,13 @@
 // answers), and ends with its code (75: `restart hub`, launchd starts it again). On Linux the
 // service is systemd's (the NixOS module).
 
-import { existsSync, lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { layoutOf } from "#protocol/layout.ts";
 import { writeAtomic } from "#store/atomic.ts";
-import { harnessAppPath, systemRun, type SystemRun } from "#hub/apps.ts";
+import { harnessAppExecutable, harnessAppPath, systemRun, type SystemRun } from "#hub/apps.ts";
 import { socketAlive, socketPath } from "#hub/endpoints/unix.ts";
 
 export const SERVICE_LABEL = "io.github.thearchitect.harness.hub";
@@ -113,10 +113,27 @@ export function serviceJob(place: ServicePlace, config?: string): ServiceJob {
   const harness = stableHarness(place.executable);
   return {
     label: SERVICE_LABEL,
-    programArguments: [join(app, "Contents", "MacOS", "Harness"), "--launch", harness, "hub", ...(config !== undefined ? ["--config", resolve(config)] : [])],
+    programArguments: [harnessAppExecutable(app), "--launch", harness, "hub", ...(config !== undefined ? ["--config", resolve(config)] : [])],
     ...(place.harnessHomeSet ? { environment: { HARNESS_HOME: place.harnessHome } } : {}),
     log: serviceLog(place.harnessHome),
   };
+}
+
+/**
+ * The service's plist (`install`'s) names another launcher than the one Harness.app has now: one an
+ * earlier harness wrote (its executable was `Harness`). launchd runs the job it loaded, so only
+ * `install` again brings it the new one; harness never reloads it by itself, which would stop the hub
+ * and its agents. No plist: no.
+ */
+export function serviceLauncherStale(home: string): boolean {
+  const plist = servicePlistPath(home);
+  if (!existsSync(plist)) {
+    return false;
+  } else {
+    const launcher = /<key>ProgramArguments<\/key>\s*<array>\s*<string>([^<]*)<\/string>/.exec(readFileSync(plist, "utf8"))?.[1];
+    const app = harnessAppPath({ platform: "darwin", home }) ?? "";
+    return launcher !== xml(harnessAppExecutable(app));
+  }
 }
 
 function xml(text: string): string {
@@ -181,7 +198,7 @@ async function bootout(place: ServicePlace): Promise<boolean> {
 /** Writes the job and loads it (again, when it was loaded); its plist's path. */
 export async function installService(place: ServicePlace, config?: string): Promise<string> {
   const app = harnessAppPath({ platform: "darwin", home: place.home }) ?? "";
-  if (!existsSync(join(app, "Contents", "MacOS", "Harness"))) {
+  if (!existsSync(harnessAppExecutable(app))) {
     throw new Error(`harness hub service: Harness.app is not placed (${app}): run harness once, or harness __apps`);
   } else {
     const job = serviceJob(place, config);

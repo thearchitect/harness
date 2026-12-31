@@ -256,7 +256,7 @@ function desktopBundle(root: string, name: string): { executable: string; bundle
   mkdirSync(join(app, "Contents", "MacOS"), { recursive: true });
   mkdirSync(join(app, "Contents", "Resources"), { recursive: true });
   writeFileSync(join(app, "Contents", "Info.plist"), "<plist/>");
-  writeFileSync(join(app, "Contents", "MacOS", "Harness"), `harness of ${name}`);
+  writeFileSync(join(app, "Contents", "MacOS", "Harness Launcher"), `harness of ${name}`);
   writeFileSync(join(app, "Contents", "MacOS", "kitty"), `kitty of ${name}`);
   symlinkSync(join(kitty, "Contents", "MacOS", "kitten"), join(app, "Contents", "MacOS", "kitten"));
   writeFileSync(join(app, "Contents", "Resources", "Harness.icns"), "icns");
@@ -287,7 +287,7 @@ function bundleApp(bundle: string): string {
  * certificate) and takes its passwords on stdin only; `openssl` writes the files it is asked for;
  * `codesign` records a signature in the bundle (`_CodeSignature/`: the certificate, kitty's
  * identifier given, the bundle's read from its Info.plist), checked against the requirement and the
- * identifier it names; `plutil` sets and reads a value (fakePlutil); `Harness --swap`
+ * identifier it names; `plutil` sets and reads a value (fakePlutil); `Harness Launcher --swap`
  * exchanges two directories; `lsregister` registers. Every call recorded, with what it was given on
  * stdin. The user's search list: the login keychain under `root`; with `listNeeded`, codesign finds
  * no identity in a keychain off it (macOS 26).
@@ -366,7 +366,7 @@ function fakeMac(root: string): { run: SystemRun; ran: { command: string; args: 
       return !fake.failVerify && satisfied ? ok() : fail(`${path}: does not satisfy its designated Requirement`);
     } else if (name === "plutil") {
       return fakePlutil(args);
-    } else if (name === "Harness" && args[0] === "--swap") {
+    } else if (name === "Harness Launcher" && args[0] === "--swap") {
       const [a, b] = [args[1] ?? "", args[2] ?? ""];
       renameSync(a, `${a}.swapping`);
       renameSync(b, a);
@@ -427,7 +427,7 @@ test("macOS: Harness.app copied with its own executables, configured for this us
   const path = join(root, "home", "Applications", "Harness.app");
   const link = join(root, "harness", "macos", "kitty-config");
   assert.deepEqual(await ensureApps(place), { signing: "made", harness: "placed", browser: "placed", kittyConfig: "placed" });
-  assert.ok(lstatSync(join(path, "Contents", "MacOS", "Harness")).isFile() && lstatSync(join(path, "Contents", "MacOS", "kitty")).isFile(), "its executables real copies");
+  assert.ok(lstatSync(join(path, "Contents", "MacOS", "Harness Launcher")).isFile() && lstatSync(join(path, "Contents", "MacOS", "kitty")).isFile(), "its executables real copies");
   assert.equal(readFileSync(join(path, "Contents", "MacOS", "kitty"), "utf8"), "kitty of one");
   assert.ok(lstatSync(join(path, "Contents", "MacOS", "kitten")).isSymbolicLink(), "kitten stays a link");
   assert.equal(readFileSync(join(path, "Contents", "Info.plist"), "utf8"), `LSEnvironment.KITTY_CONFIG_DIRECTORY=${link}\nCFBundleIdentifier=${TEST_IDENTIFIERS.app}`);
@@ -445,7 +445,7 @@ test("macOS: Harness.app copied with its own executables, configured for this us
   );
   assert.ok(fake.ran.some((run) => run.command === "codesign" && run.args.includes(`=identifier "${TEST_IDENTIFIERS.app}" and certificate leaf = H"${keychain.certificate}"`)), "checked against harness's requirement");
   assert.ok(fake.ran.some((run) => run.command === "lsregister" && run.args[1] === path), "registered");
-  assert.ok(!fake.ran.some((run) => run.command === "Harness"), "nothing to swap with: moved in");
+  assert.ok(!fake.ran.some((run) => run.command === "Harness Launcher"), "nothing to swap with: moved in");
   assert.equal(readFileSync(join(root, "home", "Applications", ".Harness.app.source"), "utf8"), `${realpathSync(bundleApp(bundle))}\n${keychain.certificate}\n${link}\n`);
   assert.deepEqual(readdirSync(join(root, "home", "Applications")).sort(), [".Harness.app.source", "Harness Browser.app", "Harness.app"], "nothing left beside it");
 
@@ -460,9 +460,9 @@ test("macOS: Harness.app copied with its own executables, configured for this us
   assert.equal((await ensureApps(updated)).harness, "refreshed");
   assert.equal(readFileSync(join(path, "Contents", "MacOS", "kitty"), "utf8"), "kitty of two");
   // the browser's copy names the new harness too: only Harness.app's own calls
-  const order = fake.ran.filter((run) => run.command === "Harness" || (run.command === "lsregister" && run.args[1] === path)).map((run) => run.command);
-  assert.deepEqual(order, ["Harness", "lsregister"], "swapped in, then registered");
-  assert.deepEqual(fake.ran.find((run) => run.command === "Harness")?.args, ["--swap", join(root, "home", "Applications", ".staging-Harness.app"), path]);
+  const order = fake.ran.filter((run) => run.command === "Harness Launcher" || (run.command === "lsregister" && run.args[1] === path)).map((run) => run.command);
+  assert.deepEqual(order, ["Harness Launcher", "lsregister"], "swapped in, then registered");
+  assert.deepEqual(fake.ran.find((run) => run.command === "Harness Launcher")?.args, ["--swap", join(root, "home", "Applications", ".staging-Harness.app"), path]);
   assert.ok(!existsSync(join(root, "home", "Applications", ".staging-Harness.app")), "the earlier build removed");
 
   // a placed copy whose signature no longer holds (an edited copy): made again, though its mark is the same
