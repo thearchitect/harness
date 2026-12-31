@@ -116,7 +116,7 @@ magic-context starts without what was kept before.
 
 The user's secrets are not harness's documents: they are a cage at the root the hub's configuration
 names (`secrets.root`, else the home: `~/.harness/.cage/`), shared through the user's own git
-(`packages/hub/src/secrets.ts`; [operations/install.md](../operations/install.md#secrets)). harness
+(`packages/store/src/secrets.ts`; [operations/install.md](../operations/install.md#secrets)). harness
 keeps its `cage.yaml` — the sections' `dirs`, the recipients' group `owner`, an env per section with
 its files — through `writeAtomic` under the store's lock (`.cage/local/harness.lock`), and writes
 values only through cage. It is no layout step either: its root may be outside the home, and it needs

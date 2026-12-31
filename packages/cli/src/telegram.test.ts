@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { SecretsStore } from "#hub/secrets.ts";
+import { SecretsStore } from "#store/secrets.ts";
 import { entry } from "#protocol/app-root.ts";
 import { SECRETS_ROOT_ENV, storedSecretFile } from "#protocol/secrets.ts";
 import { readManifest } from "#extension/manifest.ts";

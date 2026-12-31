@@ -277,7 +277,7 @@ export type HubOps = {
    */
   permissions_request: { args: { service: string; target?: string }; result: HubStatus };
   /**
-   * The store of secrets looked at again (hub/secrets.ts): made when missing, this machine's key added
+   * The store of secrets looked at again (store/secrets.ts): made when missing, this machine's key added
    * to its recipients, the proxy's credentials moved into it once it has a key, the secrets the hub
    * holds read again (`harness secret set` and `reencrypt` ask it, and `harness doctor --fix`).
    */

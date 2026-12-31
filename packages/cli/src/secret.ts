@@ -1,4 +1,4 @@
-// `harness secret` — the one way to the user's store of secrets (hub/secrets.ts; protocol/secrets.ts
+// `harness secret` — the one way to the user's store of secrets (store/secrets.ts; protocol/secrets.ts
 // for its sections), wherever the hub's configuration puts it:
 //   harness secret set <ref> <VARIABLE> --stdin   a value from stdin, never an argument
 //   harness secret run [--no-mask] <ref>... - <command>   the command with their variables (its output masked, or as it is)
@@ -12,7 +12,7 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { heldHubSecretsRoot } from "#hub/config.ts";
 import { socketAlive, socketPath } from "#hub/endpoints/unix.ts";
-import { rootPath, SecretsStore } from "#hub/secrets.ts";
+import { rootPath, SecretsStore } from "#store/secrets.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { SECRETS_ROOT_ENV, secretRefProblem } from "#protocol/secrets.ts";
 import { mcpServersOf } from "#store/pi-files.ts";

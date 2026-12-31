@@ -3,7 +3,7 @@
 // ~/.harness). Its files are kept by purpose, a section each — `harness:` harness's own (the contract
 // below, written only by harness's commands), `mcp:` a server's of the global mcp.json, `user:` the
 // operator's own for work beyond one project. A project's secret is never here: it goes to the
-// project's own cage. This module is the rule of the references; the store itself is hub/secrets.ts.
+// project's own cage. This module is the rule of the references; the store itself is store/secrets.ts.
 
 /** The store's root as the hub gives it to its children (its agents, pi's `!cmd`): `harness secret` finds it there first. */
 export const SECRETS_ROOT_ENV = "HARNESS_SECRETS_ROOT";

@@ -12,7 +12,7 @@ import { test } from "node:test";
 import { encode } from "#protocol/documents/document.ts";
 import { WORKSPACE } from "#protocol/documents/kinds.ts";
 import { layoutOf } from "#protocol/layout.ts";
-import { SecretsStore } from "#hub/secrets.ts";
+import { SecretsStore } from "#store/secrets.ts";
 import { writeSshKey } from "#testkit/stand/stand.ts";
 import { checkSigning, doctor, secretsFindings } from "./doctor.ts";
 

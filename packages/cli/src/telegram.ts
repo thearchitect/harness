@@ -8,7 +8,7 @@
 
 import { spawn } from "node:child_process";
 import { parseArgs } from "node:util";
-import { SecretsStore } from "#hub/secrets.ts";
+import { SecretsStore } from "#store/secrets.ts";
 import { appPath } from "#protocol/app-root.ts";
 import { HARNESS_SECRETS, harnessSecretRef, secretRefProblem } from "#protocol/secrets.ts";
 import { telegramDevice } from "#protocol/telegram.ts";

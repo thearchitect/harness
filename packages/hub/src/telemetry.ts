@@ -81,7 +81,7 @@ export type TelemetryEvent =
   /** macOS: harness's signing of Harness.app made, or failing to be made or used (no Harness.app placed then). */
   | { event: "app_signing"; outcome: "made" }
   | { event: "app_signing_failed"; error: string }
-  /** The store of secrets (hub/secrets.ts): this machine's key added to it, none found (once a start), failing; the proxy's credentials moved into it, unreadable. */
+  /** The store of secrets (store/secrets.ts): this machine's key added to it, none found (once a start), failing; the proxy's credentials moved into it, unreadable. */
   | { event: "secrets_key_added"; root: string; key: string }
   | { event: "secrets_no_identity"; root: string; reason: string }
   | { event: "secrets_init_failed"; root: string; error: string }

@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
-import { CageRoot } from "#hub/secrets.ts";
+import { CageRoot } from "#store/secrets.ts";
 import { createStand, type Stand } from "#testkit/stand/stand.ts";
 import { memoryStore } from "#testkit/store.ts";
 import { until } from "#testkit/wait.ts";

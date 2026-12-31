@@ -17,7 +17,7 @@ import { after, test } from "node:test";
 import { ClientModel } from "#client/model/client-model.ts";
 import { memoryStore } from "#testkit/store.ts";
 import { Workbench } from "#client/workbench/workbench.ts";
-import { SecretsStore } from "#hub/secrets.ts";
+import { SecretsStore } from "#store/secrets.ts";
 import type { Manifest } from "#extension/manifest.ts";
 import { createStand, MCP_PROBE_PATH, TELEGRAM_MCP_FAKE_PATH, type Stand } from "#testkit/stand/stand.ts";
 import { until } from "#testkit/wait.ts";

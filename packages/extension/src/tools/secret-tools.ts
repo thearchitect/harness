@@ -13,7 +13,7 @@ import { join, resolve } from "node:path";
 import { parseEnv } from "node:util";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { CageRoot, SecretsStore } from "#hub/secrets.ts";
+import { CageRoot, SecretsStore } from "#store/secrets.ts";
 import { secretValueProblem } from "#protocol/interactions.ts";
 import { SECRETS_ROOT_ENV } from "#protocol/secrets.ts";
 import type { RunMode } from "#protocol/state.ts";

@@ -14,7 +14,7 @@ import { layoutOf } from "#protocol/layout.ts";
 import { watched } from "#testkit/watchdog.ts";
 import { writeSshKey } from "#testkit/stand/stand.ts";
 import { Hub } from "./hub.ts";
-import { SecretsStore } from "./secrets.ts";
+import { SecretsStore } from "#store/secrets.ts";
 
 test("an earlier setting's token joins its address; clients never see a credential", async () => {
   const home = join(mkdtempSync(join(tmpdir(), "proxy-setting-")), "home");

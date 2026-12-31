@@ -5,7 +5,9 @@
 // files) and adds this machine's key to `owner`; the key is the user's, found by cage itself
 // (CAGE_SSH_IDENTITY, else the `id_*` keys of ~/.ssh without a passphrase). A value is written with
 // `cage set -stdin`, encrypted, and its plaintext copy removed: cage reads the store. Every change is
-// under one lock (`.cage/local/`, which cage keeps out of git) and runs cage synchronously.
+// under one lock (`.cage/local/`, which cage keeps out of git) and runs cage synchronously. Here, in
+// store, for every package that keeps or reads a secret: the hub and its CLI (the store), the agent's
+// harness_secrets (the store, and any other cage through CageRoot) — one implementation.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -13,8 +15,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import YAML from "yaml";
 import { cageRunCommand, parseSecretRef, SECRET_SECTIONS, secretRefProblem, storedSecretFile, type SecretSection, type SecretsStatus } from "#protocol/secrets.ts";
-import { writeAtomic } from "#store/atomic.ts";
-import { withFileLock } from "#store/lock.ts";
+import { writeAtomic } from "./atomic.ts";
+import { withFileLock } from "./lock.ts";
 
 /** What cage answered: its exit, its output. */
 export type CageResult = { status: number | null; stdout: string; stderr: string };

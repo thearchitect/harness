@@ -11,7 +11,7 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { SecretsStore } from "#hub/secrets.ts";
+import { SecretsStore } from "#store/secrets.ts";
 import { harnessSecretOf, parseSecretRef } from "#protocol/secrets.ts";
 import { commandSecretsRoot, tellHub } from "./secret.ts";
 import { parseArgs } from "node:util";
@@ -278,7 +278,7 @@ function checkProject(project: string): Finding[] {
 }
 
 /**
- * The store of secrets (hub/secrets.ts): made, this machine's key among its recipients, every file
+ * The store of secrets (store/secrets.ts): made, this machine's key among its recipients, every file
  * readable here and encrypted for every key, no plaintext copy, nothing outside harness's sections
  * or its contract. `fix` makes it ready (its key added) and removes the plaintext copies cage holds
  * encrypted already; `defaultRoot`: it is in the harness home, where it can be the user's git's.

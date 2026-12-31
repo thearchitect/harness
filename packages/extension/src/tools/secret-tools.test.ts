@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { CageRoot, SecretsStore } from "#hub/secrets.ts";
+import { CageRoot, SecretsStore } from "#store/secrets.ts";
 import type { RunMode } from "#protocol/state.ts";
 import { SECRETS_ROOT_ENV } from "#protocol/secrets.ts";
 import { writeSshKey } from "#testkit/stand/stand.ts";

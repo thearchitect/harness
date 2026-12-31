@@ -7,7 +7,7 @@ import { HUB_CONFIG } from "#protocol/documents/kinds.ts";
 import type { NetworkSettings } from "#protocol/hub.ts";
 import { layoutOf } from "#protocol/layout.ts";
 import { DocumentFile } from "#store/document-file.ts";
-import { rootPath } from "./secrets.ts";
+import { rootPath } from "#store/secrets.ts";
 
 export type HubFileConfig = {
   /**
@@ -35,7 +35,7 @@ export type HubFileConfig = {
    */
   providerProxy?: { file?: string; enabled?: boolean; direct?: string[] };
   /**
-   * The user's store of secrets (hub/secrets.ts): `root`, absolute or `~/…`, its directory — the
+   * The user's store of secrets (store/secrets.ts): `root`, absolute or `~/…`, its directory — the
    * user's own git (his dotfiles), one store for all his machines; ~/.harness when none.
    */
   secrets?: { root?: string };

@@ -21,7 +21,7 @@ import { hasCredentials, PROVIDER_GATE_ENV, PROVIDER_GATE_POLICY_ENV, type Provi
 import { shownSystemProxy, systemProxy, type SystemProxy } from "#protocol/system-proxy.ts";
 import { proxyKind } from "#proxy/dial.ts";
 import { HARNESS_SECRETS, harnessSecretRef, SECRETS_ROOT_ENV, type SecretsStatus } from "#protocol/secrets.ts";
-import { SecretsStore } from "./secrets.ts";
+import { SecretsStore } from "#store/secrets.ts";
 import { Gateway, type GatewayMode } from "#proxy/gateway.ts";
 import { shownProxyUrl } from "#protocol/system-proxy.ts";
 import type { DocumentProblem } from "#protocol/documents/document.ts";
@@ -123,7 +123,7 @@ export type HubConfig = {
    */
   providerProxy?: { url: string; enabled: boolean; direct?: string[] };
   /**
-   * The user's store of secrets (hub/secrets.ts): its root, the configuration's `secrets.root` or
+   * The user's store of secrets (store/secrets.ts): its root, the configuration's `secrets.root` or
    * ~/.harness. None: a hub without one (a test's own), the proxy's address kept in its settings.
    */
   secrets?: { root: string };

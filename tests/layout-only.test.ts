@@ -58,7 +58,7 @@ const ALLOWED: Record<string, { kind: Kind; calls: number; why: string }> = {
   "packages/hub/src/attachments.ts": { kind: "runtime", calls: 2, why: "a session's attachments, gone with it" },
   "packages/hub/src/client-states.ts": { kind: "runtime", calls: 2, why: "a device's directory removed or renamed with it" },
   "packages/hub/src/macos-signing.ts": { kind: "runtime", calls: 4, why: "a signing identity whose making failed, and its scratch" },
-  "packages/hub/src/secrets.ts": { kind: "runtime", calls: 2, why: "cage's plaintext copies, once encrypted" },
+  "packages/store/src/secrets.ts": { kind: "runtime", calls: 2, why: "cage's plaintext copies, once encrypted" },
   "packages/app/src/browser.ts": { kind: "runtime", calls: 3, why: "the app's documents written beside and moved in; a shared file written over; its log days past retention" },
   "packages/cli/src/main.ts": { kind: "runtime", calls: 1, why: "harness app's temporary browser profile" },
 
